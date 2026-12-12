@@ -11,10 +11,9 @@ Use the installed CLI as the source of truth. Run `scena --version` and
 
 ## Inspect first
 
-Confirm the target host, Docker Compose version, disk space, and existing
-volumes. Check whether this is a new installation, maintenance, or recovery.
-Preserve the existing Compose project name, configuration, and data. For local
-or temporary shares, use the Scena skill’s first-review guide.
+Identify the deployment platform and check disk space where the service stores
+data. Check whether this is a new installation, maintenance, or recovery. For
+local or temporary shares, use the Scena skill’s first-review guide.
 
 ## Check access and storage
 
@@ -22,9 +21,6 @@ or temporary shares, use the Scena skill’s first-review guide.
   A successful doctor check only describes this client's route.
 - Check service ownership and data permissions before upgrading.
   Keep credentials out of chat and logs.
-- Verify a recovery copy before changing storage. Keep the previous image
-  digest and original volume. Follow the [recovery guide](https://scena.marcos.id/docs/hardening/)
-  to check an existing review and comment on a separate volume.
 
 ## Set up a server on a trusted network
 
@@ -125,32 +121,51 @@ verify delivery without a reload. Revoke the grant and verify the open tab.
 
 ## Maintain and recover
 
-Check the running version first. A private server on v0.6.0 or earlier
-needs the offline volume procedure in the recovery guide. Do not migrate
-the database to make a backup. For v0.6.1 and later or authenticated
-servers, use a matching CLI. For Compose, run these
-commands in the project directory before an upgrade. Store the resulting
-snapshot on protected storage outside the host.
+For recovery alone, identify the instance and use the restore procedure for
+the version that made the backup. Verify the recovered service before routing
+traffic to it.
 
-```sh
-umask 077
-CHECK=$(mktemp -d)
-SNAP=$(docker compose exec -T scena mktemp -d)/scena.sqlite3
-docker compose exec -T scena scena hosted backup --data-dir /data --backup "$SNAP"
-docker compose cp "scena:$SNAP" "$CHECK/scena.sqlite3"
-chmod 0600 "$CHECK/scena.sqlite3"
-scena hosted doctor --backup "$CHECK/scena.sqlite3"
-scena hosted restore --data-dir "$CHECK/restore" --backup "$CHECK/scena.sqlite3"
-scena hosted doctor --data-dir "$CHECK/restore"
-```
+1. **Identify the running instance.** Record both URLs, access mode, running
+   version, current image digest or build ID, and the data mount. Find the
+   configuration used to deploy it. For Compose, recover the project name,
+   working directory and ordered file list from the running container's labels
+   or deployment records. For other platforms, identify the stack, app or
+   service that owns the data. If several instances match, use their URLs and
+   versions to ask which one to upgrade before interrupting any service. Check
+   both origins and pick an existing review to compare after the upgrade.
+2. **Choose the upgrade and backup path.** Read the release notes for the target
+   version. For published images, use the digest in the matching hosting archive.
+   For custom deployments, use the build or image the operator approved.
+   Use the guide for the existing deployment. [Private or manual Docker](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-harden.md#back-up-before-an-upgrade) ·
+   [Authenticated Compose](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-authenticated-hosting.md#upgrade-back-up-or-restore) ·
+   [Portainer](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-portainer.md#upgrade-and-recover) ·
+   [Fly.io](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-fly.md#upgrade-and-recover).
+   For other service managers, use their existing deployment and storage
+   procedures.
+3. **Verify recovery before deploying.** Use the running version's backup tools.
+   Private-network servers on v0.6.0 or earlier require an offline volume copy.
+   If the platform needs an offline backup, include that interruption in the
+   maintenance window. Store the backup on durable, protected storage and use
+   an approved off-host destination if available. Keep auth configuration and
+   secrets separately. Restore into empty, isolated storage and start the
+   target build on that copy. Check a known review and its discussion if
+   present. Test sign-in when the isolated instance has its own provider
+   configuration. An authenticated restore revokes sessions and credentials.
+4. **Update the existing deployment.** Use its original definition and platform
+   controls to change the image or build. Keep the data mount, access mode and
+   both URLs. Prepare the image before the interruption if the platform allows
+   it. Schedule the restart within the authorized maintenance window. Use
+   `scena update` for the local CLI.
+5. **Verify the live instance or recover it.** Confirm the new version and
+   original data mount. From the client network, use a matching CLI to check
+   both origins with `scena hosted doctor` where supported. If you selected a
+   review, load its preview and check the discussion. For authenticated
+   hosting, confirm access and test the review event stream with `--review`
+   when a CLI login is available. If recovery is needed, stop the failed
+   deployment and bring up the previous build from a fresh restore on separate
+   storage. Preserve the original volume and account for writes made after
+   the snapshot before switching traffic.
 
-Keep the auth config and secrets separately. Remove the temporary container
-snapshot after checking the export. Test sign-in and a known review on
-isolated storage. Authenticated restores revoke
-sessions and credentials. For authenticated Compose, change `SCENA_IMAGE`
-in the original `.env`. For generated private stacks, update the image
-reference in `compose.yaml`. Run `docker compose up -d --wait`
-only after authorization. Never delete the volume during an update.
-
-Report the hostnames, version, volume, passed checks, untested steps and
-next action. Omit secrets, codes, cookies and private review content.
+Report the deployed version, endpoints, backup location, checks and any gaps.
+State when the only backup copy is on the server. Keep credentials and review
+content out of the report.
