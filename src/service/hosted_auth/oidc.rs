@@ -155,7 +155,7 @@ impl Provider {
             );
             let (issuer, default_label) = match (config.issuer, config.preset) {
                 (Some(issuer), None) => (issuer, "Sign in"),
-                (None, Some(Preset::Google)) => (GOOGLE_ISSUER.to_owned(), "Continue with Google"),
+                (None, Some(Preset::Google)) => (GOOGLE_ISSUER.to_owned(), "Google"),
                 _ => bail!(
                     "OIDC provider {} requires either issuer or preset",
                     config.id
