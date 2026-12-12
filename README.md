@@ -12,20 +12,24 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#start-a-review">Start a review</a> ·
+  <a href="#share-a-review">Sharing</a> ·
   <a href="https://scena.marcos.id/">Website</a> ·
   <a href="https://scena.marcos.id/docs/">Documentation</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-Open a proposal, prototype, or dashboard in Scena and use it in the browser.
-Select a passage or control, leave a comment, and give your agent the thread reference.
-Scena refreshes the open review when the file changes.
+Scena is a local-first tool for making and reviewing standalone HTML with a
+coding agent. Ask your agent to build a proposal, prototype, or interactive
+diagram. Open it in Scena, try it in the browser, and comment on a passage or
+control. Give your agent the thread reference so it can read the feedback in
+context. When the agent saves a change to the local file, the preview refreshes.
 
 ![The River Returns example open in Scena, with the review toolbar visible](docs/assets/the-river-returns-review.webp)
 
-Reviews run on your machine by default. The artifact stays a standalone HTML file
-you can open in a browser, send to someone, or commit to Git.
-To keep reviews online, [deploy a team instance](docs/misc/howto-self-host.md).
+The artifact stays a standalone HTML file. You can open it in a browser, send it
+to someone, or commit it to Git. Scena stores review threads separately.
+[Try the examples in your browser](https://scena.marcos.id/examples/).
+
 Scena is experimental. Commands and storage formats may change.
 
 ## Install
@@ -55,34 +59,48 @@ npx skills add vmarcosp/scena --skill scena
 ```
 
 Restart your agent to load the skill.
-[Platform requirements and skill options](docs/misc/howto-install.md)
+[Platform requirements, skill options, and updates](docs/misc/howto-install.md)
 
 ## Start a review
 
-Ask your coding agent “Use `$scena` to open a sample review on this computer.”
-For your own HTML, give it the file path and say who needs to open the review.
-The Scena skill gives the agent the commands to reach the first review. It can
-also [install the CLI](docs/misc/howto-install.md) if you installed only the skill.
-
-To choose where the review runs yourself, open the terminal wizard.
+Run the terminal wizard and choose **This computer** to open the built-in
+sample. You can review it locally without an account.
 
 ```sh
 scena start
 ```
 
-The wizard uses a built-in sample. Pass a path, such as
-`scena start ./proposal.html`, to review a file. Choose this computer, a private LAN or VPN link, or a hosted
-instance. A hosted instance keeps reviews online while your computer is off.
+To review your own file, run `scena start ./proposal.html`. If you installed the
+skill, you can also ask your coding agent to use `$scena` to open a sample
+review on this computer. The skill includes a document starter and an
+interactive starter for new artifacts.
 
-In the review, choose **Comment** and select a target. Copy the thread reference
-and send it to your agent with the change you want. Use the bottom chevron to
-expand the toolbar if it is collapsed.
+1. Expand the bottom toolbar if it is collapsed. Choose **Comment** and select
+   a passage or control.
+2. Post your comment and copy the thread reference. Send it to your agent with
+   the change you want.
+3. After the agent saves the file, check the updated preview and resolve the
+   thread when you are done.
 
-Run `scena update` to update the CLI. The command restarts a running local
-review server for the current profile. Reopen your reviews after the restart.
+[First review guide](https://scena.marcos.id/docs/start/) ·
+[Agent skill](https://scena.marcos.id/docs/agents/) ·
+[Working with threads](https://scena.marcos.id/docs/threads/)
 
-[Choose where to review](docs/misc/howto-start.md) ·
-[Local reviews](docs/misc/howto-local-review.md) ·
-[Deploy a team instance](docs/misc/howto-self-host.md) ·
-[Repository documentation](docs/readme.md) ·
+## Share a review
+
+| What you need | Where to start |
+| --- | --- |
+| Open a review on another device while your computer is online | Use a [private LAN or VPN link](docs/misc/howto-start.md#choose-who-can-open-the-review). Give other readers a read-only link. |
+| Get feedback from someone outside your network | Create a [named guest invite](docs/misc/howto-local-review.md#invite-a-guest-through-a-quick-tunnel). The invite lets the guest comment while your computer runs Scena. |
+| Keep reviews available when your computer is off | [Deploy a Scena server](https://scena.marcos.id/docs/deploy/) and publish a copy of the HTML. The server keeps the published revisions and shared threads. |
+
+On a server, **Artifacts** lets you browse and search published HTML. **Reviews**
+shows the latest discussion for each artifact and lets you filter for open
+threads. With [authenticated hosting](docs/misc/howto-authenticated-hosting.md),
+you can invite reviewers to an organization and manage access per artifact.
+
+## Project links
+
+[Repository docs](docs/readme.md) ·
+[Development and QA](docs/misc/howto-develop-and-test.md) ·
 [MIT license](LICENSE)
