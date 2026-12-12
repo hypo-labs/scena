@@ -7,6 +7,13 @@ and preview HTTPS origins.
 
 ## Start the fixture
 
+From the repository root, run `scripts/qa-hosted up auth` to build and launch
+the fixture and Scena together. Use the printed directory as `RUN`. The script
+stores the fixture under `$RUN/oidc` and the Scena database under `$RUN/data`.
+Use the app and preview URLs printed by the script.
+
+To start the fixture and Scena separately, use the commands below.
+
 Run the launcher from the repository root on a Linux host with Docker,
 OpenSSL, curl, and Python 3. It imports two local users in Keycloak and
 starts Caddy with a two-day test CA. All endpoints default to loopback.
@@ -24,12 +31,23 @@ target/debug/scena serve --authenticated --data-dir "$RUN/data" \
   --public-url https://localhost:18443 --preview-origin https://127.0.0.2:18444
 ```
 
-Use separate browser contexts for the owner and requester. The private
-run directory contains `scena-realm.json` with the generated test
-accounts. Keep those credentials and the bootstrap code out of the
-evidence. Verify the test CA against each endpoint with curl, or trust it
-in a disposable browser profile. For CLI login, point the client at the
-test CA and use a private Scena profile.
+Use separate browser contexts for the owner and requester. The fixture
+directory contains `scena-realm.json` with the generated test accounts. Keep
+those credentials and the bootstrap code out of the evidence. Verify each
+endpoint with curl and the test CA, and trust the CA in a disposable browser
+profile. For CLI login, point the client at the test CA and use a private
+Scena profile.
+
+For a script-managed run, set the following variables and replace `<app-url>`
+with the printed app URL.
+
+```sh
+export SCENA_REMOTE='<app-url>'
+export SSL_CERT_FILE="$RUN/oidc/ca.pem"
+export SCENA_PROFILE="$RUN/profile"
+```
+
+For a manual run, use the paths and URLs below.
 
 ```sh
 export SCENA_REMOTE=https://localhost:18443
@@ -37,17 +55,29 @@ export SSL_CERT_FILE="$RUN/ca.pem"
 export SCENA_PROFILE="$RUN/cli-profile"
 curl -fsS --cacert "$SSL_CERT_FILE" "$SCENA_REMOTE/healthz"
 curl -fsS --cacert "$SSL_CERT_FILE" https://127.0.0.2:18444/healthz
+```
+
+Sign in as the owner in the browser. Run
+`target/debug/scena hosted bootstrap --data-dir "$RUN/data"` and enter the
+code privately on the app's `/auth/bootstrap` page. Then start CLI login.
+
+```sh
 target/debug/scena auth login --no-browser
-target/debug/scena auth status
 ```
 
 Open the printed URL, approve the CLI flow, and complete provider sign-in.
 Repeat in the same browser while the issuer session is still active. Confirm
 the CLI completes the loopback callback without a second password prompt or
-a blocked form redirect.
-Use `hosted bootstrap` and the app's `/auth/bootstrap` page to assign the
-owner before access QA. Stop the launcher containers using the names it
-prints. [Authenticated hosting guide](howto-authenticated-hosting.md)
+a blocked form redirect. Check the CLI identity and publish a review.
+
+```sh
+target/debug/scena auth status
+target/debug/scena hosted first-review --create-organization "QA Hosted"
+```
+
+Stop a script-managed run with `scripts/qa-hosted down <run-id>`. For a manual
+run, stop Scena and the launcher containers using the names it prints.
+[Authenticated hosting guide](howto-authenticated-hosting.md)
 
 For a migration rehearsal, build the pre-authentication and current
 versions and point the runner to both binaries and a new private directory.
