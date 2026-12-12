@@ -708,14 +708,19 @@ pub(crate) async fn list(conn: &mut SqliteConnection, p: &Principal) -> Result<V
     rows.iter().map(ReviewSummary::from_row).collect()
 }
 
-pub(crate) async fn actor(conn: &mut SqliteConnection, p: &Principal) -> Result<Actor> {
+pub(crate) async fn actor(
+    conn: &mut SqliteConnection,
+    p: &Principal,
+    agent_write: bool,
+) -> Result<Actor> {
     let name: String = sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=?")
         .bind(&p.user_id)
         .fetch_one(&mut *conn)
         .await?;
-    let automation = live(conn, p).await? == "automation";
+    let kind = live(conn, p).await?;
+    let automation = kind == "automation";
     Ok(Actor {
-        role: if automation {
+        role: if automation || (agent_write && kind == "cli") {
             Role::Agent
         } else {
             Role::Reviewer
@@ -735,7 +740,7 @@ pub(crate) async fn create_thread(
     id: &str,
     input: Attempt,
 ) -> Result<Thread> {
-    let actor = actor(conn, p).await?;
+    let actor = actor(conn, p, false).await?;
     Store::create_thread_in(
         conn,
         id,
@@ -759,7 +764,7 @@ pub(crate) async fn agent_comment(
     body: &str,
 ) -> Result<Thread> {
     let attempt = canonical_attempt(attempt)?;
-    let actor = actor(conn, p).await?;
+    let actor = actor(conn, p, true).await?;
     let target = Target::Authored {
         evidence: Evidence {
             label: anchor.clone(),

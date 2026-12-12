@@ -560,6 +560,50 @@ async fn catalog_thumbnail_requires_view_access_and_issues_one_use_tickets() {
 }
 
 #[tokio::test]
+async fn hosted_agent_routes_attribute_cli_comments_and_replies_to_the_accounts_agent() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let token = cli(&f.store, "owner").await;
+    let review = format!("/api/reviews/{}", f.id);
+    let comment = json!({"attempt":Uuid::new_v4(),"anchor":"intro","body":"Agent comment"});
+    let post = |path: String, body: Value| {
+        let req = h.post(&path).bearer_auth(&token).json(&body);
+        async move {
+            req.send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json::<Value>()
+                .await
+                .unwrap()
+        }
+    };
+    let thread = post(format!("{review}/agent/threads"), comment.clone()).await;
+    assert_eq!(thread["actor"]["role"], "agent");
+    assert_eq!(thread["actor"]["name"], "owner");
+    assert_eq!(
+        post(format!("{review}/agent/threads"), comment).await,
+        thread
+    );
+
+    let id = thread["thread"].as_str().unwrap();
+    let path = format!("/api/threads/{}/{id}/agent/replies", f.id);
+    let reply = post(
+        path.clone(),
+        json!({"attempt":Uuid::new_v4(),"body":"Agent reply"}),
+    )
+    .await;
+    assert_eq!(reply["actor"], thread["actor"]);
+
+    // Older CLI agent replies used the same attribution as the regular reply route.
+    let legacy = json!({"attempt":Uuid::new_v4(),"body":"Previous reply"});
+    let previous = post(format!("{review}/threads/{id}/replies"), legacy.clone()).await;
+    assert_eq!(previous["actor"]["role"], "reviewer");
+    assert_eq!(post(path, legacy).await, previous);
+}
+
+#[tokio::test]
 async fn private_http_routes_conceal_other_organizations_and_scope_service_actions() {
     let f = Fixture::new().await;
     let h = Http::start(&f).await;

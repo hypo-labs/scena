@@ -186,7 +186,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
       {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
       {thread.lifecycle === 'resolved' && <p className="my-1 text-xs text-muted">
-        {thread.status_actor ? `Resolved by ${thread.status_actor.name || actorRoles[thread.status_actor.role]}` : 'Resolved'}
+        {thread.status_actor ? `Resolved by ${actorName(thread.status_actor)}` : 'Resolved'}
       </p>}
       {manualReference && <label className="mb-2 grid gap-1 text-xs">Thread reference
         <input className="review-field min-h-11 w-full rounded-control p-2 text-sm phone:text-base touch:text-base"
@@ -203,18 +203,26 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
 
 const displayDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
+function actorName(actor?: Actor) {
+  if (actor?.role === 'agent' && actor.name) return `${actor.name}’s agent`
+  return actor?.name || (actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer'])
+}
+
 function Message({ body, date, actor, reply = false }: { body: string, date: string, actor?: Actor, reply?: boolean }) {
   const timestamp = new Date(date)
   const role = actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer']
-  const name = actor?.name || role
+  const name = actorName(actor)
+  const agent = actor?.role === 'agent'
   return <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
     <span aria-hidden="true" className={'grid size-[26px] place-items-center phone:size-8 rounded-full text-[.6875rem] font-bold text-action ' +
-      (reply ? 'bg-avatar-alt' : 'bg-avatar')}>{name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()}</span>
+      (reply ? 'bg-avatar-alt' : 'bg-avatar')}>
+      {agent ? <Icon name="agent" /> : name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()}
+    </span>
     <div>
       <header className="flex flex-wrap items-baseline justify-between gap-x-2 py-0.5">
         <div className="flex flex-wrap items-baseline gap-x-1.5">
           <strong className="text-[.875rem]">{name}</strong>
-          {actor?.name && <span className="text-xs text-muted">{role}</span>}
+          {actor?.name && !agent && <span className="text-xs text-muted">{role}</span>}
         </div>
         {Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-xs whitespace-nowrap text-muted">
           {displayDate.format(timestamp)}

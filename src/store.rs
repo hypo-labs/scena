@@ -376,7 +376,10 @@ impl Actor {
     fn matches_retry(&self, previous: Option<&Self>) -> bool {
         match previous {
             Some(previous) if self.principal_id.is_some() => {
-                self.principal_id == previous.principal_id && self.role == previous.role
+                // Hosted CLI agent writes used to be stored with the Reviewer role.
+                self.principal_id == previous.principal_id
+                    && (self.role == previous.role
+                        || (self.role == Role::Agent && previous.role == Role::Reviewer))
             }
             Some(previous) => self == previous,
             // Old rows accepted only the unnamed browser write payload.
