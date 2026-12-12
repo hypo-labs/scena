@@ -14,6 +14,8 @@ COPY deploy/fly/*.toml ./deploy/fly/
 COPY deploy/portainer/compose.yaml ./deploy/portainer/
 COPY deploy/private/compose.yaml ./deploy/private/
 COPY --from=web /app/web/dist ./web/dist
+COPY --from=web /app/web/src/assets ./web/src/assets
+COPY --from=web /app/web/src/access/gate* ./web/src/access/
 ARG CARGO_BUILD_JOBS=2
 RUN cargo build --release --locked --jobs "$CARGO_BUILD_JOBS"
 

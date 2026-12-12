@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { ArrowDownWideNarrow, LayoutGrid, Plus, Rows3, Search } from 'lucide-react'
 import type { HostedAccount } from '../access/hosted-app'
 import { isRecord } from '../preview/preview-protocol'
-import { ReviewButton } from '../ui/review-controls'
-import { BrandBar } from '../ui/review-theme'
+import { ArtifactItem } from './artifact-item'
+import { IconButton, ReviewButton } from '../ui/review-controls'
+import { CatalogHeader, useReviewTheme } from '../ui/review-theme'
 
-type ReviewSummary = {
+export type ReviewSummary = {
+  latest_message?: string | null
   review: string
   title: string
   revision: string
@@ -15,27 +18,25 @@ type ReviewSummary = {
   updated_at: string
 }
 
-function formatTime(iso: string) {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return date.toLocaleString(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  })
-}
-
 function validReviewSummary(value: unknown): value is ReviewSummary {
-  return isRecord(value) && typeof value.review === 'string' && typeof value.title === 'string' &&
+  return isRecord(value) && (value.latest_message == null || typeof value.latest_message === 'string') &&
+    typeof value.review === 'string' && typeof value.title === 'string' &&
     typeof value.revision === 'string' && typeof value.version === 'number' &&
     typeof value.open_threads === 'number' && typeof value.total_threads === 'number' &&
     typeof value.updated_at === 'string'
 }
 
 export function CatalogApp({ account }: { account?: HostedAccount }) {
+  const { theme, choose } = useReviewTheme()
   const [reviews, setReviews] = useState<ReviewSummary[]>()
   const [error, setError] = useState('')
+  const [publishError, setPublishError] = useState('')
   const [publishing, setPublishing] = useState(false)
+  const [conversations, setConversations] = useState(false)
+  const [compact, setCompact] = useState(false)
+  const [openOnly, setOpenOnly] = useState(false)
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState('Recent')
   const authenticated = !!account
   const sessionEnded = useEffectEvent(() => account?.onSessionEnded())
   const fileInput = useRef<HTMLInputElement>(null)
@@ -60,7 +61,6 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
 
   useEffect(() => {
     void load()
-    if (!authenticated) return
     const reload = () => { if (document.visibilityState === 'visible') void load() }
     const timer = window.setInterval(reload, 5000)
     document.addEventListener('visibilitychange', reload)
@@ -68,12 +68,12 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', reload)
     }
-  }, [authenticated, load])
+  }, [load])
 
   async function handleFile(file: File | undefined) {
     if (!file) return
     setPublishing(true)
-    setError('')
+    setPublishError('')
     try {
       const html = await file.text()
       const title = file.name.replace(/\.html?$/i, '').trim() || undefined
@@ -89,116 +89,102 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       const created = await response.json() as { review_id: string }
       location.href = `/reviews/${created.review_id}`
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to publish HTML')
+      setPublishError(err instanceof Error ? err.message : 'Failed to publish HTML')
     } finally {
       setPublishing(false)
       if (fileInput.current) fileInput.current.value = ''
     }
   }
 
-  const origin = location.origin
+  const discussions = reviews?.filter(item => item.total_threads > 0)
+  const search = query.trim().toLocaleLowerCase()
+  const shown = (conversations ? discussions : reviews)?.filter(item =>
+    (!conversations || !openOnly || item.open_threads > 0) && item.title.toLocaleLowerCase().includes(search)) ?? []
+  if (sort === 'Title') shown.sort((a, b) => a.title.localeCompare(b.title))
+  if (sort === 'Oldest') shown.reverse()
+  const view = conversations ? 'reviews' : compact ? 'list' : 'gallery'
 
   return (
-    <div className="h-dvh overflow-y-auto bg-frame text-ink">
-      <BrandBar compact={authenticated}>
-        {account && <div className="flex min-w-0 items-center gap-3">
-          <span className="truncate text-sm text-muted">{account.session.user.name || account.session.user.email}</span>
-          <ReviewButton className="shrink-0 text-sm" onClick={account.onSignOut}>Sign out</ReviewButton>
+    <div className="catalog h-dvh overflow-y-auto">
+      <CatalogHeader account={account}>
+        {!account && <>
+          <input ref={fileInput} type="file" accept=".html,.htm,text/html" className="hidden"
+            onChange={event => void handleFile(event.target.files?.[0])} />
+          <ReviewButton disabled={publishing} aria-label="Publish HTML" title="Publish HTML"
+            className="grid place-items-center" onClick={() => fileInput.current?.click()}>
+            <Plus size={19} strokeWidth={1.6} />
+          </ReviewButton>
+          <IconButton icon={theme === 'dark' ? 'sun' : 'moon'}
+            label={theme === 'dark' ? 'Light controls' : 'Dark controls'}
+            onClick={() => choose(theme === 'dark' ? 'light' : 'dark')} />
+        </>}
+      </CatalogHeader>
+      <main className="mx-auto max-w-[1240px] px-5 pt-6 pb-20 sm:px-8 sm:pt-10 lg:px-12">
+        <header className="mb-3 flex flex-col gap-5 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
+          <h1 className="m-0 font-heading text-[2.625rem] leading-[1.06] font-[495] tracking-[-.038em] sm:text-[3.5rem]">
+            {authenticated ? 'Your' : 'Private'} <em className="font-[445] text-[var(--margin-rust)]">
+              {conversations ? 'reviews' : 'artifacts'}
+            </em>
+          </h1>
+          {!!reviews?.length && <label className="catalog-search flex h-11 w-full items-center gap-2.5 rounded-full border border-solid border-border px-4 sm:max-w-[275px]">
+            <Search aria-hidden="true" size={18} strokeWidth={1.6} className="shrink-0 text-muted" />
+            <input type="search" aria-label="Search by title" placeholder="Search by title"
+              value={query} onChange={event => setQuery(event.target.value)} />
+          </label>}
+        </header>
+        {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
+        {publishError && <p role="alert" className="text-sm text-accent">{publishError}</p>}
+        {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent">
+          {reviews ? error : 'Could not load artifacts.'}
+          <ReviewButton onClick={() => void load()}>Try again</ReviewButton>
         </div>}
-      </BrandBar>
-      <main className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-solid border-border pb-5">
-          <div>
-            <h1 className="review-heading m-0 text-ink">Reviews</h1>
-            <p className="mt-1 mb-0 text-sm text-muted">
-              {authenticated ? null : 'Hosted artifact reviews on private network'}
-              {reviews ? `${authenticated ? '' : ' · '}${reviews.length} ${reviews.length === 1 ? 'review' : 'reviews'}` : ''}
-            </p>
-          </div>
-          {!account && <div className="flex items-center gap-2">
-            <input
-              ref={fileInput}
-              type="file"
-              accept=".html,.htm,text/html"
-              className="hidden"
-              onChange={e => void handleFile(e.target.files?.[0])}
-            />
-            <ReviewButton type="button" primary disabled={publishing} onClick={() => fileInput.current?.click()}
-              className="px-4 text-sm">
+        {!reviews && !error && <p role="status" className="text-muted">Loading artifacts…</p>}
+        {reviews && reviews.length === 0 && <section className="py-16 text-center">
+          <h2 className="review-heading">{authenticated ? 'No artifacts available' : 'No artifacts published yet'}</h2>
+          {authenticated ? <p>Open a shared link to request access.</p> : <>
+            <ReviewButton primary disabled={publishing} onClick={() => fileInput.current?.click()}>
               {publishing ? 'Publishing…' : 'Publish HTML'}
             </ReviewButton>
+            <p>Or publish a standalone HTML file from your workspace.</p>
+            <code className="text-sm [overflow-wrap:anywhere]">scena publish ./artifact.html --remote {location.origin}</code>
+          </>}
+        </section>}
+        {!!reviews?.length && <>
+          <div className="catalog-tools flex flex-wrap items-center justify-between border-0 border-b border-solid border-border">
+            <div role="group" aria-label="Catalog view" className="flex gap-3 sm:gap-6">
+              <ReviewButton className="catalog-tab" aria-pressed={!conversations} onClick={() => setConversations(false)}>
+                Artifacts <span>{reviews.length}</span>
+              </ReviewButton>
+              <ReviewButton className="catalog-tab" aria-pressed={conversations} onClick={() => setConversations(true)}>
+                Reviews <span>{discussions?.length}</span>
+              </ReviewButton>
+            </div>
+            <div className="flex items-center gap-1">
+              <label className="relative inline-flex min-h-11 items-center gap-1.5 px-1 text-muted">
+                <ArrowDownWideNarrow size={17} strokeWidth={1.6} aria-hidden="true" className="max-sm:hidden" />
+                {sort}
+                <select aria-label="Sort by" className="absolute inset-0 w-full cursor-pointer opacity-0"
+                  value={sort} onChange={event => setSort(event.target.value)}>
+                  <option>Recent</option><option>Oldest</option><option>Title</option>
+                </select>
+              </label>
+              {conversations
+                ? <ReviewButton className="px-1" aria-pressed={openOnly} onClick={() => setOpenOnly(!openOnly)}>Open only</ReviewButton>
+                : <ReviewButton className="grid place-items-center" onClick={() => setCompact(!compact)}
+                    aria-label={compact ? 'Show gallery' : 'Compact list'} title={compact ? 'Show gallery' : 'Compact list'}>
+                    {compact ? <LayoutGrid size={18} strokeWidth={1.6} /> : <Rows3 size={18} strokeWidth={1.6} />}
+                  </ReviewButton>}
+            </div>
+          </div>
+          {shown.length ? <ul className="m-0 grid list-none px-0" data-catalog={view}>
+            {shown.map(item => <ArtifactItem key={item.review} item={item} view={view} />)}
+          </ul> : <div className="py-12 text-center">
+            <p role="status">{conversations && !discussions?.length
+              ? 'Reviews appear here after the first comment.'
+              : 'No matching ' + (conversations ? 'reviews.' : 'artifacts.')}</p>
+            {(query || openOnly) && <ReviewButton onClick={() => { setQuery(''); setOpenOnly(false) }}>Clear filters</ReviewButton>}
           </div>}
-        </header>
-
-        {account?.signOutError && <p role="alert" className="text-sm text-accent">Could not sign out. Try again.</p>}
-        {error && (
-          <div role="alert" className="rounded-surface border border-solid border-border bg-panel px-4 py-3 text-sm text-accent">
-            {error}
-          </div>
-        )}
-
-        {!reviews && !error && (
-          <div className="rounded-surface border border-solid border-border bg-panel px-4 py-8 text-center text-sm text-muted">
-            Loading reviews…
-          </div>
-        )}
-
-        {reviews && reviews.length === 0 && (
-          <div className="rounded-surface border border-solid border-border bg-panel p-6">
-            <h2 className="review-heading m-0 text-ink">{authenticated ? 'No reviews available' : 'No artifacts published yet'}</h2>
-            {authenticated ? <p className="mt-2 mb-0 text-sm text-muted">Open a review link to request access.</p> : <>
-            <p className="mt-2 mb-4 text-sm text-muted">
-              Upload a standalone HTML file with the button above, or publish from your workspace CLI:
-            </p>
-            <pre className="m-0 overflow-x-auto rounded-control border border-solid border-border bg-field p-3 text-xs text-ink">
-              {`scena publish ./artifact.html --remote ${origin}`}
-            </pre>
-            </>}
-          </div>
-        )}
-
-        {reviews && reviews.length > 0 && (
-          <ul className="m-0 flex list-none flex-col gap-3 p-0">
-            {reviews.map(item => (
-              <li
-                key={item.review}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-surface border border-solid border-border bg-panel p-4"
-              >
-                <div className="min-w-0 flex-1">
-                  <a
-                    href={`/reviews/${item.review}`}
-                    className="block truncate text-base font-medium text-ink no-underline hover:underline"
-                  >
-                    {item.title}
-                  </a>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted tabular-nums">
-                    <span>v{item.version}</span>
-                    <span>
-                      {item.open_threads} open / {item.total_threads} {item.total_threads === 1 ? 'thread' : 'threads'}
-                    </span>
-                    <span title={item.revision}>rev {item.revision.slice(0, 8)}</span>
-                    <span title={item.review}>id {item.review.slice(0, 8)}</span>
-                    {item.updated_at && <span>{formatTime(item.updated_at)}</span>}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <a
-                    href={`/reviews/${item.review}`}
-                    className="inline-flex min-h-11 items-center rounded-control border border-solid border-border bg-field px-3 text-xs font-medium text-ink no-underline hover:bg-active"
-                  >
-                    Open
-                  </a>
-                  <a
-                    href={`/api/reviews/${item.review}/export`}
-                    className="inline-flex min-h-11 items-center rounded-control border border-solid border-border bg-field px-3 text-xs font-medium text-ink no-underline hover:bg-active"
-                  >
-                    Download
-                  </a>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+        </>}
       </main>
     </div>
   )

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { isRecord } from '../preview/preview-protocol'
-import { ReviewButton } from '../ui/review-controls'
-import { BrandBar } from '../ui/review-theme'
+import { AccessButton, AccessGate } from '../access/access-gate'
 
 const credential = /^[0-9a-f]{32}\.[0-9a-f]{64}$/
 const api = '/api' + location.pathname
@@ -21,7 +20,7 @@ if (guest) {
     if (token !== sessionStorage.getItem(inviteKey)) sessionStorage.removeItem(sessionKey)
     sessionStorage.setItem(inviteKey, token)
   }
-  if (location.hash) history.replaceState(null, '', location.pathname)
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
   window.addEventListener('hashchange', () => {
     if (readInvite()) location.reload()
   })
@@ -62,38 +61,33 @@ export function GuestGate({ access, onUnlock }: { access: 'pin' | 'denied', onUn
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  return <div className="flex h-dvh flex-col overflow-auto bg-frame">
-    <BrandBar />
-    <main className="grid flex-1 place-items-center p-4">
-      <section className="grid w-full max-w-sm gap-3 rounded-surface border border-solid border-border bg-panel p-6">
-        <h1 className="review-heading m-0">{access === 'pin' ? 'Unlock review' : 'Invite unavailable'}</h1>
-        {access === 'pin' ? <form className="grid gap-3" onSubmit={async event => {
-          event.preventDefault()
-          if (busy) return
-          setBusy(true)
-          setError('')
-          try {
-            const message = await unlockGuest(pin)
-            if (message) setError(message)
-            else onUnlock()
-          } catch {
-            setError('Could not unlock this review.')
-          } finally {
-            setBusy(false)
-          }
-        }}>
-          <label className="grid gap-1 text-sm">
-            <span>Six-digit PIN</span>
-            <input type="text" inputMode="numeric" autoComplete="off" maxLength={6}
-              className="review-field min-h-11 w-full rounded-control px-2 text-base"
-              value={pin} onChange={event => setPin(event.target.value.replace(/[^0-9]/g, ''))} />
-          </label>
-          {error && <p role="status" className="m-0 text-sm">{error}</p>}
-          <ReviewButton primary type="submit" disabled={busy || pin.length !== 6}>Unlock</ReviewButton>
-        </form> : <p className="m-0 text-sm text-muted">Ask the review owner for an active invite link.</p>}
-      </section>
-    </main>
-  </div>
+  if (access === 'denied') return <AccessGate heading="Invite" emphasis="unavailable"
+    description="Ask the review owner for an active invite link." />
+
+  return <AccessGate heading="Unlock" emphasis="review" description="Enter the six-digit PIN from the review owner.">
+    <form onSubmit={async event => {
+      event.preventDefault()
+      if (busy || pin.length !== 6) return
+      setBusy(true)
+      setError('')
+      try {
+        const message = await unlockGuest(pin)
+        if (message) setError(message)
+        else onUnlock()
+      } catch {
+        setError('Could not unlock this review.')
+      } finally {
+        setBusy(false)
+      }
+    }}>
+      <label htmlFor="guest-pin">Six-digit PIN</label>
+      <input id="guest-pin" type="text" inputMode="numeric" autoComplete="off" maxLength={6}
+        className="access-gate-field" aria-invalid={Boolean(error)} aria-describedby={error ? 'guest-pin-error' : undefined}
+        value={pin} onChange={event => setPin(event.target.value.replace(/[^0-9]/g, ''))} />
+      {error && <p id="guest-pin-error" role="alert" className="access-gate-error">{error}</p>}
+      <AccessButton type="submit" disabled={busy || pin.length !== 6}>Unlock</AccessButton>
+    </form>
+  </AccessGate>
 }
 
 export function useGuestPreview(path: string | undefined, generation: string) {

@@ -78,7 +78,7 @@ const api = '/api' + location.pathname
 // The owner supplies a review-scoped capability in the launch URL fragment.
 if (!guest && !authenticated && /^#[0-9a-f]{64}$/.test(location.hash)) {
   sessionStorage.setItem(api, location.hash.slice(1))
-  history.replaceState(null, '', location.pathname)
+  history.replaceState(null, '', location.pathname + location.search)
 }
 const authority = authenticated ? null : sessionStorage.getItem(api)
 export const hosted = authenticated || document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'hosted'

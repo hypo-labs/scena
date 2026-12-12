@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 96" role="img" aria-label="The review app and the isolated HTML preview connect to the same Scena server.">
+  <defs>
+    <g id="network-window">
+      <path d="M2 0h46v1h2v31h-2v2H2v-2H0V1h2z"/>
+      <path fill="#e5a377" d="M2 2h46v30H2z"/>
+      <path fill="#ffdbab" d="M2 2h45v29H2z"/>
+      <path fill="#fff8df" d="M2 2h45v1H3v27H2z"/>
+      <path d="M4 4h2v2H4zm4 0h2v2H8zm4 0h2v2h-2zM1 7h48v2H1z"/>
+      <path fill="#fff6dc" d="M2 9h46v22H2z"/>
+    </g>
+    <path id="network-cables" d="M52 22h12v2h2v2h2v28m40-32H96v2h-2v2h-2v28"/>
+  </defs>
+  <g fill="#48291f" shape-rendering="crispEdges">
+    <g fill="none">
+      <use href="#network-cables" stroke="#48291f" stroke-width="4"/>
+      <use href="#network-cables" stroke="#e96b31" stroke-width="2"/>
+    </g>
+    <g transform="translate(4 3)">
+      <use href="#network-window"/>
+      <!-- A pinned comment and its reply -->
+      <path d="M6 13h2v-1h5v1h2v5h-2v1h-2v2H9v-2H8v-1H6z"/>
+      <path fill="#ff8050" d="M8 14h5v3H8z"/>
+      <path d="M18 13h24v2H18zm0 4h16v2H18z"/>
+      <path fill="#ba7952" d="M10 23h2v2h4v2h-6z"/>
+      <path d="M19 22h6v6h-6zm9 2h15v2H28z"/>
+      <path fill="#a6cf86" d="M20 23h4v4h-4z"/>
+    </g>
+    <g transform="translate(106 3)">
+      <use href="#network-window"/>
+      <!-- The landscape inside the HTML preview -->
+      <path fill="#ffdbab" d="M2 9h46v22H2z"/>
+      <path fill="#e96b31" d="M34 12h5v1h1v1h1v5h-1v1h-1v1h-5v-1h-1v-1h-1v-5h1v-1h1z"/>
+      <path fill="#b56c48" d="M2 24h4v-2h3v-2h3v-2h3v-2h4v2h3v2h3v2h3v2h6v2H2z"/>
+      <path fill="#82925d" d="M2 26h16v-2h5v-2h4v-2h4v2h4v2h6v2h7v5H2z"/>
+      <path fill="#fff6dc" d="M18 25h11v1h-4v1h7v2h4v2H24v-2h3v-1h-6v-2h-3z"/>
+      <path d="M2 28h5v-2H5v-2h2v-3h2v-3h2v3h2v3h2v2h-2v2h6v3H2zm36 1v-2h2v-3h2v-2h2v2h2v3h2v4H36v-2z"/>
+    </g>
+    <image href="/assets/homelab.svg" x="57" y="44" width="76" height="42"/>
+  </g>
+  <g fill="currentColor" text-anchor="middle" font-size="6.5" font-weight="600">
+    <text x="29" y="46">Review app</text>
+    <text x="131" y="46">Preview</text>
+    <text x="80" y="93">Scena server</text>
+  </g>
+</svg>

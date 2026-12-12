@@ -4,7 +4,10 @@ import darkMark from '../assets/scena-lockup-dark.svg?raw'
 import lightMark from '../assets/scena-lockup-light.svg?raw'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
-import { IconButton } from './review-controls'
+import { Menu } from '@base-ui/react/menu'
+import type { HostedAccount } from '../access/hosted-app'
+import { buttonClass } from './review-controls'
+import { menuItem, menuPopup } from './menu'
 
 type Theme = 'light' | 'dark'
 const themeKey = 'scena/review-theme'
@@ -46,22 +49,48 @@ export function useReviewTheme() {
   return useContext(ThemeContext)
 }
 
-export function BrandBar({ compact = false, children }: { compact?: boolean, children?: ReactNode }) {
-  const { theme, automatic, choose } = useReviewTheme()
-  return <header className={'brand-bar flex shrink-0 items-center justify-between gap-3 ' +
-    (compact ? 'brand-bar-compact' : 'border-0 border-b border-solid border-border bg-panel')}>
-    {compact ? <img className="block shrink-0" src={theme === 'dark' ? darkSymbol : lightSymbol}
-      width={25} height={25} alt="Scena" /> : <span role="img" aria-label="Scena" className="brand-lockup block shrink-0">
-      <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: theme === 'dark' ? darkMark : lightMark }} />
-    </span>}
-    {children}
-    {!automatic && <div role="group" aria-label="Review theme" className="theme-picker flex shrink-0 gap-0.5 rounded-control border border-solid border-border p-0.5">
-      <IconButton icon="sun" label="Light" aria-pressed={theme === 'light'} onClick={() => choose('light')}>
-        <span className="max-[375px]:sr-only">Light</span>
-      </IconButton>
-      <IconButton icon="moon" label="Dark" aria-pressed={theme === 'dark'} onClick={() => choose('dark')}>
-        <span className="max-[375px]:sr-only">Dark</span>
-      </IconButton>
-    </div>}
+export function BrandLockup() {
+  const { theme } = useReviewTheme()
+  return <span role="img" aria-label="Scena" className="brand-lockup inline-block">
+    <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: theme === 'dark' ? darkMark : lightMark }} />
+  </span>
+}
+
+function AccountMenu({ account }: { account: HostedAccount }) {
+  const { name, email } = account.session.user
+  const label = name || email || 'Account'
+  const initials = label.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()
+  return <Menu.Root>
+    <Menu.Trigger className={buttonClass + ' grid place-items-center px-0 py-0'} aria-label={'Account · ' + label}>
+      <span aria-hidden="true" className="grid size-[26px] place-items-center rounded-full bg-avatar text-[11px] font-[650] text-action">
+        {initials}
+      </span>
+    </Menu.Trigger>
+    <Menu.Portal>
+      <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-20">
+        <Menu.Popup className={menuPopup}>
+          <div className="access-menu-account">
+            <strong>{label}</strong>
+            {name && email && <span>{email}</span>}
+          </div>
+          <Menu.Item className={menuItem} onClick={account.onSignOut}>Sign out</Menu.Item>
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>
+}
+
+export function CatalogHeader({ account, children }: {
+  account?: HostedAccount, children?: ReactNode,
+}) {
+  const { theme } = useReviewTheme()
+  return <header className="brand-bar flex shrink-0 items-center justify-between">
+    <a href="/" aria-label="Scena · All artifacts" className="grid size-11 place-items-center rounded-control">
+      <img src={theme === 'dark' ? darkSymbol : lightSymbol} width={26} height={22} alt="Scena" />
+    </a>
+    <div className="flex items-center">
+      {children}
+      {account && <AccountMenu account={account} />}
+    </div>
   </header>
 }

@@ -351,6 +351,10 @@ article img,
   margin: 1.8em 0;
   overflow: auto;
 }
+.topology svg {
+  max-width: 480px;
+  margin-inline: auto;
+}
 figcaption {
   margin-top: 0.8em;
   color: var(--muted);

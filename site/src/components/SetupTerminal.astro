@@ -3,14 +3,14 @@ import SetupSnippet from "./SetupSnippet.astro";
 import { install } from "../../content.ts";
 
 interface Props {
-  target: "local" | "homelab";
+  target: "local" | "server";
 }
 
 const local = Astro.props.target === "local";
 const skill = local ? "scena" : "scena-self-host";
 const prompt = local
-  ? "Use the scena skill to open a sample review here. Show me how to add a comment."
-  : "Use scena-self-host to set up Scena in my homelab with Docker Compose. Show me who can connect before you deploy.";
+  ? "Use the scena skill to install Scena if needed. Open a sample review here and show me how to comment."
+  : "Use scena-self-host to choose a recipe for my server and set up Scena. Show me who can connect before you deploy.";
 ---
 <div class="terminal">
   <div class="bar">
@@ -24,7 +24,7 @@ const prompt = local
       </svg>
     </button>
   </div>
-  <SetupSnippet label="Run in your terminal" action={`Copy install command for ${skill}`}>
+  <SetupSnippet label="Install the skill" action={`Copy install command for ${skill}`}>
     <span>npx</span> skills add vmarcosp/scena{" "}<span>--skill {skill}</span>
   </SetupSnippet>
   <SetupSnippet prompt label="Restart your agent and paste" action={`Copy prompt for ${skill}`}>
@@ -38,6 +38,7 @@ const prompt = local
           {command}
         </SetupSnippet>
       ))}
+      <a href="/docs/install/">Installation guide</a>
     </details>
   )}
 </div>

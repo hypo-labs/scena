@@ -122,6 +122,50 @@ pub struct ReviewSummary {
     pub total_threads: i64,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub latest_message: Option<String>,
+}
+
+macro_rules! review_summary_query {
+    ($($access_filter:literal)?) => {
+        concat!(
+            "SELECT r.review, COALESCE(r.title, 'Untitled artifact') AS title, r.revision, r.version,
+                    COALESCE(r.created_at, '') AS created_at, COALESCE(r.updated_at, '') AS updated_at,
+                    (SELECT COUNT(*) FROM threads t WHERE t.review = r.review) AS total_threads,
+                    (SELECT COUNT(*) FROM threads t WHERE t.review = r.review AND t.lifecycle = 'open') AS open_threads,
+                    (SELECT body FROM (
+                         SELECT body, created_at, 0 AS is_reply, rowid AS message_order FROM threads WHERE review = r.review
+                         UNION ALL
+                         SELECT body, created_at, 1 AS is_reply, sequence AS message_order FROM replies WHERE review = r.review
+                     ) ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message
+             FROM registrations r ",
+            $($access_filter,)?
+            " ORDER BY COALESCE(r.updated_at, '') DESC, r.rowid DESC",
+        )
+    };
+}
+use review_summary_query;
+
+impl ReviewSummary {
+    fn from_row(row: &SqliteRow) -> Result<Self> {
+        let latest_message: Option<String> = row.try_get("latest_message")?;
+        Ok(Self {
+            review: row.try_get("review")?,
+            title: row.try_get("title")?,
+            revision: row.try_get("revision")?,
+            version: row.try_get("version")?,
+            open_threads: row.try_get("open_threads")?,
+            total_threads: row.try_get("total_threads")?,
+            created_at: row.try_get("created_at")?,
+            updated_at: row.try_get("updated_at")?,
+            latest_message: latest_message.map(|mut body| {
+                if let Some((end, _)) = body.char_indices().nth(180) {
+                    body.truncate(end);
+                }
+                body
+            }),
+        })
+    }
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -819,32 +863,10 @@ impl Store {
     }
 
     pub async fn list_reviews(&self) -> Result<Vec<ReviewSummary>> {
-        let rows = sqlx::query(
-            "SELECT r.review, COALESCE(r.title, 'Untitled artifact') AS title, r.revision, r.version,
-                    COALESCE(r.created_at, '') AS created_at, COALESCE(r.updated_at, '') AS updated_at,
-                    COUNT(t.thread) AS total_threads,
-                    COALESCE(SUM(CASE WHEN t.lifecycle='open' THEN 1 ELSE 0 END), 0) AS open_threads
-             FROM registrations r
-             LEFT JOIN threads t ON t.review = r.review
-             GROUP BY r.review
-             ORDER BY COALESCE(r.updated_at, '') DESC, r.rowid DESC",
-        )
-        .fetch_all(&self.0)
-        .await?;
-        rows.iter()
-            .map(|row| {
-                Ok(ReviewSummary {
-                    review: row.try_get("review")?,
-                    title: row.try_get("title")?,
-                    revision: row.try_get("revision")?,
-                    version: row.try_get("version")?,
-                    open_threads: row.try_get("open_threads")?,
-                    total_threads: row.try_get("total_threads")?,
-                    created_at: row.try_get("created_at")?,
-                    updated_at: row.try_get("updated_at")?,
-                })
-            })
-            .collect()
+        let rows = sqlx::query(review_summary_query!())
+            .fetch_all(&self.0)
+            .await?;
+        rows.iter().map(ReviewSummary::from_row).collect()
     }
 
     pub async fn export_html(&self, review: &str) -> Result<(String, String)> {
@@ -865,6 +887,15 @@ impl Store {
         let review = snapshot_in(&mut tx, id).await?;
         tx.commit().await?;
         Ok(review)
+    }
+
+    pub async fn preview_revision(&self, review: &str) -> Result<(String, String)> {
+        Ok(
+            sqlx::query_as("SELECT artifact, revision FROM registrations WHERE review=?")
+                .bind(review)
+                .fetch_one(&self.0)
+                .await?,
+        )
     }
 
     pub async fn preview(&self, artifact: &str, revision: &str) -> Result<(String, usize)> {
@@ -1338,6 +1369,44 @@ async fn snapshot_in(conn: &mut SqliteConnection, id: &str) -> Result<Review> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn review_summaries_use_latest_message_time_across_threads() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_hosted(directory.path()).await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO registrations(artifact,review,path,revision)
+             VALUES('a','review',X'61','rev'),('b','empty',X'62','rev');
+             INSERT INTO threads(review,thread,attempt,revision,target,body,created_at,updated_at)
+             VALUES('review','first','a','rev','{}','First','2026-01-01T00:00:00.000Z','2026-01-05T00:00:00.000Z'),
+                   ('review','second','b','rev','{}','Second','2026-01-02T00:00:00.000Z','2026-01-02T00:00:00.000Z');
+             INSERT INTO replies(review,thread,id,attempt,body,created_at)
+             VALUES('review','second','earlier','c','Earlier reply','2026-01-03T00:00:00.000Z');",
+        )
+        .execute(&store.0)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO replies(review,thread,id,attempt,body,created_at)
+             VALUES('review','first','latest','d',?,'2026-01-04T00:00:00.000Z')",
+        )
+        .bind("🦀".repeat(181))
+        .execute(&store.0)
+        .await
+        .unwrap();
+
+        let summaries = store.list_reviews().await.unwrap();
+        let review = summaries.iter().find(|r| r.review == "review").unwrap();
+        assert_eq!(review.total_threads, 2);
+        assert_eq!(review.latest_message, Some("🦀".repeat(180)));
+        let empty = summaries.iter().find(|r| r.review == "empty").unwrap();
+        assert_eq!(empty.latest_message, None);
+
+        let mut legacy = serde_json::to_value(review).unwrap();
+        legacy.as_object_mut().unwrap().remove("latest_message");
+        let legacy: ReviewSummary = serde_json::from_value(legacy).unwrap();
+        assert_eq!(legacy.latest_message, None);
+    }
 
     #[tokio::test]
     async fn storage_mode_survives_reopen_and_rejects_the_other_mode() {

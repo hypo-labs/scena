@@ -62,11 +62,15 @@ function ReviewSurface({ state, account, onObserve }: {
   const canManageThreads = account ? review?.capabilities?.edit === true : !guest && !readOnly
   const canManageAccess = review?.capabilities?.manage_access === true
   const [managingAccess, setManagingAccess] = useState(false)
-  const [view, setView] = useState<View>({ page: 'closed' })
-  const [expanded, setExpanded] = useState<boolean>()
+  const [linkedFilter] = useState<Filter | null>(() => {
+    const value = new URLSearchParams(location.search).get('threads')
+    return value === 'open' || value === 'resolved' ? value : null
+  })
+  const [view, setView] = useState<View>({ page: linkedFilter ? 'list' : 'closed' })
+  const [expanded, setExpanded] = useState(Boolean(linkedFilter))
   const [phone, setPhone] = useState(() => window.matchMedia(phoneLayout).matches)
   const [size, setSize] = useState<DrawerSize>('medium')
-  const [filter, setFilter] = useState<Filter>('open')
+  const [filter, setFilter] = useState<Filter>(linkedFilter ?? 'open')
   const [query, setQuery] = useState('')
   const [pick, setPick] = useState<Pick | null>(null)
   const [replacement, setReplacement] = useState<Pick | null>(null)
@@ -76,14 +80,15 @@ function ReviewSurface({ state, account, onObserve }: {
   const [undo, setUndo] = useState<Undo>()
   const [space, setSpace] = useState<PreviewSpace>(emptySpace)
   const mutation = useRef(false)
-  const shell = useRef<HTMLElement>(null)
-  const stage = useRef<HTMLDivElement>(null)
+  const shell = useRef<HTMLDivElement>(null)
+  const stage = useRef<HTMLElement>(null)
   const previewRegion = useRef<HTMLDivElement>(null)
   const drawerElement = useRef<HTMLDialogElement>(null)
   const focusComment = useRef(false)
   const inspectButton = useRef<HTMLButtonElement>(null)
   const nameOpener = useRef<HTMLButtonElement | null>(null)
   const expandButton = useRef<HTMLButtonElement>(null)
+  const focusExpanded = useRef(false)
   const threadsButton = useRef<HTMLButtonElement>(null)
   const optionsButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -138,7 +143,7 @@ function ReviewSurface({ state, account, onObserve }: {
     return () => { onObserve.current = null }
   }, [onObserve, preview, review])
   const ready = !preview.closed && preview.phase.state === 'ready'
-  const drawer = view.page === 'list' || view.page === 'compose' ||
+  const drawer = (view.page === 'list' && !!review) || view.page === 'compose' ||
     !!thread && (view.page === 'conversation' || view.page === 'replace')
   const inspecting = preview.mode !== 'browse'
   const showIdentity = !account && !guest && !readOnly && !!review && identity.editing && view.page === 'closed' && !inspecting
@@ -146,9 +151,16 @@ function ReviewSurface({ state, account, onObserve }: {
   const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
   const canUndo = canManageThreads && undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
-  const controlsOpen = expanded ?? !phone
+  const controlsOpen = expanded && (view.page !== 'list' || !!review)
   const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
+
+  useLayoutEffect(() => {
+    if (!controlsOpen || !focusExpanded.current) return
+    focusExpanded.current = false
+    const control = canPick ? inspectButton.current : threadsButton.current
+    control?.focus({ preventScroll: true })
+  }, [controlsOpen, canPick])
 
   useLayoutEffect(() => {
     const media = window.matchMedia(phoneLayout)
@@ -215,7 +227,7 @@ function ReviewSurface({ state, account, onObserve }: {
     observer.observe(surface)
     for (const element of occluders) observer.observe(element)
     return () => observer.disconnect()
-  }, [drawer, phone, expanded, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess])
+  }, [drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess])
 
   useLayoutEffect(() => {
     const previous = priorView.current
@@ -433,7 +445,7 @@ function ReviewSurface({ state, account, onObserve }: {
     } else openList()
   }
 
-  const pane = view.page === 'list' ? {
+  const pane = review && view.page === 'list' ? {
     page: 'list' as const, filter, query, threads: numbered, scrollRef: list,
     onFilter: (next: Filter) => {
       if (next === filter) return
@@ -467,7 +479,7 @@ function ReviewSurface({ state, account, onObserve }: {
       event.preventDefault()
       preview.changeMode('browse', false)
       finishInspect()
-    } else if (drawer || view.page === 'reveal') {
+    } else if (view.page !== 'closed') {
       event.preventDefault()
       closeDrawer()
     } else if (controlsOpen) {
@@ -485,14 +497,14 @@ function ReviewSurface({ state, account, onObserve }: {
     {canUndo && <ReviewButton disabled={pending} onClick={() => void lifecycle(undoThread, undo.previous, undo.version)}>Undo</ReviewButton>}
   </div>
 
-  return <main ref={shell} className="review-shell" onKeyDown={onEscape}>
-    <div ref={stage} className="review-stage relative isolate min-h-0 flex-1">
+  return <div ref={shell} className="review-shell">
+    <main ref={stage} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onEscape}>
       <section aria-label="Artifact canvas"
         className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field">
         <div ref={previewRegion} className="relative min-h-0 flex-1">
           <ArtifactPreview src={previewSrc} bridge={preview} threads={numbered} activeThread={selected}
             attachmentOutline={preview.attachmentOutline}
-            space={space} showPins={!inspecting && view.page !== 'compose' && view.page !== 'replace'}
+            space={space} showPins={controlsOpen && !inspecting && view.page !== 'compose' && view.page !== 'replace'}
             selectionAction={canPick && inspecting && preview.selection ? {
               kind: view.page === 'pick-replacement' ? 'replacement' : 'comment', activate: () => openComment(preview.selection),
             } : undefined}
@@ -540,10 +552,10 @@ function ReviewSurface({ state, account, onObserve }: {
           onExpand={() => {
             identity.setEditing(false)
             if (controlsOpen) {
-              if (drawer || inspecting || view.page === 'reveal') closeDrawer()
+              if (view.page !== 'closed' || inspecting) closeDrawer()
               opener.current = null
               expandButton.current?.focus({ preventScroll: true })
-            }
+            } else focusExpanded.current = true
             setExpanded(!controlsOpen)
           }}
           onThreads={() => { if (threadsOpen) closeDrawer(); else openList() }}
@@ -570,6 +582,6 @@ function ReviewSurface({ state, account, onObserve }: {
           setManagingAccess(false)
           requestAnimationFrame(() => optionsButton.current?.focus({ preventScroll: true }))
         }} />}
-    </div>
-  </main>
+    </main>
+  </div>
 }

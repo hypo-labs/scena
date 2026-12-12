@@ -4,20 +4,16 @@ export const faq = [
     "Open a standalone HTML file up to 5 MiB, or a directory with a standalone index.html. A proposal, an interactive prototype, or a dashboard can all work.",
   ],
   [
-    "How do I send feedback to my agent?",
-    "Choose Comment and select the part you want to discuss. Copy the thread reference and send it to your agent with the change you want.",
+    "Does my agent see every comment?",
+    "You choose what to send. Paste a thread reference into your chat, or use Send to agent if your agent is watching the review.",
   ],
   [
-    "What happens when my agent edits the file?",
-    "Scena refreshes the open review when the HTML file changes. You can check the new version in the same browser tab.",
+    "Do I need a new link after an edit?",
+    "No. Local reviews refresh when your agent saves the file. For a hosted review, publish to the same review ID to keep the link and the discussion.",
   ],
   [
     "Can I open the HTML without Scena?",
-    "Yes. Open the file directly in your browser, send it to someone, or commit it to Git.",
-  ],
-  [
-    "Do I need an account?",
-    "Local reviews run on your machine without an account. Scena saves review state in your local profile and leaves the source HTML in place.",
+    "Yes. Open the file directly in your browser. Comments stay in Scena, so share the review link if you want someone to see the discussion.",
   ],
   [
     "Can someone else comment on my review?",

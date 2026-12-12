@@ -144,12 +144,10 @@ async fn public_page(
 <meta name="color-scheme" content="light dark">
 <title>{title}</title>
 <style>
-body {{ margin: 0; display: grid; grid-template-rows: auto 1fr; min-height: 100dvh; font: 0.875rem system-ui; }}
-h1 {{ margin: 0; padding: .65rem 1rem; font: inherit; overflow-wrap: anywhere; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, Canvas); }}
+body {{ margin: 0; height: 100dvh; }}
 iframe {{ display: block; width: 100%; height: 100%; min-height: 0; border: 0; }}
 </style>
 </head><body>
-<h1>{title}</h1>
 <iframe title="{title}" src="{preview}/preview/public/{id}/{ticket}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
 </body></html>"#
     );

@@ -1,44 +1,22 @@
-import { ArrowRight, Clock3, LockKeyhole, ShieldX } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { CatalogApp } from '../catalog/catalog-app'
 import { ReviewApp } from '../review/review-app'
-import { buttonClass, ReviewButton } from '../ui/review-controls'
-import { BrandBar } from '../ui/review-theme'
+import { AccessButton, AccessGate, AccessLink } from './access-gate'
 import { Person } from './access-person'
 import { HostedError, loadSession, loginUrl, redeemInvite, requestStatus, sendRequest, signOut } from './hosted-api'
 import type { Provider, RequestStatus, Session } from './hosted-api'
 
-function AccessCard({ title, icon = 'lock', children }: {
-  title: string, icon?: 'lock' | 'wait' | 'denied', children?: ReactNode,
-}) {
-  const heading = useRef<HTMLHeadingElement>(null)
-  const Symbol = icon === 'wait' ? Clock3 : icon === 'denied' ? ShieldX : LockKeyhole
-  useLayoutEffect(() => {
-    document.title = 'Scena'
-    heading.current?.focus({ preventScroll: true })
-  }, [title])
-  return <div className="access-front">
-    <BrandBar compact />
-    <main className="access-stage">
-      <section className="access-card" aria-labelledby="access-heading">
-        <div className="access-symbol" aria-hidden="true"><Symbol /></div>
-        <h1 className="access-title" id="access-heading" ref={heading} tabIndex={-1}>{title}</h1>
-        {children}
-      </section>
-    </main>
-  </div>
-}
-
 function SignIn({ providers, review }: { providers: Provider[], review: boolean }) {
-  return <AccessCard title="Sign in to Scena">
-    <p className="access-description">{review ? 'Sign in to open this private review.' : 'Sign in to open your reviews.'}</p>
-    {providers.map(provider => <a key={provider.id} href={loginUrl(provider)}
-      className={buttonClass + ' review-button-primary font-[650] access-primary access-provider'}>
-      Continue with {provider.label} <ArrowRight aria-hidden="true" size={17} strokeWidth={1.55} />
-    </a>)}
-    {!providers.length && <p className="access-description">Ask your Scena administrator to configure sign-in.</p>}
-  </AccessCard>
+  if (!providers.length) return <AccessGate heading="Sign-in" emphasis="unavailable"
+    description="Ask your Scena administrator to configure sign-in." />
+
+  return <AccessGate heading={review ? 'Open a' : 'Sign in to'} emphasis={review ? 'review' : 'Scena'}
+    description={review ? 'Sign in to open this private review.' : 'Sign in to open your artifacts.'}>
+    {providers.map((provider, index) => <AccessLink key={provider.id} href={loginUrl(provider)}
+      variant={index === 0 ? 'primary' : 'outline'}>
+      Continue with {provider.label}
+    </AccessLink>)}
+  </AccessGate>
 }
 
 export function HostedApp({ review }: { review: boolean }) {
@@ -84,11 +62,11 @@ export function HostedApp({ review }: { review: boolean }) {
     }
   }
 
-  if (loadError) return <AccessCard title="Sign-in unavailable" icon="denied">
-    <p className="access-description">Scena could not check your session.</p>
-    <ReviewButton primary className="access-primary" onClick={() => void reloadSession()}>Try again</ReviewButton>
-  </AccessCard>
-  if (!identity) return <AccessCard title="Checking sign-in" icon="wait" />
+  if (loadError) return <AccessGate heading="Sign-in" emphasis="unavailable"
+    description="Scena could not check your session.">
+    <AccessButton onClick={() => void reloadSession()}>Try again</AccessButton>
+  </AccessGate>
+  if (!identity) return <AccessGate heading="Checking" emphasis="sign-in" />
   if (!identity.session) return <SignIn providers={identity.providers} review={review} />
 
   const { session } = identity
@@ -139,7 +117,7 @@ function HostedReview({ account }: { account: HostedAccount }) {
     return () => controller.abort()
   }, [invite, session])
 
-  if (invite && inviteStatus === 'working') return <AccessCard title="Checking invitation" icon="wait" />
+  if (invite && inviteStatus === 'working') return <AccessGate heading="Checking" emphasis="invitation" />
   return <ReviewApp account={account} renderStatus={(props) =>
     <ReviewAccess {...props} account={account}
       invitePending={inviteStatus === 'pending'} inviteUnavailable={Boolean(invite)} />} />
@@ -194,17 +172,30 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
     }
   }, [denied])
 
-  if (!denied) return unavailable ? <AccessCard title="Review unavailable" icon="denied">
-    <p className="access-description">Scena could not open this review.</p>
-    <ReviewButton primary className="access-primary" onClick={() => void onRetry().catch(() => {})}>Try again</ReviewButton>
-  </AccessCard> : <AccessCard title="Opening review" icon="wait" />
+  if (!denied) return unavailable ? <AccessGate heading="Review" emphasis="unavailable"
+    description="Scena could not open this review.">
+    <AccessButton onClick={() => void onRetry().catch(() => {})}>Try again</AccessButton>
+  </AccessGate> : <AccessGate heading="Opening" emphasis="review" />
 
   const removed = status === 'revoked' || revoked
   const pending = status === 'pending'
   const declined = status === 'declined'
   const requesting = asking && !pending && !declined
-  const title = requesting ? 'Request access' : pending ? 'Request sent' : declined ? 'Request declined' :
-    removed ? 'Access removed' : 'You need access'
+  const gate = requesting
+    ? { heading: 'Request', emphasis: 'access', description: 'The review owner will see your name, email, and message.' }
+    : pending
+      ? { heading: 'Request', emphasis: 'sent', description: 'Open this link again to check whether the owner approved your request.' }
+      : declined
+        ? { heading: 'Request', emphasis: 'declined', description: 'The review owner declined this request.' }
+        : removed
+          ? { heading: 'Access', emphasis: 'removed', description: 'The review owner removed your access. You can send a new request.' }
+          : {
+            heading: 'You need',
+            emphasis: 'access',
+            description: inviteUnavailable
+              ? 'This invitation is unavailable. You can ask the review owner for access.'
+              : 'Only people approved by the review owner can open this link.',
+          }
 
   async function submit() {
     if (busy) return
@@ -224,32 +215,24 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
     }
   }
 
-  return <AccessCard title={title} icon={requesting ? 'lock' : pending ? 'wait' : 'denied'}>
+  return <AccessGate {...gate}>
     {requesting ? <>
-      <p className="access-description">The review owner will see your name, email, and message.</p>
-      <form className="access-request" onSubmit={event => { event.preventDefault(); void submit() }}>
+      <form onSubmit={event => { event.preventDefault(); void submit() }}>
         <label htmlFor="request-note">Message <span>(optional)</span></label>
-        <textarea id="request-note" className="review-field" rows={3} value={message} maxLength={500}
+        <textarea id="request-note" className="access-gate-field" rows={3} value={message} maxLength={500}
           onChange={event => setMessage(event.target.value)} placeholder="I’d like to review the next release." />
-        {error && <p role="alert" className="access-description">{error}</p>}
-        <div className="access-actions">
-          <ReviewButton disabled={busy} onClick={() => { setAsking(false); setError('') }}>Cancel</ReviewButton>
-          <ReviewButton disabled={busy} primary type="submit">{busy ? 'Sending…' : 'Send request'}</ReviewButton>
-        </div>
+        {error && <p role="alert" className="access-gate-error">{error}</p>}
+        <AccessButton disabled={busy} type="submit">{busy ? 'Sending…' : 'Send request'}</AccessButton>
       </form>
+      <AccessButton variant="plain" disabled={busy} onClick={() => { setAsking(false); setError('') }}>Cancel</AccessButton>
     </> : <>
-      <p className="access-description">{declined ? 'The review owner declined this request.' :
-        pending ? 'The review owner can approve your request. Open this same link to check your access.' :
-          removed ? 'The review owner removed your access. You can send a new request.' :
-            inviteUnavailable ? 'This invitation is unavailable. You can ask the review owner for access.' :
-              'Only people approved by the review owner can open this link.'}</p>
-      <div className="access-current"><span>{pending ? 'Requested by' : 'Signed in as'}</span>
-        <Person person={account.session.user} /></div>
-      {!pending && !declined && <ReviewButton primary className="access-primary" onClick={() => setAsking(true)}>
-        Request access
-      </ReviewButton>}
-      <ReviewButton className="access-alternate" onClick={account.onSignOut}>Sign out</ReviewButton>
-      {account.signOutError && <p role="alert" className="access-description">Could not sign out. Try again.</p>}
+      <div className="access-current">
+        <span>{pending ? 'Requested by' : 'Signed in as'}</span>
+        <Person person={account.session.user} />
+      </div>
+      {!pending && !declined && <AccessButton onClick={() => setAsking(true)}>Request access</AccessButton>}
+      <AccessButton variant="plain" onClick={account.onSignOut}>Sign out</AccessButton>
+      {account.signOutError && <p role="alert" className="access-gate-error">Could not sign out. Try again.</p>}
     </>}
-  </AccessCard>
+  </AccessGate>
 }

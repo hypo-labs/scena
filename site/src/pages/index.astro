@@ -89,31 +89,32 @@ import "../../demo.css";
   <section class="setup" id="install" aria-labelledby="local-title">
     <div>
       <img src="/assets/laptop.svg" width="152" height="84" loading="lazy" alt="" />
-      <h2 id="local-title">Try Scena <br /><em>locally.</em></h2>
+      <h2 id="local-title">Start your <br /><em>first review.</em></h2>
       <p>
-        Open a sample review on macOS or Linux without an account.
-        Scena keeps the HTML and comments on your computer.
+        Try Scena locally on macOS or Linux without an account.
+        Your HTML and comments stay on your computer.
       </p>
-      <a class="link" href="/docs/install/">Installation and updates <i data-i="arrow"></i></a>
+      <a class="link" href="/docs/quickstart/#leave-a-comment">Walk through your first edit <i data-i="arrow"></i></a>
     </div>
     <SetupTerminal target="local" />
     <div class="setup-extra">
-      With the CLI installed, run <code>scena start</code> for a sample or <a href="/docs/local/">review your own HTML</a>.
+      Already have the CLI? Run <code>scena start</code> for a sample or <a href="/docs/local/">review your own HTML</a>.
     </div>
   </section>
   <section class="setup" id="self-host" aria-labelledby="host-title">
     <div>
       <img src="/assets/homelab.svg" width="152" height="84" loading="lazy" alt="" />
-      <h2 id="host-title">Host it in <br /><em>your homelab.</em></h2>
+      <h2 id="host-title">Host it on <br /><em>your server.</em></h2>
       <p>
-        Close your laptop and keep the review online. The self-hosting skill
-        helps your agent set up Scena on your home server.
+        Your team can comment while you’re offline. Follow a deployment
+        recipe for <a href="/docs/authenticated-hosting/">Docker Compose</a>,{" "}
+        <a href="/docs/portainer/">Portainer</a>, or <a href="/docs/fly/">Fly.io</a>.
       </p>
-      <a class="link" href="/docs/deploy/">Deployment guide <i data-i="arrow"></i></a>
+      <a class="link" href="/docs/deploy/">Compare deployment options <i data-i="arrow"></i></a>
     </div>
-    <SetupTerminal target="homelab" />
+    <SetupTerminal target="server" />
     <div class="setup-extra">
-      In private network mode, anyone who can reach Scena has full access.{" "}
+      In <a href="/docs/self-hosting/">private network mode</a>, anyone who can reach Scena has full access.{" "}
       <a href="/docs/authentication/#google-and-single-sign-on">Require sign-in with Google or SSO</a>.
     </div>
   </section>

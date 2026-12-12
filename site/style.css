@@ -657,10 +657,15 @@ hr {
   margin: 18px 0;
 }
 .hero > p a,
+.setup p a,
 .setup-extra a {
   text-decoration: underline;
   text-underline-offset: 0.19em;
   text-decoration-color: #b99379;
+}
+.setup p a {
+  font-weight: 600;
+  white-space: nowrap;
 }
 .setup {
   display: grid;
@@ -827,6 +832,13 @@ hr {
 .terminal details {
   border: 0;
   border-top: 1px solid var(--rule);
+}
+.terminal details a {
+  display: inline-block;
+  margin: 0 var(--gutter) 24px;
+  color: var(--peach);
+  text-decoration: underline;
+  text-underline-offset: 0.19em;
 }
 .terminal summary {
   font-size: 14px;

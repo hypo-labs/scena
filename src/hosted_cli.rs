@@ -1,5 +1,5 @@
 use crate::{
-    service::hosted_auth::{https_origin, secure_http},
+    service::hosted_auth::{https_origin, secure_http, terminal_page},
     store::hosted_auth::{LOGIN_TTL, cli_challenge, random_token, valid_token},
 };
 use anyhow::{Context, Result, ensure};
@@ -324,15 +324,9 @@ async fn loopback(
         return StatusCode::BAD_REQUEST.into_response();
     }
     if let Some(sender) = state.sender.lock().expect("loopback sender lock").take() {
+        let response = terminal_page();
         let _ = sender.send(input.code);
-        return (
-            [
-                (header::CACHE_CONTROL, "no-store"),
-                (header::REFERRER_POLICY, "no-referrer"),
-            ],
-            "Return to the terminal to finish signing in.",
-        )
-            .into_response();
+        return response;
     }
     StatusCode::GONE.into_response()
 }

@@ -363,7 +363,7 @@ async fn preview_tickets_and_service_credentials_recheck_current_access() {
         &mut tx,
         &f.member,
         &f.id,
-        &f.rev,
+        Some(&f.rev),
         "https://preview.example.org",
     )
     .await
@@ -390,7 +390,7 @@ async fn preview_tickets_and_service_credentials_recheck_current_access() {
         &mut tx,
         &f.member,
         &f.id,
-        &f.rev,
+        Some(&f.rev),
         "https://preview.example.org",
     )
     .await
@@ -484,6 +484,81 @@ async fn cli(store: &Store, user: &str) -> String {
         .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(&store.0).await.unwrap();
     token
 }
+#[tokio::test]
+async fn catalog_thumbnail_requires_view_access_and_issues_one_use_tickets() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    agent_comment(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        &Uuid::new_v4().to_string(),
+        "intro".into(),
+        "Private comment",
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let h = Http::start(&f).await;
+    let viewer = cli(&f.store, "member").await;
+    let outsider = cli(&f.store, "outsider").await;
+    let list = h
+        .get("/api/reviews")
+        .bearer_auth(&viewer)
+        .send()
+        .await
+        .unwrap()
+        .json::<Vec<ReviewSummary>>()
+        .await
+        .unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].latest_message.as_deref(), Some("Private comment"));
+    let path = format!("/api/reviews/{}/thumbnail", f.id);
+    assert_eq!(h.get(&path).send().await.unwrap().status(), 401);
+    assert_eq!(
+        h.get(&path)
+            .bearer_auth(&outsider)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let thumbnail = h
+        .get(&path)
+        .bearer_auth(&viewer)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert_eq!(thumbnail.headers()["cache-control"], "no-store");
+    let thumbnail = thumbnail.json::<Value>().await.unwrap();
+    let url = thumbnail["url"].as_str().unwrap();
+    let preview_path = url.strip_prefix("https://preview.example.org").unwrap();
+    assert!(preview_path.starts_with(&format!("/preview/{}/{}?ticket=", f.artifact, f.rev)));
+    let preview = || {
+        h.client
+            .get(format!("{}{preview_path}", h.base))
+            .header("host", "preview.example.org")
+            .header("sec-fetch-dest", "iframe")
+    };
+    let res = preview().send().await.unwrap();
+    assert_eq!(res.status(), 200);
+    assert!(
+        res.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("sandbox allow-scripts")
+    );
+    assert!(res.text().await.unwrap().contains("<p>private</p>"));
+    assert_eq!(preview().send().await.unwrap().status(), 404);
+}
+
 #[tokio::test]
 async fn private_http_routes_conceal_other_organizations_and_scope_service_actions() {
     let f = Fixture::new().await;

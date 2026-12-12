@@ -692,26 +692,20 @@ pub(crate) async fn publish(
 }
 pub(crate) async fn list(conn: &mut SqliteConnection, p: &Principal) -> Result<Vec<ReviewSummary>> {
     let kind = live(conn, p).await?;
-    let rows=sqlx::query("SELECT r.review,COALESCE(r.title,'Untitled artifact') title,r.revision,r.version,COALESCE(r.created_at,'') created_at,COALESCE(r.updated_at,'') updated_at,
-        (SELECT count(*) FROM threads t WHERE t.review=r.review) total_threads,(SELECT count(*) FROM threads t WHERE t.review=r.review AND lifecycle='open') open_threads
-        FROM registrations r JOIN artifact_access a USING(review) LEFT JOIN artifact_grants g ON g.review=r.review AND g.user_id=?
-        LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=? WHERE (g.role IS NOT NULL OR (a.org_role IS NOT NULL AND m.role IS NOT NULL))
-        AND (?!='automation' OR EXISTS(SELECT 1 FROM access_scopes s WHERE s.credential_id=? AND s.review=r.review))
-        ORDER BY COALESCE(r.updated_at,'') DESC,r.rowid DESC").bind(&p.user_id).bind(&p.user_id).bind(kind).bind(&p.credential_id).fetch_all(conn).await?;
-    rows.iter()
-        .map(|r| {
-            Ok(ReviewSummary {
-                review: r.try_get("review")?,
-                title: r.try_get("title")?,
-                revision: r.try_get("revision")?,
-                version: r.try_get("version")?,
-                created_at: r.try_get("created_at")?,
-                updated_at: r.try_get("updated_at")?,
-                open_threads: r.try_get("open_threads")?,
-                total_threads: r.try_get("total_threads")?,
-            })
-        })
-        .collect()
+    let rows = sqlx::query(review_summary_query!(
+        "JOIN artifact_access a USING(review)
+         LEFT JOIN artifact_grants g ON g.review=r.review AND g.user_id=?
+         LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=?
+         WHERE (g.role IS NOT NULL OR (a.org_role IS NOT NULL AND m.role IS NOT NULL))
+         AND (?!='automation' OR EXISTS(SELECT 1 FROM access_scopes s WHERE s.credential_id=? AND s.review=r.review))"
+    ))
+    .bind(&p.user_id)
+    .bind(&p.user_id)
+    .bind(kind)
+    .bind(&p.credential_id)
+    .fetch_all(conn)
+    .await?;
+    rows.iter().map(ReviewSummary::from_row).collect()
 }
 
 pub(crate) async fn actor(conn: &mut SqliteConnection, p: &Principal) -> Result<Actor> {
@@ -800,17 +794,24 @@ pub(crate) async fn ticket(
     conn: &mut SqliteConnection,
     p: &Principal,
     id: &str,
-    rev: &str,
+    revision: Option<&str>,
     origin: &str,
 ) -> Result<String> {
-    let artifact:String=sqlx::query_scalar("SELECT r.artifact FROM registrations r JOIN revisions v USING(artifact) WHERE r.review=? AND v.digest=?")
-        .bind(id).bind(rev).fetch_one(&mut *conn).await?;
+    let (artifact, rev): (String, String) = sqlx::query_as(
+        "SELECT r.artifact, v.digest FROM registrations r
+         JOIN revisions v ON v.artifact=r.artifact AND v.digest=COALESCE(?, r.revision)
+         WHERE r.review=?",
+    )
+    .bind(revision)
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
     let token = secret();
     sqlx::query("DELETE FROM access_preview_tickets WHERE expires_at<=unixepoch()")
         .execute(&mut *conn)
         .await?;
     sqlx::query("INSERT INTO access_preview_tickets(digest,credential,review,revision,expires_at) VALUES(?,?,?,?,unixepoch()+60)")
-        .bind(digest(&token)).bind(&p.credential_id).bind(id).bind(rev).execute(conn).await?;
+        .bind(digest(&token)).bind(&p.credential_id).bind(id).bind(&rev).execute(conn).await?;
     Ok(format!("{origin}/preview/{artifact}/{rev}?ticket={token}"))
 }
 pub(crate) async fn consume_ticket(
@@ -840,7 +841,7 @@ pub(crate) async fn snapshot(
     origin: &str,
 ) -> Result<Value> {
     let mut review = snapshot_in(conn, id).await?;
-    review.preview = ticket(conn, p, id, &review.revision, origin).await?;
+    review.preview = ticket(conn, p, id, Some(&review.revision), origin).await?;
     let title: String = sqlx::query_scalar(
         "SELECT COALESCE(title,'Untitled artifact') FROM registrations WHERE review=?",
     )

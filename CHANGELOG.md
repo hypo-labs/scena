@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.7.0
+
+- Open **Artifacts** on your server to browse HTML previews, search by title, or switch to a compact list. Each visible preview runs the artifact in an isolated frame.
+- Use **Reviews** to read the latest comment or reply on each artifact. Turn on **Open only** to find discussions that still need a response.
+- Open an artifact in the full browser window. Select the chevron at the bottom to comment or read threads. On a server, the grid icon takes you back to **Artifacts**.
+- Check which account will become the first administrator before you confirm the setup code. Sign-in, invitations, and access requests now use the same layout.
+
+Run `scena update` to update the CLI. For a hosted instance, back up your data and update the server image to `ghcr.io/vmarcosp/scena:v0.7.0`. Keep the existing volume and access mode.
+
 ## v0.6.1
 
 - Back up a running private server with `scena hosted backup`. Check the snapshot with `scena hosted doctor --backup` and restore it to empty storage. Restoring preserves the access mode and revokes authenticated sessions and credentials.

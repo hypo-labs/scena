@@ -1,4 +1,5 @@
 mod oidc;
+mod pages;
 
 use super::{hosted_access::StreamSlots, rate_limit::RateLimit};
 
@@ -26,6 +27,7 @@ use tokio::net::TcpListener;
 use url::Url;
 
 pub(crate) use oidc::secure_http;
+pub(crate) use pages::terminal_page;
 
 pub(crate) const READY_MODE: &str = "x-scena-mode";
 pub(crate) const READY_HOST_ROLE: &str = "x-scena-host-role";
@@ -469,18 +471,11 @@ async fn shell(State(app): State<Arc<HostedAuth>>) -> Html<String> {
     super::hosted::shell_html("authenticated", &app.preview_origin)
 }
 
-fn page(app: &HostedAuth, title: &str, content: &str) -> Html<String> {
-    Html(format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"scena-access\" content=\"authenticated\"><meta name=\"scena-preview-origin\" content=\"{}\"><title>{title}</title></head><body><main><h1>{title}</h1>{content}</main></body></html>",
-        app.preview_origin
-    ))
-}
-
-fn form_page(app: &HostedAuth, title: &str, content: &str) -> Response {
+fn form_page(heading: &str, emphasis: &str, description: &str, content: &str) -> Response {
     // Same-origin form navigation must keep its Origin header for CSRF validation.
     (
         [(header::REFERRER_POLICY, "same-origin")],
-        page(app, title, content),
+        pages::page(heading, emphasis, description, content),
     )
         .into_response()
 }
@@ -515,23 +510,53 @@ fn safe_return(value: Option<&str>) -> String {
     "/".into()
 }
 
-fn login_page(app: &HostedAuth, return_to: &str, title: &str) -> Html<String> {
+fn login_failure(app: &HostedAuth, path: Option<&str>, description: &str) -> Html<String> {
+    if let Some(path) = path.filter(|path| path.starts_with("/auth/cli/")) {
+        return pages::page(
+            "Sign-in",
+            "failed",
+            description,
+            &pages::action_link(path, "Return to CLI sign-in", true),
+        );
+    }
+    if app.providers.is_empty() {
+        return pages::page(
+            "Sign-in",
+            "unavailable",
+            "Ask your Scena administrator to configure sign-in.",
+            "",
+        );
+    }
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("return_to", path.unwrap_or("/"))
+        .finish();
     let options = app
         .providers
         .iter()
-        .map(|provider| {
-            let query = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("return_to", return_to)
-                .finish();
-            format!(
-                "<p><a href=\"/auth/login/{}?{}\">{}</a></p>",
-                provider.id,
-                escape(&query),
-                escape(&provider.label)
+        .enumerate()
+        .map(|(index, provider)| {
+            pages::action_link(
+                &format!("/auth/login/{}?{query}", provider.id),
+                &format!("Continue with {}", provider.label),
+                index == 0,
             )
         })
         .collect::<String>();
-    page(app, title, &options)
+    pages::page("Sign-in", "failed", description, &options)
+}
+
+fn browser_login_error(app: &HostedAuth, error: LoginError, path: Option<&str>) -> Response {
+    match error {
+        LoginError::Status(status) => {
+            (status, login_failure(app, path, "Try signing in again.")).into_response()
+        }
+        LoginError::RateLimited(retry_after) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, retry_after.to_string())],
+            login_failure(app, path, "Wait a moment before signing in again."),
+        )
+            .into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -543,15 +568,14 @@ async fn browser_start(
     State(app): State<Arc<HostedAuth>>,
     Path(provider): Path<String>,
     Query(path): Query<ReturnPath>,
-) -> Result<Response, LoginError> {
-    check_rate(&app.browser_starts)?;
-    start_login(
-        &app,
-        &provider,
-        safe_return(path.return_to.as_deref()),
-        None,
-    )
-    .await
+) -> Response {
+    let return_to = safe_return(path.return_to.as_deref());
+    if let Err(error) = check_rate(&app.browser_starts) {
+        return browser_login_error(&app, error, Some(&return_to));
+    }
+    start_login(&app, &provider, return_to.clone(), None)
+        .await
+        .unwrap_or_else(|error| browser_login_error(&app, error, Some(&return_to)))
 }
 
 async fn start_login(
@@ -573,13 +597,14 @@ async fn start_login(
     // A warm SSO session can redirect straight back to the CLI. Chromium applies
     // the consent form's CSP to that entire chain. Start a new navigation instead.
     let mut response = if cli {
-        let link = format!(
-            r#"<a href="{}">Continue to sign in</a>"#,
-            escape(url.as_str())
-        );
         (
             [("refresh", format!("0; url={url}"))],
-            page(app, "Signing in to the Scena CLI", &link),
+            pages::page(
+                "Signing in to the",
+                "Scena CLI",
+                "If your browser doesn’t redirect you, continue below.",
+                &pages::action_link(url.as_str(), "Continue to sign in", true),
+            ),
         )
             .into_response()
     } else {
@@ -604,7 +629,7 @@ async fn callback(
     headers: HeaderMap,
 ) -> Response {
     if let Err(error) = check_rate(&app.callbacks) {
-        return error.into_response();
+        return browser_login_error(&app, error, None);
     }
     match finish_login(&app, &id, callback, &headers).await {
         Ok(mut response) => {
@@ -612,18 +637,7 @@ async fn callback(
             response
         }
         Err((status, path)) => {
-            let title = "Sign-in failed. Try again";
-            let html = match path.as_deref() {
-                Some(path) if path.starts_with("/auth/cli/") => page(
-                    &app,
-                    title,
-                    &format!(
-                        "<p><a href=\"{}\">Return to CLI sign-in</a></p>",
-                        escape(path)
-                    ),
-                ),
-                path => login_page(&app, path.unwrap_or("/"), title),
-            };
+            let html = login_failure(&app, path.as_deref(), "Try signing in again.");
             let mut response = (status, html).into_response();
             if path.is_some() {
                 set_cookie(&mut response, LOGIN_COOKIE, "", 0);
@@ -753,19 +767,62 @@ async fn bootstrap_page(
     State(app): State<Arc<HostedAuth>>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    let principal = app
-        .authenticate(&headers)
-        .await
-        .map_err(internal)?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let Some(principal) = app.authenticate(&headers).await.map_err(internal)? else {
+        return Ok((
+            StatusCode::UNAUTHORIZED,
+            pages::page(
+                "Sign-in",
+                "required",
+                "Sign in to Scena before setting up the administrator.",
+                &pages::action_link("/", "Return to Scena", true),
+            ),
+        )
+            .into_response());
+    };
     let csrf = principal.csrf_token().ok_or(StatusCode::FORBIDDEN)?;
-    Ok(form_page(
-        &app,
-        "Set up the instance administrator",
+    let user = app
+        .store
+        .hosted_user(&principal.user_id)
+        .await
+        .map_err(internal)?;
+    Ok(bootstrap_form(csrf, &user, false))
+}
+
+fn account_details(user: &HostedUser) -> String {
+    let name = if user.display_name.is_empty() {
+        user.email.as_deref().unwrap_or("Unnamed account")
+    } else {
+        &user.display_name
+    };
+    let email = user.email.as_deref().map_or_else(String::new, |email| {
+        format!("<small>{}</small>", escape(email))
+    });
+    format!(
+        r#"<div class="access-current"><span>Signed in as</span><strong>{}</strong>{email}</div>"#,
+        escape(name)
+    )
+}
+
+fn bootstrap_form(csrf: &str, user: &HostedUser, invalid: bool) -> Response {
+    let (field_error, alert) = if invalid {
+        (
+            r#" aria-invalid="true" aria-describedby="bootstrap-error""#,
+            r#"<p class="access-gate-error" id="bootstrap-error" role="alert">Check your bootstrap code and try again.</p>"#,
+        )
+    } else {
+        ("", "")
+    };
+    form_page(
+        "Set up the",
+        "administrator",
+        "Use the one-time code from your server to make this account the instance administrator.",
         &format!(
-            "<form method=\"post\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\"><label>Bootstrap code <input type=\"password\" name=\"token\" required autocomplete=\"off\"></label><button>Confirm</button></form>"
+            r#"{}<form method="post"><input type="hidden" name="csrf" value="{}"><label for="bootstrap-code">Bootstrap code</label><input id="bootstrap-code" class="access-gate-field" type="password" name="token" required autocomplete="off"{field_error}>{alert}{}</form>"#,
+            account_details(user),
+            escape(csrf),
+            pages::submit_button("Confirm"),
         ),
-    ))
+    )
 }
 
 #[derive(Deserialize)]
@@ -778,7 +835,7 @@ async fn bootstrap_submit(
     State(app): State<Arc<HostedAuth>>,
     headers: HeaderMap,
     Form(form): Form<BootstrapForm>,
-) -> Result<Html<String>, StatusCode> {
+) -> Result<Response, StatusCode> {
     let principal = app
         .authenticate(&headers)
         .await
@@ -787,6 +844,11 @@ async fn bootstrap_submit(
     if !app.verify_browser_form(&headers, &principal, &form.csrf) {
         return Err(StatusCode::FORBIDDEN);
     }
+    let user = app
+        .store
+        .hosted_user(&principal.user_id)
+        .await
+        .map_err(internal)?;
     if !valid_token(&form.token)
         || !app
             .store
@@ -794,13 +856,21 @@ async fn bootstrap_submit(
             .await
             .map_err(internal)?
     {
-        return Err(StatusCode::BAD_REQUEST);
+        let mut response = bootstrap_form(&form.csrf, &user, true);
+        *response.status_mut() = StatusCode::BAD_REQUEST;
+        return Ok(response);
     }
-    Ok(page(
-        &app,
-        "Administrator assigned",
-        "<p><a href=\"/\">Return to Scena</a></p>",
-    ))
+    Ok(pages::page(
+        "Administrator",
+        "assigned",
+        "This account now manages the instance.",
+        &format!(
+            "{}{}",
+            account_details(&user),
+            pages::action_link("/", "Return to Scena", true)
+        ),
+    )
+    .into_response())
 }
 
 pub(crate) fn loopback_callback(raw: &str) -> Option<Url> {
@@ -850,32 +920,52 @@ async fn cli_start(
     }))
 }
 
+fn cli_expired() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        pages::page(
+            "Sign-in",
+            "expired",
+            "Start a new sign-in from your terminal.",
+            "",
+        ),
+    )
+        .into_response()
+}
+
 async fn cli_page(
     State(app): State<Arc<HostedAuth>>,
     Path(flow): Path<String>,
 ) -> Result<Response, StatusCode> {
     if !valid_token(&flow) || !app.store.cli_login_pending(&flow).await.map_err(internal)? {
-        return Err(StatusCode::NOT_FOUND);
+        return Ok(cli_expired());
     }
     let csrf = random_token().map_err(internal)?;
-    let options = app
-        .providers
-        .iter()
-        .map(|provider| {
-            format!(
-                "<p><button type=\"submit\" name=\"provider\" value=\"{}\">{}</button></p>",
-                provider.id,
-                escape(&provider.label)
-            )
-        })
-        .collect::<String>();
-    let mut response = form_page(
-        &app,
-        "Sign in to the Scena CLI",
-        &format!(
-            "<p>Continue if you started this sign-in from your terminal.</p><form method=\"post\"><input type=\"hidden\" name=\"csrf\" value=\"{csrf}\">{options}</form>"
-        ),
-    );
+    let mut response = if app.providers.is_empty() {
+        form_page(
+            "Sign-in",
+            "unavailable",
+            "Ask your Scena administrator to configure sign-in.",
+            "",
+        )
+    } else {
+        let options = app
+            .providers
+            .iter()
+            .enumerate()
+            .map(|(index, provider)| {
+                pages::provider_button(&provider.id, &provider.label, index == 0)
+            })
+            .collect::<String>();
+        form_page(
+            "Sign in to the",
+            "Scena CLI",
+            "Continue only if you started this sign-in from your terminal.",
+            &format!(
+                r#"<form method="post"><input type="hidden" name="csrf" value="{csrf}">{options}</form>"#
+            ),
+        )
+    };
     set_cookie(&mut response, CLI_COOKIE, &csrf, LOGIN_TTL);
     Ok(response)
 }
@@ -891,23 +981,24 @@ async fn cli_authorize(
     Path(flow): Path<String>,
     headers: HeaderMap,
     Form(form): Form<CliAuthForm>,
-) -> Result<Response, LoginError> {
+) -> Result<Response, StatusCode> {
     if !app.same_origin(&headers)
         || !cookie(&headers, CLI_COOKIE).is_some_and(|expected| constant_eq(expected, &form.csrf))
     {
-        return Err(StatusCode::FORBIDDEN.into());
+        return Err(StatusCode::FORBIDDEN);
     }
     if !valid_token(&flow) || !app.store.cli_login_pending(&flow).await.map_err(internal)? {
-        return Err(StatusCode::NOT_FOUND.into());
+        return Ok(cli_expired());
     }
-    check_rate(&app.cli_authorizations)?;
-    let mut response = start_login(
-        &app,
-        &form.provider,
-        format!("/auth/cli/{flow}"),
-        Some(flow),
-    )
-    .await?;
+    let return_to = format!("/auth/cli/{flow}");
+    if let Err(error) = check_rate(&app.cli_authorizations) {
+        return Ok(browser_login_error(&app, error, Some(&return_to)));
+    }
+    let mut response = match start_login(&app, &form.provider, return_to.clone(), Some(flow)).await
+    {
+        Ok(response) => response,
+        Err(error) => return Ok(browser_login_error(&app, error, Some(&return_to))),
+    };
     set_cookie(&mut response, CLI_COOKIE, "", 0);
     Ok(response)
 }

@@ -59,6 +59,12 @@ impl HostedService {
             ))
         )
     }
+
+    fn preview_url(&self, artifact: &str, revision: &str) -> String {
+        let origin = &self.preview_origin;
+        let proof = self.preview_proof(artifact, revision);
+        format!("{origin}/preview/{artifact}/{revision}?reload={proof}")
+    }
 }
 
 fn parse_origin(raw: &str) -> Result<(String, String)> {
@@ -262,6 +268,7 @@ fn hosted_router(app: HostedApp) -> Router {
         .route("/preview/{artifact}/{revision}", get(preview))
         .route("/api/reviews", get(list_reviews))
         .route("/api/reviews/{id}", get(review))
+        .route("/api/reviews/{id}/thumbnail", get(thumbnail))
         .route("/api/reviews/{id}/export", get(export_review))
         .route("/api/reviews/{id}/events", get(events))
         .route("/api/reviews/{id}/observations/{request}", post(observed))
@@ -429,12 +436,17 @@ async fn preview(
 async fn review(State(app): State<HostedApp>, Path(id): Path<String>) -> Response {
     match app.store.snapshot(&id).await {
         Ok(mut review) => {
-            let proof = app.preview_proof(&review.artifact, &review.revision);
-            review.preview = format!(
-                "{}/preview/{}/{}?reload={proof}",
-                app.preview_origin, review.artifact, review.revision
-            );
+            review.preview = app.preview_url(&review.artifact, &review.revision);
             Json(review).into_response()
+        }
+        Err(e) => e.into_response(),
+    }
+}
+
+async fn thumbnail(State(app): State<HostedApp>, Path(id): Path<String>) -> Response {
+    match app.store.preview_revision(&id).await {
+        Ok((artifact, revision)) => {
+            Json(serde_json::json!({"url": app.preview_url(&artifact, &revision)})).into_response()
         }
         Err(e) => e.into_response(),
     }
@@ -874,6 +886,17 @@ mod tests {
             .unwrap();
         let preview_url = snapshot["preview"].as_str().unwrap();
         assert!(preview_url.starts_with(&format!("{preview_origin}/preview/")));
+        let thumbnail: serde_json::Value = http
+            .get(format!("{app_origin}/api/reviews/{review_id}/thumbnail"))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(thumbnail, serde_json::json!({"url": preview_url}));
 
         // Preview path is rejected on app origin; API path is rejected on preview origin.
         let preview_path = preview_url.strip_prefix(&preview_origin).unwrap();

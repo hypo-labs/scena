@@ -2,6 +2,12 @@
 name: Scena Margin
 description: The light and dark review interface for Scena.
 colors:
+  paper: "#faf3e7"
+  heading: "#48291f"
+  rust: "#ae421e"
+  dark-paper: "#211711"
+  dark-heading: "#f7efe2"
+  dark-rust: "#ffa478"
   frame: "#eee2d3"
   panel: "#f7efe2"
   field: "#fffbf5"
@@ -85,23 +91,27 @@ components:
 
 ## Overview
 
-On desktop, the artifact fills the viewport. The reviewer can open a thread or write a comment in a panel at the lower right. A narrow viewport uses a bottom drawer.
+The catalog has a 44 px header with the Scena symbol. The artifact fills the viewport. The reviewer can open a thread or write a comment in a panel at the lower right. A narrow viewport uses a bottom drawer.
 
 See the [brandbook](docs/brand/readme.md) for logo use and the [review interface](docs/product/review-ui.md) for behavior.
 
 ## Colors
 
-Cream and Espresso define the light interface. Warm browns and Cream define the dark interface. Apply the tokens in [theme.css](web/src/theme.css) to the review, hosted catalog, and access dialogs. The theme follows the system until the reviewer chooses a theme. Put this choice in **Preview options** at every viewport size. Keep the artifact's color scheme independent of that choice.
+Cream and Espresso define the light interface. Warm browns and Cream define the dark interface. Apply the tokens in [theme.css](web/src/theme.css) to the review, hosted catalog, and access dialogs. Authenticated sessions follow the system theme. Local and private network reviews also offer a theme override in **Preview options**. Keep the artifact's color scheme independent of that choice.
 
 Use a blue outline, translucent fill, dark inset edge, and blue target label for Inspect. Give a verified passage a blue underline and a translucent fill while its desktop thread is open. Use the same colors in both themes so the marks read over light and dark artifacts. Use the shell's warm colors for pins, buttons, filters, and keyboard focus.
 
 ## Typography
 
-Use Instrument Sans for 18 px desktop panel headings, 14 px controls, 15 px conversation text, and 12 px metadata. Use Fraunces for mobile panel, review dialog, and catalog headings. Forms use 16 px text. The bundled logo contains the only Recoleta lettering.
+Use Instrument Sans for 18 px desktop panel headings, 14 px controls, 15 px conversation text, and 12 px metadata. Use Fraunces for mobile panel, review dialog, catalog, and sign-in headings. Reserve rust italics for emphasis in catalog and sign-in headings. Forms use 16 px text. The bundled logo contains the only Recoleta lettering.
 
 ## Layout
 
-Let the desktop artifact fill the viewport from edge to edge. Center the toolbar 20 px from the bottom. Place the 342 px panel 22 px from the right and 84 px from the bottom. Allow space for safe-area insets and scroll long conversations inside the panel.
+Use a 26 × 22 px symbol in the catalog header. Align the search field with the center of the catalog heading. On narrow screens, put it below the heading. Gallery previews show the actual HTML at a 13:8 aspect ratio.
+
+Center sign-in and administrator forms between the two ribbons. Use the full Scena logo above the heading. Keep account details visible when the administrator confirms access.
+
+Center the expanded desktop toolbar 20 px from the bottom. Place the 342 px panel 22 px from the right and 84 px from the bottom. Allow space for safe-area insets and scroll long conversations inside the panel.
 
 At 850 px or less, keep the artifact edge to edge. Open the modal at 80% of the available viewport height, with 14 px top corners and a dimmed backdrop. Let the reviewer expand it. Fit it to the visible viewport when the software keyboard opens. Use the same drawer in short, coarse-pointer layouts.
 
@@ -119,9 +129,9 @@ Use rounded controls and circular pins. Use 13 px corners on the desktop toolbar
 
 Use Lucide for review icons. Set the default icon size to 18 px with a 1.55 px stroke.
 
-Put **Comment**, **Threads**, and **Preview options** in a floating toolbar. The toolbar starts open on desktop and collapsed on mobile. Center the collapsed chevron against the bottom edge of the safe area. Use a 44 px hit area for each control. **Comment** toggles Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
+Put **Comment**, **Threads**, and **Preview options** in a floating toolbar. When a catalog is available, place the **All artifacts** grid icon first. Start with the toolbar collapsed on all screens, except when a link opens the Inbox. Center the 38 × 18 px chevron at the bottom of the safe area. Give it a 48 × 44 px hit area. Use a 44 px hit area for each control. **Comment** toggles Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
 
-Show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
+When the toolbar is open, show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
 
 Show the current attachment above the conversation. Show the original label or quote below it when the text differs. Set a quote inside a tinted box with a full border so it stays easy to distinguish from messages. The reply composer stays at the bottom where room allows. Put **Resolve** or **Reopen** and the thread menu in the header. Give **Post reply** its own row and keep it in place while disabled.
 

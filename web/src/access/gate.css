@@ -1,0 +1,252 @@
+@layer components {
+  .access-gate-scroll {
+    height: 100dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .access-gate {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    min-height: 100%;
+    place-items: center;
+    overflow: clip;
+    padding: max(60px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+      max(104px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+    background: var(--access-paper);
+    color: var(--access-heading);
+    font: 1rem/1.48 "Instrument Sans", system-ui, sans-serif;
+
+    --access-paper: var(--margin-paper);
+    --access-heading: var(--margin-heading);
+    --access-rust: var(--margin-rust);
+    --access-muted: var(--margin-muted);
+    --access-field: var(--margin-field);
+    --access-rule: var(--margin-border);
+    --access-action: var(--margin-action);
+    --access-on-action: var(--margin-on-action);
+    --access-hover: var(--margin-hover);
+  }
+
+  /* The server-rendered gates use the system palette without loading the SPA. */
+  :root:not([data-theme]) .access-gate {
+    color-scheme: light dark;
+    --access-paper: light-dark(#faf3e7, #211711);
+    --access-heading: light-dark(#48291f, #f7efe2);
+    --access-rust: light-dark(#ae421e, #ffa478);
+    --access-muted: light-dark(#715748, #cbb3a0);
+    --access-field: light-dark(#fffbf5, #231811);
+    --access-rule: light-dark(#d9c6b5, #49372c);
+    --access-action: light-dark(#593628, #f1c8a4);
+    --access-on-action: light-dark(#fff8ed, #352117);
+    --access-hover: light-dark(#f0e5d6, #35251c);
+  }
+
+  .access-gate-content {
+    position: relative;
+    width: min(394px, 100%);
+    min-width: 0;
+    text-align: center;
+  }
+
+  .access-gate-content .brand-lockup {
+    display: block;
+    width: 160px;
+    max-width: 100%;
+    margin: 0 auto 44px;
+  }
+
+  .access-gate-content .brand-lockup svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .access-gate-content .access-logo-dark { display: none; }
+  @media (prefers-color-scheme: dark) {
+    .access-gate-content .access-logo-light { display: none; }
+    .access-gate-content .access-logo-dark { display: block; }
+  }
+
+  .access-gate h1 {
+    margin: 0;
+    font: 495 2.8rem/1.06 Fraunces, Georgia, serif;
+    letter-spacing: -.038em;
+    text-wrap: balance;
+  }
+
+  .access-gate h1:focus { outline: none; }
+  .access-gate h1 em { color: var(--access-rust); font-weight: 445; }
+
+  .access-gate-description {
+    max-width: 36ch;
+    margin: 15px auto 28px;
+    color: var(--access-muted);
+    font-size: 1.0625rem;
+    text-wrap: pretty;
+  }
+
+  .access-gate .access-button {
+    display: flex;
+    width: 100%;
+    min-height: 50px;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 10px;
+    padding: 6px 19px;
+    border: 1px solid transparent;
+    border-radius: 28px;
+    background: transparent;
+    color: var(--access-heading);
+    font: 600 1rem/1.4 "Instrument Sans", system-ui, sans-serif;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .access-gate .access-button svg { flex: none; }
+  .access-gate .access-button-primary {
+    background: var(--access-action);
+    color: var(--access-on-action);
+  }
+
+  .access-gate .access-button-outline { border-color: var(--access-rule); }
+  .access-gate .access-button-plain { min-height: 44px; font-size: .875rem; }
+  .access-gate .access-button:disabled { cursor: default; opacity: .55; }
+  @media (hover: hover) {
+    .access-gate .access-button:not(:disabled):hover { background: var(--access-hover); }
+    .access-gate .access-button-primary:not(:disabled):hover {
+      background: color-mix(in srgb, var(--access-action) 83%, var(--access-rust));
+    }
+  }
+
+  .access-gate :is(.access-button, .access-gate-field):focus-visible {
+    outline: 2px solid var(--access-rust);
+    outline-offset: 2px;
+  }
+
+  .access-gate label {
+    display: block;
+    margin: 20px 0 8px;
+    font-size: .875rem;
+    font-weight: 600;
+    text-align: left;
+  }
+
+  .access-gate label span { color: var(--access-muted); font-weight: 400; }
+
+  .access-gate-field {
+    display: block;
+    width: 100%;
+    min-height: 50px;
+    padding: 9px 12px;
+    border: 1px solid var(--access-rule);
+    border-radius: 9px;
+    background: var(--access-field);
+    color: var(--access-heading);
+    font: inherit;
+    text-align: left;
+  }
+
+  textarea.access-gate-field { min-height: 100px; resize: vertical; }
+  .access-gate-field::placeholder { color: var(--access-muted); }
+
+  .access-gate-error {
+    margin: 10px 0;
+    color: var(--access-rust);
+    font-size: .875rem;
+    text-align: left;
+  }
+
+  .access-current {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 16px;
+    padding: 16px 0;
+    border-block: 1px solid var(--access-rule);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .access-current > span:first-child { color: var(--access-muted); font-size: .75rem; }
+  .access-current > strong { font-size: .9375rem; font-weight: 650; }
+  .access-current > small { color: var(--access-muted); font-size: .8125rem; }
+
+  .access-ribbons {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .access-ribbon {
+    position: absolute;
+    top: 50%;
+    width: calc(var(--access-ribbon-width) * 1.18);
+    height: auto;
+    translate: 0 -50%;
+    --access-ribbon-width: min(30vw, 480px);
+    --access-ribbon-edge: -4vw;
+    --access-ribbon-overhang: calc(var(--access-ribbon-width) * .18);
+  }
+
+  .access-ribbon-left {
+    left: calc(var(--access-ribbon-edge) - var(--access-ribbon-overhang));
+    --access-ribbon-joint: 37.26%;
+    --access-ribbon-pivot: 54.87% var(--access-ribbon-joint);
+  }
+
+  .access-ribbon-right {
+    right: calc(var(--access-ribbon-edge) - var(--access-ribbon-overhang));
+    --access-ribbon-joint: 36.13%;
+    --access-ribbon-pivot: 45.13% var(--access-ribbon-joint);
+  }
+
+  .access-ribbon-layers { aspect-ratio: 472 / 620; }
+  .access-ribbon-layers img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .access-ribbon-layers .access-ribbon-upper {
+    clip-path: inset(0 0 calc(100% - var(--access-ribbon-joint)) 0);
+  }
+  .access-ribbon-layers .access-ribbon-lower {
+    clip-path: inset(var(--access-ribbon-joint) 0 0 0);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .access-ribbon :is(.access-ribbon-upper, .access-ribbon-lower) {
+      transform-origin: var(--access-ribbon-pivot);
+      animation: access-ribbon-flex 7s ease-in-out infinite;
+    }
+    .access-ribbon .access-ribbon-lower { animation-delay: -1.15s; }
+    .access-ribbon-right .access-ribbon-upper { animation-delay: -3s; }
+    .access-ribbon-right .access-ribbon-lower { animation-delay: -4.15s; }
+  }
+
+  @keyframes access-ribbon-flex {
+    0%, 100% { transform: skewX(-4deg) scale(1.03, .95); }
+    50% { transform: skewX(4deg) scale(.97, 1.04); }
+  }
+
+  @media (701px <= width <= 960px) {
+    .access-ribbon {
+      --access-ribbon-width: 245px;
+      --access-ribbon-edge: -92px;
+    }
+  }
+
+  @media (max-width: 700px) {
+    .access-gate {
+      padding: max(52px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right))
+        max(90px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+    }
+    .access-gate h1 { font-size: 2.3125rem; }
+    .access-gate-content .brand-lockup { margin-bottom: 36px; }
+    .access-ribbon { translate: none; --access-ribbon-width: 160px; }
+    .access-ribbon-left { top: -55px; --access-ribbon-edge: -98px; }
+    .access-ribbon-right { top: auto; bottom: -40px; --access-ribbon-edge: -92px; }
+  }
+
+  @media (max-width: 370px) {
+    .access-ribbon { opacity: .5; }
+  }
+}

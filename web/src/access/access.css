@@ -1,77 +1,7 @@
+@import "./gate.css";
+
 @layer components {
-  .brand-bar.brand-bar-compact {
-    min-height: 44px;
-    padding: max(9px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 9px max(16px, env(safe-area-inset-left));
-  }
-
-  .access-provider { text-decoration: none; }
-  .access-provider + .access-provider { margin-top: 8px; }
-  .access-front { scrollbar-color: var(--margin-field-border) var(--margin-panel); }
-
-  .access-front {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-  }
-
-  .access-stage {
-    flex: 1;
-    display: grid;
-    justify-items: center;
-    align-items: safe center;
-    overflow: auto;
-    padding: 32px 16px max(32px, env(safe-area-inset-bottom));
-  }
-
-  .access-card {
-    position: relative;
-    width: min(100%, 430px);
-    padding: 32px;
-    background: var(--margin-panel);
-    border: 1px solid var(--margin-border);
-    border-radius: var(--radius-surface);
-  }
-
-  .access-title {
-    margin: 12px 0 5px;
-    font: 550 2.125rem/1.08 var(--font-heading);
-    letter-spacing: -.025em;
-    text-wrap: balance;
-  }
-
-  .access-title:focus, .access-panel-head h2:focus { outline: none; }
-
-  .access-symbol {
-    display: grid;
-    width: 42px;
-    height: 42px;
-    place-items: center;
-    color: var(--margin-action);
-    background: var(--margin-active);
-    border-radius: var(--radius-control);
-  }
-
-  .access-symbol svg { width: 22px; height: 22px; stroke-width: 1.55; }
-  .access-description { color: var(--margin-muted); margin: 0 0 22px; }
-  .access-primary, .access-alternate { width: 100%; }
-  .access-primary { display: flex; align-items: center; justify-content: center; gap: 9px; }
-  .access-current + .access-primary { margin-top: 16px; }
-  .access-primary + .access-alternate, .access-current + .access-alternate { margin-top: 6px; }
-  .access-alternate { font-size: .875rem; font-weight: 600; }
-
-  .access-current {
-    display: grid;
-    gap: 6px;
-    padding: 12px 14px;
-    background: var(--margin-field);
-    border: 1px solid var(--margin-border);
-    border-radius: var(--radius-control);
-  }
-
-  .access-current > span:first-child {
-    font-size: .75rem;
-    color: var(--margin-muted);
-  }
+  .access-panel-head h2:focus { outline: none; }
 
   .access-people, .access-requests { padding: 0; margin: 0; list-style: none; }
 
@@ -98,11 +28,9 @@
   .access-person-text { display: grid; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
   .access-person-text strong { font-size: .875rem; font-weight: 650; }
   .access-person-text span { color: var(--margin-muted); font-size: .75rem; }
-  .access-request, .access-add { display: grid; gap: 6px; }
-  .access-request label, .access-add label { font-size: .875rem; font-weight: 650; }
-  .access-request label span { color: var(--margin-muted); font-weight: 400; }
-  .access-request textarea { width: 100%; resize: vertical; min-height: 100px; }
-  .access-request textarea, .access-add select, .access-panel-foot input {
+  .access-add { display: grid; gap: 6px; }
+  .access-add label { font-size: .875rem; font-weight: 650; }
+  .access-add select, .access-panel-foot input {
     border-radius: var(--radius-control);
     padding: 8px 10px;
   }
@@ -127,15 +55,15 @@
   .access-menu-account span { color: var(--margin-muted); font-size: .75rem; }
   .access-panel:not([open]) { display: none; }
   .access-panel {
-    position: absolute;
+    position: fixed;
     display: flex;
     flex-direction: column;
-    inset: auto max(22px, env(safe-area-inset-right)) max(84px, calc(64px + env(safe-area-inset-bottom))) auto;
+    inset: 0;
     z-index: 6;
-    width: min(428px, calc(100% - 32px));
+    width: min(490px, calc(100% - 32px));
     max-width: none;
-    max-height: calc(100% - max(106px, calc(86px + env(safe-area-inset-bottom))));
-    margin: 0;
+    max-height: min(88dvh, calc(100% - 32px));
+    margin: auto;
     padding: 0;
     overflow: clip;
     color: var(--margin-text);
@@ -146,6 +74,8 @@
     font-size: .875rem;
     animation: drawer-enter var(--motion-control) var(--ease-reveal) both;
   }
+
+  .access-panel::backdrop { background: var(--margin-scrim); }
 
   .access-panel-head {
     display: flex;
@@ -239,7 +169,7 @@
     font-weight: 600;
   }
 
-  .access-add-button { margin: 6px 0 6px -7px; }
+  .access-add-button { margin-block: 12px; padding-inline: 12px; }
   .access-people-actions { display: flex; flex-wrap: wrap; column-gap: 14px; }
   .access-edit { display: grid; gap: 8px; padding-block: 12px; }
   .access-edit input[type="email"] {
@@ -257,7 +187,7 @@
   .access-sharing { padding: 12px 0; border-top: 1px solid var(--margin-border); }
   .access-sharing h3 { font-size: .9375rem; font-weight: 650; margin: 0; }
   .access-sharing p { margin: 4px 0 0; }
-  .access-picker:not(:modal) { height: 568px; }
+  .access-picker { height: 568px; }
   .access-picker:modal { min-height: 0; }
   .access-picker .access-panel-head {
     padding: 0 8px;
@@ -365,6 +295,7 @@
     .access-panel {
       position: fixed;
       inset: auto 0 0;
+      margin: 0;
       width: 100%;
       min-height: min(405px, 80dvh);
       max-height: 80dvh;
@@ -374,12 +305,6 @@
     .access-panel-body { flex: 1; }
     .access-panel-foot { padding-bottom: max(5px, env(safe-area-inset-bottom)); }
     .access-role-control select { font-size: 1rem; }
-  }
-
-  @media (max-width: 480px) {
-    .access-card { padding: 23px; }
-    .access-title { font-size: 1.875rem; }
-    .access-stage { padding-top: 23px; }
   }
 
   @media (max-width: 350px) {

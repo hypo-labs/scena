@@ -2,9 +2,17 @@
 
 A reviewer should be able to point to what they mean. A comment keeps the target or quote with its conversation. Opening the thread takes the reviewer back to the same context when Scena can still find it.
 
-The artifact fills the viewport. The floating toolbar holds **Comment**, **Threads**, and **Preview options**. Use the chevron to collapse it to a single button centered at the bottom. The toolbar starts open on desktop and collapsed on mobile. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
+## Find a hosted artifact
 
-Set an optional display name when opening a review. In **Preview options**, you can change the name or controls theme, check the revision, and reload the preview. Scena follows the system theme until you choose one. It remembers the name and theme for this browser and review origin. The artifact keeps its own appearance.
+**Artifacts** shows everything you can open. Search by title, change the sort order, or switch to the compact list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
+
+Select a preview or title to open the artifact. Select the thread count to open its Inbox. **Reviews** lists artifacts with comments and shows the latest message for each one. **Open only** hides artifacts whose threads are all resolved. To return to the catalog, expand the toolbar and select the grid icon (**All artifacts**).
+
+## Open the review controls
+
+The artifact fills the viewport. Select the small chevron at the bottom to open **Comment**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
+
+Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers the name and controls theme for this browser and review origin. Authenticated reviews use your account and follow the system theme. The artifact keeps its own appearance.
 
 ## Use the artifact and select a target
 
@@ -23,7 +31,7 @@ The toolbar’s **Threads** control shows the number of open threads. When the I
 
 Open a thread from the Inbox or a pin to scroll to its attachment. Scena outlines the target while the conversation is open and the target is visible. The thread title uses the first eight words of the selected text, up to 72 characters, with `...` when shortened. When the target has no captured text, Scena uses a short label such as Image.
 
-Choose **Show on artifact** in the thread menu to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline and leaves visible pins.
+Choose **Show on artifact** in the thread menu to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline. Pins stay visible while the toolbar is open.
 
 Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. Unconfirmed threads show a muted location icon in the header and remain available in the Inbox.
 
@@ -31,7 +39,7 @@ Keep the reply field below the messages and the submit button on its own row. Th
 
 Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the owner CLI **Agent**. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
-On desktop, the artifact fills the viewport. The Inbox and comment draft open over its lower-right corner. The artifact keeps its size, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. The backdrop keeps the target sharp when a conversation is open. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
+On desktop, the Inbox and comment draft open over the lower-right corner of the artifact. The artifact keeps its size, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. The backdrop keeps the target sharp when a conversation is open. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
 
 ## Selection coverage
 

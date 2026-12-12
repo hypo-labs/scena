@@ -78,6 +78,7 @@ pub(crate) fn router(app: App) -> Router {
     let review = Router::new()
         .route("/api/reviews", get(list))
         .route("/api/reviews/{id}", get(snapshot))
+        .route("/api/reviews/{id}/thumbnail", get(thumbnail))
         .route("/api/reviews/{id}/export", get(export))
         .route("/api/reviews/{id}/events", get(events))
         .route("/api/reviews/{id}/preview-ticket", post(ticket))
@@ -184,6 +185,16 @@ async fn snapshot(
     tx.commit().await?;
     Ok(Json(result))
 }
+async fn thumbnail(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<String>,
+) -> AccessResult<Json<Value>> {
+    let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
+    let url = db::ticket(&mut tx, &p, &id, None, &app.preview_origin).await?;
+    tx.commit().await?;
+    Ok(Json(json!({"url":url})))
+}
 #[derive(Deserialize)]
 struct Revision {
     revision: String,
@@ -195,7 +206,7 @@ async fn ticket(
     Json(input): Json<Revision>,
 ) -> AccessResult<Json<Value>> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
-    let url = db::ticket(&mut tx, &p, &id, &input.revision, &app.preview_origin).await?;
+    let url = db::ticket(&mut tx, &p, &id, Some(&input.revision), &app.preview_origin).await?;
     tx.commit().await?;
     Ok(Json(json!({"url":url})))
 }

@@ -5,6 +5,7 @@ import { CatalogApp } from './catalog/catalog-app'
 import { ReviewApp } from './review/review-app'
 import { ReviewTheme } from './ui/review-theme'
 import './theme.css'
+import './catalog/catalog.css'
 import './access/access.css'
 
 const isReview = location.pathname.startsWith('/reviews/')

@@ -84,8 +84,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
     const panel = dialog.current
     if (!panel) return
     if (panel.open) panel.close()
-    if (phone) panel.showModal()
-    else panel.show()
+    panel.showModal()
     heading.current?.focus({ preventScroll: true })
   }, [phone])
   useLayoutEffect(() => {
@@ -200,8 +199,9 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
       onClose()
     }}
     onClick={event => {
-      if (!phone || event.target !== event.currentTarget) return
-      if (event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
+      if (event.target !== event.currentTarget) return
+      const box = event.currentTarget.getBoundingClientRect()
+      if (event.clientX < box.left || event.clientX >= box.right || event.clientY < box.top || event.clientY >= box.bottom) onClose()
     }}>
     {subpage && phone && <div aria-hidden="true" className="grid h-5 shrink-0 touch-none cursor-ns-resize place-items-center"
       onPointerDown={event => {
@@ -321,7 +321,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
           </li>)}
         </ul>
         <div className="access-people-actions">
-          <ReviewButton ref={addButton} className="access-add-button" onClick={() => {
+          <ReviewButton primary ref={addButton} className="access-add-button" onClick={() => {
             setSubpage('add')
             setNotice('')
             setError('')
