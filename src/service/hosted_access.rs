@@ -300,7 +300,7 @@ async fn reply(
     Path((id, thread)): Path<(String, String)>,
     Json(input): Json<ReplyAttempt>,
 ) -> AccessResult<Json<store::Reply>> {
-    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body).await
+    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body, false).await
 }
 async fn agent_reply(
     State(app): State<App>,
@@ -311,7 +311,7 @@ async fn agent_reply(
     if input.acknowledge {
         return Err(StoreError::Invalid);
     }
-    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body).await
+    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body, true).await
 }
 async fn save_reply(
     app: &App,
@@ -320,9 +320,10 @@ async fn save_reply(
     thread: &str,
     attempt: &str,
     body: &str,
+    agent_write: bool,
 ) -> AccessResult<Json<store::Reply>> {
     let (mut tx, _) = guarded(app, p, id, Action::Comment).await?;
-    let actor = db::actor(&mut tx, p).await?;
+    let actor = db::actor(&mut tx, p, agent_write).await?;
     let (r, _) = Store::reply_in(&mut tx, id, thread, attempt, body, actor, false).await?;
     tx.commit().await?;
     Ok(Json(r))
@@ -344,7 +345,7 @@ async fn lifecycle(
         serde_json::from_slice(&body).map_err(|_| StoreError::Invalid)?
     };
     let (mut tx, _) = guarded(&app, &p, &id, Action::Edit).await?;
-    let actor = db::actor(&mut tx, &p).await?;
+    let actor = db::actor(&mut tx, &p, false).await?;
     let (thread, changed) =
         Store::lifecycle_in(&mut tx, &id, &thread, state, actor, input.if_status_version).await?;
     tx.commit().await?;

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Agent comments and replies show a robot icon. In authenticated reviews, the label includes the account name, such as **Marcos’s agent**.
+
 ## v0.7.0
 
 - Open **Artifacts** on your server to browse HTML previews, search by title, or switch to a compact list. Each visible preview runs the artifact in an isolated frame.

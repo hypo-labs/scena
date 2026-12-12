@@ -53,7 +53,7 @@ Resolve against the new revision when the preview reloads. A unique authored ID 
 
 When a new anchored comment arrives from an older preview revision, keep the draft and ask the author to select the target in the current version. A reply belongs to the existing thread. The service saves it in append order, advances the review version, and lets a retry of the same attempt recover the accepted reply. For agent lookup, return the original comment and replies as quoted content alongside the target, revision, current target status, and source context. A runtime element can have useful visible context even when we have no precise source location.
 
-The service assigns message attribution from the author capability or verified owner CLI. A display name identifies a message or resolution in the UI. The local browser lifecycle route also accepts a reader request from the exact review origin. [Review authority](adr/0005-deployment-modes.md)
+The service assigns message attribution from the write channel and credential. Local and trusted-network CLI comments and replies show **Agent** with a robot icon. On an authenticated server, posts from the CLI agent routes or an automation credential show the account name in the agent label, such as **Marcos’s agent**. The local browser lifecycle route also accepts a reader request from the exact review origin. [Review authority](adr/0005-deployment-modes.md)
 
 ## Deployment
 
