@@ -13,7 +13,7 @@
   <a href="https://scena.marcos.id/docs/install/"><strong>Get started</strong></a> ·
   <a href="https://scena.marcos.id/examples/">Examples</a> ·
   <a href="https://scena.marcos.id/docs/">Documentation</a> ·
-  <a href="#project-links">Project links</a>
+  <a href="https://github.com/vmarcosp/scena/releases">Releases</a>
 </p>
 
 Open an interactive prototype in your browser, try it, and leave a comment on
@@ -34,7 +34,8 @@ The optional agent skill includes a document starter and an interactive starter.
 | With a guest | Share a private link to another device or send a named guest invite so someone can comment while Scena is running. |
 | On your own server | Publish HTML revisions for your team. Browse published artifacts and find open threads even when the author's computer is off. |
 
-Scena is experimental. Commands and storage formats may change.
+Scena is experimental. Commands and storage formats may change. See the
+[changelog](CHANGELOG.md) for changes in each release.
 
 ## Get started
 
@@ -43,11 +44,13 @@ The CLI runs on Linux and macOS on x86-64 and ARM64. Start with the
 [open the built-in sample](https://scena.marcos.id/docs/start/).
 You can run a local review without an account.
 
-## Project links
+## Contributing
 
-| In this repository | What you'll find |
-| --- | --- |
-| [Releases](https://github.com/vmarcosp/scena/releases) · [Changelog](CHANGELOG.md) | Downloads and changes by version |
-| [Architecture](docs/architecture/readme.md) · [Repository docs](docs/readme.md) | Design decisions and contributor references |
-| [Development and QA](docs/misc/howto-develop-and-test.md) | Build and test instructions |
-| [MIT license](LICENSE) | License terms |
+Start with the [repository docs](docs/readme.md) for the project layout and
+[architecture](docs/architecture/readme.md). The
+[development and QA guide](docs/misc/howto-develop-and-test.md) covers building
+and testing Scena from source.
+
+## License
+
+Scena is licensed under the [MIT License](LICENSE).
