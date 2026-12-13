@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""Run an isolated hosted Scena instance from this checkout on Linux."""
+
+import argparse
+import contextlib
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import signal
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNS = ROOT / ".qa"
+TARGET = ROOT / "target"
+SCENA = TARGET / "debug/scena"
+
+
+def environment(run):
+    env = os.environ.copy()
+    env.pop("SCENA_AUTH_CONFIG", None)
+    env["SCENA_PROFILE"] = str(run / "profile")
+    return env
+
+
+def choose_ports(mode, port):
+    names = ["BACKEND"] if mode == "private" else ["BACKEND", "APP", "PREVIEW", "ISSUER"]
+    ports = {}
+    with contextlib.ExitStack() as stack:
+        for name in names:
+            address = "127.0.0.2" if name == "PREVIEW" else "127.0.0.1"
+            listener = stack.enter_context(socket.socket())
+            requested = port if name == "BACKEND" else 0
+            try:
+                listener.bind((address, requested))
+            except OSError as error:
+                raise RuntimeError(f"Cannot reserve {name.lower()} port at {address}:{requested}: {error}") from error
+            ports[name] = listener.getsockname()[1]
+    return ports
+
+
+def read_state(run):
+    return json.loads((run / "origins.json").read_text())
+
+
+def health(run, state):
+    ca = run / "oidc/ca.pem"
+    handlers = [urllib.request.ProxyHandler({})]
+    if ca.exists():
+        handlers.append(urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=ca)))
+    client = urllib.request.build_opener(*handlers)
+    checks = {name: state[name] + "/healthz" for name in ("app", "preview")}
+    if "issuer" in state:
+        checks["issuer"] = state["issuer"] + "/.well-known/openid-configuration"
+    result = {}
+    for name, url in checks.items():
+        try:
+            with client.open(url, timeout=1) as response:
+                result[name] = response.status == 200
+        except OSError:
+            result[name] = False
+    return result
+
+
+@contextlib.contextmanager
+def server_handle(run):
+    try:
+        pid = int((run / "scena.pid").read_text())
+        handle = os.pidfd_open(pid)
+    except (FileNotFoundError, ProcessLookupError):
+        yield None
+        return
+    try:
+        try:
+            args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        except FileNotFoundError:
+            args = []
+        expected = [os.fsencode(SCENA), b"serve", b"--data-dir", os.fsencode(run / "data")]
+        yield handle if args[:len(expected)] == expected else None
+    finally:
+        os.close(handle)
+
+
+def containers(run):
+    prefix_file = run / "oidc/container-prefix"
+    if prefix_file.exists():
+        prefix = prefix_file.read_text().strip()
+        if not re.fullmatch(r"scena-oidc-[a-f0-9]{12}", prefix):
+            raise RuntimeError("Invalid OIDC container prefix")
+        return [f"{prefix}-issuer", f"{prefix}-proxy"]
+    return []
+
+
+def down(run):
+    with server_handle(run) as handle:
+        if handle is not None:
+            poll = select.poll()
+            poll.register(handle, select.POLLIN)
+            try:
+                signal.pidfd_send_signal(handle, signal.SIGTERM)
+                if not poll.poll(5000):
+                    signal.pidfd_send_signal(handle, signal.SIGKILL)
+                    if not poll.poll(5000):
+                        raise RuntimeError("Scena did not exit")
+            except ProcessLookupError:
+                pass
+    (run / "scena.pid").unlink(missing_ok=True)
+    names = containers(run)
+    for name in names:
+        running = subprocess.check_output(
+            ["docker", "ps", "-aq", "--filter", f"name=^/{name}$"], text=True
+        ).strip()
+        if running:
+            with (run / f"{name.rsplit('-', 1)[1]}.log").open("ab") as log:
+                subprocess.run(["docker", "logs", running], stdout=log, stderr=log, check=False)
+            subprocess.run(["docker", "rm", "-f", running], check=True, stdout=subprocess.DEVNULL)
+    if names:
+        (run / "oidc/container-prefix").unlink()
+
+
+def status(run):
+    print(f"Run {run.name}\nDirectory {run}")
+    with server_handle(run) as handle:
+        running = handle is not None
+    print(f"Scena {'running' if running else 'stopped'}")
+    if not (run / "origins.json").exists():
+        return False
+    state = read_state(run)
+    checks = health(run, state) if running else {}
+    for name in ("app", "preview", "issuer"):
+        if name in state:
+            readiness = "ready" if checks.get(name) else "unavailable"
+            print(f"{name.capitalize()} {state[name]} ({readiness})")
+    if (run / "review.json").exists():
+        review = json.loads((run / "review.json").read_text())
+        print(f"Review {review['review_url']}")
+    return running and all(checks.values())
+
+
+def start(run, mode, port):
+    env = environment(run)
+    ports = choose_ports(mode, port)
+    backend = f"127.0.0.1:{ports['BACKEND']}"
+    auth_args = []
+    if mode == "auth":
+        # Always use the native fixture with loopback-only listeners.
+        env.pop("SCENA_QA_COMPOSE", None)
+        env.pop("SCENA_QA_DOCKER_BRIDGE", None)
+        env.update({f"SCENA_QA_{name}_PORT": str(port) for name, port in ports.items()})
+        with (run / "fixture.log").open("wb") as log:
+            subprocess.run(
+                ["bash", ROOT / "tests/hosted-oidc/start.sh", run / "oidc"],
+                env=env, stdout=log, stderr=log, check=True,
+            )
+        state = json.loads((run / "oidc/origins.json").read_text())
+        auth_args = ["--authenticated", "--init-if-empty", "--auth-config", run / "oidc/auth.json"]
+    else:
+        state = {
+            "app": f"http://{backend}",
+            "preview": f"http://localhost:{ports['BACKEND']}",
+        }
+    (run / "origins.json").write_text(json.dumps(state, indent=2) + "\n")
+    with (run / "scena.log").open("wb") as log:
+        server = subprocess.Popen(
+            [SCENA, "serve", "--data-dir", run / "data", "--listen", backend,
+             "--public-url", state["app"], "--preview-origin", state["preview"], *auth_args],
+            env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
+        )
+        try:
+            (run / "scena.pid").write_text(f"{server.pid}\n")
+        except (OSError, KeyboardInterrupt):
+            server.terminate()
+            server.wait(timeout=5)
+            raise
+
+    deadline = time.monotonic() + 20
+    while server.poll() is None and time.monotonic() < deadline:
+        if all(health(run, state).values()) and server.poll() is None:
+            break
+        time.sleep(0.2)
+    else:
+        raise RuntimeError("Scena did not become ready. See scena.log and, for auth, fixture.log")
+
+    if mode == "private":
+        review = subprocess.check_output(
+            [SCENA, "--remote", state["app"], "publish", run / "artifacts/proposal.html", "--json"],
+            env=env, timeout=20,
+        )
+        (run / "review.json").write_bytes(review)
+    else:
+        print(f"Test CA {run / 'oidc/ca.pem'}")
+        print(f"Test accounts {run / 'oidc/scena-realm.json'}")
+    if not status(run):
+        raise RuntimeError("A hosted endpoint became unavailable")
+
+
+def show_logs(run):
+    for path in sorted(run.glob("*.log")):
+        print(f"== {path.name} ==", flush=True)
+        print(path.read_text(errors="replace"), end="", flush=True)
+    for name in containers(run):
+        subprocess.run(["docker", "logs", name], check=False)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    up = commands.add_parser("up", help="build the checkout and start a new run")
+    up.add_argument("mode", choices=["private", "auth"])
+    up.add_argument("--port", type=int, default=0, help="Scena backend port (default: automatic)")
+    for command in ("status", "logs", "down", "reset"):
+        commands.add_parser(command).add_argument("run", help="run ID printed by up")
+    args = parser.parse_args()
+    os.umask(0o077)
+    os.chdir(ROOT)
+    if args.command == "up":
+        if not 0 <= args.port <= 65535:
+            parser.error("--port must be between 0 and 65535")
+        RUNS.mkdir(exist_ok=True)
+        # Serialize builds so concurrent starts cannot replace the web assets mid-build.
+        with (RUNS / "hosted-build.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            installed = ROOT / "web/node_modules/.package-lock.json"
+            manifests = (ROOT / "web/package.json", ROOT / "web/package-lock.json")
+            if not installed.exists() or any(
+                manifest.stat().st_mtime_ns > installed.stat().st_mtime_ns for manifest in manifests
+            ):
+                subprocess.run(["npm", "--prefix", "web", "ci"], check=True)
+            subprocess.run(["npm", "--prefix", "web", "run", "build"], check=True)
+            subprocess.run(["cargo", "build", "--locked", "--target-dir", TARGET], check=True)
+        run = Path(tempfile.mkdtemp(prefix="hosted.", dir=RUNS))
+        for name in ("profile", "artifacts", "evidence"):
+            (run / name).mkdir()
+        shutil.copyfile(ROOT / "tests/fixtures/proposal.html", run / "artifacts/proposal.html")
+    else:
+        if not re.fullmatch(r"hosted\.[a-z0-9_]{8}", args.run):
+            parser.error("pass a hosted run ID printed by up")
+        run = RUNS / args.run
+    directory = os.open(run, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if run.stat().st_ino != os.fstat(directory).st_ino:
+            raise RuntimeError(f"Run was replaced: {run}")
+        if args.command == "up":
+            try:
+                start(run, args.mode, args.port)
+            except (Exception, KeyboardInterrupt):
+                print(f"Startup failed. Logs and state: {run}", file=sys.stderr)
+                down(run)
+                raise
+        elif args.command == "status":
+            return 0 if status(run) else 1
+        elif args.command == "logs":
+            show_logs(run)
+        else:
+            down(run)
+            if args.command == "reset":
+                shutil.rmtree(run)
+    finally:
+        os.close(directory)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit(130)

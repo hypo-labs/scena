@@ -1,20 +1,31 @@
 ---
 name: scena-qa
-description: Test Scena review flows in a real browser. Use for reproducing a UI bug, checking a fix, or validating a new review flow with a generated HTML artifact.
+description: Test local and self-hosted Scena review flows in a real browser. Reproduce UI bugs, verify fixes, and check publishing, login, or access with a generated HTML artifact.
 metadata:
   internal: "true"
 ---
 
 # Scena QA
 
-## Start a run
+## Choose a run
 
 Use only Playwright MCP for browser checks. If the tools are unavailable, stop
 and tell the user that QA is blocked. If MCP cannot open the review or run a
 check, stop the browser run, clean up, and report the error and unverified steps.
 
-Run from the repository root. Build the web assets and the local binary once,
-then rebuild after changes to either part. Use the checkout's binary for the test.
+Run from the repository root.
+
+| Change | Start here |
+| --- | --- |
+| File watching, local review, launcher | Follow **Start a local review**. |
+| Hosted publishing, preview, or comments | Run `scripts/qa-hosted up private`. |
+| Hosted login, organizations, or grants | Run `scripts/qa-hosted up auth`. |
+| Deployment image, volumes, or setup wizard | Follow [Test the Compose wizard](../../../docs/misc/howto-test-hosted-login.md#test-the-compose-wizard). |
+
+## Start a local review
+
+Build the web assets and the local binary once, then rebuild after changes to
+either part. Use the checkout's binary for the test.
 
 ```sh
 npm --prefix web ci
@@ -43,10 +54,39 @@ cp tests/fixtures/proposal.html "$qa_run/artifacts/proposal.html"
 SCENA_PROFILE="$qa_run/profile" ./target/debug/scena open "$qa_run/artifacts/proposal.html" --no-browser
 ```
 
+## Start a hosted instance
+
+The script builds the checkout and prints the run ID, directory, and endpoints.
+Use the printed directory as `qa_run` and set `SCENA_PROFILE="$qa_run/profile"`
+for every CLI call. Use separate browser contexts for each run.
+
+- **Private.** Open the printed review URL in a new Playwright context. Wait for
+  **Ready**, post a comment, and reload. Verify that the comment still appears.
+  To use another artifact, set `app` to the printed app URL and run
+  `target/debug/scena --remote "$app" publish "$artifact"`.
+- **Authenticated.** Open the printed app URL. Follow
+  [Hosted login QA](../../../docs/misc/howto-test-hosted-login.md) to set up
+  certificate trust, sign in as the owner, bootstrap, and publish the first
+  review. Open that review as the requester in a second Playwright context.
+  Request access, grant it as the owner, and verify the requester can open the
+  preview. Revoke the grant and verify the requester loses access in the open tab.
+
+If the default Playwright context rejects the fixture CA, create a disposable
+context for each account with Playwright MCP `browser_run_code_unsafe`. Use
+`page.context().browser().newContext({ ignoreHTTPSErrors: true })` only for
+this loopback fixture. Keep the page in that context for subsequent checks and
+close the context when done. The CLI still uses the fixture CA.
+
+Use `scripts/qa-hosted status "$run_id"` for endpoint checks and
+`scripts/qa-hosted logs "$run_id"` for diagnosis. Keep test passwords, bootstrap
+codes, and session data out of evidence.
+
 ## Test in the browser
 
-Follow [Open the served review in a browser tool](../scena/references/browser-preview.md).
-Use Playwright MCP `browser_tabs` with `action: "new"` and a unique `isolatedContext` for this run.
+For a local review, follow [Open the served review in a browser tool](../scena/references/browser-preview.md).
+For a hosted review, use the URL from the publish result.
+For a standard Playwright context, use `browser_tabs` with `action: "new"`
+and a unique `isolatedContext` for this run.
 Wait for the preview status to show **Ready** before interacting.
 
 Use page snapshots to find controls and click, type, or select text as a
@@ -69,7 +109,11 @@ result depends on first-use state. Report which flows passed and which remain op
 
 ## Finish or reset
 
-Close the run's browser tabs and stop its owner with
+Close the run's browser tabs. For a hosted run, use
+`scripts/qa-hosted down "$run_id"` to retain the database and evidence.
+Use `scripts/qa-hosted reset "$run_id"` when you want to discard that run.
+
+For a local review, stop its owner with
 `SCENA_PROFILE="$qa_run/profile" "$PWD/target/debug/scena" stop`. Stop keeps the
 database and launchers for investigation. Keep the run if someone needs that
 evidence. To discard it, remove only that run's directory under `.qa/` after its
