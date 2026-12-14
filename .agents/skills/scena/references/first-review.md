@@ -8,7 +8,7 @@ Run `scena --version` and `scena start --help`. If Scena is missing, install
 it in the user's home directory and check the version again.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh | bash
 ```
 
 The default executable is `~/.local/bin/scena`. Use that path if the agent's

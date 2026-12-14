@@ -299,7 +299,7 @@ try {
     await page.locator("#install details button").nth(i).click();
     assert.equal(
       await page.evaluate(() => navigator.clipboard.readText()),
-      "curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh" + suffix,
+      "curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh" + suffix,
     );
   }
   await page.goto("/?example=river#demo");

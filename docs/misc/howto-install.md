@@ -1,8 +1,8 @@
 # How to install and update Scena
 
-The [README](../../README.md#install) shows how to install Scena with or without
+The [README](../../README.md#get-started) links to installation with or without
 the agent skill. The installer downloads the latest stable
-[GitHub release](https://github.com/vmarcosp/scena/releases) and checks the
+[GitHub release](https://github.com/hypo-labs/scena/releases) and checks the
 archive's SHA-256 checksum before replacing the binary.
 
 ## Supported systems
@@ -55,7 +55,7 @@ For a shared server by IP or an instance with HTTPS sign-in, see the
 ## Inspect or configure the installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh -o install.sh
 bash install.sh --help
 SCENA_BIN_DIR="$HOME/.local/bin" SCENA_SKILLS_DIR="$HOME/.agents/skills" bash install.sh --with-skill
 ```
@@ -80,10 +80,10 @@ To pin both the installer and the build, set `SCENA_SOURCE_SHA` to the
 commands in a fresh directory. Adjust the version when upgrading.
 
 ```sh
-export SCENA_REF=v0.6.1
+export SCENA_REF=v0.7.1
 : "${SCENA_SOURCE_SHA:?Set the reviewed release commit first}"
 export SCENA_SOURCE_SHA
-curl -fsSL "https://raw.githubusercontent.com/vmarcosp/scena/$SCENA_SOURCE_SHA/install.sh" -o install.sh &&
+curl -fsSL "https://raw.githubusercontent.com/hypo-labs/scena/$SCENA_SOURCE_SHA/install.sh" -o install.sh &&
   bash install.sh --verify-provenance --with-skill
 ```
 
@@ -92,7 +92,7 @@ the following command in the download directory.
 
 ```sh
 gh attestation verify "scena-hosting-$SCENA_REF.tar.gz" \
-  --repo vmarcosp/scena --signer-workflow vmarcosp/scena/.github/workflows/release.yml \
+  --repo hypo-labs/scena --signer-workflow hypo-labs/scena/.github/workflows/release.yml \
   --source-ref refs/heads/main --source-digest "$SCENA_SOURCE_SHA" --deny-self-hosted-runners
 ```
 
