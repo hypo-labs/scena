@@ -23,7 +23,7 @@ const COMPOSE: &str = include_str!("../deploy/authenticated/compose.yaml");
 const EXTERNAL_COMPOSE: &str = include_str!("../deploy/authenticated/compose.external.yaml");
 const CADDYFILE: &str = include_str!("../deploy/authenticated/Caddyfile");
 const GITIGNORE: &str = "/.env\n/auth.json\n/secrets/\n";
-const IMAGE: &str = concat!("ghcr.io/vmarcosp/scena:v", env!("CARGO_PKG_VERSION"));
+const IMAGE: &str = concat!("ghcr.io/hypo-labs/scena:v", env!("CARGO_PKG_VERSION"));
 const GOOGLE_ISSUER: &str = "https://accounts.google.com";
 
 #[derive(Args, Clone, Default)]

@@ -31,7 +31,13 @@ if ! grep -q '[^[:space:]]' release-notes.md; then
 fi
 
 publish=false
-if [[ $GITHUB_EVENT_NAME == push && -n ${BEFORE_SHA:-} ]]; then
+if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+  if [[ ${GITHUB_REF:-} != refs/heads/main || ${REQUESTED_RELEASE_TAG:-} != "$tag" ]]; then
+    printf 'Dispatch Release from main with tag %s.\n' "$tag" >&2
+    exit 1
+  fi
+  publish=true
+elif [[ $GITHUB_EVENT_NAME == push && -n ${BEFORE_SHA:-} ]]; then
   previous_changelog=$(git show "$BEFORE_SHA:CHANGELOG.md" 2>/dev/null || true)
   previous_tag=$(release_tag <<< "$previous_changelog")
   if [[ $tag != "$previous_tag" ]]; then

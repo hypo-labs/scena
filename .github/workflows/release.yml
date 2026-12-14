@@ -26,12 +26,19 @@ on:
     paths:
       - CHANGELOG.md
       - Cargo.toml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag for the current version on main
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 env:
-  IMAGE_REPOSITORY: ghcr.io/vmarcosp/scena
+  IMAGE_REPOSITORY: ghcr.io/hypo-labs/scena
+  REQUESTED_RELEASE_TAG: ${{ inputs.tag }}
 
 defaults:
   run:
@@ -148,7 +155,7 @@ jobs:
 
   image:
     name: Build and attest image (${{ matrix.arch }})
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
+    if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
     needs: [prepare, build, hosting]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -214,7 +221,7 @@ jobs:
 
   publish:
     name: Publish GitHub release
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
+    if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
     needs: [prepare, build, hosting, image]
     runs-on: ubuntu-22.04
     permissions:
