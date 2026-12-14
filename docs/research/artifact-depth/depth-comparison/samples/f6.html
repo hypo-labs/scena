@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Weekly import parser decision</title>
+  <style>
+    :root {
+      --paper: #fbf8f0;
+      --ink: #292520;
+      --muted: #665b50;
+      --rule: #c8bbaa;
+      --accent: #853523;
+      --callout: #f5e7d8;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 1rem/1.6 system-ui, sans-serif;
+    }
+    main { max-width: 50rem; margin: auto; padding: clamp(1.25rem, 5vw, 3rem); }
+    header { border-block-end: 2px solid var(--accent); padding-block-end: 1.25rem; }
+    h1, h2 { font-family: Georgia, serif; line-height: 1.15; }
+    h1 { font-size: clamp(2.15rem, 6vw, 3.7rem); margin: .5rem 0 1rem; }
+    h2 { font-size: 1.6rem; margin: 0 0 .65rem; }
+    p { margin-block: .65rem; }
+    .audience {
+      margin: 0;
+      color: var(--muted);
+      font-size: .875rem;
+      font-weight: 650;
+      letter-spacing: .035em;
+    }
+    .lead { max-width: 60ch; font-size: 1.125rem; }
+    nav { display: flex; flex-wrap: wrap; gap: .35rem 1.25rem; margin-block-start: 1rem; }
+    a { color: var(--accent); text-underline-offset: .18em; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    section { margin-block: 2rem; scroll-margin-block-start: 1rem; }
+    section:target h2 { color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; margin-block: .9rem; }
+    caption { text-align: start; margin-block-end: .45rem; color: var(--muted); }
+    th, td {
+      text-align: start;
+      vertical-align: top;
+      padding: .55rem .45rem;
+      border-block-end: 1px solid var(--rule);
+    }
+    thead { background: var(--callout); }
+    td { font-variant-numeric: tabular-nums; }
+    .cohort { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; }
+    dl { margin: .75rem 0; }
+    dt { font-weight: 700; }
+    dd { margin: .15rem 0 .7rem; }
+    .schedule > div {
+      display: grid;
+      grid-template-columns: minmax(8rem, 1fr) 2.6fr;
+      gap: .2rem 1.25rem;
+      padding-block: .7rem;
+      border-block-start: 1px solid var(--rule);
+    }
+    .schedule dd { margin: 0; }
+    ul { padding-inline-start: 1.25rem; }
+    li + li { margin-block-start: .4rem; }
+    #decision {
+      background: var(--callout);
+      border-inline-start: .25rem solid var(--accent);
+      padding: 1.15rem clamp(1rem, 4vw, 1.5rem);
+    }
+    #decision p:last-child { margin-block-end: 0; }
+
+    @media (max-width: 34rem) {
+      .schedule > div { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      body { background: white; color: black; font-size: 10.5pt; }
+      main { max-width: none; padding: 0; }
+      h1 { font-size: 28pt; }
+      section { margin-block: 1.25rem; }
+      nav { display: none; }
+      h2, dt { break-after: avoid; }
+      tr, .schedule > div, #decision { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="audience">Internal Tools · Decision memo</p>
+      <h1>Test the new parser on two Fridays</h1>
+      <p class="lead"><strong>Run both parsers for the next two Fridays.</strong> Keep the current parser on production writes while Operations compares normalized values, including on month-end.</p>
+      <nav aria-label="Memo sections">
+        <a href="#evidence">Evidence</a>
+        <a href="#shadow-plan">Shadow plan</a>
+        <a href="#cutover">Cutover criteria</a>
+        <a href="#decision">Meeting decision</a>
+      </nav>
+    </header>
+
+    <section id="evidence" data-scena-anchor>
+      <h2>What the runs show</h2>
+      <p>The service goal is under 30 minutes for every Friday import. Last quarter, the current parser took up to 44 minutes.</p>
+      <table>
+        <caption>Observed processing time</caption>
+        <thead>
+          <tr><th scope="col">Parser and runs</th><th scope="col">Median</th><th scope="col">Maximum</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Current <span class="cohort">Last quarter</span></th><td>23 min</td><td>44 min</td></tr>
+          <tr><th scope="row">New <span class="cohort">12 historical dry runs</span></th><td>9 min</td><td>17 min</td></tr>
+        </tbody>
+      </table>
+      <p>Row counts matched in all 12 dry runs, but two values differed without explanation in archived legacy records. Legacy archives account for 8% of rows. The dry-run fixture omitted the usual month-end workbook.</p>
+    </section>
+
+    <section id="options" data-scena-anchor>
+      <h2>Trade-offs</h2>
+      <dl>
+        <dt>Keep the current parser alone</dt>
+        <dd>Operations avoids shadow work. Friday delays remain possible, and the team gains no new value or month-end evidence.</dd>
+        <dt>Switch now</dt>
+        <dd>The dry runs suggest faster imports. Unchecked changes could require downstream report corrections. A release owner must approve any user-visible switch.</dd>
+        <dt>Run two Fridays in shadow</dt>
+        <dd>Operations spends four operator-hours total and tests the month-end workbook. Friday delays remain possible while the current parser still writes.</dd>
+      </dl>
+    </section>
+
+    <section id="shadow-plan" data-scena-anchor>
+      <h2>Two Fridays and a Monday review</h2>
+      <dl class="schedule">
+        <div>
+          <dt>First Friday</dt>
+          <dd>Operations runs both parsers on the same input. Record each runtime and compare row counts and normalized values across the whole output. Keep the new parser’s output out of production.</dd>
+        </div>
+        <div>
+          <dt>Second Friday</dt>
+          <dd>Repeat with the usual month-end workbook. Send the legacy differences, including evidence from the historical mismatches, to the team that owns the mapping.</dd>
+        </div>
+        <div>
+          <dt>Monday</dt>
+          <dd>The legacy mapping team reviews the diff. Operations records which differences the team explained and which remain open.</dd>
+        </div>
+      </dl>
+      <p>Operations needs approval to add a third shadow run.</p>
+    </section>
+
+    <section id="cutover" data-scena-anchor>
+      <h2>When to ask for cutover</h2>
+      <p>Use these proposed criteria for the release owner’s review.</p>
+      <ul>
+        <li>The new parser finishes in under 30 minutes on both Fridays, including month-end.</li>
+        <li>Row counts match on both runs. The team explains all normalized-value differences, including the two historical mismatches, and documents any intended changes for approval.</li>
+        <li>The release owner approves the user-visible cutover and confirms the rollback plan.</li>
+      </ul>
+      <p>If any criterion fails, keep the current parser and bring the open issue back for a decision. After cutover, revert a bad write by replaying the previous input. That replay took 18 minutes in testing.</p>
+    </section>
+
+    <section id="decision" data-scena-anchor>
+      <h2>Decision for this meeting</h2>
+      <p>Authorize the two shadow runs and four operator-hours. Agree to require zero unexplained value mismatches before cutover. The team has yet to set a tolerance.</p>
+      <p>Name the release owner who will decide on cutover after the Monday evidence review.</p>
+    </section>
+  </main>
+</body>
+</html>

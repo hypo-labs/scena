@@ -33,15 +33,24 @@ requested starter, freeform HTML, or revision. Choose the layout and controls fo
 
 ## Create or open an artifact
 
-Identify the audience and the decision or interaction the artifact needs to support.
-Use the [document starter](assets/document/index.html) for a memo or brief.
-Use the [interactive starter](assets/interactive/index.html) to explain a sequence or rehearse a decision.
-Copy the chosen starter into an author-chosen path before editing it.
-You can also open an existing standalone HTML file or write one from scratch.
+Use the request, conversation, and supplied sources to infer what the audience
+needs to understand, decide, or try. Ask a focused question if the missing
+answer would materially change the artifact.
+
+Match the form and depth to the reader's task. Keep a straightforward task
+short. When explaining a sequence, keep the main progression visible and
+explain why the important transitions matter. For a decision, show the
+trade-offs and the conditions that would change the recommendation. Add
+controls when a reader needs to try a case or compare outcomes.
+
+Start with the [document starter](assets/document/index.html), the
+[interactive starter](assets/interactive/index.html), existing standalone HTML,
+or a new file. Copy any starter into an author-chosen path before editing it.
 
 Keep the artifact in one UTF-8 HTML file, up to 5 MiB. Inline its CSS and JavaScript.
 Use inline SVG or embedded data URLs for assets. Keep scripts, stylesheets, and runtime requests self-contained.
-Use native controls and test the main interaction from a copied file with the browser offline.
+Use native controls. Open a copy with the browser offline and try the reader's
+main task. Check that the explanation, evidence, or outcome they need is available.
 For an optional review anchor, give the target a unique `id` and `data-scena-anchor`.
 Keep the ID across revisions while it refers to the same target.
 

@@ -1,0 +1,257 @@
+[
+  {
+    "id": "r7",
+    "title": "Formas de revisar HTML no Scena",
+    "lang": "pt-BR",
+    "words": 299,
+    "headings": [
+      "Formas de revisar HTML no Scena",
+      "Como os leitores acessam a revisão?",
+      "No seu computador",
+      "Conexão direta na rede privada",
+      "Convite por túnel",
+      "Em uma instância do Scena",
+      "Acesso à instância",
+      "Publicação e manutenção",
+      "O que acompanha uma cópia do HTML?"
+    ],
+    "controls": 0,
+    "radioOutcomes": [],
+    "overflows": [],
+    "errors": [],
+    "requests": [],
+    "bytes": 10675
+  },
+  {
+    "id": "b3",
+    "title": "Como revisar HTML no Scena",
+    "lang": "pt-BR",
+    "words": 283,
+    "headings": [
+      "Revisão de HTML no Scena",
+      "Como o leitor chega à revisão",
+      "Revisão local",
+      "Convite por túnel",
+      "Instância hospedada",
+      "O que a hospedagem exige",
+      "Ao copiar o HTML"
+    ],
+    "controls": 0,
+    "radioOutcomes": [],
+    "overflows": [],
+    "errors": [],
+    "requests": [],
+    "bytes": 10759
+  },
+  {
+    "id": "f2",
+    "title": "Como revisar HTMLs no Scena",
+    "lang": "pt-BR",
+    "words": 342,
+    "headings": [
+      "Como sua equipe vai revisar HTMLs?",
+      "Revise no seu computador",
+      "Compare as formas de acesso",
+      "Revisão local",
+      "Acesso direto",
+      "Convite por túnel",
+      "Instância hospedada",
+      "Se a equipe for hospedar",
+      "Instância na rede privada",
+      "Instância na internet"
+    ],
+    "controls": 4,
+    "radioOutcomes": [
+      {
+        "value": "local",
+        "textChanged": false
+      },
+      {
+        "value": "direto",
+        "textChanged": true
+      },
+      {
+        "value": "tunel",
+        "textChanged": true
+      },
+      {
+        "value": "hospedado",
+        "textChanged": true
+      }
+    ],
+    "overflows": [],
+    "errors": [],
+    "requests": [],
+    "bytes": 13614
+  },
+  {
+    "id": "n6",
+    "title": "Como revisar HTMLs no Scena",
+    "lang": "pt-BR",
+    "words": 428,
+    "headings": [
+      "Como sua equipe deve revisar HTMLs?",
+      "Acesso direto na rede privada",
+      "Compare os caminhos",
+      "Local, só para o autor",
+      "Acesso direto na rede privada",
+      "Convite por túnel",
+      "Instância hospedada"
+    ],
+    "controls": 6,
+    "radioOutcomes": [
+      {
+        "value": "author",
+        "textChanged": true
+      },
+      {
+        "value": "private",
+        "textChanged": true
+      },
+      {
+        "value": "guest",
+        "textChanged": true
+      },
+      {
+        "value": "internet",
+        "textChanged": true
+      },
+      {
+        "value": "no",
+        "textChanged": false
+      },
+      {
+        "value": "yes",
+        "textChanged": false
+      }
+    ],
+    "overflows": [],
+    "errors": [],
+    "requests": [],
+    "bytes": 15866
+  },
+  {
+    "id": "m8",
+    "title": "Como revisar HTML no Scena",
+    "lang": "pt-BR",
+    "words": 294,
+    "headings": [
+      "Como revisar HTML no Scena",
+      "Formas de acesso",
+      "Revisão local",
+      "Convite por túnel",
+      "Publicação hospedada",
+      "Se você hospedar a revisão",
+      "Publicação de atualizações",
+      "Acesso e operação"
+    ],
+    "controls": 0,
+    "radioOutcomes": [],
+    "overflows": [],
+    "errors": [],
+    "requests": [],
+    "bytes": 9609
+  },
+  {
+    "id": "t4",
+    "title": "Revisão de HTML no Scena",
+    "lang": "pt-BR",
+    "words": 283,
+    "headings": [
+      "Revisão de HTML no Scena",
+      "Como os leitores acessam a revisão",
+      "Revisão local",
+      "Convite por túnel",
+      "Instância hospedada",
+      "Acesso à instância hospedada",
+      "Cópia do arquivo HTML"
+    ],
+    "controls": 0,
+    "radioOutcomes": [],
+    "overflows": [],
+    "errors": [],
+    "requests": [],
+    "bytes": 7380
+  },
+  {
+    "id": "c9",
+    "title": "Como revisar HTML no Scena",
+    "lang": "pt-BR",
+    "words": 333,
+    "headings": [
+      "Como revisar HTML no Scena",
+      "Quem precisa acessar a revisão?",
+      "Local",
+      "Compare os três modos",
+      "Local",
+      "Túnel",
+      "Instância hospedada",
+      "Se a equipe escolher hospedar"
+    ],
+    "controls": 4,
+    "radioOutcomes": [
+      {
+        "value": "solo",
+        "textChanged": false
+      },
+      {
+        "value": "rede",
+        "textChanged": true
+      },
+      {
+        "value": "convite",
+        "textChanged": true
+      },
+      {
+        "value": "hospedada",
+        "textChanged": true
+      }
+    ],
+    "overflows": [],
+    "errors": [],
+    "requests": [],
+    "bytes": 13299
+  },
+  {
+    "id": "v5",
+    "title": "Como revisar HTMLs no Scena",
+    "lang": "pt-BR",
+    "words": 343,
+    "headings": [
+      "Como revisar HTMLs no Scena",
+      "Conexão direta na rede privada",
+      "Compare as opções",
+      "Revisão local",
+      "Revisão local com túnel",
+      "Instância hospedada",
+      "Se você copiar o HTML"
+    ],
+    "controls": 5,
+    "radioOutcomes": [
+      {
+        "value": "autor",
+        "textChanged": true
+      },
+      {
+        "value": "rede",
+        "textChanged": true
+      },
+      {
+        "value": "externo",
+        "textChanged": true
+      },
+      {
+        "value": "local",
+        "textChanged": false
+      },
+      {
+        "value": "hospedada",
+        "textChanged": true
+      }
+    ],
+    "overflows": [],
+    "errors": [],
+    "requests": [],
+    "bytes": 14007
+  }
+]

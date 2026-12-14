@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Weekly import rehearsal</title>
+  <style>
+    :root {
+      --page: #edf0ea;
+      --panel: #fcfdf8;
+      --ink: #182a26;
+      --muted: #4e6159;
+      --line: #cbd5cd;
+      --accent: #154b3b;
+      --accent-hover: #22644f;
+      --mint: #d9eee3;
+      --night: #182e27;
+      --light: #f1f8ed;
+      --amber: #774220;
+      --amber-bg: #fbefdc;
+      --mono: ui-monospace, 'Cascadia Code', 'Liberation Mono', monospace;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--page); font: 1rem/1.55 system-ui, sans-serif; }
+    button, select { font: inherit; }
+    h1, h2, p { margin-block: 0; }
+    h1 { max-width: 19ch; margin-bottom: .75rem; font-size: clamp(2.6rem, 6vw, 5rem); font-weight: 690; line-height: .98; letter-spacing: -.06em; }
+    h2 { font-size: clamp(1.35rem, 3vw, 1.85rem); line-height: 1.15; letter-spacing: -.035em; }
+    [hidden] { display: none !important; }
+    .shell { max-width: 77rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2.75rem); }
+    .masthead { color: var(--light); background: var(--night); border-bottom: 5px solid #9ac8b0; }
+    .masthead .shell { padding-block: clamp(1.55rem, 3.5vw, 2.8rem) clamp(1.7rem, 4vw, 3.25rem); }
+    .masthead p:last-child { max-width: 47ch; color: #d0e1d4; }
+    .kicker { font: 700 .72rem/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+    .masthead .kicker { margin-bottom: .95rem; color: #a9d3bb; }
+    .scenario-bar { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .75rem 1.4rem; padding-block: 1rem; }
+    .scenario-form { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; margin: 0; }
+    .scenario-form label { display: block; margin-bottom: .25rem; }
+    .scenario-form select { min-width: 10rem; min-height: 2.75rem; color: var(--ink); background: var(--panel); border: 1px solid #8da297; border-radius: .35rem; padding: .45rem 1.75rem .45rem .65rem; }
+    .active-file { align-self: center; color: var(--muted); font-size: .84rem; }
+    .active-file span { color: var(--ink); font: 700 .84rem/1.5 var(--mono); overflow-wrap: anywhere; }
+    #rollout-steps { margin-bottom: .9rem; }
+    #rollout-steps ol { display: grid; grid-template-columns: repeat(5, 1fr); margin: 0; padding: 0; list-style: none; overflow: hidden; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); }
+    #rollout-steps li { display: flex; align-items: center; gap: .43rem; min-height: 2.75rem; padding: .5rem .7rem; color: var(--muted); font-size: .83rem; font-weight: 600; }
+    #rollout-steps li + li { border-left: 1px solid var(--line); }
+    #rollout-steps li::before { content: ""; width: .45rem; height: .45rem; flex: 0 0 .45rem; border: 1px solid currentColor; border-radius: 50%; }
+    #rollout-steps li[data-complete]::before, #rollout-steps li[aria-current]::before { background: currentColor; }
+    #rollout-steps li[aria-current] { background: var(--accent); color: white; }
+    .workbench { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); align-items: start; gap: .9rem; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: .55rem; }
+    .evidence, .controls { padding: clamp(1rem, 3vw, 1.5rem); }
+    .section-tag { margin-bottom: .48rem; color: var(--accent); }
+    .section-note { margin-top: .55rem; color: var(--muted); font-size: .91rem; }
+    .counts { display: grid; grid-template-columns: 1fr 1fr; gap: .65rem; margin-block: 1rem .62rem; }
+    .counts div { padding: .65rem .85rem; background: #eff4ed; border-top: 2px solid #a7baad; border-radius: 0 0 .35rem .35rem; }
+    .counts dt { color: var(--muted); font-size: .78rem; }
+    .counts dd { margin: .08rem 0 0; font-size: 1.9rem; line-height: 1.12; font-weight: 670; font-variant-numeric: tabular-nums; }
+    .checks { margin-block: 1.1rem 0; }
+    .checks div { display: grid; grid-template-columns: 1fr 1.1fr; gap: .35rem .7rem; padding-block: .5rem; border-top: 1px solid var(--line); font-size: .82rem; }
+    .checks dt { color: var(--muted); }
+    .checks dd { margin: 0; font-weight: 660; }
+    .checks dd[data-tone="warning"] { color: var(--amber); }
+    .compare { margin-top: .95rem; }
+    table { width: 100%; margin-top: .6rem; border-collapse: collapse; table-layout: fixed; font-size: .82rem; text-align: left; }
+    th, td { padding: .48rem .27rem; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+    th:first-child { width: 22%; }
+    td { font-family: var(--mono); }
+    .changed { color: var(--amber); background: var(--amber-bg); font-weight: 700; }
+    .changed small { display: block; font-family: system-ui, sans-serif; font-weight: 660; }
+    .controls { border-top: 4px solid var(--accent); }
+    .controls[data-tone="warning"] { border-top-color: #ad7041; }
+    #decision-title:focus { outline: none; }
+    #decision-copy { margin-top: .62rem; color: var(--muted); }
+    .actions { display: grid; gap: .5rem; margin-top: 1rem; }
+    button { min-height: 2.75rem; padding: .5rem .85rem; color: var(--ink); background: var(--panel); border: 1px solid #8da297; border-radius: .35rem; cursor: pointer; font-weight: 650; }
+    .actions button { text-align: left; }
+    .actions .primary { background: var(--accent); color: white; border-color: var(--accent); }
+    button:hover { background: #edf4eb; }
+    .actions .primary:hover { background: var(--accent-hover); }
+    :focus-visible { outline: 2px solid #267552; outline-offset: 3px; }
+    #feedback { margin-top: .7rem; padding: .62rem .75rem; color: var(--amber); background: var(--amber-bg); border-radius: .3rem; font-size: .9rem; }
+    #feedback:empty { position: absolute; padding: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .production { margin-top: .9rem; padding: .9rem 1rem; background: var(--mint); border: 1px solid #aecabb; border-radius: .5rem; }
+    .production[data-tone="warning"] { color: var(--amber); background: var(--amber-bg); border-color: #dabc9c; }
+    .production-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .25rem .6rem; }
+    .production h2 { font-size: 1rem; letter-spacing: 0; }
+    .production p { margin-top: .25rem; font-size: .87rem; }
+    .lower { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: .9rem; margin-block: .9rem 2.5rem; }
+    details { align-self: start; padding: .75rem 1rem; }
+    summary { font-weight: 650; cursor: pointer; }
+    details ol { margin: .65rem 0 .15rem; padding-left: 1.25rem; color: var(--muted); font-size: .88rem; }
+    details li + li { margin-top: .34rem; }
+    @media (max-width: 44rem) {
+      .workbench, .lower { grid-template-columns: 1fr; }
+      #rollout-steps li { padding-inline: .46rem; font-size: .76rem; }
+    }
+    @media (max-width: 27rem) {
+      #rollout-steps li::before { display: none; }
+      #rollout-steps li { justify-content: center; padding-inline: .1rem; font-size: .69rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell">
+      <p class="kicker">Operations training · fictional depot roster</p>
+      <h1>Weekly import rehearsal</h1>
+      <p>Inspect the incoming roster against baseline and decide what to do at each release gate.</p>
+    </div>
+  </header>
+  <main class="shell">
+    <section id="scenario" class="scenario-bar" aria-label="Scenario selection" data-scena-anchor>
+      <form class="scenario-form" id="scenario-form">
+        <div>
+          <label for="scenario-picker" class="kicker">Scenario</label>
+          <select id="scenario-picker">
+            <option value="alder">Alder</option>
+            <option value="birch">Birch</option>
+            <option value="cedar">Cedar</option>
+            <option value="hazel">Hazel</option>
+            <option value="linden">Linden</option>
+            <option value="maple">Maple</option>
+            <option value="willow">Willow</option>
+          </select>
+        </div>
+        <button type="submit">Start dry run</button>
+      </form>
+      <p class="active-file">Incoming file <span id="incoming-file">alder-weekly.csv</span></p>
+    </section>
+
+    <nav id="rollout-steps" aria-label="Release stages" data-scena-anchor>
+      <ol role="list">
+        <li data-step="dry" aria-current="step">Dry run</li>
+        <li data-step="approval">Approval</li>
+        <li data-step="write">Write</li>
+        <li data-step="smoke">Smoke check</li>
+        <li data-step="replay">Replay</li>
+      </ol>
+    </nav>
+
+    <div class="workbench">
+      <section class="card evidence" id="dry-run-evidence" aria-labelledby="evidence-title" data-scena-anchor>
+        <p class="kicker section-tag">Dry-run report</p>
+        <h2 id="evidence-title">Baseline comparison</h2>
+        <dl class="counts">
+          <div><dt>Baseline rows</dt><dd id="baseline-count">4</dd></div>
+          <div><dt>Incoming rows</dt><dd id="incoming-count">4</dd></div>
+        </dl>
+        <dl class="checks">
+          <div><dt>Row count</dt><dd id="count-result">Match</dd></div>
+          <div><dt>Normalized values</dt><dd id="value-result">Awaiting comparison</dd></div>
+        </dl>
+        <div class="compare" id="comparison" hidden>
+          <p class="section-note">Comparison uses trimmed zone names in lowercase and capacity as a whole number.</p>
+          <table aria-label="Normalized zone and capacity by depot">
+            <thead><tr><th scope="col">Depot</th><th scope="col">Baseline</th><th scope="col">Incoming</th></tr></thead>
+            <tbody id="comparison-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div>
+        <section class="card controls" id="rollout-controls" aria-labelledby="decision-title" data-scena-anchor>
+          <p class="kicker section-tag" id="decision-stage">Dry run</p>
+          <h2 id="decision-title" tabindex="-1">Check the row count</h2>
+          <p id="decision-copy">Use the dry-run report to decide whether to compare normalized values.</p>
+          <div class="actions" id="actions"></div>
+          <p id="feedback" role="status"></p>
+          <noscript><p>The rehearsal needs JavaScript to record your choices.</p></noscript>
+        </section>
+        <section class="production" id="production" aria-labelledby="production-title" data-scena-anchor>
+          <div class="production-head">
+            <h2 id="production-title">Simulated production</h2>
+            <span class="kicker" id="production-state">Baseline</span>
+          </div>
+          <p id="production-copy">Production holds the baseline roster.</p>
+        </section>
+      </div>
+    </div>
+
+    <div class="lower">
+      <details class="card" id="run-log" data-scena-anchor>
+        <summary>Run log <span id="log-count"></span></summary>
+        <ol id="log"></ol>
+      </details>
+      <details class="card" id="gate-rules" data-scena-anchor>
+        <summary>Release rules</summary>
+        <ol>
+          <li>Start in dry run. A row-count mismatch blocks release and opens an investigation.</li>
+          <li>When counts match, compare normalized values. Any difference blocks release. Send the diff to the mapping team.</li>
+          <li>When both checks match, request release owner approval. Denial leaves production unchanged. An approval allows a separate write.</li>
+          <li>Run the smoke check after the write. Close the run on a pass. On failure, replay the original input.</li>
+          <li>A successful replay restores baseline. A failed replay requires escalation to the incident lead. Pre-write blocks end without replay.</li>
+        </ol>
+      </details>
+    </div>
+  </main>
+
+  <script>
+    const baseline = [
+      { depot: 'D-014', zone: 'north', capacity: 24 },
+      { depot: 'D-026', zone: 'east', capacity: 36 },
+      { depot: 'D-041', zone: 'west', capacity: 18 },
+      { depot: 'D-067', zone: 'south', capacity: 30 }
+    ];
+
+    const fixtures = {
+      alder: {},
+      birch: { missingRow: true },
+      cedar: { changedValue: true },
+      hazel: { denied: true },
+      linden: { smokeFailed: true },
+      maple: { smokeFailed: true, replayFailed: true },
+      willow: { missingRow: true, changedValue: true }
+    };
+
+    const screens = {
+      count: {
+        step: 'dry', label: 'Dry run', title: 'Check the row count',
+        copy: 'Use the dry-run report to decide whether to compare normalized values.',
+        actions: ['compare', 'investigate']
+      },
+      values: {
+        step: 'dry', label: 'Dry run', title: 'Check normalized values',
+        copy: 'Review every depot. Choose the next action based on the normalized values in the report.',
+        actions: ['sendDiff', 'request']
+      },
+      pending: {
+        step: 'approval', label: 'Approval requested', title: 'Read the owner’s decision',
+        copy: 'The release owner has replied to the approval request. Check the reply before taking any write action.',
+        actions: ['readDecision', 'write']
+      },
+      authorized: {
+        step: 'write', label: 'Approval granted', title: 'Apply the weekly import',
+        copy: 'The release owner approved the import. Production still contains the baseline roster.',
+        actions: ['write']
+      },
+      smoke: {
+        step: 'smoke', label: 'Production write complete', title: 'Check production',
+        copy: 'The incoming roster is in production. Run the smoke check before you close the run.',
+        actions: ['smoke', 'close']
+      },
+      passed: {
+        step: 'smoke', label: 'Smoke check passed', title: 'Close the run',
+        copy: 'The smoke check passed. Close the run with the weekly import in production.',
+        actions: ['close']
+      },
+      failed: {
+        step: 'replay', label: 'Smoke check failed', title: 'Roll back the write',
+        copy: 'The smoke check found an error after the write. Replay the original input to restore the baseline.',
+        actions: ['replay', 'close'], warning: true
+      },
+      replayFailed: {
+        step: 'replay', label: 'Replay failed', title: 'Escalate the incident',
+        copy: 'Replay of the original input failed. Baseline restoration is unconfirmed.',
+        actions: ['escalate', 'close'], warning: true
+      },
+      investigated: {
+        step: 'dry', label: 'Release blocked', title: 'Investigation opened',
+        copy: 'The row count differs from baseline. The release stopped at the count check.',
+        actions: ['newScenario'], warning: true
+      },
+      diffSent: {
+        step: 'dry', label: 'Release blocked', title: 'Diff sent to the mapping team',
+        copy: 'The normalized diff in the dry-run report went to the mapping team. The release stopped before approval.',
+        actions: ['newScenario'], warning: true
+      },
+      denied: {
+        step: 'approval', label: 'Release denied', title: 'The owner denied approval',
+        copy: 'The write is blocked. Production still contains the baseline roster.',
+        actions: ['newScenario'], warning: true
+      },
+      closed: {
+        step: 'smoke', label: 'Run complete', title: 'Weekly import closed',
+        copy: 'The smoke check passed and the run is closed.',
+        actions: ['newScenario']
+      },
+      restored: {
+        step: 'replay', label: 'Rollback complete', title: 'Baseline restored',
+        copy: 'Replay of the original input succeeded. The baseline roster is back in production.',
+        actions: ['newScenario']
+      },
+      escalated: {
+        step: 'replay', label: 'Incident escalated', title: 'Incident lead notified',
+        copy: 'The incident lead owns the next response. Baseline restoration is still unconfirmed.',
+        actions: ['newScenario'], warning: true
+      }
+    };
+
+    const productionStates = {
+      baseline: ['Baseline', 'Production holds the baseline roster.'],
+      written: ['Import written', 'The incoming roster is in production.'],
+      restored: ['Baseline restored', 'Replay restored the baseline roster.'],
+      uncertain: ['Restoration unconfirmed', 'Production state requires incident follow-up.']
+    };
+
+    const find = (id) => document.getElementById(id);
+    const picker = find('scenario-picker');
+    const form = find('scenario-form');
+    const title = find('decision-title');
+    const actions = find('actions');
+    let run;
+
+    function startRun(key) {
+      const fixture = fixtures[key];
+      const incoming = baseline.map(({ depot, zone, capacity }) => ({
+        depot,
+        zone: ' ' + zone.toUpperCase() + ' ',
+        capacity: (fixture.changedValue && depot === 'D-041' ? 21 : capacity).toString().padStart(3, '0')
+      }));
+      if (fixture.missingRow) incoming.pop();
+
+      run = {
+        key, fixture, incoming, screen: 'count', compared: false,
+        production: 'baseline', log: ['Dry run started. Row counts collected.']
+      };
+      find('run-log').open = false;
+      render();
+    }
+
+    function differences() {
+      return run.incoming.map((row, index) => {
+        const reference = baseline[index];
+        const zone = row.zone.trim().toLowerCase();
+        const capacity = Number(row.capacity);
+        return {
+          depot: row.depot,
+          reference: reference.zone + ' / ' + reference.capacity,
+          incoming: zone + ' / ' + capacity,
+          changed: zone !== reference.zone || capacity !== reference.capacity
+        };
+      });
+    }
+
+    function showFeedback(message) {
+      find('feedback').textContent = message;
+    }
+
+    function transition(screen, entry) {
+      run.screen = screen;
+      run.log.push(entry);
+      render();
+      title.focus();
+    }
+
+    const commands = {
+      compare: {
+        label: 'Compare normalized values',
+        execute() {
+          if (run.incoming.length !== baseline.length) {
+            showFeedback('The row count differs. Block release and open an investigation before comparing values.');
+            return;
+          }
+          run.compared = true;
+          transition('values', 'Row counts matched. Normalized values compared.');
+        }
+      },
+      investigate: {
+        label: 'Block release and open an investigation',
+        execute() {
+          if (run.incoming.length === baseline.length) {
+            showFeedback('The row counts match. Compare the normalized values to check for differences.');
+            return;
+          }
+          transition('investigated', 'Release blocked on row count. Investigation opened.');
+        }
+      },
+      sendDiff: {
+        label: 'Block release and send the diff',
+        execute() {
+          if (!differences().some((row) => row.changed)) {
+            showFeedback('All normalized values match. Request release owner approval.');
+            return;
+          }
+          transition('diffSent', 'Release blocked on normalized values. Diff sent to the mapping team.');
+        }
+      },
+      request: {
+        label: 'Request release owner approval',
+        execute() {
+          if (differences().some((row) => row.changed)) {
+            showFeedback('The report shows a normalized difference. Block release and send the diff to the mapping team.');
+            return;
+          }
+          transition('pending', 'Release owner approval requested.');
+        }
+      },
+      readDecision: {
+        label: 'Read owner decision',
+        execute() {
+          if (run.fixture.denied) {
+            transition('denied', 'Release owner denied approval. Production stayed at baseline.');
+            return;
+          }
+          transition('authorized', 'Release owner approved the import.');
+        }
+      },
+      write: {
+        label: 'Write to production',
+        execute() {
+          if (run.screen !== 'authorized') {
+            showFeedback('Read the owner’s decision first. A request alone cannot authorize a write.');
+            return;
+          }
+          run.production = 'written';
+          transition('smoke', 'Weekly import written to production.');
+        }
+      },
+      smoke: {
+        label: 'Run smoke check',
+        execute() {
+          if (run.fixture.smokeFailed) {
+            transition('failed', 'Smoke check failed after the production write.');
+            return;
+          }
+          transition('passed', 'Smoke check passed.');
+        }
+      },
+      close: {
+        label: 'Close run',
+        execute() {
+          if (run.screen === 'passed') {
+            transition('closed', 'Run closed.');
+            return;
+          }
+          const pendingAction = {
+            smoke: 'Run the smoke check before closing the run.',
+            failed: 'The smoke check failed. Replay the original input.',
+            replayFailed: 'Replay failed. Escalate to the incident lead.'
+          };
+          showFeedback(pendingAction[run.screen]);
+        }
+      },
+      replay: {
+        label: 'Replay original input',
+        execute() {
+          if (run.fixture.replayFailed) {
+            run.production = 'uncertain';
+            transition('replayFailed', 'Replay of the original input failed.');
+            return;
+          }
+          run.production = 'restored';
+          transition('restored', 'Original input replayed. Baseline restored.');
+        }
+      },
+      escalate: {
+        label: 'Escalate to the incident lead',
+        execute() {
+          transition('escalated', 'Escalated failed replay to the incident lead.');
+        }
+      },
+      newScenario: {
+        label: 'Choose another scenario',
+        execute() {
+          picker.focus();
+        }
+      }
+    };
+
+    function renderEvidence() {
+      const countMatches = run.incoming.length === baseline.length;
+      find('incoming-file').textContent = run.key + '-weekly.csv';
+      find('baseline-count').textContent = baseline.length;
+      find('incoming-count').textContent = run.incoming.length;
+      const countResult = find('count-result');
+      countResult.textContent = countMatches ? 'Match' : 'Mismatch';
+      countResult.dataset.tone = countMatches ? '' : 'warning';
+
+      const rows = run.compared ? differences() : [];
+      const changes = rows.filter((row) => row.changed).length;
+      const valueResult = find('value-result');
+      if (run.compared) {
+        valueResult.textContent = changes === 0 ? 'Match' : changes + (changes === 1 ? ' difference' : ' differences');
+      } else {
+        valueResult.textContent = run.screen === 'investigated' ? 'Comparison skipped' : 'Awaiting comparison';
+      }
+      valueResult.dataset.tone = changes ? 'warning' : '';
+      find('comparison').hidden = !run.compared;
+      const tbody = find('comparison-rows');
+      tbody.replaceChildren();
+      for (const row of rows) {
+        const tr = tbody.insertRow();
+        const depot = document.createElement('th');
+        depot.scope = 'row';
+        depot.textContent = row.depot;
+        tr.append(depot);
+        tr.insertCell().textContent = row.reference;
+        const value = tr.insertCell();
+        value.textContent = row.incoming;
+        if (row.changed) {
+          value.className = 'changed';
+          const marker = document.createElement('small');
+          marker.textContent = 'Differs';
+          value.append(marker);
+        }
+      }
+    }
+
+    function render() {
+      const screen = screens[run.screen];
+      const steps = Array.from(document.querySelectorAll('#rollout-steps li'));
+      const activeIndex = steps.findIndex((step) => step.dataset.step === screen.step);
+      for (const [index, step] of steps.entries()) {
+        if (index === activeIndex) step.setAttribute('aria-current', 'step');
+        else step.removeAttribute('aria-current');
+        step.toggleAttribute('data-complete', index < activeIndex);
+      }
+
+      renderEvidence();
+      find('decision-stage').textContent = screen.label;
+      title.textContent = screen.title;
+      find('decision-copy').textContent = screen.copy;
+      find('rollout-controls').dataset.tone = screen.warning ? 'warning' : '';
+      actions.replaceChildren();
+      for (const action of screen.actions) {
+        const command = commands[action];
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = command.label;
+        if (screen.actions.length === 1) button.className = 'primary';
+        button.addEventListener('click', command.execute);
+        actions.append(button);
+      }
+      showFeedback('');
+
+      const [state, note] = productionStates[run.production];
+      find('production-state').textContent = state;
+      find('production-copy').textContent = note;
+      find('production').dataset.tone = run.production === 'uncertain' ? 'warning' : '';
+      find('log-count').textContent = '(' + run.log.length + ')';
+      find('log').replaceChildren(...run.log.map((entry) => {
+        const item = document.createElement('li');
+        item.textContent = entry;
+        return item;
+      }));
+    }
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      startRun(picker.value);
+      title.focus();
+    });
+    picker.value = 'alder';
+    startRun(picker.value);
+  </script>
+</body>
+</html>

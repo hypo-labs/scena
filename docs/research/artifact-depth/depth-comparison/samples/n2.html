@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weekly import parser decision memo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #f6f4ef;
+      --paper: #fffefa;
+      --ink: #20241f;
+      --secondary: #50584f;
+      --line: #d6dad0;
+      --green: #234637;
+      --green-light: #e6eee6;
+      --orange: #a1462a;
+      --orange-light: #f6eee4;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-size: 100%;
+      line-height: 1.55;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+    }
+
+    main {
+      width: min(100% - 3rem, 65rem);
+      margin: 0 auto;
+      padding: 2.5rem 0 3.5rem;
+    }
+
+    h1, h2, h3, p, figure, ul, ol { margin: 0; }
+    p + p { margin-top: .65rem; }
+
+    .masthead {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: .2rem 1.5rem;
+      padding: .7rem 0;
+      border-top: .22rem solid var(--green);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .label, .masthead {
+      color: var(--green);
+      font-size: .76rem;
+      font-weight: 750;
+      letter-spacing: .07em;
+      text-transform: uppercase;
+    }
+
+    .intro { padding: clamp(1.8rem, 5vw, 3.2rem) 0 1.5rem; }
+
+    h1 {
+      max-width: 15ch;
+      font: 600 clamp(2.5rem, 6vw, 4.65rem)/1.02 Georgia, serif;
+      letter-spacing: -.042em;
+    }
+
+    .summary {
+      max-width: 65ch;
+      margin-top: 1rem;
+      color: var(--secondary);
+      font-size: clamp(1rem, 2.1vw, 1.18rem);
+    }
+
+    .decision {
+      background: var(--green);
+      color: var(--paper);
+      padding: clamp(1.15rem, 3vw, 1.65rem);
+      border-radius: .45rem;
+    }
+
+    .decision .label { color: #d3e3d3; }
+    .decision p + p { margin-top: .4rem; }
+    .decision strong { font-weight: 720; }
+
+    .evidence, .plan { margin-top: 2.4rem; }
+
+    h2 {
+      font: 600 clamp(1.7rem, 3vw, 2.18rem)/1.12 Georgia, serif;
+      letter-spacing: -.023em;
+    }
+
+    h3 {
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .evidence-grid, .plan-grid {
+      display: grid;
+      gap: 1rem;
+      margin-top: .9rem;
+    }
+
+    .evidence-grid { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
+    .plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    .card {
+      border: 1px solid var(--line);
+      border-radius: .45rem;
+      background: var(--paper);
+      padding: clamp(1rem, 2.65vw, 1.45rem);
+    }
+
+    .chart-caption {
+      margin-bottom: 1rem;
+      color: var(--secondary);
+      font-size: .88rem;
+    }
+
+    .goal {
+      display: block;
+      margin-bottom: .75rem;
+      color: var(--orange);
+      font-weight: 720;
+    }
+
+    .chart-row + .chart-row { margin-top: 1rem; }
+
+    .chart-values {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .1rem .6rem;
+      margin-bottom: .32rem;
+      font-size: .9rem;
+    }
+
+    .chart-values span {
+      color: var(--secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .track {
+      position: relative;
+      display: block;
+      height: .56rem;
+      border-radius: 2px;
+      background: #eceee9;
+    }
+
+    .track::after {
+      position: absolute;
+      inset: -.14rem auto -.14rem 60%;
+      border-left: 2px solid var(--orange);
+      content: "";
+    }
+
+    .max, .median {
+      position: absolute;
+      inset: 0 auto 0 0;
+      border-radius: 2px;
+    }
+
+    .max { width: var(--max); background: #a5b7a7; }
+    .median { width: var(--median); background: var(--green); }
+
+    .scale {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr)) 0;
+      margin-top: .42rem;
+      font-size: .72rem;
+      line-height: 1;
+      color: var(--secondary);
+    }
+
+    .scale span:nth-child(n + 2):not(:last-child) {
+      justify-self: start;
+      transform: translateX(-50%);
+    }
+
+    .scale span:last-child { justify-self: end; }
+
+    .legend { margin-top: 1rem; color: var(--secondary); font-size: .8rem; }
+    .legend b { color: var(--green); }
+
+    .values { background: var(--orange-light); }
+    .values .label { margin-bottom: .55rem; color: var(--orange); }
+    .values p { margin-top: .6rem; }
+
+    .timeline {
+      padding-left: 0;
+      list-style: none;
+    }
+
+    .timeline li + li {
+      margin-top: .9rem;
+      padding-top: .85rem;
+      border-top: 1px solid var(--line);
+    }
+
+    .timeline p { margin-top: .25rem; }
+
+    .gate { background: var(--green-light); }
+    .gate h3 + p, .gate ul + p { margin-top: .55rem; }
+    .gate ul { padding-left: 1.2rem; margin-top: .6rem; }
+    .gate li + li { margin-top: .3rem; }
+
+    .rollback {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+      gap: .4rem 1.25rem;
+      margin-top: 1rem;
+      padding: 1rem 0 0;
+      border-top: 1px solid var(--line);
+    }
+
+    @media (max-width: 43rem) {
+      main { width: calc(100% - 2rem); padding-top: 1.5rem; }
+      .evidence-grid, .plan-grid, .rollback { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media print {
+      body, .card { background: white; }
+      main { width: 100%; padding: 0; }
+      .intro { padding: 1rem 0; }
+      h1 { font-size: 2.45rem; }
+      .decision { color: var(--ink); background: none; border: 1px solid var(--line); }
+      .decision .label { color: var(--green); }
+      .evidence, .plan { margin-top: 1rem; }
+      .card, .decision, .rollback { break-inside: avoid; }
+      .track { print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="masthead">
+        <span>Internal Tools</span>
+        <span>Decision memo · Weekly import</span>
+      </div>
+      <div class="intro">
+        <h1>Shadow the new parser for two Fridays</h1>
+        <p class="summary">The new parser finished each of the 12 dry runs in under 30 minutes. Two unexplained value changes and a missing month-end workbook leave cutover risk unresolved.</p>
+      </div>
+    </header>
+
+    <section class="decision" aria-labelledby="meeting-decision">
+      <h2 class="label" id="meeting-decision">Decision for this meeting</h2>
+      <p><strong>Authorize two shadow runs and four operator-hours total.</strong> Keep the current parser writing Friday imports while Operations runs both parsers and compares their outputs.</p>
+    </section>
+
+    <section class="evidence" aria-labelledby="evidence-title">
+      <h2 id="evidence-title">Speed favors a trial. Values determine cutover.</h2>
+      <div class="evidence-grid">
+        <figure class="card">
+          <figcaption class="chart-caption">
+            <span class="goal">Service goal · Under 30 minutes every Friday</span>
+            Observed processing times, in minutes
+          </figcaption>
+          <div class="chart-row">
+            <div class="chart-values">
+              <strong>Current · Last quarter</strong>
+              <span>23 median · 44 max</span>
+            </div>
+            <span class="track" aria-hidden="true">
+              <span class="max" style="--max: 88%"></span><span class="median" style="--median: 46%"></span>
+            </span>
+          </div>
+          <div class="chart-row">
+            <div class="chart-values">
+              <strong>New · 12 historical dry runs</strong>
+              <span>9 median · 17 max</span>
+            </div>
+            <span class="track" aria-hidden="true">
+              <span class="max" style="--max: 34%"></span><span class="median" style="--median: 18%"></span>
+            </span>
+          </div>
+          <div class="scale" aria-hidden="true">
+            <span>0</span><span>10</span><span>20</span><span>30</span><span>40</span><span>50</span>
+          </div>
+          <p class="legend" aria-hidden="true"><b>Dark</b> marks the median. The bar ends at the maximum.</p>
+        </figure>
+
+        <aside class="card values" aria-labelledby="value-risk">
+          <h3 id="value-risk" class="label">Value risk</h3>
+          <p>Row counts matched in all 12 dry runs. A row count can still hide changed values.</p>
+          <p>Both unexplained mismatches came from legacy archives, which account for 8% of rows. The dry-run fixture excluded the usual month-end workbook.</p>
+          <p>The current parser risks Friday delays. An early switch risks downstream report corrections.</p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="plan" aria-labelledby="plan-title">
+      <h2 id="plan-title">Two runs, then a release decision</h2>
+      <div class="plan-grid">
+        <div class="card">
+          <ol class="timeline">
+            <li>
+              <h3>First Friday</h3>
+              <p>Operations runs both parsers on the same input. Record each processing time and compare row counts. Diff normalized values by record and field, including legacy rows.</p>
+            </li>
+            <li>
+              <h3>Second Friday · Month-end</h3>
+              <p>Repeat the comparison with the usual month-end workbook. Send legacy differences from both runs and the archived cases to the mapping team.</p>
+            </li>
+            <li>
+              <h3>By Monday after month-end</h3>
+              <p>The mapping team can review the legacy diff by Monday. Operations brings both run results and the review findings to the release owner.</p>
+            </li>
+          </ol>
+        </div>
+        <div class="card gate">
+          <h3>Proposed cutover criteria</h3>
+          <p>Ask the release owner to approve a cutover only when all of these conditions hold.</p>
+          <ul>
+            <li>The new parser finishes both runs in under 30 minutes.</li>
+            <li>Row counts match, and the value comparison covers month-end and legacy records.</li>
+            <li>Every value difference has an accepted explanation, including the two archived mismatches.</li>
+          </ul>
+          <p>No tolerance for unexplained mismatches has been agreed. If any criterion fails, keep the current parser and resolve the findings. Get approval if Operations needs a third shadow run.</p>
+        </div>
+      </div>
+      <div class="rollback">
+        <h3>Recovery after an approved cutover</h3>
+        <p>Retain the previous input so Operations can replay it to revert a write. The tested replay took 18 minutes.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

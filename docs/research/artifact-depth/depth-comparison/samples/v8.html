@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Headset return reminder</title>
+  <style>
+    :root {
+      --paper: #fbf8f0;
+      --ink: #292520;
+      --muted: #62564a;
+      --rule: #d8cbbb;
+      --accent: #853523;
+      --callout: #f5e7d8;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 48rem; margin: auto; padding: clamp(1rem, 5vw, 3rem); }
+    header { border-block-end: 2px solid var(--accent); padding-block-end: 1rem; }
+    h1 { font: 400 clamp(2.125rem, 6vw, 3.75rem)/1.05 Georgia, serif; margin: .5rem 0 0; }
+    .context { color: var(--accent); font-size: .875rem; font-weight: 650; margin: 0; }
+    article { margin-block-start: clamp(1rem, 4vw, 2rem); background: #fffdf8; border: 1px solid var(--rule); }
+    section { padding: clamp(.875rem, 3.6vw, 1.625rem); }
+    section + section { border-block-start: 1px solid var(--rule); }
+    .field-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; margin-block-end: .65rem; }
+    h2 { color: var(--muted); font-size: .875rem; font-weight: 650; margin: 0; }
+    #email-subject { font-size: 1.125rem; font-weight: 650; margin: 0; }
+    #email-body { max-width: 57ch; }
+    #email-body p { margin: 0; }
+    #email-body p + p { margin-block-start: 1rem; }
+    [role="status"] { color: var(--accent); font-size: .875rem; min-block-size: 1.5em; margin: .75rem 0 0; }
+
+    button {
+      background: var(--callout);
+      color: var(--accent);
+      border: 1px solid transparent;
+      border-radius: .375rem;
+      cursor: pointer;
+      font: 650 .875rem/1.3 system-ui, sans-serif;
+      min-block-size: 2.75rem;
+      padding-inline: .875rem;
+    }
+    button:hover { border-color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+    @media print {
+      body { background: white; color: black; }
+      main { max-width: none; padding: 0; }
+      article { background: white; break-inside: avoid; }
+      button, [role="status"] { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="context">Workshop email sample</p>
+      <h1>Headset return reminder</h1>
+    </header>
+
+    <article aria-label="Reminder email for Alex">
+      <section id="subject" aria-labelledby="subject-heading" data-scena-anchor>
+        <div class="field-header">
+          <h2 id="subject-heading">Subject</h2>
+          <button type="button" data-copy="email-subject" data-label="Subject" hidden>Copy subject</button>
+        </div>
+        <p id="email-subject">Headset return due tomorrow</p>
+      </section>
+      <section id="message" aria-labelledby="message-heading" data-scena-anchor>
+        <div class="field-header">
+          <h2 id="message-heading">Message</h2>
+          <button type="button" data-copy="email-body" data-label="Message" hidden>Copy message</button>
+        </div>
+        <div id="email-body">
+          <p>Hey Alex,</p>
+          <p>The headset you checked out is due back at the help desk by 5 p.m. tomorrow.</p>
+          <p>If you need an extension, please reply before 5 p.m. tomorrow.</p>
+          <p>Thanks!</p>
+        </div>
+      </section>
+    </article>
+    <p role="status"></p>
+  </main>
+
+  <script>
+    const statusMessage = document.querySelector('[role="status"]');
+
+    for (const button of document.querySelectorAll('[data-copy]')) {
+      button.addEventListener('click', async () => {
+        const target = document.getElementById(button.dataset.copy);
+        const paragraphs = Array.from(target.querySelectorAll('p'));
+        const content = paragraphs.length
+          ? paragraphs.map(paragraph => paragraph.textContent).join('\n\n')
+          : target.textContent;
+
+        try {
+          await navigator.clipboard.writeText(content);
+          statusMessage.textContent = `${button.dataset.label} copied.`;
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          statusMessage.textContent = `${button.dataset.label} selected. Use your device's copy command.`;
+        }
+      });
+
+      button.hidden = false;
+    }
+  </script>
+</body>
+</html>

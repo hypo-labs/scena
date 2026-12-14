@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly Import Rehearsal</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #202331;
+    --muted: #555968;
+    --page: #f3f1eb;
+    --paper: #fffdfa;
+    --line: #dcd9d1;
+    --violet: #4836a3;
+    --soft-violet: #eeebfb;
+    --night: #242035;
+    --night-muted: #ccc4de;
+    --positive: #245d41;
+    --soft-positive: #e9f4e9;
+    --caution: #833f24;
+    --soft-caution: #faece1;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 16px/1.5 system-ui, sans-serif;
+  }
+
+  button, select { font: inherit; }
+
+  button { cursor: pointer; }
+
+  button:focus-visible, select:focus-visible {
+    outline: 3px solid var(--violet);
+    outline-offset: 3px;
+  }
+
+  h1, h2, h3, p, dl, dd { margin: 0; }
+
+  .page {
+    width: min(1160px, calc(100% - 96px));
+    margin-inline: auto;
+    padding-block: 42px 54px;
+  }
+
+  .intro {
+    border-top: 4px solid var(--violet);
+    padding-block: 18px 27px;
+  }
+
+  .eyebrow, .label {
+    font: 700 .75rem/1.35 ui-monospace, monospace;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+  }
+
+  .eyebrow { color: var(--violet); }
+
+  h1 {
+    margin-block: 9px 7px;
+    font: 400 clamp(2.5rem, 5.3vw, 4.35rem)/1.01 Georgia, serif;
+    letter-spacing: -.055em;
+  }
+
+  .intro p:last-child { color: var(--muted); }
+
+  .scenario-form {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    border-block: 1px solid var(--line);
+    padding-block: 12px;
+    margin-bottom: 22px;
+  }
+
+  .scenario-form label { margin-right: 6px; }
+
+  select, .button {
+    min-height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+  }
+
+  select {
+    min-width: 13rem;
+    max-width: 100%;
+    padding: 6px 10px;
+    color: var(--ink);
+    background: var(--paper);
+  }
+
+  .button {
+    padding: 6px 14px;
+    background: var(--violet);
+    color: white;
+    border-color: var(--violet);
+    font-weight: 650;
+  }
+
+  .button:hover { background: #35277d; }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 20px;
+  }
+
+  .stage, .record {
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .stage {
+    background: var(--paper);
+    border: 1px solid var(--line);
+  }
+
+  .stage-body { padding: clamp(18px, 3vw, 32px); }
+
+  .stage-title {
+    margin-block: 6px 8px;
+    font: 400 clamp(1.9rem, 3.4vw, 2.65rem)/1.12 Georgia, serif;
+    letter-spacing: -.038em;
+  }
+
+  .stage-title:focus { outline: none; }
+  .summary { max-width: 58ch; color: var(--muted); }
+
+  .checks {
+    display: grid;
+    gap: 1px;
+    margin-top: 20px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--line);
+  }
+
+  .checks[hidden] { display: none; }
+
+  .check {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 12px;
+    align-items: center;
+    padding: 11px 13px;
+    background: #f8f6f1;
+  }
+
+  .check h3, .decision h3 {
+    font-size: .96rem;
+    font-weight: 720;
+  }
+
+  .check p {
+    color: var(--muted);
+    font-size: .875rem;
+    grid-column: 1 / -1;
+  }
+
+  .chip {
+    font-size: .77rem;
+    line-height: 1.2;
+    font-weight: 700;
+    border-radius: 6px;
+    padding: 4px 7px;
+    color: var(--violet);
+    background: var(--soft-violet);
+  }
+
+  .chip[data-tone="good"] {
+    color: var(--positive);
+    background: var(--soft-positive);
+  }
+
+  .chip[data-tone="warn"] {
+    color: var(--caution);
+    background: var(--soft-caution);
+  }
+
+  .decision {
+    padding: 16px clamp(18px, 3vw, 32px) 23px;
+    border-top: 1px solid var(--line);
+  }
+
+  .choices {
+    display: grid;
+    gap: 7px;
+    margin-top: 10px;
+  }
+
+  .choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--paper);
+    color: var(--ink);
+    text-align: left;
+    font-weight: 630;
+    line-height: 1.35;
+  }
+
+  .choice:hover {
+    color: var(--violet);
+    border-color: var(--violet);
+    background: var(--soft-violet);
+  }
+
+  .arrow {
+    flex-shrink: 0;
+    color: var(--violet);
+    font-size: 1.05rem;
+  }
+
+  #feedback:not(:empty) {
+    margin-top: 12px;
+    padding: 9px 11px;
+    border-left: 3px solid var(--caution);
+    background: var(--soft-caution);
+    color: var(--caution);
+    font-size: .9rem;
+  }
+
+  .record {
+    padding: clamp(18px, 2.6vw, 28px);
+    color: #fffdfa;
+    background: var(--night);
+  }
+
+  .record h2 {
+    font: 400 1.65rem/1.2 Georgia, serif;
+    letter-spacing: -.025em;
+    margin-bottom: 18px;
+  }
+
+  .record .label { color: var(--night-muted); }
+
+  .production {
+    padding: 12px 14px;
+    border: 1px solid #545069;
+    border-radius: 8px;
+    background: #302a46;
+  }
+
+  .production dd {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    margin-top: 4px;
+    font-weight: 680;
+  }
+
+  .production dd::before {
+    content: "";
+    flex: 0 0 8px;
+    height: 8px;
+    background: #c7b8ff;
+    border-radius: 50%;
+  }
+
+  .production dd[data-tone="good"]::before { background: #a4dbc0; }
+  .production dd[data-tone="warn"]::before { background: #f5ba96; }
+
+  .log-title { margin-top: 20px; }
+
+  .events {
+    list-style: none;
+    padding: 0;
+    margin: 9px 0 0;
+  }
+
+  .events li {
+    position: relative;
+    padding: 5px 0 9px 18px;
+    font-size: .9rem;
+  }
+
+  .events li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 13px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #a395d4;
+    z-index: 1;
+  }
+
+  .events li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 16px;
+    bottom: -13px;
+    border-left: 1px solid #6c617f;
+  }
+
+  .events li:last-child::before { background: #f1eafa; }
+
+  .events p { color: var(--night-muted); }
+
+  @media (max-width: 800px) {
+    .page { width: min(620px, calc(100% - 34px)); padding-block: 23px 35px; }
+    .workspace { grid-template-columns: minmax(0, 1fr); gap: 15px; }
+  }
+
+  @media (max-width: 425px) {
+    .intro { padding-bottom: 20px; }
+    .scenario-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .scenario-form label { grid-column: 1 / -1; }
+    select { min-width: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="intro">
+    <p class="eyebrow">Operations training</p>
+    <h1>Weekly import rehearsal</h1>
+    <p>Read the results and choose the next action for a fictional import.</p>
+  </header>
+
+  <form class="scenario-form" id="scenario-form">
+    <label class="label" for="scenario">Scenario</label>
+    <select id="scenario">
+      <option value="harbor">Harbor batch</option>
+      <option value="ridge">Ridge batch</option>
+      <option value="market">Market batch</option>
+      <option value="depot">Depot batch</option>
+      <option value="canal">Canal batch</option>
+      <option value="field">Field batch</option>
+    </select>
+    <button class="button" type="submit">Start dry run</button>
+  </form>
+
+  <div class="workspace">
+    <section class="stage" aria-labelledby="stage-title">
+      <div class="stage-body">
+        <p class="eyebrow" id="phase"></p>
+        <h2 class="stage-title" id="stage-title" tabindex="-1"></h2>
+        <p class="summary" id="summary"></p>
+        <div class="checks" id="checks"></div>
+      </div>
+      <div class="decision">
+        <h3 id="decision-title">Choose the next action</h3>
+        <div class="choices" id="choices"></div>
+        <p id="feedback" role="status"></p>
+      </div>
+    </section>
+
+    <aside class="record" aria-labelledby="record-title">
+      <h2 id="record-title">Run record</h2>
+      <dl class="production">
+        <dt class="label">Production</dt>
+        <dd id="production"></dd>
+      </dl>
+      <h3 class="label log-title">Activity</h3>
+      <ol class="events" id="events"></ol>
+    </aside>
+  </div>
+
+  <noscript><p>Enable JavaScript to run this rehearsal.</p></noscript>
+</main>
+
+<script>
+  const scenarios = {
+    harbor: { rows: 1200, expected: 1200, differences: 0, approved: true, smokePasses: true },
+    ridge: { rows: 1194, expected: 1200, differences: null },
+    market: { rows: 1200, expected: 1200, differences: 1 },
+    depot: { rows: 1200, expected: 1200, differences: 0, approved: false },
+    canal: { rows: 1200, expected: 1200, differences: 0, approved: true, smokePasses: false, replaySucceeds: true },
+    field: { rows: 1200, expected: 1200, differences: 0, approved: true, smokePasses: false, replaySucceeds: false }
+  };
+
+  const actionLabels = {
+    investigate: 'Block release and open an investigation',
+    diff: 'Block release and send a diff to the mapping team',
+    request: 'Request approval from the release owner',
+    deny: 'Record the denial and end the run',
+    write: 'Write the batch to production',
+    smoke: 'Run the smoke check',
+    close: 'Close the run',
+    replay: 'Replay the original input to roll back',
+    escalate: 'Escalate to the incident lead'
+  };
+
+  const elements = Object.fromEntries([
+    'scenario-form', 'scenario', 'phase', 'stage-title', 'summary',
+    'checks', 'decision-title', 'choices', 'feedback', 'production', 'events'
+  ].map(id => [id, document.getElementById(id)]));
+
+  const formatCount = new Intl.NumberFormat('en-US').format;
+  const diffDetail = 'Row MKT-042, location · Baseline: market north · Dry run: market west';
+  let scenario;
+  let batchName;
+  let activity;
+  let production;
+  let productionTone;
+  let current;
+
+  function setProduction(text, tone = '') {
+    production = text;
+    productionTone = tone;
+  }
+
+  function log(title, detail) {
+    activity.push({ title, detail });
+  }
+
+  function resetRun(focus) {
+    scenario = scenarios[elements.scenario.value];
+    batchName = elements.scenario.selectedOptions[0].textContent;
+    activity = [];
+    setProduction('Baseline active');
+    log('Dry run completed', batchName);
+    show(dryRun(), focus);
+  }
+
+  function dryRun() {
+    const countMatches = scenario.rows === scenario.expected;
+    const valuesMatch = scenario.differences === 0;
+    const expectedAction = !countMatches ? 'investigate' : valuesMatch ? 'request' : 'diff';
+    const valueCheck = { title: 'Normalized values', result: 'Match', tone: 'good', detail: '0 differences' };
+    if (!countMatches) {
+      Object.assign(valueCheck, {
+        result: 'Skipped', tone: '', detail: 'A row count mismatch ends the dry-run checks.'
+      });
+    } else if (!valuesMatch) {
+      Object.assign(valueCheck, { result: '1 difference', tone: 'warn', detail: diffDetail });
+    }
+    const hint = {
+      investigate: 'The row counts differ. Block release and open a row count investigation.',
+      diff: 'The counts agree, but a normalized value differs. Block release and send the diff.',
+      request: 'Both checks agree. Ask the release owner for approval before the write.'
+    };
+    return {
+      phase: 'Dry run',
+      title: 'Compare with the baseline',
+      summary: 'Review the row count first. Use the normalized values when the counts agree.',
+      checks: [
+        {
+          title: 'Row count',
+          result: countMatches ? 'Match' : 'Mismatch',
+          tone: countMatches ? 'good' : 'warn',
+          detail: `Baseline: ${formatCount(scenario.expected)} rows · Dry run: ${formatCount(scenario.rows)} rows`
+        },
+        valueCheck
+      ],
+      actions: ['request', 'investigate', 'diff'],
+      expectedAction,
+      hint: hint[expectedAction]
+    };
+  }
+
+  const phases = {
+    approved: {
+      phase: 'Approval',
+      title: 'The release owner approved',
+      summary: 'Approval is recorded. Production still holds the baseline. Choose the write as a separate action.',
+      actions: ['smoke', 'write', 'close'],
+      expectedAction: 'write',
+      hint: 'Approval authorizes the write. Write the batch before checking or closing the run.'
+    },
+    denied: {
+      phase: 'Approval',
+      title: 'The release owner denied approval',
+      summary: 'Production still holds the baseline.',
+      actions: ['write', 'replay', 'deny'],
+      expectedAction: 'deny',
+      hint: 'End the run and record the denial. The baseline is still active, so no replay is needed.'
+    },
+    written: {
+      phase: 'Verification',
+      title: 'The batch is in production',
+      summary: 'Check that the imported batch works before deciding how to finish the run.',
+      actions: ['replay', 'smoke', 'close'],
+      expectedAction: 'smoke',
+      hint: 'Run the smoke check first. Its result determines whether to close or roll back.'
+    },
+    smokePassed: {
+      phase: 'Verification',
+      title: 'The smoke check passed',
+      summary: 'The imported batch passed verification.',
+      actions: ['close', 'replay'],
+      expectedAction: 'close',
+      hint: 'Close the run. The batch passed verification.'
+    },
+    smokeFailed: {
+      phase: 'Verification',
+      title: 'The smoke check failed',
+      summary: 'The batch failed verification after the write. The original input is available.',
+      actions: ['close', 'escalate', 'replay'],
+      expectedAction: 'replay',
+      hint: 'Replay the original input to restore the baseline. Escalate if the replay fails.'
+    },
+    replayFailed: {
+      phase: 'Recovery',
+      title: 'Replay failed',
+      summary: 'Replay of the original input failed. Recovery remains unconfirmed.',
+      actions: ['escalate', 'close'],
+      expectedAction: 'escalate',
+      hint: 'Escalate the failed recovery to the incident lead.'
+    }
+  };
+
+  function finish(phase, title, summary, checks = []) {
+    show({ phase, title, summary, checks });
+  }
+
+  const transitions = {
+    investigate() {
+      log('Release blocked', 'Opened a row count investigation.');
+      finish('Blocked', 'Investigation opened',
+        'The dry-run row count differs from the baseline. Production still holds the baseline.',
+        dryRun().checks.slice(0, 1));
+    },
+    diff() {
+      log('Release blocked', 'Sent the normalized value diff to the mapping team.');
+      finish('Blocked', 'Diff sent to the mapping team',
+        'The row counts agree and a normalized value differs. Production still holds the baseline.',
+        [{ title: 'Normalized value diff', result: 'Sent', detail: diffDetail }]);
+    },
+    request() {
+      log('Approval requested', 'Sent the release request to the release owner.');
+      if (scenario.approved) {
+        log('Approval granted', 'The release owner authorized a write.');
+        show(phases.approved);
+      } else {
+        log('Approval denied', 'The release owner declined the write.');
+        show(phases.denied);
+      }
+    },
+    deny() {
+      log('Run ended', 'Recorded the denial. Production still holds the baseline.');
+      finish('Denied', 'Run ended after denial', 'Production still holds the baseline.');
+    },
+    write() {
+      setProduction('Imported batch active');
+      log('Write completed', batchName + ' is active in production.');
+      show(phases.written);
+    },
+    smoke() {
+      if (scenario.smokePasses) {
+        setProduction('Imported batch verified', 'good');
+        log('Smoke check passed', 'The imported batch passed verification.');
+        show(phases.smokePassed);
+      } else {
+        setProduction('Imported batch failed verification', 'warn');
+        log('Smoke check failed', 'The batch requires rollback.');
+        show(phases.smokeFailed);
+      }
+    },
+    close() {
+      log('Run closed', 'The verified batch stays active.');
+      finish('Closed', 'Import complete', 'The verified batch stays active in production.');
+    },
+    replay() {
+      log('Replay attempted', 'Used the original input to roll back.');
+      if (scenario.replaySucceeds) {
+        setProduction('Baseline restored', 'good');
+        log('Rollback succeeded', 'Replay restored the baseline.');
+        finish('Rolled back', 'Baseline restored', 'Replay of the original input restored production to the baseline.');
+      } else {
+        setProduction('Recovery unconfirmed', 'warn');
+        log('Rollback failed', 'Replay did not confirm baseline restoration.');
+        show(phases.replayFailed);
+      }
+    },
+    escalate() {
+      log('Incident lead notified', 'Escalated the failed rollback for incident response.');
+      finish('Escalated', 'Incident lead notified',
+        'The incident lead has the failed smoke check and replay results. Recovery remains unconfirmed.');
+    }
+  };
+
+  function buildCheck(check) {
+    const row = document.createElement('div');
+    row.className = 'check';
+    const title = document.createElement('h3');
+    title.textContent = check.title;
+    const result = document.createElement('span');
+    result.className = 'chip';
+    result.dataset.tone = check.tone || '';
+    result.textContent = check.result;
+    const detail = document.createElement('p');
+    detail.textContent = check.detail;
+    row.append(title, result, detail);
+    return row;
+  }
+
+  function buildEvent(event) {
+    const entry = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = event.title;
+    const detail = document.createElement('p');
+    detail.textContent = event.detail;
+    entry.append(title, detail);
+    return entry;
+  }
+
+  function choose(action) {
+    if (action === current.expectedAction) {
+      transitions[action]();
+    } else {
+      elements.feedback.textContent = current.hint;
+    }
+  }
+
+  function buildChoice(action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'choice';
+    button.textContent = actionLabels[action];
+    const arrow = document.createElement('span');
+    arrow.className = 'arrow';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.textContent = '→';
+    button.append(arrow);
+    button.addEventListener('click', () => choose(action));
+    return button;
+  }
+
+  function buildRestart() {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'choice';
+    button.textContent = 'Choose another scenario';
+    button.addEventListener('click', () => elements.scenario.focus());
+    return button;
+  }
+
+  function show(stage, focus = true) {
+    current = stage;
+    elements.phase.textContent = stage.phase + ' / ' + batchName;
+    elements['stage-title'].textContent = stage.title;
+    elements.summary.textContent = stage.summary;
+    elements.checks.replaceChildren(...(stage.checks || []).map(buildCheck));
+    elements.checks.hidden = !stage.checks?.length;
+    elements['decision-title'].textContent = stage.actions ? 'Choose the next action' : 'Rehearsal complete';
+    elements.choices.replaceChildren(...(stage.actions ? stage.actions.map(buildChoice) : [buildRestart()]));
+    elements.feedback.textContent = '';
+    elements.production.textContent = production;
+    elements.production.dataset.tone = productionTone;
+    elements.events.replaceChildren(...activity.map(buildEvent));
+    if (focus) elements['stage-title'].focus();
+  }
+
+  elements['scenario-form'].addEventListener('submit', event => {
+    event.preventDefault();
+    resetRun(true);
+  });
+  resetRun(false);
+</script>
+</body>
+</html>

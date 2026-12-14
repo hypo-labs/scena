@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Headset return reminder</title>
+  <style>
+    :root {
+      --paper: #fbf8f0;
+      --ink: #292520;
+      --muted: #675c51;
+      --rule: #c8bbaa;
+      --accent: #853523;
+      --callout: #f5e7d8;
+      --sheet: #fffdfa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 46rem; margin: auto; padding: clamp(1.25rem, 5vw, 3rem); }
+    header { border-block-end: 2px solid var(--accent); padding: clamp(1rem, 4vw, 2.5rem) 0 1.25rem; }
+    header p { margin: 0; color: var(--accent); font-size: .8125rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    h1 { font: 400 clamp(2.15rem, 6vw, 3.7rem)/1.08 Georgia, serif; margin: .65rem 0 0; }
+    .email { margin-block: 1.5rem 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: .5rem; }
+    .field { padding: clamp(1rem, 4vw, 1.65rem); }
+    .field + .field { border-block-start: 1px solid var(--rule); }
+    .field-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-block-end: .65rem; }
+    h2 { margin: 0; color: var(--muted); font-size: .8125rem; letter-spacing: .06em; text-transform: uppercase; }
+    .copy { border: 1px solid var(--accent); border-radius: .3rem; background: transparent; color: var(--accent); padding: .35rem .7rem; cursor: pointer; font: 600 .875rem/1.35 system-ui, sans-serif; min-height: 2.5rem; }
+    .copy:hover { background: var(--callout); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    #subject { margin: 0; font-weight: 600; }
+    #message p { margin: 0 0 .8rem; }
+    #message p:last-child { margin: 0; }
+    #copy-status { color: var(--muted); font-size: .875rem; margin: .65rem 0 0; }
+    @media print {
+      body, .email { background: white; color: black; }
+      main { max-width: none; padding: 0; }
+      .copy, #copy-status { display: none; }
+      .email { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p>Workshop sample · 2 p.m. today</p>
+      <h1>Headset return reminder</h1>
+    </header>
+
+    <article class="email" aria-label="Sample reminder email">
+      <section class="field" id="email-subject" data-scena-anchor aria-labelledby="subject-label">
+        <div class="field-heading">
+          <h2 id="subject-label">Subject</h2>
+          <button class="copy" type="button" data-copy="subject" hidden>Copy subject</button>
+        </div>
+        <p id="subject">Headset due by 5 p.m. tomorrow</p>
+      </section>
+      <section class="field" id="email-body" data-scena-anchor aria-labelledby="message-label">
+        <div class="field-heading">
+          <h2 id="message-label">Message</h2>
+          <button class="copy" type="button" data-copy="message" hidden>Copy message</button>
+        </div>
+        <div id="message">
+          <p>Hi Alex,</p>
+          <p>Please return the headset you have checked out to the help desk by 5 p.m. tomorrow.</p>
+          <p>If you need an extension, please reply before 5 p.m. tomorrow.</p>
+          <p>Thanks!</p>
+        </div>
+      </section>
+    </article>
+    <p id="copy-status" role="status"></p>
+  </main>
+  <script>
+    const status = document.querySelector('#copy-status');
+    for (const button of document.querySelectorAll('[data-copy]')) {
+      button.hidden = false;
+      button.addEventListener('click', async () => {
+        const field = document.getElementById(button.dataset.copy);
+        try {
+          await navigator.clipboard.writeText(field.innerText);
+          status.textContent = field.id === 'subject' ? 'Subject copied.' : 'Message copied.';
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents(field);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          status.textContent = 'Text selected. Use your device’s copy command.';
+        }
+      });
+    }
+  </script>
+</body>
+</html>

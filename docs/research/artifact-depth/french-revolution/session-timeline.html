@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Revolução Francesa · Do rei à República e ao Consulado</title>
+  <style>
+    :root { color-scheme: light; --paper: #fbf7ed; --card: #fffdf6; --ink: #222d33; --muted: #4f5a61; --navy: #193b50; --red: #9b382d; --line: #bbb4a5; }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1rem; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1.05rem/1.6 system-ui, sans-serif; }
+    main { width: min(68rem, calc(100% - 2rem)); margin: auto; padding: clamp(1rem, 3vw, 2.5rem) 0 4rem; }
+    header { padding: clamp(1.85rem, 5vw, 4.5rem) clamp(1.15rem, 5vw, 4rem); color: #fffaf1; background: var(--navy); border-bottom: .35rem solid var(--red); }
+    h1, h2, h3 { font-family: Georgia, serif; font-weight: normal; line-height: 1.12; text-wrap: balance; }
+    h1 { font-size: clamp(2.7rem, 8vw, 6rem); letter-spacing: -.05em; margin: .2rem 0 .9rem; }
+    h2 { font-size: clamp(1.85rem, 5vw, 3rem); letter-spacing: -.025em; margin: 0 0 .65rem; }
+    h3 { font-size: clamp(1.55rem, 3.5vw, 2.15rem); margin: .2rem 0 .6rem; }
+    p { margin: .55rem 0; max-width: 72ch; }
+    .years { font-weight: 700; letter-spacing: .1em; }
+    .lead { font-size: clamp(1.07rem, 2vw, 1.22rem); max-width: 58ch; }
+    nav { margin-top: 1.3rem; display: flex; flex-wrap: wrap; gap: .45rem 1.15rem; }
+    a { color: var(--navy); text-underline-offset: .2em; }
+    header a { color: inherit; }
+    :focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+    .overview { display: grid; grid-template-columns: repeat(4, 1fr); margin: 1rem 0 3rem; padding: 0; list-style: none; gap: .5rem; }
+    .overview a { display: block; min-height: 100%; padding: .6rem .7rem; background: var(--card); border-top: 3px solid var(--navy); text-decoration: none; }
+    .overview a:hover, .overview a:focus-visible { text-decoration: underline; }
+    .overview a b { display: block; color: var(--red); font-size: .88rem; }
+    section { margin-block: 2.5rem; }
+    .timeline { list-style: none; padding: 0; margin: 1.25rem 0; }
+    .milestone { display: grid; grid-template-columns: minmax(6.9rem, 1fr) 6fr; }
+    .date { color: var(--red); font-weight: 700; padding: .28rem .9rem 0 0; line-height: 1.35; }
+    .event { position: relative; border-left: 1px solid var(--line); padding: 0 0 2.15rem 1.45rem; }
+    .event::before { content: ""; position: absolute; top: .62rem; left: -.38rem; width: .7rem; height: .7rem; border-radius: 50%; background: var(--red); }
+    .milestone:last-child .event { padding-bottom: 0; }
+    details { margin: .75rem 0 0; padding: .5rem .8rem; background: var(--card); border: 1px solid var(--line); }
+    summary { cursor: pointer; color: var(--navy); font-weight: 650; }
+    .table-wrap { overflow-x: auto; margin: 1rem 0; }
+    table { border-collapse: collapse; width: 100%; min-width: 36rem; background: var(--card); font-size: .98rem; }
+    th, td { padding: .55rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+    thead th { background: var(--navy); color: #fffaf1; }
+    .callout { border-left: .25rem solid var(--red); background: var(--card); padding: .7rem .95rem; }
+    .sources li { margin: .65rem 0; }
+    .sources code { overflow-wrap: anywhere; font-size: .85rem; }
+    .ref { white-space: nowrap; font-size: .84em; }
+    @media (max-width: 660px) {
+      .overview { grid-template-columns: 1fr 1fr; }
+      .milestone { display: block; border-left: 1px solid var(--line); padding-left: 1rem; }
+      .date { padding: 0; }
+      .event { border: 0; padding-left: 0; }
+      .event::before { top: -.88rem; left: -1.38rem; }
+    }
+    @media print {
+      body, header { background: white; color: black; }
+      main { width: 100%; padding: 0; }
+      header { padding: 1rem 0; }
+      nav { display: none; }
+      h2, h3 { break-after: avoid; }
+      .milestone { break-inside: avoid; }
+      details::details-content { content-visibility: visible; block-size: auto; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="years">1789–1799</p>
+    <h1>Revolução Francesa</h1>
+    <p class="lead">Em 1789, deputados reunidos para discutir uma crise financeira reivindicaram o direito de falar pela nação. Em dez anos, a França passou pela monarquia constitucional, pela República e por um golpe que levou Bonaparte ao poder.</p>
+    <nav aria-label="Seções"><a href="#linha-do-tempo">Linha do tempo</a><a href="#regimes">Comparar regimes</a><a href="#fontes">Fontes</a></nav>
+  </header>
+  <ol class="overview" aria-label="Mudanças de regime">
+    <li><a href="#assembleia"><b>1789</b>A Assembleia reivindica a soberania nacional</a></li>
+    <li><a href="#constituicao"><b>1791</b>A Constituição limita o poder do rei</a></li>
+    <li><a href="#republica"><b>1792</b>A Convenção abole a monarquia</a></li>
+    <li><a href="#brumario"><b>1799</b>O golpe abre caminho para o Consulado</a></li>
+  </ol>
+
+  <section id="linha-do-tempo" data-scena-anchor>
+    <h2>Da crise da Coroa ao golpe</h2>
+    <p>Em cada etapa, acompanhe quem pode governar, o que muda na prática e quais disputas continuam abertas.</p>
+    <ol class="timeline">
+      <li class="milestone" id="crise" data-scena-anchor>
+        <div class="date">Antes de 1789</div>
+        <article class="event">
+          <h3>A Coroa precisa enfrentar a dívida</h3>
+          <p>A França se endividou ao apoiar a independência das treze colônias britânicas. Anos depois, a crise das finanças reais e o encarecimento do pão pressionaram o governo de Luís XVI. O rei convocou os Estados Gerais para a primavera de 1789. <a class="ref" href="#fonte-brain" aria-label="Fonte 1">[1]</a> <a class="ref" href="#fonte-assembleia" aria-label="Fonte 2">[2]</a></p>
+          <details><summary>O que eram os Estados Gerais?</summary>
+          <p>Uma reunião de representantes do clero, da nobreza e do Terceiro Estado. O Terceiro Estado representava a população que não pertencia às duas ordens privilegiadas. Parte da disputa era sobre como contar os votos e quem podia falar pela nação.</p></details>
+        </article>
+      </li>
+      <li class="milestone" id="assembleia" data-scena-anchor>
+        <div class="date"><time datetime="1789-06">Junho de 1789</time></div>
+        <article class="event">
+          <h3>Os deputados se declaram Assembleia Nacional</h3>
+          <p>Em 17 de junho, deputados do Terceiro Estado se declararam representantes da nação. Em 20 de junho, juraram permanecer reunidos até dar uma Constituição à França. A crise de arrecadação abriu uma disputa sobre quem podia criar as regras do governo. <a class="ref" href="#fonte-assembleia" aria-label="Fonte 2">[2]</a></p>
+        </article>
+      </li>
+      <li class="milestone" id="bastilha" data-scena-anchor>
+        <div class="date"><time datetime="1789-07-14">14 jul. 1789</time></div>
+        <article class="event">
+          <h3>Paris toma a Bastilha</h3>
+          <p>A tomada da fortaleza e prisão real tornou a mobilização popular parte visível da ruptura. A Assembleia já existia havia quase um mês. A Bastilha virou o marco que costuma representar o começo da Revolução. <a class="ref" href="#fonte-brain" aria-label="Fonte 1">[1]</a> <a class="ref" href="#fonte-versailles" aria-label="Fonte 3">[3]</a></p>
+        </article>
+      </li>
+      <li class="milestone" id="direitos" data-scena-anchor>
+        <div class="date"><time datetime="1789-08">Agosto de 1789</time></div>
+        <article class="event">
+          <h3>Privilégios entram em queda. Direitos entram na lei.</h3>
+          <p>Na noite de 4 de agosto, a Assembleia votou a remoção de privilégios e direitos feudais, alguns sob condições. Em 26 de agosto, aprovou a Declaração dos Direitos do Homem e do Cidadão. O texto afirma a igualdade jurídica e situa a soberania na nação. <a class="ref" href="#fonte-brain" aria-label="Fonte 1">[1]</a> <a class="ref" href="#fonte-assembleia" aria-label="Fonte 2">[2]</a></p>
+          <details><summary>Quem cabia nessa ideia de cidadão?</summary>
+          <p>A extensão dos direitos seguiu em disputa. Em 1790, Condorcet defendeu a cidadania política das mulheres. Em 1791, Olympe de Gouges publicou a Declaração dos Direitos da Mulher e da Cidadã. A reivindicação voltaria às ruas e aos clubes durante a República. <a class="ref" href="#fonte-brain" aria-label="Fonte 1">[1]</a> <a class="ref" href="#fonte-assembleia" aria-label="Fonte 2">[2]</a></p></details>
+        </article>
+      </li>
+      <li class="milestone" id="constituicao" data-scena-anchor>
+        <div class="date"><time datetime="1791">1791</time></div>
+        <article class="event">
+          <h3>A França mantém o rei sob uma Constituição</h3>
+          <p>Em junho, a tentativa de fuga de Luís XVI terminou em Varennes e abalou sua credibilidade. Mesmo assim, a Constituição de 3 de setembro preservou a monarquia. A autoridade do rei passava a vir da nação e se submetia ao texto constitucional. <a class="ref" href="#fonte-assembleia" aria-label="Fonte 2">[2]</a> <a class="ref" href="#fonte-versailles" aria-label="Fonte 3">[3]</a></p>
+        </article>
+      </li>
+      <li class="milestone" id="republica" data-scena-anchor>
+        <div class="date"><time datetime="1792">1792</time></div>
+        <article class="event">
+          <h3>A monarquia cai e nasce a República</h3>
+          <p>A França entrou em guerra em abril. Em 10 de agosto, insurgentes tomaram o palácio das Tulherias. Em 21 de setembro, a Convenção Nacional aboliu a monarquia. A República passou a datar seus atos a partir de 22 de setembro, o início do Ano I. <a class="ref" href="#fonte-assembleia" aria-label="Fonte 2">[2]</a> <a class="ref" href="#fonte-cronologia" aria-label="Fonte 4">[4]</a></p>
+        </article>
+      </li>
+      <li class="milestone" id="terror" data-scena-anchor>
+        <div class="date"><time datetime="1793">1793</time>–<time datetime="1794">1794</time></div>
+        <article class="event">
+          <h3>A República governa em regime de exceção</h3>
+          <p>Luís XVI foi executado em janeiro de 1793. Em junho, uma insurreição derrubou deputados girondinos e fortaleceu os montanheses na Convenção. Em meio à guerra externa e às revoltas internas, a Convenção ampliou o poder de órgãos de emergência e usou a repressão contra adversários. Esse período ficou conhecido como Terror. <a class="ref" href="#fonte-brain" aria-label="Fonte 1">[1]</a> <a class="ref" href="#fonte-terror" aria-label="Fonte 5">[5]</a></p>
+          <details><summary>Os limites dos direitos em Paris e no Caribe</summary>
+          <p>Em outubro de 1793, a Convenção proibiu os clubes políticos de mulheres. A medida atingiu a Sociedade das Republicanas Revolucionárias, de Pauline Léon e Claire Lacombe.</p>
+          <p>Em Saint-Domingue, pessoas escravizadas se rebelaram em 1791. A insurreição e a emancipação local antecederam o decreto de 4 de fevereiro de 1794, que aboliu a escravidão nas colônias francesas. A aplicação variou. O governo de Bonaparte reverteu a política de abolição em 1802. <a class="ref" href="#fonte-brain" aria-label="Fonte 1">[1]</a> <a class="ref" href="#fonte-abolicao" aria-label="Fonte 6">[6]</a></p></details>
+        </article>
+      </li>
+      <li class="milestone" id="diretorio" data-scena-anchor>
+        <div class="date"><time datetime="1794-07">Jul. 1794</time>–<time datetime="1795">1795</time></div>
+        <article class="event">
+          <h3>Termidor derruba Robespierre. O Diretório reorganiza o governo.</h3>
+          <p>Em 27 de julho de 1794, o 9 de Termidor, a Convenção derrubou Robespierre e seus aliados. A Constituição de 1795 dividiu o Legislativo entre duas câmaras e entregou o Executivo a cinco diretores. A França continuava uma república, agora sob regras que distribuíam o poder por mais órgãos. <a class="ref" href="#fonte-diretorio" aria-label="Fonte 7">[7]</a></p>
+        </article>
+      </li>
+      <li class="milestone" id="brumario" data-scena-anchor>
+        <div class="date"><time datetime="1799-11-09">9 nov. 1799</time></div>
+        <article class="event">
+          <h3>O golpe de Brumário abre caminho para o Consulado</h3>
+          <p>Bonaparte e seus aliados derrubaram o Diretório no golpe de 18 de Brumário. O Consulado que se formou concentrou o poder em Bonaparte, agora primeiro cônsul. A data costuma encerrar a cronologia da Revolução. <a class="ref" href="#fonte-brain" aria-label="Fonte 1">[1]</a> <a class="ref" href="#fonte-cronologia" aria-label="Fonte 4">[4]</a></p>
+        </article>
+      </li>
+    </ol>
+  </section>
+
+  <section id="regimes" data-scena-anchor>
+    <h2>Onde ficava o poder em cada fase?</h2>
+    <p>Entre 1789 e 1799, o lugar do rei mudou primeiro. A forma de governar sem rei continuou em disputa.</p>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Comparação entre regimes">
+      <table>
+        <thead><tr><th scope="col">Marco</th><th scope="col">Arranjo político</th><th scope="col">O que muda</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">1789</th><td>Coroa e Assembleia Constituinte</td><td>A Assembleia reivindica a soberania nacional e começa a escrever uma Constituição.</td></tr>
+          <tr><th scope="row">1791</th><td>Monarquia constitucional</td><td>O rei continua no Executivo sob a Constituição. Uma assembleia legislativa faz as leis.</td></tr>
+          <tr><th scope="row">1792</th><td>República sob a Convenção</td><td>A Convenção abole a monarquia e dirige o governo revolucionário.</td></tr>
+          <tr><th scope="row">1795</th><td>República sob o Diretório</td><td>Cinco diretores exercem o Executivo. Duas câmaras dividem o Legislativo.</td></tr>
+          <tr><th scope="row">1799</th><td>Consulado</td><td>O golpe derruba o Diretório. O primeiro cônsul passa a concentrar o poder.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="callout">As notas registram duas leituras. A Revolução rompe com privilégios e derruba a monarquia. Tocqueville também vê continuidade no processo de centralização do Estado, que já vinha do período anterior. <a class="ref" href="#fonte-brain" aria-label="Fonte 1">[1]</a></p>
+  </section>
+
+  <section id="fontes" data-scena-anchor>
+    <h2>Fontes</h2>
+    <p>O mapa de notas deu o recorte de leitura. As fontes históricas ajudam a conferir datas e completar as transições entre regimes.</p>
+    <ol class="sources">
+      <li id="fonte-brain">Mapa de notas <cite>Revolução Francesa</cite> e notas relacionadas, com base em Daniel Gomes de Carvalho, <cite>Revolução Francesa</cite>, Editora Contexto.</li>
+      <li id="fonte-assembleia">Assemblée nationale, dossiê histórico da Revolução Francesa.<br><code>https://www.assemblee-nationale.fr/dyn/histoire-et-patrimoine/revolution-francaise</code></li>
+      <li id="fonte-versailles">Château de Versailles, biografia de Luís XVI.<br><code>https://www.chateauversailles.fr/decouvrir/histoire/grands-personnages/louis-xvi</code></li>
+      <li id="fonte-cronologia">Assemblée nationale, cronologia de 1789–1799.<br><code>https://www2.assemblee-nationale.fr/decouvrir-l-assemblee/juniors/histoire/1789-1799-la-revolution-francaise</code></li>
+      <li id="fonte-terror">Assemblée nationale, o Terror.<br><code>https://www.assemblee-nationale.fr/dyn/histoire-et-patrimoine/revolution-francaise/la-terreur</code></li>
+      <li id="fonte-abolicao">Comitê para a Memória da Escravidão, relatório de 2005.<br><code>https://www.vie-publique.fr/files/rapport/pdf/054000247.pdf</code></li>
+      <li id="fonte-diretorio">Assemblée nationale, Constituição do Ano III e Diretório.<br><code>https://www.assemblee-nationale.fr/dyn/histoire-et-patrimoine/revolution-francaise/constitution-de-l-an-iii-le-directoire</code></li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

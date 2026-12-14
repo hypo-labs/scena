@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Weekly import rehearsal</title>
+  <style>
+    :root {
+      --page: #f2f1e9;
+      --panel: #fffefa;
+      --ink: #172521;
+      --muted: #52635c;
+      --line: #d6dbd2;
+      --accent: #0e5a4f;
+      --accent-dark: #123d36;
+      --green-pale: #e2ede5;
+      --amber: #805013;
+      --amber-pale: #f6ecd7;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      --serif: Georgia, "Times New Roman", serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--page); font: .95rem/1.5 system-ui, sans-serif; }
+    main { max-width: 76rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+    h1, h2, p { margin: 0; }
+    h1 { max-width: 14ch; font: 400 clamp(2.65rem, 6.4vw, 5.2rem)/.96 var(--serif); letter-spacing: -.055em; }
+    h2 { font-size: 1.14rem; line-height: 1.2; }
+    p { margin-block: .7rem 0; }
+    button, select { font: inherit; }
+    button { cursor: pointer; }
+    button, select { min-height: 2.75rem; border: 1px solid #93a59a; border-radius: .25rem; }
+    :focus-visible { outline: 2px solid #086b5d; outline-offset: 4px; }
+    [tabindex="-1"]:focus { outline: none; }
+    .header {
+      display: grid;
+      grid-template-columns: 1fr minmax(13rem, 18rem);
+      align-items: end;
+      gap: 1.5rem;
+      padding: 0 0 1.7rem;
+      border-bottom: 1px solid #a8b2a7;
+    }
+    .kicker, .eyebrow, .route-status, .label, th, .journal-stage {
+      color: var(--muted);
+      font: 700 .72rem/1.4 var(--mono);
+      letter-spacing: .075em;
+      text-transform: uppercase;
+    }
+    .kicker { display: flex; gap: .65rem; align-items: center; margin: 0 0 .9rem; }
+    .kicker::before { width: .65rem; height: .65rem; content: ""; background: var(--accent); border-radius: 50%; }
+    .intro { color: var(--muted); margin-top: 1rem; }
+    .scenario-picker { display: grid; gap: .4rem; max-width: 21rem; }
+    .scenario-picker div { display: flex; gap: .45rem; }
+    select { min-width: 0; flex: 1; padding: .45rem .5rem; color: var(--ink); background: var(--panel); }
+    .scenario-picker button { padding: .45rem .8rem; background: transparent; color: var(--accent-dark); font-weight: 700; }
+    .scenario-picker button:hover { background: var(--green-pale); }
+    .route {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      list-style: none;
+      gap: 1px;
+      padding: 0;
+      margin: 1.25rem 0;
+      background: var(--line);
+      border: 1px solid var(--line);
+      border-radius: .45rem;
+      overflow: hidden;
+    }
+    .route li { min-width: 0; padding: .75rem; background: var(--panel); }
+    .route strong { display: block; font-size: .89rem; line-height: 1.25; }
+    .route-status { display: block; margin-top: .2rem; font-size: .66rem; }
+    .route li[aria-current] { color: #fff; background: var(--accent-dark); }
+    .route li[aria-current] .route-status { color: #d1eadc; }
+    .route li[data-progress="done"] { background: var(--green-pale); }
+    .route li[data-progress="skipped"] { background: #eeefe9; color: var(--muted); }
+    .columns { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(15rem, 1fr); gap: 1.15rem; align-items: start; }
+    .decision, .journal { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; }
+    .decision { overflow: hidden; }
+    .decision-inner { padding: clamp(1rem, 3vw, 1.65rem); }
+    .decision h2 { font: 400 clamp(1.7rem, 3.5vw, 2.7rem)/1.08 var(--serif); letter-spacing: -.035em; }
+    .eyebrow { margin: 0 0 .4rem; }
+    .decision-description { color: var(--muted); max-width: 54ch; }
+    .inspection { display: grid; grid-template-columns: repeat(2, 1fr); margin: 1.1rem 0; border-block: 1px solid var(--line); }
+    .inspection div { padding: .65rem .75rem; }
+    .inspection div + div { border-inline-start: 1px solid var(--line); }
+    .inspection dt { margin-bottom: .18rem; }
+    .inspection dd { margin: 0; font: 700 clamp(1.3rem, 3.5vw, 1.9rem)/1.15 var(--mono); }
+    .evidence-note { margin: .85rem 0 0; color: var(--muted); font-size: .86rem; }
+    .comparison { width: 100%; margin-top: .1rem; border-collapse: collapse; text-align: start; font-size: .87rem; }
+    .comparison caption { text-align: start; margin-bottom: .35rem; font-weight: 750; }
+    .comparison th, .comparison td { padding: .38rem .5rem; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
+    .comparison thead { background: #f1f3ed; }
+    .comparison tbody th { text-transform: none; letter-spacing: 0; font: inherit; }
+    .comparison td { font-family: var(--mono); }
+    .comparison tr[data-changed] { background: var(--amber-pale); }
+    .evidence-status { display: inline-block; margin-top: .75rem; padding: .22rem .5rem; border-radius: .2rem; color: var(--accent-dark); background: var(--green-pale); font-weight: 700; font-size: .8rem; }
+    .evidence-status[data-tone="attention"] { color: var(--amber); background: var(--amber-pale); }
+    .control-area { padding: .9rem clamp(1rem, 3vw, 1.65rem) 1.15rem; background: #f5f7f1; border-top: 1px solid var(--line); }
+    .control-area:has(.actions:empty) { display: none; }
+    .control-area p { margin: 0 0 .45rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .action { padding: .54rem .75rem; background: var(--panel); color: var(--accent-dark); text-align: start; font-weight: 700; }
+    .action:hover { background: var(--green-pale); }
+    .action.primary { background: var(--accent-dark); color: white; border-color: var(--accent-dark); }
+    .action.primary:hover { background: var(--accent); }
+    .control-area .feedback:not(:empty) { margin: .75rem 0 0; padding: .6rem .7rem; color: var(--amber); background: var(--amber-pale); border-radius: .25rem; }
+    .sidebar { display: grid; gap: 1rem; }
+    .production { padding: 1.15rem 1.2rem; background: var(--accent-dark); color: white; border-radius: .5rem; }
+    .production[data-tone="attention"] { background: #583a17; }
+    .production h2 { color: #e0eae1; font: 700 .75rem/1.4 var(--mono); letter-spacing: .075em; text-transform: uppercase; }
+    .production strong { display: block; margin: .34rem 0 .15rem; font: 400 1.8rem/1.1 var(--serif); }
+    .production p { margin: 0; color: #e0eae1; font-size: .85rem; }
+    .journal { padding: 1.1rem 1.2rem; }
+    .journal h2 { padding-bottom: .6rem; border-bottom: 1px solid var(--line); }
+    .journal ol { list-style: none; margin: 0; padding: 0; }
+    .journal li { position: relative; padding: .65rem 0 .65rem 1rem; }
+    .journal li + li { border-top: 1px solid #e6eae2; }
+    .journal li::before { position: absolute; left: 0; top: .93rem; width: .35rem; height: .35rem; background: var(--accent); border-radius: 50%; content: ""; }
+    .journal li:last-child { padding-bottom: 0; }
+    .journal-stage { font-size: .65rem; }
+    .journal p { margin: .1rem 0 0; font-size: .85rem; }
+    .outcome { display: grid; gap: .1rem; border-inline-start: 3px solid var(--accent); margin: 1rem 0 0; padding: .4rem .7rem; background: var(--green-pale); }
+    .outcome[data-tone="attention"] { background: var(--amber-pale); border-color: var(--amber); }
+    .outcome span { font-size: .86rem; }
+    noscript { display: block; padding: 1rem 0; }
+    @media (max-width: 49rem) {
+      .columns { grid-template-columns: minmax(0, 1fr); }
+      .sidebar { grid-template-columns: 1fr 1.4fr; }
+    }
+    @media (max-width: 36rem) {
+      .header, .sidebar { grid-template-columns: minmax(0, 1fr); }
+      .header { gap: 1rem; padding-bottom: 1rem; }
+      .route { margin: .85rem 0; }
+      .route li { padding: .48rem .28rem; }
+      .route strong { font-size: .73rem; overflow-wrap: anywhere; }
+      .route-status { font-size: .58rem; letter-spacing: 0; }
+      .action { flex: 1 1 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header class="header">
+      <div>
+        <p class="kicker">Operations training</p>
+        <h1>Weekly import rehearsal</h1>
+        <p class="intro">Use the dry-run evidence to decide what happens to the fictional routing import.</p>
+      </div>
+      <form id="scenario-picker" class="scenario-picker">
+        <label class="label" for="scenario">Scenario</label>
+        <div>
+          <select id="scenario" name="scenario">
+            <option value="0">Week 24</option>
+            <option value="1">Week 25</option>
+            <option value="2">Week 26</option>
+            <option value="3">Week 27</option>
+            <option value="4">Week 28</option>
+            <option value="5">Week 29</option>
+          </select>
+          <button type="submit">Start scenario</button>
+        </div>
+      </form>
+    </header>
+
+    <ol class="route" id="import-steps" role="list" aria-label="Import stages" data-scena-anchor>
+      <li aria-current="step"><strong>Dry run</strong><span class="route-status">Current</span></li>
+      <li><strong>Approval</strong><span class="route-status">Pending</span></li>
+      <li><strong>Write</strong><span class="route-status">Pending</span></li>
+      <li><strong>Smoke check</strong><span class="route-status">Pending</span></li>
+      <li><strong>Recovery</strong><span class="route-status">Pending</span></li>
+    </ol>
+
+    <noscript>Enable JavaScript to run the offline rehearsal.</noscript>
+
+    <div class="columns">
+      <section class="decision" id="import-controls" aria-labelledby="decision-title" data-scena-anchor>
+        <div class="decision-inner">
+          <p class="eyebrow" id="decision-stage">Week 24 · Dry run</p>
+          <h2 id="decision-title" tabindex="-1">Compare dry-run results</h2>
+          <p class="decision-description" id="decision-description">Check row counts first. When counts agree, use the normalized values to choose the next action.</p>
+          <div id="evidence"></div>
+        </div>
+        <div class="control-area">
+          <p class="label" id="actions-label">Choose the next action</p>
+          <div class="actions" id="actions" role="group" aria-labelledby="actions-label"></div>
+          <p class="feedback" id="feedback" role="status"></p>
+        </div>
+      </section>
+
+      <aside class="sidebar" aria-label="Run details">
+        <section class="production" id="production" aria-labelledby="production-title" data-scena-anchor>
+          <h2 id="production-title">Simulated production</h2>
+          <div role="status">
+            <strong id="production-status">Baseline active</strong>
+            <p id="production-detail">The previous import remains live.</p>
+          </div>
+        </section>
+        <section class="journal" id="run-journal" aria-labelledby="journal-title" data-scena-anchor>
+          <h2 id="journal-title">Run journal</h2>
+          <ol id="journal" role="list"></ol>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    const baselineCount = 4800;
+    const scenarios = [
+      { week: 24, rowCount: 4800, mappingDrift: false, approval: true, smoke: true },
+      { week: 25, rowCount: 4797, mappingDrift: false },
+      { week: 26, rowCount: 4800, mappingDrift: true },
+      { week: 27, rowCount: 4800, mappingDrift: false, approval: false },
+      { week: 28, rowCount: 4800, mappingDrift: false, approval: true, smoke: false, replay: true },
+      { week: 29, rowCount: 4800, mappingDrift: false, approval: true, smoke: false, replay: false }
+    ];
+    const stages = ['Dry run', 'Approval', 'Write', 'Smoke check', 'Recovery'];
+    const steps = document.querySelectorAll('#import-steps li');
+    const picker = document.querySelector('#scenario-picker');
+    const selector = document.querySelector('#scenario');
+    const stageLabel = document.querySelector('#decision-stage');
+    const title = document.querySelector('#decision-title');
+    const description = document.querySelector('#decision-description');
+    const evidence = document.querySelector('#evidence');
+    const actions = document.querySelector('#actions');
+    const feedback = document.querySelector('#feedback');
+    const journal = document.querySelector('#journal');
+    const productionPanel = document.querySelector('#production');
+    const productionStatus = document.querySelector('#production-status');
+    const productionDetail = document.querySelector('#production-detail');
+    const formatCount = new Intl.NumberFormat('en-US');
+    let scenario;
+    let stage = 0;
+
+    function renderSteps(closed = false) {
+      for (const [index, step] of steps.entries()) {
+        const active = index === stage && !closed;
+        let progress = 'pending';
+        if (active) progress = 'current';
+        else if (index <= stage) progress = 'done';
+        else if (closed) progress = 'skipped';
+
+        if (active) step.setAttribute('aria-current', 'step');
+        else step.removeAttribute('aria-current');
+
+        const statusText = { pending: 'Pending', current: 'Current', done: 'Complete', skipped: 'Skipped' };
+        step.dataset.progress = progress;
+        step.querySelector('.route-status').textContent = statusText[progress];
+      }
+    }
+
+    function logEvent(message) {
+      const item = document.createElement('li');
+      const label = document.createElement('span');
+      const entry = document.createElement('p');
+      label.className = 'journal-stage';
+      label.textContent = stages[stage];
+      entry.textContent = message;
+      item.append(label, entry);
+      journal.append(item);
+    }
+
+    function showProduction(status, detail, attention = false) {
+      productionPanel.dataset.tone = attention ? 'attention' : 'normal';
+      productionStatus.textContent = status;
+      productionDetail.textContent = detail;
+    }
+
+    function showDecision(nextStage, heading, body, nextActions, { details = '', focus = true } = {}) {
+      stage = nextStage;
+      renderSteps(nextActions.length === 0);
+      stageLabel.textContent = 'Week ' + scenario.week + ' · ' + stages[stage];
+      title.textContent = heading;
+      description.textContent = body;
+      evidence.innerHTML = details;
+      feedback.textContent = '';
+      actions.replaceChildren();
+      for (const [label, action] of nextActions) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = nextActions.length === 1 ? 'action primary' : 'action';
+        button.textContent = label;
+        button.addEventListener('click', action);
+        actions.append(button);
+      }
+      if (focus) title.focus();
+    }
+
+    function finish(heading, body, handoff, detail, attention = false) {
+      showDecision(stage, heading, body, [], {
+        details: '<div class="outcome" data-tone="' + (attention ? 'attention' : 'normal') + '">' +
+          '<strong>' + handoff + '</strong><span>' + detail + '</span></div>'
+      });
+    }
+
+    function dryRunEvidence() {
+      const countsMatch = scenario.rowCount === baselineCount;
+      const countCells = '<dl class="inspection">' +
+        '<div><dt class="label">Baseline rows</dt><dd>' + formatCount.format(baselineCount) + '</dd></div>' +
+        '<div><dt class="label">Dry-run rows</dt><dd>' + formatCount.format(scenario.rowCount) + '</dd></div></dl>';
+      if (!countsMatch) {
+        return countCells + '<p class="evidence-note">The normalized-value comparison runs only after counts agree.</p>';
+      }
+
+      const region = scenario.mappingDrift ? 'NORTH' : 'WEST';
+      return countCells +
+        '<table class="comparison"><caption>Normalized values · sample</caption>' +
+        '<thead><tr><th scope="col">Field</th><th scope="col">Baseline</th><th scope="col">Dry run</th></tr></thead>' +
+        '<tbody><tr><th scope="row">Route ID</th><td>R-204</td><td>R-204</td></tr>' +
+        '<tr' + (scenario.mappingDrift ? ' data-changed' : '') + '><th scope="row">Region</th><td>WEST</td><td>' + region + '</td></tr>' +
+        '<tr><th scope="row">Service tier</th><td>STANDARD</td><td>STANDARD</td></tr></tbody></table>' +
+        '<p class="evidence-status" data-tone="' + (scenario.mappingDrift ? 'attention' : 'normal') + '">' +
+        (scenario.mappingDrift ? '1 difference across the import' : '0 differences across the import') + '</p>';
+    }
+
+    function startRun(focus = true) {
+      scenario = scenarios[Number(selector.value)];
+      stage = 0;
+      journal.replaceChildren();
+      showProduction('Baseline active', 'The previous import remains live.');
+      logEvent('Dry run completed against the baseline.');
+      showDecision(0, 'Compare dry-run results',
+        'Check row counts first. When counts agree, use the normalized values to choose the next action.',
+        [
+          ['Open an investigation', () => chooseDryAction('investigate')],
+          ['Send a mapping diff', () => chooseDryAction('diff')],
+          ['Request owner approval', () => chooseDryAction('approve')]
+        ],
+        { details: dryRunEvidence(), focus }
+      );
+    }
+
+    function chooseDryAction(choice) {
+      const countsMatch = scenario.rowCount === baselineCount;
+      if (!countsMatch) {
+        if (choice !== 'investigate') {
+          feedback.textContent = 'The row counts differ. Compare the totals again and choose the action for a count mismatch.';
+          return;
+        }
+        logEvent('Release blocked. Opened a row-count investigation.');
+        finish('Release blocked', 'The dry run produced ' + (baselineCount - scenario.rowCount) +
+          ' fewer rows than the baseline.', 'Investigation opened', 'Production still runs the baseline. Start a scenario to practice again.', true);
+        return;
+      }
+      if (scenario.mappingDrift) {
+        if (choice !== 'diff') {
+          feedback.textContent = 'The counts agree, but the normalized region differs. Choose the action for a value mismatch.';
+          return;
+        }
+        logEvent('Release blocked. Sent a normalized-value diff to the mapping team.');
+        finish('Release blocked', 'The row counts agree. The normalized region for route R-204 changed.',
+          'Diff sent to the mapping team', 'R-204 · Region · Baseline WEST → Dry run NORTH', true);
+        return;
+      }
+      if (choice !== 'approve') {
+        feedback.textContent = 'Both checks agree with the baseline. Choose the action that gets permission to write.';
+        return;
+      }
+
+      stage = 1;
+      logEvent('Requested approval from the release owner.');
+      showDecision(1, 'Review the release owner’s decision',
+        'The release owner has a request for this import. Check their response before you write.',
+        [['Check owner response', checkOwnerResponse]]
+      );
+    }
+
+    function checkOwnerResponse() {
+      if (!scenario.approval) {
+        logEvent('The release owner denied approval.');
+        finish('Approval denied', 'The release owner denied the request. The rehearsal ends before the write.',
+          'Production unchanged', 'The baseline remains live.', true);
+        return;
+      }
+
+      logEvent('The release owner approved the write.');
+      showDecision(2, 'Write the approved import',
+        'The release owner approved the request. The baseline stays live until you write the import.',
+        [['Write to production', writeImport]]
+      );
+    }
+
+    function writeImport() {
+      logEvent('Wrote the approved import to production.');
+      showProduction('New import live', 'The write is complete. The smoke check is pending.');
+      showDecision(3, 'Check the live import',
+        'Run the smoke check against the newly written routing data.',
+        [['Run smoke check', checkSmoke]]
+      );
+    }
+
+    function checkSmoke() {
+      if (scenario.smoke) {
+        logEvent('The smoke check passed. Closed the run.');
+        showProduction('New import live', 'The smoke check passed.');
+        finish('Run closed', 'The smoke check passed after the write.',
+          'Import complete', 'The weekly import stays live.');
+        return;
+      }
+
+      logEvent('The smoke check failed. The route lookup returned an error.');
+      showProduction('New import live', 'Route lookup failed. Rollback is pending.', true);
+      showDecision(4, 'Roll back the import',
+        'The smoke check failed during a route lookup. Replay the original input to restore the baseline.',
+        [['Replay original input', replayOriginalInput]]
+      );
+    }
+
+    function replayOriginalInput() {
+      if (scenario.replay) {
+        logEvent('Replayed the original input and restored the baseline.');
+        showProduction('Baseline restored', 'The original input is live again.');
+        finish('Rollback complete', 'The original input replay succeeded and restored the baseline.',
+          'Recovery complete', 'The baseline is active in production.');
+        return;
+      }
+
+      logEvent('The original input replay failed.');
+      showProduction('Recovery needed', 'The failed replay did not restore the baseline.', true);
+      showDecision(4, 'Escalate the failed replay',
+        'The original input replay failed. Escalate to the incident lead for recovery.',
+        [['Escalate to incident lead', escalate]]
+      );
+    }
+
+    function escalate() {
+      logEvent('Escalated the failed replay to the incident lead.');
+      finish('Escalated to the incident lead', 'The replay failed to restore the baseline.',
+        'Incident lead notified', 'Production still needs recovery.', true);
+    }
+
+    picker.addEventListener('submit', (event) => {
+      event.preventDefault();
+      startRun();
+    });
+    startRun(false);
+  </script>
+</body>
+</html>

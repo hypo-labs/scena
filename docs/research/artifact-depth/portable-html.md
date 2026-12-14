@@ -1,0 +1,1 @@
+Produce one self-contained UTF-8 HTML file, up to 5 MiB. Inline CSS, JavaScript and assets. Avoid network dependencies. Choose the structure that serves the brief. Use native controls for interactions. Check a copied file offline and at phone and desktop widths.

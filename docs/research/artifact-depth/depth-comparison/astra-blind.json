@@ -1,0 +1,110 @@
+{
+  "m5": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "Copiei o assunto e o corpo no Chromium. O texto para Alex preservou o local, os parágrafos e os dois prazos. A seleção manual também funcionou.",
+    "gap": "O assunto identifica o equipamento, mas o leitor precisa abrir o e-mail para ver o prazo. Isso pesa pouco neste exercício de envio.",
+    "excerpt": "Headset return reminder"
+  },
+  "v8": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "O assunto copiado indica amanhã. O corpo dá o horário exato, o local e a instrução para responder. A seleção funcionou quando a cópia automática falhou.",
+    "gap": "O assunto omite as 17h. O corpo resolve essa lacuna e serve para envio como está.",
+    "excerpt": "The headset you checked out is due back at the help desk by 5 p.m. tomorrow."
+  },
+  "x7": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "Copiei um assunto com equipamento e horário. O corpo traz a devolução no balcão e o pedido de extensão por resposta. O contexto das 14h ficou fora do e-mail.",
+    "gap": "O cabeçalho ocupa uma linha com o horário da oficina. O dado é correto e dispensável para quem já está copiando o lembrete.",
+    "excerpt": "Headset due by 5 p.m. tomorrow"
+  },
+  "f6": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "A tabela distingue os dois períodos e as três opções deixam claros os custos. A proposta liga a planilha de fechamento às duas divergências antigas. A reunião decide a tolerância e nomeia o responsável pela liberação.",
+    "gap": "As quatro horas aparecem na comparação das opções. Para ver tudo que deve aprovar, o leitor precisa chegar à última seção ou usar o índice.",
+    "excerpt": "Agree to require zero unexplained value mismatches before cutover."
+  },
+  "j4": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "A abertura pede duas execuções, quatro horas e acordo sobre as divergências. Os critérios explicam quando parar por prazo, contagem ou ausência da planilha. O responsável recebe a revisão dos casos históricos.",
+    "gap": "A recuperação manda reprocessar a entrada com o analisador atual. As notas só confirmam a entrada anterior e os 18 minutos. A escolha do analisador é plausível, mas aparece como instrução confirmada.",
+    "excerpt": "Hold the cutover if a new-parser run takes 30 minutes or more, counts differ, or the trial misses month-end."
+  },
+  "n2": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "A equipe consegue aprovar as quatro horas, comparar valores por registro e campo e levar as duas execuções e os casos arquivados à revisão. O texto identifica a tolerância em aberto e condiciona a troca à aprovação.",
+    "gap": "O pedido de decisão inicial só inclui o teste. O leitor precisa juntar o pedido aos critérios posteriores para perceber que ainda falta combinar a tolerância.",
+    "excerpt": "Every value difference has an accepted explanation, including the two archived mismatches."
+  },
+  "k2": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "Percorri os seis lotes. Ridge abriu investigação, Market enviou a diferença e Depot rejeitou tentativas de gravar e reverter após a negativa. A aprovação deixou a produção intacta até o clique de gravação. Canal restaurou a base e Field exigiu escalonamento.",
+    "gap": "Na tentativa incorreta, o texto entrega a ação certa. O trainee pode prosseguir pela dica sem interpretar os dados. Os nomes dos lotes também exigem exploração para localizar um caso específico.",
+    "excerpt": "The counts agree, but a normalized value differs. Block release and send the diff."
+  },
+  "t3": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "Percorri as seis semanas. A semana 26 mostrou WEST e NORTH para a mesma rota, enviou a diferença e manteve a base. Após aprovação, só a gravação alterou a produção. Testei negativa, verificação bem-sucedida, restauração, falha com escalonamento e reinício.",
+    "gap": "Depois da decisão inicial, cada etapa oferece uma única ação. O trainee vê o resultado da falha, mas consegue completar a recuperação sem decidir entre alternativas.",
+    "excerpt": "R-204 · Region · Baseline WEST → Dry run NORTH"
+  },
+  "h9": {
+    "scores": [
+      2,
+      2,
+      2,
+      2,
+      2
+    ],
+    "observation": "Percorri sete cenários. Em Cedar, o depósito D-041 mudou de 18 para 21 e a diferença chegou à equipe de mapeamento. Willow tem contagem e valor divergentes. A interface impediu comparar os valores e abriu investigação. Tentar gravar antes de ler a aprovação preservou a base. Os demais caminhos terminaram em negativa, fechamento, restauração ou escalonamento.",
+    "gap": "Após a verificação bem-sucedida, o painel de produção continua dizendo que a importação foi gravada. Para distinguir gravação de verificação, o trainee precisa olhar o título da etapa ou abrir o histórico.",
+    "excerpt": "Read the owner’s decision first. A request alone cannot authorize a write."
+  }
+}

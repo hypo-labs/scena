@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Equipment return reminder</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      color: #242d28;
+      background: #f1f2ec;
+      --green: #254e40;
+      --muted: #4b5a50;
+      --line: #d4dcd2;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body { margin: 0; }
+
+    main {
+      width: min(100% - 2rem, 42rem);
+      margin-inline: auto;
+      padding-block: clamp(2rem, 9vw, 6rem) 2rem;
+    }
+
+    header { margin-block-end: 1.75rem; }
+
+    .context, h2 {
+      margin: 0;
+      font-size: .78rem;
+      font-weight: 700;
+      letter-spacing: .08em;
+      line-height: 1.4;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    h1 {
+      margin: .4rem 0 0;
+      font: 400 clamp(2.15rem, 7vw, 3.5rem)/1.04 Georgia, serif;
+      letter-spacing: -.035em;
+      color: #203a2e;
+      text-wrap: balance;
+    }
+
+    .email {
+      background: #fffefb;
+      border: 1px solid var(--line);
+      border-top: .25rem solid var(--green);
+      border-radius: .625rem;
+      box-shadow: 0 12px 36px #344a3710;
+    }
+
+    .subject, .body { padding: 1.25rem clamp(1rem, 5vw, 2rem); }
+
+    .subject {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem 1rem;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .subject p {
+      margin: .3rem 0 0;
+      font-size: 1.1rem;
+      font-weight: 650;
+    }
+
+    #email-message {
+      margin-block: .8rem 1.5rem;
+      max-width: 48ch;
+      line-height: 1.65;
+      white-space: pre-line;
+    }
+
+    button {
+      min-height: 2.75rem;
+      padding: .45rem .85rem;
+      border: 1px solid var(--green);
+      border-radius: .375rem;
+      font: 650 .88rem/1.2 system-ui, sans-serif;
+      color: var(--green);
+      background: #fffefb;
+      cursor: pointer;
+    }
+
+    button:hover { background: #e9efe8; }
+
+    button:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 3px;
+    }
+
+    .copy-message {
+      color: #fff;
+      background: var(--green);
+    }
+
+    .copy-message:hover { background: #183b30; }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .75rem;
+    }
+
+    #copy-status {
+      margin: 0;
+      color: var(--muted);
+      font-size: .88rem;
+    }
+
+    .clipboard-buffer {
+      position: fixed;
+      inset: 0 auto auto 0;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="context">Support workshop</p>
+      <h1>Equipment return reminder</h1>
+    </header>
+
+    <article class="email" aria-label="Sample reminder email">
+      <section class="subject" aria-labelledby="subject-label">
+        <div>
+          <h2 id="subject-label">Subject</h2>
+          <p id="email-subject">Headset return reminder</p>
+        </div>
+        <button type="button" data-copy="email-subject" hidden>Copy subject</button>
+      </section>
+
+      <section class="body" aria-labelledby="message-label">
+        <h2 id="message-label">Message</h2>
+        <div id="email-message">Hi Alex,
+
+Please return the borrowed headset to the help desk by <strong>5 p.m. tomorrow</strong>.
+
+If you need an extension, please reply to this email before <strong>5 p.m. tomorrow</strong>.
+
+Thanks!</div>
+        <div class="actions">
+          <button class="copy-message" type="button" data-copy="email-message" hidden>Copy message</button>
+          <p id="copy-status" role="status"></p>
+        </div>
+      </section>
+    </article>
+  </main>
+
+  <script>
+    function copyWithSelection(value) {
+      const buffer = document.createElement('textarea');
+      buffer.value = value;
+      buffer.readOnly = true;
+      buffer.className = 'clipboard-buffer';
+      const previousFocus = document.activeElement;
+
+      document.body.append(buffer);
+      buffer.select();
+      try {
+        return document.execCommand('copy');
+      } catch {
+        return false;
+      } finally {
+        buffer.remove();
+        previousFocus.focus({ preventScroll: true });
+      }
+    }
+
+    const copyStatus = document.getElementById('copy-status');
+
+    for (const button of document.querySelectorAll('button[data-copy]')) {
+      button.hidden = false;
+      button.addEventListener('click', async () => {
+        const target = document.getElementById(button.dataset.copy);
+        const value = target.textContent.trim();
+        let copied = false;
+
+        try {
+          await navigator.clipboard.writeText(value);
+          copied = true;
+        } catch {
+          copied = copyWithSelection(value);
+        }
+
+        if (copied) {
+          copyStatus.textContent = target.id === 'email-subject' ? 'Subject copied.' : 'Message copied.';
+          return;
+        }
+
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        copyStatus.textContent = 'Text selected. Use your browser’s copy command.';
+      });
+    }
+  </script>
+</body>
+</html>

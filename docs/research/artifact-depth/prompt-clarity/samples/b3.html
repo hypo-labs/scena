@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Compare a revisão local, o convite por túnel e a publicação hospedada de HTML no Scena.">
+<title>Como revisar HTML no Scena</title>
+<style>
+  :root {
+    color-scheme: light;
+    --canvas: #f5f3ec;
+    --paper: #fffdf8;
+    --ink: #172624;
+    --muted: #4d5c55;
+    --line: #d6ddd2;
+    --dark: #162c28;
+    --dark-line: #526b60;
+    --lime: #dcf2a3;
+    --radius: 1rem;
+    font-family: system-ui, sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: var(--canvas); }
+  h1, h2, h3, p, dl, dd, figure, ul { margin: 0; }
+  h1, h2, h3 { line-height: 1.1; text-wrap: balance; }
+  p, dd { line-height: 1.55; }
+
+  .wrap { width: min(100% - 3rem, 72rem); margin-inline: auto; }
+  .hero { background: var(--dark); color: white; border-bottom: 0.35rem solid var(--lime); }
+
+  .hero-inner {
+    display: grid;
+    grid-template-columns: 1.1fr 0.9fr;
+    align-items: center;
+    gap: clamp(2rem, 6vw, 6rem);
+    padding-block: clamp(2.75rem, 6vw, 5.1rem);
+  }
+
+  h1 { font-size: clamp(2.7rem, 5.8vw, 4.5rem); line-height: 0.98; letter-spacing: -0.071em; }
+  .hero h1 span { display: block; color: var(--lime); }
+  .hero-copy { max-width: 32rem; margin-top: 1.45rem; color: #deebe2; font-size: clamp(1.03rem, 1.65vw, 1.2rem); }
+
+  .flow {
+    display: grid;
+    gap: 0.75rem;
+    border: 1px solid var(--dark-line);
+    border-radius: var(--radius);
+    background: #203932;
+    padding: clamp(1rem, 3vw, 1.65rem);
+  }
+
+  .flow-step {
+    display: grid;
+    grid-template-columns: 2.5rem 1fr;
+    gap: 0.85rem;
+    align-items: center;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--dark-line);
+    border-radius: 0.6rem;
+    background: #192f2a;
+  }
+
+  .flow-step strong { display: block; font-size: 1.04rem; }
+  .flow-step p { margin-top: 0.18rem; color: #c6d8cb; font-size: 0.87rem; }
+  .flow-mark {
+    display: grid;
+    height: 2.5rem;
+    place-items: center;
+    border: 1px solid var(--dark-line);
+    border-radius: 0.45rem;
+    color: var(--lime);
+    font: 700 1rem ui-monospace, monospace;
+  }
+
+  .flow-arrow { color: var(--lime); padding-inline-start: 2.05rem; line-height: 1; }
+
+  main { padding-block: clamp(2.5rem, 6vw, 4.75rem); }
+  h2 { font-size: clamp(1.9rem, 3.6vw, 3rem); letter-spacing: -0.055em; }
+  .paths > h2 { margin-bottom: 1.5rem; }
+
+  .mode-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .mode {
+    --tone: #285749;
+    --highlight: #e3eee6;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .tunnel { --tone: #61440c; --highlight: #f6e9c7; }
+  .hosted { --tone: #263e70; --highlight: #e4eaf9; }
+
+  .mode-header {
+    min-height: 8.6rem;
+    padding: 1.35rem clamp(1rem, 2.1vw, 1.65rem) 1.2rem;
+    border-block-start: 0.27rem solid var(--tone);
+    background: var(--highlight);
+    color: var(--tone);
+  }
+
+  .mode-header h3 { font-size: clamp(1.45rem, 2.5vw, 2rem); letter-spacing: -0.045em; }
+  .mode-header p { margin-top: 0.5rem; font-size: 0.96rem; font-weight: 600; }
+
+  .mode-notes {
+    display: grid;
+    grid-template-rows: minmax(7.3rem, auto) minmax(6.55rem, auto) 1fr;
+    flex: 1;
+    padding-inline: clamp(1rem, 2.1vw, 1.65rem);
+  }
+
+  .mode-notes > div { padding-block: 1rem; }
+  .mode-notes > div + div { border-top: 1px solid var(--line); }
+  dt { margin-bottom: 0.28rem; color: var(--tone); font-weight: 750; font-size: 0.87rem; }
+  dd { color: var(--muted); font-size: 0.98rem; }
+  dd + dd { margin-top: 0.35rem; }
+
+  .detail-grid {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: 1rem;
+    margin-top: clamp(2rem, 4vw, 3.5rem);
+  }
+
+  .hosting, .copy-note {
+    padding: clamp(1.2rem, 3vw, 1.9rem);
+    border-radius: var(--radius);
+    border: 1px solid var(--line);
+  }
+
+  .hosting { background: var(--paper); }
+  .copy-note { background: #e9eee3; }
+  .detail-grid h2 { font-size: clamp(1.35rem, 2.3vw, 1.85rem); letter-spacing: -0.035em; }
+  .copy-note p { margin-top: 0.85rem; color: var(--muted); }
+  .hosting dl { margin-top: 0.95rem; }
+  .hosting dl > div {
+    display: grid;
+    grid-template-columns: minmax(7.5rem, 0.75fr) 2.25fr;
+    gap: 0.7rem;
+    padding-block: 0.72rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .hosting dl > div:last-child { padding-bottom: 0; }
+  .hosting dt { margin-top: 0.14rem; }
+
+  @media (max-width: 62rem) {
+    .mode-notes { grid-template-rows: minmax(9.5rem, auto) minmax(7rem, auto) 1fr; }
+  }
+
+  @supports (grid-template-rows: subgrid) {
+    @media (min-width: 48.01rem) {
+      .mode {
+        display: grid;
+        grid-template-rows: subgrid;
+        grid-row: span 4;
+        row-gap: 0;
+      }
+
+      .mode-notes {
+        grid-template-rows: subgrid;
+        grid-row: span 3;
+        row-gap: 0;
+      }
+    }
+  }
+
+  @media (max-width: 48rem) {
+    .hero-inner, .mode-grid, .detail-grid { grid-template-columns: minmax(0, 1fr); }
+    .hero-inner { align-items: start; }
+    .flow { width: min(100%, 30rem); }
+    .mode-header { min-height: 0; }
+    .mode-notes { grid-template-rows: auto; }
+  }
+
+  @media (max-width: 28rem) {
+    .wrap { width: calc(100% - 2rem); }
+    .flow-step { padding-inline: 0.7rem; }
+    .flow-arrow { padding-inline-start: 1.75rem; }
+    .hosting dl > div { grid-template-columns: 1fr; gap: 0.18rem; }
+  }
+
+  @media print {
+    .wrap { width: 100%; }
+    .hero { background: white; color: var(--ink); }
+    .hero h1 span, .hero-copy, .flow-step p { color: var(--ink); }
+    .hero-inner { padding-block: 1rem; }
+    .flow, .flow-step { background: white; }
+    .flow-mark, .flow-arrow { color: var(--dark); }
+    main { padding-block: 1rem; }
+    .mode, .hosting, .copy-note { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner wrap">
+      <div>
+        <h1>Revisão de HTML <span>no Scena</span></h1>
+        <p class="hero-copy">Compare como os leitores acessam a revisão, onde ficam os comentários e como o HTML é atualizado.</p>
+      </div>
+      <figure class="flow" aria-label="Da fonte editável à revisão">
+        <div class="flow-step">
+          <span class="flow-mark" aria-hidden="true">&lt;/&gt;</span>
+          <div>
+            <strong>Fonte HTML</strong>
+            <p>Arquivo editável no computador do autor</p>
+          </div>
+        </div>
+        <div class="flow-arrow" aria-hidden="true">↓</div>
+        <div class="flow-step">
+          <span class="flow-mark" aria-hidden="true">▤</span>
+          <div>
+            <strong>Revisão no navegador</strong>
+            <p>Artefato e comentários no mesmo contexto</p>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="paths" aria-labelledby="formas">
+      <h2 id="formas">Como o leitor chega à revisão</h2>
+      <div class="mode-grid">
+        <article class="mode" id="revisao-local" data-scena-anchor>
+          <header class="mode-header">
+            <h3>Revisão local</h3>
+            <p>No seu computador ou na rede privada</p>
+          </header>
+          <dl class="mode-notes">
+            <div>
+              <dt>Acesso</dt>
+              <dd>Revise sozinho no seu computador. Na mesma rede privada, a equipe pode se conectar diretamente se alcançar sua máquina e tiver autorização.</dd>
+            </div>
+            <div>
+              <dt>Onde fica a revisão</dt>
+              <dd>Seu computador serve a revisão e guarda os comentários.</dd>
+            </div>
+            <div>
+              <dt>Atualização</dt>
+              <dd>O Scena acompanha as alterações no arquivo HTML local.</dd>
+            </div>
+          </dl>
+        </article>
+
+        <article class="mode tunnel" id="convite-por-tunel" data-scena-anchor>
+          <header class="mode-header">
+            <h3>Convite por túnel</h3>
+            <p>Para alguém de fora da sua rede</p>
+          </header>
+          <dl class="mode-notes">
+            <div>
+              <dt>Acesso</dt>
+              <dd>Convide uma pessoa para aquela revisão. Você pode revogar o link do convite.</dd>
+            </div>
+            <div>
+              <dt>Onde fica a revisão</dt>
+              <dd>A revisão e os comentários continuam no seu computador.</dd>
+            </div>
+            <div>
+              <dt>Disponibilidade</dt>
+              <dd>Seu computador precisa ficar ligado, com o Scena e o túnel ativos.</dd>
+            </div>
+          </dl>
+        </article>
+
+        <article class="mode hosted" id="instancia-hospedada" data-scena-anchor>
+          <header class="mode-header">
+            <h3>Instância hospedada</h3>
+            <p>Para manter a revisão disponível com seu computador desligado</p>
+          </header>
+          <dl class="mode-notes">
+            <div>
+              <dt>Acesso</dt>
+              <dd>Publique uma cópia do HTML. Os leitores acessam a revisão conforme as permissões da instância.</dd>
+            </div>
+            <div>
+              <dt>Onde fica a revisão</dt>
+              <dd>A instância guarda as versões publicadas e os comentários.</dd>
+            </div>
+            <div>
+              <dt>Atualização</dt>
+              <dd>Depois de editar a fonte local, publique uma nova versão para atualizar a revisão hospedada.</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+    </section>
+
+    <div class="detail-grid">
+      <section class="hosting" id="requisitos-da-hospedagem" data-scena-anchor>
+        <h2>O que a hospedagem exige</h2>
+        <dl>
+          <div>
+            <dt>Rede privada</dt>
+            <dd>Quem usa a instância precisa ter acesso à rede.</dd>
+          </div>
+          <div>
+            <dt>Internet</dt>
+            <dd>Use o modo autenticado com dois endereços HTTPS, um para o aplicativo e outro para a prévia.</dd>
+          </div>
+          <div>
+            <dt>Permissões</dt>
+            <dd>Cada artefato pertence a uma organização, que pode conceder acesso por permissões.</dd>
+          </div>
+          <div>
+            <dt>Operação</dt>
+            <dd>Cuide da disponibilidade do serviço e dos backups.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <aside class="copy-note" id="copia-do-html" data-scena-anchor>
+        <h2>Ao copiar o HTML</h2>
+        <p>Você pode copiar o arquivo HTML separadamente. Os comentários permanecem na revisão de origem.</p>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

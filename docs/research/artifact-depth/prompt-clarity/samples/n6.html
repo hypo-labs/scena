@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Como revisar HTMLs no Scena</title>
+  <style>
+    :root {
+      --paper: #f7f5ed;
+      --surface: #fefdf8;
+      --ink: #172d28;
+      --muted: #4f6157;
+      --line: #d4dbcf;
+      --accent: #26624f;
+      --selected: #e8f2e8;
+      --dark: #173a32;
+      --light: #f4f8ec;
+      --soft: #c9ddd2;
+      --yellow: #f5dd91;
+      --serif: Georgia, "Times New Roman", serif;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 1.25rem; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font: 1rem/1.5 system-ui, sans-serif;
+    }
+    a { color: inherit; }
+    a:focus-visible, input:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 4px;
+    }
+    [hidden] { display: none !important; }
+    main, .masthead { width: min(100% - 3rem, 70rem); margin-inline: auto; }
+    .masthead {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      min-height: 4.4rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; align-items: center; gap: .65rem; font-weight: 750; }
+    .brand::before {
+      content: "";
+      width: .95rem;
+      height: .95rem;
+      flex: 0 0 auto;
+      border: 1px solid var(--accent);
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--accent) 32%, transparent 35%);
+    }
+    .masthead a { font-size: .9rem; text-underline-offset: .2rem; }
+    .hero { padding-block: clamp(2.6rem, 6vw, 4.6rem) clamp(1.75rem, 4vw, 2.6rem); }
+    h1, h2, p { margin: 0; }
+    h1, h2, #route-name { font-family: var(--serif); font-weight: 400; }
+    h1 {
+      max-width: 16ch;
+      font-size: clamp(2.75rem, 7vw, 5.4rem);
+      line-height: .99;
+      letter-spacing: -.056em;
+      text-wrap: balance;
+    }
+    .hero p {
+      max-width: 57ch;
+      margin-top: 1.15rem;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.15rem);
+    }
+    .decider {
+      display: grid;
+      grid-template-columns: 1.04fr 1fr;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      border-radius: 1rem;
+      background: var(--surface);
+    }
+    .questions, .result { min-width: 0; padding: clamp(1.2rem, 4vw, 2.3rem); }
+    fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+    fieldset + fieldset { margin-top: 1.25rem; }
+    legend { margin-bottom: .55rem; padding: 0; font-weight: 720; }
+    .choices { display: grid; gap: .4rem; }
+    .choice {
+      display: flex;
+      align-items: center;
+      gap: .7rem;
+      min-height: 2.65rem;
+      padding: .48rem .72rem;
+      border: 1px solid var(--line);
+      border-radius: .5rem;
+      cursor: pointer;
+    }
+    .choice:hover { border-color: var(--accent); }
+    .choice:has(:checked) {
+      border-color: var(--accent);
+      background: var(--selected);
+      font-weight: 650;
+    }
+    .choice input {
+      width: 1rem;
+      height: 1rem;
+      flex: 0 0 auto;
+      margin: 0;
+      accent-color: var(--accent);
+    }
+    .result {
+      display: flex;
+      flex-direction: column;
+      color: var(--light);
+      background: var(--dark);
+    }
+    .result-label {
+      align-self: flex-start;
+      margin-bottom: .9rem;
+      padding: .2rem .55rem;
+      border-radius: .25rem;
+      color: var(--ink);
+      background: var(--yellow);
+      font-size: .78rem;
+      font-weight: 750;
+    }
+    #route-name {
+      margin-bottom: .45rem;
+      font-size: clamp(1.95rem, 5vw, 3rem);
+      line-height: 1.04;
+      letter-spacing: -.035em;
+    }
+    #route-summary { color: var(--soft); }
+    .route-map {
+      display: grid;
+      gap: .45rem;
+      margin: 1.2rem 0;
+      padding: 0;
+      list-style: none;
+    }
+    .route-map li { position: relative; padding-left: 1.35rem; }
+    .route-map li::before {
+      position: absolute;
+      top: .54rem;
+      left: .12rem;
+      width: .42rem;
+      height: .42rem;
+      border: 1px solid var(--yellow);
+      border-radius: 50%;
+      background: var(--dark);
+      content: "";
+    }
+    .route-map li:not(:last-child)::after {
+      position: absolute;
+      top: 1.08rem;
+      bottom: -.95rem;
+      left: .34rem;
+      width: 1px;
+      background: var(--yellow);
+      content: "";
+    }
+    .requirement {
+      margin-top: auto;
+      padding-top: 1rem;
+      border-top: 1px solid #67887c;
+      color: var(--soft);
+      font-size: .93rem;
+    }
+    .requirement strong { display: block; margin-bottom: .2rem; color: var(--light); }
+    .comparison { margin-block: clamp(2.5rem, 7vw, 4.5rem) 1.05rem; }
+    .comparison h2 {
+      margin-bottom: .9rem;
+      font-size: clamp(1.9rem, 5vw, 3rem);
+      line-height: 1.12;
+      letter-spacing: -.035em;
+    }
+    .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; }
+    .mode {
+      min-width: 0;
+      padding: 1.05rem;
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--accent);
+      border-radius: .55rem;
+      background: var(--surface);
+    }
+    .mode h3 { margin: 0 0 .75rem; font-size: 1.06rem; line-height: 1.25; }
+    .mode dl { margin: 0; }
+    .mode dt { margin-top: .65rem; font-weight: 700; font-size: .85rem; }
+    .mode dd { margin: .1rem 0 0; color: var(--muted); font-size: .9rem; }
+    .file-note {
+      margin-block: 1rem 2.5rem;
+      padding: .85rem 1rem;
+      border-left: 3px solid #627c6b;
+      background: #eaece1;
+      color: var(--muted);
+      font-size: .94rem;
+    }
+    .file-note strong { color: var(--ink); }
+    @media (max-width: 55rem) {
+      .modes { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 43rem) {
+      main, .masthead { width: min(100% - 2rem, 70rem); }
+      .decider { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 30rem) {
+      .modes { grid-template-columns: 1fr; }
+      .brand, .masthead a { font-size: .82rem; }
+    }
+    @media print {
+      :root { --paper: white; }
+      .masthead a, .questions { display: none; }
+      .hero { padding-block: 1rem; }
+      h1 { font-size: 2.5rem; }
+      .decider, .modes { display: block; }
+      .result, .result-label, #route-summary, .requirement, .requirement strong {
+        color: var(--ink);
+        background: white;
+      }
+      .mode { break-inside: avoid; margin-block: .4rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <span class="brand">Scena · Revisão de HTML</span>
+    <a href="#comparacao">Ver comparação ↓</a>
+  </header>
+
+  <main>
+    <header class="hero">
+      <h1>Como sua equipe deve revisar HTMLs?</h1>
+      <p>O Scena mostra o HTML no navegador e reúne os comentários da revisão. A escolha depende de quem precisa ler e de quando a revisão precisa estar disponível.</p>
+    </header>
+
+    <section class="decider" id="escolha" aria-label="Escolha o caminho para a revisão" data-scena-anchor hidden>
+      <form class="questions">
+        <fieldset id="leitores" data-scena-anchor>
+          <legend>Quem precisa abrir a revisão?</legend>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="audience" value="author"> Só o autor</label>
+            <label class="choice"><input type="radio" name="audience" value="private" checked> Equipe com acesso à rede privada</label>
+            <label class="choice"><input type="radio" name="audience" value="guest"> Uma pessoa de fora da rede</label>
+            <label class="choice"><input type="radio" name="audience" value="internet"> Leitores pela internet com permissões de equipe</label>
+          </div>
+        </fieldset>
+        <fieldset id="disponibilidade" data-scena-anchor>
+          <legend>A revisão precisa abrir com o computador do autor desligado?</legend>
+          <div class="choices">
+            <label class="choice"><input type="radio" name="independent" value="no" checked> Não, o computador pode ficar ligado</label>
+            <label class="choice"><input type="radio" name="independent" value="yes"> Sim, a revisão precisa continuar disponível</label>
+          </div>
+        </fieldset>
+      </form>
+
+      <section class="result" id="resultado" aria-labelledby="route-name" aria-live="polite" aria-atomic="true" data-scena-anchor>
+        <p class="result-label">Caminho indicado</p>
+        <h2 id="route-name"></h2>
+        <p id="route-summary"></p>
+        <ol class="route-map" role="list">
+          <li id="route-source"></li>
+          <li id="route-storage"></li>
+          <li id="route-access"></li>
+        </ol>
+        <p class="requirement"><strong>O que a equipe precisa garantir</strong><span id="route-requirement"></span></p>
+      </section>
+    </section>
+
+    <section class="comparison" id="comparacao" data-scena-anchor>
+      <h2>Compare os caminhos</h2>
+      <div class="modes">
+        <article class="mode" id="local" data-scena-anchor>
+          <h3>Local, só para o autor</h3>
+          <dl>
+            <dt>Quem abre</dt>
+            <dd>O autor, no próprio computador.</dd>
+            <dt>Onde ficam os comentários</dt>
+            <dd>No computador do autor.</dd>
+            <dt>Como atualizar o HTML</dt>
+            <dd>Edite o arquivo local. O Scena acompanha as alterações.</dd>
+            <dt>Condição de acesso</dt>
+            <dd>O Scena serve a revisão no computador. O autor dispensa um servidor separado.</dd>
+          </dl>
+        </article>
+        <article class="mode" id="rede-privada" data-scena-anchor>
+          <h3>Acesso direto na rede privada</h3>
+          <dl>
+            <dt>Quem abre</dt>
+            <dd>Participantes com acesso à máquina do autor na rede privada.</dd>
+            <dt>Onde ficam os comentários</dt>
+            <dd>No computador do autor.</dd>
+            <dt>Como atualizar o HTML</dt>
+            <dd>Edite o arquivo local. O Scena acompanha as alterações.</dd>
+            <dt>Condição de acesso</dt>
+            <dd>A máquina precisa estar ligada, com o Scena ativo e acessível aos participantes.</dd>
+          </dl>
+        </article>
+        <article class="mode" id="tunel" data-scena-anchor>
+          <h3>Convite por túnel</h3>
+          <dl>
+            <dt>Quem abre</dt>
+            <dd>Uma pessoa de fora da rede, com um convite revogável para aquela revisão.</dd>
+            <dt>Onde ficam os comentários</dt>
+            <dd>No computador do autor. O túnel dá acesso à revisão local.</dd>
+            <dt>Como atualizar o HTML</dt>
+            <dd>Edite o arquivo local. O Scena acompanha as alterações.</dd>
+            <dt>Condição de acesso</dt>
+            <dd>A máquina do autor precisa ficar ligada, com o Scena e o túnel ativos.</dd>
+          </dl>
+        </article>
+        <article class="mode" id="hospedagem" data-scena-anchor>
+          <h3>Instância hospedada</h3>
+          <dl>
+            <dt>Quem abre</dt>
+            <dd>Leitores com acesso à rede privada ou com permissões na instância autenticada.</dd>
+            <dt>Onde ficam os comentários</dt>
+            <dd>A instância guarda os comentários e as versões publicadas.</dd>
+            <dt>Como atualizar o HTML</dt>
+            <dd>A fonte local e a cópia hospedada são separadas. Publique uma nova versão para aplicar as edições.</dd>
+            <dt>Condição de acesso</dt>
+            <dd>Mantenha o serviço disponível e cuide dos backups. Na internet, use o modo autenticado com dois endereços HTTPS, um para o aplicativo e outro para a prévia.</dd>
+          </dl>
+        </article>
+      </div>
+    </section>
+
+    <aside class="file-note" id="arquivo-e-comentarios" data-scena-anchor>
+      <strong>O arquivo viaja por si só.</strong> Você pode copiar o HTML editável. Os comentários ficam onde a revisão foi feita.
+    </aside>
+  </main>
+  <script>
+    const paths = {
+      author: {
+        name: 'Revisão local',
+        summary: 'Abra a revisão no computador do autor. O Scena acompanha as alterações no arquivo editável.',
+        source: 'Arquivo HTML no computador do autor',
+        storage: 'Scena local guarda os comentários',
+        access: 'Autor abre a revisão no navegador',
+        requirement: 'Use o Scena no próprio computador. Essa escolha dispensa um servidor separado.'
+      },
+      private: {
+        name: 'Acesso direto na rede privada',
+        summary: 'Compartilhe a revisão local com a equipe pela rede privada. O Scena acompanha as alterações no arquivo editável.',
+        source: 'Arquivo HTML no computador do autor',
+        storage: 'Scena local guarda os comentários',
+        access: 'Equipe abre a revisão pela rede privada',
+        requirement: 'Mantenha o computador ligado e o Scena ativo. Confirme que os participantes conseguem chegar à máquina e têm acesso.'
+      },
+      guest: {
+        name: 'Convite por túnel',
+        summary: 'Convide a pessoa para essa revisão específica. O link de convite pode ser revogado.',
+        source: 'Arquivo HTML no computador do autor',
+        storage: 'Scena local guarda os comentários',
+        access: 'Convidado abre a revisão pelo link do túnel',
+        requirement: 'Mantenha o computador do autor ligado, com o Scena e o túnel ativos.'
+      },
+      hostedPrivate: {
+        name: 'Instância hospedada na rede privada',
+        summary: 'Publique uma cópia do HTML. A revisão pode abrir mesmo com o computador do autor desligado.',
+        source: 'Autor publica uma cópia do arquivo HTML',
+        storage: 'Instância guarda as versões e os comentários',
+        access: 'Leitores abrem a revisão pela rede privada',
+        requirement: 'Confirme o acesso dos leitores à rede. Cuide da disponibilidade e dos backups. Publique outra versão para levar edições locais à revisão.'
+      },
+      internet: {
+        name: 'Instância hospedada autenticada',
+        summary: 'Publique uma cópia do HTML. O artefato pertence a uma organização, que pode conceder acesso por permissões.',
+        source: 'Autor publica uma cópia do arquivo HTML',
+        storage: 'Instância guarda as versões e os comentários',
+        access: 'Leitores abrem a revisão conforme suas permissões',
+        requirement: 'Use dois endereços HTTPS, um para o aplicativo e outro para a prévia. Cuide da disponibilidade e dos backups. Publique outra versão para levar edições locais à revisão.'
+      }
+    };
+
+    const decider = document.querySelector('#escolha');
+    const form = decider.querySelector('form');
+    const fields = {
+      name: document.querySelector('#route-name'),
+      summary: document.querySelector('#route-summary'),
+      source: document.querySelector('#route-source'),
+      storage: document.querySelector('#route-storage'),
+      access: document.querySelector('#route-access'),
+      requirement: document.querySelector('#route-requirement')
+    };
+    let currentPath;
+
+    function choosePath(audience, needsIndependentAccess) {
+      if (audience === 'internet') return 'internet';
+      if (!needsIndependentAccess) return audience;
+      return audience === 'guest' ? 'internet' : 'hostedPrivate';
+    }
+
+    function render() {
+      const audience = form.elements.audience.value;
+      const needsIndependentAccess = form.elements.independent.value === 'yes';
+      const path = choosePath(audience, needsIndependentAccess);
+      if (path === currentPath) return;
+      for (const [key, field] of Object.entries(fields)) {
+        field.textContent = paths[path][key];
+      }
+      currentPath = path;
+    }
+
+    render();
+    decider.hidden = false;
+    form.addEventListener('change', render);
+    window.addEventListener('pageshow', render);
+  </script>
+</body>
+</html>
