@@ -6,7 +6,7 @@
 - The default Google sign-in button now reads **Continue with Google**.
 - The self-hosting skill now walks through verifying a backup on separate storage before upgrading the existing deployment.
 
-Run `scena update` to update the CLI. For a hosted instance, back up your data and update the server image to `ghcr.io/vmarcosp/scena:v0.7.1`. Keep the existing volume and access mode.
+Run `scena update` to update the CLI. The server image is now `ghcr.io/hypo-labs/scena:v0.7.1`. To upgrade a hosted instance, back up your data and replace the full image reference in your deployment. Keep the existing volume and access mode.
 
 ## v0.7.0
 

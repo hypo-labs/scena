@@ -46,10 +46,14 @@ archives, Compose bundle, checksums and multi-platform image for the release tag
 Check the workflow run, then use `gh release view vX.Y.Z` to check the release.
 Confirm the release includes Linux x86-64, Linux ARM64, macOS Intel, and macOS
 Apple silicon archives, `scena-hosting-vX.Y.Z.tar.gz` and `SHA256SUMS`.
-Inspect `ghcr.io/vmarcosp/scena:vX.Y.Z` with `docker buildx imagetools inspect`.
+Inspect `ghcr.io/hypo-labs/scena:vX.Y.Z` with `docker buildx imagetools inspect`.
 Check linux/amd64, linux/arm64, SBOM and provenance. Verify an anonymous
 pull before announcing the image. On first publication the package owner
 may need to enable public visibility in GitHub Packages.
 
 If an upload fails, rerun the failed workflow jobs from the merge commit. The
 workflow resumes the draft and publishes it after all uploads succeed.
+
+If an unpublished version needs a workflow fix, merge the fix and run
+`gh workflow run release.yml --ref main -f tag=vX.Y.Z`. The tag must match the
+current version on `main`.

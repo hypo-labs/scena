@@ -11,7 +11,8 @@ if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || ( -n $digest && ! $digest =~ ^sha25
   exit 1
 fi
 
-image="ghcr.io/vmarcosp/scena:$tag${digest:+@$digest}"
+image_repository=ghcr.io/hypo-labs/scena
+image="$image_repository:$tag${digest:+@$digest}"
 archive="scena-hosting-$tag.tar.gz"
 mkdir -p target
 stage=$(mktemp -d target/.hosting.XXXXXXXX)
@@ -33,7 +34,7 @@ install -Dm 644 docs/architecture/adr/0003-isolated-preview.md "$root/docs/archi
 install -Dm 644 .agents/skills/scena/references/browser-preview.md "$root/.agents/skills/scena/references/browser-preview.md"
 
 sed -i "s|^SCENA_IMAGE=.*|SCENA_IMAGE=$image|" "$root/.env.example"
-sed -i "s|^  image = \"ghcr.io/vmarcosp/scena:vX.Y.Z\"|  image = \"$image\"|" "$root"/deploy/fly/*.toml
+sed -i "s|^  image = \"$image_repository:vX.Y.Z\"|  image = \"$image\"|" "$root"/deploy/fly/*.toml
 printf '%s\n' "$image" > "$root/SCENA_IMAGE"
 
 tar --sort=name --format=gnu --mtime=@0 --numeric-owner --owner=0 --group=0 \

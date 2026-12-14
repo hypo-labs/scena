@@ -4,7 +4,7 @@ app = "scena-example"
 primary_region = "iad"
 
 [build]
-  image = "ghcr.io/vmarcosp/scena:vX.Y.Z"
+  image = "ghcr.io/hypo-labs/scena:vX.Y.Z"
 
 [experimental]
   entrypoint = ["/bin/sleep"]

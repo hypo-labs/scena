@@ -2,7 +2,7 @@ app = "scena-example"
 primary_region = "iad"
 
 [build]
-  image = "ghcr.io/vmarcosp/scena:vX.Y.Z"
+  image = "ghcr.io/hypo-labs/scena:vX.Y.Z"
 
 [env]
   SCENA_LISTEN = "0.0.0.0:8787"
