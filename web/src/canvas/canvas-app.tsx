@@ -30,7 +30,7 @@ import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
-import { AgentHistory, AgentRequest } from './send-to-agent'
+import { AgentHistory, AgentRequest, observeRequest } from './send-to-agent'
 import type { AgentDraft } from './send-to-agent'
 import { SelectionTools } from './selection-tools'
 import { useCanvasClipboard } from './use-canvas-clipboard'
@@ -123,7 +123,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     setPicker(false)
     setAgentStatus(undefined)
     if (source.type === 'area' || source.type === 'selection') interruptFollow()
-    setRequest({ key, source, opener, draft: saved ?? { context: { selection, version: board.version }, message, target: '' } })
+    setRequest({ key, source, opener, draft: saved ?? {
+      context: observeRequest(board, selection, artifactStatuses, sync.pending || !!gestures.objectDraft.length), message, target: '',
+    } })
   }
 
   function updateRequest(key: string, draft: AgentDraft) {
@@ -285,7 +287,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   function onPhase(objectId: string, status: ArtifactStatus) {
     setArtifactStatuses(previous => {
       const current = previous[objectId]
-      return current?.phase === status.phase && current.revision === status.revision ? previous : { ...previous, [objectId]: status }
+      if (current?.phase === status.phase && current.revision === status.revision) return previous
+      const displayedRevision = status.phase === 'ready' ? status.revision : current?.displayedRevision
+      return { ...previous, [objectId]: { ...status, displayedRevision } }
     })
   }
 
@@ -557,8 +561,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     {agentStatus.acknowledged ? 'Acknowledged by agent' : 'Request queued'}
   </>
   const requestEditor = board && canComment && request && <AgentRequest key={request.key} board={board} session={session}
-    draft={request.draft} update={draft => updateRequest(request.key, draft)} objects={byId} view={view} size={size}
-    pending={sync.pending} people={collaborators} onClose={() => closeRequest(request)} onSent={acknowledged => closeRequest(request, acknowledged)}
+    draft={request.draft} update={draft => updateRequest(request.key, typeof draft === 'function'
+      ? draft(requestDrafts.current.get(request.key) ?? request.draft) : draft)} objects={byId} previews={artifactStatuses} view={view} size={size}
+    pending={sync.pending || !!gestures.objectDraft.length} people={collaborators}
+    onClose={() => closeRequest(request)} onSent={acknowledged => closeRequest(request, acknowledged)} onConflict={sync.refresh}
     onWorking={working => { requestSending.current = working }}
     onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
     prefix={request.source.type === 'review-thread' ? request.source.reference : undefined}

@@ -190,7 +190,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const phase = connection || state.access || review?.source_status === 'unavailable' ||
     preview.phase.state === 'blocked' || preview.phase.state === 'timeout' ? 'unavailable' : ready ? 'ready' : 'loading'
   const reportPhase = useEffectEvent(() => embedded?.onPhase(phase))
-  useEffect(() => { reportPhase() }, [phase, revision])
+  useLayoutEffect(() => { reportPhase() }, [phase, revision])
 
   const requestComment = useEffectEvent(() => {
     const request = embedded?.commentRequest

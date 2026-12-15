@@ -143,7 +143,8 @@ async fn admit(
             .is_some_and(|token| token.as_bytes() == credential(&app, id, *role).as_bytes())
     });
     let has_token = credential_role.is_some();
-    let send_request = req.method() == Method::POST && path == format!("{api}/requests");
+    let send_request = req.method() == Method::POST
+        && (path == format!("{api}/requests") || path == format!("{api}/requests/context"));
     let board_request = path == api
         || send_request
         || path == format!("{api}/images")

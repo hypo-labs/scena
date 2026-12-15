@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import { Check, CircleAlert, Clock3, Copy, Play, Scan, Send } from 'lucide-react'
 import { requestId } from '../request-id'
@@ -9,11 +9,10 @@ import { IconButton, ReviewButton } from '../ui/review-controls'
 import { clippedBounds, rectFrom, screenPoint, worldPoint } from './geometry'
 import { personName } from './marks'
 import type { Board, Bounds, Camera, CanvasObject, Point, Presence } from './model'
+import type { ArtifactStatus } from './artifact-card'
 import { boardReviewHeaders, local, shared } from './share'
 import './send-to-agent.css'
 
-type Context = { selection: string[], region?: Bounds, version: number }
-type Payload = Context & { attempt: string, message?: string, agent_session?: string }
 const progress = {
   queued: ['Queued', Clock3],
   working: ['In progress', Play],
@@ -26,13 +25,35 @@ type Receipt = {
   selection: string[], region: boolean, sender?: string, id: string, createdAt: string, acknowledged: boolean
   status: keyof typeof progress, message?: string, destination?: string
 }
-type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' }
+type Selection = { selection: string[], region?: Bounds, version: number }
+type Context = Selection & { context_key?: string, previews: Record<string, ArtifactStatus> }
+type ObservedContext = { key: string, revisions: [string, string][] }
+type Payload = Selection & { attempt: string, observed_context: string, message?: string, agent_session?: string }
+type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' | 'check' }
+type DraftUpdate = AgentDraft | ((current: AgentDraft) => AgentDraft)
 export type AgentDraft = {
   context: Context
   message: string
   target: string
+  observed?: ObservedContext
   attempt?: Payload
   feedback?: Feedback
+}
+
+export function observeRequest(board: Board, selection: string[], previews: Record<string, ArtifactStatus>,
+  pending: boolean, region?: Bounds): Context {
+  return { selection, region, version: board.version, context_key: pending ? undefined : board.context_key, previews }
+}
+
+function parseContext(value: unknown): ObservedContext | undefined {
+  if (!isRecord(value) || typeof value.key !== 'string' || !/^[0-9a-f]{64}$/.test(value.key) ||
+    !Array.isArray(value.revisions)) return
+  const revisions: ObservedContext['revisions'] = []
+  for (const entry of value.revisions) {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') return
+    revisions.push([entry[0], entry[1]])
+  }
+  return { key: value.key, revisions }
 }
 
 function parseReceipt(value: unknown, board: string): Receipt | undefined {
@@ -226,10 +247,13 @@ function contextName(context: Context, objects: Map<string, CanvasObject>, threa
   return context.selection.length + (context.selection.length === 1 ? ' object' : ' objects')
 }
 
-export function AgentRequest({ board, session, draft, update, objects, view, size, pending, people, threadLabel, prefix = '', onClose, onSent, onPick, onWorking }: {
-  board: Board, session?: Session, draft: AgentDraft, update: (draft: AgentDraft) => void, objects: Map<string, CanvasObject>,
+export function AgentRequest({ board, session, draft, update, objects, previews, view, size, pending, people, threadLabel, prefix = '',
+  onClose, onSent, onPick, onWorking, onConflict }: {
+  board: Board, session?: Session, draft: AgentDraft, update: (draft: DraftUpdate) => void, objects: Map<string, CanvasObject>,
+  previews: Record<string, ArtifactStatus>,
   view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string, prefix?: string,
   onClose: () => void, onSent: (acknowledged: boolean) => void, onPick: () => void, onWorking: (working: boolean) => void,
+  onConflict: () => void,
 }) {
   const title = useId()
   const field = useId()
@@ -239,19 +263,25 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
   const sending = useRef(false)
   const [working, setWorking] = useState(false)
   const [picking, setPicking] = useState(!draft.context.selection.length && !draft.context.region && !requestUnavailable())
-  const { context, target, message, feedback } = draft
-  const { selection, region, version } = context
+  const { context, target, message, feedback, observed } = draft
+  const { selection, region, version, context_key } = context
   const agents = people.filter(person => person.can_receive)
   const listener = local || shared ? agents.find(agent => agent.listening) : undefined
   const receiver = agents.find(agent => agent.session === target)
   const destination = session ? 'My account queue' : shared ? 'Owner’s board queue' : 'Board queue'
   const unavailable = !!target && !receiver
   const retry = feedback?.kind === 'retry'
-  const stale = version !== board.version || feedback?.kind === 'stale'
   const missing = selection.some(id => !objects.has(id))
   const needsLauncher = requestUnavailable()
   const hasContext = !!(selection.length || region)
-  const canSend = !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && hasContext))
+  const stale = !context_key || feedback?.kind === 'stale' || observed?.revisions.some(([id, revision]) =>
+    [context.previews[id], previews[id]].some(preview => preview?.displayedRevision && preview.displayedRevision !== revision))
+  const previewReady = observed?.revisions.every(([id, revision]) =>
+    previews[id]?.phase === 'deferred' && !previews[id]?.displayedRevision ||
+    previews[id]?.phase === 'ready' && previews[id]?.revision === revision)
+  const previewUnavailable = observed?.revisions.some(([id]) => previews[id]?.phase === 'unavailable')
+  const checking = hasContext && !!context_key && !picking && !needsLauncher && !missing && !pending && !feedback && !observed
+  const canSend = !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))
   const live = receiver?.listening ? receiver : !target ? listener : undefined
   const bounds = (region ? [region] : selection.flatMap(id => {
     const object = objects.get(id)
@@ -264,6 +294,41 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
     x: right + 365 <= size.w ? right + 12 : left >= 365 ? left - 352 : (left + right) / 2 - 170,
     y: right + 365 <= size.w || left >= 365 ? Math.min(...bounds.map(box => box.y)) : Math.max(...bounds.map(box => box.y + box.h)) + 12,
   }
+
+  const reportContext = useEffectEvent((checked: Context, result?: ObservedContext, problem?: Feedback) => {
+    update(current => current.context === checked ? { ...current, observed: result, feedback: problem } : current)
+    if (problem?.kind === 'stale') onConflict()
+  })
+  useEffect(() => {
+    if (!checking) return
+    const controller = new AbortController()
+    async function check() {
+      try {
+        const response = await fetch(requestApi(board.id) + '/context', {
+          method: 'POST', headers: { ...boardReviewHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+          body: JSON.stringify({ selection, region, version, context_key }),
+        })
+        if (controller.signal.aborted) return
+        if (response.status === 409) {
+          reportContext(context, undefined, { kind: 'stale', text: 'The canvas changed. Review the context before sending.' })
+        } else if ([400, 413, 422].includes(response.status)) {
+          reportContext(context, undefined, { kind: 'check', text: 'Choose fewer objects or a smaller area.' })
+        } else if ([401, 403, 404].includes(response.status)) {
+          reportContext(context, undefined, { kind: 'check', text: 'You can no longer access this context.' })
+        } else {
+          if (!response.ok) throw Error()
+          const result = parseContext(await response.json())
+          if (!result) throw Error()
+          if (!controller.signal.aborted) reportContext(context, result)
+        }
+      } catch {
+        if (!controller.signal.aborted) reportContext(context, undefined, { kind: 'check', text: 'Could not check this context.' })
+      }
+    }
+    void check()
+    return () => controller.abort()
+  }, [board.id, checking, context, context_key, region, selection, session, version])
 
   useLayoutEffect(() => {
     const panel = section.current
@@ -295,9 +360,11 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
 
   async function send() {
     if (!canSend || sending.current) return
-    const payload = retry && draft.attempt ? draft.attempt : {
-      ...context, attempt: requestId(), message: (prefix + message.trim()).trimEnd() || undefined, agent_session: target || undefined,
+    const payload = retry ? draft.attempt : observed && {
+      selection, region, version, observed_context: observed.key, attempt: requestId(),
+      message: (prefix + message.trim()).trimEnd() || undefined, agent_session: target || undefined,
     }
+    if (!payload) return
     sending.current = true
     onWorking(true)
     setWorking(true)
@@ -319,6 +386,7 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
         const ended = (await response.text()).includes('agent session is no longer available')
         problem = ended ? { kind: 'error', text: 'That agent session ended. Choose another recipient.' } :
           { kind: 'stale', text: 'The canvas changed. Review the context before sending.' }
+        if (!ended) onConflict()
       } else if (response.status === 429) problem = { kind: 'error', text: 'Too many requests are waiting. Try again after an agent picks one up.' }
       else if (response.status === 413 || response.status === 400) problem = { kind: 'error', text: 'Choose fewer objects or a smaller area.' }
       else if ([401, 403, 404].includes(response.status)) problem = { kind: 'error', text: 'You or the agent can no longer access this context.' }
@@ -334,7 +402,7 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
   }
 
   if (picking) return <RegionPicker view={view} cancel={() => hasContext ? setPicking(false) : close()} choose={region => {
-    update({ ...draft, context: { selection: [], region, version: board.version }, feedback: undefined })
+    update({ ...draft, context: observeRequest(board, [], previews, pending, region), observed: undefined, feedback: undefined })
     setPicking(false)
   }} />
   const label = contextName(context, objects, threadLabel)
@@ -367,13 +435,19 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
           {!retry && missing && <p role="alert">Part of this selection was removed. {threadLabel ? 'Reopen a current thread.' : 'Select a new area.'}</p>}
           {!retry && stale && !missing && <div className="agent-stale">
             {feedback?.kind !== 'stale' && <p role="status">The canvas changed. Review this context before sending.</p>}
-            <ReviewButton type="button" disabled={pending || working || version === board.version}
-              onClick={() => update({ ...draft, context: { ...context, version: board.version }, feedback: undefined })}>Use current canvas</ReviewButton>
+            <ReviewButton type="button" disabled={pending || working}
+              onClick={() => update({ ...draft, context: observeRequest(board, selection, previews, pending, region),
+                observed: undefined, feedback: undefined })}>Use current canvas</ReviewButton>
           </div>}
+          {!retry && !stale && !missing && <>
+            {checking && <p role="status">Checking context…</p>}
+            {observed && !previewReady && <p role="status">{previewUnavailable ? 'A preview is unavailable.' : 'Waiting for previews…'}</p>}
+            {feedback?.kind === 'check' && <ReviewButton type="button" onClick={() => update({ ...draft, feedback: undefined })}>Check again</ReviewButton>}
+          </>}
           <footer>
             <div className="agent-recipient">
               {(agents.length > 0 || target) ? <select className="review-field min-h-11 rounded-control px-2" aria-label="Recipient" value={target} disabled={working || retry} aria-describedby={targetInfo}
-                onChange={event => update({ ...draft, target: event.target.value, feedback: undefined })}>
+                onChange={event => update({ ...draft, target: event.target.value, feedback: feedback?.kind === 'error' ? undefined : feedback })}>
                 <option value="">{destination}</option>
                 {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)}{agent.listening ? ' · Listening' : ''}</option>)}
                 {unavailable && <option value={target}>Session ended</option>}

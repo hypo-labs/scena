@@ -72,6 +72,77 @@ test('follows an agent selection without camera and sends a single explicit requ
   })
 })
 
+test('keeps a frame request valid across unrelated edits and requires review of a changed preview', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    async function publish(title: string, text: string, review?: string) {
+      const response = await request.post(origin + '/api/publish', { data: {
+        review, title, html: '<!doctype html><p>' + text + '</p>',
+      } })
+      expect(response.ok()).toBe(true)
+      return await response.json() as { review_id: string, revision: string }
+    }
+    const first = await publish('Target', 'Revision A')
+    const second = await publish('Other', 'Other initial')
+    const target = { id: 'target', kind: 'frame', text: 'Target frame', x: 0, y: 0, w: 360, h: 280 }
+    const other = { id: 'other', kind: 'frame', text: 'Other frame', x: 540, y: 0, w: 360, h: 280 }
+    const seed = await request.post(api, { data: { version: board.version, put: [
+      target, other,
+      { id: 'target-preview', kind: 'artifact', frame: target.id, review: first.review_id, x: 30, y: 65, w: 260, h: 150 },
+      { id: 'other-preview', kind: 'artifact', frame: other.id, review: second.review_id, x: 30, y: 65, w: 260, h: 150 },
+    ] } })
+    expect(seed.ok()).toBe(true)
+    const { version } = await seed.json()
+    await page.setViewportSize({ width: 1280, height: 780 })
+    await page.goto(origin + '/boards/' + board.id)
+    const targetPreview = page.frameLocator('[data-object="target-preview"] iframe')
+    await expect(targetPreview.getByText('Revision A')).toBeVisible()
+    await page.getByRole('button', { name: 'Rename frame Target frame' }).click()
+    const open = page.getByRole('group', { name: 'Selection tools' }).getByRole('button', { name: 'Send to agent' })
+    const composer = page.getByRole('region', { name: 'Send to agent' })
+    const send = composer.getByRole('button', { name: 'Send request' })
+    await open.click()
+    await expect(send).toBeEnabled()
+    await publish('Other', 'Other updated', second.review_id)
+    const edited = await request.post(api, { data: { version, put: [{ ...other, text: 'Renamed elsewhere' }] } })
+    expect(edited.ok()).toBe(true)
+    await expect(page.getByRole('button', { name: 'Rename frame Renamed elsewhere' })).toBeVisible()
+    await send.click()
+    await expect(composer).toBeHidden()
+
+    const snapshot = origin + '/api/reviews/' + first.review_id
+    const snapshotA: unknown = await (await request.get(snapshot)).json()
+    await page.route(snapshot, route => route.fulfill({ json: snapshotA }))
+    const next = await publish('Target', 'Revision B', first.review_id)
+    await open.click()
+    const message = composer.getByRole('textbox', { name: 'Request message' })
+    await message.fill('Keep my draft')
+    const confirm = composer.getByRole('button', { name: 'Use current canvas' })
+    await expect(confirm).toBeVisible()
+    await expect(send).toBeDisabled()
+    await expect(targetPreview.getByText('Revision A')).toBeVisible()
+    const list = async () => (await (await request.get(api + '/requests')).json()).requests
+    const [accepted] = await list()
+    expect(await list()).toHaveLength(1)
+    const detail = async (id: string) => (await (await request.get(api + '/requests/' + id)).json())
+    expect((await detail(accepted.id)).objects).toMatchObject([
+      { id: target.id }, { id: 'target-preview', revision: first.revision },
+    ])
+
+    await page.unroute(snapshot)
+    await expect(targetPreview.getByText('Revision B')).toBeVisible()
+    await expect(send).toBeDisabled()
+    await expect(message).toHaveValue('Keep my draft')
+    await confirm.click()
+    await send.click()
+    await expect(composer).toBeHidden()
+    const completed = (await list()).find((item: { id: string }) => item.id !== accepted.id)
+    const saved = await detail(completed.id)
+    expect(saved.message).toBe('Keep my draft')
+    expect(saved.objects).toMatchObject([{ id: target.id }, { id: 'target-preview', revision: next.revision }])
+  })
+})
+
 test('drops a bitmap, reloads, duplicates and pastes without embedding binary data in board snapshots', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const api = origin + '/api/boards/' + board.id

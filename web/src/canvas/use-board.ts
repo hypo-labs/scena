@@ -279,7 +279,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   }
 
   return {
-    board, savedImages, online, pending, access, notice, history, update, travel, presenceId,
+    board, savedImages, online, pending, access, notice, history, update, travel, presenceId, refresh: () => wake.current(),
     editDraft: drafts.edit, readDraft: drafts.readEdit,
     drafts: drafts.recovered, dismissDraft: drafts.dismiss, recover: drafts.recover,
     setNotice, reportConflict: () => setNotice('Someone changed these objects during your edit.'),

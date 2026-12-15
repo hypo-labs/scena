@@ -46,7 +46,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   const [closed, setClosed] = useState(false)
   const [mode, setMode] = useState<PreviewMode>('browse')
   const [modeTransition, setModeTransition] = useState({ pending: false, focus: false })
-  const [phase, setPhase] = useState<Phase>(initialPhase)
+  const [reportedPhase, setPhase] = useState<{ generation: string, phase: Phase }>()
   const [sessionId, setSessionId] = useState<string>()
   const [selection, setSelection] = useState<Target | null>(null)
   const [highlight, setHighlight] = useState<Highlight | null>(null)
@@ -63,6 +63,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   const measureAgain = useRef(false)
   const measurement = useRef<Measurement | null>(null)
   const generation = revision + '-' + reload
+  const phase = reportedPhase?.generation === generation ? reportedPhase.phase : initialPhase
   const geometryKey = JSON.stringify([generation, sessionId, targets])
 
   function send(message: PreviewCommand) {
@@ -114,7 +115,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
 
   function showPhase(next: Phase) {
     session.current.phase = next
-    setPhase(next)
+    setPhase({ generation, phase: next })
   }
 
   function arm() {

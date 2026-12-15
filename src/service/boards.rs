@@ -70,6 +70,10 @@ fn shared_routes() -> Router<Arc<BoardServer>> {
             axum::routing::post(requests::send).layer(DefaultBodyLimit::max(24 * 1024)),
         )
         .route(
+            "/api/boards/{id}/requests/context",
+            axum::routing::post(requests::context).layer(DefaultBodyLimit::max(24 * 1024)),
+        )
+        .route(
             "/api/boards/{id}/context/{object}",
             get(context::load)
                 .post(context::save)

@@ -1,5 +1,6 @@
 use super::*;
 use crate::store::boards::requests as queue;
+use axum::http::header;
 use axum::{extract::Query, routing::post};
 use uuid::Uuid;
 
@@ -50,6 +51,24 @@ fn authorize_inbox(
     Ok(())
 }
 
+pub(super) async fn context(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(board): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<queue::ContextInput>,
+) -> Result<Response> {
+    authorize_inbox(&app, &client, board, &headers)?;
+    let board = board.to_string();
+    let mut tx = client.read(&app).await?;
+    let sender = client.0.as_ref();
+    queue::authorize_send(&mut tx, sender, &board, client.1).await?;
+    match queue::context(&mut tx, sender, &board, input).await {
+        Ok(context) => Ok(([(header::CACHE_CONTROL, "no-store")], Json(context)).into_response()),
+        Err(error) => send_error(error),
+    }
+}
+
 pub(super) async fn send(
     State(app): State<Arc<BoardServer>>,
     client: BoardClient,
@@ -87,21 +106,7 @@ pub(super) async fn send(
     };
     let receipt = match queue::send(&mut tx, sender, shared, recipient, &board, input).await {
         Ok(receipt) => receipt,
-        Err(queue::SendError::Store(error)) => return Err(error.into()),
-        Err(queue::SendError::Full) => {
-            return Ok((
-                StatusCode::TOO_MANY_REQUESTS,
-                "This board already has 64 pending requests.",
-            )
-                .into_response());
-        }
-        Err(queue::SendError::ContextTooLarge) => {
-            return Ok((
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "Select a smaller area or fewer objects.",
-            )
-                .into_response());
-        }
+        Err(error) => return send_error(error),
     };
     if let Some(agent) = target.map(|target| target.participant)
         && let Some(name) = agent.agent_label.or(agent.name)
@@ -111,6 +116,21 @@ pub(super) async fn send(
     tx.commit().await.map_err(StoreError::from)?;
     app.notify(&board);
     Ok((StatusCode::ACCEPTED, Json(receipt)).into_response())
+}
+
+fn send_error(error: queue::SendError) -> Result<Response> {
+    let (status, message) = match error {
+        queue::SendError::Store(error) => return Err(error.into()),
+        queue::SendError::Full => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "This board already has 64 pending requests.",
+        ),
+        queue::SendError::ContextTooLarge => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Select a smaller area or fewer objects.",
+        ),
+    };
+    Ok((status, message).into_response())
 }
 
 #[derive(Serialize)]

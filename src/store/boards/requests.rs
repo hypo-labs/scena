@@ -1,8 +1,9 @@
 use super::{
     ArtifactRole, Kind, Object, Principal, Result, StoreError, access, authorize, coordinate,
-    identifier, objects, visible_objects,
+    identifier, objects, valid_revision, visible_objects,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{FromRow, SqliteConnection};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
@@ -68,17 +69,23 @@ pub(crate) struct Input {
     region: Option<Region>,
     pub(crate) agent_session: Option<Uuid>,
     message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    observed_context: Option<String>,
+}
+
+fn valid_selection(version: i64, selection: &[String], region: Option<Region>) -> bool {
+    version > 0
+        && selection.len() <= MAX_SELECTION
+        && selection.len() == selection.iter().collect::<HashSet<_>>().len()
+        && selection.iter().all(|id| identifier(id))
+        && (!selection.is_empty() || region.is_some())
+        && region.is_none_or(Region::valid)
 }
 
 impl Input {
     fn valid(&self) -> bool {
-        let unique: HashSet<_> = self.selection.iter().collect();
-        self.version > 0
-            && self.selection.len() <= MAX_SELECTION
-            && self.selection.len() == unique.len()
-            && self.selection.iter().all(|id| identifier(id))
-            && (!self.selection.is_empty() || self.region.is_some())
-            && self.region.is_none_or(Region::valid)
+        valid_selection(self.version, &self.selection, self.region)
+            && self.observed_context.as_deref().is_none_or(valid_revision)
             && self.message.as_ref().is_none_or(|message| {
                 message.chars().count() <= 2000
                     && !message.chars().any(|character| {
@@ -86,6 +93,21 @@ impl Input {
                     })
             })
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ContextInput {
+    version: i64,
+    context_key: String,
+    selection: Vec<String>,
+    region: Option<Region>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Context {
+    key: String,
+    revisions: Vec<(String, String)>,
 }
 
 #[derive(Serialize)]
@@ -302,6 +324,69 @@ pub(crate) async fn retry(
     ))
 }
 
+async fn attach_revisions(conn: &mut SqliteConnection, captured: &mut [Object]) -> Result<()> {
+    let mut revisions = HashMap::<&str, String>::new();
+    for item in captured {
+        if let Some(review) = item.review.as_deref() {
+            let revision = match revisions.get(review) {
+                Some(revision) => revision.clone(),
+                None => {
+                    let revision: String =
+                        sqlx::query_scalar("SELECT revision FROM registrations WHERE review=?")
+                            .bind(review)
+                            .fetch_one(&mut *conn)
+                            .await?;
+                    revisions.insert(review, revision.clone());
+                    revision
+                }
+            };
+            item.revision = Some(revision);
+        }
+    }
+    Ok(())
+}
+
+fn context_key(
+    board: &str,
+    selection: &[String],
+    region: Option<Region>,
+    captured: &str,
+) -> std::result::Result<String, serde_json::Error> {
+    let mut hash = Sha256::new();
+    hash.update(serde_json::to_vec(&(board, selection, region))?);
+    hash.update(captured);
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+pub(crate) async fn context(
+    conn: &mut SqliteConnection,
+    sender: Option<&Principal>,
+    board: &str,
+    input: ContextInput,
+) -> std::result::Result<Context, SendError> {
+    if !valid_selection(input.version, &input.selection, input.region) {
+        return Err(StoreError::Invalid.into());
+    }
+    let snapshot = super::snapshot(conn, sender, board).await?;
+    if input.version != snapshot.summary.version || input.context_key != snapshot.context_key {
+        return Err(StoreError::Stale.into());
+    }
+    let mut captured = capture(&input.selection, input.region, snapshot.objects.iter())?;
+    attach_revisions(conn, &mut captured).await?;
+    let serialized = serde_json::to_string(&captured)?;
+    if serialized.len() > MAX_CONTEXT_BYTES {
+        return Err(SendError::ContextTooLarge);
+    }
+    Ok(Context {
+        key: context_key(board, &input.selection, input.region, &serialized)?,
+        revisions: captured
+            .into_iter()
+            .filter(|item| item.review.is_some())
+            .filter_map(|item| Some((item.id, item.revision?)))
+            .collect(),
+    })
+}
+
 pub(crate) async fn send(
     conn: &mut SqliteConnection,
     sender: Option<&Principal>,
@@ -317,24 +402,16 @@ pub(crate) async fn send(
         .bind(board)
         .fetch_one(&mut *conn)
         .await?;
-    if version != input.version {
+    if version < input.version || (version != input.version && input.observed_context.is_none()) {
         return Err(StoreError::Stale.into());
-    }
-    let pending: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM board_requests WHERE board_id=? AND acknowledged_at IS NULL",
-    )
-    .bind(board)
-    .fetch_one(&mut *conn)
-    .await?;
-    if pending >= MAX_PENDING && (sender.is_none() || !evict_revoked_request(conn, board).await?) {
-        return Err(SendError::Full);
     }
     let all = objects(conn, board).await?;
     let visible = visible_objects(conn, sender, &all).await?;
-    let mut captured: Vec<Object> = capture(&input, &all, &visible)?
-        .into_iter()
-        .cloned()
-        .collect();
+    let mut captured = capture(
+        &input.selection,
+        input.region,
+        all.iter().filter(|item| visible.contains(&item.id)),
+    )?;
     let reviews: BTreeSet<_> = captured
         .iter()
         .filter_map(|item| item.review.as_deref())
@@ -346,19 +423,24 @@ pub(crate) async fn send(
             return Err(StoreError::Forbidden.into());
         }
     }
-    for item in &mut captured {
-        if let Some(review) = &item.review {
-            item.revision = Some(
-                sqlx::query_scalar("SELECT revision FROM registrations WHERE review=?")
-                    .bind(review)
-                    .fetch_one(&mut *conn)
-                    .await?,
-            );
-        }
-    }
+    attach_revisions(conn, &mut captured).await?;
     let captured = serde_json::to_string(&captured)?;
+    if let Some(observed) = &input.observed_context
+        && *observed != context_key(board, &input.selection, input.region, &captured)?
+    {
+        return Err(StoreError::Stale.into());
+    }
     if captured.len() > MAX_CONTEXT_BYTES {
         return Err(SendError::ContextTooLarge);
+    }
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM board_requests WHERE board_id=? AND acknowledged_at IS NULL",
+    )
+    .bind(board)
+    .fetch_one(&mut *conn)
+    .await?;
+    if pending >= MAX_PENDING && (sender.is_none() || !evict_revoked_request(conn, board).await?) {
+        return Err(SendError::Full);
     }
     let row: Row = sqlx::query_as(
         "INSERT INTO board_requests(board_id,id,attempt,sender,recipient,agent_session,input,objects,reviews)
@@ -405,18 +487,17 @@ async fn evict_revoked_request(conn: &mut SqliteConnection, board: &str) -> Resu
 }
 
 fn capture<'a>(
-    input: &Input,
-    all: &'a [Object],
-    visible: &HashSet<String>,
-) -> Result<Vec<&'a Object>> {
-    let objects: HashMap<_, _> = all
-        .iter()
-        .filter(|item| visible.contains(&item.id))
+    selection: &[String],
+    region: Option<Region>,
+    visible: impl Iterator<Item = &'a Object> + Clone,
+) -> Result<Vec<Object>> {
+    let objects: HashMap<_, _> = visible
+        .clone()
         .map(|item| (item.id.as_str(), item))
         .collect();
     let mut roots = HashSet::new();
     let mut groups = HashSet::new();
-    for id in &input.selection {
+    for id in selection {
         let item = objects.get(id.as_str()).ok_or(StoreError::NotFound)?;
         roots.insert(item.id.as_str());
         if let Some(group) = item.group.as_deref() {
@@ -454,10 +535,7 @@ fn capture<'a>(
                     | Kind::Note
                     | Kind::Thread
             );
-        let areas = input
-            .region
-            .iter()
-            .chain(artifacts.iter().filter(|_| overlay));
+        let areas = region.iter().chain(artifacts.iter().filter(|_| overlay));
         if let Some(bounds) = visible_bounds(item, &objects)
             && areas
                 .into_iter()
@@ -479,9 +557,9 @@ fn capture<'a>(
             selected.extend(item.references());
         }
     }
-    Ok(all
-        .iter()
+    Ok(visible
         .filter(|item| included.contains(item.id.as_str()))
+        .cloned()
         .collect())
 }
 
@@ -773,7 +851,159 @@ pub(crate) async fn pending(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{portable, store::Store};
     use serde_json::json;
+    use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn board_requests_revalidate_an_observed_area_inside_the_send_transaction() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let doc = |text: &str| {
+            portable::validate_html(
+                format!("<!doctype html><p>{text}</p>").into_bytes(),
+                PathBuf::from("test.html"),
+            )
+            .unwrap()
+        };
+        let (review, original, _, _, _) = store.publish(doc("A"), None, None).await.unwrap();
+        let (other, _, _, _, _) = store.publish(doc("Other"), None, None).await.unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let board = super::super::create(
+            &mut tx,
+            None,
+            serde_json::from_value(json!({
+                "title":"Review",
+                "objects":[
+                    {"id":"section","kind":"frame","x":0,"y":0,"w":300,"h":200},
+                    {"id":"preview","kind":"artifact","x":10,"y":10,"w":100,"h":80,"review":review,"frame":"section"},
+                    {"id":"other","kind":"artifact","x":500,"y":0,"w":100,"h":80,"review":other}
+                ]
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let snapshot = super::super::snapshot(&mut tx, None, &board.id)
+            .await
+            .unwrap();
+        let region = json!({"x":12,"y":12,"w":10,"h":10});
+        let proof_input = |snapshot: &super::super::Snapshot| {
+            serde_json::from_value(json!({
+                "version":snapshot.summary.version,"context_key":snapshot.context_key,
+                "selection":[],"region":region
+            }))
+            .unwrap()
+        };
+        let before = context(&mut tx, None, &board.id, proof_input(&snapshot))
+            .await
+            .unwrap();
+        assert_eq!(before.revisions, [("preview".to_owned(), original.clone())]);
+        tx.commit().await.unwrap();
+
+        store
+            .publish(doc("Other updated"), Some(&other), None)
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let version = snapshot.summary.version;
+        let changed = super::super::mutate(
+            &mut tx,
+            None,
+            &board.id,
+            serde_json::from_value(json!({
+                "version":version,
+                "put":[{"id":"other","kind":"artifact","x":550,"y":0,"w":100,"h":80,"review":other}]
+            }))
+            .unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+        let send_input = |version, attempt, proof: &str| {
+            serde_json::from_value(json!({
+                "version":version,"attempt":attempt,"observed_context":proof,
+                "region":region,"message":"Remember A"
+            }))
+            .unwrap()
+        };
+        let attempt = Uuid::new_v4();
+        let accepted = send(
+            &mut tx,
+            None,
+            false,
+            None,
+            &board.id,
+            send_input(version, attempt, &before.key),
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        store.publish(doc("B"), Some(&review), None).await.unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        // Publication does not advance the board version.
+        assert!(matches!(
+            send(
+                &mut tx,
+                None,
+                false,
+                None,
+                &board.id,
+                send_input(changed.summary.version, Uuid::new_v4(), &before.key)
+            )
+            .await,
+            Err(SendError::Store(StoreError::Stale))
+        ));
+        let recovered = retry(
+            &mut tx,
+            None,
+            false,
+            &board.id,
+            &send_input(version, attempt, &before.key),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(accepted.id, recovered.id);
+        let details = show(&mut tx, None, &board.id, &accepted.id).await.unwrap();
+        assert_eq!(details.objects.len(), 2);
+        assert_eq!(
+            details.objects[1].revision.as_deref(),
+            Some(original.as_str())
+        );
+
+        let current = context(&mut tx, None, &board.id, proof_input(&changed))
+            .await
+            .unwrap();
+        super::super::mutate(
+            &mut tx,
+            None,
+            &board.id,
+            serde_json::from_value(json!({
+                "version":changed.summary.version,
+                "put":[{"id":"section","kind":"frame","x":-200,"y":0,"w":300,"h":200}]
+            }))
+            .unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            send(
+                &mut tx,
+                None,
+                false,
+                None,
+                &board.id,
+                send_input(changed.summary.version, Uuid::new_v4(), &current.key)
+            )
+            .await,
+            Err(SendError::Store(StoreError::Stale))
+        ));
+    }
 
     #[test]
     fn saved_context_expands_selected_frames_groups_and_artifact_marks() {
@@ -790,28 +1020,20 @@ mod tests {
             {"id":"hidden-child","kind":"artifact","x":1,"y":1,"w":10,"h":10,"frame":"frame","review":Uuid::new_v4()},
             {"id":"outside","kind":"rect","x":550,"y":560,"w":10,"h":10}
         ])).unwrap();
-        let visible = objects
-            .iter()
-            .filter(|item| !item.id.starts_with("hidden-"))
-            .map(|item| item.id.clone())
-            .collect();
-        let input = |id: &str| {
-            serde_json::from_value::<Input>(json!({
-                "attempt":Uuid::new_v4(),
-                "version":1,
-                "selection":[id]
-            }))
-            .unwrap()
+        let visible = || {
+            objects
+                .iter()
+                .filter(|item| !item.id.starts_with("hidden-"))
         };
-        let ids = |input: Input| {
-            capture(&input, &objects, &visible)
+        let ids = |id: &str| {
+            capture(&[id.to_owned()], None, visible())
                 .unwrap()
                 .into_iter()
-                .map(|item| item.id.as_str())
+                .map(|item| item.id)
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            ids(input("frame")),
+            ids("frame"),
             [
                 "frame",
                 "preview",
@@ -821,12 +1043,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(input("group-note")),
+            ids("group-note"),
             ["frame", "preview", "bound-mark", "loose-mark", "group-note"]
         );
-        assert_eq!(ids(input("bound-mark")), ["frame", "preview", "bound-mark"]);
+        assert_eq!(ids("bound-mark"), ["frame", "preview", "bound-mark"]);
         assert!(matches!(
-            capture(&input("hidden-group"), &objects, &visible),
+            capture(&["hidden-group".to_owned()], None, visible()),
             Err(StoreError::NotFound)
         ));
     }

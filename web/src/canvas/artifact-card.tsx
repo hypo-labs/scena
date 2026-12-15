@@ -9,7 +9,7 @@ import { boardReviewHeaders, local, shared } from './share'
 import './review-embed.css'
 
 const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
-export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable', revision?: string }
+export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable' | 'deferred', revision?: string, displayedRevision?: string }
 
 export function ArtifactCard({ object, bounds, capture, active, selected, boardId, boardRole, scale, session, clipped,
   commentRequest, onActivate, onFocus, onComment, onPhase, onSendReview, agentRequest, children }: {
