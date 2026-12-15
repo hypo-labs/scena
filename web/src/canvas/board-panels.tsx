@@ -197,7 +197,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
       {!!thread?.messages?.length && <article aria-label="Conversation" className="mb-2 grid gap-3">
         {thread.messages.map((message, index) => <ConversationMessage key={message.id ?? index}
           body={message.text} deleted={message.deleted} reply={index > 0}
-          actor={{ role: message.agent ? 'agent' : 'reviewer', name: message.name }}
+          actor={{ role: message.agent ? 'agent' : 'reviewer', name: message.agent && message.name === 'Agent' ? undefined : message.name }}
           actions={canComment && !message.deleted && rights?.messages.includes(index) &&
             <MessageActions pending={false} reply={index > 0} onDelete={() => onDelete(index)} />} />)}
       </article>}
