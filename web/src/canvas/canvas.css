@@ -439,12 +439,20 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  width: 29px;
-  height: 29px;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  overflow: hidden;
   color: white;
-  background: var(--collaborator);
+  background: radial-gradient(circle, var(--collaborator) 14px, transparent 14.5px);
 }
-.agent-busy { position: absolute; color: var(--collaborator); }
+.agent-busy {
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--collaborator);
+  border-right-color: transparent;
+  border-radius: 50%;
+}
 @media (prefers-reduced-motion: no-preference) {
   .agent-busy { animation: agent-working 1s linear infinite; }
   @keyframes agent-working { to { transform: rotate(360deg); } }
@@ -459,7 +467,6 @@
   .canvas-header:has([data-agent]) .canvas-header-actions { margin-left: auto; }
   .agent-details { max-width: 48vw; }
 }
-.canvas-person .agent-busy { width: 37px; height: 37px; }
 .canvas-image { position: absolute; z-index: 1; }
 .canvas-image canvas { width: 100%; height: 100%; }
 .canvas-drop {
@@ -509,5 +516,4 @@
 .canvas-cursor[data-above] span { margin-top: -22px; }
 .canvas-cursor span { display: inline-block; text-overflow: ellipsis; }
 .canvas-cursor span svg { display: inline; margin-right: 4px; }
-.canvas-person .agent-busy { inset: -4px; width: 37px; height: 37px; stroke-width: 2px; }
 .canvas-stage:is([data-tool="line"],[data-tool="diamond"],[data-tool="frame"]) { cursor: crosshair; }
