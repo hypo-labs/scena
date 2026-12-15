@@ -192,6 +192,15 @@ export function duplicateSelection(ids: string[], objects: Objects) {
   return { objects: items, selection: ids.flatMap(id => clones.get(id) ?? []) }
 }
 
+export function removesLastPlacement(ids: string[], objects: Objects) {
+  const removed = new Set(ids)
+  const remaining = new Set([...objects.values()].filter(item => !removed.has(item.id)).map(item => item.review))
+  return ids.some(id => {
+    const review = objects.get(id)?.review
+    return review && !remaining.has(review)
+  })
+}
+
 export function deletionChanges(ids: string[], objects: Objects) {
   const items = Array.from(objects.values())
   const removable = ids.filter(id => objects.get(id) && objects.get(id)?.kind !== 'thread')

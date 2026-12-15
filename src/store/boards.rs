@@ -779,6 +779,16 @@ pub(crate) async fn mutate(
     for object in &mutation.put {
         after.insert(&object.id, object);
     }
+    // A shared editor can only reattach reviews that still have a placement.
+    if shared_role.is_some() {
+        let retained: HashSet<_> = after
+            .values()
+            .filter_map(|object| object.review.as_deref())
+            .collect();
+        if !existing_reviews.is_subset(&retained) {
+            return Err(StoreError::Forbidden);
+        }
+    }
     if after.len() > MAX_OBJECTS {
         return Err(StoreError::Invalid);
     }

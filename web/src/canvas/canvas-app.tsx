@@ -31,7 +31,7 @@ import type { Attachment } from './use-canvas-gestures'
 import { CanvasAccess } from './canvas-access'
 import { shared, boardReviewHeaders, local } from './share'
 import { Participants, viewFor } from './participants'
-import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, reparentMoved, ungroupSelection } from './structure'
+import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, removesLastPlacement, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
 import { AgentHistory, AgentRequest, RequestNotice, observeRequest } from './send-to-agent'
@@ -444,6 +444,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   function remove(ids = selected) {
     if (!canEdit) return
     const patch = deletionChanges(ids, sourceMap)
+    if (shared && removesLastPlacement(patch.remove, sourceMap)) {
+      sync.setNotice('Keep at least one card for each artifact on a shared canvas.')
+      return
+    }
     if (patch.remove.length) sync.update(patch.put, patch.remove)
     setSelection([])
   }

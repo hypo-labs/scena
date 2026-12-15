@@ -2682,6 +2682,23 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         let (_, body) = request(peer, "GET", &api, peer, &headers);
         let state: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["role"], role);
+        if role == "editor" {
+            let card = state["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|object| object["kind"] == "artifact")
+                .unwrap();
+            let (status, _) = request_body(
+                peer,
+                "POST",
+                &api,
+                peer,
+                &headers,
+                &json!({"version":state["version"],"remove":[card["id"]]}).to_string(),
+            );
+            assert!(status.starts_with("HTTP/1.1 403"), "{status}");
+        }
         let presence = format!("{api}/presence");
         let (status, _) = request(peer, "GET", &presence, peer, "");
         assert!(status.starts_with("HTTP/1.1 403"));

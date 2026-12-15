@@ -3,7 +3,7 @@ import { requestId } from '../request-id'
 import { lineEnds, visibleBounds, worldBounds } from './geometry'
 import type { CanvasObject, Point } from './model'
 import { shared } from './share'
-import { containerId, deletionChanges, placeInFrame } from './structure'
+import { containerId, deletionChanges, placeInFrame, removesLastPlacement } from './structure'
 
 const clipboardType = 'application/x-scena-canvas'
 const maxTextBytes = 16_384
@@ -113,16 +113,9 @@ export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit
     if (!canCopy || cutting && !canEdit || !selection.length) return
     let changes = cutting ? deletionChanges(selection, objects) : undefined
     setNotice('')
-    if (shared && changes) {
-      const removed = new Set(changes.remove)
-      const reviews = new Set([...objects.values()].filter(object => !removed.has(object.id)).map(object => object.review))
-      if (changes.remove.some(id => {
-        const review = objects.get(id)?.review
-        return review && !reviews.has(review)
-      })) {
-        changes = undefined
-        setNotice('Copied the selection. Keep at least one card for each artifact on a shared canvas.')
-      }
+    if (shared && changes && removesLastPlacement(changes.remove, objects)) {
+      changes = undefined
+      setNotice('Copied the selection. Keep at least one card for each artifact on a shared canvas.')
     }
     const items = collect(selection, objects, changes?.remove)
     if (!items.length) return
