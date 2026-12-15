@@ -13,7 +13,7 @@ import { useReviewTheme } from '../ui/review-theme'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
 import type { ArtifactStatus } from './artifact-card'
-import { ArtifactPicker, ThreadPanel, CanvasInbox } from './board-panels'
+import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { ReviewChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
 import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, origin, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
@@ -85,6 +85,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const focusOpener = useRef<HTMLButtonElement>(null)
   const inboxButton = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState(false)
+  const inboxFilters = useInboxFilters()
   const [threads, setThreads] = useState(false)
   const [threadId, setThreadId] = useState<string>()
   const [threadTarget, setThreadTarget] = useState<ThreadTarget>()
@@ -727,7 +728,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           reviewPanel={{
             open: openReview?.artifact === object.id && !picker && !agentHistory,
             request: openReview?.artifact === object.id ? openReview.request : undefined,
-            overlay: reviewOverlay, inbox: threads,
+            overlay: reviewOverlay, inbox: threads || agentHistory,
             onOpen: () => {
               setThreads(false)
               setPicker(false)
@@ -813,6 +814,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {images.feedback}
       {request && (request.source.type === 'selection' || request.source.type === 'area') && requestEditor}
       {board && canComment && !shared && agentHistory && <AgentHistory board={board}
+        hasThread={(artifact, id) => !!reviewSnapshots[artifact]?.threads.some(thread => thread.thread === id)}
         onReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onThread={thread => { setOpenReview(undefined); setThreads(true); showThread(thread, true) }} onClose={() => {
         setAgentHistory(false)
@@ -892,7 +894,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           onClick={() => { setAgentHistory(false); setPicker(false); setOpenReview(undefined); setThreads(!threads || picker || agentHistory); closeThread() }}><MessagesSquare /></button>
       </div>}
       {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
-      {board && threads && !openThread && !threadTarget && <CanvasInbox board={board} threads={threadObjects} reviewThreads={reviewThreads}
+      {board && threads && !openThread && !threadTarget && <CanvasInbox filters={inboxFilters} board={board} threads={threadObjects} reviewThreads={reviewThreads}
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onClose={() => setThreads(false)} />}
       {(openThread || canComment && threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}

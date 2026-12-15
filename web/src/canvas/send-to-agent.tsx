@@ -164,7 +164,8 @@ export function linkedConversation(item: Receipt, objects: CanvasObject[]) {
   }
 }
 
-export function AgentHistory({ board, onClose, onThread, onReview }: {
+export function AgentHistory({ board, onClose, onThread, onReview, hasThread }: {
+  hasThread: (artifact: string, thread: string) => boolean
   board: Board, onClose: () => void, onThread: (thread: CanvasObject) => void,
   onReview?: (artifact: string, id: string) => void,
 }) {
@@ -173,7 +174,7 @@ export function AgentHistory({ board, onClose, onThread, onReview }: {
     if (!source) return
     const { object, thread } = source
     if (!thread) return () => onThread(object)
-    if (onReview) return () => onReview(object.id, thread)
+    if (onReview && hasThread(object.id, thread)) return () => onReview(object.id, thread)
   }
   const close = useRef<HTMLButtonElement>(null)
   const { receipts, needsLauncher, error } = useAgentReceipts(board.id, true)

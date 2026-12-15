@@ -33,6 +33,14 @@ Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal
 - Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The selection toolbar offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
 - Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. These are movable images. Use **Attach screenshot** for a live browser state tied to a specific object.
 
+## Follow a discussion
+
+Select a sticky note or drawing and choose **Comment on selection**. The pin moves with the object. Open **Threads** to search canvas and HTML conversations together. Choose **Agent** to see threads with an agent reply or a request you can access. Returning from a conversation keeps your search and filters.
+
+Use the menu beside your message to delete its text. The other replies stay in place. To remove the conversation, use **Thread actions** and confirm **Delete thread**. You can delete a canvas thread if you wrote every message. Owners and managers with comment or edit access can also remove mixed threads. A viewer has read-only access. Resolving a thread keeps it searchable.
+
+Scena checks your signed-in account or private local launcher. An anonymous browser uses a key tied to its profile, protocol, hostname and port. Changing any of these or clearing site data can remove proof of authorship. Older messages without proof require an owner or manager to remove the thread. Deleting a conversation leaves previously sent requests in the request history.
+
 ## Review an HTML artifact
 
 Choose **Comment on artifact**, then pick an element or select a passage in the preview. The canvas and the standalone review use the same comment and reply fields. Posting a reply leaves the conversation open.
@@ -62,6 +70,8 @@ if [ -n "$object" ]; then
   scena board capture "$board" --context "$object" -o observed.png
 fi
 ```
+
+To reply to an authorized request, read its saved context first. Use `scena board reply "$board/$thread" --body "$answer" --attempt "$request"` for a single selected canvas thread. For HTML, check the structured `review_thread` against the placement and use `scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`. Reuse the request ID for retries.
 
 ## Work together
 

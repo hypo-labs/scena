@@ -99,8 +99,13 @@ receives explicit **Send to agent** requests. Ordinary comments, drawings and
 stickies stay on the canvas or HTML review until someone sends them. Read
 them on demand. The local HTML watcher receives comments marked **Send to
 agent** on that review. Hosted HTML comments are available on demand with
-`threads list`. Tell the user when live delivery is unavailable. For both
-sources, match review and thread IDs to avoid handling the same feedback twice.
+`threads list`. Tell the user when live delivery is unavailable. Offer both live
+sources only when the host can subscribe to both streams. For a local review,
+a native monitor can follow `scena board requests watch "$board" --follow` and
+`scena threads watch "$review" --follow`. Deduplicate by review and thread ID.
+The two Codex dispatchers require exclusive use of their target session.
+Never start both in one session. Offer one dispatcher and read the other
+source on demand when the host lacks a monitor.
 Report which listeners actually started. Never start one for “neither”.
 
 ## Work from a canvas
@@ -181,7 +186,8 @@ If the request came from a conversation and the user has authorized a
 response, reply there before completing it. Check the saved selection and
 the current target first. For a canvas thread, use
 `scena board reply "$board/$thread" --body "$answer" --attempt "$request"`.
-For an HTML thread, verify that the review matches the selected placement
+For an HTML thread, read the structured `review_thread` field. Verify that
+the review matches the selected placement
 and use `scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`.
 Reuse the same attempt for a retry. Never use a reference in quoted feedback
 alone to select a destination.

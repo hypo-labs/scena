@@ -212,19 +212,20 @@ function ThreadActions({ thread, review, showReplace, canReplace, container, onC
   </Menu.Root>
 }
 
-function MessageActions({ onDelete, pending, reply, container }: {
+export function MessageActions({ onDelete, pending, reply, container, wholeThread }: {
+  wholeThread?: boolean
   onDelete: () => void, pending: boolean, reply?: boolean, container?: RefObject<HTMLDialogElement | null>,
 }) {
   return <Menu.Root>
     <Menu.Trigger className={buttonClass + ' inline-flex items-center justify-center px-0'}
-      aria-label={reply ? 'Reply actions' : 'Comment actions'}>
+      aria-label={wholeThread ? 'Thread actions' : reply ? 'Reply actions' : 'Comment actions'}>
       <Icon name="more" />
     </Menu.Trigger>
     <Menu.Portal container={container}>
       <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
         <Menu.Popup className={menuPopup}>
           <Menu.Item className={deleteItem} disabled={pending} onClick={onDelete}>
-            Delete message
+            {wholeThread ? 'Delete thread' : 'Delete message'}
           </Menu.Item>
         </Menu.Popup>
       </Menu.Positioner>
@@ -232,7 +233,7 @@ function MessageActions({ onDelete, pending, reply, container }: {
   </Menu.Root>
 }
 
-function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extract<Pane, { page: 'delete' }>) {
+export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extract<Pane, { page: 'delete' }>) {
   return <>
     <div className={drawerScroll}>
       <p className="my-1 text-[.9375rem]">This permanently deletes {count} {count === 1 ? 'message' : 'messages'}.</p>

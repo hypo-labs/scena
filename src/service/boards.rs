@@ -325,14 +325,18 @@ async fn board_response(
 ) -> Result<Json<Board>> {
     let id = &snapshot.summary.id;
     let (author, manager) = discussion_identity(app, client, id, headers);
-    let discussion_access = db::discussions::permissions(
-        tx,
-        id,
-        &snapshot.objects,
-        author.as_deref(),
-        manager || snapshot.manage_access,
-    )
-    .await?;
+    let discussion_access = if snapshot.role == ArtifactRole::Viewer {
+        HashMap::new()
+    } else {
+        db::discussions::permissions(
+            tx,
+            id,
+            &snapshot.objects,
+            author.as_deref(),
+            manager || snapshot.manage_access,
+        )
+        .await?
+    };
     let presence = app
         .visible_presence(tx, id, client.0.as_ref(), Some(&snapshot.objects))
         .await?;

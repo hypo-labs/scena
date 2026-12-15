@@ -85,9 +85,6 @@
 
 .canvas-discussion { container-type: inline-size; }
 .canvas-discussion .inbox-heading { white-space: nowrap; }
-@container (max-width: 404px) {
-  .canvas-discussion .canvas-thread-prefix { display: none; }
-}
 @container (max-width: 335px) {
   .canvas-discussion > header { gap: 0; padding-inline: 4px; }
 }
