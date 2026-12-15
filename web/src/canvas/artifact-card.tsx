@@ -97,7 +97,7 @@ export function ArtifactCard({ object, bounds, capture, liveEvents, active, sele
   const title = preview?.title || object.text || 'HTML preview'
   const url = preview && new URL(preview.url)
   url?.searchParams.set('generation', bridge.generation)
-  return <article className="canvas-object canvas-artifact" data-object={object.id} data-kind="artifact"
+  return <article className="canvas-object canvas-artifact" data-object={object.id} data-kind="artifact" data-review={object.review} data-revision={preview?.revision}
     data-selected={selected || undefined} data-active={active || undefined}
     style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h }}>
     {!capture && <header className="canvas-artifact-label">

@@ -7,7 +7,7 @@ import { ReviewButton } from '../ui/review-controls'
 
 type Grant = { id: string, name: string, role: Role | null, manage_access: boolean }
 type Props = {
-  board: string, selection: string[], session?: Session, manageAccess: boolean, canEdit: boolean
+  board: string, contextKey: string, selection: string[], session?: Session, manageAccess: boolean, canEdit: boolean
 }
 
 // Region Capture binds the chosen track to our own document. Never fall back
@@ -36,9 +36,10 @@ async function captureView(): Promise<ImageBitmap> {
   }
 }
 
-export function LiveContext({ board, selection, session, manageAccess, canEdit }: Props) {
+export function LiveContext({ board, contextKey, selection, session, manageAccess, canEdit }: Props) {
   const api = '/api/boards/' + encodeURIComponent(board)
   const dialog = useRef<HTMLDialogElement>(null)
+  const captured = useRef('')
   const preview = useRef<HTMLCanvasElement>(null)
   const [object, setObject] = useState('')
   const [grants, setGrants] = useState<Grant[]>()
@@ -66,6 +67,7 @@ export function LiveContext({ board, selection, session, manageAccess, canEdit }
   async function choose(file?: File) {
     setError('')
     setPending(true)
+    captured.current = contextKey
     setPng(undefined)
     try {
       if (file && (file.type !== 'image/png' || file.size > 16 * 1024 * 1024)) throw Error()
@@ -94,9 +96,14 @@ export function LiveContext({ board, selection, session, manageAccess, canEdit }
     setPending(true)
     try {
       const response = await fetch(api + '/context/' + encodeURIComponent(object), {
-        method: 'POST', headers: { ...shareHeaders(), 'Content-Type': 'image/png', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+        method: 'POST', headers: { ...shareHeaders(), 'Content-Type': 'image/png', 'X-Scena-Context': captured.current, ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
         signal: AbortSignal.timeout(15000), body: png,
       })
+      if (response.status === 409) {
+        setPng(undefined)
+        setError('The canvas changed. Capture a new screenshot to share the current view.')
+        return
+      }
       if (!response.ok) throw Error()
       dialog.current?.close()
       setPng(undefined)

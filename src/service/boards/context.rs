@@ -39,6 +39,12 @@ pub(super) async fn save(
     {
         return Err(StoreError::Forbidden.into());
     }
+    if !headers
+        .get("x-scena-context")
+        .is_some_and(|value| value.as_bytes() == board.context_key.as_bytes())
+    {
+        return Err(StoreError::Stale.into());
+    }
     let reviews: HashSet<_> = board
         .objects
         .iter()
@@ -69,6 +75,7 @@ pub(super) async fn save(
     sqlx::query("UPDATE boards SET version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
         .bind(&id).execute(&mut *tx).await.map_err(StoreError::from)?;
     tx.commit().await.map_err(StoreError::from)?;
+    app.notify(&id);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -79,23 +86,16 @@ pub(super) async fn load(
 ) -> Result<Response> {
     let mut tx = client.read(&app).await?;
     let board = db::snapshot(&mut tx, client.0.as_ref(), &id).await?;
-    if !board.objects.iter().any(|o| o.id == object) {
+    if !board.screenshots.contains(&object) {
         return Err(StoreError::NotFound.into());
     }
-    let (reviews, bytes): (String, Vec<u8>) =
-        sqlx::query_as("SELECT reviews,png FROM board_context WHERE board_id=? AND object_id=?")
+    let bytes: Vec<u8> =
+        sqlx::query_scalar("SELECT png FROM board_context WHERE board_id=? AND object_id=?")
             .bind(&id)
             .bind(&object)
             .fetch_one(&mut *tx)
             .await
             .map_err(StoreError::from)?;
-    let reviews: Vec<String> = serde_json::from_str(&reviews).map_err(StoreError::from)?;
-    if !reviews
-        .iter()
-        .all(|r| board.objects.iter().any(|o| o.review.as_ref() == Some(r)))
-    {
-        return Err(StoreError::NotFound.into());
-    }
     Ok((
         [
             (header::CONTENT_TYPE, "image/png"),

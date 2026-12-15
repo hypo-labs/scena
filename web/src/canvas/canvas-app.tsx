@@ -372,7 +372,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         </button>)}
       </div>
       <div className="canvas-header-actions">
-        {!!board && <LiveContext board={id} selection={selected} session={session}
+        {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
           manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
         {!shared && <button type="button" className="canvas-primary" disabled={!canEdit} aria-label="Add artifact"
           aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}

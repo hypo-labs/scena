@@ -26,6 +26,8 @@ pub(crate) struct Snapshot {
     pub(crate) role: ArtifactRole,
     pub(crate) manage_access: bool,
     pub(crate) objects: Vec<Object>,
+    pub(crate) context_key: String,
+    pub(crate) screenshots: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -339,21 +341,45 @@ pub(crate) async fn snapshot(
     id: &str,
 ) -> Result<Snapshot> {
     let access = authorize(conn, principal, id).await?;
-    let summary =
+    let summary: Summary =
         sqlx::query_as("SELECT id,title,version,created_at,updated_at FROM boards WHERE id=?")
             .bind(id)
             .fetch_one(&mut *conn)
             .await?;
     let objects = objects(conn, id).await?;
     let visible = visible_objects(conn, principal, &objects).await?;
+    let objects: Vec<_> = objects
+        .into_iter()
+        .filter(|object| visible.contains(&object.id))
+        .collect();
+    let reviews: std::collections::BTreeSet<_> =
+        objects.iter().filter_map(|o| o.review.as_deref()).collect();
+    // A grant change can hide a review without changing the board version.
+    use sha2::{Digest, Sha256};
+    let context_key = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&(id, summary.version, &reviews))?)
+    );
+    let mut screenshots = Vec::new();
+    for (object, source) in sqlx::query_as::<_, (String, String)>(
+        "SELECT object_id,reviews FROM board_context WHERE board_id=?",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let dependencies: Vec<String> = serde_json::from_str(&source)?;
+        if visible.contains(&object) && dependencies.iter().all(|r| reviews.contains(r.as_str())) {
+            screenshots.push(object);
+        }
+    }
     Ok(Snapshot {
         summary,
         role: access.role,
         manage_access: access.manage,
-        objects: objects
-            .into_iter()
-            .filter(|object| visible.contains(&object.id))
-            .collect(),
+        objects,
+        context_key,
+        screenshots,
     })
 }
 
