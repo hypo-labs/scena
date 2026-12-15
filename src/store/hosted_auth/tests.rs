@@ -320,6 +320,21 @@ async fn trusted_upgrade_preserves_revision_bytes_and_discussion() {
             .await
             .unwrap();
     let expected_thread = store.lookup(&review, &thread.thread).await.unwrap();
+    // Fill a trusted queue that no signed-in recipient can claim.
+    sqlx::query("INSERT INTO boards(id,title) VALUES('legacy','Legacy')")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<64)
+        INSERT INTO board_requests(board_id,id,attempt,sender,recipient,input,objects,reviews)
+        SELECT 'legacy',i,i,'','','{}','[]','[]' FROM n",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let pending =
+        "SELECT count(*) FROM board_requests WHERE board_id='legacy' AND acknowledged_at IS NULL";
     assert_ne!(current_revision, revision);
     store.pool().close().await;
 
@@ -334,6 +349,13 @@ async fn trusted_upgrade_preserves_revision_bytes_and_discussion() {
             .await
             .unwrap();
     assert_eq!(artifacts_after, artifacts_before);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(pending)
+            .fetch_one(upgraded.pool())
+            .await
+            .unwrap(),
+        0
+    );
     assert_eq!(
         upgraded.lookup(&review, &thread.thread).await.unwrap(),
         expected_thread
@@ -358,6 +380,13 @@ async fn trusted_upgrade_preserves_revision_bytes_and_discussion() {
     restore(&rollback, &snapshot).await.unwrap();
     assert!(Store::open_protected(&rollback).await.is_err());
     let restored = Store::open_hosted(&rollback).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(pending)
+            .fetch_one(restored.pool())
+            .await
+            .unwrap(),
+        64
+    );
     assert_eq!(
         restored.lookup(&review, &thread.thread).await.unwrap(),
         expected_thread

@@ -2298,6 +2298,34 @@ exec sleep 120
     ))
     .unwrap();
     assert_eq!(reply["actor"], actor);
+    let delete = format!("{api}/threads/{thread}/delete");
+    let same_name = share("External reviewer", false, 7 * 86400);
+    check(
+        post(
+            &delete,
+            &auth(&token(&same_name)),
+            json!({"kind":"comment"}),
+        ),
+        403,
+    );
+    check(post(&delete, &headers, json!({"kind":"comment"})), 204);
+    let after: Value = serde_json::from_str(&check(get(&api, &headers), 200)).unwrap();
+    let conversation = &after["threads"][0];
+    assert_eq!(conversation["deleted"], true);
+    assert_eq!(conversation["body"], "");
+    assert_eq!(conversation["replies"][0]["body"], "Guest reply");
+    assert_eq!(conversation["replies"][0]["can_delete"], true);
+    check(
+        post(
+            &delete,
+            &headers,
+            json!({"kind":"thread","message_count":2}),
+        ),
+        204,
+    );
+    let after: Value = serde_json::from_str(&check(get(&api, &headers), 200)).unwrap();
+    assert_eq!(after["threads"], json!([]));
+
     let usage = cli(&["share", "list", id]);
     assert!(!String::from_utf8_lossy(&usage).contains(&credential));
     assert!(String::from_utf8_lossy(&usage).contains("External reviewer"));
@@ -2472,4 +2500,1250 @@ exec sleep 60
             .unwrap()
             .success()
     );
+}
+
+#[test]
+fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
+    let profile = Profile::new();
+    let source = profile.fixture();
+    let (host, review_path) = url(profile.open(&source));
+    let json_headers = "Content-Type: application/json\r\n";
+    let (head, body) = request_body(
+        &host,
+        "POST",
+        "/api/boards",
+        &host,
+        json_headers,
+        r#"{"title":"Shared sketch"}"#,
+    );
+    assert!(head.starts_with("HTTP/1.1 201"), "{head} {body}");
+    let created: Value = serde_json::from_str(&body).unwrap();
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(created["version"], 1);
+    assert!(
+        get(&host, &format!("/boards/{id}"))
+            .1
+            .contains("scena-access")
+    );
+    let path = format!("/api/boards/{id}");
+    let mut events = connect_events(&host, &format!("/boards/{id}"));
+    let baseline = json!({"version":1, "put":[{
+        "id":"artifact","kind":"artifact","x":10,"y":11,"w":400,"h":300,
+        "review":review_path.trim_start_matches("/reviews/")
+    }]});
+    let (head, body) = request_body(
+        &host,
+        "POST",
+        &path,
+        &host,
+        json_headers,
+        &baseline.to_string(),
+    );
+    assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
+    let first: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(first["version"], 2);
+    read_refresh(&mut events);
+    let results = thread::scope(|scope| {
+        let host = &host;
+        let path = &path;
+        let send = |id| {
+            scope.spawn(move || {
+                let update = json!({"version":2, "put":[{"id":id,"kind":"note","x":25,"y":25,"w":80,"h":90,"text":id}]});
+                request_body(host, "POST", path, host, json_headers, &update.to_string())
+            })
+        };
+        let a = send("alice");
+        let b = send("bob");
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(
+        results
+            .iter()
+            .filter(|(head, _)| head.starts_with("HTTP/1.1 200"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|(head, _)| head.starts_with("HTTP/1.1 409"))
+            .count(),
+        1
+    );
+    read_refresh(&mut events);
+    let presence_path = format!("{path}/presence");
+    for body in [
+        r#"{"session":"alice","name":"Alice","selection":["artifact","unknown"]}"#,
+        r#"{"session":"alice","x":12,"y":32}"#,
+    ] {
+        let (head, text) = request_body(&host, "POST", &presence_path, &host, json_headers, body);
+        assert!(head.starts_with("HTTP/1.1 200"), "{head} {text}");
+        read_refresh(&mut events);
+    }
+    let live: Value = serde_json::from_str(&get(&host, &path).1).unwrap();
+    assert_eq!(live["version"], 3);
+    assert_eq!(live["objects"].as_array().unwrap().len(), 2);
+    assert_eq!(live["presence"][0]["name"], "Alice");
+    assert_eq!(live["presence"][0]["selection"], json!(["artifact"]));
+    assert_eq!(live["presence"][0]["x"].as_f64(), Some(12.0));
+    drop(events);
+    assert!(profile.cmd().arg("stop").output().unwrap().status.success());
+    let (host, _) = url(profile.open(&source));
+    let reopened: Value = serde_json::from_str(&get(&host, &path).1).unwrap();
+    assert_eq!(reopened["version"], live["version"]);
+    assert_eq!(reopened["objects"], live["objects"]);
+    assert_eq!(reopened["presence"], json!([]));
+}
+
+#[test]
+fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
+    let profile = Profile::new();
+    let (host, review) = url(profile.open(&profile.fixture()));
+    let registered = review.trim_start_matches("/reviews/");
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let board = profile
+        .cmd()
+        .args(["board", "create", "Variants"])
+        .output()
+        .unwrap();
+    let board: Value = serde_json::from_slice(&board.stdout).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let api = format!("/api/boards/{id}");
+    let result = profile
+        .cmd()
+        .args(["board", "add", id, registered, "--x", "0", "--y", "0"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let pin = json!({
+        "kind":"thread","id":"pin","x":10,"y":20,"w":24,"h":24,
+        "messages":[{"name":"Reviewer","text":"Check this pin."}]
+    });
+    let (_, body) = get(&host, &api);
+    let state: Value = serde_json::from_str(&body).unwrap();
+    let (status, _) = request_body(
+        &host,
+        "POST",
+        &api,
+        &host,
+        "Content-Type: application/json\r\n",
+        &json!({"version":state["version"],"put":[pin]}).to_string(),
+    );
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+    let other = profile.dir.path().join("other.html");
+    fs::write(&other, include_str!("fixtures/proposal.html")).unwrap();
+    let (_, other_path) = url(profile.open(&other));
+    for role in ["viewer", "commenter", "editor"] {
+        let (_, body) = request_body(
+            &host,
+            "POST",
+            &format!("/owner/boards/{id}/tailnet?role={role}"),
+            &host,
+            &format!(
+                "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+                owner["token"].as_str().unwrap()
+            ),
+            r#"{"ip":"127.0.0.1"}"#,
+        );
+        let links: Value = serde_json::from_str(&body).unwrap();
+        let link = url::Url::parse(links["url"].as_str().unwrap()).unwrap();
+        let peer = link.authority();
+        let headers = format!(
+            "X-Scena-Board: {}\r\nOrigin: http://{peer}\r\nContent-Type: application/json\r\n",
+            link.fragment().unwrap()
+        );
+        assert!(
+            request(peer, "GET", &api, peer, "")
+                .0
+                .starts_with("HTTP/1.1 403")
+        );
+        for path in [
+            "/api/boards",
+            "/api/reviews",
+            "/owner/register",
+            &format!("/api{other_path}"),
+        ] {
+            assert!(
+                request(peer, "GET", path, peer, &headers)
+                    .0
+                    .starts_with("HTTP/1.1 404"),
+                "{path}"
+            );
+        }
+        assert!(
+            request(peer, "GET", &format!("/api{review}"), peer, &headers)
+                .0
+                .starts_with("HTTP/1.1 200")
+        );
+        let (_, body) = request(peer, "GET", &api, peer, &headers);
+        let state: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(state["role"], role);
+        if role == "editor" {
+            let card = state["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|object| object["kind"] == "artifact")
+                .unwrap();
+            let (status, _) = request_body(
+                peer,
+                "POST",
+                &api,
+                peer,
+                &headers,
+                &json!({"version":state["version"],"remove":[card["id"]]}).to_string(),
+            );
+            assert!(status.starts_with("HTTP/1.1 403"), "{status}");
+        }
+        let presence = format!("{api}/presence");
+        let (status, _) = request(peer, "GET", &presence, peer, "");
+        assert!(status.starts_with("HTTP/1.1 403"));
+        let (status, _) = request(
+            peer,
+            "GET",
+            "/api/boards/another-board/presence",
+            peer,
+            &headers,
+        );
+        assert!(status.starts_with("HTTP/1.1 404"));
+        let (status, _) = request_body(
+            peer,
+            "POST",
+            &presence,
+            peer,
+            &headers,
+            &json!({"session":role,"selection":[state["objects"][0]["id"]]}).to_string(),
+        );
+        assert!(status.starts_with("HTTP/1.1 200"));
+        let (status, body) = request(peer, "GET", &presence, peer, &headers);
+        assert!(status.starts_with("HTTP/1.1 200"));
+        let participants: Vec<Value> = serde_json::from_str(&body).unwrap();
+        let sender = participants.iter().find(|p| p["session"] == role).unwrap();
+        assert_eq!(sender["selection"], json!([state["objects"][0]["id"]]));
+        let requests = format!("{api}/requests");
+        let (status, _) = request_body(
+            peer,
+            "POST",
+            &requests,
+            peer,
+            &headers,
+            &json!({"attempt":uuid::Uuid::new_v4(),"version":state["version"],"selection":[state["objects"][0]["id"]]}).to_string(),
+        );
+        let expected = if role == "viewer" { "403" } else { "202" };
+        assert!(
+            status.starts_with(&format!("HTTP/1.1 {expected}")),
+            "{status}"
+        );
+        assert!(
+            request(peer, "GET", &requests, peer, &headers)
+                .0
+                .starts_with("HTTP/1.1 404")
+        );
+        assert!(
+            request(peer, "GET", &format!("{requests}/watch"), peer, &headers)
+                .0
+                .starts_with("HTTP/1.1 404")
+        );
+        let put = |object: Value| {
+            request_body(
+                peer,
+                "POST",
+                &api,
+                peer,
+                &headers,
+                &json!({"version":state["version"],"put":[object]}).to_string(),
+            )
+            .0
+        };
+        let mut object = json!({"kind":"artifact","id":"new","x":0,"y":0,"w":200,"h":200,"review":other_path.trim_start_matches("/reviews/")});
+        assert!(put(object.clone()).starts_with("HTTP/1.1 403"));
+        object = json!({"kind":"note","id":"note","x":0,"y":0,"w":200,"h":200,"text":"compare"});
+        assert_eq!(put(object).starts_with("HTTP/1.1 200"), role == "editor");
+        if role == "commenter" {
+            assert!(put(json!({"kind":"thread","id":"discussion","x":0,"y":0,"w":32,"h":32,"messages":[{"name":"Test","text":"compare"}]})).starts_with("HTTP/1.1 200"));
+        }
+        let (_, body) = request(peer, "GET", &api, peer, &headers);
+        let state: Value = serde_json::from_str(&body).unwrap();
+        let mut moved = pin.clone();
+        moved["x"] = json!(35);
+        let (status, _) = request_body(
+            peer,
+            "POST",
+            &api,
+            peer,
+            &headers,
+            &json!({"version":state["version"],"put":[moved]}).to_string(),
+        );
+        let expected = if role == "editor" { "200" } else { "403" };
+        assert!(
+            status.starts_with(&format!("HTTP/1.1 {expected}")),
+            "{status}"
+        );
+    }
+}
+
+#[test]
+fn tailnet_request_history_requires_the_browser_that_sent_each_request() {
+    let profile = Profile::new();
+    let (host, _) = url(profile.open(&profile.fixture()));
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let owner_headers = format!(
+        "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+        owner["token"].as_str().unwrap()
+    );
+    let (status, body) = request_body(
+        &host,
+        "POST",
+        "/api/boards",
+        &host,
+        &owner_headers,
+        r#"{"title":"Private receipts"}"#,
+    );
+    assert!(status.starts_with("HTTP/1.1 201"), "{status}");
+    let board: Value = serde_json::from_str(&body).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let share = |role| {
+        let (status, body) = request_body(
+            &host,
+            "POST",
+            &format!("/owner/boards/{id}/tailnet?role={role}"),
+            &host,
+            &owner_headers,
+            r#"{"ip":"127.0.0.1"}"#,
+        );
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        let link: Value = serde_json::from_str(&body).unwrap();
+        url::Url::parse(link["ip_url"].as_str().unwrap()).unwrap()
+    };
+    let link = share("commenter");
+    let peer = link.authority();
+    let headers = |link: &url::Url| {
+        format!(
+            "X-Scena-Board: {}\r\nOrigin: http://{peer}\r\nContent-Type: application/json\r\n",
+            link.fragment().unwrap()
+        )
+    };
+    let cli = headers(&link);
+    let alice_key = uuid::Uuid::new_v4();
+    let bob_key = uuid::Uuid::new_v4();
+    let alice = format!("{cli}X-Scena-Author: {alice_key}\r\n");
+    let bob = format!("{}X-Scena-Author: {bob_key}\r\n", headers(&share("editor")));
+    let viewer = format!(
+        "{}X-Scena-Author: {alice_key}\r\n",
+        headers(&share("viewer"))
+    );
+    let requests = format!("/api/boards/{id}/requests");
+    let mine = format!("{requests}/mine");
+    let payload = |message| {
+        json!({"attempt":uuid::Uuid::new_v4(),"version":board["version"],
+            "region":{"x":0,"y":0,"w":24,"h":24},"message":message})
+        .to_string()
+    };
+    let send =
+        |headers: &str, data: &str| request_body(peer, "POST", &requests, peer, headers, data);
+    let accepted = |(status, body): (String, String)| {
+        assert!(status.starts_with("HTTP/1.1 202"), "{status} {body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let legacy_payload = payload("CLI request");
+    let legacy = accepted(send(&cli, &legacy_payload));
+    assert_eq!(accepted(send(&cli, &legacy_payload))["id"], legacy["id"]);
+    let alice_payload = payload("Alice request");
+    let alice_receipt = accepted(send(&alice, &alice_payload));
+    let alice_id = alice_receipt["id"].as_str().unwrap();
+    // Use the same role credential as Alice to verify the browser keys isolate receipts.
+    let bob_commenter = format!("{cli}X-Scena-Author: {bob_key}\r\n");
+    let bob_receipt = accepted(send(&bob_commenter, &payload("Bob request")));
+    for (headers, data) in [
+        (&bob_commenter, &alice_payload),
+        (&cli, &alice_payload),
+        (&alice, &legacy_payload),
+    ] {
+        let (status, body) = send(headers, data);
+        assert!(status.starts_with("HTTP/1.1 403"), "{status} {body}");
+    }
+    assert_eq!(accepted(send(&alice, &alice_payload))["id"], alice_id);
+    let read = |headers| request(peer, "GET", &mine, peer, headers);
+    let duplicate_proof = format!("{alice}X-Scena-Author: {alice_key}\r\n");
+    let no_link = format!("X-Scena-Author: {alice_key}\r\n");
+    for headers in [&no_link, &cli, &viewer, &duplicate_proof] {
+        assert!(read(headers).0.starts_with("HTTP/1.1 403"));
+    }
+    let list = |headers, expected: &Value, state: &str, message: &str| {
+        let (status, body) = read(headers);
+        assert!(status.starts_with("HTTP/1.1 200"), "{status} {body}");
+        assert!(
+            status
+                .to_ascii_lowercase()
+                .contains("cache-control: no-store")
+        );
+        assert!(!body.contains(&alice_key.to_string()));
+        assert!(!body.contains(link.fragment().unwrap()));
+        let list: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(list["schema_version"], 1);
+        let rows = list["requests"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], expected["id"]);
+        assert_eq!(rows[0]["status"], state);
+        assert_eq!(rows[0]["message_preview"], message);
+        assert_eq!(rows[0]["sent_by_you"], true);
+        assert!(rows[0].get("objects").is_none());
+        assert!(rows[0].get("message").is_none());
+    };
+    list(&alice, &alice_receipt, "queued", "Alice request");
+    list(&bob_commenter, &bob_receipt, "queued", "Bob request");
+    list(&bob, &bob_receipt, "queued", "Bob request");
+    let detail = format!("{requests}/{alice_id}");
+    for path in [&requests, &detail, &format!("{requests}/watch")] {
+        assert!(
+            request(peer, "GET", path, peer, &alice)
+                .0
+                .starts_with("HTTP/1.1 404"),
+            "{path}"
+        );
+    }
+    let progress = format!("{detail}/progress");
+    assert!(
+        request_body(peer, "POST", &progress, peer, &alice, r#""working""#)
+            .0
+            .starts_with("HTTP/1.1 404")
+    );
+    assert!(
+        request_body(
+            &host,
+            "POST",
+            &progress,
+            &host,
+            &owner_headers,
+            r#""working""#
+        )
+        .0
+        .starts_with("HTTP/1.1 204")
+    );
+    list(&alice, &alice_receipt, "working", "Alice request");
+    list(&bob, &bob_receipt, "queued", "Bob request");
+    let (status, body) = request(&host, "GET", &requests, &host, &owner_headers);
+    assert!(status.starts_with("HTTP/1.1 200"), "{status} {body}");
+    let owner_list: Value = serde_json::from_str(&body).unwrap();
+    let owner_rows = owner_list["requests"].as_array().unwrap();
+    assert_eq!(owner_rows.len(), 3);
+    assert!(owner_rows.iter().all(|row| row["sent_by_you"] == false));
+    assert!(
+        request(&host, "GET", &detail, &host, &owner_headers)
+            .0
+            .starts_with("HTTP/1.1 200")
+    );
+    assert!(
+        !request(&host, "GET", &mine, &host, &owner_headers)
+            .0
+            .starts_with("HTTP/1.1 200")
+    );
+}
+
+#[test]
+fn board_artifact_threads_share_the_review_and_check_write_scope() {
+    let profile = Profile::new();
+    let (host, review) = url(profile.open(&profile.fixture()));
+    let registered = review.trim_start_matches("/reviews/");
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let board = profile
+        .cmd()
+        .args(["board", "create", "Artifact comments"])
+        .output()
+        .unwrap();
+    let board: Value = serde_json::from_slice(&board.stdout).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let result = profile
+        .cmd()
+        .args(["board", "add", id, registered, "--x", "0", "--y", "0"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let route = format!("/api/boards/{id}{review}/threads");
+    let revision = snapshot(&host, &review)["revision"].clone();
+    let input = |body| {
+        json!({"attempt":uuid::Uuid::new_v4().to_string(),"revision":revision,
+          "body":body,"name":"Tester","target":{"anchor":"cutover","label":"2. Cut over",
+          "quote":"2. Cut over","before":"","after":"","truncated":false}})
+    };
+    let local = format!("Origin: http://{host}\r\nContent-Type: application/json\r\n");
+    let payload = |body| {
+        let mut attempt = input(body);
+        attempt["send_to_agent"] = json!(true);
+        attempt
+    };
+    let local_attempt = payload("Comment from a fresh canvas").to_string();
+    let put = |path: &str, headers: &str, body: &str| {
+        request_body(&host, "POST", path, &host, headers, body)
+    };
+    assert!(
+        put(&route, "Content-Type: application/json\r\n", &local_attempt)
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        put(&format!("/api{review}/threads"), &local, &local_attempt)
+            .0
+            .starts_with("HTTP/1.1 401")
+    );
+    assert!(
+        put(&route, &local, &local_attempt)
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    let opened = profile
+        .cmd()
+        .args(["board", "open", id, "--no-browser"])
+        .output()
+        .unwrap();
+    let opened: Value = serde_json::from_slice(&opened.stdout).unwrap();
+    let launcher = url::Url::parse(opened["launcher_url"].as_str().unwrap()).unwrap();
+    let page = fs::read_to_string(launcher.to_file_path().unwrap()).unwrap();
+    let token = &page.split(&format!("/boards/{id}#")).nth(1).unwrap()[..64];
+    let author = format!("{local}Authorization: Bearer {token}\r\n");
+    assert!(
+        put(&format!("/api{review}/threads"), &author, &local_attempt)
+            .0
+            .starts_with("HTTP/1.1 401")
+    );
+    let (status, body) = put(&route, &author, &local_attempt);
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+    let root: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(root["actor"]["role"], "author");
+    let thread = root["thread"].as_str().unwrap();
+    let assert_not_queued = |thread: &str| {
+        let (status, body) = put(
+            &format!("/owner/threads/{registered}/{thread}/pending"),
+            &format!(
+                "Authorization: Bearer {}\r\n",
+                owner["token"].as_str().unwrap()
+            ),
+            "",
+        );
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        assert_eq!(body, "false");
+    };
+    assert_not_queued(thread);
+    assert_eq!(
+        snapshot(&host, &review)["threads"][0]["body"],
+        "Comment from a fresh canvas"
+    );
+    for (role, can_comment, can_edit) in [
+        ("viewer", false, false),
+        ("commenter", true, false),
+        ("editor", true, true),
+    ] {
+        let links: Value = serde_json::from_str(
+            &put(
+                &format!("/owner/boards/{id}/tailnet?role={role}"),
+                &format!(
+                    "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+                    owner["token"].as_str().unwrap()
+                ),
+                r#"{"ip":"127.0.0.1"}"#,
+            )
+            .1,
+        )
+        .unwrap();
+        let link = url::Url::parse(links["url"].as_str().unwrap()).unwrap();
+        let peer = link.authority();
+        let base_headers = format!(
+            "X-Scena-Board: {}\r\nOrigin: http://{peer}\r\nContent-Type: application/json\r\n",
+            link.fragment().unwrap()
+        );
+        let key = uuid::Uuid::new_v4();
+        let headers = format!("{base_headers}X-Scena-Author: {key}\r\n");
+        let send = |path: &str, body: &Value| {
+            request_body(peer, "POST", path, peer, &headers, &body.to_string())
+        };
+        let attempt = payload("Comment from a shared board");
+        let (status, body) = send(&route, &attempt);
+        assert_eq!(
+            status.starts_with("HTTP/1.1 200"),
+            can_comment,
+            "{role}: {status}"
+        );
+        if can_comment {
+            let comment: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(comment["actor"]["role"], "reviewer");
+            let own = comment["thread"].as_str().unwrap();
+            assert_not_queued(own);
+            let review_api = format!("/api{review}");
+            let (_, body) = request(peer, "GET", &review_api, peer, &headers);
+            let snapshot: Value = serde_json::from_str(&body).unwrap();
+            let own_state = &snapshot["threads"][1];
+            assert_eq!(own_state["thread"], own);
+            assert_eq!(own_state["can_delete"], true);
+            assert_eq!(own_state["can_delete_thread"], true);
+            assert!(snapshot["threads"][0]["can_delete_thread"].is_null());
+
+            let delete = format!("{route}/{own}/delete");
+            let different_browser =
+                format!("{base_headers}X-Scena-Author: {}\r\n", uuid::Uuid::new_v4());
+            let (status, _) = request_body(
+                peer,
+                "POST",
+                &delete,
+                peer,
+                &different_browser,
+                r#"{"kind":"comment"}"#,
+            );
+            assert!(status.starts_with("HTTP/1.1 403"));
+            assert!(
+                send(&delete, &json!({"kind":"thread","message_count":1}))
+                    .0
+                    .starts_with("HTTP/1.1 204")
+            );
+            assert!(send(&route, &attempt).0.starts_with("HTTP/1.1 422"));
+        }
+
+        let reply = json!({"attempt":uuid::Uuid::new_v4().to_string(),"body":"Reply from the board","name":"Tester"});
+        assert_eq!(
+            send(&format!("{route}/{thread}/replies"), &reply)
+                .0
+                .starts_with("HTTP/1.1 200"),
+            can_comment
+        );
+        let delete = format!("{route}/{thread}/delete");
+        assert!(
+            send(&delete, &json!({"kind":"thread","message_count":3}))
+                .0
+                .starts_with("HTTP/1.1 403"),
+            "{role} must have review management authority"
+        );
+        let attach = json!({"target":input("unused")["target"], "revision":revision});
+        assert_eq!(
+            send(&format!("{route}/{thread}/attach"), &attach)
+                .0
+                .starts_with("HTTP/1.1 200"),
+            can_edit
+        );
+        assert_eq!(
+            send(&format!("{route}/{thread}/resolve"), &json!({}))
+                .0
+                .starts_with("HTTP/1.1 200"),
+            can_edit
+        );
+        assert!(
+            send(&format!("/api{review}/threads"), &attempt)
+                .0
+                .starts_with("HTTP/1.1 404")
+        );
+        assert!(
+            send(
+                &format!(
+                    "/api/boards/{}/{}/threads",
+                    uuid::Uuid::new_v4(),
+                    review.trim_start_matches('/')
+                ),
+                &attempt
+            )
+            .0
+            .starts_with("HTTP/1.1 404")
+        );
+    }
+    let delete = format!("{route}/{thread}/delete");
+    assert!(
+        put(&delete, &author, r#"{"kind":"thread","message_count":2}"#)
+            .0
+            .starts_with("HTTP/1.1 409")
+    );
+    assert!(
+        put(&delete, &author, r#"{"kind":"thread","message_count":3}"#)
+            .0
+            .starts_with("HTTP/1.1 204")
+    );
+    assert_eq!(snapshot(&host, &review)["threads"], json!([]));
+
+    let path = format!("/api/boards/{id}");
+    let board: Value = serde_json::from_str(&get(&host, &path).1).unwrap();
+    let remove = json!({"version":board["version"],"remove":[board["objects"][0]["id"]]});
+    assert!(
+        put(&path, &local, &remove.to_string())
+            .0
+            .starts_with("HTTP/1.1 200")
+    );
+    assert!(
+        put(&route, &author, &input("Removed").to_string())
+            .0
+            .starts_with("HTTP/1.1 404")
+    );
+}
+
+#[test]
+fn board_requests_preserve_selection_and_fifo_across_restart() {
+    let profile = Profile::new();
+    let run = |args: &[&str]| {
+        let result = profile.cmd().args(args).output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        serde_json::from_slice::<Value>(&result.stdout).unwrap_or(Value::Null)
+    };
+    let board = run(&["board", "create", "Feedback"]);
+    let id = board["id"].as_str().unwrap();
+    let note = run(&[
+        "board",
+        "note",
+        id,
+        "Original text",
+        "--x",
+        "10",
+        "--y",
+        "20",
+    ]);
+    let object = note["object_id"].as_str().unwrap();
+    let attempt = uuid::Uuid::new_v4().to_string();
+    let send = [
+        "board",
+        "requests",
+        "send",
+        id,
+        "--object",
+        object,
+        "--version",
+        "2",
+        "--attempt",
+        &attempt,
+        "--message",
+        "Please verify the note.",
+    ];
+    let first = run(&send);
+    let first_ref = first["request"].as_str().unwrap();
+    assert_eq!(first["acknowledged_at"], Value::Null);
+    assert!(first.get("message").is_none());
+    assert_eq!(first["sent_by_you"], true);
+    run(&["board", "remove", id, object]);
+    assert_eq!(run(&send), first);
+    let second = run(&[
+        "board", "requests", "send", id, "--region", "1", "2", "3", "4",
+    ]);
+    let second_ref = second["request"].as_str().unwrap();
+    assert_ne!(first_ref, second_ref);
+
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let host = format!("127.0.0.1:{}", owner["port"].as_u64().unwrap());
+    let path = format!("/api/boards/{id}/requests");
+    let detail = first["id"].as_str().unwrap();
+    let payload =
+        json!({"attempt":uuid::Uuid::new_v4(),"version":3,"region":{"x":1,"y":2,"w":3,"h":4}})
+            .to_string();
+    let headers = format!("Origin: http://{host}\r\nContent-Type: application/json\r\n");
+    assert!(
+        request_body(&host, "POST", &path, &host, &headers, &payload)
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(&host, "GET", &path, &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(&host, "GET", &format!("{path}/{detail}"), &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(&host, "GET", &format!("{path}/watch"), &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(&host, "POST", &format!("{path}/{detail}/ack"), &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(profile.cmd().arg("stop").output().unwrap().status.success());
+
+    let watch = ["board", "requests", "watch", id, "--board-queue"];
+    let event = run(&watch);
+    assert_eq!(event["request"], first_ref);
+    assert_eq!(event["schema_version"], 1);
+    assert!(event.get("message").is_none());
+    assert!(event.get("objects").is_none());
+    assert_eq!(run(&watch), event);
+    let frozen = run(&["board", "requests", "show", first_ref]);
+    assert_eq!(frozen["objects"][0]["text"], "Original text");
+    assert_eq!(frozen["message"], "Please verify the note.");
+    assert_eq!(frozen["status"], "queued");
+    let session = uuid::Uuid::new_v4().to_string();
+    for args in [
+        &["board", "requests", "start", first_ref][..],
+        &["board", "note", id, "During work", "--x", "0", "--y", "1"][..],
+    ] {
+        assert!(
+            profile
+                .cmd()
+                .env("SCENA_BOARD_SESSION", &session)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    assert_eq!(run(&["board", "read", id])["presence"][0]["busy"], true);
+    let active = run(&["board", "requests", "list", id]);
+    assert_eq!(active["requests"][0]["status"], "working");
+    assert_eq!(
+        active["requests"][0]["message_preview"],
+        "Please verify the note."
+    );
+    assert_eq!(run(&watch), event);
+    assert!(
+        profile
+            .cmd()
+            .env("SCENA_BOARD_SESSION", &session)
+            .args(["board", "requests", "complete", first_ref])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(run(&["board", "read", id])["presence"][0]["busy"], false);
+    run(&["board", "requests", "complete", first_ref]);
+    run(&["board", "requests", "ack", first_ref]);
+    assert!(
+        !profile
+            .cmd()
+            .args(["board", "requests", "start", first_ref])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(run(&watch)["request"], second_ref);
+    let listed = run(&["board", "requests", "list", id]);
+    assert_eq!(listed["requests"][0]["request"], second_ref);
+    assert!(listed["requests"][1]["acknowledged_at"].is_string());
+    assert_eq!(listed["requests"][1]["status"], "completed");
+    for (action, reference) in [
+        ("start", second_ref),
+        ("complete", first_ref),
+        ("ack", first_ref),
+        ("fail", second_ref),
+    ] {
+        assert!(
+            profile
+                .cmd()
+                .env("SCENA_BOARD_SESSION", &session)
+                .args(["board", "requests", action, reference])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        assert_eq!(
+            run(&["board", "read", id])["presence"][0]["busy"],
+            action != "fail"
+        );
+    }
+    let failed = run(&["board", "requests", "show", second_ref]);
+    assert_eq!(failed["status"], "failed");
+    assert!(failed["acknowledged_at"].is_string());
+}
+
+#[tokio::test]
+async fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+    let profile = Profile::new();
+    let output = profile
+        .cmd()
+        .args(["board", "create", "Dispatch"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let board: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let log = profile.dir.path().join("queued");
+    let codex = profile.dir.path().join("codex");
+    fs::write(
+        &codex,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$SCENA_TEST_QUEUE_LOG\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(profile.dir.path().to_owned())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let session = uuid::Uuid::new_v4().to_string();
+    let state = profile.dir.path().join("state");
+    let spawn = || {
+        let mut worker = Foreground(
+            profile
+                .cmd()
+                .args(["board", "requests", "dispatch", id, "--session", &session])
+                .env("PATH", &path)
+                .env("XDG_STATE_HOME", &state)
+                .env("SCENA_TEST_QUEUE_LOG", &log)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let mut ready = String::new();
+        BufReader::new(worker.0.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert_eq!(ready.trim(), "Ready");
+        worker
+    };
+    let mut worker = spawn();
+    let board = profile.cmd().args(["board", "read", id]).output().unwrap();
+    let board: Value = serde_json::from_slice(&board.stdout).unwrap();
+    let presence = &board["presence"][0];
+    assert_eq!(presence["can_receive"], true);
+    assert_eq!(presence["listening"], true);
+    let public = presence["session"].as_str().unwrap();
+    assert_ne!(public, &session);
+    let ordinary = uuid::Uuid::new_v4().to_string();
+    let joined = profile
+        .cmd()
+        .args(["board", "join", id, "--session", &ordinary])
+        .output()
+        .unwrap();
+    assert!(joined.status.success());
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let host = format!("127.0.0.1:{}", owner["port"].as_u64().unwrap());
+    let board_path = format!("/api/boards/{id}");
+    let (head, _) = request_body(
+        &host,
+        "POST",
+        &format!("{board_path}/requests/listener"),
+        &host,
+        "Content-Type: application/json\r\n",
+        &json!({"session":ordinary}).to_string(),
+    );
+    assert!(head.starts_with("HTTP/1.1 403"));
+    let live: Value = serde_json::from_str(&get(&host, &board_path).1).unwrap();
+    let ordinary_presence = live["presence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["session"] == ordinary)
+        .unwrap();
+    assert_eq!(ordinary_presence["can_receive"], true);
+    assert!(ordinary_presence.get("listening").is_none());
+
+    let other = Profile::new();
+    let new_board = other
+        .cmd()
+        .args(["board", "create", "Another board"])
+        .output()
+        .unwrap();
+    assert!(new_board.status.success());
+    let other_board: Value = serde_json::from_slice(&new_board.stdout).unwrap();
+    let other_id = other_board["id"].as_str().unwrap();
+    let assert_conflict = |args: &[&str]| {
+        let mut competing = Foreground(
+            other
+                .cmd()
+                .args(args)
+                .env("PATH", &path)
+                .env("XDG_STATE_HOME", &state)
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let conflict = (0..100)
+            .find_map(|_| {
+                let status = competing.0.try_wait().unwrap();
+                if status.is_none() {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                status
+            })
+            .expect("second dispatcher must exit before receiving requests");
+        assert!(!conflict.success());
+        let mut conflict_error = String::new();
+        competing
+            .0
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut conflict_error)
+            .unwrap();
+        assert!(conflict_error.contains("a dispatcher is already running for this Codex thread"));
+    };
+    assert_conflict(&[
+        "board",
+        "requests",
+        "dispatch",
+        other_id,
+        "--session",
+        &session,
+    ]);
+    let (_, review_path) = url(other.open(&other.fixture()));
+    assert_conflict(&[
+        "threads",
+        "dispatch",
+        review_path.strip_prefix("/reviews/").unwrap(),
+        "--agent",
+        "codex",
+        "--session",
+        &session.to_uppercase(),
+    ]);
+    let send = |message, target: Option<&str>| {
+        let mut command = profile.cmd();
+        command.args([
+            "board",
+            "requests",
+            "send",
+            id,
+            "--region",
+            "0",
+            "0",
+            "10",
+            "10",
+            "--message",
+            message,
+        ]);
+        if let Some(target) = target {
+            command.args(["--agent-session", target]);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let first = send(
+        "Keep this feedback out of the wake-up message.",
+        Some(public),
+    );
+    let second = send("Wait for the first request to be handled.", None);
+    let first_ref = first["request"].as_str().unwrap();
+    let second_ref = second["request"].as_str().unwrap();
+    let wait_for = |reference| {
+        for _ in 0..100 {
+            let text = fs::read_to_string(&log).unwrap_or_default();
+            if text.contains(reference) {
+                return text;
+            }
+            thread::sleep(Duration::from_millis(60));
+        }
+        panic!("missing Codex notification for {reference}");
+    };
+    let queued = wait_for(first_ref);
+    assert!(queued.starts_with(&format!(
+        "queue\n--thread\n{session}\n--resume\n--message\n"
+    )));
+    assert!(queued.contains(&format!("SCENA_BOARD_SESSION={public} ")));
+    assert!(queued.contains(&format!(
+        "board focus {id} {public} --x X --y Y --activity TEXT"
+    )));
+    assert!(queued.contains(&format!("board select {id} {public} OBJECT")));
+    for step in ["start", "complete", "fail"] {
+        assert!(queued.contains(&format!("board requests {step} {first_ref}")));
+    }
+    let waiting = profile.cmd().args(["board", "read", id]).output().unwrap();
+    let waiting: Value = serde_json::from_slice(&waiting.stdout).unwrap();
+    let listener = waiting["presence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["session"] == public)
+        .unwrap();
+    assert_ne!(listener["busy"], true);
+    assert!(!queued.contains("Keep this feedback"));
+    assert!(!queued.contains(second_ref));
+    assert!(profile.cmd().arg("stop").output().unwrap().status.success());
+
+    assert!(
+        profile
+            .cmd()
+            .args(["board", "requests", "ack", first_ref])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let queued = wait_for(second_ref);
+    assert_eq!(queued.matches("queue\n--thread").count(), 2);
+    assert!(!queued.contains("Wait for the first request"));
+    worker.0.kill().unwrap();
+    worker.0.wait().unwrap();
+    let third = send("Only deliver after explicit acknowledgment.", None);
+    let third_ref = third["request"].as_str().unwrap();
+    let mut worker = spawn();
+    let status = (0..100).find_map(|_| {
+        let output = profile
+            .cmd()
+            .args(["board", "requests", "show", second_ref])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let request: Value = serde_json::from_slice(&output.stdout).unwrap();
+        if request["status"] == "delivery_unconfirmed" {
+            return Some(request);
+        }
+        thread::sleep(Duration::from_millis(20));
+        None
+    });
+    assert!(
+        status.is_some(),
+        "restart must pause the ambiguous delivery"
+    );
+    let queued = fs::read_to_string(&log).unwrap();
+    assert_eq!(queued.matches("queue\n--thread").count(), 2);
+    assert!(!queued.contains(third_ref));
+    assert!(
+        profile
+            .cmd()
+            .args(["board", "requests", "ack", second_ref])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let queued = wait_for(third_ref);
+    assert_eq!(queued.matches("queue\n--thread").count(), 3);
+
+    // Make the active request unreadable while the board remains available. This
+    // exercises the same per-request 404 as a revoked hosted artifact grant.
+    let third_id = third["id"].as_str().unwrap();
+    let options =
+        SqliteConnectOptions::new().filename(profile.dir.path().join("private/reviews.sqlite3"));
+    let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+    let changed = sqlx::query("UPDATE board_requests SET recipient=? WHERE board_id=? AND id=?")
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(id)
+        .bind(third_id)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    db.close().await.unwrap();
+    let hidden = profile
+        .cmd()
+        .args(["board", "requests", "show", third_ref])
+        .output()
+        .unwrap();
+    assert!(!hidden.status.success());
+    assert!(String::from_utf8_lossy(&hidden.stderr).contains("404 Not Found"));
+    let fourth = send("Deliver after the prior request becomes unavailable.", None);
+    let queued = wait_for(fourth["request"].as_str().unwrap());
+    assert_eq!(queued.matches("queue\n--thread").count(), 4);
+
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(worker.0.id() as i32).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    assert!(worker.0.wait().unwrap().success());
+    let output = profile.cmd().args(["board", "read", id]).output().unwrap();
+    assert!(output.status.success());
+    let live: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        live["presence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["session"] != public)
+    );
+}
+
+#[test]
+fn board_agent_replies_to_the_same_thread_once() {
+    let profile = Profile::new();
+    let run = |args: &[&str]| {
+        let output = profile.cmd().args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let board = run(&["board", "create", "Discussion"]);
+    let id = board["id"].as_str().unwrap();
+    let patch = profile.dir.path().join("thread.json");
+    std::fs::write(&patch,json!({"version":1,"put":[{"id":"pin","kind":"thread","x":1,"y":2,"w":24,"h":24,"messages":[{"name":"Reviewer","text":"Where?"}]}]}).to_string()).unwrap();
+    run(&["board", "apply", id, patch.to_str().unwrap()]);
+    let reference = format!("{id}/pin");
+    let key = uuid::Uuid::new_v4().to_string();
+    for _ in 0..2 {
+        run(&[
+            "board",
+            "reply",
+            &reference,
+            "--body",
+            "Fixed",
+            "--attempt",
+            &key,
+        ]);
+    }
+    let saved = run(&["board", "read", id]);
+    let messages = saved["objects"][0]["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1]["agent"], true);
+    assert!(
+        !profile
+            .cmd()
+            .args([
+                "board",
+                "reply",
+                &reference,
+                "--body",
+                "Other",
+                "--attempt",
+                &key
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+fn local_board_thread_management_requires_the_owner_launcher() {
+    let profile = Profile::new();
+    let (host, _) = url(profile.open(&profile.fixture()));
+    let run = |args: &[&str]| {
+        serde_json::from_slice::<Value>(&profile.cmd().args(args).output().unwrap().stdout).unwrap()
+    };
+    let id = run(&["board", "create", "Private"])["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let api = format!("/api/boards/{id}");
+    let opened = run(&["board", "open", &id, "--no-browser"]);
+    let launcher = url::Url::parse(opened["launcher_url"].as_str().unwrap()).unwrap();
+    let page = fs::read_to_string(launcher.to_file_path().unwrap()).unwrap();
+    let token = &page.split(&format!("/boards/{id}#")).nth(1).unwrap()[..64];
+    let plain = format!("Origin: http://{host}\r\nContent-Type: application/json\r\n");
+    let owner = format!("{plain}Authorization: Bearer {token}\r\n");
+    let post =
+        |headers: &str, v: Value| request_body(&host, "POST", &api, &host, headers, &v.to_string());
+    let root = json!({"id":"thread","kind":"thread","x":0,"y":0,"w":24,"h":24,"messages":[{"name":"Owner","text":"Here"}]});
+    let (head, body) = post(&owner, json!({"version":1,"put":[root]}));
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let data: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(data["discussion_access"]["thread"]["messages"], json!([0]));
+    let mut reply = root;
+    reply["messages"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"Owner","text":"Not the same author"}));
+    let (head, body) = post(&plain, json!({"version":2,"put":[reply]}));
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["discussion_access"]["thread"]["thread"],
+        false
+    );
+    let remove = json!({"version":3,"remove":["thread"]});
+    assert!(post(&plain, remove.clone()).0.starts_with("HTTP/1.1 403"));
+    assert!(post(&owner, remove).0.starts_with("HTTP/1.1 200"));
 }

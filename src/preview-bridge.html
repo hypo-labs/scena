@@ -1791,6 +1791,9 @@
     event.stopImmediatePropagation()
     pointer = tap = null
   }, true)
+  addEventListener('keydown', event => {
+    if (!inspect && event.key === 'Escape' && event.isTrusted && !event.defaultPrevented) send({ type: 'escape' })
+  })
   // Stop authored listeners during native selection. Preserve the defaults
   // that place and extend a range, including touch handles.
   for (const type of ['selectstart','dragstart','beforeinput','contextmenu','wheel','scroll',

@@ -16,3 +16,4 @@ These decisions record the choices behind the [Scena architecture](../readme.md)
 | [0010](0010-hosted-oidc-and-sessions.md) | OIDC identity and Scena credentials |
 | [0011](0011-organization-artifact-access.md) | Organization ownership and artifact access |
 | [0012](0012-hosted-preview-and-publication.md) | Hosted preview and public revisions |
+| [0013](0013-collaborative-canvas.md) | Collaborative boards, scoped access and visual context for agents |

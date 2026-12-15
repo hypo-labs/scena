@@ -604,6 +604,128 @@ async fn hosted_agent_routes_attribute_cli_comments_and_replies_to_the_accounts_
 }
 
 #[tokio::test]
+async fn hosted_thread_deletion_respects_account_ownership_and_management() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Editor, false)
+        .await
+        .unwrap();
+    grant(&mut tx, &f.id, "outsider", ArtifactRole::Commenter, false)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE hosted_users SET display_name='Same name' WHERE id IN ('member','outsider')",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    // Exercise startup on a protected volume created before deletion support.
+    sqlx::raw_sql(
+        "ALTER TABLE threads DROP COLUMN deleted;
+         ALTER TABLE replies DROP COLUMN deleted;
+         DROP TABLE deleted_thread_attempts;",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    f.store.init_access().await.unwrap();
+
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let member = cli(&f.store, "member").await;
+    let outsider = cli(&f.store, "outsider").await;
+    let review = format!("/api/reviews/{}", f.id);
+    let input = json!({
+        "attempt":Uuid::new_v4(),"revision":f.rev,"body":"First comment",
+        "target":{"anchor":"intro","label":"Introduction","quote":"","before":"","after":"","truncated":false}
+    });
+    let root: Value = h
+        .post(&format!("{review}/threads"))
+        .bearer_auth(&member)
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = root["thread"].as_str().unwrap();
+    let reply_body = json!({"attempt":Uuid::new_v4(),"body":"Response from a different account"});
+    let reply: Value = h
+        .post(&format!("{review}/threads/{id}/replies"))
+        .bearer_auth(&outsider)
+        .json(&reply_body)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let post = |token: &str, body: Value| {
+        let req = h
+            .post(&format!("{review}/threads/{id}/delete"))
+            .bearer_auth(token)
+            .json(&body);
+        async move { req.send().await.unwrap().status().as_u16() }
+    };
+
+    let reply_delete = json!({"kind":"reply","id":reply["id"]});
+    let thread_delete = json!({"kind":"thread","message_count":2});
+    assert_eq!(post(&outsider, json!({"kind":"comment"})).await, 403);
+    assert_eq!(post(&owner, reply_delete.clone()).await, 403);
+    assert_eq!(post(&member, thread_delete.clone()).await, 403);
+    assert_eq!(post(&member, json!({"kind":"comment"})).await, 204);
+    let current: Value = h
+        .get(&review)
+        .bearer_auth(&outsider)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let thread = &current["threads"][0];
+    assert_eq!(thread["body"], "");
+    assert_eq!(thread["deleted"], true);
+    assert_eq!(thread["replies"][0]["body"], reply_body["body"]);
+    assert_eq!(thread["replies"][0]["can_delete"], true);
+    assert_eq!(post(&outsider, reply_delete.clone()).await, 204);
+    assert_eq!(post(&outsider, reply_delete).await, 204);
+    assert_eq!(post(&member, thread_delete.clone()).await, 403);
+
+    let mut tx = f.store.access_tx().await.unwrap();
+    observe_start(&mut tx, &f.owner, &f.id, id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        post(&owner, json!({"kind":"thread","message_count":1})).await,
+        409
+    );
+    assert_eq!(post(&owner, thread_delete).await, 204);
+    assert!(matches!(
+        f.store.lookup(&f.id, id).await,
+        Err(StoreError::NotFound)
+    ));
+    assert_eq!(
+        h.post(&format!("{review}/threads"))
+            .bearer_auth(&member)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        422
+    );
+}
+
+#[tokio::test]
 async fn private_http_routes_conceal_other_organizations_and_scope_service_actions() {
     let f = Fixture::new().await;
     let h = Http::start(&f).await;
@@ -978,4 +1100,1085 @@ async fn live_browser_downgrade_then_logout_closes_stream_and_outstanding_previe
             .status(),
         401
     );
+}
+
+#[tokio::test]
+async fn board_roles_and_artifact_reference_access_are_independent() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Private canvas"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let id = &board.id;
+    let put = |version, objects| {
+        serde_json::from_value(json!({"version":version,"put":objects})).unwrap()
+    };
+    let note = json!({"id":"note","kind":"note","x":20,"y":40,"w":10,"h":10});
+    let reference = json!({"id":"ref","kind":"artifact","x":0,"y":0,"w":80,"h":50,"review":f.id});
+    let hidden_thread = json!({"id":"private_thread","kind":"thread","x":4,"y":6,"w":10,"h":10,"anchor":"ref","messages":[{"name":"Owner","text":"Private feedback"}]});
+    boards::mutate(
+        &mut tx,
+        Some(&f.owner),
+        id,
+        put(1, vec![note.clone(), reference, hidden_thread]),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        boards::snapshot(&mut tx, Some(&f.member), id).await,
+        Err(StoreError::NotFound)
+    ));
+    let board_grant =
+        |role| serde_json::from_value(json!({"user_id":"member","role":role})).unwrap();
+    boards::update_grant(&mut tx, &f.owner, id, board_grant("viewer"))
+        .await
+        .unwrap();
+    let member = boards::snapshot(&mut tx, Some(&f.member), id)
+        .await
+        .unwrap();
+    assert_eq!(member.role, ArtifactRole::Viewer);
+    assert_eq!(member.objects.len(), 1);
+    assert_eq!(member.objects[0].id, "note");
+    assert!(matches!(
+        boards::mutate(
+            &mut tx,
+            Some(&f.member),
+            id,
+            put(2, vec![note.clone()]),
+            None
+        )
+        .await,
+        Err(StoreError::Forbidden)
+    ));
+    boards::update_grant(&mut tx, &f.owner, id, board_grant("commenter"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        boards::mutate(
+            &mut tx,
+            Some(&f.member),
+            id,
+            put(2, vec![note.clone()]),
+            None
+        )
+        .await,
+        Err(StoreError::Forbidden)
+    ));
+    let mut thread = json!({"id":"comment","kind":"thread","x":4,"y":6,"w":10,"h":10,"messages":[{"name":"Spoofed","text":"Board feedback"}]});
+    let member = boards::mutate(
+        &mut tx,
+        Some(&f.member),
+        id,
+        put(2, vec![thread.clone()]),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(member.objects.len(), 2);
+    let accepted = serde_json::to_value(&member.objects[1]).unwrap();
+    assert_eq!(accepted["messages"][0]["name"], "member");
+    thread["messages"][0]["text"] = json!("Replaced");
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.member), id, put(3, vec![thread]), None).await,
+        Err(StoreError::Forbidden)
+    ));
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    let member = boards::snapshot(&mut tx, Some(&f.member), id)
+        .await
+        .unwrap();
+    assert_eq!(member.objects.len(), 4);
+    let outsider = boards::list(&mut tx, Some(&f.outsider)).await.unwrap();
+    assert!(outsider.is_empty());
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn board_event_stream_requires_current_access() {
+    let f = Fixture::new().await;
+    let http = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let member = cli(&f.store, "member").await;
+    let board: Value = http
+        .post("/api/boards")
+        .bearer_auth(&owner)
+        .json(&json!({"title":"Live canvas","objects":[
+            {"id":"preview","kind":"artifact","x":0,"y":0,"w":300,"h":200,"review":f.id},
+            {"id":"mark","kind":"rect","x":10,"y":20,"w":30,"h":40,"anchor":"preview"},
+            {"id":"note","kind":"note","x":500,"y":20,"w":100,"h":80,"text":"Shared"}
+        ]}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let path = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let events = format!("{path}/events");
+    let presence = format!("{path}/presence");
+    assert_eq!(
+        http.get(&events)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        http.post(&format!("{path}/access"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":"member","role":"viewer"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let mut stream = http
+        .get(&events)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("data: refresh")
+    );
+    assert_eq!(
+        http.post(&presence)
+            .bearer_auth(&member)
+            .json(&json!({"session":"viewer","name":"spoofed","agent":false,
+                "selection":["preview","mark","note","unknown"]}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let update = stream.chunk().await.unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&update).contains("event: presence"));
+    let participants: Value = http
+        .get(&presence)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(participants[0]["selection"], json!(["note"]));
+    let snapshot: Value = http
+        .get(&path)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snapshot["presence"][0]["name"], "member");
+    assert_eq!(snapshot["presence"][0]["agent"], true);
+    assert_eq!(
+        snapshot["presence"][0]["selection"],
+        json!(["preview", "mark", "note"])
+    );
+    assert_eq!(
+        http.post(&format!("{path}/access"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":"member","role":null}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let revoked = stream.chunk().await.unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&revoked).contains("event: revoked"));
+    assert!(stream.chunk().await.unwrap().is_none());
+    let snapshot: Value = http
+        .get(&path)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snapshot["presence"], json!([]));
+    assert_eq!(
+        http.get(&presence)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let participants: Value = http
+        .get(&presence)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(participants, json!([]));
+}
+
+#[tokio::test]
+async fn board_deferred_previews_use_independent_tickets_and_check_access() {
+    let f = Fixture::new().await;
+    let http = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let outsider = cli(&f.store, "outsider").await;
+    let review = format!("/api/reviews/{}", f.id);
+    let deferred = format!("{review}?defer_preview=true");
+    let state: Value = http
+        .get(&deferred)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let path = format!("/preview/{}/{}", f.artifact, f.rev);
+    assert_eq!(
+        state["preview"],
+        format!("https://preview.example.org{path}")
+    );
+    assert_eq!(
+        http.get(&deferred)
+            .bearer_auth(&outsider)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let mut urls = Vec::new();
+    for _ in 0..2 {
+        let ticket: Value = http
+            .post(&format!("{review}/preview-ticket"))
+            .bearer_auth(&owner)
+            .json(&json!({ "revision": f.rev }))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        urls.push(url::Url::parse(ticket["url"].as_str().unwrap()).unwrap());
+    }
+    assert_ne!(urls[0], urls[1]);
+    let mut tx = f.store.access_tx().await.unwrap();
+    for url in urls {
+        assert_eq!(url.path(), path);
+        let proof = url.query().unwrap().strip_prefix("ticket=").unwrap();
+        consume_ticket(&mut tx, &f.artifact, &f.rev, proof)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn hosted_board_requests_check_recipient_access_at_send_and_read() {
+    let fixture = Fixture::new().await;
+    let http = Http::start(&fixture).await;
+    let owner = cli(&fixture.store, "owner").await;
+    let member = cli(&fixture.store, "member").await;
+    let outsider = cli(&fixture.store, "outsider").await;
+    let board: Value = http
+        .post("/api/boards")
+        .bearer_auth(&owner)
+        .json(&json!({
+            "title":"Private canvas",
+            "objects":[
+                {"id":"preview","kind":"artifact","x":0,"y":0,"w":300,"h":200,"review":fixture.id},
+                {"id":"mark","kind":"rect","x":10,"y":20,"w":30,"h":40,"anchor":"preview"}
+            ]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let path = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let requests = format!("{path}/requests");
+    for user in ["member", "outsider"] {
+        assert_eq!(
+            http.post(&format!("{path}/access"))
+                .bearer_auth(&owner)
+                .json(&json!({"user_id":user,"role":"viewer"}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            if user == "member" { 204 } else { 404 }
+        );
+    }
+    let session = Uuid::new_v4().to_string();
+    assert_eq!(
+        http.post(&format!("{path}/presence"))
+            .bearer_auth(&member)
+            .json(&json!({"session":session}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let input = json!({
+        "attempt":Uuid::new_v4(),
+        "version":board["version"],
+        "selection":["mark"],
+        "agent_session":session,
+        "message":"Private feedback"
+    });
+    assert_eq!(
+        http.post(&requests)
+            .bearer_auth(&owner)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let mut tx = fixture.store.access_tx().await.unwrap();
+    grant(&mut tx, &fixture.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        http.post(&requests)
+            .bearer_auth(&member)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let receipt: Value = http
+        .post(&requests)
+        .bearer_auth(&owner)
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        http.post(&format!("{path}/presence"))
+            .bearer_auth(&member)
+            .json(&json!({"session":session,"leave":true}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let recovered: Value = http
+        .post(&requests)
+        .bearer_auth(&owner)
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(recovered, receipt);
+    let request_id = receipt["id"].as_str().unwrap();
+    assert_eq!(receipt["sent_by_you"], true);
+    assert_eq!(receipt["sender_name"], "owner");
+    let detail = format!("{requests}/{request_id}");
+    for token in [&owner, &outsider] {
+        assert_eq!(
+            http.get(&detail)
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+    }
+    let progress = format!("{detail}/progress");
+    for token in [&owner, &outsider] {
+        assert_eq!(
+            http.post(&progress)
+                .bearer_auth(token)
+                .json("working")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+    }
+    assert_eq!(
+        http.post(&progress)
+            .bearer_auth(&member)
+            .json("working")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let delivered: Value = http
+        .get(&format!("{requests}/watch?agent_session={session}"))
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(delivered["request"], receipt["request"]);
+    let frozen: Value = http
+        .get(&detail)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(frozen["sent_by_you"], false);
+    assert_eq!(frozen["sender_name"], "owner");
+    assert_eq!(frozen["status"], "working");
+    assert_eq!(frozen["objects"].as_array().unwrap().len(), 2);
+    assert!(
+        frozen["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["revision"] == fixture.rev)
+    );
+
+    let mut tx = fixture.store.access_tx().await.unwrap();
+    sqlx::query("DELETE FROM artifact_grants WHERE review=? AND user_id='member'")
+        .bind(&fixture.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        http.get(&detail)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        http.post(&format!("{detail}/ack"))
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let hidden: Value = http
+        .get(&requests)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(hidden["requests"], json!([]));
+}
+
+#[tokio::test]
+async fn hosted_board_dispatch_stream_is_scoped_and_revocable() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    async fn event(stream: &mut reqwest::Response) -> String {
+        let mut data = Vec::new();
+        while !data.ends_with(b"\n\n") || !data.starts_with(b"event:") {
+            let chunk = stream.chunk().await.unwrap().expect("queue event missing");
+            data.extend(chunk);
+            if data.starts_with(b":") && data.ends_with(b"\n\n") {
+                data.clear();
+            }
+        }
+        String::from_utf8(data).unwrap()
+    }
+
+    let fixture = Fixture::new().await;
+    let http = Http::start(&fixture).await;
+    let owner = cli(&fixture.store, "owner").await;
+    let member = cli(&fixture.store, "member").await;
+    let second_member = cli(&fixture.store, "member").await;
+    let outsider = cli(&fixture.store, "outsider").await;
+    let board: Value = http
+        .post("/api/boards")
+        .bearer_auth(&owner)
+        .json(&json!({"title":"Dispatch stream"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let api = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let requests = format!("{api}/requests");
+    let listener = format!("{requests}/listener");
+    let session = Uuid::new_v4();
+    let events = format!("{requests}/events?agent_session={session}");
+    let watch = format!("{requests}/watch?agent_session={session}&include_default=true&wait=false");
+    assert_eq!(
+        http.post(&format!("{api}/access"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":"member","role":"viewer"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let presence = format!("{api}/presence");
+    let registration = json!({"session":session});
+    assert_eq!(
+        http.post(&listener)
+            .bearer_auth(&member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        http.post(&presence)
+            .bearer_auth(&member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert_eq!(
+        http.post(&listener)
+            .bearer_auth(&member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert_eq!(http.get(&events).send().await.unwrap().status(), 401);
+    for token in [&owner, &outsider, &second_member] {
+        assert_eq!(
+            http.get(&events)
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+        assert_eq!(
+            http.post(&listener)
+                .bearer_auth(token)
+                .json(&registration)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+    }
+    let browser_token = fixture
+        .store
+        .complete_oidc_login(
+            hosted_auth::Identity {
+                issuer: "https://issuer.example.org".into(),
+                subject: "browser".into(),
+                email: None,
+                display_name: "Browser".into(),
+            },
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    assert_eq!(
+        http.get(&events)
+            .header("cookie", format!("__Host-scena-session={browser_token}"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let mut stream = http
+        .get(&events)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(event(&mut stream).await.starts_with("event: queue"));
+    let send = |session: Option<Uuid>| {
+        http.post(&requests).bearer_auth(&owner).json(&json!({
+            "attempt":Uuid::new_v4(),
+            "version":board["version"],
+            "region":{"x":0,"y":0,"w":100,"h":100},
+            "agent_session":session,
+            "message":"Private context"
+        }))
+    };
+    // Another account's default queue must not wake this listener.
+    assert_eq!(send(None).send().await.unwrap().status(), 202);
+    assert!(
+        timeout(Duration::from_millis(200), stream.chunk())
+            .await
+            .is_err()
+    );
+    let receipt: Value = send(Some(session))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let signal = event(&mut stream).await;
+    assert_eq!(signal, "event: queue\ndata: refresh\n\n");
+    let durable: Value = http
+        .get(&watch)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(durable["request"], receipt["request"]);
+    let claim = format!("{requests}/{}/delivery", receipt["id"].as_str().unwrap());
+    assert_eq!(
+        http.post(&claim)
+            .bearer_auth(&second_member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    for expected in ["claimed", "paused"] {
+        let outcome: String = http
+            .post(&claim)
+            .bearer_auth(&member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(outcome, expected);
+    }
+    let credential = fixture
+        .store
+        .hosted_principal(&member, false)
+        .await
+        .unwrap()
+        .unwrap()
+        .credential_id;
+    assert!(fixture.store.revoke_credential(&credential).await.unwrap());
+    assert_eq!(
+        event(&mut stream).await,
+        "event: revoked\ndata: refresh\n\n"
+    );
+    assert!(stream.chunk().await.unwrap().is_none());
+    assert_eq!(
+        http.get(&watch)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}
+
+#[tokio::test]
+async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
+    use crate::store::boards::{self, requests};
+
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({
+            "title":"Dispatch", "objects":[
+                {"id":"note","kind":"note","x":100,"y":0,"w":10,"h":10},
+                {"id":"preview","kind":"artifact","x":0,"y":0,"w":10,"h":10,"review":f.id}
+            ]
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let member_grant = |role: Option<&str>| {
+        serde_json::from_value(json!({"user_id":"member","role":role})).unwrap()
+    };
+    boards::update_grant(&mut tx, &f.owner, &board.id, member_grant(Some("viewer")))
+        .await
+        .unwrap();
+    // This recipient can view the review through organization membership.
+    sqlx::query("UPDATE artifact_access SET org_role='viewer' WHERE review=?")
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let input = |object: &str| {
+        serde_json::from_value(json!({
+            "attempt":Uuid::new_v4(),"version":board.version,"selection":[object]
+        }))
+        .unwrap()
+    };
+    let mut member_requests = Vec::new();
+    for object in ["note", "preview"] {
+        let receipt = requests::send(
+            &mut tx,
+            Some(&f.owner),
+            requests::SendAuthority::default(),
+            Some(&f.member),
+            &board.id,
+            input(object),
+        )
+        .await
+        .unwrap();
+        member_requests.push(receipt.id);
+    }
+    for _ in 2..64 {
+        requests::send(
+            &mut tx,
+            Some(&f.owner),
+            requests::SendAuthority::default(),
+            Some(&f.owner),
+            &board.id,
+            input("note"),
+        )
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=?")
+        .bind(&f.member.credential_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(matches!(
+        requests::send(
+            &mut tx,
+            Some(&f.owner),
+            requests::SendAuthority::default(),
+            Some(&f.owner),
+            &board.id,
+            input("note")
+        )
+        .await,
+        Err(requests::SendError::Full)
+    ));
+    sqlx::query("UPDATE artifact_access SET org_role=NULL WHERE review=?")
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    requests::send(
+        &mut tx,
+        Some(&f.owner),
+        requests::SendAuthority::default(),
+        Some(&f.owner),
+        &board.id,
+        input("note"),
+    )
+    .await
+    .unwrap();
+    let retained: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM board_requests WHERE board_id=? AND recipient='member'")
+            .bind(&board.id)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(retained, &member_requests[..1]);
+    boards::update_grant(&mut tx, &f.owner, &board.id, member_grant(None))
+        .await
+        .unwrap();
+    requests::send(
+        &mut tx,
+        Some(&f.owner),
+        requests::SendAuthority::default(),
+        Some(&f.owner),
+        &board.id,
+        input("note"),
+    )
+    .await
+    .unwrap();
+    let owner_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM board_requests WHERE board_id=? AND recipient='owner'",
+    )
+    .bind(&board.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(owner_count, 64);
+}
+
+#[tokio::test]
+async fn combined_hosted_board_requests_keep_account_ownership_and_review_permissions() {
+    use crate::store::boards::{self, requests};
+
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({
+            "title":"Discussion",
+            "objects":[{"id":"preview","kind":"artifact","x":0,"y":0,"w":40,"h":80,"review":f.id}]
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let id = &board.id;
+    boards::update_grant(
+        &mut tx,
+        &f.owner,
+        id,
+        serde_json::from_value(json!({"user_id":"member","role":"commenter"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let snapshot = boards::snapshot(&mut tx, Some(&f.owner), id).await.unwrap();
+    let observed = serde_json::to_value(
+        requests::context(
+            &mut tx,
+            Some(&f.owner),
+            id,
+            serde_json::from_value(json!({
+                "version":board.version,"context_key":snapshot.context_key,"selection":["preview"]
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let attempt = Uuid::new_v4();
+    let input = || {
+        serde_json::from_value(json!({
+        "version":board.version,"attempt":attempt,"selection":["preview"],
+        "observed_context":observed["key"],"message":"Check this","discussion":{"name":"impersonation"}
+    })).unwrap()
+    };
+    assert!(matches!(
+        requests::send(
+            &mut tx,
+            Some(&f.owner),
+            requests::SendAuthority::default(),
+            Some(&f.member),
+            id,
+            input()
+        )
+        .await,
+        Err(requests::SendError::Store(StoreError::Forbidden))
+    ));
+    assert!(matches!(
+        requests::send(
+            &mut tx,
+            Some(&f.member),
+            requests::SendAuthority::default(),
+            Some(&f.owner),
+            id,
+            input()
+        )
+        .await,
+        Err(requests::SendError::Store(StoreError::NotFound))
+    ));
+    assert_eq!(
+        boards::snapshot(&mut tx, Some(&f.owner), id)
+            .await
+            .unwrap()
+            .summary
+            .version,
+        board.version
+    );
+
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    let receipt = requests::send(
+        &mut tx,
+        Some(&f.member),
+        requests::SendAuthority::default(),
+        Some(&f.owner),
+        id,
+        input(),
+    )
+    .await
+    .unwrap();
+    let destination = serde_json::to_value(&receipt).unwrap();
+    let thread = destination["canvas_thread"].as_str().unwrap();
+    let snapshot = boards::snapshot(&mut tx, Some(&f.member), id)
+        .await
+        .unwrap();
+    let object = snapshot
+        .objects
+        .iter()
+        .find(|object| object.id == thread)
+        .unwrap();
+    let object = serde_json::to_value(object).unwrap();
+    assert_eq!(object["messages"][0]["name"], "member");
+    assert_eq!(object["revision"], f.rev);
+    let author = boards::discussions::identity(id, Some(&f.member), None).unwrap();
+    let rights =
+        boards::discussions::permissions(&mut tx, id, &snapshot.objects, Some(&author), false)
+            .await
+            .unwrap();
+    assert_eq!(
+        serde_json::to_value(&rights[thread]).unwrap(),
+        json!({"messages":[0],"thread":true})
+    );
+
+    sqlx::query("DELETE FROM artifact_grants WHERE review=? AND user_id='member'")
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        requests::list(&mut tx, Some(&f.member), id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        requests::retry(&mut tx, Some(&f.member), false, id, &input(), None).await,
+        Err(StoreError::NotFound)
+    ));
+}
+
+#[tokio::test]
+async fn board_authorship_survives_redaction_and_foreign_replies_require_management() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Discussion"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let id = &board.id;
+    let update = |v, o| serde_json::from_value(json!({"version":v,"put":[o]})).unwrap();
+    let remove =
+        |v| serde_json::from_value(json!({"version":v,"remove":["conversation"]})).unwrap();
+    let grant = |role| serde_json::from_value(json!({"user_id":"member","role":role})).unwrap();
+    boards::update_grant(&mut tx, &f.owner, id, grant("commenter"))
+        .await
+        .unwrap();
+    let first = json!({"id":"conversation","kind":"thread","x":1,"y":2,"w":24,"h":24,"messages":[{"id":"question","name":"me","text":"Where?"}]});
+    let saved = boards::mutate(&mut tx, Some(&f.member), id, update(1, first.clone()), None)
+        .await
+        .unwrap();
+    let mut item = serde_json::to_value(&saved.objects[0]).unwrap();
+    item["messages"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"reply","name":"me","text":"Here"}));
+    let saved = boards::mutate(&mut tx, Some(&f.owner), id, update(2, item), None)
+        .await
+        .unwrap();
+    let item = serde_json::to_value(&saved.objects[0]).unwrap();
+    let redact = |i: usize| {
+        let mut redacted = item.clone();
+        redacted["messages"][i]["text"] = json!("");
+        redacted["messages"][i]["deleted"] = json!(true);
+        redacted
+    };
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.member), id, update(3, redact(1)), None).await,
+        Err(StoreError::Forbidden)
+    ));
+    boards::mutate(&mut tx, Some(&f.member), id, update(3, redact(0)), None)
+        .await
+        .unwrap();
+    boards::update_grant(&mut tx, &f.owner, id, grant("editor"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.member), id, remove(4), None).await,
+        Err(StoreError::Forbidden)
+    ));
+    boards::mutate(&mut tx, Some(&f.owner), id, remove(4), None)
+        .await
+        .unwrap();
+    boards::update_grant(&mut tx, &f.owner, id, grant("commenter"))
+        .await
+        .unwrap();
+    boards::mutate(&mut tx, Some(&f.member), id, update(5, first), None)
+        .await
+        .unwrap();
+    boards::mutate(&mut tx, Some(&f.member), id, remove(6), None)
+        .await
+        .unwrap();
 }

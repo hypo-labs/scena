@@ -473,6 +473,12 @@
       --phone-drawer-height: var(--shell-height, 100dvh);
       border-radius: 0;
     }
+    .inbox-drawer:modal[data-page="delete"] {
+      inset: auto 0 max(0px, calc(100dvh - var(--shell-height, 100dvh) - var(--shell-offset, 0px)));
+      height: auto;
+      max-height: var(--shell-height, 100dvh);
+      border-radius: 14px 14px 0 0;
+    }
     [data-keyboard="true"] .inbox-drawer {
       --inbox-content-min: 3.75rem;
       --inbox-scroll-chain: auto;

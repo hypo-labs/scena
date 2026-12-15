@@ -1,3 +1,6 @@
+mod board_reviews;
+mod board_share;
+mod boards;
 mod guest;
 mod hosted;
 pub(crate) mod hosted_access;
@@ -10,7 +13,10 @@ pub use hosted::serve_hosted;
 use crate::{
     owner::{Owner, lock_file},
     sources::Sources,
-    store::{Actor, Attachment, Attempt, ReplyAttempt, Store, StoreError, Thread},
+    store::{
+        Actor, Attachment, Attempt, ReplyAttempt, Store, StoreError, Thread,
+        thread_deletion::{DeleteThreadContent, ThreadDeletion},
+    },
     tailnet::{self, Node},
 };
 use anyhow::{Context, Result};
@@ -75,6 +81,7 @@ struct Service {
     shutdown: watch::Sender<bool>,
     tailnet_links: Mutex<HashMap<String, TailnetLink>>,
     shares: guest::Shares,
+    board_presence: boards::PresenceRooms,
 }
 
 struct TailnetLink {
@@ -407,7 +414,57 @@ fn can_write(app: &Service, id: &str, headers: &HeaderMap) -> bool {
     })
 }
 
-async fn review(State(app): State<App>, Path(id): Path<String>) -> Response {
+async fn list_reviews(
+    State(app): State<App>,
+) -> Result<Json<Vec<crate::store::ReviewSummary>>, StoreError> {
+    Ok(Json(app.store.list_reviews().await?))
+}
+
+async fn thumbnail(
+    State(app): State<App>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, Response> {
+    app.sources
+        .reconcile(&app.store, &id, false)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
+    let review = app
+        .store
+        .snapshot(&id)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let proof = app.owner.preview_proof(&review.artifact, &review.revision);
+    Ok(Json(
+        serde_json::json!({"url":format!("{}?reload={proof}", review.preview)}),
+    ))
+}
+
+async fn export_review(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&headers, &app) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match app.store.export_html(&id).await {
+        Ok((title, html)) => hosted::artifact_download(&title, html),
+        Err(error) => error.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ReviewQuery {
+    board: Option<Uuid>,
+}
+
+async fn review(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(query): Query<ReviewQuery>,
+    shared: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
+) -> Response {
     if app.sources.reconcile(&app.store, &id, false).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
@@ -415,6 +472,18 @@ async fn review(State(app): State<App>, Path(id): Path<String>) -> Response {
         Ok(mut review) => {
             let proof = app.owner.preview_proof(&review.artifact, &review.revision);
             review.preview.push_str(&format!("?reload={proof}"));
+            let access = if let Some(Extension(role)) = shared {
+                board_reviews::shared_deletion(role, &headers, &id)
+            } else if can_write(&app, &id, &headers)
+                || query.board.is_some_and(|board| {
+                    can_write(&app, &format!("board-author/{board}"), &headers)
+                })
+            {
+                ThreadDeletion::local_author()
+            } else {
+                ThreadDeletion::default()
+            };
+            access.annotate(&mut review);
             Json(review).into_response()
         }
         Err(e) => e.into_response(),
@@ -470,7 +539,7 @@ async fn create(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    guest: Option<Extension<guest::WriteGranted>>,
+    guest: Option<Extension<guest::GuestActor>>,
     input: Result<Json<Attempt>, JsonRejection>,
 ) -> Response {
     if guest.is_none() && !can_write(&app, &id, &headers) {
@@ -629,11 +698,44 @@ async fn attach(
     }
 }
 
+fn browser_author_key(headers: &HeaderMap) -> Option<Uuid> {
+    let mut values = headers.get_all("x-scena-author").iter();
+    let key = Uuid::parse_str(values.next()?.to_str().ok()?).ok()?;
+    (values.next().is_none()
+        && key.get_version_num() == 4
+        && key.get_variant() == uuid::Variant::RFC4122)
+        .then_some(key)
+}
+
+async fn delete_thread_content(
+    State(app): State<App>,
+    Path((id, thread)): Path<(String, String)>,
+    guest: Option<Extension<guest::GuestActor>>,
+    headers: HeaderMap,
+    Json(input): Json<DeleteThreadContent>,
+) -> Result<StatusCode, StoreError> {
+    let access = if let Some(Extension(grant)) = guest {
+        ThreadDeletion::for_actor(&grant.0)
+    } else if can_write(&app, &id, &headers) {
+        ThreadDeletion::local_author()
+    } else {
+        return Err(StoreError::Unauthorized);
+    };
+    if app
+        .store
+        .delete_thread_content(&id, &thread, input, access)
+        .await?
+    {
+        let _ = app.updates.send(id);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn reply(
     State(app): State<App>,
     Path((id, thread)): Path<(String, String)>,
     headers: HeaderMap,
-    guest: Option<Extension<guest::WriteGranted>>,
+    guest: Option<Extension<guest::GuestActor>>,
     input: Result<Json<ReplyAttempt>, JsonRejection>,
 ) -> Response {
     if guest.is_none() && !can_write(&app, &id, &headers) {
@@ -878,6 +980,10 @@ fn review_routes() -> Router<App> {
         .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
         .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
         .route(
+            "/api/reviews/{id}/threads/{thread}/delete",
+            post(delete_thread_content),
+        )
+        .route(
             "/api/reviews/{id}/threads/{thread}/{action}",
             post(lifecycle),
         )
@@ -920,16 +1026,28 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         shutdown,
         tailnet_links: Mutex::new(HashMap::new()),
         shares: guest::Shares::default(),
+        board_presence: boards::PresenceRooms::default(),
     });
     let watcher = app.clone();
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });
     let routes = review_routes()
+        .merge(board_reviews::routes())
         .merge(guest::owner_routes())
+        .merge(boards::local(app.clone()))
+        .route("/", get(async || hosted::shell_html("local", "")))
+        .route(
+            "/boards/{id}",
+            get(async || hosted::shell_html("local", "")),
+        )
+        .route("/api/reviews", get(list_reviews))
+        .route("/api/reviews/{id}/thumbnail", get(thumbnail))
+        .route("/api/reviews/{id}/export", get(export_review))
         .route(
             "/owner/identity/{nonce}",
             get(async |State(app): State<App>, Path(nonce): Path<String>| app.owner.proof(&nonce)),
         )
         .route("/owner/register", post(register))
+        .route("/owner/boards/{id}/tailnet", post(board_share::expose))
         .route("/owner/reviews/{id}", post(recover))
         .route("/owner/tailnet/{id}", post(expose_tailnet))
         .route("/owner/reviews/{id}/threads", post(comment_as_agent))

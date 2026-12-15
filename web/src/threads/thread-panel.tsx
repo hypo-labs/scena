@@ -1,13 +1,13 @@
 import { Menu } from '@base-ui/react/menu'
 import { useRef } from 'react'
-import type { ReactNode, Ref, RefObject } from 'react'
+import type { CSSProperties, ReactNode, Ref, RefObject } from 'react'
 import { targetStates } from '../preview/use-preview-bridge'
 import type { TargetGeometry } from '../preview/preview-protocol'
 import { guest } from '../review/guest-access'
 import { actorRoles } from '../review/use-review'
 import type { Actor, Snapshot, Thread } from '../review/use-review'
 import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass, Icon, IconButton, PanelFilters, ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
+import { buttonClass, Icon, IconButton, PanelFilters, PanelSearch, ReviewButton } from '../ui/review-controls'
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
@@ -17,8 +17,10 @@ export type NumberedThread = { thread: Thread, number: number }
 export type Filter = Thread['lifecycle']
 export type DrawerSize = 'medium' | 'expanded'
 
-const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
+export const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
   'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[var(--drawer-gutter)] pt-2 pb-3 [scrollbar-width:thin] phone:pt-3'
+export const drawerClass = 'inbox-drawer pointer-events-auto flex min-h-0 flex-col rounded-surface ' +
+  'border border-solid border-border bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]'
 
 type Pane =
   | {
@@ -30,7 +32,9 @@ type Pane =
       page: 'conversation', thread: Thread, review: Snapshot, replies: ReturnType<typeof useReplyComposer>,
       pending: boolean, canReplace: boolean, manualReference: boolean,
       onCopy: (reference: string) => void, onReveal: () => void, onReplace: () => void, onLifecycle: () => void,
+      onDeleteThread?: () => void, onDeleteMessage?: (id?: string) => void,
     }
+  | { page: 'delete', count: number, pending: boolean, onCancel: () => void, onConfirm: () => void }
   | { page: 'compose', composer: ReturnType<typeof useCommentComposer>, onPick: () => void }
   | {
       page: 'replace', thread: Thread, pick: Pick | null, pending: boolean, canPick: boolean, onPick: () => void,
@@ -38,9 +42,11 @@ type Pane =
     }
 
 type ThreadPanelProps = {
+  id?: string
   pane: Pane
   size: DrawerSize
   modal: boolean
+  style?: CSSProperties
   number?: number
   feedback: ReactNode
   drawerRef: RefObject<HTMLDialogElement | null>
@@ -48,33 +54,38 @@ type ThreadPanelProps = {
   geometry: ReadonlyMap<string, TargetGeometry>
   canWrite: boolean
   canManageThreads: boolean
+  agentRequest?: ReactNode
+  requestStatus?: ReactNode
+  onSend?: (thread: string, opener: HTMLButtonElement) => void
   onBack: () => void
   onClose: () => void
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
+    pane.page === 'delete' ? 'Delete thread?' :
     threadTitle(pane.thread.original_target)
   const conversation = pane.page === 'conversation'
   const attachment = conversation ? geometry.get(pane.thread.thread) : undefined
   const titleLabel = conversation && number ? `Thread #${number}: ${targetTitle}` : undefined
-  const title = <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle} aria-label={titleLabel}
+  const titleId = id === 'inbox-drawer' ? 'inbox-title' : id + '-title'
+  const title = <h1 ref={headingRef} id={titleId} tabIndex={-1} title={targetTitle} aria-label={titleLabel}
     className={'inbox-heading m-0 min-w-0 outline-none ' + (conversation
       ? 'truncate px-[var(--drawer-gutter)] pb-2 phone:px-2'
       : 'flex-1 line-clamp-2')}>
     {targetTitle}
   </h1>
-  return <dialog ref={drawerRef} id="inbox-drawer" role={modal ? undefined : 'complementary'}
-    aria-labelledby="inbox-title" data-review-occluder data-size={size} data-page={pane.page}
+  return <dialog ref={drawerRef} id={id} role={modal ? undefined : 'complementary'}
+    aria-labelledby={titleId} data-ui data-review-occluder data-size={size} data-page={pane.page}
     onCancel={event => { event.preventDefault(); onClose() }}
     onClick={event => {
       if (modal && event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
     }}
-    className="inbox-drawer pointer-events-auto flex min-h-0 flex-col rounded-surface border border-solid border-border bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]">
-    <div aria-hidden="true" className="hidden h-5 shrink-0 touch-none cursor-ns-resize place-items-center phone:grid"
+    className={drawerClass} style={style}>
+    {pane.page !== 'delete' && <div aria-hidden="true" className="hidden h-5 shrink-0 touch-none cursor-ns-resize place-items-center phone:grid"
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = { id: event.pointerId, y: event.clientY }
@@ -87,68 +98,88 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
       }}
       onPointerCancel={() => { drag.current = null }}>
       <span className="h-1 w-[34px] rounded-control bg-border" />
-    </div>
+    </div>}
     <header className="shrink-0 phone:border-0 phone:border-b phone:border-solid phone:border-border">
-      <div className="flex min-h-[48px] items-center gap-1 ps-[var(--drawer-gutter)] pe-2 phone:gap-0 phone:ps-2 phone:pe-1">
+      <div className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1 phone:gap-0 phone:ps-2 phone:pe-1">
         {pane.page !== 'list' && <IconButton icon="left"
-          label={pane.page === 'replace' ? 'Back to conversation' : 'Back to inbox'}
+          label={pane.page === 'replace' || pane.page === 'delete' ? 'Back to conversation' : 'Back to inbox'}
           className="-ms-2 me-0.5" onClick={onBack} />}
         {conversation ? <>
           <div className="flex-1" />
-          {attachment?.status === 'ambiguous' && <UnconfirmedLocation />}
+          <IconButton icon="locate" label="Show on artifact" title="Show on artifact" onClick={pane.onReveal} />
+          {onSend && <IconButton data-agent-opener icon="send" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
+            onClick={event => onSend(pane.thread.thread, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
         </> : title}
-        {modal && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
+        {modal && pane.page !== 'delete' && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
           label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
           onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
         <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
       </div>
       {conversation && title}
     </header>
-    {feedback}
+    {!conversation && feedback}
     {pane.page === 'list' && <InboxList {...pane} />}
     {pane.page === 'conversation' && <Conversation key={pane.thread.thread} {...pane} canWrite={canWrite}
-      attachment={attachment} />}
+      attachment={attachment} agentRequest={agentRequest} requestStatus={requestStatus} feedback={feedback}
+      container={modal ? drawerRef : undefined} />}
     {pane.page === 'compose' && <CommentComposer composer={pane.composer} scrollClass={drawerScroll}
       onPick={pane.onPick} />}
     {pane.page === 'replace' && <ReplacementDraft {...pane} />}
+    {pane.page === 'delete' && <DeleteConfirmation {...pane} />}
   </dialog>
 }
 
 function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpen }:
   Extract<Pane, { page: 'list' }>) {
+  return <InboxItems filter={filter} query={query} scrollRef={scrollRef} onFilter={onFilter} onQuery={onQuery}
+    onOpen={onOpen} rows={threads.map(({ thread }) => ({ item: thread, id: thread.thread, filter: thread.lifecycle,
+      body: thread.deleted ? deletedMessage : thread.body, context: [targetName(thread.original_target), thread.original_target.quote,
+        targetName(thread.current_target), thread.current_target.quote, ...thread.replies.map(reply => reply.body)] }))} />
+}
+
+type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[], source?: string, detail?: ReactNode }
+
+export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuery, onOpen, children }: {
+  filter: Filter
+  query: string
+  rows: InboxRow<T>[]
+  scrollRef?: Ref<HTMLDivElement>
+  onFilter: (filter: Filter) => void
+  onQuery: (query: string) => void
+  onOpen: (item: T, opener: HTMLButtonElement) => void
+  children?: ReactNode
+}) {
   const search = query.trim().toLocaleLowerCase()
-  const matches = threads.filter(({ thread }) => {
-    if (thread.lifecycle !== filter) return false
+  const matches = rows.filter(row => {
+    if (row.filter !== filter) return false
     if (!search) return true
-    return [targetName(thread.original_target), thread.original_target.quote, targetName(thread.current_target),
-      thread.current_target.quote, thread.body, ...thread.replies.map(reply => reply.body)]
-      .some(text => text.toLocaleLowerCase().includes(search))
+    return [row.body, ...row.context].some(text => text.toLocaleLowerCase().includes(search))
   })
-  const openCount = threads.filter(({ thread }) => thread.lifecycle === 'open').length
+  const openCount = rows.filter(row => row.filter === 'open').length
   return <div ref={scrollRef} className={drawerScroll}>
-    <label className="relative mb-1.5 block">
-      <span className="sr-only">Search threads</span>
-      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"><Icon name="search" /></span>
-      <input type="search" className="review-field min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
-        placeholder="Search threads…" autoComplete="off" value={query} onChange={event => onQuery(event.target.value)} />
-    </label>
+    <PanelSearch label="Search threads" value={query} onChange={onQuery} />
     <PanelFilters<Filter> label="Thread status" current={filter} onChange={onFilter} className="mb-1"
       options={[
         { value: 'open', label: 'Open', count: openCount },
-        { value: 'resolved', label: 'Resolved', count: threads.length - openCount },
+        { value: 'resolved', label: 'Resolved', count: rows.length - openCount },
       ]} />
     {matches.length ? <ul className="m-0 list-none p-0">
-      {matches.map(({ thread }) =>
-        <li key={thread.thread} className="border-0 border-solid border-border [&+li]:border-t">
-          <ReviewButton data-thread-row={thread.thread} onClick={event => onOpen(thread, event.currentTarget)}
+      {matches.map(row =>
+        <li key={row.id} className="border-0 border-solid border-border [&+li]:border-t">
+          <ReviewButton data-thread-row={row.id} onClick={event => onOpen(row.item, event.currentTarget)}
             className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
-            <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{thread.body}</span>
+            <span className="min-w-0">
+              {row.source && <span className="block truncate text-xs text-muted">{row.source}</span>}
+              <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{row.body}</span>
+              {row.detail}
+            </span>
             <span className="text-muted"><Icon name="right" /></span>
           </ReviewButton>
         </li>)}
     </ul> : <p className="my-2 text-muted">{search ? 'No matching conversations.' : `No ${filter} threads.`}</p>}
+    {children}
   </div>
 }
 
@@ -159,46 +190,116 @@ function ResolveButton({ thread, pending, onClick }: { thread: Thread, pending: 
     disabled={pending} onClick={onClick} />
 }
 
-function ThreadActions({ thread, review, showReplace, canReplace, container, onCopy, onReveal, onReplace }:
+const deletedMessage = 'Message deleted'
+const deleteItem = menuItem + ' text-[var(--margin-rust)]'
+
+function ThreadActions({ thread, review, showReplace, canReplace, container, onCopy, onReplace, pending, onDeleteThread }:
   Extract<Pane, { page: 'conversation' }> & { showReplace: boolean, container?: RefObject<HTMLDialogElement | null> }) {
   return <Menu.Root>
     <Menu.Trigger className={buttonClass + ' inline-flex items-center justify-center px-0'} aria-label="Thread actions">
       <Icon name="more" />
     </Menu.Trigger>
     <Menu.Portal container={container}>
-      <Menu.Positioner side="bottom" sideOffset={3} align="end" className="z-20">
+      <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
         <Menu.Popup className={menuPopup}>
-          <Menu.Item className={menuItem} onClick={onReveal}>Show on artifact</Menu.Item>
           <Menu.Item className={menuItem} onClick={() => onCopy(review.review + '/' + thread.thread)}>Copy reference</Menu.Item>
           {!guest && showReplace &&
             <Menu.Item className={menuItem} disabled={!canReplace} onClick={onReplace}>Replace attachment</Menu.Item>
           }
+          {onDeleteThread && <Menu.Item className={deleteItem} disabled={pending} onClick={onDeleteThread}>
+            Delete thread
+          </Menu.Item>}
         </Menu.Popup>
       </Menu.Positioner>
     </Menu.Portal>
   </Menu.Root>
 }
 
-function Conversation({ thread, review, replies, canWrite, attachment, manualReference }:
-  Extract<Pane, { page: 'conversation' }> & { canWrite: boolean, attachment?: TargetGeometry }) {
+export function MessageActions({ onDelete, pending, reply, container, wholeThread }: {
+  wholeThread?: boolean
+  onDelete: () => void, pending: boolean, reply?: boolean, container?: RefObject<HTMLDialogElement | null>,
+}) {
+  return <Menu.Root>
+    <Menu.Trigger className={buttonClass + ' inline-flex items-center justify-center px-0'}
+      aria-label={wholeThread ? 'Thread actions' : reply ? 'Reply actions' : 'Comment actions'}>
+      <Icon name="more" />
+    </Menu.Trigger>
+    <Menu.Portal container={container}>
+      <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
+        <Menu.Popup className={menuPopup}>
+          <Menu.Item className={deleteItem} disabled={pending} onClick={onDelete}>
+            {wholeThread ? 'Delete thread' : 'Delete message'}
+          </Menu.Item>
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>
+}
+
+export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extract<Pane, { page: 'delete' }>) {
+  return <>
+    <div className={drawerScroll}>
+      <p className="my-1 text-[.9375rem]">This permanently deletes {count} {count === 1 ? 'message' : 'messages'}.</p>
+    </div>
+    <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
+      <ReviewButton onClick={onCancel} disabled={pending}>Cancel</ReviewButton>
+      <ReviewButton primary onClick={onConfirm} disabled={pending}>{pending ? 'Deleting thread…' : 'Delete thread'}</ReviewButton>
+    </div>
+  </>
+}
+
+function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest, requestStatus, feedback, onDeleteMessage, pending, container }:
+  Extract<Pane, { page: 'conversation' }> & {
+    canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode, requestStatus?: ReactNode, feedback: ReactNode,
+    container?: RefObject<HTMLDialogElement | null>,
+  }) {
+  const resolution = <ResolutionStatus resolved={thread.lifecycle === 'resolved'} actor={thread.status_actor} />
   return <>
     <div className={drawerScroll}>
       {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
-      {thread.lifecycle === 'resolved' && <p className="my-1 text-xs text-muted">
-        {thread.status_actor ? `Resolved by ${actorName(thread.status_actor)}` : 'Resolved'}
-      </p>}
+      <div role="status">
+        {attachment?.status === 'ambiguous' && <div className="mb-2 rounded-control border border-solid border-border bg-field px-2.5 py-2">
+          <UnconfirmedLocation approximate={!!attachment.box} />
+        </div>}
+      </div>
+      {requestStatus ? <div className="flex min-h-6 items-start gap-2">
+        <div className="min-w-0 pt-1">{resolution}</div>
+        {requestStatus}
+      </div> : resolution}
       {manualReference && <label className="mb-2 grid gap-1 text-xs">Thread reference
         <input className="review-field min-h-11 w-full rounded-control p-2 text-sm phone:text-base touch:text-base"
           readOnly value={review.review + '/' + thread.thread} onFocus={event => event.currentTarget.select()} />
       </label>}
       <article aria-label="Conversation" className="mt-0 mb-2 grid gap-3 phone:gap-5">
-        <Message body={thread.body} date={thread.created_at} actor={thread.actor} />
-        {thread.replies.map(reply => <Message key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor} reply />)}
+        <ConversationMessage body={thread.body} date={thread.created_at} actor={thread.actor} deleted={thread.deleted}
+          actions={thread.can_delete && onDeleteMessage && <MessageActions pending={pending} container={container}
+            onDelete={() => onDeleteMessage()} />} />
+        {thread.replies.map(reply => <ConversationMessage key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor}
+          reply deleted={reply.deleted} actions={reply.can_delete && onDeleteMessage && <MessageActions pending={pending}
+            reply container={container} onDelete={() => onDeleteMessage(reply.id)} />} />)}
       </article>
     </div>
-    {canWrite && <ReplyComposer thread={thread.thread} composer={replies} />}
+    {feedback}
+    {agentRequest ?? (canWrite && <ReplyComposer thread={thread.thread} composer={replies} />)}
   </>
+}
+
+export function UnconfirmedLocation({ approximate = false }: { approximate?: boolean }) {
+  return <span className="flex items-start gap-2 text-xs">
+    <span className="text-[var(--margin-rust)]"><Icon name="locationUnconfirmed" /></span>
+    <span>
+      <strong className="block font-semibold text-ink">{targetStates.ambiguous}</strong>
+      <span className="text-muted">{approximate ? 'The pin shows an approximate location because the target could not be verified.' :
+        'Scena could not find a reliable match for this attachment in the preview.'}</span>
+    </span>
+  </span>
+}
+
+export function ResolutionStatus({ resolved, actor }: { resolved: boolean, actor?: Actor }) {
+  const resolvedLabel = actor ? `Resolved by ${actorName(actor)}` : 'Resolved'
+  const label = resolved ? resolvedLabel : 'Open'
+  return <p role="status" title={label} className="m-0 mb-1 h-4 truncate text-xs leading-4 text-muted">{label}</p>
 }
 
 const displayDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -208,12 +309,15 @@ function actorName(actor?: Actor) {
   return actor?.name || (actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer'])
 }
 
-function Message({ body, date, actor, reply = false }: { body: string, date: string, actor?: Actor, reply?: boolean }) {
-  const timestamp = new Date(date)
+export function ConversationMessage({ body, date, actor, reply = false, deleted = false, actions }: {
+  body: string, date?: string, actor?: Actor, reply?: boolean, deleted?: boolean, actions?: ReactNode,
+}) {
+  const timestamp = date ? new Date(date) : undefined
   const role = actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer']
   const name = actorName(actor)
   const agent = actor?.role === 'agent'
-  return <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2.5">
+  return <div className={'grid items-start gap-2.5 ' +
+    (actions ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[auto_minmax(0,1fr)]')}>
     <span aria-hidden="true" className={'grid size-[26px] place-items-center phone:size-8 rounded-full text-[.6875rem] font-bold text-action ' +
       (reply ? 'bg-avatar-alt' : 'bg-avatar')}>
       {agent ? <Icon name="agent" /> : name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()}
@@ -224,19 +328,22 @@ function Message({ body, date, actor, reply = false }: { body: string, date: str
           <strong className="text-[.875rem]">{name}</strong>
           {actor?.name && !agent && <span className="text-xs text-muted">{role}</span>}
         </div>
-        {Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-xs whitespace-nowrap text-muted">
+        {timestamp && Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-xs whitespace-nowrap text-muted">
           {displayDate.format(timestamp)}
         </time>}
       </header>
-      <p className="mt-0.5 mb-0 text-[.9375rem] leading-[1.44] whitespace-pre-wrap">{body}</p>
+      <p className={'mt-0.5 mb-0 text-[.9375rem] leading-[1.44] whitespace-pre-wrap' + (deleted ? ' text-muted italic' : '')}>
+        {deleted ? deletedMessage : body}
+      </p>
     </div>
+    {actions}
   </div>
 }
 
 function ReplacementDraft({ thread, pick, pending, canPick, onPick, onConfirm }: Extract<Pane, { page: 'replace' }>) {
   return <>
     <div className={drawerScroll}>
-      <blockquote className="m-0 whitespace-pre-wrap">{thread.body}</blockquote>
+      <blockquote className="m-0 whitespace-pre-wrap">{thread.deleted ? deletedMessage : thread.body}</blockquote>
       <p className="my-2 rounded-control bg-field px-2.5 py-2 text-[.8rem]">
         {pick ? pick.target.quote || targetName(pick.target) : pickPrompt}
       </p>

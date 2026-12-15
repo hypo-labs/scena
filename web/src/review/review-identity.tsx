@@ -10,9 +10,9 @@ function storedName() {
   catch { return null }
 }
 
-export function useReviewIdentity() {
+export function useReviewIdentity(showOnFirstUse = true) {
   const [saved, setSaved] = useState(storedName)
-  const [editing, setEditing] = useState(saved === null)
+  const [editing, setEditing] = useState(showOnFirstUse && saved === null)
 
   function save(value: string) {
     const name = value.trim()
@@ -37,8 +37,8 @@ export function DisplayNameDialog({ open, name, container, finalFocus, onSave, o
   const input = useRef<HTMLInputElement>(null)
   return <Dialog.Root open={open} onOpenChange={next => { if (!next) onClose() }}>
     <Dialog.Portal container={container} className="contents">
-      <Dialog.Backdrop className="identity-backdrop fixed inset-0 z-30" />
-      <Dialog.Viewport className="absolute inset-0 z-30 grid place-items-center overflow-auto p-4">
+      <Dialog.Backdrop data-ui className="identity-backdrop fixed inset-0 z-30" />
+      <Dialog.Viewport data-ui className="absolute inset-0 z-30 grid place-items-center overflow-auto p-4">
         <Dialog.Popup className="identity-popup w-full max-w-[400px] rounded-surface border border-solid border-border bg-panel p-4 outline-none"
           initialFocus={type => type === 'touch' || window.matchMedia('(pointer: coarse)').matches ? true : input.current}
           finalFocus={finalFocus}>

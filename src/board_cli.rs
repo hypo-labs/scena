@@ -1,0 +1,1079 @@
+mod chromium;
+mod inspect;
+mod peer;
+mod requests;
+
+use crate::{owner, remote::Remote, terminal};
+use anyhow::{Context, Result, ensure};
+use axum::http::{Method, StatusCode};
+use clap::{Args, Subcommand, ValueEnum};
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsStr,
+    io::{Write, stdout},
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Duration,
+};
+use uuid::Uuid;
+
+#[derive(Subcommand)]
+pub(crate) enum BoardCommand {
+    /// Create an empty board.
+    Create {
+        title: String,
+        /// Organization for an authenticated hosted board.
+        #[arg(long)]
+        organization: Option<Uuid>,
+    },
+    /// List boards available to the current profile.
+    List,
+    /// Open a board in the desktop browser and print its URL.
+    Open {
+        board: Uuid,
+        #[arg(long)]
+        no_browser: bool,
+    },
+    /// Share a local board with someone on your Tailnet.
+    Share {
+        board: Uuid,
+        #[arg(long, required = true)]
+        tailnet: bool,
+        #[arg(long, value_enum, default_value = "viewer")]
+        role: Role,
+    },
+    /// Publish a copy including HTML, board threads and attached screenshots.
+    Publish {
+        board: Uuid,
+        /// Destination organization on an authenticated server.
+        #[arg(long)]
+        organization: Option<Uuid>,
+    },
+    /// Read the complete board state as JSON.
+    #[command(alias = "show")]
+    Read { board: Uuid },
+    /// Inspect board objects, artifact elements, and threads in an area.
+    Inspect {
+        board: Uuid,
+        #[command(flatten)]
+        area: inspect::Area,
+        /// Also write a fresh render to this PNG file.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Render a board area as PNG or download saved live context.
+    Capture {
+        board: Uuid,
+        #[command(flatten)]
+        area: inspect::Area,
+        /// Download the live PNG saved on this board object.
+        #[arg(long, conflicts_with_all = ["object", "region", "session", "zoom", "clean"])]
+        context: Option<String>,
+        /// Write PNG to a file. Omit to write PNG bytes to stdout.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Wait for changes and write one JSON snapshot per line.
+    Watch {
+        board: Uuid,
+        /// Wait until the board reaches a version greater than this one.
+        #[arg(long)]
+        after: Option<u64>,
+        /// Keep watching after writing a snapshot.
+        #[arg(long)]
+        follow: bool,
+    },
+    /// Send board feedback to an agent and consume its queue.
+    Requests {
+        #[command(subcommand)]
+        command: requests::RequestCommand,
+    },
+    /// Reply to a canvas conversation as an agent.
+    Reply {
+        /// Canvas reference in BOARD_ID/THREAD_ID form.
+        thread: String,
+        #[arg(long)]
+        body: String,
+        /// Reuse this UUID when retrying the same reply.
+        #[arg(long)]
+        attempt: Option<Uuid>,
+    },
+    /// Apply a JSON board update using an explicit expected version.
+    Apply {
+        board: Uuid,
+        /// File with version, put, and remove. Use - to read stdin.
+        file: PathBuf,
+    },
+    /// Add an existing review or a portable HTML file to the board.
+    Add {
+        board: Uuid,
+        /// Review ID or path to a portable HTML file.
+        artifact: PathBuf,
+        #[command(flatten)]
+        position: Position,
+        #[arg(long, default_value_t = 640.0, value_parser = positive_number)]
+        width: f64,
+        #[arg(long, default_value_t = 480.0, value_parser = positive_number)]
+        height: f64,
+        #[command(flatten)]
+        change: Change,
+    },
+    /// Add a note at a position on the board.
+    Note {
+        board: Uuid,
+        text: String,
+        #[command(flatten)]
+        position: Position,
+        #[arg(long)]
+        color: Option<String>,
+        #[command(flatten)]
+        change: Change,
+    },
+    /// Move a board object to a position.
+    Move {
+        board: Uuid,
+        object: String,
+        #[command(flatten)]
+        position: Position,
+        #[command(flatten)]
+        change: Change,
+    },
+    /// Connect two board objects.
+    Connect {
+        board: Uuid,
+        from: String,
+        to: String,
+        #[arg(long)]
+        color: Option<String>,
+        #[command(flatten)]
+        change: Change,
+    },
+    /// Remove one or more board objects.
+    Remove {
+        board: Uuid,
+        #[arg(required = true)]
+        objects: Vec<String>,
+        #[command(flatten)]
+        change: Change,
+    },
+    /// Join or update a short-lived agent session on the board.
+    Join {
+        board: Uuid,
+        #[arg(long)]
+        session: Option<Uuid>,
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        activity: Option<String>,
+        /// Refresh the session until the command stops.
+        #[arg(long)]
+        follow: bool,
+    },
+    /// Set the cursor and camera for an agent session.
+    Focus {
+        board: Uuid,
+        session: Uuid,
+        #[command(flatten)]
+        position: Position,
+        /// Camera zoom. Omit to update only the cursor.
+        #[arg(long, value_parser = positive_number)]
+        zoom: Option<f64>,
+        #[arg(long)]
+        activity: Option<String>,
+    },
+    /// Update an agent session's selection. Omit objects to clear it.
+    Select {
+        board: Uuid,
+        session: Uuid,
+        objects: Vec<String>,
+    },
+    /// Remove an agent session from the board.
+    Leave { board: Uuid, session: Uuid },
+    /// Read access for an authenticated hosted board.
+    Access { board: Uuid },
+    /// Grant a person access to an authenticated hosted board.
+    Grant {
+        board: Uuid,
+        user: Uuid,
+        #[arg(value_enum)]
+        role: Role,
+        #[arg(long)]
+        manage_access: bool,
+    },
+    /// Revoke a person's access to an authenticated hosted board.
+    Revoke { board: Uuid, user: Uuid },
+}
+
+#[derive(Args)]
+pub(crate) struct Position {
+    #[arg(long, allow_hyphen_values = true, value_parser = finite_number)]
+    x: f64,
+    #[arg(long, allow_hyphen_values = true, value_parser = finite_number)]
+    y: f64,
+}
+
+#[derive(Args)]
+pub(crate) struct Change {
+    /// Require this version of the board before applying the change.
+    #[arg(long)]
+    version: Option<u64>,
+}
+
+#[derive(Clone, ValueEnum)]
+pub(crate) enum Role {
+    Viewer,
+    Commenter,
+    Editor,
+}
+
+impl Role {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Viewer => "viewer",
+            Self::Commenter => "commenter",
+            Self::Editor => "editor",
+        }
+    }
+}
+
+pub(super) fn finite_number(input: &str) -> std::result::Result<f64, String> {
+    input
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| "expected a finite number".into())
+}
+
+pub(super) fn positive_number(input: &str) -> std::result::Result<f64, String> {
+    let value = finite_number(input)?;
+    if value > 0.0 {
+        Ok(value)
+    } else {
+        Err("expected a positive number".into())
+    }
+}
+
+enum Client {
+    Local(owner::Owner),
+    Hosted(Remote),
+    Peer(peer::Peer),
+}
+
+#[derive(Debug)]
+struct RequestStatus {
+    status: StatusCode,
+    detail: Option<String>,
+}
+
+impl std::fmt::Display for RequestStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.detail {
+            Some(detail) => write!(f, "{}: {detail}", self.status),
+            None => self.status.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RequestStatus {}
+
+impl Client {
+    async fn new(profile: &Path, remote: Option<Remote>) -> Result<Self> {
+        match remote {
+            Some(remote) => Ok(Self::Hosted(remote)),
+            None => Ok(Self::Local(owner::start(profile).await?)),
+        }
+    }
+
+    fn origin(&self) -> String {
+        match self {
+            Self::Local(owner) => owner.origin(),
+            Self::Hosted(remote) => remote.base_url().to_owned(),
+            Self::Peer(peer) => peer.origin.clone(),
+        }
+    }
+
+    fn board_url(&self, board: Uuid) -> String {
+        format!("{}/boards/{board}", self.origin())
+    }
+
+    async fn request(&self, method: Method, path: &str, input: Option<Value>) -> Result<Vec<u8>> {
+        let (status, bytes) = match self {
+            Self::Local(owner) => owner.api_request(method, path, input).await?,
+            Self::Peer(peer) => peer.request(method, path, input).await?,
+            Self::Hosted(remote) => {
+                let request = remote.request(method, path);
+                let request = match input {
+                    Some(input) => request.json(&input),
+                    None => request,
+                };
+                let response = request.send().await?;
+                let status = response.status();
+                (status, response.bytes().await?.to_vec())
+            }
+        };
+        if matches!(self, Self::Peer(_)) && !status.is_success() && status != StatusCode::CONFLICT {
+            anyhow::bail!("shared board request failed ({status})");
+        }
+        if !status.is_success() {
+            let message = String::from_utf8_lossy(&bytes);
+            let detail = if status == StatusCode::CONFLICT {
+                let recovery = "board changed; read its latest version and retry";
+                if message.is_empty() {
+                    recovery.to_owned()
+                } else {
+                    format!("{recovery}: {message}")
+                }
+            } else {
+                message.into_owned()
+            };
+            return Err(RequestStatus {
+                status,
+                detail: Some(detail),
+            }
+            .into());
+        }
+        Ok(bytes)
+    }
+
+    async fn get(&self, path: &str) -> Result<Value> {
+        let bytes = self.request(Method::GET, path, None).await?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    async fn post(&self, path: &str, input: Value) -> Result<Value> {
+        let bytes = self.request(Method::POST, path, Some(input)).await?;
+        if bytes.is_empty() {
+            Ok(Value::Null)
+        } else {
+            Ok(serde_json::from_slice(&bytes)?)
+        }
+    }
+
+    async fn read(&self, board: Uuid) -> Result<Value> {
+        let snapshot = self.get(&board_path(board)).await?;
+        if let Self::Peer(peer) = self {
+            peer.bind_reviews(&snapshot)?;
+        }
+        Ok(snapshot)
+    }
+
+    async fn create(&self, title: &str, organization: Option<Uuid>) -> Result<Value> {
+        let mut input = json!({"title": title});
+        if let Some(organization) = organization {
+            input["organization_id"] = json!(organization);
+        }
+        let mut board = self.post("/api/boards", input).await?;
+        board["board_url"] = json!(self.board_url(board_id(&board)?));
+        Ok(board)
+    }
+
+    async fn edit(
+        &self,
+        board: Uuid,
+        version: u64,
+        put: Vec<Value>,
+        remove: Vec<String>,
+    ) -> Result<Value> {
+        self.apply(
+            board,
+            json!({"version":version, "put":put, "remove":remove}),
+        )
+        .await
+    }
+
+    async fn apply(&self, board: Uuid, patch: Value) -> Result<Value> {
+        let session = agent_session()?;
+        let selected: Vec<_> = patch["put"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| o["id"].as_str().map(str::to_owned))
+            .collect();
+        let result = self.post(&board_path(board), patch).await?;
+        // A presence failure must never prompt a retry of an accepted edit.
+        if let Some(session) = session {
+            let mut update = json!({"session":session,"agent":true,"selection":selected,
+                "busy":false,"activity": if selected.is_empty() {"Removed objects"} else {"Updated selection"}});
+            if let Some(id) = selected.first()
+                && let Ok((x, y)) = inspect::object_center(&result, id)
+            {
+                update["x"] = json!(x);
+                update["y"] = json!(y);
+            }
+            let _ = self.presence(board, update).await;
+        }
+        Ok(result)
+    }
+
+    async fn reply(&self, reference: &str, body: &str, attempt: Uuid) -> Result<Value> {
+        let (board, id) = reference
+            .split_once('/')
+            .context("pass BOARD_ID/THREAD_ID")?;
+        let board = Uuid::parse_str(board).context("invalid board ID")?;
+        let text = body.trim();
+        ensure!(
+            !text.is_empty() && text.len() <= 4096,
+            "reply must contain 1 to 4096 bytes"
+        );
+        let snapshot = self.read(board).await?;
+        let mut thread = find_object(&snapshot, id)?.clone();
+        ensure!(thread["kind"] == "thread", "choose a canvas conversation");
+        let messages = thread["messages"]
+            .as_array_mut()
+            .context("missing thread messages")?;
+        let key = attempt.to_string();
+        if let Some(existing) = messages.iter().find(|m| m["id"] == key) {
+            ensure!(
+                existing["text"] == text && existing["agent"] == true,
+                "reply ID already used or deleted"
+            );
+        } else {
+            messages.push(json!({"id":attempt,"text":text,"name":"Agent","agent":true}));
+            self.edit(board, board_version(&snapshot)?, vec![thread], vec![])
+                .await?;
+        }
+        Ok(json!({"thread":reference,"attempt":attempt}))
+    }
+
+    async fn add_object(&self, board: Uuid, version: u64, item: Value) -> Result<Value> {
+        let object_id = item["id"].clone();
+        let snapshot = self.edit(board, version, vec![item], vec![]).await?;
+        Ok(json!({"object_id": object_id, "board": snapshot}))
+    }
+
+    async fn review_id(&self, artifact: &Path, snapshot: &Value) -> Result<Uuid> {
+        if let Some(review) = artifact
+            .to_str()
+            .and_then(|value| Uuid::parse_str(value).ok())
+        {
+            if matches!(self, Self::Peer(_)) {
+                let id = review.to_string();
+                ensure!(
+                    objects(snapshot)?
+                        .iter()
+                        .any(|item| item["review"].as_str() == Some(&id)),
+                    "a shared board can only add reviews already on that board"
+                );
+            }
+            return Ok(review);
+        }
+        match self {
+            Self::Peer(_) => {
+                anyhow::bail!("a shared board can only add reviews already on that board")
+            }
+            Self::Local(owner) => {
+                let absolute = std::path::absolute(artifact)?;
+                let registered = owner
+                    .operation("register", absolute.as_os_str().as_bytes())
+                    .await?;
+                let registration: Value = serde_json::from_str(&registered)?;
+                required_id(&registration, "review")
+            }
+            Self::Hosted(remote) => {
+                let path = crate::portable::registration_path(artifact)?;
+                let document = crate::portable::load(&path)?;
+                let organization = snapshot["organization_id"]
+                    .as_str()
+                    .map(Uuid::parse_str)
+                    .transpose()?;
+                let published = remote
+                    .publish(&document.html, None, None, organization)
+                    .await?;
+                required_id(&published, "review_id")
+            }
+        }
+    }
+
+    async fn presence(&self, board: Uuid, payload: Value) -> Result<()> {
+        self.request(
+            Method::POST,
+            &format!("{}/presence", board_path(board)),
+            Some(payload),
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+fn agent_session() -> Result<Option<Uuid>> {
+    std::env::var("SCENA_BOARD_SESSION")
+        .ok()
+        .map(|raw| Uuid::parse_str(&raw).context("SCENA_BOARD_SESSION must be a session UUID"))
+        .transpose()
+}
+
+fn board_path(board: Uuid) -> String {
+    format!("/api/boards/{board}")
+}
+
+fn required_id(value: &Value, key: &str) -> Result<Uuid> {
+    Ok(Uuid::parse_str(value[key].as_str().with_context(
+        || format!("missing {key} in server response"),
+    )?)?)
+}
+
+fn board_id(value: &Value) -> Result<Uuid> {
+    required_id(value, "id")
+}
+
+fn board_version(value: &Value) -> Result<u64> {
+    value["version"]
+        .as_u64()
+        .context("missing board version in server response")
+}
+
+fn expected_version(board: &Value, change: &Change) -> Result<u64> {
+    let version = board_version(board)?;
+    if let Some(expected) = change.version {
+        ensure!(
+            version == expected,
+            "board changed from version {expected} to {version}"
+        );
+    }
+    Ok(version)
+}
+
+fn objects(board: &Value) -> Result<&[Value]> {
+    Ok(board["objects"]
+        .as_array()
+        .context("missing objects in server response")?)
+}
+
+fn find_object<'a>(board: &'a Value, id: &str) -> Result<&'a Value> {
+    objects(board)?
+        .iter()
+        .find(|object| object["id"].as_str() == Some(id))
+        .with_context(|| format!("object not found: {}", terminal::visible(id)))
+}
+
+fn new_object(kind: &str, x: f64, y: f64, width: f64, height: f64) -> Value {
+    json!({"id": Uuid::new_v4(), "kind": kind, "x": x, "y": y, "w": width, "h": height})
+}
+
+fn print_json(value: &Value) -> Result<()> {
+    let mut out = stdout().lock();
+    writeln!(out, "{value}")?;
+    out.flush()?;
+    Ok(())
+}
+
+impl BoardCommand {
+    pub(crate) async fn run(self, profile: &Path, remote_arg: Option<String>) -> Result<()> {
+        let link = std::env::var(peer::ENV);
+        let client = match link {
+            Ok(link) => {
+                ensure!(
+                    remote_arg.is_none()
+                        && std::env::var("SCENA_REMOTE")
+                            .ok()
+                            .is_none_or(|value| value.trim().is_empty()),
+                    "use SCENA_BOARD_LINK without --remote or SCENA_REMOTE"
+                );
+                ensure!(
+                    !matches!(self, Self::Publish { .. }),
+                    "publishing requires a local board"
+                );
+                Client::Peer(peer::Peer::connect(&link).await?)
+            }
+            Err(std::env::VarError::NotPresent) => {
+                let remote = crate::resolve_remote(remote_arg, profile)?;
+                if let Self::Publish {
+                    board,
+                    organization,
+                } = self
+                {
+                    let remote = remote.context("missing --remote <URL> (or set SCENA_REMOTE)")?;
+                    return print_json(&publish(profile, remote, board, organization).await?);
+                }
+                Client::new(profile, remote).await?
+            }
+            Err(std::env::VarError::NotUnicode(_)) => {
+                anyhow::bail!("SCENA_BOARD_LINK must contain a Scena Tailnet board URL")
+            }
+        };
+        let output = match self {
+            Self::Publish { .. } => unreachable!(),
+            Self::Share {
+                board,
+                tailnet: _,
+                role,
+            } => {
+                let Client::Local(owner) = client else {
+                    anyhow::bail!("Tailnet board sharing requires a local board");
+                };
+                let node = crate::tailnet::resolve(None).await?;
+                let response = owner
+                    .operation_json(
+                        &format!("boards/{board}/tailnet?role={}", role.as_str()),
+                        serde_json::to_value(node)?,
+                    )
+                    .await?;
+                serde_json::from_str(&response)?
+            }
+            Self::Create {
+                title,
+                organization,
+            } => client.create(&title, organization).await?,
+            Self::List => match &client {
+                Client::Peer(peer) => {
+                    let board = client.read(peer.board).await?;
+                    json!([{"id": peer.board, "title": board["title"], "version": board["version"], "created_at": board["created_at"], "updated_at": board["updated_at"]}])
+                }
+                _ => client.get("/api/boards").await?,
+            },
+            Self::Open { board, no_browser } => {
+                let state = client.read(board).await?;
+                let url = client.board_url(board);
+                let mut output = json!({"id": board, "title": state["title"], "board_url": url});
+                let launcher = if let Client::Local(owner) = &client {
+                    let path = owner.publish_board_handoff(profile, board)?;
+                    let link = url::Url::from_file_path(&path)
+                        .map_err(|_| anyhow::anyhow!("invalid board launcher path"))?;
+                    output["launcher_url"] = json!(link.as_str());
+                    Some(path)
+                } else {
+                    None
+                };
+                print_json(&output)?;
+                if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
+                    let destination = match &client {
+                        Client::Peer(peer) => peer.launcher(profile, &url)?.into_os_string(),
+                        Client::Local(_) => launcher.unwrap().into_os_string(),
+                        _ => url.into(),
+                    };
+                    open_browser(&destination);
+                }
+                return Ok(());
+            }
+            Self::Read { board } => client.read(board).await?,
+            Self::Inspect {
+                board,
+                area,
+                output,
+            } => {
+                return inspect::run(&client, board, area, output.as_deref(), true).await;
+            }
+            Self::Capture {
+                board,
+                area,
+                context,
+                output,
+            } => {
+                return match context {
+                    Some(object) => {
+                        inspect::context(&client, board, &object, output.as_deref()).await
+                    }
+                    None => inspect::run(&client, board, area, output.as_deref(), false).await,
+                };
+            }
+            Self::Watch {
+                board,
+                after,
+                follow,
+            } => return watch(&client, board, after, follow).await,
+            Self::Requests { command } => return command.run(&client, profile).await,
+            Self::Reply {
+                thread,
+                body,
+                attempt,
+            } => {
+                client
+                    .reply(&thread, &body, attempt.unwrap_or_else(Uuid::new_v4))
+                    .await?
+            }
+            Self::Apply { board, file } => {
+                let bytes = if file.as_os_str() == OsStr::new("-") {
+                    std::io::read_to_string(std::io::stdin().lock())?
+                } else {
+                    std::fs::read_to_string(&file)
+                        .with_context(|| format!("reading {}", file.display()))?
+                };
+                let update: Value =
+                    serde_json::from_str(&bytes).context("invalid board update JSON")?;
+                board_version(&update)
+                    .context("include the expected version in the board update")?;
+                client.apply(board, update).await?
+            }
+            Self::Add {
+                board,
+                artifact,
+                position,
+                width,
+                height,
+                change,
+            } => {
+                let snapshot = client.read(board).await?;
+                let version = expected_version(&snapshot, &change)?;
+                ensure!(
+                    snapshot["role"] == "editor",
+                    "adding an artifact requires editor access"
+                );
+                let review = client.review_id(&artifact, &snapshot).await?;
+                let mut item = new_object("artifact", position.x, position.y, width, height);
+                item["review"] = json!(review);
+                client.add_object(board, version, item).await?
+            }
+            Self::Note {
+                board,
+                text,
+                position,
+                color,
+                change,
+            } => {
+                let version = expected_version(&client.read(board).await?, &change)?;
+                let mut item = new_object("note", position.x, position.y, 240.0, 160.0);
+                item["text"] = json!(text);
+                if let Some(color) = color {
+                    item["color"] = json!(color);
+                }
+                client.add_object(board, version, item).await?
+            }
+            Self::Move {
+                board,
+                object,
+                position,
+                change,
+            } => {
+                let snapshot = client.read(board).await?;
+                let version = expected_version(&snapshot, &change)?;
+                let mut item = find_object(&snapshot, &object)?.clone();
+                item["x"] = json!(position.x);
+                item["y"] = json!(position.y);
+                client.edit(board, version, vec![item], vec![]).await?
+            }
+            Self::Connect {
+                board,
+                from,
+                to,
+                color,
+                change,
+            } => {
+                let snapshot = client.read(board).await?;
+                let version = expected_version(&snapshot, &change)?;
+                ensure!(from != to, "choose two different board objects");
+                let first = find_object(&snapshot, &from)?;
+                find_object(&snapshot, &to)?;
+                let mut item = new_object(
+                    "connection",
+                    first["x"].as_f64().unwrap_or(0.0),
+                    first["y"].as_f64().unwrap_or(0.0),
+                    0.0,
+                    0.0,
+                );
+                item["from"] = json!(from);
+                item["to"] = json!(to);
+                if let Some(color) = color {
+                    item["color"] = json!(color);
+                }
+                client.add_object(board, version, item).await?
+            }
+            Self::Remove {
+                board,
+                objects: ids,
+                change,
+            } => {
+                let snapshot = client.read(board).await?;
+                let version = expected_version(&snapshot, &change)?;
+                let (detach, remove) = removal_set(&snapshot, ids)?;
+                client.edit(board, version, detach, remove).await?
+            }
+            Self::Join {
+                board,
+                session,
+                name,
+                activity,
+                follow,
+            } => {
+                let resuming = session.is_some();
+                let session = session.unwrap_or_else(Uuid::new_v4);
+                let mut input = json!({"session": session, "agent": true});
+                if name.is_none() && !resuming {
+                    input["name"] = json!("Scena CLI");
+                }
+                if let Some(name) = name {
+                    input["name"] = json!(name);
+                }
+                if let Some(activity) = activity {
+                    input["busy"] = json!(!activity.trim().is_empty());
+                    input["activity"] = json!(activity);
+                }
+                client.presence(board, input.clone()).await?;
+                print_json(&json!({"board": board, "session": session}))?;
+                if follow {
+                    return follow_presence(&client, board, session, input).await;
+                }
+                return Ok(());
+            }
+            Self::Focus {
+                board,
+                session,
+                position,
+                zoom,
+                activity,
+            } => {
+                let mut input =
+                    json!({"session": session, "agent": true, "x": position.x, "y": position.y});
+                if let Some(zoom) = zoom {
+                    input["camera"] = json!({"x": position.x, "y": position.y, "zoom": zoom});
+                }
+                if let Some(activity) = activity {
+                    input["busy"] = json!(!activity.trim().is_empty());
+                    input["activity"] = json!(activity);
+                }
+                client.presence(board, input).await?;
+                json!({"board": board, "session": session})
+            }
+            Self::Select {
+                board,
+                session,
+                objects,
+            } => {
+                let mut update = json!({"session":session, "agent":true, "selection":objects});
+                if let Some(first) = objects.first() {
+                    let snapshot = client.read(board).await?;
+                    let (x, y) = inspect::object_center(&snapshot, first)?;
+                    update["x"] = json!(x);
+                    update["y"] = json!(y);
+                }
+                client.presence(board, update).await?;
+                json!({"board": board, "session": session})
+            }
+            Self::Leave { board, session } => {
+                client
+                    .presence(board, json!({"session": session, "leave": true}))
+                    .await?;
+                json!({"board": board, "session": session})
+            }
+            Self::Access { board } => client.get(&format!("{}/access", board_path(board))).await?,
+            Self::Grant {
+                board,
+                user,
+                role,
+                manage_access,
+            } => {
+                client.post(&format!("{}/access", board_path(board)), json!({"user_id": user, "role": role.as_str(), "manage_access": manage_access})).await?;
+                json!({"board": board, "user_id": user, "role": role.as_str(), "manage_access": manage_access})
+            }
+            Self::Revoke { board, user } => {
+                client
+                    .post(
+                        &format!("{}/access", board_path(board)),
+                        json!({"user_id": user, "role": null}),
+                    )
+                    .await?;
+                json!({"board": board, "user_id": user, "role": null})
+            }
+        };
+        print_json(&output)
+    }
+}
+
+fn open_browser(url: &OsStr) {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    if let Err(error) = Command::new(opener)
+        .arg(url)
+        .env_remove(peer::ENV)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        eprintln!("Browser launch failed: {error}");
+    }
+}
+
+async fn watch(client: &Client, board: Uuid, mut after: Option<u64>, follow: bool) -> Result<()> {
+    loop {
+        let snapshot = client.read(board).await?;
+        let version = board_version(&snapshot)?;
+        if after.is_none_or(|previous| version > previous) {
+            print_json(&snapshot)?;
+            if !follow {
+                return Ok(());
+            }
+            after = Some(version);
+        }
+        tokio::time::sleep(Duration::from_millis(700)).await;
+    }
+}
+
+async fn follow_presence(client: &Client, board: Uuid, session: Uuid, input: Value) -> Result<()> {
+    let signal = tokio::signal::ctrl_c();
+    tokio::pin!(signal);
+    loop {
+        tokio::select! {
+            result = &mut signal => {
+                result?;
+                return client.presence(board, json!({"session": session, "leave": true})).await;
+            }
+            _ = tokio::time::sleep(Duration::from_secs(5)) => {
+                let mut heartbeat = input.clone();
+                heartbeat.as_object_mut().expect("presence payload").remove("activity");
+                heartbeat.as_object_mut().expect("presence payload").remove("busy");
+                client.presence(board, heartbeat).await?;
+            }
+        }
+    }
+}
+
+fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<(Vec<Value>, Vec<String>)> {
+    let items = objects(snapshot)?;
+    let mut seen = HashSet::new();
+    remove.retain(|id| seen.insert(id.clone()));
+    for id in &remove {
+        find_object(snapshot, id)?;
+    }
+    let mut detach = Vec::new();
+    let mut index = 0;
+    while index < remove.len() {
+        let id = remove[index].clone();
+        for item in items {
+            let attached = ["from", "to", "anchor", "frame"]
+                .iter()
+                .any(|key| item[key].as_str() == Some(&id));
+            if attached
+                && let Some(dependent) = item["id"].as_str()
+                && seen.insert(dependent.to_owned())
+            {
+                if item["kind"] == "thread" {
+                    detach.push(inspect::detach_thread(snapshot, item)?);
+                } else {
+                    remove.push(dependent.to_owned());
+                }
+            }
+        }
+        index += 1;
+    }
+    Ok((detach, remove))
+}
+
+async fn publish(
+    profile: &Path,
+    remote: Remote,
+    board: Uuid,
+    organization: Option<Uuid>,
+) -> Result<Value> {
+    let local = Client::new(profile, None).await?;
+    let snapshot = local.read(board).await?;
+    let title = snapshot["title"]
+        .as_str()
+        .context("missing title in local board")?;
+    let mut objects = objects(&snapshot)?.to_vec();
+    let mut images = HashMap::new();
+    for digest in objects.iter().filter_map(|item| item["image"].as_str()) {
+        if !images.contains_key(digest) {
+            let path = format!("{}/images/{digest}", board_path(board));
+            images.insert(
+                digest.to_owned(),
+                local.request(Method::GET, &path, None).await?,
+            );
+        }
+    }
+    let mut screenshots = Vec::new();
+    for item in snapshot["screenshots"].as_array().into_iter().flatten() {
+        let object = item.as_str().context("invalid screenshot reference")?;
+        let path = format!("{}/context/{object}", board_path(board));
+        let png = local.request(Method::GET, &path, None).await?;
+        screenshots.push((object, png));
+    }
+    ensure!(
+        local.read(board).await?["context_key"] == snapshot["context_key"],
+        "board changed while collecting screenshots; retry publication"
+    );
+    let mut artifacts = HashMap::new();
+    let mut published_reviews = Vec::new();
+    let result = async {
+        for object in &mut objects {
+            let Some(review) = object["review"].as_str() else {
+                continue;
+            };
+            let review = Uuid::parse_str(review).context("invalid review ID in local board")?;
+            let published = match artifacts.get(&review) {
+                Some(id) => *id,
+                None => {
+                    let bytes = local
+                        .request(Method::GET, &format!("/api/reviews/{review}/export"), None)
+                        .await?;
+                    let html = String::from_utf8(bytes).context("artifact export is not UTF-8")?;
+                    let result = remote.publish(&html, None, None, organization).await?;
+                    let id = required_id(&result, "review_id")?;
+                    published_reviews.push(id);
+                    artifacts.insert(review, id);
+                    id
+                }
+            };
+            object["review"] = json!(published);
+        }
+        let destination = Client::Hosted(remote.clone());
+        let created = destination
+            .post(
+                "/api/boards",
+                json!({
+                    "title":title, "organization_id":organization, "objects":objects,
+                }),
+            )
+            .await?;
+        let id = board_id(&created)?;
+        for (digest, png) in images {
+            let path = format!("{}/images", board_path(id));
+            let response = remote
+                .request(Method::POST, &path)
+                .header("content-type", "image/png")
+                .body(png)
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+                .with_context(|| {
+                    format!("board {id} was created but image {digest} failed to publish")
+                })?;
+            let uploaded: Value = serde_json::from_slice(&response.bytes().await?)?;
+            ensure!(
+                uploaded["image"] == digest,
+                "board {id} has a mismatched image"
+            );
+        }
+        let mut result = destination.read(id).await?;
+        for (object, png) in screenshots {
+            let key = result["context_key"]
+                .as_str()
+                .context("missing destination context")?;
+            let path = format!("{}/context/{object}", board_path(id));
+            remote
+                .request(Method::POST, &path)
+                .header("content-type", "image/png")
+                .header("x-scena-context", key)
+                .body(png)
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+                .with_context(|| {
+                    format!("board {id} was created but screenshot {object} failed to publish")
+                })?;
+            result = destination.read(id).await?;
+        }
+        result["board_url"] = json!(destination.board_url(id));
+        result["published_reviews"] = json!(published_reviews);
+        Ok(result)
+    }
+    .await;
+    if published_reviews.is_empty() {
+        result
+    } else {
+        result.with_context(|| {
+            format!(
+                "published review IDs before failure: {}",
+                published_reviews
+                    .iter()
+                    .map(Uuid::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+    }
+}

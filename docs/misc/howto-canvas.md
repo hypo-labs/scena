@@ -1,0 +1,190 @@
+# Review several artifacts on a canvas
+
+Open **Artifacts → New canvas**, name it, and choose **Create canvas**. On a hosted account, choose the organization that owns the canvas. Search for it by title in the gallery or compact list. The **Canvas** label distinguishes it from a standalone HTML review.
+
+The CLI calls a canvas a board. Each placement points to an existing Scena review. You can show the same HTML twice at different sizes. Both previews follow the source file, but each has its own runtime state.
+
+## Try it locally
+
+Run this from the Scena checkout with a current build on your PATH and `jq` installed.
+
+```sh
+board=$(scena board create 'Migration paths' | jq -r .id)
+first=$(scena board add "$board" tests/fixtures/proposal.html --x 0 --y 0 | jq -r .object_id)
+second=$(scena board add "$board" tests/fixtures/proposal.html --x 800 --y 0 --width 375 | jq -r .object_id)
+scena board connect "$board" "$first" "$second"
+scena board note "$board" 'Compare the cutover step' --x 640 --y 390
+scena board open "$board"
+```
+
+Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal.html` to keep working in the individual review. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
+
+- **Explore.** Use the hand tool or hold Space and drag. Zoom with the wheel or pinch. Press 0 to fit the canvas.
+- Choose the pointer icon in the card header to interact with the HTML. Choose **Focus artifact** to expand the preview. Press Esc or choose the inward arrows in the canvas header to return to your previous position and zoom.
+- **Arrange.** Shift-click or drag a selection. Drag a corner to resize. Use the toolbar to duplicate, delete, undo or redo. Each tab has its own undo history.
+- **Annotate.** Choose a sticky note, text, freehand, rectangle, ellipse, diamond, line or arrow. Start a mark on an artifact to attach it. Start on empty space for a free mark. A mark keeps its original coordinates after an HTML change. Check it against the new layout.
+- **Discuss.** Add a pin, reply and resolve in Threads. Switching conversations or reloading the same tab keeps each reply with its thread. If a collaborator deletes the thread, look for the reply in **Unsaved draft**. If you move a new comment to another target, copy the original text from **Unsaved draft**. After a network failure, reopen the board in the same tab with the same account or link. Scena checks which posts reached the server and offers the remaining text for manual recovery. It never resubmits those posts on reload.
+- **Follow.** Choose a participant or agent by name. Follow tracks the shared camera, selection or cursor. Stop following to return to independent navigation.
+
+## Edit the board
+
+- Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review.
+- Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
+- Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The toolbar follows your selection and offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
+- Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. Drag an image to move it around the canvas.
+
+## Follow a discussion
+
+Select a sticky note or drawing and choose **Comment on selection**. The pin moves with the object. Editors can drag the pin with the selection tool. An attached pin stays within its object. A pin on empty space moves freely. Open **Threads** to search canvas and HTML conversations together. Choose **Agent** to see threads with an agent reply or a request you can access. Returning from a conversation keeps your search and filters.
+
+Use the menu beside your message to delete its text. The other replies stay in place. To remove the conversation, use **Thread actions** and confirm **Delete thread**. You can delete a canvas thread if you wrote every message. Owners and managers with comment or edit access can also remove mixed threads. A viewer has read-only access. Resolving a thread keeps it searchable.
+
+Scena checks your signed-in account or private local launcher. An anonymous browser uses a key tied to its profile, protocol, hostname and port. Changing any of these or clearing site data can remove proof of authorship. Older messages without proof require an owner or manager to remove the thread. Deleting a conversation leaves previously sent requests in the request history.
+
+## Review an HTML artifact
+
+Choose **Comment on artifact**, then pick an element or select a passage in the preview. The canvas and the standalone review use the same comment and reply fields. Posting a reply leaves the conversation open.
+
+Open a numbered pin on the card to read its conversation. You can also find the conversation in **Threads** in the canvas toolbar. Opening it brings the card into view and scrolls the preview to the target. Use **Show on artifact** in the conversation header to find it again. If an edit removes the target, the conversation stays available with a **Target removed** notice.
+
+A pin on empty space belongs to the canvas. To send an HTML comment to an agent, select **Send to agent** before posting. Scena posts the comment first, then sends the agent a reference to that thread. If delivery fails, open the saved thread and retry the send.
+
+## Give an agent visual context
+
+A drawing is a vector object. A screenshot shows what it means in the layout. Inspect both.
+
+```sh
+scena board read "$board"
+scena board inspect "$board" --object "$first" -o annotated.png
+scena board capture "$board" --object "$first" --clean -o clean.png
+scena board inspect "$board" --region 0 0 640 480 -o detail.png
+```
+
+Fresh rendering requires Chromium or Chrome. Set `SCENA_CHROMIUM` to the executable if needed. The browser must trust the server's TLS certificate. Inspect returns the rendered revision, visible element text and bounds, board objects and related review threads. Use `--session ID` to inspect another participant's selection.
+
+A fresh render starts a new document. If an object already has an attached screenshot, use `--context` to retrieve it. You need access to the object and every review visible in the screenshot.
+
+```sh
+object=$(scena board read "$board" | jq -r '.screenshots[0] // empty')
+if [ -n "$object" ]; then
+  scena board capture "$board" --context "$object" -o observed.png
+fi
+```
+
+Read the saved context and check the current target before replying. A combined comment and send
+request identifies its canvas discussion in `canvas_thread`. A plain request can also identify a
+canvas discussion if a thread is the sole selected object. Use
+`scena board reply "$board/$thread" --body "$answer" --attempt "$request"`.
+
+For HTML, check the structured `review_thread` against the placement and use
+`scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`. Reuse the request ID
+for retries.
+
+## Work together
+
+For an agent session, use the same profile and board across commands.
+
+```sh
+export SCENA_BOARD_SESSION=$(scena board join "$board" --name Codex | jq -r .session)
+scena board focus "$board" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking cutover'
+scena board select "$board" "$SCENA_BOARD_SESSION" "$first"
+scena board inspect "$board" --object "$first" -o cutover.png
+scena board leave "$board" "$SCENA_BOARD_SESSION"
+unset SCENA_BOARD_SESSION
+```
+
+A spinning ring marks active work. The label comes from the agent's last reported step. Use `--activity ''` with the current coordinates to clear it. After 45 seconds without an update the activity expires, even if a worker keeps the agent connected.
+
+An idle presence expires after 15 seconds. Use `scena board join "$board" --session "$SCENA_BOARD_SESSION" --follow` in a second terminal to keep it alive. Use `scena board watch "$board" --follow` for saved board changes. The file watcher handles HTML revisions separately.
+
+For a local board on Tailscale, run `scena board share "$board" --tailnet --role commenter`. Choose `viewer`, `commenter` or `editor`. Send the full link privately. The fragment grants access. A peer can set `SCENA_BOARD_LINK` to the link and use the same board commands. Keep it out of shell history. Unset it before switching servers. A peer can reuse reviews already attached to the board. The owner's local catalog stays private. Run `scena stop` to stop all links in that profile.
+
+To publish a separate copy, run `scena --remote "$server" board publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
+
+On a trusted server, everyone with network access can edit. On an authenticated server, grant access through **Canvas access** or `scena --remote "$server" board grant "$remote_board" "$user_id" commenter`. Share each HTML review separately. Revoking a review hides the corresponding previews, dependent marks and screenshots. See [authenticated hosting](howto-authenticated-hosting.md) for login and review permissions.
+
+## Send board feedback to an agent
+
+Select an object and choose **Comment on selection**. For a region, choose **Comment area** in the header and drag across the board. Write the comment where you want the discussion to happen.
+
+- To start a discussion, choose **Post comment**. The agent queue stays empty for that comment.
+- To ask an agent to work on the comment or reply, check **Send to agent**, confirm the recipient and choose **Post and send**. Scena saves the canvas message and the request together.
+- To forward a discussion, use the paper airplane in the thread header. The agent receives the posted discussion. Any reply you are still writing stays in the editor.
+
+Anyone who can see the thread can read your message. A comment on an area or multiple objects creates a pin visible to everyone on the board. Check the audience before quoting a restricted artifact.
+
+When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the board can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
+
+The board keeps requests pending until acknowledgment. At capacity, a hosted board can reclaim a slot from a recipient who lost access.
+A local board has a default queue for the profile owner. A hosted board defaults
+to a queue for your account. Choose an active agent to send to that agent's
+named session. A scoped Tailnet commenter or editor can submit a request to the
+local owner's queue. Only the owner can read and acknowledge that queue.
+
+List and handle requests with the same profile or hosted CLI account.
+
+```sh
+scena board requests list "$board"
+scena board requests watch "$board"
+scena board requests show "$board/$request"
+scena board requests start "$board/$request"
+# After the work succeeds
+scena board requests complete "$board/$request"
+```
+
+Use `scena board requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
+
+Open **Threads** and select **Agent** to find requests and agent replies.
+Open a conversation to check delivery status and the recipient. The filter
+also lists older requests without a conversation. On Tailscale, receipts
+belong to the browser profile and address that sent the request. Changing
+the hostname or port, or clearing site data, can hide those receipts.
+Use **Copy request reference** to look up the saved context. The board marks a
+request **In progress** when the agent runs `start`. If the work fails, run
+`scena board requests fail "$board/$request"`. Both `complete` and `fail`
+acknowledge the request and release the next item. Older consumers can still
+use `ack` to acknowledge a request without reporting an outcome.
+
+The list returns immediately. Watch waits for a pending request and prints its
+reference. Use `--agent-session "$session"` to receive a named queue, or
+`--board-queue` to receive the default queue when `SCENA_BOARD_SESSION` is set.
+Add `--follow` for a native host monitor that can deliver stdout to the
+conversation. It emits one JSON line per request and waits for acknowledgment
+before returning the next. Use one consumer per queue. Restarting a watch before
+acknowledgment can deliver the same reference again.
+
+Run the dispatcher on the machine where Codex runs. Pass the exact Codex
+thread UUID to deliver requests from a local board.
+
+```sh
+scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background
+```
+
+For a hosted board, sign in to the instance from that same machine. Use the
+same Scena profile for sign-in, dispatch, and the request commands.
+
+```sh
+scena auth login --remote "$SCENA_REMOTE"
+scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --remote "$SCENA_REMOTE"
+```
+
+Use the returned `agent_session` for presence updates. Keep the Codex thread UUID
+private. The dispatcher uses the [local Codex queue](https://learn.chatgpt.com/docs/developer-commands?surface=app#codex-queue)
+to send a request reference. It waits for acknowledgment before sending the next
+one. Only one Scena dispatcher can use that Codex thread at a time.
+
+Scena reconnects after a stream interruption and reads the saved queue again.
+If a proxy blocks event streams, the dispatcher uses the same bounded wait as
+`scena board requests watch`. Use `watch --follow` to route references through
+another agent host.
+
+The background command prints the worker PID and private log path. Run
+`kill -TERM "$pid"` to stop the worker. If the worker cannot confirm a delivery,
+it pauses on that request. Check the Codex session and use `complete`, `fail`,
+or `ack` to close the request. If the worker exits after 15 minutes without
+acknowledgment, restart it to process the rest of the queue. Restarting keeps an
+unconfirmed request pending for you to resolve.
+
+A board accepts up to 64 pending requests. It keeps the most recent 32
+acknowledged requests. A retry with the same attempt ID returns the existing
+receipt while that request remains in the queue or history.

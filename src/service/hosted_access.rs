@@ -1,6 +1,6 @@
 use super::{
-    AgentComment, AgentReply, BRIDGE, LifecycleInput, LifecycleResult, Observation,
-    hosted_auth::HostedAuth,
+    AgentComment, AgentReply, BRIDGE, DeleteThreadContent, LifecycleInput, LifecycleResult,
+    Observation, ThreadDeletion, hosted_auth::HostedAuth,
 };
 use crate::{
     portable,
@@ -86,6 +86,10 @@ pub(crate) fn router(app: App) -> Router {
         .route("/api/reviews/{id}/threads", post(create_thread))
         .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
         .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
+        .route(
+            "/api/reviews/{id}/threads/{thread}/delete",
+            post(delete_thread_content),
+        )
         .route(
             "/api/reviews/{id}/threads/{thread}/{action}",
             post(lifecycle),
@@ -175,13 +179,32 @@ async fn list(
     let mut tx = app.store.pool().begin().await?;
     Ok(Json(db::list(&mut tx, &p).await?))
 }
+#[derive(Deserialize)]
+struct SnapshotQuery {
+    #[serde(default)]
+    defer_preview: bool,
+}
+
 async fn snapshot(
     State(app): State<App>,
     Signed(p): Signed,
     Path(id): Path<String>,
+    Query(query): Query<SnapshotQuery>,
 ) -> AccessResult<Json<Value>> {
-    let (mut tx, c) = guarded(&app, &p, &id, Action::View).await?;
-    let result = db::snapshot(&mut tx, &p, &id, &c, &app.preview_origin).await?;
+    let (mut tx, c) = if query.defer_preview {
+        guarded_read(&app, &p, &id, Action::View).await?
+    } else {
+        guarded(&app, &p, &id, Action::View).await?
+    };
+    let result = db::snapshot(
+        &mut tx,
+        &p,
+        &id,
+        &c,
+        &app.preview_origin,
+        query.defer_preview,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(result))
 }
@@ -328,6 +351,22 @@ async fn save_reply(
     tx.commit().await?;
     Ok(Json(r))
 }
+async fn delete_thread_content(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, thread)): Path<(String, String)>,
+    Json(input): Json<DeleteThreadContent>,
+) -> AccessResult<StatusCode> {
+    let (mut tx, caps) = guarded(&app, &p, &id, Action::View).await?;
+    db::human(&mut tx, &p).await?;
+    if !caps.comment && !caps.manage_access {
+        return Err(StoreError::Forbidden);
+    }
+    let access = ThreadDeletion::account(&p.user_id, caps.comment, caps.manage_access);
+    Store::delete_thread_content_in(&mut tx, &id, &thread, input, access).await?;
+    done(tx).await
+}
+
 async fn lifecycle(
     State(app): State<App>,
     Signed(p): Signed,
@@ -400,7 +439,7 @@ struct StreamCounts {
 }
 
 impl StreamSlots {
-    fn acquire(&self, credential: &str) -> AccessResult<StreamSlot> {
+    pub(super) fn acquire(&self, credential: &str) -> AccessResult<StreamSlot> {
         let mut counts = self.0.lock().expect("stream slots lock");
         if counts.total >= MAX_STREAMS_PER_INSTANCE {
             return Err(StoreError::RateLimited);
@@ -421,7 +460,7 @@ impl StreamSlots {
     }
 }
 
-struct StreamSlot {
+pub(super) struct StreamSlot {
     slots: StreamSlots,
     credential: String,
 }
@@ -584,7 +623,9 @@ async fn audience(
 ) -> AccessResult<StatusCode> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
     db::set_audience(&mut tx, &p, &id, input).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 async fn grants(
     State(app): State<App>,
@@ -594,7 +635,9 @@ async fn grants(
 ) -> AccessResult<StatusCode> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
     db::add_people(&mut tx, &p, &id, input).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 async fn update_grant(
     State(app): State<App>,
@@ -604,7 +647,9 @@ async fn update_grant(
 ) -> AccessResult<StatusCode> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
     db::update_grant(&mut tx, &p, &id, &person, input).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 async fn decision(
     State(app): State<App>,
@@ -614,7 +659,9 @@ async fn decision(
 ) -> AccessResult<StatusCode> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
     db::decide(&mut tx, &p, &id, &request, input).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 async fn invite(
     State(app): State<App>,
@@ -659,6 +706,7 @@ async fn redeem(
     let mut tx = human(&app, &p).await?;
     let value = db::redeem(&mut tx, &p, &id, &input.token).await?;
     tx.commit().await?;
+    app.board_presence.notify_access();
     Ok(Json(value))
 }
 async fn request_status(
@@ -759,7 +807,9 @@ async fn change_member(
 ) -> AccessResult<StatusCode> {
     let mut tx = human(&app, &p).await?;
     db::change_member(&mut tx, &p, &org, &user, input.role.as_deref()).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 #[derive(Deserialize)]
 struct Person {
@@ -773,5 +823,7 @@ async fn recover(
 ) -> AccessResult<StatusCode> {
     let mut tx = human(&app, &p).await?;
     db::recover(&mut tx, &p, &org, &review, &input.user_id).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }

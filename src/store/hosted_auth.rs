@@ -311,9 +311,21 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
         "INSERT INTO hosted_migrated_artifacts(artifact, organization_id)
         SELECT artifact, ? FROM registrations",
     )
-    .bind(organization_id)
+    .bind(&organization_id)
     .execute(&mut *tx)
     .await?;
+    // Anonymous recipients cannot be mapped to a signed-in account. Keep
+    // their original queue in the backup and close it without redelivery.
+    sqlx::query(
+        "UPDATE board_requests SET acknowledged_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE recipient='' AND acknowledged_at IS NULL",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE boards SET org_id=? WHERE org_id IS NULL")
+        .bind(&organization_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
 }

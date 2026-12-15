@@ -1,0 +1,269 @@
+import { expect, test } from '@playwright/test'
+import { withBoard } from './canvas-fixture'
+
+test('posts once after a lost receipt and links both requests to one conversation', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const note = { id: 'memo', kind: 'note', text: 'Margins', x: 0, y: 0, w: 180, h: 120 }
+    await request.post(api, { data: { version: board.version, put: [note] } })
+    let lost = false
+    await page.route(api + '/requests', async route => {
+      if (lost || route.request().method() !== 'POST') return route.continue()
+      lost = true
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort('failed')
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('[data-kind="note"]').click()
+    await page.getByRole('button', { name: 'Comment on selection' }).click()
+    const comment = page.getByRole('textbox', { name: 'Comment', exact: true })
+    const send = page.getByRole('checkbox', { name: 'Send to agent' })
+    await comment.fill('Align this')
+    await send.check()
+    await expect(comment).toHaveValue('Align this')
+    await comment.fill('Align left')
+    await send.uncheck()
+    await expect(comment).toHaveValue('Align left')
+    await send.check()
+    const submit = page.getByRole('button', { name: 'Post and send' })
+    await submit.click()
+    await page.getByRole('button', { name: 'Retry request' }).click()
+    const reply = page.getByRole('textbox', { name: 'Reply', exact: true })
+    await reply.fill('Keep this color')
+    await send.check()
+    await submit.click()
+    await expect(reply).toHaveValue('')
+    const { objects } = await (await request.get(api)).json()
+    const threads = objects.filter((item: { kind: string }) => item.kind === 'thread')
+    expect(threads).toHaveLength(1)
+    expect(threads[0]).toMatchObject({ anchor: 'memo', messages: [{ text: 'Align left' }, { text: 'Keep this color' }] })
+    const { requests } = await (await request.get(api + '/requests')).json()
+    expect(requests).toHaveLength(2)
+    for (const item of requests) expect(item.canvas_thread).toBe(threads[0].id)
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    await page.getByRole('button', { name: 'Threads', exact: true }).click()
+    const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
+    await inbox.getByRole('button', { name: 'Filter by agent' }).click()
+    const link = inbox.getByRole('button', { name: /Align left/ })
+    await expect(link).toHaveCount(1)
+    await link.click()
+    await expect(page.getByText('Queued', { exact: true }).first()).toBeVisible()
+    await expect(reply).toBeVisible()
+  })
+})
+
+test('sends a free pin on a phone without selecting an object', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(210, 300)
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Leave room here')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toBeVisible()
+    const { objects } = await (await request.get(origin + '/api/boards/' + board.id)).json()
+    expect(objects).toMatchObject([{ kind: 'thread', messages: [{ text: 'Leave room here' }] }])
+  })
+})
+
+test('offers one comment action on a sticky and keeps ordinary comments outside the queue', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const note = { id: 'memo', kind: 'note', text: 'Margins', x: 0, y: 0, w: 180, h: 120 }
+    await request.post(api, { data: { version: board.version, put: [note] } })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('[data-kind="note"]').click()
+    const toolbar = page.getByRole('group', { name: 'Selection tools' })
+    await expect(toolbar.getByRole('button', { name: 'Send to agent' })).toHaveCount(0)
+    await toolbar.getByRole('button', { name: 'Comment on selection' }).click()
+    const send = page.getByRole('checkbox', { name: 'Send to agent' })
+    await expect(send).not.toBeChecked()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Discuss here')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toBeVisible()
+    await expect(send).not.toBeChecked()
+    expect((await (await request.get(api + '/requests')).json()).requests).toEqual([])
+    await expect(page.getByRole('button', { name: 'Recent requests' })).toHaveCount(0)
+  })
+})
+
+test('reconciles a combined post after a lost receipt and reload', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort('failed')
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    for (const label of ['Comment', 'Reply']) {
+      await page.getByRole('textbox', { name: label, exact: true }).fill('Save ' + label)
+      await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+      await page.getByRole('button', { name: 'Post and send' }).click()
+      await expect(page.getByRole('button', { name: 'Retry request' })).toBeVisible()
+      await page.reload()
+      await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+      await expect(page.getByText('Save ' + label, { exact: true })).toHaveCount(1)
+      await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+      await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toHaveValue('')
+    }
+  })
+})
+
+test('stops retrying an already posted discussion after its receipt expires', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    let posts = 0
+    await page.route(origin + '/api/boards/' + board.id + '/requests', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      if (++posts === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort('failed')
+      }
+      await route.fulfill({ status: 410, body: 'Discussion posted; receipt expired' })
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Already saved')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await page.getByRole('button', { name: 'Retry request' }).click()
+    await expect(page.getByText('Posted and sent. Receipt expired.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Retry request' })).toHaveCount(0)
+    expect(posts).toBe(2)
+  })
+})
+
+for (const lost of [false, true]) test('closing a new pin during a send leaves no unposted text, lost receipt ' + lost, async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await wait
+      if (lost) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort('failed')
+      }
+      await route.continue()
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Save once')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    release()
+    await expect(page.getByRole('button', { name: 'Thread 1', exact: true })).toBeVisible()
+    await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toHaveCount(0)
+  })
+})
+
+test('retrying an HTML handoff after losing the receipt never reposts the comment', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Retry', html: '<!doctype html><button id="save" data-scena-anchor>Save</button>',
+    } })
+    const { review_id: review } = await published.json()
+    const placement = { id: 'sample', kind: 'artifact', review, x: 20, y: 20, w: 540, h: 380 }
+    expect((await request.post(api, { data: { version: board.version, put: [placement] } })).ok()).toBe(true)
+    const attempts: string[] = []
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      attempts.push(route.request().postDataJSON().attempt)
+      if (attempts.length > 1) return route.continue()
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort('failed')
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    const card = page.locator('[data-object="sample"]')
+    await card.getByRole('button', { name: 'Comment on artifact' }).click()
+    await expect(card.getByRole('button', { name: 'Comment', exact: true })).toHaveAttribute('aria-busy', 'false')
+    const save = card.locator('iframe').contentFrame().getByRole('button', { name: 'Save' })
+    await save.focus()
+    await save.press('Enter')
+    const dialog = page.locator('.canvas-review-overlay dialog')
+    await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Keep the change')
+    await dialog.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await dialog.getByRole('button', { name: 'Post and send' }).click()
+    await dialog.getByRole('button', { name: 'Retry request' }).click()
+    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    expect(attempts).toHaveLength(2)
+    expect(attempts[1]).toBe(attempts[0])
+    const { threads } = await (await request.get(origin + '/api/reviews/' + review)).json()
+    expect(threads).toMatchObject([{ body: 'Keep the change' }])
+    const { requests } = await (await request.get(api + '/requests')).json()
+    expect(requests).toMatchObject([{ review_thread: { review, thread: threads[0].thread } }])
+  })
+})
+
+test('recovers a free pin closed after delivery fails before reaching the server', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.route(origin + '/api/boards/' + board.id + '/requests', route =>
+      route.request().method() === 'POST' ? route.abort('failed') : route.continue())
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Recover this pin')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await expect(page.getByRole('button', { name: 'Retry request' })).toBeVisible()
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Recover this pin')
+  })
+})
+
+test('pins a sent comment inside the visible portion of a clipped note', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const frame = { id: 'box', kind: 'frame', text: 'Box', x: 0, y: 0, w: 320, h: 260 }
+    const note = { id: 'memo', kind: 'note', text: 'Partially visible', frame: 'box', x: 240, y: 70, w: 180, h: 120 }
+    expect((await request.post(api, { data: { version: board.version, put: [frame, note] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('[data-kind="note"]').click({ position: { x: 24, y: 30 } })
+    await page.getByRole('button', { name: 'Comment on selection' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Review the edge')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toBeVisible()
+    const { objects } = await (await request.get(api)).json()
+    const pin = objects.find((object: { kind: string }) => object.kind === 'thread')
+    expect(pin.anchor).toBe(note.id)
+    expect(pin.x).toBeGreaterThan(0)
+    expect(pin.x + note.x).toBeLessThan(frame.w)
+  })
+})
+
+test('a late receipt never clears a different pin with identical text', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() === 'POST') await wait
+      await route.continue()
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    const newPin = async (x: number) => {
+      await page.getByRole('button', { name: 'Comment', exact: true }).click()
+      await page.mouse.click(x, 300)
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Fix this')
+    }
+    await newPin(310)
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    await newPin(510)
+    release()
+    await expect(page.getByRole('button', { name: 'Thread 1', exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Fix this')
+  })
+})

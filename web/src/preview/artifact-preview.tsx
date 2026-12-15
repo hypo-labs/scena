@@ -15,16 +15,16 @@ function overlaps(a: Box, b: Box) {
     a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
 }
 
-function placePins(bridge: PreviewBridge, threads: NumberedThread[], space: PreviewSpace) {
+function placePins(bridge: PreviewBridge, threads: NumberedThread[], space: PreviewSpace, size: number) {
   const placed: { item: NumberedThread, box: Box }[] = []
-  if (space.width < pinSize || space.height < pinSize) return placed
+  if (space.width < size || space.height < size) return placed
   for (const item of threads) {
     if (item.thread.lifecycle !== 'open') continue
     const rect = bridge.geometry.get(item.thread.thread)?.box
     if (!rect) continue
     const [left, top, width, height] = rect
-    const pin: Box = [left + (width - pinSize) / 2, top + (height - pinSize) / 2, pinSize, pinSize]
-    if (pin[0] < 0 || pin[1] < 0 || pin[0] + pinSize > space.width || pin[1] + pinSize > space.height) continue
+    const pin: Box = [Math.max(0, Math.min(left + (width - size) / 2, space.width - size)),
+      Math.max(0, Math.min(top + (height - size) / 2, space.height - size)), size, size]
     if (space.covers.some(cover => overlaps(pin, cover)) || placed.some(other => overlaps(pin, other.box))) continue
     placed.push({ item, box: pin })
   }
@@ -42,25 +42,29 @@ function placeSelection(box: Box, space: PreviewSpace): Box {
 
 type ArtifactPreviewProps = {
   src: string | undefined
+  title?: string
+  inactive?: boolean
   bridge: PreviewBridge
   threads: NumberedThread[]
   activeThread?: string
   attachmentOutline?: Box[]
   space: PreviewSpace
+  scale: number
   showPins: boolean
   selectionAction?: { kind: 'comment' | 'replacement', activate: () => void }
   onOpenThread: (thread: Thread, opener: HTMLButtonElement) => void
   onPinLost: () => void
 }
 
-export function ArtifactPreview({ src, bridge, threads, activeThread, attachmentOutline, space, showPins, selectionAction,
+export function ArtifactPreview({ src, title = 'Artifact preview', inactive, bridge, threads, activeThread, attachmentOutline, space, scale, showPins, selectionAction,
                                   onOpenThread, onPinLost }: ArtifactPreviewProps) {
   const { closed, generation, frame, loaded, phase, highlight } = bridge
   const switching = bridge.modePending || (bridge.mode !== 'browse' && phase.state !== 'ready')
   const focusedPin = useRef<string | null>(null)
   const firstBox = highlight?.boxes[0]
   const selectionBox = selectionAction && firstBox ? placeSelection(firstBox, space) : undefined
-  const pins = showPins ? placePins(bridge, threads, space) : []
+  const pinScale = 1 / Math.min(scale, 1)
+  const pins = showPins ? placePins(bridge, threads, space, pinSize * pinScale) : []
 
   useLayoutEffect(() => {
     if (focusedPin.current && !pins.some(pin => pin.item.thread.thread === focusedPin.current)) {
@@ -70,9 +74,9 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, attachment
   })
 
   return <div className="absolute inset-0 isolate overflow-hidden bg-field">
-    {!closed && src && <iframe key={generation} ref={frame} sandbox="allow-scripts" inert={switching}
+    {!closed && src && <iframe key={generation} ref={frame} sandbox="allow-scripts" inert={inactive || switching}
       className={'artifact-frame block size-full border-0 bg-[Canvas]' + (switching ? ' pointer-events-none' : '')}
-      title="Artifact preview" src={src + '&generation=' + generation}
+      title={title} src={src + (src.includes('?') ? '&' : '?') + 'generation=' + generation}
       referrerPolicy="no-referrer" onLoad={loaded} />}
     {!closed && phase.state === 'ready' && !highlight && !!attachmentOutline?.length &&
       <div aria-hidden="true" className="inspect-overlay pointer-events-none absolute inset-0 z-[1]">
@@ -91,7 +95,7 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, attachment
           style={{ left: `clamp(0px, ${firstBox[0]}px, 100% - min(12rem, 65%))`, top: Math.max(0, firstBox[1] - 21) }}>
           {highlight.hint}</span>}
       </div>}
-    {selectionAction && selectionBox && <div className="absolute z-[3] w-[116px]"
+    {selectionAction && selectionBox && <div data-ui className="absolute z-[3] w-[116px]"
       style={{ left: selectionBox[0], top: selectionBox[1] }}>
       <ReviewButton aria-label={selectionAction.kind === 'comment' ? 'Comment on selection' : undefined}
         primary className="inline-flex items-center gap-1.5 px-3 text-[.875rem] shadow-lift"
@@ -106,8 +110,9 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, attachment
         return <ReviewButton key={thread.thread}
           aria-label={`Thread ${number}: ${threadTitle(thread.original_target)}${approximate ? ', approximate location' : ''}`}
           aria-current={activeThread === thread.thread ? 'true' : undefined} data-thread-pin={thread.thread}
+          data-ui
           className="review-pin-button group pointer-events-auto absolute grid size-11 place-items-center p-0 enabled:hover:bg-transparent"
-          style={{ left, top }} onFocus={() => { focusedPin.current = thread.thread }}
+          style={{ left, top, scale: pinScale, transformOrigin: 'top left' }} onFocus={() => { focusedPin.current = thread.thread }}
           onBlur={event => { if (event.relatedTarget) focusedPin.current = null }}
           onClick={event => onOpenThread(thread, event.currentTarget)}>
           <span className={'review-pin grid min-h-[29px] min-w-[29px] place-items-center rounded-full border px-1 text-xs font-bold tabular-nums group-hover:bg-accent group-hover:text-accent-ink' +

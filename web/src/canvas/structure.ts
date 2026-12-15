@@ -1,0 +1,214 @@
+import { requestId } from '../request-id'
+import { dependentIds, intersects, visibleBounds, worldBounds } from './geometry'
+import type { Bounds, CanvasObject, Point } from './model'
+
+type Objects = Map<string, CanvasObject>
+
+export function containerId(object: CanvasObject) {
+  return object.anchor ?? object.frame
+}
+
+function ancestors(object: CanvasObject, objects: Objects) {
+  const result: CanvasObject[] = []
+  const seen = new Set([object.id])
+  let next = containerId(object)
+  while (next && !seen.has(next)) {
+    const parent = objects.get(next)
+    if (!parent) break
+    seen.add(next)
+    result.push(parent)
+    next = containerId(parent)
+  }
+  return result
+}
+
+function containingFrame(object: CanvasObject, objects: Objects) {
+  return ancestors(object, objects).find(parent => parent.kind === 'frame')
+}
+
+function contains(outer: Bounds, inner: Bounds) {
+  return inner.x >= outer.x && inner.y >= outer.y &&
+    inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
+}
+
+function union(bounds: Bounds[]): Bounds | undefined {
+  if (!bounds.length) return
+  const x = Math.min(...bounds.map(bounds => bounds.x))
+  const y = Math.min(...bounds.map(bounds => bounds.y))
+  return { x, y, w: Math.max(...bounds.map(bounds => bounds.x + bounds.w)) - x,
+    h: Math.max(...bounds.map(bounds => bounds.y + bounds.h)) - y }
+}
+
+function canEnterFrame(object: CanvasObject) {
+  return !object.anchor && !['frame', 'thread', 'connection'].includes(object.kind) && !object.from && !object.to
+}
+
+function setFrame(object: CanvasObject, target: CanvasObject | undefined, objects: Objects): CanvasObject {
+  if (object.frame === target?.id) return object
+  const { x, y } = worldBounds(object, objects)
+  return { ...object, frame: target?.id, x: x - (target?.x ?? 0), y: y - (target?.y ?? 0) }
+}
+
+function frameForBounds(bounds: Bounds, objects: Objects) {
+  // Prefer the smallest frame when frames overlap.
+  return Array.from(objects.values()).filter(item => item.kind === 'frame' && contains(item, bounds))
+    .sort((left, right) => left.w * left.h - right.w * right.h)[0]
+}
+
+export function placeInFrame(object: CanvasObject, objects: Objects, point?: Point) {
+  if (!canEnterFrame(object)) return object
+  const bounds = point ? { ...point, w: 0, h: 0 } : visibleBounds(object, objects)
+  return setFrame(object, frameForBounds(bounds, objects), objects)
+}
+
+function members(id: string, objects: Objects): CanvasObject[] {
+  const object = objects.get(id)
+  if (!object) return []
+  return object.group ? Array.from(objects.values()).filter(item => item.group === object.group) : [object]
+}
+
+export function selectionUnit(id: string, objects: Objects, deep = false) {
+  return deep ? [id] : members(id, objects).map(item => item.id)
+}
+
+export function movingObjects(ids: string[], objects: Objects) {
+  const selected = new Set(ids)
+  return ids.flatMap(id => {
+    const object = objects.get(id)
+    return object && !ancestors(object, objects).some(parent => selected.has(parent.id)) ? [object] : []
+  })
+}
+
+export function reparentMoved(moved: CanvasObject[], objects: Objects) {
+  const latest = new Map(objects)
+  for (const item of moved) latest.set(item.id, item)
+  const movedIds = new Set(moved.map(item => item.id))
+  const targets = new Map<string, CanvasObject | undefined>()
+  return moved.map(object => {
+    if (!canEnterFrame(object)) return object
+    const unit = members(object.id, latest)
+    const roots = movingObjects(unit.map(item => item.id), latest)
+    if (roots.some(item => !movedIds.has(item.id) || !canEnterFrame(item) || item.frame !== object.frame)) return object
+    const key = object.group ? `group:${object.group}` : `object:${object.id}`
+    if (!targets.has(key)) {
+      const bounds = union(unit.map(item => visibleBounds(item, latest)))!
+      const current = object.frame ? latest.get(object.frame) : undefined
+      const candidate = frameForBounds(bounds, latest)
+      const retained = current && intersects(bounds, current) ? current : undefined
+      targets.set(key, current && contains(current, bounds) ? current : candidate ?? retained)
+    }
+    return setFrame(object, targets.get(key), latest)
+  })
+}
+
+export function frameContents(frame: CanvasObject, objects: Objects) {
+  const contents = new Map<string, CanvasObject>()
+  for (const object of objects.values()) {
+    if (!canEnterFrame(object) || object.frame || contents.has(object.id)) continue
+    const unit = members(object.id, objects)
+    const roots = movingObjects(unit.map(item => item.id), objects)
+    if (roots.some(item => !canEnterFrame(item) || item.frame) ||
+      unit.some(item => !contains(frame, visibleBounds(item, objects)))) continue
+    for (const item of roots) contents.set(item.id, setFrame(item, frame, objects))
+  }
+  return Array.from(contents.values())
+}
+
+function frameCandidates(ids: string[], objects: Objects) {
+  const selected = [...new Set(ids.flatMap(id => selectionUnit(id, objects)))].filter(id => objects.get(id)?.kind !== 'thread')
+  const roots = movingObjects(selected, objects)
+  if (!roots.length || roots.some(object => !canEnterFrame(object) || object.frame)) return
+  return { roots, selected }
+}
+
+export function canWrap(ids: string[], objects: Objects) {
+  return !!frameCandidates(ids, objects)
+}
+
+export function frameSelection(ids: string[], objects: Objects) {
+  const candidates = frameCandidates(ids, objects)
+  if (!candidates) return
+  const { roots, selected } = candidates
+  const bounds = union(selected.map(id => visibleBounds(objects.get(id)!, objects)))!
+  const frame: CanvasObject = { id: requestId(), kind: 'frame', text: 'Frame',
+    x: bounds.x - 32, y: bounds.y - 32, w: bounds.w + 64, h: bounds.h + 64 }
+  return { frame, children: roots.map(object => setFrame(object, frame, objects)) }
+}
+
+export function canGroupSelection(ids: string[], objects: Objects) {
+  const selected = ids.flatMap(id => {
+    const object = objects.get(id)
+    return object && object.kind !== 'frame' && object.kind !== 'thread' ? [object] : []
+  })
+  if (selected.length !== ids.length || selected.length < 2) return false
+  const first = selected[0]!
+  return selected.some(object => !object.group || object.group !== first.group) &&
+    selected.every(object => containingFrame(object, objects)?.id === containingFrame(first, objects)?.id)
+}
+
+export function groupSelection(ids: string[], objects: Objects): CanvasObject[] {
+  const all = [...new Set(ids.flatMap(id => selectionUnit(id, objects)))]
+  if (!canGroupSelection(all, objects)) return []
+  const group = requestId()
+  return all.map(id => ({ ...objects.get(id)!, group }))
+}
+
+export function ungroupSelection(ids: string[], objects: Objects): CanvasObject[] {
+  const groups = new Set(ids.map(id => objects.get(id)?.group).filter(Boolean))
+  return Array.from(objects.values()).flatMap(object => object.group && groups.has(object.group) ? [{ ...object, group: undefined }] : [])
+}
+
+export function duplicateSelection(ids: string[], objects: Objects) {
+  const selected = new Set(ids)
+  const originals = Array.from(objects.values()).filter(object => object.kind !== 'thread' &&
+    (selected.has(object.id) || ancestors(object, objects).some(parent => parent.kind === 'frame' && selected.has(parent.id))))
+  const include = new Set(originals.map(object => object.id))
+  const withinFrame = (id: string) => {
+    const object = objects.get(id)
+    return object && ancestors(object, objects).some(parent => parent.kind === 'frame' && selected.has(parent.id))
+  }
+  for (const object of objects.values()) {
+    if (!include.has(object.id) && object.from && object.to && withinFrame(object.from) && withinFrame(object.to)) {
+      originals.push(object)
+    }
+  }
+  const clones = new Map(originals.map(object => [object.id, requestId()]))
+  const groups = new Map<string, string>()
+  const counts = new Map<string, number>()
+  for (const { group } of originals) {
+    if (group) counts.set(group, (counts.get(group) ?? 0) + 1)
+  }
+  const items = originals.map(object => {
+    const parent = containerId(object)
+    const offset = parent && clones.has(parent) ? 0 : 28
+    if (object.group && (counts.get(object.group) ?? 0) > 1 && !groups.has(object.group)) groups.set(object.group, requestId())
+    return { ...object, id: clones.get(object.id)!, x: object.x + offset, y: object.y + offset,
+      frame: object.frame && (clones.get(object.frame) ?? object.frame),
+      anchor: object.anchor && (clones.get(object.anchor) ?? object.anchor),
+      from: object.from && (clones.get(object.from) ?? object.from),
+      to: object.to && (clones.get(object.to) ?? object.to),
+      group: object.group ? groups.get(object.group) : undefined }
+  })
+  return { objects: items, selection: ids.flatMap(id => clones.get(id) ?? []) }
+}
+
+export function removesLastPlacement(ids: string[], objects: Objects) {
+  const removed = new Set(ids)
+  const remaining = new Set([...objects.values()].filter(item => !removed.has(item.id)).map(item => item.review))
+  return ids.some(id => {
+    const review = objects.get(id)?.review
+    return review && !remaining.has(review)
+  })
+}
+
+export function deletionChanges(ids: string[], objects: Objects) {
+  const items = Array.from(objects.values())
+  const removable = ids.filter(id => objects.get(id) && objects.get(id)?.kind !== 'thread')
+  const remove = dependentIds(items.filter(object => object.kind !== 'thread'), removable)
+  const put = items.flatMap(object => {
+    if (object.kind !== 'thread' || !object.anchor || !remove.includes(object.anchor)) return []
+    const { x, y } = worldBounds(object, objects)
+    return [{ ...object, anchor: undefined, x, y }]
+  })
+  return { put, remove }
+}

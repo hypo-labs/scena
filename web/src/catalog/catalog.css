@@ -103,3 +103,10 @@
   }
   @media (max-width: 440px) { .catalog-tab span { display: none; } }
 }
+
+@layer components {
+  .canvas-map {
+    background-image: radial-gradient(var(--margin-border) 1px, transparent 1px);
+    background-size: 13px 13px;
+  }
+}

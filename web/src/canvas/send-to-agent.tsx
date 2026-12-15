@@ -1,0 +1,501 @@
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, PointerEvent } from 'react'
+import { Check, CircleAlert, Clock3, Copy, Play, Scan, Send } from 'lucide-react'
+import { authorHeaders } from '../author-key'
+import { requestId } from '../request-id'
+import type { Session } from '../access/hosted-api'
+import { isRecord } from '../preview/preview-protocol'
+import { composerField } from '../threads/comment-composer'
+import { IconButton, ReviewButton } from '../ui/review-controls'
+import { rectFrom, worldPoint } from './geometry'
+import { personName } from './marks'
+import type { Board, Bounds, Camera, CanvasObject, Point, Presence } from './model'
+import type { ArtifactStatus } from './artifact-card'
+import { boardReviewHeaders, local, shared } from './share'
+import './send-to-agent.css'
+
+const progress = {
+  expired: ['Posted and sent. Receipt expired.', Check],
+  queued: ['Queued', Clock3],
+  working: ['In progress', Play],
+  completed: ['Completed', Check],
+  failed: ['Failed', CircleAlert],
+  delivery_unconfirmed: ['Delivery unconfirmed', CircleAlert],
+  acknowledged: ['Acknowledged', Check],
+} as const
+export type RequestStatus = keyof typeof progress
+
+export function RequestNotice({ status }: { status: RequestStatus }) {
+  const [label, Glyph] = progress[status]
+  return <><Glyph aria-hidden="true" />{status === 'acknowledged' ? 'Acknowledged by agent'
+    : status === 'delivery_unconfirmed' || status === 'expired' ? label : 'Request ' + label.toLowerCase()}</>
+}
+
+type ReviewSource = { review: string, thread: string }
+type Receipt = {
+  canvasThread?: string
+  source?: ReviewSource
+  selection: string[], region: boolean, sender?: string, id: string, createdAt: string
+  status: RequestStatus, destination: string
+}
+type Selection = { selection: string[], region?: Bounds, version: number }
+type Context = Selection & { context_key?: string, previews: Record<string, ArtifactStatus> }
+type ObservedContext = { key: string, revisions: [string, string][] }
+type Payload = Selection & { discussion?: { name: string, point?: Point }, review_thread?: ReviewSource, attempt: string, observed_context: string, message?: string, agent_session?: string }
+type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' | 'check' }
+type DraftUpdate = AgentDraft | ((current: AgentDraft) => AgentDraft)
+export type AgentDraft = {
+  sendToAgent?: boolean
+  context: Context
+  message: string
+  target: string
+  observed?: ObservedContext
+  attempt?: Payload
+  feedback?: Feedback
+}
+
+export function observeRequest(board: Board, selection: string[], previews: Record<string, ArtifactStatus>,
+  pending: boolean, region?: Bounds): Context {
+  return { selection, region, version: board.version, context_key: pending ? undefined : board.context_key, previews }
+}
+
+function parseContext(value: unknown): ObservedContext | undefined {
+  if (!isRecord(value) || typeof value.key !== 'string' || !/^[0-9a-f]{64}$/.test(value.key) ||
+    !Array.isArray(value.revisions)) return
+  const revisions: ObservedContext['revisions'] = []
+  for (const entry of value.revisions) {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') return
+    revisions.push([entry[0], entry[1]])
+  }
+  return { key: value.key, revisions }
+}
+
+function parseReceipt(value: unknown, board: string): Receipt | undefined {
+  if (!isRecord(value) || value.board !== board || typeof value.id !== 'string' ||
+    typeof value.created_at !== 'string' || !Array.isArray(value.selection) ||
+    !value.selection.every(id => typeof id === 'string')) return
+  const acknowledged = typeof value.acknowledged_at === 'string'
+  const status = typeof value.status === 'string' && Object.hasOwn(progress, value.status)
+    ? value.status as keyof typeof progress : acknowledged ? 'acknowledged' : 'queued'
+  return {
+    canvasThread: typeof value.canvas_thread === 'string' ? value.canvas_thread : undefined,
+    source: isRecord(value.review_thread) && typeof value.review_thread.review === 'string' && typeof value.review_thread.thread === 'string'
+      ? { review: value.review_thread.review, thread: value.review_thread.thread } : undefined,
+    id: value.id, createdAt: value.created_at, selection: value.selection, region: isRecord(value.region),
+    sender: value.sent_by_you === true ? 'You' : typeof value.sender_name === 'string' ? value.sender_name : undefined,
+    status,
+    destination: typeof value.agent_session === 'string'
+      ? (typeof value.agent_name === 'string' && value.agent_name || 'Agent') + ' · ' + value.agent_session.slice(0, 6)
+      : 'Board queue',
+  }
+}
+
+const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
+const requestUnavailable = () => local && !boardReviewHeaders().Authorization
+
+export function RequestProgress({ receipt }: { receipt: Receipt }) {
+  const [label, Symbol] = progress[receipt.status]
+  return <span className="agent-progress" data-status={receipt.status}>
+    <Symbol aria-hidden="true" /><span>{label}</span>
+  </span>
+}
+
+function RequestRow({ board, item, showTarget }: { board: string, item: Receipt, showTarget?: boolean }) {
+  const [copy, setCopy] = useState<'copied' | 'manual'>()
+  const reference = board + '/' + item.id
+  const date = new Date(item.createdAt)
+  async function copyReference() {
+    try {
+      await navigator.clipboard.writeText(reference)
+      setCopy('copied')
+    } catch { setCopy('manual') }
+  }
+  return <li>
+    <div>
+      <RequestProgress receipt={item} />
+      <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+      <small>{item.sender && item.sender + ' → '}{item.destination}</small>
+      {showTarget && <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
+        {' · '}{item.id.slice(0, 8)}</small>}
+    </div>
+    <ReviewButton aria-label="Copy request reference" title="Copy request reference" onClick={() => void copyReference()}>
+      {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+    </ReviewButton>
+    {copy === 'manual' && <input className="review-field col-span-full min-h-11 rounded-control px-2" aria-label="Request reference"
+      autoFocus readOnly value={reference} onFocus={event => event.currentTarget.select()} />}
+    {copy === 'copied' && <span className="sr-only" role="status">Reference copied</span>}
+  </li>
+}
+
+export function useAgentReceipts(board: Board | undefined, enabled: boolean, refreshKey?: unknown) {
+  const [state, setState] = useState<{ board: string, receipts?: Receipt[], error: boolean }>()
+  const boardId = board?.id
+  const canRead = !!board && (!shared || board.role !== 'viewer')
+  const needsLauncher = requestUnavailable()
+  useEffect(() => {
+    if (!boardId || !enabled || !canRead || needsLauncher) return
+    const id = boardId
+    const controller = new AbortController()
+    let timer = 0
+    async function refresh() {
+      try {
+        const response = await fetch(requestApi(id) + (shared ? '/mine' : ''), {
+          headers: { ...boardReviewHeaders(), ...(shared && authorHeaders()) }, cache: 'no-store',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        })
+        if (!response.ok) {
+          if (!controller.signal.aborted && [401, 403, 404].includes(response.status)) {
+            setState({ board: id, error: true })
+            return
+          }
+          throw Error()
+        }
+        const result: unknown = await response.json()
+        if (!isRecord(result) || !Array.isArray(result.requests)) throw Error()
+        if (controller.signal.aborted) return
+        const receipts = result.requests.flatMap(request => parseReceipt(request, id) ?? [])
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        setState({ board: id, receipts, error: false })
+      } catch {
+        if (!controller.signal.aborted) setState(current => ({
+          board: id, error: true, receipts: current?.board === id ? current.receipts : undefined,
+        }))
+      }
+      finally { if (!controller.signal.aborted) timer = window.setTimeout(refresh, 4000) }
+    }
+    void refresh()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [boardId, canRead, needsLauncher, enabled, refreshKey])
+
+  const result = canRead && !needsLauncher && state?.board === boardId ? state : undefined
+  return { receipts: result?.receipts, needsLauncher, canRead, error: !!result?.error }
+}
+
+export function receiptsForThread(receipts: Receipt[] | undefined, target: { canvasThread: string } | ReviewSource) {
+  return receipts?.filter(item => {
+    if ('canvasThread' in target) {
+      const selectedThread = !item.source && !item.region && item.selection.length === 1 ? item.selection[0] : undefined
+      return target.canvasThread === (item.canvasThread ?? selectedThread)
+    }
+    return !item.canvasThread && item.source?.review === target.review && item.source.thread === target.thread
+  }) ?? []
+}
+
+export function ThreadRequestStatus({ board, receipts }: { board: string, receipts: Receipt[] }) {
+  const latest = receipts[0]
+  if (!latest) return null
+  return <details className="agent-thread-status min-w-0 flex-1 text-right text-xs">
+    <summary className="cursor-pointer" aria-label={'Agent request: ' + progress[latest.status][0] + ', ' + latest.destination}>
+      <span role="status" className="agent-thread-progress">
+        <RequestProgress receipt={latest} /><span className="truncate" title={latest.destination}>{latest.destination}</span>
+      </span>
+    </summary>
+    <ul className="agent-receipts mt-1 text-left" aria-label="Agent requests">
+      {receipts.map(item => <RequestRow key={item.id} item={item} board={board} />)}
+    </ul>
+  </details>
+}
+
+export function UnlinkedRequests({ board, receipts }: { board: string, receipts: Receipt[] }) {
+  if (!receipts.length) return null
+  return <section aria-label="Requests without a thread" className="mt-4">
+    <h3 className="m-0 mb-1 text-xs font-semibold text-ink">Requests without a thread</h3>
+    <ul className="agent-receipts">
+      {receipts.map(item => <RequestRow key={item.id} item={item} board={board} showTarget />)}
+    </ul>
+  </section>
+}
+
+export function RegionPicker({ view, cancel, choose }: {
+  view: Camera, cancel: () => void, choose: (region: Bounds) => void
+}) {
+  const picker = useRef<HTMLDivElement>(null)
+  const start = useRef<{ point: Point, view: Camera }>(undefined)
+  const [area, setArea] = useState<Bounds>()
+  const [keyboard, setKeyboard] = useState(false)
+  const help = useId()
+  useLayoutEffect(() => { picker.current?.focus({ preventScroll: true }) }, [])
+
+  function point(event: PointerEvent) {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return { x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+      y: Math.max(0, Math.min(rect.height, event.clientY - rect.top)) }
+  }
+
+  function select(bounds: Bounds, camera: Camera) {
+    if (bounds.w < 4 || bounds.h < 4) return
+    choose({ ...worldPoint(bounds, camera), w: bounds.w / camera.zoom, h: bounds.h / camera.zoom })
+  }
+
+  function onKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      cancel()
+    }
+    if (event.target !== event.currentTarget) return
+    const { clientWidth: w, clientHeight: h } = event.currentTarget
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (keyboard && area) select(area, view)
+      else {
+        setKeyboard(true)
+        setArea({ x: w / 3, y: h / 3, w: w / 3, h: h / 3 })
+      }
+    } else if (event.key.startsWith('Arrow')) {
+      event.preventDefault()
+      setKeyboard(true)
+      const box = (keyboard && area) || { x: w / 3, y: h / 3, w: w / 3, h: h / 3 }
+      const x = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0
+      const y = event.key === 'ArrowUp' ? -16 : event.key === 'ArrowDown' ? 16 : 0
+      setArea(event.shiftKey ? { ...box, w: Math.max(4, Math.min(w - box.x, box.w + x)),
+        h: Math.max(4, Math.min(h - box.y, box.h + y)) } :
+        { ...box, x: Math.max(0, Math.min(w - box.w, box.x + x)), y: Math.max(0, Math.min(h - box.h, box.y + y)) })
+    }
+  }
+
+  return <div ref={picker} tabIndex={0} className="agent-region" role="group" aria-label="Select an area" aria-describedby={help}
+    data-agent-panel onKeyDown={onKey}
+    onPointerDown={event => {
+      if (!event.isPrimary || event.button !== 0 || (event.target instanceof Element && event.target.closest('button'))) return
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setKeyboard(false)
+      const next = point(event)
+      start.current = { point: next, view }
+      setArea(rectFrom(next, next))
+    }}
+    onPointerMove={event => { if (start.current && event.isPrimary) setArea(rectFrom(start.current.point, point(event))) }}
+    onPointerCancel={() => { start.current = undefined; setArea(undefined) }}
+    onPointerUp={event => {
+      if (!event.isPrimary || !start.current) return
+      select(rectFrom(start.current.point, point(event)), start.current.view)
+      start.current = undefined
+      setArea(undefined)
+    }}>
+    {area && <div className="agent-area-mark" aria-hidden="true" style={{ left: area.x, top: area.y, width: area.w, height: area.h }} />}
+    <div className="agent-region-guide">
+      <Scan aria-hidden="true" />
+      <div><p>{keyboard ? 'Adjust the area, then press Enter' : 'Drag to select an area'}</p>
+        <small id={help} className={keyboard ? undefined : 'sr-only'}>Arrow keys move the area. Shift + arrows resize it. Enter confirms.</small></div>
+      <IconButton icon="close" label="Cancel area selection" title="Cancel area selection" onClick={cancel} />
+    </div>
+  </div>
+}
+
+export function AgentRequest({ board, session, author, post, draft, update, objects, previews, pending, people, reviewSource,
+  automatic, publicContext, onClose, onSent, onWorking, onConflict }: {
+  author: string
+  post?: { reply: boolean, point?: Point, onEdit: (message: string, attempt?: string) => void, onPost: (message: string) => void }
+  board: Board, session?: Session, draft: AgentDraft, update: (draft: DraftUpdate) => void, objects: Map<string, CanvasObject>,
+  previews: Record<string, ArtifactStatus>,
+  pending: boolean, people: Presence[], reviewSource?: ReviewSource, automatic?: boolean, publicContext?: boolean,
+  onClose: () => void, onSent: (status: RequestStatus, canvasThread?: string) => void, onWorking: (working: boolean, attempt?: string) => void,
+  onConflict: () => void,
+}) {
+  const title = useId()
+  const field = useId()
+  const targetInfo = useId()
+  const section = useRef<HTMLElement>(null)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  const sending = useRef(false)
+  const [working, setWorking] = useState(false)
+  const autoStarted = useRef(false)
+  const { context, target, message, feedback, observed } = draft
+  const { selection, region, version, context_key } = context
+  const agents = people.filter(person => person.can_receive)
+  const listener = local || shared ? agents.find(agent => agent.listening) : undefined
+  const receiver = agents.find(agent => agent.session === target)
+  const destination = session ? 'My account queue' : shared ? 'Owner’s board queue' : 'Board queue'
+  const unavailable = !!target && !receiver
+  const retry = feedback?.kind === 'retry'
+  const missing = selection.some(id => !objects.has(id))
+  const needsLauncher = requestUnavailable()
+  const delivery = !post || !!draft.sendToAgent
+  const stale = !context_key || feedback?.kind === 'stale' || observed?.revisions.some(([id, revision]) =>
+    [context.previews[id], previews[id]].some(preview => preview?.displayedRevision && preview.displayedRevision !== revision))
+  const previewReady = observed?.revisions.every(([id, revision]) =>
+    previews[id]?.phase === 'deferred' && !previews[id]?.displayedRevision ||
+    previews[id]?.phase === 'ready' && previews[id]?.revision === revision)
+  const previewUnavailable = observed?.revisions.some(([id]) => previews[id]?.phase === 'unavailable')
+  const checking = delivery && !!context_key && !needsLauncher && !missing && !pending && !feedback && !observed
+  const validComment = !post || !!message.trim() && message.length <= 1000
+  const canSend = validComment && !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))
+  const canSubmit = delivery ? canSend : validComment && !missing
+  const live = receiver?.listening ? receiver : !target ? listener : undefined
+
+  const reportContext = useEffectEvent((checked: Context, result?: ObservedContext, problem?: Feedback) => {
+    update(current => current.context === checked ? { ...current, observed: result, feedback: problem } : current)
+    if (problem?.kind === 'stale') onConflict()
+  })
+  useEffect(() => {
+    if (!checking) return
+    const controller = new AbortController()
+    async function check() {
+      try {
+        const response = await fetch(requestApi(board.id) + '/context', {
+          method: 'POST', headers: { ...boardReviewHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+          body: JSON.stringify({ selection, region, version, context_key }),
+        })
+        if (controller.signal.aborted) return
+        if (response.status === 409) {
+          reportContext(context, undefined, { kind: 'stale', text: 'The canvas changed. Review the context before sending.' })
+        } else if ([400, 413, 422].includes(response.status)) {
+          reportContext(context, undefined, { kind: 'check', text: 'Choose fewer objects or a smaller area.' })
+        } else if ([401, 403, 404].includes(response.status)) {
+          reportContext(context, undefined, { kind: 'check', text: 'You can no longer access this context.' })
+        } else {
+          if (!response.ok) throw Error()
+          const result = parseContext(await response.json())
+          if (!result) throw Error()
+          if (!controller.signal.aborted) reportContext(context, result)
+        }
+      } catch {
+        if (!controller.signal.aborted) reportContext(context, undefined, { kind: 'check', text: 'Could not check this context.' })
+      }
+    }
+    void check()
+    return () => controller.abort()
+  }, [board.id, checking, context, context_key, region, selection, session, version])
+
+  useLayoutEffect(() => {
+    if (post && !post.reply && textarea.current && !window.matchMedia('(max-width: 720px), (pointer: coarse)').matches) {
+      textarea.current.focus({ preventScroll: true })
+    } else if (!post) section.current?.focus({ preventScroll: true })
+  }, [post?.reply])
+
+  function close() { if (!sending.current) onClose() }
+
+  async function send() {
+    if (!canSend || sending.current) return
+    const payload = retry ? draft.attempt : observed && {
+      selection, region, version, observed_context: observed.key, attempt: requestId(),
+      discussion: post ? { name: author, point: post.point } : undefined,
+      review_thread: reviewSource, message: post ? message.trim() : undefined, agent_session: target || undefined,
+    }
+    if (!payload) return
+    sending.current = true
+    post?.onEdit(message, payload.attempt)
+    onWorking(true)
+    setWorking(true)
+    const unconfirmed: Feedback = { kind: 'retry', text: 'Delivery is unconfirmed. Retry this request to check.' }
+    update({ ...draft, attempt: payload, feedback: unconfirmed })
+    try {
+      const response = await fetch(requestApi(board.id), {
+        method: 'POST', headers: { ...boardReviewHeaders(), ...authorHeaders(), 'Content-Type': 'application/json',
+          ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+        signal: AbortSignal.timeout(12000), body: JSON.stringify(payload),
+      })
+      if (response.ok) {
+        const receipt = parseReceipt(await response.json(), board.id)
+        if (!receipt) throw Error()
+        if (payload.discussion && !receipt.canvasThread) throw Error()
+        onSent(receipt.status, receipt.canvasThread)
+        return
+      }
+      if (response.status === 410 && payload.discussion && await response.text() === 'Discussion posted; receipt expired') {
+        onSent('expired')
+        return
+      }
+      let problem: Feedback
+      if (response.status === 409) {
+        const ended = (await response.text()).includes('agent session is no longer available')
+        problem = ended ? { kind: 'error', text: 'That agent session ended. Choose another recipient.' } :
+          { kind: 'stale', text: 'The canvas changed. Review the context before sending.' }
+        if (!ended) onConflict()
+      } else if (response.status === 429) problem = { kind: 'error', text: 'Too many requests are waiting. Try again after an agent picks one up.' }
+      else if (response.status === 422) problem = { kind: 'error', text: 'Check the inbox before retrying. This attempt may already be posted.' }
+      else if (response.status === 413 || response.status === 400) problem = { kind: 'error', text: 'Choose fewer objects or a smaller area.' }
+      else if ([401, 403, 404].includes(response.status)) problem = { kind: 'error', text: 'You or the agent can no longer access this context.' }
+      else throw Error()
+      update({ ...draft, attempt: undefined, feedback: problem })
+    } catch {
+      update({ ...draft, attempt: payload, feedback: unconfirmed })
+    } finally {
+      sending.current = false
+      onWorking(false, payload.attempt)
+      setWorking(false)
+    }
+  }
+
+  const sendAutomatically = useEffectEvent(() => {
+    autoStarted.current = true
+    void send()
+  })
+  useEffect(() => {
+    if (automatic && canSend && !retry && !autoStarted.current) sendAutomatically()
+  }, [automatic, canSend, retry])
+
+  const postLabel = post?.reply ? 'Post reply' : 'Post comment'
+  return <section ref={section} tabIndex={-1} data-agent-panel className="agent-request"
+    aria-labelledby={post ? undefined : title}
+    onKeyDown={event => { if (!post && event.key === 'Escape') { event.preventDefault(); close() } }}>
+    <form onSubmit={event => {
+      event.preventDefault()
+      if (!canSubmit) return
+      if (delivery) void send()
+      else post?.onPost(message.trim())
+    }}>
+      {!post && <header className="agent-request-header">
+        <h2 className="inbox-heading" id={title}>Send conversation</h2>
+        <IconButton icon="close" label="Close send to agent" title="Close send to agent" disabled={working} onClick={close} />
+      </header>}
+      {post && <>
+        <label className="mt-2 text-[.8125rem] font-semibold" htmlFor={field}>{post.reply ? 'Reply' : 'Comment'}</label>
+        <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={1000} rows={2}
+          placeholder={post.reply ? 'Add a reply…' : 'What should change?'} onChange={event => {
+            const text = event.target.value
+            post.onEdit(text)
+            update(current => ({ ...current, message: text }))
+          }}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
+              event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+            event.preventDefault()
+            if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
+          }} />
+        {!needsLauncher && <label className="canvas-discuss-option">
+          <input type="checkbox" checked={delivery} disabled={working || retry}
+            onChange={event => update(current => ({ ...current, sendToAgent: event.target.checked }))} />
+          Send to agent
+        </label>}
+        {publicContext && <small>Anyone who can see this board can read this comment.</small>}
+      </>}
+      {!post && automatic && !working && !canSend && <p>Comment posted. Agent delivery is pending.</p>}
+      {delivery && needsLauncher && <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p>}
+      {delivery && !needsLauncher && <>
+        {feedback && !working && <p role="alert">{feedback.text}</p>}
+        {!retry && stale && !missing && <div className="agent-stale">
+          {feedback?.kind !== 'stale' && <p role="status">The canvas changed. Review this context before sending.</p>}
+          <ReviewButton type="button" disabled={pending || working}
+            onClick={() => update({ ...draft, context: observeRequest(board, selection, previews, pending, region),
+              observed: undefined, feedback: undefined })}>Use current canvas</ReviewButton>
+        </div>}
+        {!retry && !stale && !missing && <>
+          {checking && <p role="status">Checking context…</p>}
+          {observed && !previewReady && <p role="status">{previewUnavailable ? 'A preview is unavailable.' : 'Waiting for previews…'}</p>}
+          {feedback?.kind === 'check' && <ReviewButton type="button" onClick={() => update({ ...draft, feedback: undefined })}>Check again</ReviewButton>}
+        </>}
+      </>}
+      {!retry && missing && <p role="alert">Part of this selection was removed.</p>}
+      <footer>
+        {delivery && !needsLauncher && <div className="agent-recipient">
+          {(agents.length > 0 || target) ? <select className="review-field min-h-11 rounded-control px-2" aria-label="Recipient" value={target} disabled={working || retry} aria-describedby={targetInfo}
+            onChange={event => {
+              const next = event.target.value
+              update(current => ({ ...current, target: next, feedback: current.feedback?.kind === 'error' ? undefined : current.feedback }))
+            }}>
+            <option value="">{destination}</option>
+            {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)}{agent.listening ? ' · Listening' : ''}</option>)}
+            {unavailable && <option value={target}>Session ended</option>}
+          </select> : <strong>{destination}</strong>}
+          <small id={targetInfo}>{live ? personName(live) + ' is listening' : unavailable ? 'Choose an available recipient.' : 'Waits for agent pickup'}</small>
+        </div>}
+        <ReviewButton primary type="submit" disabled={!canSubmit}>
+          {delivery && <Send aria-hidden="true" />}
+          {working ? 'Sending…' : retry ? 'Retry request' : delivery ? post ? 'Post and send' : 'Send request' : postLabel}
+        </ReviewButton>
+      </footer>
+      {delivery && pending && !retry && <small role="status">Saving changes…</small>}
+    </form>
+  </section>
+}

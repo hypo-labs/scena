@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
-import { ArrowDownWideNarrow, LayoutGrid, Plus, Rows3, Search } from 'lucide-react'
+import { ArrowDownWideNarrow, LayoutGrid, PanelsTopLeft, Plus, Rows3, Search } from 'lucide-react'
 import type { HostedAccount } from '../access/hosted-app'
 import { isRecord } from '../preview/preview-protocol'
+import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
+import { hostedWrite } from '../access/hosted-api'
 import { ArtifactItem } from './artifact-item'
 import { IconButton, ReviewButton } from '../ui/review-controls'
 import { CatalogHeader, useReviewTheme } from '../ui/review-theme'
@@ -28,6 +30,13 @@ function validReviewSummary(value: unknown): value is ReviewSummary {
 
 export function CatalogApp({ account }: { account?: HostedAccount }) {
   const { theme, choose } = useReviewTheme()
+  const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
+  const [boards, setBoards] = useState<BoardSummary[]>([])
+  const [creating, setCreating] = useState(false)
+  const [organizations, setOrganizations] = useState<{id: string, name: string}[]>()
+  const [organization, setOrganization] = useState('')
+  const [title, setTitle] = useState('')
+  const [boardError, setBoardError] = useState('')
   const [reviews, setReviews] = useState<ReviewSummary[]>()
   const [error, setError] = useState('')
   const [publishError, setPublishError] = useState('')
@@ -54,6 +63,17 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       if (!Array.isArray(data) || !data.every(validReviewSummary)) throw Error('Failed to load reviews')
       setReviews(data)
       setError('')
+      try {
+        const response = await fetch('/api/boards', { signal: AbortSignal.timeout(5000) })
+        if (!response.ok) throw Error()
+        const items: unknown = await response.json()
+        if (!Array.isArray(items) || !items.every(validBoard)) throw Error()
+        setBoards(items)
+        setBoardError('')
+      } catch {
+        setBoards([])
+        setBoardError('Could not load canvases. Retrying…')
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load reviews')
     }
@@ -69,6 +89,39 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       document.removeEventListener('visibilitychange', reload)
     }
   }, [load])
+
+  useEffect(() => {
+    if (!account || !creating) return
+    const controller = new AbortController()
+    void fetch('/api/organizations', { signal: controller.signal }).then(async response => {
+      if (!response.ok) throw Error()
+      const data = await response.json() as { organizations: { id: string, name: string, role: string | null }[] }
+      setOrganizations(data.organizations.filter(org => org.role))
+    }).catch(() => {
+      if (!controller.signal.aborted) setPublishError('Could not load organizations. Reopen the form to try again.')
+    })
+    return () => controller.abort()
+  }, [authenticated, creating])
+
+  async function createBoard() {
+    if (!title.trim() || publishing) return
+    setPublishing(true)
+    setPublishError('')
+    const payload = { title: title.trim(), organization_id: organization || organizations?.[0]?.id }
+    try {
+      const response = await (account ? hostedWrite('/api/boards', account.session, payload) :
+        fetch('/api/boards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }))
+      if (response.status === 401 && account) return account.onSessionEnded()
+      if (!response.ok) throw Error()
+      const board: unknown = await response.json()
+      if (!isRecord(board) || typeof board.id !== 'string') throw Error()
+      location.assign('/boards/' + encodeURIComponent(board.id))
+    } catch {
+      setPublishError('Could not create the canvas. Try again.')
+    } finally {
+      setPublishing(false)
+    }
+  }
 
   async function handleFile(file: File | undefined) {
     if (!file) return
@@ -98,8 +151,10 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
 
   const discussions = reviews?.filter(item => item.total_threads > 0)
   const search = query.trim().toLocaleLowerCase()
-  const shown = (conversations ? discussions : reviews)?.filter(item =>
-    (!conversations || !openOnly || item.open_threads > 0) && item.title.toLocaleLowerCase().includes(search)) ?? []
+  const count = (reviews?.length ?? 0) + boards.length
+  const shown = (conversations ? discussions ?? [] : [...reviews ?? [], ...boards]).filter(item =>
+    (!conversations || !openOnly || 'review' in item && item.open_threads > 0) && item.title.toLocaleLowerCase().includes(search))
+  if (!conversations) shown.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   if (sort === 'Title') shown.sort((a, b) => a.title.localeCompare(b.title))
   if (sort === 'Oldest') shown.reverse()
   const view = conversations ? 'reviews' : compact ? 'list' : 'gallery'
@@ -107,17 +162,21 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   return (
     <div className="catalog h-dvh overflow-y-auto">
       <CatalogHeader account={account}>
-        {!account && <>
+        <ReviewButton className="inline-flex items-center gap-2 px-3" aria-expanded={creating}
+          onClick={() => { setCreating(!creating); setPublishError('') }}>
+          <PanelsTopLeft aria-hidden="true" size={18} strokeWidth={1.55} />New canvas
+        </ReviewButton>
+        {!account && !local && <>
           <input ref={fileInput} type="file" accept=".html,.htm,text/html" className="hidden"
             onChange={event => void handleFile(event.target.files?.[0])} />
           <ReviewButton disabled={publishing} aria-label="Publish HTML" title="Publish HTML"
             className="grid place-items-center" onClick={() => fileInput.current?.click()}>
             <Plus size={19} strokeWidth={1.6} />
           </ReviewButton>
-          <IconButton icon={theme === 'dark' ? 'sun' : 'moon'}
-            label={theme === 'dark' ? 'Light controls' : 'Dark controls'}
-            onClick={() => choose(theme === 'dark' ? 'light' : 'dark')} />
         </>}
+        {!account && <IconButton icon={theme === 'dark' ? 'sun' : 'moon'}
+            label={theme === 'dark' ? 'Light controls' : 'Dark controls'}
+            onClick={() => choose(theme === 'dark' ? 'light' : 'dark')} />}
       </CatalogHeader>
       <main className="mx-auto max-w-[1240px] px-5 pt-6 pb-20 sm:px-8 sm:pt-10 lg:px-12">
         <header className="mb-3 flex flex-col gap-5 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
@@ -126,12 +185,30 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
               {conversations ? 'reviews' : 'artifacts'}
             </em>
           </h1>
-          {!!reviews?.length && <label className="catalog-search flex h-11 w-full items-center gap-2.5 rounded-full border border-solid border-border px-4 sm:max-w-[275px]">
+          {count > 0 && <label className="catalog-search flex h-11 w-full items-center gap-2.5 rounded-full border border-solid border-border px-4 sm:max-w-[275px]">
             <Search aria-hidden="true" size={18} strokeWidth={1.6} className="shrink-0 text-muted" />
             <input type="search" aria-label="Search by title" placeholder="Search by title"
               value={query} onChange={event => setQuery(event.target.value)} />
           </label>}
         </header>
+        {creating && <form className="my-5 flex flex-wrap items-center gap-2" onSubmit={event => {
+          event.preventDefault()
+          void createBoard()
+        }}>
+          <label className="catalog-search flex h-11 grow items-center rounded-control border border-solid border-border px-4">
+            <input autoFocus required aria-label="Canvas name" placeholder="Canvas name" maxLength={100}
+              value={title} onChange={event => setTitle(event.target.value)} />
+          </label>
+          {organizations?.length === 0 && <p>Join an organization to create a canvas.</p>}
+          {organizations && organizations.length > 1 && <select aria-label="Organization"
+            className="h-11 rounded-control border border-solid border-border bg-panel px-2 text-inherit"
+            value={organization || organizations[0]?.id} onChange={e => setOrganization(e.target.value)}>
+            {organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
+          </select>}
+          <ReviewButton type="submit" primary disabled={publishing || !title.trim() || authenticated && !organizations?.length}>Create canvas</ReviewButton>
+          <ReviewButton type="button" onClick={() => setCreating(false)}>Cancel</ReviewButton>
+        </form>}
+        {boardError && <p role="status">{boardError}</p>}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
         {publishError && <p role="alert" className="text-sm text-accent">{publishError}</p>}
         {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent">
@@ -139,9 +216,9 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           <ReviewButton onClick={() => void load()}>Try again</ReviewButton>
         </div>}
         {!reviews && !error && <p role="status" className="text-muted">Loading artifacts…</p>}
-        {reviews && reviews.length === 0 && <section className="py-16 text-center">
+        {reviews && !count && !creating && <section className="py-16 text-center">
           <h2 className="review-heading">{authenticated ? 'No artifacts available' : 'No artifacts published yet'}</h2>
-          {authenticated ? <p>Open a shared link to request access.</p> : <>
+          {local ? <p>Open an HTML file with <code>scena open</code> or create a canvas.</p> : authenticated ? <p>Open a shared link to request access.</p> : <>
             <ReviewButton primary disabled={publishing} onClick={() => fileInput.current?.click()}>
               {publishing ? 'Publishing…' : 'Publish HTML'}
             </ReviewButton>
@@ -149,11 +226,11 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             <code className="text-sm [overflow-wrap:anywhere]">scena publish ./artifact.html --remote {location.origin}</code>
           </>}
         </section>}
-        {!!reviews?.length && <>
+        {count > 0 && <>
           <div className="catalog-tools flex flex-wrap items-center justify-between border-0 border-b border-solid border-border">
             <div role="group" aria-label="Catalog view" className="flex gap-3 sm:gap-6">
               <ReviewButton className="catalog-tab" aria-pressed={!conversations} onClick={() => setConversations(false)}>
-                Artifacts <span>{reviews.length}</span>
+                Artifacts <span>{count}</span>
               </ReviewButton>
               <ReviewButton className="catalog-tab" aria-pressed={conversations} onClick={() => setConversations(true)}>
                 Reviews <span>{discussions?.length}</span>
@@ -177,7 +254,9 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             </div>
           </div>
           {shown.length ? <ul className="m-0 grid list-none px-0" data-catalog={view}>
-            {shown.map(item => <ArtifactItem key={item.review} item={item} view={view} />)}
+            {shown.map(item => 'id' in item
+              ? <CanvasItem key={'board-' + item.id} board={item} gallery={view === 'gallery'} />
+              : <ArtifactItem key={item.review} item={item} view={view} />)}
           </ul> : <div className="py-12 text-center">
             <p role="status">{conversations && !discussions?.length
               ? 'Reviews appear here after the first comment.'

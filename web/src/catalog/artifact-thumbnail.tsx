@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { isRecord } from '../preview/preview-protocol'
 
-const origin = document.querySelector('meta[name="scena-preview-origin"]')?.getAttribute('content')
+const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
+const origin = local ? location.origin : document.querySelector('meta[name="scena-preview-origin"]')?.getAttribute('content')
 const width = 1040
 
 async function thumbnailUrl(review: string, revision: string, signal: AbortSignal) {
@@ -11,7 +12,7 @@ async function thumbnailUrl(review: string, revision: string, signal: AbortSigna
   if (!response.ok) throw Error()
   const result: unknown = await response.json()
   if (!isRecord(result) || typeof result.url !== 'string') throw Error()
-  const url = new URL(result.url)
+  const url = new URL(result.url, location.origin)
   if (url.origin !== origin || url.username || url.password || url.hash ||
       !url.pathname.startsWith('/preview/') || !url.pathname.endsWith('/' + revision)) throw Error()
   return url.href

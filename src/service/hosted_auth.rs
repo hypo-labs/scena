@@ -46,6 +46,7 @@ pub(crate) struct HostedAuth {
     pub(crate) app_origin: String,
     pub(crate) preview_origin: String,
     pub(super) streams: StreamSlots,
+    pub(super) board_presence: super::boards::PresenceRooms,
     app_authority: String,
     preview_authority: String,
     shell_csp: HeaderValue,
@@ -97,6 +98,7 @@ impl HostedAuth {
             app_origin,
             preview_origin,
             streams: StreamSlots::default(),
+            board_presence: super::boards::PresenceRooms::default(),
             browser_starts: RateLimit::new(12, Duration::from_secs(1)),
             cli_starts: RateLimit::new(8, Duration::from_secs(1)),
             cli_authorizations: RateLimit::new(8, Duration::from_secs(1)),
@@ -254,6 +256,7 @@ pub async fn serve_authenticated(
 pub(crate) fn protected_router(app: Arc<HostedAuth>, private: Router) -> Router {
     auth_router(app.clone())
         .merge(private)
+        .merge(super::boards::authenticated(app.clone()))
         .layer(middleware::from_fn_with_state(app, admission))
 }
 
@@ -264,6 +267,7 @@ pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
         .route("/assets/{name}", get(super::asset))
         .route("/", get(shell))
         .route("/reviews/{id}", get(shell))
+        .route("/boards/{id}", get(shell))
         .route(
             "/auth/login/{provider}",
             get(browser_start).head(reject_head),
@@ -498,12 +502,15 @@ fn safe_return(value: Option<&str>) -> String {
         return "/".into();
     }
     if path == "/"
-        || path.strip_prefix("/reviews/").is_some_and(|id| {
-            !id.is_empty()
-                && id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        })
+        || path
+            .strip_prefix("/reviews/")
+            .or_else(|| path.strip_prefix("/boards/"))
+            .is_some_and(|id| {
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+            })
     {
         return value.to_owned();
     }
@@ -729,6 +736,7 @@ async fn logout(
         .revoke_credential(&principal.credential_id)
         .await
         .map_err(internal)?;
+    app.board_presence.notify_access();
     let mut response = StatusCode::NO_CONTENT.into_response();
     if principal.kind == CredentialKind::Browser {
         set_cookie(&mut response, SESSION_COOKIE, "", 0);
@@ -758,6 +766,7 @@ async fn browser_logout(
         .revoke_credential(&principal.credential_id)
         .await
         .map_err(internal)?;
+    app.board_presence.notify_access();
     let mut response = Redirect::to("/").into_response();
     set_cookie(&mut response, SESSION_COOKIE, "", 0);
     Ok(response)

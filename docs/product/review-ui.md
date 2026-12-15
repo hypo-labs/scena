@@ -2,7 +2,9 @@
 
 A reviewer should be able to point to what they mean. A comment keeps the target or quote with its conversation. Opening the thread takes the reviewer back to the same context when Scena can still find it.
 
-## Find a hosted artifact
+## Find a canvas or artifact
+
+**Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](../misc/howto-canvas.md) let reviewers mark several previews and discuss them together. **Reviews** still lists individual HTML discussions.
 
 **Artifacts** shows everything you can open. Search by title, change the sort order, or switch to the compact list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
 
@@ -31,15 +33,32 @@ The toolbar’s **Threads** control shows the number of open threads. When the I
 
 Open a thread from the Inbox or a pin to scroll to its attachment. Scena outlines the target while the conversation is open and the target is visible. The thread title uses the first eight words of the selected text, up to 72 characters, with `...` when shortened. When the target has no captured text, Scena uses a short label such as Image.
 
-Choose **Show on artifact** in the thread menu to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline. Pins stay visible while the toolbar is open.
+Choose **Show on artifact** in the conversation header to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline. Pins stay visible while the toolbar is open.
 
-Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. Unconfirmed threads show a muted location icon in the header and remain available in the Inbox.
+Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. The conversation explains when Scena can only estimate the location. The thread stays available in the Inbox.
 
 Keep the reply field below the messages and the submit button on its own row. The button stays in place while disabled. Use **Resolve** or **Reopen** in the conversation header. Anyone who can read the local review can change its thread status, and Scena offers Undo. **Copy reference** remains in the thread menu. The copied reference gives the agent access to the stored location evidence. Keep draft text when a reviewer leaves a thread and returns.
 
 Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the owner CLI **Agent**. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
 On desktop, the Inbox and comment draft open over the lower-right corner of the artifact. The artifact keeps its size, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. The backdrop keeps the target sharp when a conversation is open. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
+
+## Delete a message or thread
+
+Open the menu beside your comment or reply and choose **Delete message**.
+Scena replaces its text with **Message deleted** and keeps the replies in place.
+The same controls are available when you open the review inside a canvas.
+
+Choose **Delete thread** in the thread menu to remove the conversation.
+The confirmation shows how many messages the action removes. On a phone, it
+opens in a compact drawer. The person who started the thread can delete it
+until someone else replies. A review manager can delete it at any time.
+On an authenticated server, this requires **Manage access**. Use **Resolve**
+to close a thread and keep its conversation in the Inbox.
+
+A display name can change without changing who owns a message. Scena uses the
+account, named invite, or write credential for ownership. Private hosted reviews
+and shared canvas links recognize anonymous authors in the browser that posted.
 
 ## Selection coverage
 
@@ -60,3 +79,16 @@ Keep a thread attached when the revised artifact still provides enough evidence 
 - Open Inbox, pin, and target links after moving, duplicating, or removing the target. Test both palette extremes and a visually dense artifact.
 - Keep drafts and their context through live reload. Check the drawer with the phone keyboard open and the desktop panel over a scrolled artifact.
 - Confirm the artifact still works outside Scena.
+
+## Canvas interactions
+
+Use the same comment composer, conversation rows and inbox controls on the canvas and in HTML reviews. Keep the pin's location explicit. A board pin tracks coordinates. A review pin follows an HTML target across placements. Keep the request next to the selection or discussion. Show the target and destination before sending. Return focus to the canvas or conversation after submission.
+
+| Interaction | Design reference | Scena behavior |
+| --- | --- | --- |
+| Draw and organize | [Excalidraw tools](https://github.com/excalidraw/excalidraw) and [frames](https://plus.excalidraw.com/docs/sdk/codebase/frames) | Keep marks editable. Frame a selection, name it and move its contents together. |
+| Crop or group | [tldraw frames](https://tldraw.dev/sdk-features/frame-shape) and [groups](https://tldraw.dev/sdk-features/groups) | Frame edges clip content and inspection results. Groups preserve the existing coordinate system. |
+| Start writing | [tldraw text](https://tldraw.dev/sdk-features/text-shape) | Double-click empty space to type. Double-click a frame title to rename it. |
+| Follow a collaborator | [Figma spotlight](https://help.figma.com/hc/en-us/articles/360040322673-Present-to-collaborators-using-spotlight) | Choose a named participant. Agent cursors glide between positions. With reduced motion enabled, they jump directly to the target. |
+
+These interactions use Scena's DOM and SVG editor. Scena does not import Excalidraw libraries or scene files.

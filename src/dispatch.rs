@@ -2,11 +2,12 @@ use crate::{owner, terminal::Terminal, thread_reference};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
-    fs::{File, OpenOptions},
+    fs::{DirBuilder, File, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -80,6 +81,7 @@ impl Dispatch {
         if std::env::var_os(DETACH).is_some() {
             rustix::process::setsid()?;
         }
+        let mut codex_thread = None;
         if let Some(session) = &self.session {
             ensure!(
                 !session.is_empty()
@@ -91,7 +93,8 @@ impl Dispatch {
                 "pass an explicit session ID"
             );
             if matches!(self.agent, Some(Agent::Codex | Agent::Claude)) {
-                Uuid::parse_str(session).context("pass an explicit session UUID")?;
+                let thread = Uuid::parse_str(session).context("pass an explicit session UUID")?;
+                codex_thread = matches!(self.agent, Some(Agent::Codex)).then_some(thread);
             }
             if matches!(self.agent, Some(Agent::Opencode)) {
                 ensure!(
@@ -125,6 +128,7 @@ impl Dispatch {
         let lock = owner::lock_file(profile, &format!("dispatch-{}.lock", self.review))?;
         lock.try_lock()
             .context("a dispatcher is already running for this review")?;
+        let _thread_lock = codex_thread.map(lock_codex_thread).transpose()?;
         let owner = owner::start(profile).await?;
         owner
             .operation(&format!("reviews/{}", self.review), b"")
@@ -294,14 +298,9 @@ impl Dispatch {
         let mut cmd = Command::new(agent.program());
         match agent {
             Agent::Codex => {
-                cmd.args([
-                    "queue",
-                    "--thread",
-                    session,
-                    "--resume",
-                    "--message",
-                    &message,
-                ]);
+                return queue_codex(session, &message).await.with_context(|| {
+                    format!("{reference} is still pending; check the target session")
+                });
             }
             Agent::Claude => {
                 cmd.args([
@@ -469,7 +468,49 @@ async fn request_pending(owner: &owner::Owner, route: &str) -> Result<bool> {
     Ok(serde_json::from_str(&pending)?)
 }
 
-fn shell_quote(text: &str) -> String {
+pub(crate) async fn queue_codex(session: &str, message: &str) -> Result<()> {
+    let mut command = Command::new(Agent::Codex.program());
+    command
+        .args([
+            "queue",
+            "--thread",
+            session,
+            "--resume",
+            "--message",
+            message,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
+    run_child(command, Duration::from_secs(900)).await
+}
+
+pub(crate) fn lock_codex_thread(thread: Uuid) -> Result<File> {
+    let uid = rustix::process::geteuid().as_raw();
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")));
+    let directory = state.map_or_else(
+        || std::env::temp_dir().join(format!("scena-dispatch-{uid}")),
+        |state| state.join("scena/dispatch-locks"),
+    );
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&directory)?;
+    let metadata = directory.symlink_metadata()?;
+    ensure!(
+        metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o077 == 0,
+        "dispatcher lock directory must be owner-only"
+    );
+    let digest = Sha256::digest(thread.as_bytes());
+    let lock = owner::lock_file(&directory, &format!("codex-{digest:x}.lock"))?;
+    lock.try_lock()
+        .context("a dispatcher is already running for this Codex thread")?;
+    Ok(lock)
+}
+
+pub(crate) fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 

@@ -1,0 +1,1165 @@
+pub(crate) mod discussions;
+pub(crate) mod requests;
+
+use super::{
+    hosted_access::{self as access, ArtifactRole},
+    hosted_auth::Principal,
+    *,
+};
+use sqlx::FromRow;
+use std::collections::{HashMap, HashSet};
+
+pub(super) const SCHEMA: &str = include_str!("boards.sql");
+pub(crate) const MAX_OBJECTS: usize = 512;
+const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Clone, FromRow, Serialize)]
+pub(crate) struct Summary {
+    pub(crate) id: String,
+    title: String,
+    pub(crate) version: i64,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Snapshot {
+    #[serde(flatten)]
+    pub(crate) summary: Summary,
+    pub(crate) organization_id: Option<String>,
+    pub(crate) role: ArtifactRole,
+    pub(crate) manage_access: bool,
+    pub(crate) objects: Vec<Object>,
+    pub(crate) context_key: String,
+    pub(crate) screenshots: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Create {
+    title: String,
+    organization_id: Option<String>,
+    #[serde(default)]
+    objects: Vec<Object>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Mutation {
+    #[serde(skip)]
+    imported: bool,
+    #[serde(skip)]
+    pub(crate) browser_author: Option<String>,
+    #[serde(skip)]
+    pub(crate) local_management: bool,
+    #[serde(skip)]
+    pub(crate) agent_allowed: bool,
+    pub(crate) version: i64,
+    #[serde(default)]
+    put: Vec<Object>,
+    #[serde(default)]
+    remove: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Object {
+    pub(crate) id: String,
+    pub(crate) kind: Kind,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) review: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    points: Option<Vec<[f64; 2]>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    filled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dashed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stroke: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_size: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anchor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frame: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    messages: Option<Vec<Message>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolved: Option<bool>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Kind {
+    Artifact,
+    Image,
+    Frame,
+    Note,
+    Text,
+    Draw,
+    Rect,
+    Ellipse,
+    Diamond,
+    Line,
+    Arrow,
+    Connection,
+    Thread,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Message {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    name: String,
+    text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    deleted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    agent: bool,
+}
+
+pub(crate) fn identifier(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+pub(crate) fn coordinate(value: f64) -> bool {
+    value.is_finite() && value.abs() <= 10_000_000.0
+}
+
+impl Object {
+    fn links(&self) -> [Option<&str>; 4] {
+        [
+            self.anchor.as_deref(),
+            self.frame.as_deref(),
+            self.from.as_deref(),
+            self.to.as_deref(),
+        ]
+    }
+
+    fn references(&self) -> impl Iterator<Item = &str> {
+        self.links().into_iter().flatten()
+    }
+
+    fn valid(&self) -> bool {
+        if !identifier(&self.id)
+            || ![self.x, self.y, self.w, self.h].into_iter().all(coordinate)
+            || self.w < 0.0
+            || self.h < 0.0
+            || self.references().any(|id| !identifier(id) || id == self.id)
+            || self.text.as_ref().is_some_and(|text| text.len() > 16_384)
+            || self
+                .stroke
+                .is_some_and(|stroke| !(0.5..=12.).contains(&stroke))
+            || self
+                .font_size
+                .is_some_and(|size| !(8..=128).contains(&size))
+            || self.color.as_ref().is_some_and(|color| !valid_color(color))
+            || self.revision.as_ref().is_some_and(|revision| {
+                revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            || self.points.as_ref().is_some_and(|points| {
+                points.len() > 2048 || !points.iter().flatten().copied().all(coordinate)
+            })
+        {
+            return false;
+        }
+        let valid_review = match &self.review {
+            Some(id) => self.kind == Kind::Artifact && Uuid::parse_str(id).is_ok(),
+            None => self.kind != Kind::Artifact,
+        };
+        let valid_image = match &self.image {
+            Some(digest) => {
+                self.kind == Kind::Image
+                    && digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            }
+            None => self.kind != Kind::Image,
+        };
+        let valid_frame = if self.kind == Kind::Frame {
+            self.anchor.is_none()
+                && self.frame.is_none()
+                && self.group.is_none()
+                && self.w > 0.0
+                && self.h > 0.0
+                && self
+                    .text
+                    .as_ref()
+                    .is_none_or(|title| title.len() <= 640 && !title.chars().any(char::is_control))
+        } else {
+            (self.frame.is_none()
+                || self.anchor.is_none()
+                    && self.from.is_none()
+                    && self.to.is_none()
+                    && !matches!(self.kind, Kind::Thread | Kind::Connection))
+                && self.group.as_deref().is_none_or(|group| {
+                    self.kind != Kind::Thread && identifier(group) && group != self.id
+                })
+        };
+        let valid_endpoints = match self.kind {
+            Kind::Connection => self.from.is_some() && self.to.is_some() && self.from != self.to,
+            Kind::Arrow => true,
+            _ => self.from.is_none() && self.to.is_none(),
+        };
+        let valid_thread = match self.kind {
+            Kind::Thread => self.messages.as_ref().is_some_and(|messages| {
+                let mut ids = HashSet::new();
+                (1..=256).contains(&messages.len())
+                    && messages.iter().all(|message| {
+                        message
+                            .id
+                            .as_deref()
+                            .is_none_or(|id| identifier(id) && ids.insert(id))
+                            && message.name.len() <= 160
+                            && !message.name.chars().any(char::is_control)
+                            && if message.deleted {
+                                message.text.is_empty()
+                            } else {
+                                !message.text.trim().is_empty()
+                            }
+                            && message.text.len() <= 4096
+                    })
+            }),
+            _ => self.messages.is_none() && self.resolved.is_none(),
+        };
+        valid_review && valid_image && valid_frame && valid_endpoints && valid_thread
+    }
+}
+
+fn valid_color(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'#' | b' ' | b'(' | b')' | b',' | b'.' | b'%' | b'-')
+        })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BoardAccess {
+    pub(crate) role: ArtifactRole,
+    pub(crate) manage: bool,
+}
+
+pub(crate) async fn authorize(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    board: &str,
+) -> Result<BoardAccess> {
+    if let Some(principal) = principal {
+        access::human(conn, principal).await?;
+        let (role, manage): (String, bool) =
+            sqlx::query_as("SELECT role, manage FROM board_grants WHERE board_id=? AND user_id=?")
+                .bind(board)
+                .bind(&principal.user_id)
+                .fetch_one(conn)
+                .await?;
+        return Ok(BoardAccess {
+            role: ArtifactRole::parse(&role)?,
+            manage,
+        });
+    }
+    sqlx::query_scalar::<_, String>("SELECT id FROM boards WHERE id=?")
+        .bind(board)
+        .fetch_one(conn)
+        .await?;
+    Ok(BoardAccess {
+        role: ArtifactRole::Editor,
+        manage: false,
+    })
+}
+
+pub(crate) async fn list(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+) -> Result<Vec<Summary>> {
+    if let Some(principal) = principal {
+        access::human(conn, principal).await?;
+        Ok(sqlx::query_as(
+            "SELECT b.id,title,version,created_at,updated_at FROM boards b
+             JOIN board_grants g ON g.board_id=b.id WHERE g.user_id=? ORDER BY updated_at DESC, b.id",
+        )
+        .bind(&principal.user_id)
+        .fetch_all(conn)
+        .await?)
+    } else {
+        Ok(sqlx::query_as(
+            "SELECT id,title,version,created_at,updated_at FROM boards ORDER BY updated_at DESC,id",
+        )
+        .fetch_all(conn)
+        .await?)
+    }
+}
+
+// Keep removed placements available for undo. A retained request, including
+// an acknowledged one, still owns its original image until history pruning.
+pub(crate) async fn prune_images(conn: &mut SqliteConnection, board: &str) -> Result<u64> {
+    Ok(sqlx::query(
+        "DELETE FROM board_images WHERE board_id=? AND touched < unixepoch()-86400
+         AND NOT EXISTS (SELECT 1 FROM board_objects WHERE board_id=board_images.board_id
+             AND json_extract(object, '$.image')=board_images.digest)
+         AND NOT EXISTS (SELECT 1 FROM board_requests AS r, json_each(r.objects) AS o
+             WHERE r.board_id=board_images.board_id AND json_extract(o.value,'$.image')=board_images.digest)"
+    ).bind(board).execute(conn).await?.rows_affected())
+}
+
+pub(crate) async fn create(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    input: Create,
+) -> Result<Summary> {
+    let title = input.title.trim();
+    if title.is_empty() || title.len() > 200 || title.chars().any(char::is_control) {
+        return Err(StoreError::Invalid);
+    }
+    let organization = match principal {
+        Some(principal) => {
+            access::human(conn, principal).await?;
+            Some(
+                access::select_organization(conn, principal, input.organization_id.as_deref())
+                    .await?,
+            )
+        }
+        None if input.organization_id.is_some() => return Err(StoreError::Invalid),
+        None => None,
+    };
+    let board = Uuid::new_v4().to_string();
+    let summary = sqlx::query_as(
+        "INSERT INTO boards(id,title,org_id) VALUES(?,?,?) RETURNING id,title,version,created_at,updated_at",
+    )
+    .bind(&board)
+    .bind(title)
+    .bind(organization)
+    .fetch_one(&mut *conn)
+    .await?;
+    if let Some(principal) = principal {
+        grant(
+            conn,
+            &board,
+            &principal.user_id,
+            Some(ArtifactRole::Editor),
+            true,
+        )
+        .await?;
+        access::audit(conn, principal, &board, "board_create", &board).await?;
+    }
+    if input.objects.is_empty() {
+        return Ok(summary);
+    }
+    // Import the initial graph in the same transaction as its grants.
+    let mutation = Mutation {
+        version: 1,
+        imported: true,
+        browser_author: None,
+        local_management: false,
+        agent_allowed: false,
+        put: input.objects,
+        remove: vec![],
+    };
+    Ok(mutate(conn, principal, &board, mutation, None)
+        .await?
+        .summary)
+}
+
+async fn objects(conn: &mut SqliteConnection, id: &str) -> Result<Vec<Object>> {
+    let rows: Vec<String> =
+        sqlx::query_scalar("SELECT object FROM board_objects WHERE board_id=? ORDER BY rowid")
+            .bind(id)
+            .fetch_all(conn)
+            .await?;
+    Ok(rows
+        .iter()
+        .map(|row| serde_json::from_str(row))
+        .collect::<serde_json::Result<_>>()?)
+}
+
+struct ObjectAccess<'a> {
+    id: &'a str,
+    review: Option<&'a str>,
+    links: [Option<&'a str>; 4],
+}
+
+async fn visible_objects(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    objects: &[Object],
+) -> Result<HashSet<String>> {
+    visible_ids(
+        conn,
+        principal,
+        objects
+            .iter()
+            .map(|object| ObjectAccess {
+                id: &object.id,
+                review: object.review.as_deref(),
+                links: object.links(),
+            })
+            .collect(),
+    )
+    .await
+}
+
+pub(crate) async fn visible_object_ids(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    board: &str,
+) -> Result<HashSet<String>> {
+    if principal.is_none() {
+        return Ok(
+            sqlx::query_scalar("SELECT id FROM board_objects WHERE board_id=?")
+                .bind(board)
+                .fetch_all(conn)
+                .await?
+                .into_iter()
+                .collect(),
+        );
+    }
+    // Presence needs visibility metadata only, including transitive dependencies.
+    // Skip deserializing geometry, images and discussion messages on this path.
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: String,
+        review: Option<String>,
+        anchor: Option<String>,
+        frame: Option<String>,
+        from_id: Option<String>,
+        to_id: Option<String>,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, json_extract(object, '$.review') AS review,
+            json_extract(object, '$.anchor') AS anchor, json_extract(object, '$.frame') AS frame,
+            json_extract(object, '$.from') AS from_id, json_extract(object, '$.to') AS to_id
+         FROM board_objects WHERE board_id=?",
+    )
+    .bind(board)
+    .fetch_all(&mut *conn)
+    .await?;
+    visible_ids(
+        conn,
+        principal,
+        rows.iter()
+            .map(|row| ObjectAccess {
+                id: &row.id,
+                review: row.review.as_deref(),
+                links: [
+                    row.anchor.as_deref(),
+                    row.frame.as_deref(),
+                    row.from_id.as_deref(),
+                    row.to_id.as_deref(),
+                ],
+            })
+            .collect(),
+    )
+    .await
+}
+
+async fn visible_ids(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    objects: Vec<ObjectAccess<'_>>,
+) -> Result<HashSet<String>> {
+    let mut hidden = HashSet::new();
+    if let Some(principal) = principal {
+        let mut visible_reviews = HashMap::new();
+        for object in &objects {
+            if let Some(review) = object.review {
+                if !visible_reviews.contains_key(review) {
+                    let visible = match access::authorize(
+                        conn,
+                        principal,
+                        review,
+                        access::Action::View,
+                    )
+                    .await
+                    {
+                        Ok(_) => true,
+                        Err(StoreError::NotFound | StoreError::Forbidden) => false,
+                        Err(error) => return Err(error),
+                    };
+                    visible_reviews.insert(review, visible);
+                }
+                if !visible_reviews[review] {
+                    hidden.insert(object.id);
+                }
+            }
+        }
+    }
+    loop {
+        let previous = hidden.len();
+        for object in &objects {
+            if object
+                .links
+                .into_iter()
+                .flatten()
+                .any(|reference| hidden.contains(reference))
+            {
+                hidden.insert(object.id);
+            }
+        }
+        if previous == hidden.len() {
+            break;
+        }
+    }
+    Ok(objects
+        .iter()
+        .filter(|object| !hidden.contains(object.id))
+        .map(|object| object.id.to_owned())
+        .collect())
+}
+
+pub(crate) async fn snapshot(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    id: &str,
+) -> Result<Snapshot> {
+    let access = authorize(conn, principal, id).await?;
+    let summary: Summary =
+        sqlx::query_as("SELECT id,title,version,created_at,updated_at FROM boards WHERE id=?")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let objects = objects(conn, id).await?;
+    let visible = visible_objects(conn, principal, &objects).await?;
+    let objects: Vec<_> = objects
+        .into_iter()
+        .filter(|object| visible.contains(&object.id))
+        .collect();
+    let reviews: std::collections::BTreeSet<_> =
+        objects.iter().filter_map(|o| o.review.as_deref()).collect();
+    // A grant change can hide a review without changing the board version.
+    use sha2::{Digest, Sha256};
+    let context_key = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&(id, summary.version, &reviews))?)
+    );
+    let mut screenshots = Vec::new();
+    for (object, source) in sqlx::query_as::<_, (String, String)>(
+        "SELECT object_id,reviews FROM board_context WHERE board_id=?",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?
+    {
+        let dependencies: Vec<String> = serde_json::from_str(&source)?;
+        if visible.contains(&object) && dependencies.iter().all(|r| reviews.contains(r.as_str())) {
+            screenshots.push(object);
+        }
+    }
+    let organization_id = if principal.is_some() {
+        sqlx::query_scalar("SELECT org_id FROM boards WHERE id=?")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?
+    } else {
+        None
+    };
+    Ok(Snapshot {
+        summary,
+        organization_id,
+        role: access.role,
+        manage_access: access.manage,
+        objects,
+        context_key,
+        screenshots,
+    })
+}
+
+fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
+    fn visit<'a>(
+        id: &'a str,
+        objects: &HashMap<&str, &'a Object>,
+        visiting: &mut HashSet<&'a str>,
+        finished: &mut HashSet<&'a str>,
+    ) -> Result<()> {
+        if finished.contains(id) {
+            return Ok(());
+        }
+        if !visiting.insert(id) {
+            return Err(StoreError::Invalid);
+        }
+        let object = objects.get(id).ok_or(StoreError::Invalid)?;
+        if let Some(frame) = object.frame.as_deref()
+            && !objects
+                .get(frame)
+                .is_some_and(|target| target.kind == Kind::Frame)
+        {
+            return Err(StoreError::Invalid);
+        }
+        for reference in object.references() {
+            visit(reference, objects, visiting, finished)?;
+        }
+        visiting.remove(id);
+        finished.insert(id);
+        Ok(())
+    }
+    let mut visiting = HashSet::new();
+    let mut finished = HashSet::new();
+    for id in objects.keys() {
+        visit(id, objects, &mut visiting, &mut finished)?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn mutate(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    id: &str,
+    mut mutation: Mutation,
+    shared_role: Option<ArtifactRole>,
+) -> Result<Snapshot> {
+    let mut grant = authorize(conn, principal, id).await?;
+    if let Some(role) = shared_role {
+        grant.role = grant.role.min(role);
+    }
+    if grant.role == ArtifactRole::Viewer
+        || (grant.role == ArtifactRole::Commenter
+            && mutation.put.iter().any(|o| o.kind != Kind::Thread))
+    {
+        return Err(StoreError::Forbidden);
+    }
+    let version: i64 = sqlx::query_scalar("SELECT version FROM boards WHERE id=?")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await?;
+    if version != mutation.version {
+        return Err(StoreError::Stale);
+    }
+    if mutation.put.len() + mutation.remove.len() > MAX_OBJECTS {
+        return Err(StoreError::Invalid);
+    }
+    let mut touched = HashSet::new();
+    for object in &mutation.put {
+        if !mutation.imported
+            && let Some(digest) = &object.image
+        {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM board_images WHERE board_id=? AND digest=?)",
+            )
+            .bind(id)
+            .bind(digest)
+            .fetch_one(&mut *conn)
+            .await?;
+            if !exists {
+                return Err(StoreError::Invalid);
+            }
+        }
+        if !object.valid() || !touched.insert(object.id.clone()) {
+            return Err(StoreError::Invalid);
+        }
+    }
+    for id in &mutation.remove {
+        if !identifier(id) || !touched.insert(id.clone()) {
+            return Err(StoreError::Invalid);
+        }
+    }
+    let previous = objects(conn, id).await?;
+    let visible = visible_objects(conn, principal, &previous).await?;
+    if previous
+        .iter()
+        .any(|object| touched.contains(&object.id) && !visible.contains(&object.id))
+    {
+        return Err(StoreError::Forbidden);
+    }
+    let author = discussions::identity(id, principal, None).or(mutation.browser_author);
+    let manager = shared_role.is_none() && (mutation.local_management || grant.manage);
+    let rights =
+        if !mutation.remove.is_empty() || mutation.put.iter().any(|o| o.kind == Kind::Thread) {
+            discussions::permissions(conn, id, &previous, author.as_deref(), manager).await?
+        } else {
+            HashMap::new()
+        };
+    for removed in &mutation.remove {
+        match rights.get(removed) {
+            Some(p) if p.can_delete() => {}
+            None if grant.role == ArtifactRole::Editor => {}
+            _ => return Err(StoreError::Forbidden),
+        }
+    }
+    let previous: HashMap<_, _> = previous
+        .iter()
+        .map(|object| (object.id.as_str(), object))
+        .collect();
+    let existing_reviews: HashSet<_> = previous
+        .values()
+        .filter_map(|object| object.review.as_deref())
+        .collect();
+    let mut accessible = visible;
+    accessible.extend(mutation.put.iter().map(|object| object.id.clone()));
+    let name = if let Some(principal) = principal {
+        Some(
+            sqlx::query_scalar::<_, String>("SELECT display_name FROM hosted_users WHERE id=?")
+                .bind(&principal.user_id)
+                .fetch_one(&mut *conn)
+                .await?,
+        )
+    } else {
+        None
+    };
+    for object in &mut mutation.put {
+        let before = previous.get(object.id.as_str()).copied();
+        if before.is_some_and(|before| before.kind != object.kind) {
+            return Err(StoreError::Invalid);
+        }
+        if object
+            .references()
+            .any(|reference| !accessible.contains(reference))
+        {
+            return Err(StoreError::Invalid);
+        }
+        if let Some(review) = &object.review {
+            if shared_role.is_some() && !existing_reviews.contains(review.as_str()) {
+                return Err(StoreError::Forbidden);
+            }
+            if let Some(principal) = principal {
+                access::authorize(conn, principal, review, access::Action::View).await?;
+            } else {
+                sqlx::query_scalar::<_, String>("SELECT review FROM registrations WHERE review=?")
+                    .bind(review)
+                    .fetch_one(&mut *conn)
+                    .await?;
+            }
+        }
+        if object.kind == Kind::Thread {
+            let start = before.and_then(|o| o.messages.as_ref()).map_or(0, Vec::len);
+            for message in object.messages.iter_mut().flatten().skip(start) {
+                if mutation.imported {
+                    message.agent = false
+                } else if message.agent && !mutation.agent_allowed {
+                    return Err(StoreError::Forbidden);
+                }
+            }
+            if mutation.imported && principal.is_some() {
+                // Names on a local canvas are unverified. Retain the label
+                // without attributing these messages to an authenticated user.
+                for message in object.messages.iter_mut().flatten() {
+                    let mut label = format!("Imported · {}", message.name);
+                    while label.len() > 160 {
+                        label.pop();
+                    }
+                    message.name = label;
+                }
+            } else {
+                update_thread(
+                    object,
+                    before,
+                    grant.role,
+                    name.as_deref(),
+                    rights.get(&object.id),
+                )?;
+            }
+        }
+    }
+    let mut after = previous.clone();
+    for removed in &mutation.remove {
+        after.remove(removed.as_str());
+    }
+    for object in &mutation.put {
+        after.insert(&object.id, object);
+    }
+    // A shared editor can only reattach reviews that still have a placement.
+    if shared_role.is_some() {
+        let retained: HashSet<_> = after
+            .values()
+            .filter_map(|object| object.review.as_deref())
+            .collect();
+        if !existing_reviews.is_subset(&retained) {
+            return Err(StoreError::Forbidden);
+        }
+    }
+    if after.len() > MAX_OBJECTS {
+        return Err(StoreError::Invalid);
+    }
+    validate_references(&after)?;
+    let mut content_bytes = 0;
+    for object in after.values() {
+        content_bytes += serde_json::to_vec(object)?.len();
+        if content_bytes > MAX_CONTENT_BYTES {
+            return Err(StoreError::Invalid);
+        }
+    }
+    let mut changed = false;
+    for removed in &mutation.remove {
+        changed |= sqlx::query("DELETE FROM board_objects WHERE board_id=? AND id=?")
+            .bind(id)
+            .bind(removed)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected()
+            > 0;
+    }
+    for object in &mutation.put {
+        if previous.get(object.id.as_str()).copied() == Some(object) {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO board_objects(board_id,id,object) VALUES(?,?,?)
+             ON CONFLICT(board_id,id) DO UPDATE SET object=excluded.object",
+        )
+        .bind(id)
+        .bind(&object.id)
+        .bind(serde_json::to_string(object)?)
+        .execute(&mut *conn)
+        .await?;
+        if !mutation.imported
+            && let (Some(messages), Some(author)) = (&object.messages, author.as_deref())
+        {
+            let start = previous
+                .get(object.id.as_str())
+                .and_then(|old| old.messages.as_ref())
+                .map_or(0, Vec::len);
+            discussions::record(conn, id, &object.id, author, start..messages.len()).await?;
+        }
+        changed = true;
+    }
+    if changed {
+        sqlx::query("UPDATE boards SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    let mut snapshot = snapshot(conn, principal, id).await?;
+    snapshot.role = grant.role;
+    Ok(snapshot)
+}
+
+fn update_thread(
+    object: &mut Object,
+    before: Option<&Object>,
+    role: ArtifactRole,
+    name: Option<&str>,
+    rights: Option<&discussions::Permissions>,
+) -> Result<()> {
+    let old_messages = before
+        .and_then(|old| old.messages.as_deref())
+        .unwrap_or_default();
+    let messages = object.messages.as_mut().ok_or(StoreError::Invalid)?;
+    discussions::check_prefix(old_messages, messages, rights)?;
+    if let Some(name) = name {
+        let name: String = name
+            .chars()
+            .filter(|char| !char.is_control())
+            .take(160)
+            .collect();
+        for message in &mut messages[old_messages.len()..] {
+            message.name.clone_from(&name);
+        }
+    } else {
+        for message in &mut messages[old_messages.len()..] {
+            if message.name.trim().is_empty() {
+                message.name = "Guest".into();
+            }
+        }
+    }
+    if let Some(before) = before.filter(|_| role == ArtifactRole::Commenter) {
+        let mut allowed = before.clone();
+        allowed.messages.clone_from(&object.messages);
+        allowed.resolved = object.resolved;
+        if &allowed != object {
+            return Err(StoreError::Forbidden);
+        }
+    }
+    Ok(())
+}
+
+#[derive(FromRow, Serialize)]
+struct Person {
+    id: String,
+    name: String,
+    role: Option<String>,
+    manage_access: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Access {
+    organization_id: String,
+    manage_access: bool,
+    people: Vec<Person>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Grant {
+    user_id: String,
+    role: Option<ArtifactRole>,
+    #[serde(default)]
+    manage_access: bool,
+}
+
+async fn management_org(
+    conn: &mut SqliteConnection,
+    principal: &Principal,
+    id: &str,
+) -> Result<String> {
+    if !authorize(conn, Some(principal), id).await?.manage {
+        return Err(StoreError::Forbidden);
+    }
+    Ok(sqlx::query_scalar("SELECT org_id FROM boards WHERE id=?")
+        .bind(id)
+        .fetch_one(conn)
+        .await?)
+}
+
+pub(crate) async fn management(
+    conn: &mut SqliteConnection,
+    principal: &Principal,
+    id: &str,
+) -> Result<Access> {
+    let organization_id = management_org(conn, principal, id).await?;
+    let people = sqlx::query_as(
+        "SELECT u.id, u.display_name AS name, g.role, COALESCE(g.manage,0) AS manage_access
+         FROM hosted_users u LEFT JOIN board_grants g ON g.user_id=u.id AND g.board_id=?
+         WHERE g.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM hosted_memberships m WHERE m.org_id=? AND m.user_id=u.id)
+         ORDER BY u.display_name COLLATE NOCASE,u.id",
+    )
+    .bind(id)
+    .bind(&organization_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(Access {
+        organization_id,
+        manage_access: true,
+        people,
+    })
+}
+
+async fn grant(
+    conn: &mut SqliteConnection,
+    id: &str,
+    user: &str,
+    role: Option<ArtifactRole>,
+    manage: bool,
+) -> Result<()> {
+    if let Some(role) = role {
+        sqlx::query(
+            "INSERT INTO board_grants(board_id,user_id,role,manage) VALUES(?,?,?,?)
+             ON CONFLICT(board_id,user_id) DO UPDATE SET role=excluded.role,manage=excluded.manage",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(role.name())
+        .bind(manage)
+        .execute(conn)
+        .await?;
+    } else {
+        sqlx::query("DELETE FROM board_grants WHERE board_id=? AND user_id=?")
+            .bind(id)
+            .bind(user)
+            .execute(conn)
+            .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn update_grant(
+    conn: &mut SqliteConnection,
+    principal: &Principal,
+    id: &str,
+    input: Grant,
+) -> Result<()> {
+    let org = management_org(conn, principal, id).await?;
+    if input.role.is_none() && input.manage_access {
+        return Err(StoreError::Invalid);
+    }
+    let in_directory: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM hosted_memberships WHERE org_id=? AND user_id=?)
+         OR EXISTS(SELECT 1 FROM board_grants WHERE board_id=? AND user_id=?)",
+    )
+    .bind(org)
+    .bind(&input.user_id)
+    .bind(id)
+    .bind(&input.user_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !in_directory {
+        return Err(StoreError::NotFound);
+    }
+    grant(conn, id, &input.user_id, input.role, input.manage_access).await?;
+    let has_manager: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM board_grants WHERE board_id=? AND manage=1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !has_manager {
+        return Err(StoreError::Invalid);
+    }
+    access::audit(conn, principal, id, "board_grant", &input.user_id).await
+}
+
+// The organization recovery endpoint checks roster-manager authority before calling this.
+pub(super) async fn recover(
+    conn: &mut SqliteConnection,
+    principal: &Principal,
+    organization: &str,
+    board: &str,
+    user: &str,
+) -> Result<()> {
+    let count = sqlx::query(
+        "INSERT INTO board_grants(board_id,user_id,role,manage)
+         SELECT b.id,m.user_id,'viewer',1 FROM boards b JOIN hosted_memberships m ON m.org_id=b.org_id
+         WHERE b.id=? AND b.org_id=? AND m.user_id=?
+         ON CONFLICT(board_id,user_id) DO UPDATE SET manage=1",
+    )
+    .bind(board)
+    .bind(organization)
+    .bind(user)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if count == 0 {
+        return Err(StoreError::NotFound);
+    }
+    access::audit(conn, principal, board, "board_recover_management", user).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn object(id: &str, kind: &str) -> Object {
+        serde_json::from_value(json!({"id":id,"kind":kind,"x":0,"y":0,"w":10,"h":10})).unwrap()
+    }
+
+    #[test]
+    fn frame_membership_references_only_frames() {
+        let frame = object("frame", "frame");
+        let mut child = object("child", "line");
+        child.frame = Some(frame.id.clone());
+        child.group = Some("group".into());
+        assert!(frame.valid() && child.valid());
+        let mut objects = HashMap::from([(frame.id.as_str(), &frame), (child.id.as_str(), &child)]);
+        assert!(validate_references(&objects).is_ok());
+        objects.remove("frame");
+        assert!(validate_references(&objects).is_err());
+        let shape = object("frame", "diamond");
+        objects.insert(shape.id.as_str(), &shape);
+        assert!(validate_references(&objects).is_err());
+
+        child.anchor = Some("other".into());
+        assert!(!child.valid());
+        let mut nested = object("nested", "frame");
+        nested.frame = Some(frame.id);
+        assert!(!nested.valid());
+    }
+
+    #[test]
+    fn only_images_require_a_canonical_digest() {
+        let mut image = object("image", "image");
+        assert!(!image.valid());
+        image.image = Some("a9".repeat(32));
+        assert!(image.valid());
+        image.image = Some("A9".repeat(32));
+        assert!(!image.valid());
+        let mut line = object("line", "line");
+        line.image = Some("a9".repeat(32));
+        assert!(!line.valid());
+    }
+
+    #[tokio::test]
+    async fn replacing_an_image_preserves_the_old_digest_for_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let board = create(
+            &mut tx,
+            None,
+            serde_json::from_value(json!({"title":"Images"})).unwrap(),
+        )
+        .await
+        .unwrap();
+        let old = "ab".repeat(32);
+        let new = "cd".repeat(32);
+        for digest in [&old, &new] {
+            sqlx::query(
+                "INSERT INTO board_images(board_id,digest,png,touched) VALUES(?,?,X'00',0)",
+            )
+            .bind(&board.id)
+            .bind(digest)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        let placement = |version, digest: &str| {
+            serde_json::from_value(json!({
+                "version": version,
+                "put": [{"id":"photo","kind":"image","image":digest,"x":0,"y":0,"w":10,"h":10}]
+            }))
+            .unwrap()
+        };
+        let first = mutate(
+            &mut tx,
+            None,
+            &board.id,
+            placement(board.version, &old),
+            None,
+        )
+        .await
+        .unwrap();
+        mutate(
+            &mut tx,
+            None,
+            &board.id,
+            placement(first.summary.version, &new),
+            None,
+        )
+        .await
+        .unwrap();
+        let retained: bool = sqlx::query_scalar(
+            "SELECT touched >= unixepoch()-86400 FROM board_images WHERE board_id=? AND digest=?",
+        )
+        .bind(&board.id)
+        .bind(&old)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert!(retained);
+        sqlx::query("UPDATE board_images SET touched=0 WHERE board_id=?")
+            .bind(&board.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO board_requests(board_id,id,attempt,sender,recipient,input,objects,reviews,acknowledged_at)
+            VALUES(?, 'saved','attempt','','','{}',?,'[]','2026-01-01')")
+            .bind(&board.id).bind(json!([{"image": old}]).to_string()).execute(&mut *tx).await.unwrap();
+        assert_eq!(prune_images(&mut tx, &board.id).await.unwrap(), 0);
+        sqlx::query("DELETE FROM board_requests WHERE board_id=?")
+            .bind(&board.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(prune_images(&mut tx, &board.id).await.unwrap(), 1);
+        let remaining: String =
+            sqlx::query_scalar("SELECT digest FROM board_images WHERE board_id=?")
+                .bind(&board.id)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(remaining, new);
+    }
+}

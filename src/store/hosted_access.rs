@@ -14,7 +14,7 @@ pub(crate) enum ArtifactRole {
     Editor,
 }
 impl ArtifactRole {
-    fn parse(role: &str) -> Result<Self> {
+    pub(super) fn parse(role: &str) -> Result<Self> {
         match role {
             "viewer" => Ok(Self::Viewer),
             "commenter" => Ok(Self::Commenter),
@@ -65,21 +65,17 @@ pub(crate) async fn authorize(
     action: Action,
 ) -> Result<Capabilities> {
     let kind = live(conn, p).await?;
-    let (direct, inherited, manage): (Option<String>, Option<String>, bool) = sqlx::query_as(
-        "SELECT g.role,CASE WHEN m.role IS NOT NULL THEN a.org_role END,COALESCE(g.manage,0)
-         FROM artifact_access a LEFT JOIN artifact_grants g ON g.review=a.review AND g.user_id=?
-         LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=?
-         WHERE a.review=?",
+    let grants: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT role,manage FROM artifact_account_grants WHERE review=? AND user_id=?",
     )
-    .bind(&p.user_id)
-    .bind(&p.user_id)
     .bind(review)
-    .fetch_one(&mut *conn)
+    .bind(&p.user_id)
+    .fetch_all(&mut *conn)
     .await?;
-    let mut role = [direct, inherited]
+    let manage = grants.iter().any(|(_, manage)| *manage);
+    let mut role = grants
         .iter()
-        .flatten()
-        .map(|s| ArtifactRole::parse(s))
+        .map(|(role, _)| ArtifactRole::parse(role))
         .collect::<Result<Vec<_>>>()?
         .into_iter()
         .max()
@@ -171,6 +167,10 @@ impl Store {
     pub(crate) async fn init_access(&self) -> Result<()> {
         let mut tx = self.access_tx().await?;
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        thread_deletion::initialize(&mut tx).await?;
+        sqlx::raw_sql(super::boards::SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -633,10 +633,29 @@ pub(crate) async fn recover(
     let granted=sqlx::query("INSERT INTO artifact_grants(review,user_id,role,manage) SELECT a.review,m.user_id,'viewer',1
        FROM artifact_access a JOIN hosted_memberships m USING(org_id) WHERE a.review=? AND a.org_id=? AND m.user_id=?
        ON CONFLICT(review,user_id) DO UPDATE SET manage=1").bind(review).bind(org).bind(user).execute(&mut *conn).await?.rows_affected();
-    if granted == 0 {
-        return Err(StoreError::NotFound);
+    if granted != 0 {
+        return audit(conn, p, review, "recover_management", user).await;
     }
-    audit(conn, p, review, "recover_management", user).await
+    super::boards::recover(conn, p, org, review, user).await
+}
+
+pub(super) async fn select_organization(
+    conn: &mut SqliteConnection,
+    p: &Principal,
+    org: Option<&str>,
+) -> Result<String> {
+    let memberships: Vec<String> =
+        sqlx::query_scalar("SELECT org_id FROM hosted_memberships WHERE user_id=? ORDER BY org_id")
+            .bind(&p.user_id)
+            .fetch_all(conn)
+            .await?;
+    match org {
+        Some(org) if memberships.iter().any(|member| member == org) => Ok(org.to_owned()),
+        Some(_) => Err(StoreError::Forbidden),
+        None if memberships.len() == 1 => Ok(memberships.into_iter().next().unwrap()),
+        None if memberships.is_empty() => Err(StoreError::Forbidden),
+        None => Err(StoreError::Invalid),
+    }
 }
 
 pub(crate) async fn publish(
@@ -662,19 +681,7 @@ pub(crate) async fn publish(
         None
     } else {
         human(conn, p).await?;
-        let memberships: Vec<String> = sqlx::query_scalar(
-            "SELECT org_id FROM hosted_memberships WHERE user_id=? ORDER BY org_id",
-        )
-        .bind(&p.user_id)
-        .fetch_all(&mut *conn)
-        .await?;
-        Some(match org {
-            Some(org) if memberships.iter().any(|m| m == org) => org.to_owned(),
-            Some(_) => return Err(StoreError::Forbidden),
-            None if memberships.len() == 1 => memberships[0].clone(),
-            None if memberships.is_empty() => return Err(StoreError::Forbidden),
-            None => return Err(StoreError::Invalid),
-        })
+        Some(select_organization(conn, p, org).await?)
     };
     let result = Store::publish_in(conn, doc, review, title).await?;
     if let Some(org) = selected {
@@ -844,9 +851,18 @@ pub(crate) async fn snapshot(
     id: &str,
     c: &Capabilities,
     origin: &str,
+    defer_preview: bool,
 ) -> Result<Value> {
     let mut review = snapshot_in(conn, id).await?;
-    review.preview = ticket(conn, p, id, Some(&review.revision), origin).await?;
+    if p.kind != super::hosted_auth::CredentialKind::Automation {
+        thread_deletion::ThreadDeletion::account(&p.user_id, c.comment, c.manage_access)
+            .annotate(&mut review);
+    }
+    review.preview = if defer_preview {
+        format!("{origin}{}", review.preview)
+    } else {
+        ticket(conn, p, id, Some(&review.revision), origin).await?
+    };
     let title: String = sqlx::query_scalar(
         "SELECT COALESCE(title,'Untitled artifact') FROM registrations WHERE review=?",
     )

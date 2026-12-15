@@ -1,3 +1,4 @@
+mod board_cli;
 mod dispatch;
 mod first_review;
 mod hosted_cli;
@@ -54,6 +55,14 @@ enum Operation {
         /// Print the review details as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Create and work on artifact boards.
+    #[command(
+        after_help = "To work on a shared Tailnet board, set SCENA_BOARD_LINK to its private URL and use the board ID from the URL."
+    )]
+    Board {
+        #[command(subcommand)]
+        command: board_cli::BoardCommand,
     },
     /// Read, post, and deliver review comments.
     Threads {
@@ -609,6 +618,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 AuthCommand::Status => auth.status(&profile).await?,
                 AuthCommand::Logout => auth.logout(&profile).await?,
             }
+        }
+        Operation::Board { command } => {
+            command.run(&profile, remote_arg).await?;
         }
         Operation::Org { command } => {
             command.run(&require_remote(remote_arg, &profile)?).await?;

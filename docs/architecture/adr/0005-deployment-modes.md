@@ -8,6 +8,8 @@ The local review loop needs to work without a hosted service. Some authors will 
 
 ## Decision
 
+A [canvas](0013-collaborative-canvas.md) has a separate local launcher. Its capability permits agent submissions, receipt lookup and embedded author writes for reviews currently placed on that board. It cannot authorize a standalone review write. A shared canvas grants only the operations allowed by its link role.
+
 Start with a local instance. The author capability and the verified owner CLI authorize comment and reply writes. The server assigns Author or Agent attribution based on that channel. A same-origin browser reader on loopback can resolve or reopen a thread in a review they can read. A direct Tailscale listener serves one review. Its private author link carries the existing review capability and the listener requires it for every write. For peer review, forward a guest listener through a tunnel. Scope the invite to one review and keep the owner interface private. The author’s machine stays responsible for the state while that review is shared.
 
 In hosted mode, the author explicitly publishes an immutable revision to the server. That instance owns the published revisions and shared threads. The editable artifact stays with the author. Start with one server, SQLite, a dedicated persistent volume, and a separate preview origin. The first hosted release relies on a trusted private network. Team sign-in and permission checks follow.

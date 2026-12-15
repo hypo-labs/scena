@@ -26,7 +26,7 @@ export type PreviewCommand =
   | { type: 'measure', targets: GeometryMeasurement[], request: string }
 
 type PreviewMessage = { generation: string, document: string } & (
-  | { type: 'ready' | 'browse' | 'geometry-dirty' }
+  | { type: 'ready' | 'browse' | 'escape' | 'geometry-dirty' }
   | { type: 'blocked', resource: string }
   | ({ type: 'highlight', hint: string } & ({ box: Box | null, animate?: true } | { boxes: Box[] }))
   | { type: 'selection', target: RangeTarget | null }
@@ -104,6 +104,7 @@ function validMessage(msg: unknown, generation: string, documentId: string, size
   switch (msg.type) {
     case 'ready':
     case 'browse':
+    case 'escape':
     case 'geometry-dirty':
       return fields === 3 && size <= 200
     case 'blocked':

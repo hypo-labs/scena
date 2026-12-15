@@ -36,7 +36,7 @@ function openReview(html: string) {
     const stdout = execFileSync(binary, ['open', '--no-browser', source], cliOptions)
     const launcher = stdout.split('\n').find(line => line.startsWith('file://'))
     if (!launcher) throw new Error('Scena did not print a file:// launcher')
-    return { launcher, source, dispose, cli: (...args: string[]) => execFileSync(binary, args, cliOptions) }
+    return { launcher, source, profile, dispose, cli: (...args: string[]) => execFileSync(binary, args, cliOptions) }
   } catch (error) {
     dispose()
     throw error
@@ -195,8 +195,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
     await expect(content).toHaveCSS('animation-duration', '0.16s')
     await expect(page.getByRole('heading', { name: 'Thread #1: 2. Cut over' })).toBeFocused()
-    await page.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Show on artifact' }).click()
+    await page.getByRole('button', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
     await expect(replicate).toHaveAttribute('aria-pressed', 'true')
     await page.getByRole('button', { name: 'Back to thread' }).click()
@@ -320,21 +319,34 @@ test('distinguishes authors and agents and lets a named reader resolve', async (
     await reader.getByRole('button', { name: 'Back to inbox' }).click()
     await reader.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
     await expect(reader.getByRole('textbox', { name: 'Reply' })).toHaveCount(0)
+    const readerConversation = reader.getByRole('article', { name: 'Conversation' })
+    await expect(readerConversation).toBeVisible()
+    const readerBefore = await readerConversation.boundingBox()
+    const authorBefore = await conversation.boundingBox()
+    const readerStatus = reader.locator('#inbox-drawer').getByRole('status')
+    const authorStatus = page.locator('#inbox-drawer').getByRole('status')
     await reader.getByRole('button', { name: 'Resolve', exact: true }).click()
-    await expect(reader.getByText('Resolved by Ana')).toBeVisible()
-    await expect(page.getByText('Resolved by Ana')).toBeVisible()
+    await expect(readerStatus.filter({ hasText: /^Resolved by Ana$/ })).toBeVisible()
+    await expect(authorStatus.filter({ hasText: /^Resolved by Ana$/ })).toBeVisible()
+    await expect.poll(() => readerConversation.boundingBox()).toEqual(readerBefore)
+    await expect.poll(() => conversation.boundingBox()).toEqual(authorBefore)
     await reader.getByRole('button', { name: 'Undo' }).click()
     await expect(reader.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible()
-    await expect(page.getByText('Resolved by Ana')).toBeHidden()
+    await expect(authorStatus.filter({ hasText: /^Open$/ })).toBeVisible()
+    await expect.poll(() => readerConversation.boundingBox()).toEqual(readerBefore)
 
+    const longName = 'Beatriz Costa de Carvalho e Albuquerque de Vasconcelos e Azevedo'
     await reader.route('**/resolve', async route => {
-      const first = await route.fetch({ postData: { name: 'Bia' } })
+      const first = await route.fetch({ postData: { name: longName } })
       expect(first.ok()).toBe(true)
       expect((await first.json()).changed).toBe(true)
       await route.continue()
     }, { times: 1 })
     await reader.getByRole('button', { name: 'Resolve', exact: true }).click()
-    await expect(reader.getByText('Resolved by Bia')).toBeVisible()
+    const resolution = readerStatus.filter({ hasText: 'Resolved by ' + longName })
+    await expect(resolution).toBeVisible()
+    await expect(resolution).toHaveAttribute('title', 'Resolved by ' + longName)
+    await expect.poll(() => readerConversation.boundingBox()).toEqual(readerBefore)
     await expect(reader.getByRole('button', { name: 'Undo' })).toHaveCount(0)
 
     await reader.reload()
@@ -361,6 +373,7 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     const textarea = page.getByRole('textbox', { name: 'Comment' })
     const send = page.getByRole('checkbox', { name: 'Send to agent' })
+    await expect(page.locator('label').filter({ has: send }).locator('svg.lucide-send')).toBeVisible()
     await expect(send).not.toBeChecked()
     await textarea.fill(comment)
     await page.keyboard.press('Tab')
@@ -544,9 +557,8 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await expect(outline).toBeInViewport()
     expect((await outline.boundingBox())?.width).toBeCloseTo((await lower.boundingBox())?.width ?? 0)
     await expect.poll(() => lower.evaluate(() => window.scrollY)).toBeGreaterThan(200)
-    await expect(page.getByRole('img', { name: 'Location unconfirmed', exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Show on artifact' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Location unconfirmed' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
     await expect(pin).toBeVisible()
     await expect.poll(() => lower.evaluate(() => window.scrollY)).toBeGreaterThan(200)
@@ -558,8 +570,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await page.getByRole('button', { name: 'Confirm replacement' }).click()
     await expect(page.getByRole('heading', { name: 'Thread #1: Updated lower control' })).toBeVisible()
     await expect(page.getByText('Selected element', { exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Show on artifact' }).click()
+    await page.getByRole('button', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
     await expect(page.locator('[data-scena-outline]').first()).toBeInViewport()
 
@@ -624,7 +635,7 @@ test('reattaches authored targets with embedded fonts and indicates duplicate an
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Review the opening title.')
     await page.getByRole('button', { name: 'Post comment' }).click()
     const outline = page.locator('[data-scena-attachment-outline]').first()
-    const uncertainty = page.getByRole('img', { name: 'Location unconfirmed', exact: true })
+    const uncertainty = page.getByRole('status').filter({ hasText: 'Location unconfirmed' })
 
     await expect(page.getByRole('button', { name: 'Threads, 1 open' })).toBeVisible()
     await page.reload()
@@ -640,8 +651,12 @@ test('reattaches authored targets with embedded fonts and indicates duplicate an
     writeFileSync(review.source, html.replace('</main>', '<p data-scena-anchor="title">Duplicate target</p></main>'))
     await expect(preview.getByText('Duplicate target', { exact: true })).toBeVisible()
     await expect(uncertainty).toBeVisible()
-    await expect(page.getByText('Location unconfirmed', { exact: true })).toHaveCount(0)
+    await expect(uncertainty.locator('svg.lucide-map-pin-off')).toBeVisible()
+    await expect(uncertainty.getByText('Scena could not find a reliable match for this attachment in the preview.')).toBeVisible()
+    await expect(uncertainty.getByRole('button')).toHaveCount(0)
     await expect(outline).toHaveCount(0)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(uncertainty.getByText('Scena could not find a reliable match for this attachment in the preview.')).toBeInViewport()
   } finally {
     review.dispose()
   }
@@ -1021,8 +1036,7 @@ test.describe('touch review', () => {
       await expect(post).toBeInViewport()
       await post.tap()
       await expect(page.getByRole('article')).toContainText('Reply from a smaller visual viewport.')
-      await page.getByRole('button', { name: 'Thread actions' }).tap()
-      await page.getByRole('menuitem', { name: 'Show on artifact' }).tap()
+      await page.getByRole('button', { name: 'Show on artifact' }).tap()
       await expect(page.getByRole('dialog')).toHaveCount(0)
       await page.getByRole('button', { name: 'Back to thread' }).tap()
       await expect(page.getByRole('dialog')).toBeVisible()
@@ -1031,3 +1045,143 @@ test.describe('touch review', () => {
     }
   })
 })
+
+test('switches canvas roles when a new Tailnet link opens in the same tab', async ({ page }) => {
+  test.skip(process.env.SCENA_TEST_TAILNET !== '1', 'requires an active Tailscale connection')
+  const review = openReview(fixture)
+  try {
+    const { id } = JSON.parse(review.cli('board', 'create', 'Role switch'))
+    const share = (role: string) => JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', role)).ip_url
+    const editor = share('editor')
+    const viewer = share('viewer')
+    await page.goto(editor)
+    const note = page.getByRole('button', { name: 'Sticky note', exact: true })
+    await expect(note).toBeEnabled()
+    await page.goto(viewer)
+    await expect(page.getByText('View only', { exact: true })).toBeVisible()
+    await expect(note).toBeDisabled()
+    expect(new URL(page.url()).hash).toBe('')
+    await page.reload()
+    await expect(page.getByText('View only', { exact: true })).toBeVisible()
+    await expect(note).toBeDisabled()
+  } finally {
+    review.dispose()
+  }
+})
+
+test('a Tailnet commenter tracks requests from the browser that sent them', async ({ page, browser, request }) => {
+  const review = openReview(fixture)
+  const other = await browser.newPage()
+  try {
+    const { id } = JSON.parse(review.cli('board', 'create', 'Remote design review'))
+    review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0')
+    const owner = JSON.parse(readFileSync(join(review.profile, 'owner.json'), 'utf8')) as { port: number, token: string }
+    const origin = 'http://127.0.0.1:' + owner.port
+    const headers = { Authorization: 'Bearer ' + owner.token }
+    const api = origin + '/api/boards/' + id
+    const { version } = await (await request.get(api, { headers })).json()
+    expect((await request.post(api, { headers, data: { version, put: [{
+      id: 'discussion', kind: 'thread', x: 20, y: 20, w: 24, h: 24,
+      messages: [{ name: 'Reviewer', text: 'Discuss the preview' }],
+    }] } })).ok()).toBe(true)
+    const { ip_url } = process.env.SCENA_TEST_TAILNET === '1'
+      ? JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', 'commenter'))
+      : await (await request.post(origin + '/owner/boards/' + id + '/tailnet?role=commenter', {
+        headers, data: { ip: '127.0.0.1' },
+      })).json()
+    await page.goto(ip_url)
+    const card = page.locator('.canvas-artifact')
+    await expect(card.locator('iframe')).toBeVisible()
+    await expect(card.locator('.canvas-artifact-placeholder')).toHaveCount(0)
+    const revision = await card.getAttribute('data-revision')
+    expect(revision).toBeTruthy()
+    await card.click()
+    const tools = page.getByRole('group', { name: 'Selection tools' })
+    await expect(tools.getByRole('button', { name: 'Send to agent' })).toHaveCount(0)
+    await tools.getByRole('button', { name: 'Comment on selection' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check the heading')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    const { requests } = JSON.parse(review.cli('board', 'requests', 'list', id))
+    expect(requests).toHaveLength(1)
+    const detail = JSON.parse(review.cli('board', 'requests', 'show', requests[0].request))
+    expect(detail.objects).toContainEqual(expect.objectContaining({ revision }))
+    expect(detail.message).toBe('Check the heading')
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+    const discussion = page.getByRole('complementary', { name: /Canvas thread/ })
+    await discussion.getByRole('textbox', { name: 'Reply' }).fill('Keep this heading')
+    await discussion.getByRole('checkbox', { name: 'Send to agent' }).check()
+    const sent = page.waitForResponse(response => response.request().method() === 'POST' &&
+      response.url().endsWith('/api/boards/' + id + '/requests'))
+    await discussion.getByRole('button', { name: 'Post and send' }).click()
+    expect((await (await sent).json()).canvas_thread).toBe('discussion')
+
+    await page.reload()
+    await page.getByRole('button', { name: 'Threads', exact: true }).click()
+    const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
+    const loaded = page.waitForResponse(response => response.url().endsWith('/requests/mine'))
+    await inbox.getByRole('button', { name: 'Filter by agent' }).click()
+    expect((await loaded).status()).toBe(200)
+    await expect(inbox.getByRole('button', { name: /Discuss the preview/ })).toBeVisible()
+
+    await expect(inbox.getByRole('button', { name: /Check the heading/ })).toBeVisible()
+    review.cli('board', 'requests', 'start', requests[0].request)
+    await expect(inbox.getByText('In progress', { exact: true })).toBeVisible({ timeout: 10_000 })
+
+    await other.goto(ip_url)
+    await other.getByRole('button', { name: 'Threads', exact: true }).click()
+    const otherInbox = other.getByRole('complementary', { name: 'Canvas inbox' })
+    await expect(otherInbox.getByRole('button', { name: /Discuss the preview/ })).toBeVisible()
+    const otherLoaded = other.waitForResponse(response => response.url().endsWith('/requests/mine'))
+    await otherInbox.getByRole('button', { name: 'Filter by agent' }).click()
+    expect((await otherLoaded).status()).toBe(200)
+    await expect(otherInbox.getByText('No open threads.')).toBeVisible()
+  } finally {
+    await other.close()
+    review.dispose()
+  }
+})
+
+for (const layout of ['desktop', 'phone'] as const) {
+  test(`deletes review messages and confirms the whole thread on ${layout}`, async ({ page }) => {
+    if (layout === 'phone') await page.setViewportSize({ width: 390, height: 844 })
+    const review = openReview(fixture)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      await page.getByRole('button', { name: 'Comment', exact: true }).click()
+      await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
+      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+      await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+      await openOnlyThread(page)
+
+      await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('Keep this reply.')
+      await page.getByRole('button', { name: 'Post reply', exact: true }).click()
+      const conversation = page.getByRole('article', { name: 'Conversation' })
+      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+      await conversation.getByRole('button', { name: 'Comment actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete message' }).click()
+      await expect(conversation.getByText(comment)).toHaveCount(0)
+      await expect(conversation.getByText('Message deleted')).toBeVisible()
+      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible()
+
+      await page.getByRole('button', { name: 'Thread actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete thread' }).click()
+      await expect(page.getByRole('heading', { name: 'Delete thread?' })).toBeFocused()
+      await expect(page.getByText('This permanently deletes 2 messages.')).toBeVisible()
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+      await page.getByRole('button', { name: 'Thread actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete thread' }).click()
+      await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
+      await expect(page.getByText('No open threads.')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Inbox' })).toBeFocused()
+    } finally {
+      review.dispose()
+    }
+  })
+}

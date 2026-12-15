@@ -249,6 +249,8 @@ Stop the old trusted-hosted server before conversion. Back up the
 database into a separate protected directory on durable storage. Keep a
 copy for rollback. Migrate the existing volume with the new binary. The
 migration preserves the review URLs if the app hostname stays the same.
+Finish pending canvas requests first. Migration closes anonymous requests
+because they have no signed-in recipient. The backup keeps the original queue.
 
 ```sh
 scena hosted migrate --data-dir /srv/scena/data \

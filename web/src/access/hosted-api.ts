@@ -175,9 +175,9 @@ export async function createInvitation(session: Session, invitee: { email: strin
   return url.href
 }
 
-export async function loadPreviewTicket(session: Session, revision: string, preview: string, signal: AbortSignal) {
+export async function loadPreviewTicket(api: string, session: Session, revision: string, preview: string, signal: AbortSignal) {
   const response = await requireOk(
-    await hostedWrite(reviewApi + '/preview-ticket', session, { revision }, 'POST', signal),
+    await hostedWrite(api + '/preview-ticket', session, { revision }, 'POST', signal),
   )
   const data: unknown = await response.json()
   const url = isRecord(data) && typeof data.url === 'string' ? validatedTicket(data.url, preview) : undefined

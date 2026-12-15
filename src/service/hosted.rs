@@ -1,10 +1,11 @@
 use super::{
-    AgentComment, AgentReply, BRIDGE, LifecycleInput, LifecycleResult, Observation,
-    ObservationRequest, PreviewQuery, asset, json_error,
+    AgentComment, AgentReply, BRIDGE, DeleteThreadContent, LifecycleInput, LifecycleResult,
+    Observation, ObservationRequest, PreviewQuery, ThreadDeletion, asset, browser_author_key,
+    json_error,
 };
 use crate::{
     portable,
-    store::{Actor, Attachment, Attempt, ReplyAttempt, Store},
+    store::{Actor, Attachment, Attempt, ReplyAttempt, Store, StoreError},
 };
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -32,12 +33,12 @@ use uuid::Uuid;
 
 const PREVIEW_BASE_POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
-struct HostedService {
-    store: Store,
+pub(super) struct HostedService {
+    pub(super) store: Store,
     updates: broadcast::Sender<String>,
     observe: broadcast::Sender<ObservationRequest>,
     observations: broadcast::Sender<(String, String, Observation)>,
-    shutdown: watch::Sender<bool>,
+    pub(super) shutdown: watch::Sender<bool>,
     preview_secret: String,
     app_origin: String,
     app_authority: String,
@@ -47,7 +48,7 @@ struct HostedService {
     preview_csp: String,
 }
 
-type HostedApp = Arc<HostedService>;
+pub(super) type HostedApp = Arc<HostedService>;
 
 impl HostedService {
     fn preview_proof(&self, artifact: &str, revision: &str) -> String {
@@ -264,6 +265,10 @@ fn hosted_router(app: HostedApp) -> Router {
             "/reviews/{id}",
             get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
         )
+        .route(
+            "/boards/{id}",
+            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
+        )
         .route("/assets/{name}", get(asset))
         .route("/preview/{artifact}/{revision}", get(preview))
         .route("/api/reviews", get(list_reviews))
@@ -275,6 +280,10 @@ fn hosted_router(app: HostedApp) -> Router {
         .route("/api/reviews/{id}/threads", post(create))
         .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
         .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
+        .route(
+            "/api/reviews/{id}/threads/{thread}/delete",
+            post(delete_thread_content),
+        )
         .route(
             "/api/reviews/{id}/threads/{thread}/{action}",
             post(lifecycle),
@@ -289,6 +298,7 @@ fn hosted_router(app: HostedApp) -> Router {
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app.clone())
         .merge(publish_route)
+        .merge(super::boards::trusted(app.clone()))
         .layer(middleware::from_fn_with_state(app, hosted_admission))
 }
 
@@ -376,22 +386,24 @@ pub(super) fn sanitize_filename(title: &str) -> String {
 
 async fn export_review(State(app): State<HostedApp>, Path(id): Path<String>) -> Response {
     match app.store.export_html(&id).await {
-        Ok((title, html)) => {
-            let filename = sanitize_filename(&title);
-            (
-                [
-                    (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
-                    (
-                        header::CONTENT_DISPOSITION,
-                        format!("attachment; filename=\"{filename}.html\""),
-                    ),
-                ],
-                html,
-            )
-                .into_response()
-        }
+        Ok((title, html)) => artifact_download(&title, html),
         Err(e) => e.into_response(),
     }
+}
+
+pub(super) fn artifact_download(title: &str, html: String) -> Response {
+    let filename = sanitize_filename(title);
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}.html\""),
+            ),
+        ],
+        html,
+    )
+        .into_response()
 }
 
 async fn preview(
@@ -433,10 +445,15 @@ async fn preview(
     }
 }
 
-async fn review(State(app): State<HostedApp>, Path(id): Path<String>) -> Response {
+async fn review(
+    State(app): State<HostedApp>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
     match app.store.snapshot(&id).await {
         Ok(mut review) => {
             review.preview = app.preview_url(&review.artifact, &review.revision);
+            ThreadDeletion::browser(browser_author_key(&headers), &id, true).annotate(&mut review);
             Json(review).into_response()
         }
         Err(e) => e.into_response(),
@@ -500,6 +517,7 @@ async fn events(State(app): State<HostedApp>, Path(id): Path<String>) -> Respons
 async fn create(
     State(app): State<HostedApp>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     input: Result<Json<Attempt>, JsonRejection>,
 ) -> Response {
     let mut input = match input {
@@ -507,7 +525,11 @@ async fn create(
         Err(e) => return e.into_response(),
     };
     input.send_to_agent = false;
-    match app.store.create(&id, input, None).await {
+    let actor = match Actor::author(input.name.take()) {
+        Ok(actor) => actor.with_browser_key(browser_author_key(&headers), &id),
+        Err(e) => return e.into_response(),
+    };
+    match app.store.create(&id, input, Some(actor)).await {
         Ok(thread) => {
             let _ = app.updates.send(id);
             Json(thread).into_response()
@@ -533,6 +555,7 @@ async fn attach(
 async fn reply(
     State(app): State<HostedApp>,
     Path((id, thread)): Path<(String, String)>,
+    headers: HeaderMap,
     input: Result<Json<ReplyAttempt>, JsonRejection>,
 ) -> Response {
     let input = match input {
@@ -540,7 +563,7 @@ async fn reply(
         Err(e) => return json_error(e),
     };
     let actor = match Actor::author(input.name) {
-        Ok(actor) => actor,
+        Ok(actor) => actor.with_browser_key(browser_author_key(&headers), &id),
         Err(e) => return e.into_response(),
     };
     match app
@@ -556,6 +579,29 @@ async fn reply(
         }
         Err(e) => e.into_response(),
     }
+}
+
+async fn delete_thread_content(
+    State(app): State<HostedApp>,
+    Path((id, thread)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(input): Json<DeleteThreadContent>,
+) -> Result<StatusCode, StoreError> {
+    if headers
+        .get(header::ORIGIN)
+        .is_none_or(|origin| origin != app.app_origin.as_str())
+    {
+        return Err(StoreError::Forbidden);
+    }
+    let access = ThreadDeletion::browser(browser_author_key(&headers), &id, true);
+    if app
+        .store
+        .delete_thread_content(&id, &thread, input, access)
+        .await?
+    {
+        let _ = app.updates.send(id);
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn lifecycle(
@@ -797,6 +843,70 @@ mod tests {
             .err()
             .expect("should reject identical preview origin");
         assert!(err.to_string().contains("different host/origin"));
+    }
+
+    #[tokio::test]
+    async fn trusted_host_deletes_messages_by_browser_key_and_checks_origin() {
+        use serde_json::{Value, json};
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let origin = format!("http://127.0.0.1:{port}");
+        let store = Store::open_hosted(dir.path()).await.unwrap();
+        let app = build_hosted_app(store, &origin, &format!("http://localhost:{port}")).unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, hosted_router(app)).await.unwrap();
+        });
+        let remote = Remote::new(&origin).unwrap();
+        let html = "<!doctype html><html><body><p id=hero data-scena-anchor>Hi</p></body></html>";
+        let published = remote.publish(html, None, None, None).await.unwrap();
+        let id = published["review_id"].as_str().unwrap();
+        let endpoint = format!("{origin}/api/reviews/{id}/threads");
+        let client = reqwest::Client::new();
+        let key = Uuid::new_v4().to_string();
+        let root: Value = client.post(&endpoint).header("x-scena-author", &key).json(&json!({
+            "attempt":Uuid::new_v4(), "revision":published["revision"],"name":"Shared name","body":"First comment",
+            "target":{"anchor":"hero","label":"Hero","quote":"","before":"","after":"","truncated":false}
+        })).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+        let thread = root["thread"].as_str().unwrap();
+        let delete = format!("{endpoint}/{thread}/delete");
+        let comment = json!({"kind":"comment"});
+        let post = |key: &str| client.post(&delete).header("x-scena-author", key);
+        assert_eq!(
+            post(&key).json(&comment).send().await.unwrap().status(),
+            403
+        );
+        assert_eq!(
+            post(&Uuid::new_v4().to_string())
+                .header("origin", &origin)
+                .json(&comment)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            post(&key)
+                .header("origin", &origin)
+                .json(&comment)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            204
+        );
+        assert_eq!(
+            post(&Uuid::new_v4().to_string())
+                .header("origin", &origin)
+                .json(&json!({"kind":"thread","message_count":1}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            204
+        );
+        server.abort();
     }
 
     #[tokio::test]

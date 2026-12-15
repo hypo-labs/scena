@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { CanvasApp } from '../canvas/route'
 import { CatalogApp } from '../catalog/catalog-app'
 import { ReviewApp } from '../review/review-app'
 import { AccessButton, AccessGate, AccessLink } from './access-gate'
@@ -19,7 +20,7 @@ function SignIn({ providers, review }: { providers: Provider[], review: boolean 
   </AccessGate>
 }
 
-export function HostedApp({ review }: { review: boolean }) {
+export function HostedApp({ review, board }: { review: boolean, board?: string }) {
   const [identity, setIdentity] = useState<Awaited<ReturnType<typeof loadSession>>>()
   const [loadError, setLoadError] = useState(false)
   const [signOutError, setSignOutError] = useState(false)
@@ -74,6 +75,7 @@ export function HostedApp({ review }: { review: boolean }) {
     session, onSignOut: () => void logout(), signOutError,
     onSessionEnded: sessionEnded,
   }
+  if (board) return <CanvasApp key={session.user.id} id={board} session={session} onSessionEnded={sessionEnded} />
   if (!review) return <CatalogApp key={session.user.id} account={account} />
   return <HostedReview key={session.user.id} account={account} />
 }

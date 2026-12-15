@@ -127,7 +127,7 @@ struct Ticket {
 pub(super) struct PreviewGranted;
 
 #[derive(Clone)]
-pub(super) struct WriteGranted(pub Actor);
+pub(super) struct GuestActor(pub Actor);
 
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
@@ -328,12 +328,12 @@ async fn admit(app: &App, scope: &Scope, mut req: Request, next: Next) -> Respon
             drop(limits);
             return ticket(app, scope, id).await;
         }
-        let actor = match Actor::guest(invite.id, invite.label) {
-            Ok(actor) => actor,
-            Err(error) => return internal(error),
-        };
-        req.extensions_mut().insert(WriteGranted(actor));
     }
+    let actor = match Actor::guest(invite.id, invite.label) {
+        Ok(actor) => actor,
+        Err(error) => return internal(error),
+    };
+    req.extensions_mut().insert(GuestActor(actor));
     next.run(req).await
 }
 
@@ -447,11 +447,15 @@ async fn snapshot(
     State(app): State<App>,
     Path(id): Path<String>,
     Query(query): Query<SnapshotQuery>,
+    Extension(guest): Extension<GuestActor>,
 ) -> Response {
     match app.store.share_version(&id).await {
         Ok(version) if query.since == Some(version) => status(StatusCode::NO_CONTENT),
         Ok(_) => match app.store.snapshot(&id).await {
-            Ok(review) => Json(review).into_response(),
+            Ok(mut review) => {
+                ThreadDeletion::for_actor(&guest.0).annotate(&mut review);
+                Json(review).into_response()
+            }
             Err(error) => internal(error),
         },
         Err(error) => internal(error),
@@ -482,6 +486,10 @@ fn routes(app: App, scope: Arc<Scope>) -> Router {
         )
         .route("/api/reviews/{id}/threads", post(create))
         .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
+        .route(
+            "/api/reviews/{id}/threads/{thread}/delete",
+            post(delete_thread_content),
+        )
         .route("/preview/{artifact}/{revision}", get(preview))
         .fallback(async || StatusCode::NOT_FOUND)
         .layer(DefaultBodyLimit::max(128 * 1024))

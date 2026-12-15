@@ -13,6 +13,12 @@ CREATE TABLE IF NOT EXISTS artifact_grants (
  role TEXT NOT NULL CHECK(role IN ('viewer','commenter','editor')), manage INTEGER NOT NULL CHECK(manage IN (0,1)),
  PRIMARY KEY(review,user_id)
 );
+CREATE VIEW IF NOT EXISTS artifact_account_grants AS
+ SELECT review,user_id,role,manage FROM artifact_grants
+ UNION ALL
+ SELECT a.review,m.user_id,a.org_role,0
+ FROM artifact_access a JOIN hosted_memberships m ON m.org_id=a.org_id
+ WHERE a.org_role IS NOT NULL;
 CREATE TABLE IF NOT EXISTS access_requests (
  id TEXT PRIMARY KEY, review TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES hosted_users(id),
  status TEXT NOT NULL CHECK(status IN ('pending','approved','declined','revoked')), message TEXT NOT NULL,
@@ -67,4 +73,8 @@ END;
 CREATE TRIGGER IF NOT EXISTS membership_remove_tickets AFTER DELETE ON hosted_memberships BEGIN
  DELETE FROM access_preview_tickets WHERE credential IN (SELECT id FROM hosted_credentials WHERE user_id=OLD.user_id)
   AND review IN (SELECT review FROM artifact_access WHERE org_id=OLD.org_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS thread_remove_observations BEFORE DELETE ON threads BEGIN
+ DELETE FROM access_observations WHERE review=OLD.review AND thread=OLD.thread;
 END;
