@@ -31,6 +31,14 @@ pub(crate) enum BoardCommand {
         #[arg(long)]
         no_browser: bool,
     },
+    /// Share a local board with someone on your Tailnet.
+    Share {
+        board: Uuid,
+        #[arg(long, required = true)]
+        tailnet: bool,
+        #[arg(long, value_enum, default_value = "viewer")]
+        role: Role,
+    },
     /// Publish an independent copy of a local board and its artifacts.
     Publish {
         board: Uuid,
@@ -410,6 +418,23 @@ impl BoardCommand {
         let client = Client::new(profile, remote).await?;
         let output = match self {
             Self::Publish { .. } => unreachable!(),
+            Self::Share {
+                board,
+                tailnet: _,
+                role,
+            } => {
+                let Client::Local(owner) = client else {
+                    anyhow::bail!("Tailnet board sharing requires a local board");
+                };
+                let node = crate::tailnet::resolve(None).await?;
+                let response = owner
+                    .operation_json(
+                        &format!("boards/{board}/tailnet?role={}", role.as_str()),
+                        serde_json::to_value(node)?,
+                    )
+                    .await?;
+                serde_json::from_str(&response)?
+            }
             Self::Create {
                 title,
                 organization,
