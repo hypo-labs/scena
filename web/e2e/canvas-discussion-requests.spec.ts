@@ -1,0 +1,64 @@
+import { expect, test } from '@playwright/test'
+import { withBoard } from './canvas-fixture'
+
+test('posts once after a lost receipt and links both requests to one conversation', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const note = { id: 'memo', kind: 'note', text: 'Margins', x: 0, y: 0, w: 180, h: 120 }
+    await request.post(api, { data: { version: board.version, put: [note] } })
+    let lost = false
+    await page.route(api + '/requests', async route => {
+      if (lost || route.request().method() !== 'POST') return route.continue()
+      lost = true
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort('failed')
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('[data-kind="note"]').click()
+    await page.getByRole('button', { name: 'Comment on selection' }).click()
+    const comment = page.getByRole('textbox', { name: 'Comment', exact: true })
+    const send = page.getByRole('checkbox', { name: 'Also send to agent' })
+    await comment.fill('Align this')
+    await send.check()
+    await expect(comment).toHaveValue('Align this')
+    await comment.fill('Align left')
+    await send.uncheck()
+    await expect(comment).toHaveValue('Align left')
+    await send.check()
+    const submit = page.getByRole('button', { name: 'Post and send' })
+    await submit.click()
+    await page.getByRole('button', { name: 'Retry request' }).click()
+    const reply = page.getByRole('textbox', { name: 'Reply', exact: true })
+    await reply.fill('Keep this color')
+    await send.check()
+    await submit.click()
+    await expect(reply).toHaveValue('')
+    const { objects } = await (await request.get(api)).json()
+    const threads = objects.filter((item: { kind: string }) => item.kind === 'thread')
+    expect(threads).toHaveLength(1)
+    expect(threads[0]).toMatchObject({ anchor: 'memo', messages: [{ text: 'Align left' }, { text: 'Keep this color' }] })
+    const { requests } = await (await request.get(api + '/requests')).json()
+    expect(requests).toHaveLength(2)
+    for (const item of requests) expect(item.canvas_thread).toBe(threads[0].id)
+    await page.getByRole('button', { name: 'Recent requests' }).click()
+    const links = page.getByRole('button', { name: 'Open conversation' })
+    await expect(links).toHaveCount(2)
+    await links.first().click()
+    await expect(reply).toBeVisible()
+  })
+})
+
+test('sends a free pin on a phone without selecting an object', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(210, 300)
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Leave room here')
+    await page.getByRole('checkbox', { name: 'Also send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toBeVisible()
+    const { objects } = await (await request.get(origin + '/api/boards/' + board.id)).json()
+    expect(objects).toMatchObject([{ kind: 'thread', messages: [{ text: 'Leave room here' }] }])
+  })
+})

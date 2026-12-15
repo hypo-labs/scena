@@ -31,6 +31,7 @@ export function RequestNotice({ status }: { status: RequestStatus }) {
 
 type ReviewSource = { review: string, thread: string }
 type Receipt = {
+  canvasThread?: string
   source?: ReviewSource
   selection: string[], region: boolean, sender?: string, id: string, createdAt: string
   status: keyof typeof progress, message?: string, destination?: string
@@ -38,10 +39,11 @@ type Receipt = {
 type Selection = { selection: string[], region?: Bounds, version: number }
 type Context = Selection & { context_key?: string, previews: Record<string, ArtifactStatus> }
 type ObservedContext = { key: string, revisions: [string, string][] }
-type Payload = Selection & { review_thread?: ReviewSource, attempt: string, observed_context: string, message?: string, agent_session?: string }
+type Payload = Selection & { discussion?: { name: string, point?: Point }, review_thread?: ReviewSource, attempt: string, observed_context: string, message?: string, agent_session?: string }
 type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' | 'check' }
 type DraftUpdate = AgentDraft | ((current: AgentDraft) => AgentDraft)
 export type AgentDraft = {
+  discuss?: boolean
   context: Context
   message: string
   target: string
@@ -74,6 +76,7 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
   const status = typeof value.status === 'string' && Object.hasOwn(progress, value.status)
     ? value.status as keyof typeof progress : acknowledged ? 'acknowledged' : 'queued'
   return {
+    canvasThread: typeof value.canvas_thread === 'string' ? value.canvas_thread : undefined,
     source: isRecord(value.review_thread) && typeof value.review_thread.review === 'string' && typeof value.review_thread.thread === 'string'
       ? { review: value.review_thread.review, thread: value.review_thread.thread } : undefined,
     id: value.id, createdAt: value.created_at, selection: value.selection, region: isRecord(value.region),
@@ -155,6 +158,10 @@ export function useAgentReceipts(boardId: string, enabled: boolean) {
 }
 
 export function linkedConversation(item: Receipt, objects: CanvasObject[]) {
+  if (item.canvasThread) {
+    const object = objects.find(obj => obj.id === item.canvasThread && obj.kind === 'thread')
+    return object ? { object, thread: undefined } : undefined
+  }
   if (item.selection.length !== 1 || item.region) return
   const object = objects.find(obj => obj.id === item.selection[0])
   if (object?.kind === 'thread') return { object, thread: undefined }
@@ -286,12 +293,14 @@ function contextName(context: Context, objects: Map<string, CanvasObject>, threa
   return context.selection.length + (context.selection.length === 1 ? ' object' : ' objects')
 }
 
-export function AgentRequest({ board, session, draft, update, objects, previews, view, size, pending, people, threadLabel, reviewSource,
+export function AgentRequest({ board, session, author, post, draft, update, objects, previews, view, size, pending, people, threadLabel, reviewSource,
   onClose, onSent, onPick, onWorking, onConflict }: {
+  author: string
+  post?: { reply: boolean, point?: Point, onEdit: (message: string) => void }
   board: Board, session?: Session, draft: AgentDraft, update: (draft: DraftUpdate) => void, objects: Map<string, CanvasObject>,
   previews: Record<string, ArtifactStatus>,
   view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string, reviewSource?: ReviewSource,
-  onClose: () => void, onSent: (status: RequestStatus) => void, onPick: () => void, onWorking: (working: boolean) => void,
+  onClose: () => void, onSent: (status: RequestStatus, canvasThread?: string) => void, onPick: () => void, onWorking: (working: boolean) => void,
   onConflict: () => void,
 }) {
   const title = useId()
@@ -320,7 +329,9 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
     previews[id]?.phase === 'ready' && previews[id]?.revision === revision)
   const previewUnavailable = observed?.revisions.some(([id]) => previews[id]?.phase === 'unavailable')
   const checking = hasContext && !!context_key && !picking && !needsLauncher && !missing && !pending && !feedback && !observed
-  const canSend = !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))
+  const discuss = !!post || !!draft.discuss
+  const validComment = !discuss || !!message.trim() && message.length <= 1000
+  const canSend = validComment && !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))
   const live = receiver?.listening ? receiver : !target ? listener : undefined
   const bounds = (region ? [region] : selection.flatMap(id => {
     const object = objects.get(id)
@@ -401,6 +412,7 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
     if (!canSend || sending.current) return
     const payload = retry ? draft.attempt : observed && {
       selection, region, version, observed_context: observed.key, attempt: requestId(),
+      discussion: discuss ? { name: author, point: post?.point } : undefined,
       review_thread: reviewSource, message: message.trim() || undefined, agent_session: target || undefined,
     }
     if (!payload) return
@@ -417,7 +429,8 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
       if (response.ok) {
         const receipt = parseReceipt(await response.json(), board.id)
         if (!receipt) throw Error()
-        onSent(receipt.status)
+        if (payload.discussion && !receipt.canvasThread) throw Error()
+        onSent(receipt.status, receipt.canvasThread)
         return
       }
       let problem: Feedback
@@ -447,32 +460,46 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
   const label = contextName(context, objects, threadLabel)
   const outline = region && screenBounds(region, view)
   return <>
-    {outline && <div className="agent-area-mark agent-area-confirmed" aria-hidden="true"
+    {!post && outline && <div className="agent-area-mark agent-area-confirmed" aria-hidden="true"
       style={{ left: outline.x, top: `calc(var(--canvas-bar-height) + ${outline.y}px)`, width: outline.w, height: outline.h }} />}
-    <section ref={section} tabIndex={-1} data-agent-panel className="agent-request" data-inline={!!threadLabel || undefined} aria-labelledby={title}
+    <section ref={section} tabIndex={-1} data-agent-panel className="agent-request" data-inline={!!threadLabel || undefined} aria-labelledby={post ? undefined : title} aria-label={post ? "Post and send" : undefined}
       data-above={above || undefined}
       style={anchor ? { '--agent-x': anchor.x + 'px', '--agent-y': anchor.y + 'px' } as CSSProperties : undefined}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
       <form onSubmit={event => { event.preventDefault(); void send() }}>
-        <header className="agent-request-header">
+        {!post && <header className="agent-request-header">
           <div className="agent-request-context"><h2 className="inbox-heading" id={title}>Send to agent</h2>
             {hasContext && <span title={label}>{label}</span>}</div>
           {hasContext && !threadLabel && <ReviewButton type="button" aria-label="Select area" title={region ? 'Select a different area' : 'Select area'} disabled={working || retry || needsLauncher}
             onClick={() => { onPick(); setPicking(true) }}><Scan aria-hidden="true" /></ReviewButton>}
           <IconButton icon="close" label="Close send to agent" title="Close send to agent" disabled={working} onClick={close} />
-        </header>
+        </header>}
         {needsLauncher ? <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p> : <>
-          <label className="sr-only" htmlFor={field}>Request message</label>
-          <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000} rows={2}
-            placeholder="What should the agent do? (optional)" onChange={event => {
+          <label className={post ? 'mt-2 text-[.8125rem] font-semibold' : 'sr-only'} htmlFor={field}>
+            {post ? post.reply ? 'Reply' : 'Comment' : 'Request message'}
+          </label>
+          <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={post ? 1000 : 2000} rows={2}
+            placeholder={post ? 'What should the agent do?' : 'What should the agent do? (optional)'} onChange={event => {
               const message = event.target.value
+              post?.onEdit(message)
               update(current => ({ ...current, message }))
             }}
             onKeyDown={event => {
-              if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+              if (post || event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
               event.preventDefault()
               if (!event.repeat && canSend) event.currentTarget.form?.requestSubmit()
             }} />
+          {!reviewSource && <label className="canvas-discuss-option">
+            <input type="checkbox" checked={discuss} disabled={working || retry}
+              onChange={event => {
+                const checked = event.currentTarget.checked
+                if (post) close()
+                else update(current => ({ ...current, discuss: checked }))
+              }} />
+            {post ? 'Also send to agent' : threadLabel ? 'Post as a reply on the canvas' : 'Post as a comment on the canvas'}
+          </label>}
+          {discuss && !post && <small>{message.length > 1000 ? 'Shorten the comment to 1,000 characters.' :
+            'Everyone with access to this part of the canvas can read your comment.'}</small>}
           {feedback && !working && <p role="alert">{feedback.text}</p>}
           {!retry && missing && <p role="alert">Part of this selection was removed. {threadLabel ? 'Reopen a current thread.' : 'Select a new area.'}</p>}
           {!retry && stale && !missing && <div className="agent-stale">
@@ -499,8 +526,8 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
               </select> : <strong>{destination}</strong>}
               <small id={targetInfo}>{live ? personName(live) + ' is listening' : unavailable ? 'Choose an available recipient.' : 'Waits for agent pickup'}</small>
             </div>
-            <ReviewButton primary type="submit" title="Send request (Enter)" disabled={!canSend}><Send aria-hidden="true" />
-              {working ? 'Sending…' : retry ? 'Retry request' : 'Send request'}</ReviewButton>
+            <ReviewButton primary type="submit" title={post ? 'Post and send' : 'Send request (Enter)'} disabled={!canSend}><Send aria-hidden="true" />
+              {working ? 'Sending…' : retry ? 'Retry request' : discuss ? 'Post and send' : 'Send request'}</ReviewButton>
           </footer>
           {pending && !retry && <small role="status">Saving changes…</small>}
         </>}

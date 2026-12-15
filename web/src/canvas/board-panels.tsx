@@ -124,7 +124,7 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, onOpen, on
 }
 
 export function ThreadPanel({ thread, target, canComment, staleRevision, draft, onDraft, onClose, onPost, onResolve,
-  onSend, agentRequest, onBack, number, rights, onDelete }: {
+  onCombine, onSend, agentRequest, onBack, number, rights, onDelete }: {
   rights?: { thread: boolean, messages: number[] }
   onDelete: (index: number | null) => void
   thread?: CanvasObject
@@ -136,6 +136,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
   onClose: () => void
   onPost: (text: string) => void
   onResolve: () => void
+  onCombine?: () => void
   onSend?: (thread: CanvasObject, opener: HTMLButtonElement) => void
   agentRequest?: ReactNode
   onBack?: () => void
@@ -196,6 +197,10 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
         placeholder={thread ? 'Add a reply…' : 'What should change?'}
         onChange={event => onDraft(event.target.value)} />
       <div className={composerActions}>
+        {onCombine && <label className="canvas-discuss-option me-auto">
+          <input type="checkbox" checked={false} onChange={onCombine} />
+          Also send to agent
+        </label>}
         <ReviewButton type="submit" primary disabled={!draft.trim()}>{thread ? 'Post reply' : 'Post comment'}</ReviewButton>
       </div>
     </form>)}

@@ -100,6 +100,10 @@ On a trusted server, everyone with network access can edit. On an authenticated 
 
 Select a mark, note or frame and choose the paper airplane (**Send to agent**) beside the selection. To send a discussion, open the thread and use **Send to agent** in its header. For a region, choose **Select area for agent** in the canvas header and drag across the board.
 
+To turn a canvas comment or reply into a request, select **Also send to agent** and choose **Post and send**. Scena saves the public message and request together. A regular comment stays out of the queue.
+
+When you start with the paper airplane, only the request is sent by default. Select **Post as a comment on the canvas** to share the message. On an existing thread, this option posts a reply. Open **Requests** and choose **Open conversation** to return to the thread.
+
 Check the target and recipient. Add a message if needed. Press Enter or choose **Send request**. Shift+Enter adds a line. Escape closes the request without sending it.
 
 When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the board can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.

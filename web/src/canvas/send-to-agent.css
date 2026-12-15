@@ -164,3 +164,14 @@
 @media (max-width: 720px), (any-pointer: coarse) {
   .agent-request :is(textarea, select) { font-size: 1rem; }
 }
+
+.canvas-discuss-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  cursor: pointer;
+  font-size: .8125rem;
+}
+.canvas-discuss-option input { margin: 0; width: 15px; height: 15px; accent-color: var(--margin-action); }
+@media (any-pointer: coarse) { .canvas-discuss-option { min-height: 44px; } }
