@@ -3043,42 +3043,55 @@ fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
     assert!(new_board.status.success());
     let other_board: Value = serde_json::from_slice(&new_board.stdout).unwrap();
     let other_id = other_board["id"].as_str().unwrap();
-    let mut competing = Foreground(
-        other
-            .cmd()
-            .args([
-                "board",
-                "requests",
-                "dispatch",
-                other_id,
-                "--session",
-                &session,
-            ])
-            .env("PATH", &path)
-            .env("XDG_STATE_HOME", &state)
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let conflict = (0..100)
-        .find_map(|_| {
-            let status = competing.0.try_wait().unwrap();
-            if status.is_none() {
-                thread::sleep(Duration::from_millis(20));
-            }
-            status
-        })
-        .expect("second dispatcher must exit before receiving requests");
-    assert!(!conflict.success());
-    let mut conflict_error = String::new();
-    competing
-        .0
-        .stderr
-        .take()
-        .unwrap()
-        .read_to_string(&mut conflict_error)
-        .unwrap();
-    assert!(conflict_error.contains("a dispatcher is already running for this Codex thread"));
+    let assert_conflict = |args: &[&str]| {
+        let mut competing = Foreground(
+            other
+                .cmd()
+                .args(args)
+                .env("PATH", &path)
+                .env("XDG_STATE_HOME", &state)
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let conflict = (0..100)
+            .find_map(|_| {
+                let status = competing.0.try_wait().unwrap();
+                if status.is_none() {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                status
+            })
+            .expect("second dispatcher must exit before receiving requests");
+        assert!(!conflict.success());
+        let mut conflict_error = String::new();
+        competing
+            .0
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut conflict_error)
+            .unwrap();
+        assert!(conflict_error.contains("a dispatcher is already running for this Codex thread"));
+    };
+    assert_conflict(&[
+        "board",
+        "requests",
+        "dispatch",
+        other_id,
+        "--session",
+        &session,
+    ]);
+    let (_, review_path) = url(other.open(&other.fixture()));
+    assert_conflict(&[
+        "threads",
+        "dispatch",
+        review_path.strip_prefix("/reviews/").unwrap(),
+        "--agent",
+        "codex",
+        "--session",
+        &session.to_uppercase(),
+    ]);
     let send = |message, target: Option<&str>| {
         let mut command = profile.cmd();
         command.args([
@@ -3126,6 +3139,11 @@ fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
     assert!(queued.starts_with(&format!(
         "queue\n--thread\n{session}\n--resume\n--message\n"
     )));
+    assert!(queued.contains(&format!("SCENA_BOARD_SESSION={public} ")));
+    assert!(queued.contains(&format!(
+        "board focus {id} {public} --x X --y Y --activity TEXT"
+    )));
+    assert!(queued.contains(&format!("board select {id} {public} OBJECT")));
     assert!(!queued.contains("Keep this feedback"));
     assert!(!queued.contains(second_ref));
     assert!(

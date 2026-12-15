@@ -81,6 +81,7 @@ impl Dispatch {
         if std::env::var_os(DETACH).is_some() {
             rustix::process::setsid()?;
         }
+        let mut codex_thread = None;
         if let Some(session) = &self.session {
             ensure!(
                 !session.is_empty()
@@ -92,7 +93,8 @@ impl Dispatch {
                 "pass an explicit session ID"
             );
             if matches!(self.agent, Some(Agent::Codex | Agent::Claude)) {
-                Uuid::parse_str(session).context("pass an explicit session UUID")?;
+                let thread = Uuid::parse_str(session).context("pass an explicit session UUID")?;
+                codex_thread = matches!(self.agent, Some(Agent::Codex)).then_some(thread);
             }
             if matches!(self.agent, Some(Agent::Opencode)) {
                 ensure!(
@@ -126,6 +128,7 @@ impl Dispatch {
         let lock = owner::lock_file(profile, &format!("dispatch-{}.lock", self.review))?;
         lock.try_lock()
             .context("a dispatcher is already running for this review")?;
+        let _thread_lock = codex_thread.map(lock_codex_thread).transpose()?;
         let owner = owner::start(profile).await?;
         owner
             .operation(&format!("reviews/{}", self.review), b"")
