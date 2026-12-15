@@ -27,14 +27,7 @@ pub(super) async fn upload(
         return Err(StoreError::Forbidden.into());
     }
     let digest = format!("{:x}", Sha256::digest(&body));
-    // Maintain a short undo window for removed images. Never evict an image
-    // referenced by a placement hidden from the uploader.
-    sqlx::query("DELETE FROM board_images WHERE board_id=? AND touched < unixepoch()-86400 AND NOT EXISTS (
-        SELECT 1 FROM board_objects WHERE board_id=? AND json_extract(object, '$.image')=board_images.digest)
-        AND NOT EXISTS (SELECT 1 FROM board_requests AS r, json_each(r.objects) AS o
-          WHERE r.board_id=board_images.board_id AND r.acknowledged_at IS NULL
-          AND json_extract(o.value,'$.image')=board_images.digest)")
-        .bind(&id).bind(&id).execute(&mut *tx).await.map_err(StoreError::from)?;
+    db::prune_images(&mut tx, &id).await?;
     let (used, count): (i64, i64) = sqlx::query_as(
         "SELECT coalesce(sum(length(png)),0),count(*) FROM board_images WHERE board_id=? AND digest<>?")
         .bind(&id).bind(&digest).fetch_one(&mut *tx).await.map_err(StoreError::from)?;

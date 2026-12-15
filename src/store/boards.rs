@@ -314,6 +314,18 @@ pub(crate) async fn list(
     }
 }
 
+// Keep removed placements available for undo. A retained request, including
+// an acknowledged one, still owns its original image until history pruning.
+pub(crate) async fn prune_images(conn: &mut SqliteConnection, board: &str) -> Result<u64> {
+    Ok(sqlx::query(
+        "DELETE FROM board_images WHERE board_id=? AND touched < unixepoch()-86400
+         AND NOT EXISTS (SELECT 1 FROM board_objects WHERE board_id=board_images.board_id
+             AND json_extract(object, '$.image')=board_images.digest)
+         AND NOT EXISTS (SELECT 1 FROM board_requests AS r, json_each(r.objects) AS o
+             WHERE r.board_id=board_images.board_id AND json_extract(o.value,'$.image')=board_images.digest)"
+    ).bind(board).execute(conn).await?.rows_affected())
+}
+
 pub(crate) async fn create(
     conn: &mut SqliteConnection,
     principal: Option<&Principal>,
@@ -1117,5 +1129,27 @@ mod tests {
         .await
         .unwrap();
         assert!(retained);
+        sqlx::query("UPDATE board_images SET touched=0 WHERE board_id=?")
+            .bind(&board.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO board_requests(board_id,id,attempt,sender,recipient,input,objects,reviews,acknowledged_at)
+            VALUES(?, 'saved','attempt','','','{}',?,'[]','2026-01-01')")
+            .bind(&board.id).bind(json!([{"image": old}]).to_string()).execute(&mut *tx).await.unwrap();
+        assert_eq!(prune_images(&mut tx, &board.id).await.unwrap(), 0);
+        sqlx::query("DELETE FROM board_requests WHERE board_id=?")
+            .bind(&board.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(prune_images(&mut tx, &board.id).await.unwrap(), 1);
+        let remaining: String =
+            sqlx::query_scalar("SELECT digest FROM board_images WHERE board_id=?")
+                .bind(&board.id)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(remaining, new);
     }
 }
