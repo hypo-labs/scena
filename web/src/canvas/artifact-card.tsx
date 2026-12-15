@@ -23,11 +23,10 @@ function reviewPreview(data: unknown, id: string): Preview | undefined {
   return { url: url.href, revision: data.revision, title: typeof data.title === 'string' ? data.title : undefined }
 }
 
-export function ArtifactCard({ object, bounds, capture, liveEvents, active, selected, onActivate, onFocus, onPhase, children }: {
+export function ArtifactCard({ object, bounds, capture, active, selected, onActivate, onFocus, onPhase, children }: {
   object: CanvasObject
   bounds: Bounds
   capture: boolean
-  liveEvents: boolean
   active: boolean
   selected: boolean
   onActivate: () => void
@@ -77,23 +76,15 @@ export function ArtifactCard({ object, bounds, capture, liveEvents, active, sele
         running = false
       }
     }
-    let source: EventSource | undefined
-    let timer: number | undefined
-    if (!capture && liveEvents && !shared) {
-      source = new EventSource(api + '/events')
-      source.onmessage = refresh
-      source.onopen = refresh
-      source.addEventListener('access', refresh)
-      source.addEventListener('revoked', refresh)
-    }
-    if (!capture) timer = window.setInterval(refresh, liveEvents && !shared ? 7500 : 2000)
+    // One SSE stream per card exhausts HTTP/1.1 sockets across tabs.
+    // Keep the board stream open and refresh preview revisions separately.
+    const timer = capture ? undefined : window.setInterval(refresh, 2000)
     void refresh()
     return () => {
       controller.abort()
-      source?.close()
       clearInterval(timer)
     }
-  }, [capture, liveEvents, object.review])
+  }, [capture, object.review])
 
   const title = preview?.title || object.text || 'HTML preview'
   const url = preview && new URL(preview.url)

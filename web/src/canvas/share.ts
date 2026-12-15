@@ -1,6 +1,14 @@
 export const shared = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'board-share'
 
-// The capability stays in the URL fragment and goes only to the board API.
+// Keep the scoped credential out of subsequent navigation and clipboard copies.
+const key = 'scena/board' + location.pathname
+const fragment = location.hash.slice(1)
+if (shared && /^[a-f0-9]{64}$/.test(fragment)) {
+  sessionStorage.setItem(key, fragment)
+  history.replaceState(null, '', location.pathname + location.search)
+}
+
 export function shareHeaders(): Record<string, string> {
-  return shared ? { 'X-Scena-Board': location.hash.slice(1) } : {}
+  const token = shared && sessionStorage.getItem(key)
+  return token ? { 'X-Scena-Board': token } : {}
 }

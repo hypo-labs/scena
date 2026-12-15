@@ -438,7 +438,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       <div className="canvas-world" style={{ transform: `scale(${view.zoom}) translate(${-view.x}px, ${-view.y}px)` }}>
         {!clean && <MarkLayer objects={displayed} byId={byId} draft={gestures.markDraft} staleRevision={staleRevision} />}
         {visibleArtifacts.map(object => <ArtifactCard key={object.id + (object.review ?? '')} object={object}
-          bounds={worldBounds(object, byId)} capture={capture} liveEvents={artifacts.length <= 3}
+          bounds={worldBounds(object, byId)} capture={capture}
           selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
           onFocus={() => {
             setFocus(object.id)

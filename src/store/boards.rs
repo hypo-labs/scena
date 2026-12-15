@@ -7,7 +7,7 @@ use sqlx::FromRow;
 use std::collections::{HashMap, HashSet};
 
 pub(super) const SCHEMA: &str = include_str!("boards.sql");
-const MAX_OBJECTS: usize = 512;
+pub(crate) const MAX_OBJECTS: usize = 512;
 const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, FromRow, Serialize)]

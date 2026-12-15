@@ -76,7 +76,7 @@ function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { t
 
 const api = '/api' + location.pathname
 // The owner supplies a review-scoped capability in the launch URL fragment.
-if (!guest && !authenticated && /^#[0-9a-f]{64}$/.test(location.hash)) {
+if (location.pathname.startsWith('/reviews/') && !guest && !authenticated && /^#[0-9a-f]{64}$/.test(location.hash)) {
   sessionStorage.setItem(api, location.hash.slice(1))
   history.replaceState(null, '', location.pathname + location.search)
 }

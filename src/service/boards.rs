@@ -345,7 +345,7 @@ impl Presence {
             && self.x.is_none_or(db::coordinate)
             && self.y.is_none_or(db::coordinate)
             && self.selection.as_ref().is_none_or(|selection| {
-                selection.len() <= 64 && selection.iter().all(|id| db::identifier(id))
+                selection.len() <= db::MAX_OBJECTS && selection.iter().all(|id| db::identifier(id))
             })
             && self.camera.as_ref().is_none_or(|camera| {
                 db::coordinate(camera.x)
@@ -358,6 +358,12 @@ impl Presence {
     }
 
     fn update(&mut self, value: Self) {
+        // Browsers announce complete state, including a missing cursor
+        // after pointerleave. CLI operations update one field at a time.
+        if value.agent != Some(true) && value.camera.is_some() {
+            *self = value;
+            return;
+        }
         self.name = value.name.or(self.name.take());
         self.agent = value.agent.or(self.agent);
         self.x = value.x.or(self.x);
