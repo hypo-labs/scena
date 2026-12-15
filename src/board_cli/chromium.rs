@@ -472,6 +472,11 @@ fn authorized_path(method: Option<&str>, path: &str) -> bool {
     let parts = path.split('/').collect::<Vec<_>>();
     match (method, parts.as_slice()) {
         (Some("GET"), ["", "api", "auth", "session"]) => true,
+        (Some("GET"), ["", "api", "boards", id, "images", digest]) => {
+            uuid::Uuid::parse_str(id).is_ok()
+                && digest.len() == 64
+                && digest.bytes().all(|b| b.is_ascii_hexdigit())
+        }
         (Some("GET"), ["", "api", "boards" | "reviews", id])
         | (Some("POST"), ["", "api", "reviews", id, "preview-ticket"]) => {
             uuid::Uuid::parse_str(id).is_ok()

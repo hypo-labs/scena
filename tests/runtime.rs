@@ -2639,6 +2639,30 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         let (_, body) = request(peer, "GET", &api, peer, &headers);
         let state: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["role"], role);
+        let requests = format!("{api}/requests");
+        let (status, _) = request_body(
+            peer,
+            "POST",
+            &requests,
+            peer,
+            &headers,
+            &json!({"attempt":uuid::Uuid::new_v4(),"version":state["version"],"selection":[state["objects"][0]["id"]]}).to_string(),
+        );
+        let expected = if role == "viewer" { "403" } else { "202" };
+        assert!(
+            status.starts_with(&format!("HTTP/1.1 {expected}")),
+            "{status}"
+        );
+        assert!(
+            request(peer, "GET", &requests, peer, &headers)
+                .0
+                .starts_with("HTTP/1.1 404")
+        );
+        assert!(
+            request(peer, "GET", &format!("{requests}/watch"), peer, &headers)
+                .0
+                .starts_with("HTTP/1.1 404")
+        );
         let put = |object: Value| {
             request_body(
                 peer,
@@ -2816,5 +2840,298 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
         put(&route, &local, &input("Removed").to_string())
             .0
             .starts_with("HTTP/1.1 404")
+    );
+}
+
+#[test]
+fn board_requests_preserve_selection_and_fifo_across_restart() {
+    let profile = Profile::new();
+    let run = |args: &[&str]| {
+        let result = profile.cmd().args(args).output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        serde_json::from_slice::<Value>(&result.stdout).unwrap_or(Value::Null)
+    };
+    let board = run(&["board", "create", "Feedback"]);
+    let id = board["id"].as_str().unwrap();
+    let note = run(&[
+        "board",
+        "note",
+        id,
+        "Original text",
+        "--x",
+        "10",
+        "--y",
+        "20",
+    ]);
+    let object = note["object_id"].as_str().unwrap();
+    let attempt = uuid::Uuid::new_v4().to_string();
+    let send = [
+        "board",
+        "requests",
+        "send",
+        id,
+        "--object",
+        object,
+        "--version",
+        "2",
+        "--attempt",
+        &attempt,
+        "--message",
+        "Please verify the note.",
+    ];
+    let first = run(&send);
+    let first_ref = first["request"].as_str().unwrap();
+    assert_eq!(first["acknowledged_at"], Value::Null);
+    assert!(first.get("message").is_none());
+    assert_eq!(first["sent_by_you"], true);
+    run(&["board", "remove", id, object]);
+    assert_eq!(run(&send), first);
+    let second = run(&[
+        "board", "requests", "send", id, "--region", "1", "2", "3", "4",
+    ]);
+    let second_ref = second["request"].as_str().unwrap();
+    assert_ne!(first_ref, second_ref);
+
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let host = format!("127.0.0.1:{}", owner["port"].as_u64().unwrap());
+    let path = format!("/api/boards/{id}/requests");
+    let detail = first["id"].as_str().unwrap();
+    assert!(
+        request(&host, "GET", &format!("{path}/{detail}"), &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(&host, "GET", &format!("{path}/watch"), &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(&host, "POST", &format!("{path}/{detail}/ack"), &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(profile.cmd().arg("stop").output().unwrap().status.success());
+
+    let watch = ["board", "requests", "watch", id, "--board-queue"];
+    let event = run(&watch);
+    assert_eq!(event["request"], first_ref);
+    assert_eq!(event["schema_version"], 1);
+    assert!(event.get("message").is_none());
+    assert!(event.get("objects").is_none());
+    assert_eq!(run(&watch), event);
+    let frozen = run(&["board", "requests", "show", first_ref]);
+    assert_eq!(frozen["objects"][0]["text"], "Original text");
+    assert_eq!(frozen["message"], "Please verify the note.");
+    run(&["board", "requests", "ack", first_ref]);
+    run(&["board", "requests", "ack", first_ref]);
+    assert_eq!(run(&watch)["request"], second_ref);
+    let listed = run(&["board", "requests", "list", id]);
+    assert_eq!(listed["requests"][0]["request"], second_ref);
+    assert!(listed["requests"][1]["acknowledged_at"].is_string());
+}
+
+#[test]
+fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
+    let profile = Profile::new();
+    let output = profile
+        .cmd()
+        .args(["board", "create", "Dispatch"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let board: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let log = profile.dir.path().join("queued");
+    let codex = profile.dir.path().join("codex");
+    fs::write(
+        &codex,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$SCENA_TEST_QUEUE_LOG\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&codex, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(profile.dir.path().to_owned())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let session = uuid::Uuid::new_v4().to_string();
+    let state = profile.dir.path().join("state");
+    let mut worker = Foreground(
+        profile
+            .cmd()
+            .args(["board", "requests", "dispatch", id, "--session", &session])
+            .env("PATH", &path)
+            .env("XDG_STATE_HOME", &state)
+            .env("SCENA_TEST_QUEUE_LOG", &log)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let mut ready = String::new();
+    BufReader::new(worker.0.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "Ready");
+    let board = profile.cmd().args(["board", "read", id]).output().unwrap();
+    let board: Value = serde_json::from_slice(&board.stdout).unwrap();
+    let presence = &board["presence"][0];
+    assert_eq!(presence["can_receive"], true);
+    assert_eq!(presence["listening"], true);
+    let public = presence["session"].as_str().unwrap();
+    assert_ne!(public, &session);
+    let ordinary = uuid::Uuid::new_v4().to_string();
+    let joined = profile
+        .cmd()
+        .args(["board", "join", id, "--session", &ordinary])
+        .output()
+        .unwrap();
+    assert!(joined.status.success());
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let host = format!("127.0.0.1:{}", owner["port"].as_u64().unwrap());
+    let board_path = format!("/api/boards/{id}");
+    let (head, _) = request_body(
+        &host,
+        "POST",
+        &format!("{board_path}/requests/listener"),
+        &host,
+        "Content-Type: application/json\r\n",
+        &json!({"session":ordinary}).to_string(),
+    );
+    assert!(head.starts_with("HTTP/1.1 403"));
+    let live: Value = serde_json::from_str(&get(&host, &board_path).1).unwrap();
+    let ordinary_presence = live["presence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["session"] == ordinary)
+        .unwrap();
+    assert_eq!(ordinary_presence["can_receive"], true);
+    assert!(ordinary_presence.get("listening").is_none());
+
+    let other = Profile::new();
+    let new_board = other
+        .cmd()
+        .args(["board", "create", "Another board"])
+        .output()
+        .unwrap();
+    assert!(new_board.status.success());
+    let other_board: Value = serde_json::from_slice(&new_board.stdout).unwrap();
+    let other_id = other_board["id"].as_str().unwrap();
+    let mut competing = Foreground(
+        other
+            .cmd()
+            .args([
+                "board",
+                "requests",
+                "dispatch",
+                other_id,
+                "--session",
+                &session,
+            ])
+            .env("PATH", &path)
+            .env("XDG_STATE_HOME", &state)
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let conflict = (0..100)
+        .find_map(|_| {
+            let status = competing.0.try_wait().unwrap();
+            if status.is_none() {
+                thread::sleep(Duration::from_millis(20));
+            }
+            status
+        })
+        .expect("second dispatcher must exit before receiving requests");
+    assert!(!conflict.success());
+    let mut conflict_error = String::new();
+    competing
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut conflict_error)
+        .unwrap();
+    assert!(conflict_error.contains("a dispatcher is already running for this Codex thread"));
+    let send = |message, target: Option<&str>| {
+        let mut command = profile.cmd();
+        command.args([
+            "board",
+            "requests",
+            "send",
+            id,
+            "--region",
+            "0",
+            "0",
+            "10",
+            "10",
+            "--message",
+            message,
+        ]);
+        if let Some(target) = target {
+            command.args(["--agent-session", target]);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let first = send(
+        "Keep this feedback out of the wake-up message.",
+        Some(public),
+    );
+    let second = send("Wait for the first request to be handled.", None);
+    let first_ref = first["request"].as_str().unwrap();
+    let second_ref = second["request"].as_str().unwrap();
+    let wait_for = |reference| {
+        for _ in 0..100 {
+            let text = fs::read_to_string(&log).unwrap_or_default();
+            if text.contains(reference) {
+                return text;
+            }
+            thread::sleep(Duration::from_millis(60));
+        }
+        panic!("missing Codex notification for {reference}");
+    };
+    let queued = wait_for(first_ref);
+    assert!(queued.starts_with(&format!(
+        "queue\n--thread\n{session}\n--resume\n--message\n"
+    )));
+    assert!(!queued.contains("Keep this feedback"));
+    assert!(!queued.contains(second_ref));
+    assert!(
+        profile
+            .cmd()
+            .args(["board", "requests", "ack", first_ref])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let queued = wait_for(second_ref);
+    assert_eq!(queued.matches("queue\n--thread").count(), 2);
+    assert!(!queued.contains("Wait for the first request"));
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(worker.0.id() as i32).unwrap(),
+        rustix::process::Signal::TERM,
+    )
+    .unwrap();
+    assert!(worker.0.wait().unwrap().success());
+    let live: Value = serde_json::from_str(&get(&host, &board_path).1).unwrap();
+    assert!(
+        live["presence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry["session"] != public)
     );
 }

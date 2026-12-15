@@ -28,3 +28,35 @@ CREATE TABLE IF NOT EXISTS board_context (
     PRIMARY KEY(board_id,object_id),
     FOREIGN KEY(board_id,object_id) REFERENCES board_objects(board_id,id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS board_requests (
+    sequence INTEGER PRIMARY KEY,
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    attempt TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    agent_session TEXT,
+    input TEXT NOT NULL,
+    objects TEXT NOT NULL,
+    reviews TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    acknowledged_at TEXT,
+    UNIQUE(board_id,id),
+    UNIQUE(board_id,sender,attempt)
+);
+CREATE INDEX IF NOT EXISTS board_request_inbox
+ON board_requests(board_id,recipient,agent_session,acknowledged_at,sequence);
+
+CREATE TABLE IF NOT EXISTS board_images (
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    digest TEXT NOT NULL,
+    touched INTEGER NOT NULL DEFAULT (unixepoch()),
+    png BLOB NOT NULL,
+    PRIMARY KEY(board_id,digest)
+);
+CREATE TRIGGER IF NOT EXISTS board_image_removed BEFORE DELETE ON board_objects
+WHEN json_extract(OLD.object,'$.image') IS NOT NULL
+BEGIN
+    UPDATE board_images SET touched=unixepoch()
+    WHERE board_id=OLD.board_id AND digest=json_extract(OLD.object,'$.image');
+END;

@@ -138,7 +138,11 @@ impl Peer {
         let parts = path.split('/').collect::<Vec<_>>();
         match (method, parts.as_slice()) {
             (&Method::GET | &Method::POST, ["", "api", "boards", id])
+            | (&Method::POST, ["", "api", "boards", id, "requests"])
             | (&Method::POST, ["", "api", "boards", id, "presence"]) => *id == board,
+            (&Method::GET, ["", "api", "boards", id, "images", digest]) => {
+                *id == board && digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())
+            }
             (&Method::GET, ["", "api", "boards", id, "context", object]) => {
                 *id == board
                     && (1..=128).contains(&object.len())

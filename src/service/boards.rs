@@ -1,4 +1,6 @@
 mod context;
+mod images;
+mod requests;
 use super::{App, hosted::HostedApp, hosted_auth::HostedAuth};
 use crate::store::{
     Store, StoreError, boards as db,
@@ -8,7 +10,7 @@ use crate::store::{
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, FromRequestParts, Path, State},
-    http::{Method, StatusCode, request::Parts},
+    http::{HeaderMap, Method, StatusCode, request::Parts},
     response::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
@@ -56,8 +58,17 @@ pub(super) fn scoped_local<S: Clone + Send + Sync + 'static>(app: App) -> Router
 
 fn shared_routes() -> Router<Arc<BoardServer>> {
     Router::new()
+        .route(
+            "/api/boards/{id}/images",
+            axum::routing::post(images::upload).layer(DefaultBodyLimit::max(context::LIMIT)),
+        )
+        .route("/api/boards/{id}/images/{digest}", get(images::load))
         .route("/api/boards/{id}", get(snapshot).post(mutate))
         .route("/api/boards/{id}/presence", axum::routing::post(presence))
+        .route(
+            "/api/boards/{id}/requests",
+            axum::routing::post(requests::send).layer(DefaultBodyLimit::max(24 * 1024)),
+        )
         .route(
             "/api/boards/{id}/context/{object}",
             get(context::load)
@@ -71,6 +82,7 @@ fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
         .route("/api/boards", get(list).post(create))
         .route("/api/boards/{id}/events", get(events))
         .route("/api/boards/{id}/access", get(management).post(grant))
+        .merge(requests::receiver_routes())
         .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
         .with_state(board_server(mode))
 }
@@ -118,7 +130,17 @@ impl PresenceRooms {
         rooms.retain(|id, entries| {
             let previous = entries.len();
             entries.retain(|_, entry| now.duration_since(entry.updated) < PRESENCE_TTL);
-            if previous != entries.len() {
+            let mut listener_expired = false;
+            for entry in entries.values_mut() {
+                if entry
+                    .listener_updated
+                    .is_some_and(|updated| now.duration_since(updated) >= PRESENCE_TTL)
+                {
+                    entry.listener_updated = None;
+                    listener_expired = true;
+                }
+            }
+            if previous != entries.len() || listener_expired {
                 let _ = self.events.send(Signal::Changed(id.to_owned()));
             }
             !entries.is_empty()
@@ -313,6 +335,12 @@ struct Presence {
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     agent: Option<bool>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    can_receive: Option<bool>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    listening: Option<bool>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    agent_label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     x: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -323,6 +351,8 @@ struct Presence {
     camera: Option<Camera>,
     #[serde(skip_serializing_if = "Option::is_none")]
     activity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    busy: Option<bool>,
     #[serde(default, skip_serializing)]
     leave: bool,
 }
@@ -365,20 +395,46 @@ impl Presence {
             return;
         }
         self.name = value.name.or(self.name.take());
+        self.agent_label = value.agent_label.or(self.agent_label.take());
         self.agent = value.agent.or(self.agent);
         self.x = value.x.or(self.x);
         self.y = value.y.or(self.y);
         self.selection = value.selection.or(self.selection.take());
         self.camera = value.camera.or(self.camera.take());
         self.activity = value.activity.or(self.activity.take());
+        self.busy = value.busy.or(self.busy);
     }
 }
 
 #[derive(Clone)]
 struct Connection {
     principal: Option<Principal>,
+    local_owner: bool,
     participant: Presence,
+    activity_at: Instant,
     updated: Instant,
+    listener_updated: Option<Instant>,
+}
+
+impl Connection {
+    fn listening(&self) -> bool {
+        self.can_receive()
+            && self
+                .listener_updated
+                .is_some_and(|updated| updated.elapsed() < PRESENCE_TTL)
+    }
+
+    fn can_receive(&self) -> bool {
+        self.updated.elapsed() < PRESENCE_TTL
+            && self.participant.agent == Some(true)
+            && uuid::Uuid::parse_str(&self.participant.session)
+                .is_ok_and(|id| id.to_string() == self.participant.session)
+            && (self.local_owner
+                || self
+                    .principal
+                    .as_ref()
+                    .is_some_and(|p| p.kind == CredentialKind::Cli))
+    }
 }
 
 impl BoardServer {
@@ -386,6 +442,8 @@ impl BoardServer {
         &self,
         board: String,
         principal: Option<Principal>,
+        local_owner: bool,
+        listening: bool,
         update: Presence,
     ) -> Result<bool> {
         self.presence.expire();
@@ -406,7 +464,9 @@ impl BoardServer {
         if let Some(connection) = room.get_mut(&update.session) {
             let credential =
                 |principal: &Option<Principal>| principal.as_ref().map(|p| p.credential_id.clone());
-            if credential(&connection.principal) != credential(&principal) {
+            if credential(&connection.principal) != credential(&principal)
+                || connection.local_owner != local_owner
+            {
                 return Err(StoreError::Forbidden.into());
             }
             if update.leave {
@@ -414,9 +474,16 @@ impl BoardServer {
                 return Ok(true);
             } else {
                 let previous = connection.participant.clone();
+                let started_listening = listening && connection.listener_updated.is_none();
+                if listening {
+                    connection.listener_updated = Some(timestamp);
+                }
+                if update.activity.is_some() {
+                    connection.activity_at = timestamp;
+                }
                 connection.participant.update(update);
                 connection.updated = timestamp;
-                return Ok(previous != connection.participant);
+                return Ok(started_listening || previous != connection.participant);
             }
         } else if !update.leave {
             if room.len() >= MAX_SESSIONS_PER_BOARD {
@@ -426,8 +493,11 @@ impl BoardServer {
                 update.session.clone(),
                 Connection {
                     principal,
+                    local_owner,
                     participant: update,
+                    activity_at: timestamp,
                     updated: timestamp,
+                    listener_updated: listening.then_some(timestamp),
                 },
             );
             return Ok(true);
@@ -470,6 +540,15 @@ impl BoardServer {
             if let Some(selection) = &mut entry.participant.selection {
                 selection.retain(|id| visible.contains(id.as_str()));
             }
+            // A heartbeat is not evidence that the agent is still doing work.
+            if entry.participant.agent == Some(true)
+                && entry.activity_at.elapsed() > Duration::from_secs(45)
+            {
+                entry.participant.busy = None;
+                entry.participant.activity = None;
+            }
+            entry.participant.can_receive = entry.can_receive().then_some(true);
+            entry.participant.listening = entry.listening().then_some(true);
             presence.push(entry.participant);
         }
         presence.sort_unstable_by(|left, right| left.session.cmp(&right.session));
@@ -481,12 +560,24 @@ async fn presence(
     State(app): State<Arc<BoardServer>>,
     client: BoardClient,
     Path(id): Path<String>,
-    Json(mut update): Json<Presence>,
+    headers: HeaderMap,
+    Json(update): Json<Presence>,
+) -> Result<StatusCode> {
+    apply_presence(&app, client, id, &headers, update, false).await
+}
+
+async fn apply_presence(
+    app: &BoardServer,
+    client: BoardClient,
+    id: String,
+    headers: &HeaderMap,
+    mut update: Presence,
+    listening: bool,
 ) -> Result<StatusCode> {
     if !update.valid() {
         return Err(StoreError::Invalid.into());
     }
-    let mut tx = client.read(&app).await?;
+    let mut tx = client.read(app).await?;
     db::authorize(&mut tx, client.0.as_ref(), &id).await?;
     if let Some(principal) = &client.0 {
         let name: String = sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=?")
@@ -494,10 +585,18 @@ async fn presence(
             .fetch_one(&mut *tx)
             .await
             .map_err(StoreError::from)?;
+        if principal.kind == CredentialKind::Cli {
+            update.agent_label = update.name.take();
+        }
         update.name = Some(name);
         update.agent = Some(principal.kind == CredentialKind::Cli);
     }
-    if app.update_presence(id.clone(), client.0, update)? {
+    let local_owner = match &app.mode {
+        Mode::Local(owner) => client.1.is_none() && super::authorized(headers, owner),
+        Mode::Trusted(_) => true,
+        Mode::Authenticated(_) => false,
+    };
+    if app.update_presence(id.clone(), client.0, local_owner, listening, update)? {
         app.notify(&id);
     }
     Ok(StatusCode::OK)

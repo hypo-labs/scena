@@ -9,7 +9,7 @@ use axum::{
 
 pub(super) const LIMIT: usize = 4 * 1024 * 1024;
 
-fn png(bytes: &[u8]) -> bool {
+pub(super) fn png(bytes: &[u8]) -> bool {
     bytes.len() >= 45
         && bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
         && bytes.ends_with(b"\0\0\0\0IEND\xaeB\x60\x82")

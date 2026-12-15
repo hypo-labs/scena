@@ -143,13 +143,18 @@ async fn admit(
             .is_some_and(|token| token.as_bytes() == credential(&app, id, *role).as_bytes())
     });
     let has_token = credential_role.is_some();
+    let send_request = req.method() == Method::POST && path == format!("{api}/requests");
     let board_request = path == api
+        || send_request
+        || path == format!("{api}/images")
+        || path
+            .strip_prefix(&format!("{api}/images/"))
+            .is_some_and(db::identifier)
         || path == format!("{api}/presence")
         || path
             .strip_prefix(&format!("{api}/context/"))
             .is_some_and(db::identifier);
-    let review_write = req.method() == Method::POST
-        && path.starts_with(&format!("{api}/reviews/"));
+    let review_write = req.method() == Method::POST && path.starts_with(&format!("{api}/reviews/"));
     if review_write {
         let Some(role) = credential_role else {
             return StatusCode::FORBIDDEN.into_response();
@@ -163,7 +168,8 @@ async fn admit(
         };
         if req.method() == Method::POST
             && path != format!("{api}/presence")
-            && (role == ArtifactRole::Viewer || (role == ArtifactRole::Commenter && path != api))
+            && (role == ArtifactRole::Viewer
+                || (role == ArtifactRole::Commenter && path != api && !send_request))
         {
             return StatusCode::FORBIDDEN.into_response();
         }

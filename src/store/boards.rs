@@ -1,3 +1,5 @@
+pub(crate) mod requests;
+
 use super::{
     hosted_access::{self as access, ArtifactRole},
     hosted_auth::Principal,
@@ -71,6 +73,14 @@ pub(crate) struct Object {
     points: Option<Vec<[f64; 2]>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    filled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    dashed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stroke: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_size: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -146,6 +156,12 @@ impl Object {
             || self.h < 0.0
             || self.references().any(|id| !identifier(id) || id == self.id)
             || self.text.as_ref().is_some_and(|text| text.len() > 16_384)
+            || self
+                .stroke
+                .is_some_and(|stroke| !(0.5..=12.).contains(&stroke))
+            || self
+                .font_size
+                .is_some_and(|size| !(8..=128).contains(&size))
             || self.color.as_ref().is_some_and(|color| !valid_color(color))
             || self.revision.as_ref().is_some_and(|revision| {
                 revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -522,6 +538,20 @@ pub(crate) async fn mutate(
     }
     let mut touched = HashSet::new();
     for object in &mutation.put {
+        if !mutation.imported
+            && let Some(digest) = &object.image
+        {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM board_images WHERE board_id=? AND digest=?)",
+            )
+            .bind(id)
+            .bind(digest)
+            .fetch_one(&mut *conn)
+            .await?;
+            if !exists {
+                return Err(StoreError::Invalid);
+            }
+        }
         if !object.valid() || !touched.insert(object.id.clone()) {
             return Err(StoreError::Invalid);
         }

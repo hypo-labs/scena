@@ -1,6 +1,7 @@
 mod chromium;
 mod inspect;
 mod peer;
+mod requests;
 
 use crate::{owner, remote::Remote, terminal};
 use anyhow::{Context, Result, ensure};
@@ -83,6 +84,11 @@ pub(crate) enum BoardCommand {
         /// Keep watching after writing a snapshot.
         #[arg(long)]
         follow: bool,
+    },
+    /// Send board feedback to an agent and consume its queue.
+    Requests {
+        #[command(subcommand)]
+        command: requests::RequestCommand,
     },
     /// Apply a JSON board update using an explicit expected version.
     Apply {
@@ -358,7 +364,7 @@ impl Client {
         // A presence failure must never prompt a retry of an accepted edit.
         if let Some(session) = session {
             let mut update = json!({"session":session,"agent":true,"selection":selected,
-                "activity": if selected.is_empty() {"Removed objects"} else {"Updated selection"}});
+                "busy":false,"activity": if selected.is_empty() {"Removed objects"} else {"Updated selection"}});
             if let Some(id) = selected.first()
                 && let Ok((x, y)) = inspect::object_center(&result, id)
             {
@@ -595,6 +601,7 @@ impl BoardCommand {
                 after,
                 follow,
             } => return watch(&client, board, after, follow).await,
+            Self::Requests { command } => return command.run(&client, profile).await,
             Self::Apply { board, file } => {
                 let bytes = if file.as_os_str() == OsStr::new("-") {
                     std::io::read_to_string(std::io::stdin().lock())?
@@ -698,12 +705,17 @@ impl BoardCommand {
                 activity,
                 follow,
             } => {
+                let resuming = session.is_some();
                 let session = session.unwrap_or_else(Uuid::new_v4);
                 let mut input = json!({"session": session, "agent": true});
+                if name.is_none() && !resuming {
+                    input["name"] = json!("Scena CLI");
+                }
                 if let Some(name) = name {
                     input["name"] = json!(name);
                 }
                 if let Some(activity) = activity {
+                    input["busy"] = json!(!activity.trim().is_empty());
                     input["activity"] = json!(activity);
                 }
                 client.presence(board, input.clone()).await?;
@@ -726,6 +738,7 @@ impl BoardCommand {
                     input["camera"] = json!({"x": position.x, "y": position.y, "zoom": zoom});
                 }
                 if let Some(activity) = activity {
+                    input["busy"] = json!(!activity.trim().is_empty());
                     input["activity"] = json!(activity);
                 }
                 client.presence(board, input).await?;
@@ -736,12 +749,14 @@ impl BoardCommand {
                 session,
                 objects,
             } => {
-                client
-                    .presence(
-                        board,
-                        json!({"session": session, "agent": true, "selection": objects}),
-                    )
-                    .await?;
+                let mut update = json!({"session":session, "agent":true, "selection":objects});
+                if let Some(first) = objects.first() {
+                    let snapshot = client.read(board).await?;
+                    let (x, y) = inspect::object_center(&snapshot, first)?;
+                    update["x"] = json!(x);
+                    update["y"] = json!(y);
+                }
+                client.presence(board, update).await?;
                 json!({"board": board, "session": session})
             }
             Self::Leave { board, session } => {
@@ -819,6 +834,7 @@ async fn follow_presence(client: &Client, board: Uuid, session: Uuid, input: Val
             _ = tokio::time::sleep(Duration::from_secs(5)) => {
                 let mut heartbeat = input.clone();
                 heartbeat.as_object_mut().expect("presence payload").remove("activity");
+                heartbeat.as_object_mut().expect("presence payload").remove("busy");
                 client.presence(board, heartbeat).await?;
             }
         }
@@ -868,6 +884,16 @@ async fn publish(
         .as_str()
         .context("missing title in local board")?;
     let mut objects = objects(&snapshot)?.to_vec();
+    let mut images = HashMap::new();
+    for digest in objects.iter().filter_map(|item| item["image"].as_str()) {
+        if !images.contains_key(digest) {
+            let path = format!("{}/images/{digest}", board_path(board));
+            images.insert(
+                digest.to_owned(),
+                local.request(Method::GET, &path, None).await?,
+            );
+        }
+    }
     let mut screenshots = Vec::new();
     for item in snapshot["screenshots"].as_array().into_iter().flatten() {
         let object = item.as_str().context("invalid screenshot reference")?;
@@ -913,6 +939,24 @@ async fn publish(
             )
             .await?;
         let id = board_id(&created)?;
+        for (digest, png) in images {
+            let path = format!("{}/images", board_path(id));
+            let response = remote
+                .request(Method::POST, &path)
+                .header("content-type", "image/png")
+                .body(png)
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+                .with_context(|| {
+                    format!("board {id} was created but image {digest} failed to publish")
+                })?;
+            let uploaded: Value = serde_json::from_slice(&response.bytes().await?)?;
+            ensure!(
+                uploaded["image"] == digest,
+                "board {id} has a mismatched image"
+            );
+        }
         let mut result = destination.read(id).await?;
         for (object, png) in screenshots {
             let key = result["context_key"]

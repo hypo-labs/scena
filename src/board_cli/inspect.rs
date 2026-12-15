@@ -524,7 +524,7 @@ async fn with_presence<T>(
     let existing = super::agent_session()?;
     let session = existing.unwrap_or_else(Uuid::new_v4);
     let presence = json!({
-        "session":session, "agent":true, "activity":activity, "selection":selection,
+        "session":session, "agent":true, "activity":activity, "busy":true, "selection":selection,
         "x":bounds.x + bounds.width / 2., "y":bounds.y + bounds.height / 2., "camera":{"x":bounds.x,"y":bounds.y,"zoom":zoom},
     });
     let path = format!("{}/presence", board_path(board));
@@ -542,7 +542,7 @@ async fn with_presence<T>(
     };
     if joined {
         let completed = if existing.is_some() {
-            json!({"session":session,"agent":true,"activity": if rendered.is_ok() {"Inspection complete"} else {"Inspection failed"}})
+            json!({"session":session,"agent":true,"busy":false,"activity": if rendered.is_ok() {"Inspection complete"} else {"Inspection failed"}})
         } else {
             json!({"session":session,"leave":true})
         };
@@ -551,7 +551,7 @@ async fn with_presence<T>(
     rendered
 }
 
-fn write_png(png: &[u8], output: Option<&Path>) -> Result<()> {
+pub(super) fn write_png(png: &[u8], output: Option<&Path>) -> Result<()> {
     ensure!(
         png.starts_with(b"\x89PNG\r\n\x1a\n"),
         "server did not return a PNG image"
