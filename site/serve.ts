@@ -9,6 +9,9 @@ const types: Record<string, string> = {
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webp": "image/webp",
+  ".mp4": "video/mp4",
+  ".vtt": "text/vtt",
   ".js": "text/javascript",
   ".md": "text/markdown",
   ".json": "application/json",
@@ -35,6 +38,30 @@ export function serve(port: number, host = "127.0.0.1") {
         file = resolve(file, "index.html");
       }
       const data = readFileSync(file);
+      // Mobile video players request byte ranges when they load or seek.
+      if (file.endsWith(".mp4")) {
+        res.setHeader("Accept-Ranges", "bytes");
+        const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+        if (range && (range[1] || range[2])) {
+          const size = data.length;
+          const start = range[1]
+            ? Number(range[1])
+            : Math.max(0, size - Number(range[2]));
+          const end = range[1] && range[2]
+            ? Math.min(size - 1, Number(range[2]))
+            : size - 1;
+          if (start > end) {
+            res.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+            return;
+          }
+          res.writeHead(206, {
+            "Content-Type": types[".mp4"],
+            "Content-Range": `bytes ${start}-${end}/${size}`,
+            "Content-Length": end - start + 1,
+          }).end(data.subarray(start, end + 1));
+          return;
+        }
+      }
       const compress =
         data.byteLength > 1024 &&
         /\.(?:html|svg|md|json|js|css|txt|xml)$/.test(file) &&

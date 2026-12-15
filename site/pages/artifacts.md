@@ -29,4 +29,4 @@ Use a unique ID within the artifact. Keep it when the same target moves or its w
 
 ## Check the result
 
-Use the artifact at phone and desktop widths. Try the main interaction with the keyboard and check that each control gives visible feedback. Then [test a copy offline](/docs/portability/) before you send it.
+[Compare phone and desktop widths on a canvas](/docs/canvas/). Try the main interaction with the keyboard and check that each control gives visible feedback. Then [test a copy offline](/docs/portability/) before you send it.

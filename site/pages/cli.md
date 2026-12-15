@@ -30,6 +30,19 @@ another device can reach it.
 
 Use `open --no-browser` to suppress the desktop launch. Use `open --json` to get the review ID, review URL, private launcher URL, and source path in one object.
 
+## Canvas commands
+
+The CLI calls a canvas a board. Use the `id` from `create` or `list` as `BOARD_ID`.
+
+| Command | Purpose |
+| --- | --- |
+| `scena board create "Layouts"` | Create an empty canvas. |
+| `scena board list` | Find a saved canvas. |
+| `scena board add BOARD_ID ./index.html --x 0 --y 0` | Place an HTML preview at the origin. |
+| `scena board open BOARD_ID` | Open the canvas in your browser. |
+
+See [Canvas](/docs/canvas/) to compare two previews, inspect a marked area, or send feedback to an agent.
+
 ## Thread commands
 
 | Command | Purpose |

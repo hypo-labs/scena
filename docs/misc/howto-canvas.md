@@ -1,23 +1,37 @@
 # Review several artifacts on a canvas
 
-Open **Artifacts → New canvas**, name it, and choose **Create canvas**. On a hosted account, choose the organization that owns the canvas. Search for it by title in the gallery or compact list. The **Canvas** label distinguishes it from a standalone HTML review.
+Use Canvas to compare HTML artifacts side by side. You can also open one prototype at two widths. Both previews follow the same file, but clicking a button in one leaves the other unchanged.
 
-The CLI calls a canvas a board. Each placement points to an existing Scena review. You can show the same HTML twice at different sizes. Both previews follow the source file, but each has its own runtime state.
+## Compare two previews
+
+1. In **Artifacts**, choose **New canvas**. Enter a name, choose the organization if prompted, then select **Create canvas**.
+2. Choose **Add artifact** and select an existing review. If the list is empty, open or publish an HTML file in Scena first.
+3. Add the same review again. Drag the cards side by side and resize one by dragging a corner. Press **0** to fit both on screen.
+4. Choose **Interact with preview** on one card and try a control. Choose **Exit preview** to return to the canvas.
+
+Use **Comment on artifact** for feedback on a specific element. That thread also appears in the standalone review. To discuss the difference between the previews, choose **Comment area** and drag across both cards. The thread stays on the canvas.
+
+To reopen the canvas, search for its title in **Artifacts** and look for the **Canvas** label.
 
 ## Try it locally
 
-Run this from the Scena checkout with a current build on your PATH and `jq` installed.
+The CLI calls a canvas a board. Run `scena board --help` to check that your build supports Canvas. This example uses `jq` and a local `index.html`. From the Scena checkout, you can use `tests/fixtures/proposal.html` as the file instead.
 
 ```sh
-board=$(scena board create 'Migration paths' | jq -r .id)
-first=$(scena board add "$board" tests/fixtures/proposal.html --x 0 --y 0 | jq -r .object_id)
-second=$(scena board add "$board" tests/fixtures/proposal.html --x 800 --y 0 --width 375 | jq -r .object_id)
+file=./index.html
+board=$(scena board create 'Compare layouts' | jq -r .id)
+first=$(scena board add "$board" "$file" --x 0 --y 0 | jq -r .object_id)
+second=$(scena board add "$board" "$file" --x 800 --y 0 --width 375 | jq -r .object_id)
 scena board connect "$board" "$first" "$second"
-scena board note "$board" 'Compare the cutover step' --x 640 --y 390
+scena board note "$board" 'Check the narrow layout' --x 800 --y 520
 scena board open "$board"
 ```
 
-Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal.html` to keep working in the individual review. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
+You should see the file at 640 and 375 pixels wide, with a note below the narrow preview. Save a change to the file and check both previews. Run `scena open "$file"` to work in the individual review.
+
+Use `scena board list` to recover an ID. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
+
+## Navigate the canvas
 
 - **Explore.** Use the hand tool or hold Space and drag. Zoom with the wheel or pinch. Press 0 to fit the canvas.
 - Choose the pointer icon in the card header to interact with the HTML. Choose **Focus artifact** to expand the preview. Press Esc or choose the inward arrows in the canvas header to return to your previous position and zoom.
@@ -86,9 +100,9 @@ For an agent session, use the same profile and board across commands.
 
 ```sh
 export SCENA_BOARD_SESSION=$(scena board join "$board" --name Codex | jq -r .session)
-scena board focus "$board" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking cutover'
+scena board focus "$board" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking layout'
 scena board select "$board" "$SCENA_BOARD_SESSION" "$first"
-scena board inspect "$board" --object "$first" -o cutover.png
+scena board inspect "$board" --object "$first" -o layout.png
 scena board leave "$board" "$SCENA_BOARD_SESSION"
 unset SCENA_BOARD_SESSION
 ```

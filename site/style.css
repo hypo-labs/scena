@@ -95,7 +95,7 @@ header {
 }
 nav {
   transform: translateX(-50%);
-  gap: 36px;
+  gap: clamp(16px, 2.1vw, 36px);
 }
 header div {
   gap: 25px;
@@ -534,8 +534,9 @@ section p {
   margin: 22px auto;
   max-width: 570px;
 }
-.agents {
-  padding-top: 55px;
+.actions button span {
+  font: 13px Plex, monospace;
+  color: #715448;
 }
 .link {
   display: inline-flex;
@@ -656,6 +657,7 @@ hr {
   border-bottom: 1px solid var(--line);
   margin: 18px 0;
 }
+.agents p a,
 .hero > p a,
 .setup p a,
 .setup-extra a {
@@ -1106,8 +1108,8 @@ footer span {
   section p {
     font-size: 16px;
   }
-  .agents {
-    padding-top: 0;
+  .actions button span {
+    display: none;
   }
   .flow div {
     font-size: 12px;

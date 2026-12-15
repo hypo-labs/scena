@@ -1,0 +1,178 @@
+<div class="dark canvas-band">
+  <section id="canvas" aria-labelledby="canvas-title">
+    <h2 id="canvas-title">Side by side on <em>Canvas.<svg aria-hidden="true" viewBox="0 0 244 22" fill="none">
+      <path d="M3 16Q88 -2 239 7Q143 6 51 19" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+    </svg></em></h2>
+    <p>Plain text and Markdown aren’t enough to review an interaction.
+      Your agents can see the canvas, follow your marks, and work with you.</p>
+    <div class="screen">
+      <video id="film" width="1280" height="720" controls playsinline preload="none"
+        poster="/assets/scena-film.webp" src="/assets/scena-film.mp4"
+        aria-label="A team reviews a riverfront prototype and a public notice with Claude and Codex on Canvas">
+        <track kind="captions" label="English" srclang="en" src="/assets/scena-film.vtt" />
+        <a href="/assets/scena-film.mp4">Download the Scena film</a>
+      </video>
+      <button id="cover" hidden aria-label="Play the Scena film, 2 minutes">
+        <i data-i="play"></i>
+        <span>2:00</span>
+      </button>
+      <span class="guest" aria-hidden="true"><i data-i="pointer"></i>Ana</span>
+      <span class="guest agent" aria-hidden="true"><i data-i="pointer"></i>Codex</span>
+    </div>
+    <div class="features">
+      <div>
+        <h3>Try both views</h3>
+        <p>Open the footbridge tab on desktop and the reed garden on mobile.
+          Both previews update when your agent saves the file.</p>
+      </div>
+      <div>
+        <h3>Draw together</h3>
+        <p>Follow a teammate’s cursor to the phone layout. Circle the bridge
+          and add a sticky note to keep it in view at both sizes.</p>
+      </div>
+      <div>
+        <h3>Show your agent</h3>
+        <p>Underline a sentence in a draft. Ask Claude to check it against
+          the field notes and Codex to revise it in the same review.</p>
+      </div>
+    </div>
+    <a class="link" href="/docs/canvas/">Create your first canvas <i data-i="arrow"></i></a>
+  </section>
+</div>
+
+<style>
+  .canvas-band {
+    background-image: radial-gradient(#291a14 28%, transparent 72%),
+      radial-gradient(#ffca8a35 1px, transparent 1px);
+    background-size: auto, 20px 20px;
+  }
+  #canvas {
+    padding-block: clamp(54px, 7vw, 96px);
+  }
+  h2 em {
+    display: inline-block;
+    position: relative;
+  }
+  h2 svg {
+    position: absolute;
+    width: 100%;
+    top: 94%;
+    left: 0;
+    color: #e97743;
+  }
+  #canvas > p {
+    margin-top: 32px;
+    max-width: 535px;
+    text-wrap: balance;
+  }
+  .screen {
+    width: min(90%, 940px);
+    margin: 44px auto;
+    position: relative;
+    border-radius: 16px;
+    background: #180e09;
+    box-shadow: 0 0 0 1px #ffdec73d, 0 18px 60px #12050088;
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16/9;
+    border-radius: inherit;
+  }
+  video:fullscreen { border-radius: 0; }
+  #cover {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: #39150012;
+    color: #fff7ea;
+  }
+  #cover:not([hidden]) {
+    display: grid;
+    place-items: center;
+  }
+  #cover i {
+    display: grid;
+    place-items: center;
+    padding-left: .1em;
+    font-size: clamp(20px, 3vw, 32px);
+    width: 2.75em;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--ink);
+    box-shadow: 0 0 0 1px #ffffffba, 0 0 0 8px #ffefdb55, 0 8px 24px #39150055;
+    transition: background .2s, transform .3s var(--ease);
+  }
+  #cover:hover i {
+    transform: scale(1.08);
+    background: var(--accent);
+  }
+  #cover span {
+    position: absolute;
+    bottom: 5%;
+    right: 3%;
+    background: #291a14e6;
+    font: 13px Plex, monospace;
+    padding: 4px 8px;
+    border-radius: 5px;
+  }
+  .guest {
+    --color: #b94620;
+    position: absolute;
+    top: 20%;
+    left: -4%;
+    background: var(--color);
+    padding: 6px 14px;
+    border: 1px solid #fff1df;
+    border-radius: 16px 5px 16px 16px;
+    font-weight: 650;
+    box-shadow: 0 4px 12px #291a1438;
+    pointer-events: none;
+  }
+  .guest i {
+    position: absolute;
+    color: var(--color);
+    font-size: 22px;
+    bottom: 96%;
+    left: 96%;
+    transform: scaleX(-1);
+  }
+  .agent {
+    --color: #236860;
+    top: 79%;
+    right: -4%;
+    left: auto;
+    border-top-left-radius: 5px;
+    border-top-right-radius: 16px;
+  }
+  .agent i {
+    left: auto;
+    right: 96%;
+    transform: none;
+  }
+  #cover[hidden] ~ .guest { display: none; }
+  .features {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5%;
+    text-align: left;
+    margin: 54px auto 40px;
+    max-width: 940px;
+  }
+  h3 {
+    font-size: clamp(24px, 2.35vw, 32px);
+    color: #ffa97c;
+    letter-spacing: -.025em;
+  }
+  .features p {
+    font-size: 16px;
+    margin: 12px 0 0;
+  }
+  @media (max-width: 780px) {
+    .screen { width: 100%; margin: 32px auto; border-radius: 10px; }
+    .guest { display: none; }
+    .features { grid-template-columns: 1fr; gap: 24px; margin: 32px auto; max-width: 510px; }
+    .features p { margin-top: 6px; }
+  }
+</style>

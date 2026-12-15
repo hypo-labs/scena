@@ -373,7 +373,24 @@ function start() {
   demo.scrollIntoView({ block: "center" });
   scene(0, true);
 }
-$("#watch").onclick = $("#replay").onclick = start;
+$("#replay").onclick = start;
+const film = $<HTMLVideoElement>("#film");
+const cover = $("#cover");
+new IntersectionObserver(([entry]) => {
+  if (!entry.isIntersecting) film.pause();
+}).observe(film);
+cover.hidden = false;
+film.controls = false;
+$("#watch").onclick = cover.onclick = () => {
+  if (running) scene(step, false);
+  cover.hidden = true;
+  film.controls = true;
+  film.focus({ preventScroll: true });
+  film.scrollIntoView({ block: "center", behavior: "instant" });
+  void film.play().catch(() => {
+    // Leave the native controls available if the browser blocks playback.
+  });
+};
 $("#review").onclick = () => {
   format(1);
   selectArtifact(1);
@@ -532,6 +549,7 @@ if (!reduce.matches) {
       if (
         entry.intersectionRatio >= 0.94 &&
         scrollY > 60 &&
+        film.paused &&
         !started &&
         current === 0 &&
         !reduce.matches &&
@@ -627,7 +645,7 @@ if (matchMedia("(pointer:fine)").matches) {
         e.pointerType !== "mouse" ||
         e.buttons ||
         (e.target instanceof Element &&
-          e.target.closest("textarea, input, code, .stage, .specimen"))
+          e.target.closest("textarea, input, code, .stage, .specimen, .screen"))
       ) {
         fade();
         return;

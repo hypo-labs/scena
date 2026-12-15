@@ -20,6 +20,10 @@ scena open ./index.html
 
 No account required. The [quickstart](/docs/quickstart/) walks through your first edit with a sample file.
 
+## Compare previews
+
+Open the same prototype at two widths on a [canvas](/docs/canvas/). Draw around the button that wraps on the smaller screen, then send the marked area to your agent.
+
 ## Invite a teammate
 
 - [Share a link](/docs/sharing/) while your computer is online.

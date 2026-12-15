@@ -21,6 +21,7 @@ const groups: Record<string, string[]> = {
   Create: ["agents", "artifacts", "tastes", "portability"],
   "Local reviews": ["local", "profiles", "review", "threads", "delivery"],
   Collaborate: [
+    "canvas",
     "sharing",
     "publishing",
     "authentication",
@@ -45,6 +46,7 @@ const imported: Record<string, [string, string]> = {
   start: ["docs/misc/howto-start.md", "Choose a review setup"],
   review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
+  canvas: ["docs/misc/howto-canvas.md", "Canvas"],
   operations: ["docs/misc/howto-harden.md", "Maintain a hosted instance"],
   deploy: ["docs/misc/howto-self-host.md", "Self-hosting"],
   portainer: ["docs/misc/howto-portainer.md", "Portainer"],

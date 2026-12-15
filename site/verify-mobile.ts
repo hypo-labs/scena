@@ -15,6 +15,10 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
   try {
     await page.goto("/");
     await page.tap("#menu");
+    await page.tap('nav a[href="#canvas"]');
+    await page.tap("#cover");
+    assert(await page.locator("#film").evaluate((el: HTMLVideoElement) => el.controls));
+    await page.tap("#menu");
     await page.tap('nav a[href="#demo"]');
     await page.tap("#send");
     await page.getByRole("radio", { name: "11:15 pm" }).tap();
