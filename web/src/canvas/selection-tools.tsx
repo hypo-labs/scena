@@ -1,10 +1,12 @@
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, PaintBucket,
-  SquareDashed } from 'lucide-react'
+  ChevronDown, SquareDashed } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import { movingObjects } from './structure'
 import { visibleBounds } from './geometry'
 import type { CanvasObject } from './model'
+
+const widths = [[1, 'Thin'], [2.5, 'Medium'], [5, 'Thick']] as const
 
 const axes = [
   ['x', 0, 'Align left', AlignHorizontalJustifyStart], ['x', .5, 'Align centers horizontally', AlignHorizontalJustifyCenter],
@@ -23,6 +25,8 @@ export function SelectionTools({ ids, objects, update }: {
   const strokes = marks.filter(item => item.kind !== 'draw')
   const text = colored.filter(item => item.kind === 'text' || item.kind === 'note')
   const representative = colored[0]
+  const stroke = marks[0]?.stroke ?? 2.5
+  const fontSize = text[0]?.font_size ?? 18
   const fill = shapes[0]?.filled ?? false
   const dashed = strokes[0]?.dashed ?? false
   const alignable = roots.length > 1 && roots.every(item => !item.group && !item.from && !item.to && item.kind !== 'thread')
@@ -45,14 +49,24 @@ export function SelectionTools({ ids, objects, update }: {
         value={representative.color ?? (representative.kind === 'note' ? '#ffcf4a' : '#593628')}
         onChange={event => update(colored.map(item => ({ ...item, color: event.target.value })))} />
     </label>}
-    {!!marks.length && <select aria-label="Stroke width" title="Stroke width" value={marks[0]?.stroke ?? 2.5}
-      onChange={event => update(marks.map(item => ({ ...item, stroke: Number(event.target.value) })))}>
-      <option value="1">Thin</option><option value="2.5">Medium</option><option value="5">Thick</option>
-    </select>}
-    {!!text.length && <select aria-label="Font size" title="Font size" value={text[0]?.font_size ?? 18}
-      onChange={event => update(text.map(item => ({ ...item, font_size: Number(event.target.value) })))}>
-      {[14, 18, 24, 32, 48].map(size => <option value={size} key={size}>{size} px</option>)}
-    </select>}
+    {!!marks.length && <label className="canvas-style-choice" title={`Stroke width · ${widths.find(([n]) => n === stroke)?.[1] ?? stroke}`}>
+      <svg aria-hidden="true" width="18" height="10" viewBox="0 0 18 10">
+        <path d="M3 5H15" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" />
+      </svg>
+      <ChevronDown aria-hidden="true" size={11} />
+      <select aria-label="Stroke width" value={stroke}
+        onChange={event => update(marks.map(item => ({ ...item, stroke: Number(event.target.value) })))}>
+        {widths.map(([n, label]) => <option key={n} value={n}>{label}</option>)}
+      </select>
+    </label>}
+    {!!text.length && <label className="canvas-style-choice" title={`Font size · ${fontSize} px`}>
+      <span aria-hidden="true">{fontSize}</span>
+      <ChevronDown aria-hidden="true" size={11} />
+      <select aria-label="Font size" value={fontSize}
+        onChange={event => update(text.map(item => ({ ...item, font_size: Number(event.target.value) })))}>
+        {[14, 18, 24, 32, 48].map(size => <option value={size} key={size}>{size} px</option>)}
+      </select>
+    </label>}
     {!!shapes.length && <button className={buttonClass} type="button" aria-label="Fill shape" title="Fill shape" aria-pressed={fill}
       onClick={() => update(shapes.map(item => ({ ...item, filled: !fill })))}><PaintBucket /></button>}
     {!!strokes.length && <button className={buttonClass} type="button" aria-label="Dashed stroke" title="Dashed stroke" aria-pressed={dashed}

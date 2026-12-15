@@ -5,8 +5,8 @@ import {
 } from 'lucide-react'
 import type { Ref } from 'react'
 
-export const buttonClass = 'review-button min-h-11 min-w-11 max-w-full touch-manipulation ' +
-  'rounded-control px-2 py-1 [overflow-wrap:anywhere]'
+export const buttonClass = 'review-button min-h-8 min-w-8 touch:min-h-11 touch:min-w-11 max-w-full touch-manipulation ' +
+  'rounded-control px-1.5 py-1 [overflow-wrap:anywhere]'
 
 const icons = {
   agent: Bot,
@@ -38,8 +38,8 @@ type IconName = keyof typeof icons
 
 export function Icon({ name }: { name: IconName }) {
   const Glyph = icons[name]
-  return <Glyph aria-hidden="true" size={18} strokeWidth={1.55}
-    className="pointer-events-none shrink-0" />
+  return <Glyph aria-hidden="true" size={16} strokeWidth={1.7}
+    className="pointer-events-none shrink-0 touch:size-[18px]" />
 }
 
 type ReviewButtonProps = Omit<Button.Props, 'className'> & {
@@ -68,7 +68,7 @@ export function PanelSearch({ label, value, onChange, autoFocus }: {
   return <label className="relative mb-1.5 block">
     <span className="sr-only">{label}</span>
     <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"><Icon name="search" /></span>
-    <input type="search" autoFocus={autoFocus} className="review-field min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
+    <input type="search" autoFocus={autoFocus} className="review-field min-h-9 touch:min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
       placeholder={label + '…'} autoComplete="off" value={value} onChange={event => onChange(event.target.value)} />
   </label>
 }

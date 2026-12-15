@@ -165,7 +165,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
       </small>}
       <div className={composerActions}>
         {canSendToAgent && <div className="min-w-0 flex-1 phone:basis-full">
-          <label title="Send to agent" className="flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-control px-1.5 text-sm hover:bg-active has-disabled:cursor-default has-disabled:text-muted">
+          <label title="Send to agent" className="flex min-h-8 touch:min-h-11 w-fit cursor-pointer items-center gap-2 rounded-control px-1.5 text-sm hover:bg-active has-disabled:cursor-default has-disabled:text-muted">
             <input type="checkbox" className="m-0 size-4 accent-action focus-visible:outline-offset-2"
               checked={sendToAgent} disabled={readOnly}
               aria-describedby={sendToAgent ? helpId : undefined}
@@ -176,7 +176,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
             {handoff ? 'Choose a recipient after you post.' : 'Queues even when no agent is watching.'}
           </p>}
         </div>}
-        <ReviewButton type="submit" primary className="min-h-12 text-sm" disabled={!canSubmit}>
+        <ReviewButton type="submit" primary className="text-sm" disabled={!canSubmit}>
           {attempt ? 'Retry comment' : 'Post comment'}
         </ReviewButton>
       </div>

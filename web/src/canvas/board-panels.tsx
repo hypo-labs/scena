@@ -35,7 +35,7 @@ export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: Revie
   const matches = reviews?.filter(review => review.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   return <section className={drawerClass + ' canvas-picker'} aria-label="Add an artifact"
     onKeyDown={event => closeOnEscape(event, onClose)}>
-    <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
+    <header className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1">
       <h2 className="inbox-heading m-0 flex-1">Add an artifact</h2>
       <IconButton icon="close" label="Close artifact picker" onClick={onClose} />
     </header>
@@ -106,7 +106,7 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, onOpen, on
   type InboxItem = typeof rows[number]['item']
   return <dialog open role="complementary" aria-label="Canvas inbox" className={drawerClass + ' canvas-discussion'}
     onKeyDown={event => closeOnEscape(event, onClose)}>
-    <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
+    <header className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1">
       <h2 className="inbox-heading m-0 flex-1">Canvas inbox</h2>
       <IconButton icon="agent" label="Filter by agent" title="Threads sent to or answered by an agent"
         aria-pressed={agentsOnly} className={agentsOnly ? 'bg-active' : ''} onClick={() => setAgentsOnly(value => !value)}>
@@ -148,7 +148,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
   if (rights?.thread && confirm && confirm === snapshot) {
     return <dialog open data-page="delete" role="complementary" aria-label="Delete thread"
       className={drawerClass + ' canvas-discussion'} onKeyDown={event => closeOnEscape(event, cancel)}>
-      <header className="flex min-h-12 items-center px-[var(--drawer-gutter)]">
+      <header className="flex min-h-10 touch:min-h-12 items-center px-[var(--drawer-gutter)]">
         <h2 className="inbox-heading m-0">Delete thread?</h2>
       </header>
       <DeleteConfirmation page="delete" count={thread?.messages?.length ?? 0} pending={false}
@@ -159,7 +159,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
   const statusControl = thread?.resolved ? 'Reopen' : 'Resolve'
   return <dialog open role="complementary" className={drawerClass + ' canvas-discussion'} aria-label={title}
     onKeyDown={event => closeOnEscape(event, onClose)}>
-    <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
+    <header className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1">
       {onBack && <IconButton icon="left" label="Back to canvas inbox" onClick={onBack} />}
       {thread ? <span className="flex-1" /> : <h2 className="inbox-heading m-0 flex-1">{title}</h2>}
       {thread && onSend && <IconButton icon="send" label="Send to agent" title="Send to agent"

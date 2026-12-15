@@ -44,7 +44,7 @@
 .agent-request small { color: var(--margin-muted); font-size: .75rem; }
 .agent-request svg, .agent-region svg, .agent-notice svg { flex: none; width: 18px; height: 18px; stroke-width: 1.55; }
 .agent-request .review-button, .agent-region .review-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
-.agent-request-header { display: flex; min-height: 48px; align-items: center; gap: 8px; }
+.agent-request-header { display: flex; min-height: 40px; align-items: center; gap: 8px; }
 .agent-request-header h2 { margin: 0; color: var(--margin-heading); overflow-wrap: anywhere; }
 .agent-request-header > h2, .agent-request-context { flex: 1; min-width: 0; }
 .agent-request-header .review-button { margin-right: -8px; }
@@ -143,8 +143,7 @@
 .agent-thread-notice svg { width: 18px; height: 18px; stroke-width: 1.55; }
 .agent-notice svg, .agent-thread-notice svg { color: var(--margin-rust); }
 
-.canvas-app .canvas-send { min-width: 44px; min-height: 44px; }
-.canvas-app .canvas-selection-send { min-width: 44px; min-height: 44px; color: var(--margin-rust); }
+.canvas-app .canvas-selection-send { color: var(--margin-rust); }
 .canvas-app :is(.canvas-send, .canvas-selection-send)[aria-expanded=true] { background: var(--margin-hover); }
 
 @media (max-width: 900px) { .canvas-send span { display: none; } }

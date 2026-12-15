@@ -99,7 +99,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
       <span className="h-1 w-[34px] rounded-control bg-border" />
     </div>}
     <header className="shrink-0 phone:border-0 phone:border-b phone:border-solid phone:border-border">
-      <div className="flex min-h-[48px] items-center gap-1 ps-[var(--drawer-gutter)] pe-2 phone:gap-0 phone:ps-2 phone:pe-1">
+      <div className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1 phone:gap-0 phone:ps-2 phone:pe-1">
         {pane.page !== 'list' && <IconButton icon="left"
           label={pane.page === 'replace' || pane.page === 'delete' ? 'Back to conversation' : 'Back to inbox'}
           className="-ms-2 me-0.5" onClick={onBack} />}
