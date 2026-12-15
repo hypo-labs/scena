@@ -455,7 +455,7 @@
   .agent-details { max-width: 48vw; }
 }
 .canvas-person .agent-busy { width: 37px; height: 37px; }
-.canvas-image { position: absolute; }
+.canvas-image { position: absolute; z-index: 1; }
 .canvas-image canvas { width: 100%; height: 100%; }
 .canvas-drop {
   position: absolute;

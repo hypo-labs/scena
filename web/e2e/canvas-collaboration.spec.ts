@@ -145,3 +145,31 @@ test('supports constrained shapes, styles, keyboard nudge and alignment', async 
     await expect(page.locator('polygon[stroke-width="5"][stroke-dasharray]')).toHaveCount(2)
   })
 })
+
+test('keeps an uploaded image selectable above an overlapping HTML preview', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Backdrop', html: '<!doctype html><p>Background</p>',
+    } })
+    const { review_id: review } = await published.json()
+    const card = { id: 'background', kind: 'artifact', x: 0, y: 0, w: 700, h: 500, review }
+    expect((await request.post(api, { data: { version: board.version, put: [card] } })).ok()).toBeTruthy()
+    await page.goto(origin + '/boards/' + board.id)
+    const preview = page.locator('[data-object="background"]')
+    await expect(preview).toBeVisible()
+    const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 96, height: 48 } })
+    await page.getByLabel('Choose images').setInputFiles({ name: 'overlay.png', mimeType: 'image/png', buffer })
+    await expect.poll(async () => (await (await request.get(api)).json()).objects).toHaveLength(2)
+    await page.reload()
+    const image = page.getByRole('img', { name: 'Canvas image' })
+    await expect(image).toBeVisible()
+    const bounds = (await image.boundingBox())!
+    await expect(preview.evaluate((node, point) => {
+      const rect = node.getBoundingClientRect()
+      return rect.left <= point.x && point.x <= rect.right && rect.top <= point.y && point.y <= rect.bottom
+    }, bounds)).resolves.toBe(true)
+    await image.click()
+    await expect(page.locator('[data-kind="image"]')).toHaveAttribute('data-selected', 'true')
+  })
+})
