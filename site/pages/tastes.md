@@ -16,7 +16,7 @@ Your agent can reuse your design system as long as the result works as [standalo
 
 [Compare five treatments of the same passage](/#tastes). A taste gives your agent a palette, type choices, and spacing guidance. You can change any of them.
 
-The [current skill](https://github.com/vmarcosp/scena/blob/main/skills/scena/SKILL.md) accepts a taste name. If your installed skill only describes Paper, follow the [earlier syntax](#paper-only-skill) below.
+The [current skill](https://github.com/hypo-labs/scena/blob/main/.agents/skills/scena/SKILL.md) accepts a taste name. If your installed skill only describes Paper, follow the [earlier syntax](#paper-only-skill) below.
 
 Use one name after `--taste` in a skill prompt. In Codex, try this.
 

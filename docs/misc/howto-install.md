@@ -17,7 +17,7 @@ The installer uses your home directory by default and runs without sudo.
 ## Choose how to manage the skill
 
 By default, `install.sh` installs or updates only `~/.local/bin/scena`.
-Use `npx skills add vmarcosp/scena --skill scena` to install the public `scena` skill. Choose your
+Use `npx skills add hypo-labs/scena --skill scena` to install the public `scena` skill. Choose your
 agent and install scope when prompted. The QA and release skills stay available
 to maintainers in the checkout and are hidden from default Skills CLI discovery.
 Use `npx skills update` for subsequent skill updates.
@@ -31,7 +31,7 @@ update it through its skill manager or choose a different destination.
 
 Binary-only installation leaves existing skills and symlinks untouched.
 Install the optional [operator skill](howto-self-host.md) separately with
-`npx skills add vmarcosp/scena --skill scena-self-host`. The release archive
+`npx skills add hypo-labs/scena --skill scena-self-host`. The release archive
 includes it under `skills/scena-self-host`. The installer leaves it alone.
 
 ## Open your first review

@@ -17,5 +17,5 @@ The `SCENA_IMAGE` file records the full image reference for this release.
 ## Install
 
 Download the CLI archive for your computer from the same
-[GitHub release](https://github.com/vmarcosp/scena/releases) as this bundle.
+[GitHub release](https://github.com/hypo-labs/scena/releases) as this bundle.
 Check both archives against `SHA256SUMS` from that release.

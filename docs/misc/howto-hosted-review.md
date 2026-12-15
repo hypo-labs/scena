@@ -73,7 +73,7 @@ before upgrading, especially from a private v0.6.0 instance.
 
 ## Build and run with Docker
 
-For a manual deployment, run this from the root of the [Scena repository](https://github.com/vmarcosp/scena).
+For a manual deployment, run this from the root of the [Scena repository](https://github.com/hypo-labs/scena).
 
 ```sh
 docker build -t scena .

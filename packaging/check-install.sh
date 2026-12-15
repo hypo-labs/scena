@@ -73,7 +73,7 @@ install_scena() {
 }
 
 install_scena > "$work/binary-only-install"
-grep -Fq 'npx skills add vmarcosp/scena --skill scena' "$work/binary-only-install"
+grep -Fq 'npx skills add hypo-labs/scena --skill scena' "$work/binary-only-install"
 grep -Fq 'scena start' "$work/binary-only-install"
 test "$("$SCENA_BIN_DIR/scena" --version)" = "scena $version"
 test -L "$SCENA_SKILLS_DIR/scena"

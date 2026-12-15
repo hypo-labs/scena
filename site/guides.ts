@@ -3,7 +3,7 @@ import MarkdownIt from "markdown-it";
 import type { Page } from "./reader.ts";
 import { diagram } from "./maps.ts";
 
-const repo = "https://github.com/vmarcosp/scena";
+const repo = "https://github.com/hypo-labs/scena";
 const sources = import.meta.glob<string>(
   ["./pages/*.md", "../docs/{misc,product}/*.md", "../CHANGELOG.md"],
   { eager: true, query: "?raw", import: "default" },

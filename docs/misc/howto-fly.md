@@ -16,7 +16,7 @@ and replace `"$(cat SCENA_IMAGE)"` below with the image reference available
 to your host. Skip the archive download in that case.
 
 Install the Fly CLI and sign in. Download the hosting archive and matching
-CLI from the [Scena release](https://github.com/vmarcosp/scena/releases).
+CLI from the [Scena release](https://github.com/hypo-labs/scena/releases).
 Run the wizard from the extracted directory. Replace the sample names,
 region, issuer and client ID.
 

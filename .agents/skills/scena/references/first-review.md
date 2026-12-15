@@ -167,5 +167,5 @@ Check the review in a browser from the reader's network when available. Check
 that the preview loads and that the intended reader can view or comment. Give
 the review URL first, then the review ID and source path if there is one.
 
-[deploy]: https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-self-host.md
-[managed-names]: https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-self-host.md#use-managed-https-names
+[deploy]: https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md
+[managed-names]: https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md#use-managed-https-names

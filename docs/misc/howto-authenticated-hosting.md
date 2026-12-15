@@ -29,7 +29,7 @@ the author's machine. [Choose a deployment](howto-self-host.md) for the setup wi
 3. Choose authenticated hosting in `scena hosted setup` or use the
    [headless flags](howto-self-host.md#generate-a-compose-directory). Use the
    generated directory, or extract the matching
-   `scena-hosting-vX.Y.Z.tar.gz` from [Releases](https://github.com/vmarcosp/scena/releases)
+   `scena-hosting-vX.Y.Z.tar.gz` from [Releases](https://github.com/hypo-labs/scena/releases)
    into a private directory. Check its SHA-256 against SHA256SUMS. The archive
    pins the image in `.env.example`. For a checkout, run
    `docker build -t scena:local .` from the root and enter `deploy/authenticated`.

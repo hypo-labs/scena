@@ -285,7 +285,7 @@ try {
     await command.getByText("Copied", { exact: true }).first().waitFor();
     assert.equal(
       await page.evaluate(() => navigator.clipboard.readText()),
-      `npx skills add vmarcosp/scena --skill ${skill}`,
+      `npx skills add hypo-labs/scena --skill ${skill}`,
     );
     await prompt.getByRole("button").click();
     const text = await page.evaluate(() => navigator.clipboard.readText());

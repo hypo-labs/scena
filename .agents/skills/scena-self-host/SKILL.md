@@ -6,8 +6,8 @@ description: Set up, diagnose, upgrade, or recover a private or authenticated Sc
 # Run a Scena instance
 
 Use the installed CLI as the source of truth. Run `scena --version` and
-`scena hosted setup --help`. If setup is missing, install the current CLI with the [installer](https://github.com/vmarcosp/scena#install). For other platforms, use the
-[deployment guides](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-self-host.md).
+`scena hosted setup --help`. If setup is missing, install the current CLI with the [installer](https://github.com/hypo-labs/scena#get-started). For other platforms, use the
+[deployment guides](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md).
 
 ## Inspect first
 
@@ -136,10 +136,10 @@ traffic to it.
 2. **Choose the upgrade and backup path.** Read the release notes for the target
    version. For published images, use the digest in the matching hosting archive.
    For custom deployments, use the build or image the operator approved.
-   Use the guide for the existing deployment. [Private or manual Docker](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-harden.md#back-up-before-an-upgrade) ·
-   [Authenticated Compose](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-authenticated-hosting.md#upgrade-back-up-or-restore) ·
-   [Portainer](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-portainer.md#upgrade-and-recover) ·
-   [Fly.io](https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-fly.md#upgrade-and-recover).
+   Use the guide for the existing deployment. [Private or manual Docker](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-harden.md#back-up-before-an-upgrade) ·
+   [Authenticated Compose](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-authenticated-hosting.md#upgrade-back-up-or-restore) ·
+   [Portainer](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-portainer.md#upgrade-and-recover) ·
+   [Fly.io](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-fly.md#upgrade-and-recover).
    For other service managers, use their existing deployment and storage
    procedures.
 3. **Verify recovery before deploying.** Use the running version's backup tools.

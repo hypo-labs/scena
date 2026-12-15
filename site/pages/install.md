@@ -18,14 +18,14 @@ curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh | b
 
 This leaves all skills and symlinks untouched. If a skill manager owns your installation, use it for updates.
 
-To install just the skill, run `npx skills add vmarcosp/scena --skill scena` and select your agent. Restart it and ask it to open a sample Scena review. The skill guides your agent through installing the CLI, choosing who can connect and opening the first review.
+To install just the skill, run `npx skills add hypo-labs/scena --skill scena` and select your agent. Restart it and ask it to open a sample Scena review. The skill guides your agent through installing the CLI, choosing who can connect and opening the first review.
 
 ## Server operator skill
 
 The Scena skill can guide your first deployment. Install the optional operator skill for deployment checks, maintenance, and recovery.
 
 ```sh
-npx skills add vmarcosp/scena --skill scena-self-host
+npx skills add hypo-labs/scena --skill scena-self-host
 ```
 
 Restart the agent and follow [Deploy Scena](/docs/deploy/). The installer’s `--with-skill` option updates only the main Scena skill.

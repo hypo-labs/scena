@@ -51,9 +51,9 @@ For a local check of Cloudflare routing, run `npx wrangler dev --local` from `si
 
 ## Automatic deployments
 
-[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) watches `vmarcosp/scena`. A matching push to `main` publishes production. A matching push to another branch publishes a branch preview. GitHub Actions runs the Site tests separately.
+[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) must have access to `hypo-labs/scena`. A matching push to `main` publishes production. A matching push to another branch publishes a branch preview. GitHub Actions runs the Site tests separately.
 
-The worker configuration lives in [`site/wrangler.jsonc`](../../site/wrangler.jsonc). Keep its `previews` block for branch previews. Set the repository connection and build settings in the worker's **Settings → Build** panel.
+The worker configuration lives in [`site/wrangler.jsonc`](../../site/wrangler.jsonc). Keep its `previews` block for branch previews. Connect `hypo-labs/scena` and set the build options in the worker's **Settings → Build** panel.
 
 | Setting | Value |
 | --- | --- |
@@ -70,7 +70,7 @@ Keep the full repository checkout available to the build so Astro can read the i
 
 After a push, check the commit SHA and result in **Builds**. Open the production URL or the branch URL from **Previews**. Check the Site workflow on GitHub separately. Workers Builds can publish before those tests finish.
 
-If GitHub Actions starts and Workers Builds has no entry, first check the changed paths. Then open [Installed GitHub Apps](https://github.com/settings/installations) and select **Configure** next to **Cloudflare Workers & Pages**. Under **Repository access**, confirm the app can access `vmarcosp/scena`. Verify the fix with a matching push and look for that SHA in **Builds**.
+If GitHub Actions starts and Workers Builds has no entry, first check the changed paths. Then open [Installed GitHub Apps](https://github.com/settings/installations) and select **Configure** next to **Cloudflare Workers & Pages**. Under **Repository access**, confirm the app can access `hypo-labs/scena`. Verify the fix with a matching push and look for that SHA in **Builds**.
 
 ## Publish or roll back manually
 

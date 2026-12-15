@@ -152,7 +152,7 @@ printf '  Binary  %s\n' "$bin_dir/scena"
 if $with_skill; then
   printf '  Skill   %s/scena\n' "$skills_dir"
 else
-  printf '\n  Install the skill separately:\n    npx skills add vmarcosp/scena --skill scena\n'
+  printf '\n  Install the skill separately:\n    npx skills add hypo-labs/scena --skill scena\n'
 fi
 printf '\n'
 case ":$PATH:" in

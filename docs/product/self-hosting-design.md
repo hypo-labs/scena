@@ -1,6 +1,6 @@
 # RFC 0001 — Authenticated self-hosting
 
-**Status** Historical design. Authenticated hosting landed in [PR #25](https://github.com/vmarcosp/scena/pull/25). See the [authenticated hosting guide](../misc/howto-authenticated-hosting.md) for setup and commands.
+**Status** Historical design. Authenticated hosting landed in [PR #25](https://github.com/hypo-labs/scena/pull/25). See the [authenticated hosting guide](../misc/howto-authenticated-hosting.md) for setup and commands.
 
 A team runs Scena on its server. An author publishes from the CLI, invites an
 external reviewer, and keeps the review online when their computer is off. After

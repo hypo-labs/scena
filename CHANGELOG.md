@@ -46,7 +46,7 @@ Run `scena update` to update your CLI. For an existing server, [back up the data
 
 ## v0.4.0
 
-- Run an authenticated Scena instance with Google or another OpenID Connect provider. Create organizations, invite reviewers, and grant access per artifact. Share a specific revision through a public link and withdraw it from **Manage access**. [Authenticated hosting guide](https://github.com/vmarcosp/scena/blob/v0.4.0/docs/misc/howto-authenticated-hosting.md)
+- Run an authenticated Scena instance with Google or another OpenID Connect provider. Create organizations, invite reviewers, and grant access per artifact. Share a specific revision through a public link and withdraw it from **Manage access**. [Authenticated hosting guide](https://github.com/hypo-labs/scena/blob/v0.4.0/docs/misc/howto-authenticated-hosting.md)
 - Sign in from the CLI with `scena auth login`. Issue expiring credentials scoped to one review for automation.
 - Open a thread to scroll to its target in the preview. Thread titles for text selections use the first eight words, up to 72 characters. Scena can now match unique authored anchors across revisions even when the target has no captured text.
 - Run `scena update` to see progress in the terminal while Scena downloads and installs the update.
@@ -58,7 +58,7 @@ Run `scena update` to upgrade the binary. Reopen active reviews after the servic
 ## v0.3.0
 
 - Run `scena threads list REVIEW_ID --json` to read every comment and reply in a local or hosted review. The list includes resolved threads and comments posted without **Send to agent**.
-- Run `npx skills add vmarcosp/scena` to install the public Scena skill on its own.
+- Run `npx skills add hypo-labs/scena` to install the public Scena skill on its own.
 
 Run `scena update` to upgrade the binary. Reopen any active reviews after the server restarts.
 

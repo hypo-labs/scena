@@ -17,7 +17,7 @@ and replace `"$(cat SCENA_IMAGE)"` below with the image reference available
 to your host. Skip the archive download in that case.
 
 Download the hosting archive and matching CLI from the
-[Scena release](https://github.com/vmarcosp/scena/releases). From the
+[Scena release](https://github.com/hypo-labs/scena/releases). From the
 extracted directory, replace the sample values and run the wizard.
 
 ```sh

@@ -121,7 +121,7 @@ impl Recipe {
             ),
             instructions.to_owned(),
             format!(
-                "https://github.com/vmarcosp/scena/blob/main/docs/misc/howto-{}.md",
+                "https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-{}.md",
                 plan.target
             ),
             format!(

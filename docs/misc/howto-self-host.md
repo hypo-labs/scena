@@ -30,7 +30,7 @@ Install Scena v0.6.1 or later on the same host. The wizard uses the matching
 image from GitHub Container Registry by default.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh | bash
 scena --version
 ```
 
@@ -72,7 +72,7 @@ it to open your first review. It can install the CLI and start the server.
 For maintenance and recovery, add the optional operator skill.
 
 ```sh
-npx skills add vmarcosp/scena --skill scena-self-host
+npx skills add hypo-labs/scena --skill scena-self-host
 ```
 
 For private IP, tell your agent which host to use and who can reach it.
