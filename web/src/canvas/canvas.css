@@ -395,3 +395,21 @@
 @media (prefers-reduced-motion: reduce) {
   .canvas-app *, .canvas-app *::before, .canvas-app *::after { transition-duration: 0s !important; }
 }
+
+/* Keep the same iframe mounted so an open modal survives focus changes. */
+.canvas-artifact[data-active] { z-index: 3; }
+.canvas-app[data-focus] .canvas-world {
+  width: 100%;
+  height: 100%;
+  transform: none !important;
+}
+.canvas-app[data-focus] .canvas-artifact[data-active] {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+.canvas-app[data-focus] .canvas-world > :not(.canvas-artifact[data-active]),
+.canvas-app[data-focus] :is(.canvas-dock, .canvas-zoom, .canvas-cursor, .canvas-artifact-label, .canvas-resize) {
+  display: none;
+}
+.canvas-cursor span { max-width: min(320px, 65vw); text-overflow: ellipsis; }

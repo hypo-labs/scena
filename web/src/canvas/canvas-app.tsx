@@ -56,6 +56,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [space, setSpace] = useState(false)
   const [editing, setEditing] = useState<{ id: string, initial?: string }>()
+  const [focus, setFocus] = useState<string>()
   const [openPreview, setOpenPreview] = useState<string>()
   const [picker, setPicker] = useState(false)
   const [threads, setThreads] = useState(false)
@@ -67,6 +68,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const pointer = useRef<Point>(undefined)
   const fitsOnLoad = useRef(false)
   const sourceMap = new Map(source.map(object => [object.id, object]))
+  const focused = focus && focus === openPreview && sourceMap.has(focus)
   const selected = selection.filter(id => sourceMap.has(id))
   const collaborators = board?.presence.filter(person => person.session !== sync.presenceId) ?? []
   const followed = collaborators.find(person => person.session === follow)
@@ -128,7 +130,11 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     activate: object => activateObject(object),
   })
   const overrides = new Map(gestures.objectDraft.map(object => [object.id, object]))
-  const objects = source.map(object => overrides.get(object.id) ?? object)
+  const objects = source.map(object => {
+    const draft = overrides.get(object.id)
+    // A drag only owns geometry. Keep live text and replies on the object.
+    return draft ? { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h } : object
+  })
   const byId = new Map(objects.map(object => [object.id, object]))
   const artifacts = objects.filter(object => object.kind === 'artifact')
   const displayed = clean ? artifacts : objects
@@ -299,10 +305,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const key = useEffectEvent((event: KeyboardEvent) => {
     if (capture || event.defaultPrevented || event.target instanceof HTMLElement &&
       (event.target.closest('dialog, [role="dialog"]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
+    if (focused && event.key !== 'Escape') return
     const pressed = event.key.toUpperCase()
     const command = event.ctrlKey || event.metaKey
     if (pressed === 'ESCAPE') {
       setEditing(undefined)
+      setFocus(undefined)
       setOpenPreview(undefined)
       closeThread()
       setPicker(false)
@@ -391,7 +399,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || (sync.pending ? 'Saving…' : '')
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
 
-  return <div className="canvas-app" data-capture={capture || undefined}>
+  return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined}>
     {!capture && <header className="canvas-header">
       {shared ? <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="Scena" width={26} height={22} /> :
         <a href="/" className="canvas-home" aria-label="Scena catalog">
@@ -412,7 +420,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       <div className="canvas-header-actions">
         {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
           manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
-        {!shared && <button type="button" className="canvas-primary" disabled={!canEdit} aria-label="Add artifact"
+        {focused ? <button type="button" className="canvas-primary" onClick={() => { setFocus(undefined); setOpenPreview(undefined) }}>
+          <X />Exit focus
+        </button> : !shared && <button type="button" className="canvas-primary" disabled={!canEdit} aria-label="Add artifact"
           aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
       </div>
     </header>}
@@ -430,6 +440,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         {visibleArtifacts.map(object => <ArtifactCard key={object.id + (object.review ?? '')} object={object}
           bounds={worldBounds(object, byId)} capture={capture} liveEvents={artifacts.length <= 3}
           selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
+          onFocus={() => {
+            setFocus(object.id)
+            setOpenPreview(object.id)
+            setSelection([object.id])
+            setTool('select')
+            setPicker(false)
+            setThreads(false)
+            closeThread()
+            interruptFollow()
+          }}
           onActivate={() => { setOpenPreview(openPreview === object.id ? undefined : object.id); setTool('select'); setSelection([object.id]) }}
           onPhase={onPhase}>
           {canEdit && selected.includes(object.id) && <ResizeHandle />}
@@ -457,7 +477,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         const point = screenPoint({ x: person.x, y: person.y }, view)
         return <div key={person.session} className="canvas-cursor" aria-hidden="true"
           style={{ left: point.x, top: point.y, '--collaborator': personColor(person) } as CSSProperties}>
-          <MousePointer2 fill="currentColor" /><span>{person.agent && <Bot size={12} />}{personName(person)}</span>
+          <MousePointer2 fill="currentColor" /><span>{person.agent && <Bot size={12} />}{personName(person)}{person.agent && person.activity && ' · ' + person.activity}</span>
         </div>
       })}
     </main>

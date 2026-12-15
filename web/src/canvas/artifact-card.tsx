@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import { ExternalLink, Play, Square } from 'lucide-react'
+import { ExternalLink, Maximize2, Play, Square } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
 import { usePreviewBridge } from '../preview/use-preview-bridge'
 import type { Bounds, CanvasObject } from './model'
@@ -23,7 +23,7 @@ function reviewPreview(data: unknown, id: string): Preview | undefined {
   return { url: url.href, revision: data.revision, title: typeof data.title === 'string' ? data.title : undefined }
 }
 
-export function ArtifactCard({ object, bounds, capture, liveEvents, active, selected, onActivate, onPhase, children }: {
+export function ArtifactCard({ object, bounds, capture, liveEvents, active, selected, onActivate, onFocus, onPhase, children }: {
   object: CanvasObject
   bounds: Bounds
   capture: boolean
@@ -31,6 +31,7 @@ export function ArtifactCard({ object, bounds, capture, liveEvents, active, sele
   active: boolean
   selected: boolean
   onActivate: () => void
+  onFocus: () => void
   onPhase: (id: string, status: ArtifactStatus) => void
   children?: React.ReactNode
 }) {
@@ -105,6 +106,9 @@ export function ArtifactCard({ object, bounds, capture, liveEvents, active, sele
       <button type="button" data-ui aria-label={active ? 'Exit preview' : 'Interact with preview'} title={active ? 'Exit preview' : 'Interact with preview'}
         disabled={!preview} aria-pressed={active} onClick={onActivate}>
         {active ? <Square /> : <Play />}
+      </button>
+      <button type="button" data-ui aria-label="Focus artifact" title="Focus artifact" disabled={!preview} onClick={onFocus}>
+        <Maximize2 />
       </button>
       {object.review && !shared && <a data-ui href={'/reviews/' + encodeURIComponent(object.review)} target="_blank"
         rel="noopener noreferrer" aria-label="Open artifact review" title="Open artifact review"><ExternalLink /></a>}
