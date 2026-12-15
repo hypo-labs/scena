@@ -1,3 +1,4 @@
+pub(crate) mod discussions;
 pub(crate) mod requests;
 
 use super::{
@@ -47,6 +48,8 @@ pub(crate) struct Create {
 pub(crate) struct Mutation {
     #[serde(skip)]
     imported: bool,
+    #[serde(skip)]
+    pub(crate) author_key: Option<String>,
     pub(crate) version: i64,
     #[serde(default)]
     put: Vec<Object>,
@@ -124,6 +127,8 @@ struct Message {
     id: Option<String>,
     name: String,
     text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    deleted: bool,
 }
 
 pub(crate) fn identifier(value: &str) -> bool {
@@ -224,7 +229,11 @@ impl Object {
                             .is_none_or(|id| identifier(id) && ids.insert(id))
                             && message.name.len() <= 160
                             && !message.name.chars().any(char::is_control)
-                            && !message.text.trim().is_empty()
+                            && if message.deleted {
+                                message.text.is_empty()
+                            } else {
+                                !message.text.trim().is_empty()
+                            }
                             && message.text.len() <= 4096
                     })
             }),
@@ -346,6 +355,7 @@ pub(crate) async fn create(
     let mutation = Mutation {
         version: 1,
         imported: true,
+        author_key: None,
         put: input.objects,
         remove: vec![],
     };
@@ -606,7 +616,7 @@ pub(crate) async fn mutate(
     }
     if grant.role == ArtifactRole::Viewer
         || (grant.role == ArtifactRole::Commenter
-            && (!mutation.remove.is_empty() || mutation.put.iter().any(|o| o.kind != Kind::Thread)))
+            && mutation.put.iter().any(|o| o.kind != Kind::Thread))
     {
         return Err(StoreError::Forbidden);
     }
@@ -652,6 +662,21 @@ pub(crate) async fn mutate(
         .any(|object| touched.contains(&object.id) && !visible.contains(&object.id))
     {
         return Err(StoreError::Forbidden);
+    }
+    let author = discussions::identity(id, principal, mutation.author_key.as_deref());
+    let manager = shared_role.is_none() && (principal.is_none() || grant.manage);
+    let rights =
+        if !mutation.remove.is_empty() || mutation.put.iter().any(|o| o.kind == Kind::Thread) {
+            discussions::permissions(conn, id, &previous, author.as_deref(), manager).await?
+        } else {
+            HashMap::new()
+        };
+    for removed in &mutation.remove {
+        match rights.get(removed) {
+            Some(p) if p.can_delete() => {}
+            None if grant.role == ArtifactRole::Editor => {}
+            _ => return Err(StoreError::Forbidden),
+        }
     }
     let previous: HashMap<_, _> = previous
         .iter()
@@ -709,7 +734,13 @@ pub(crate) async fn mutate(
                     message.name = label;
                 }
             } else {
-                update_thread(object, before, grant.role, name.as_deref())?;
+                update_thread(
+                    object,
+                    before,
+                    grant.role,
+                    name.as_deref(),
+                    rights.get(&object.id),
+                )?;
             }
         }
     }
@@ -754,6 +785,15 @@ pub(crate) async fn mutate(
         .bind(serde_json::to_string(object)?)
         .execute(&mut *conn)
         .await?;
+        if !mutation.imported
+            && let (Some(messages), Some(author)) = (&object.messages, author.as_deref())
+        {
+            let start = previous
+                .get(object.id.as_str())
+                .and_then(|old| old.messages.as_ref())
+                .map_or(0, Vec::len);
+            discussions::record(conn, id, &object.id, author, start..messages.len()).await?;
+        }
         changed = true;
     }
     if changed {
@@ -772,14 +812,13 @@ fn update_thread(
     before: Option<&Object>,
     role: ArtifactRole,
     name: Option<&str>,
+    rights: Option<&discussions::Permissions>,
 ) -> Result<()> {
     let old_messages = before
         .and_then(|old| old.messages.as_deref())
         .unwrap_or_default();
     let messages = object.messages.as_mut().ok_or(StoreError::Invalid)?;
-    if !messages.starts_with(old_messages) {
-        return Err(StoreError::Forbidden);
-    }
+    discussions::check_prefix(old_messages, messages, rights)?;
     if let Some(name) = name {
         let name: String = name
             .chars()

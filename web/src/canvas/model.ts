@@ -8,7 +8,7 @@ export type Camera = Point & { zoom: number }
 
 export const kinds = ['artifact', 'image', 'frame', 'note', 'text', 'draw', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'thread'] as const
 export type Kind = typeof kinds[number]
-export type Message = { id?: string, name: string, text: string }
+export type Message = { deleted?: boolean, id?: string, name: string, text: string }
 export type CanvasObject = Bounds & {
   id: string
   kind: Kind
@@ -52,6 +52,7 @@ export type Board = {
   context_key: string
   screenshots: string[]
   manage_access?: boolean
+  discussion_access?: Record<string, { thread: boolean, messages: number[] }>
   objects: CanvasObject[]
   presence: Presence[]
 }
@@ -70,7 +71,7 @@ function pair(value: unknown): value is [number, number] {
 }
 
 function message(value: unknown): value is Message {
-  return isRecord(value) && typeof value.name === 'string' && typeof value.text === 'string' &&
+  return isRecord(value) && typeof value.name === 'string' && typeof value.text === 'string' && (value.deleted === undefined || typeof value.deleted === 'boolean') &&
     (value.id === undefined || typeof value.id === 'string')
 }
 

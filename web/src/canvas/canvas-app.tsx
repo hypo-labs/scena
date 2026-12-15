@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Bot, Copy, Focus, Frame, Group, History, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
+  Bot, Copy, Focus, Frame, Group, History, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
   Plus, Redo2, Scan, Send, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
@@ -252,6 +252,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const artifacts = objects.filter(object => object.kind === 'artifact')
   const displayed = clean ? objects.filter(object => object.kind === 'artifact' || object.kind === 'image') : objects
   const threadObjects = objects.filter(object => object.kind === 'thread')
+  const commentItem = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const openThread = threadId && byId.get(threadId) || undefined
 
   function staleRevision(object: CanvasObject) {
@@ -720,6 +721,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
       {canComment && !focused && !editing && !!selected.length && <div className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">
+        {commentItem && ['note', 'draw', 'text', 'rect', 'image', 'ellipse', 'diamond'].includes(commentItem.kind) &&
+          <button type="button" aria-label="Comment on selection" title="Comment on selection" className={buttonClass}
+            onClick={() => {
+              const bounds = visibleBounds(commentItem, byId)
+              addThread({ x: bounds.x + bounds.w, y: bounds.y }, commentItem)
+            }}><MessageSquarePlus /></button>}
         <button type="button" aria-label="Send to agent" title="Send to agent" className={buttonClass + ' canvas-selection-send'}
           aria-expanded={request?.source.type === 'selection'} onClick={event => startRequest({ type: 'selection' }, selected, event.currentTarget)}>
           <Send /><span>Send to agent</span></button>
@@ -772,6 +779,18 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         target={threadTarget} canComment={canComment} staleRevision={!!openThread && staleRevision(openThread)}
         draft={sync.readDraft(openThread)} onDraft={text => sync.editDraft(openThread, text)}
         onClose={closeThread} onPost={post}
+        rights={openThread ? board?.discussion_access?.[openThread.id] : undefined}
+        onDelete={index => {
+          if (!openThread) return
+          if (index === null) {
+            sync.update([], [openThread.id], false)
+            closeThread()
+          } else {
+            const messages = openThread.messages?.map((message, i) =>
+              index === i ? { ...message, deleted: true, text: '' } : message)
+            sync.update([{ ...openThread, messages }], [], false)
+          }
+        }}
         onResolve={() => openThread && sync.update([{ ...openThread, resolved: !openThread.resolved }], [], false)} />}
     </>}
   </div>

@@ -1,3 +1,4 @@
+import { authorHeaders } from '../author-key'
 import { draftStorageKey, shared, shareHeaders } from './share'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { hostedWrite } from '../access/hosted-api'
@@ -18,7 +19,7 @@ function localWrite(path: string, payload: object, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(5000)
   return fetch(path, {
     method: 'POST',
-    headers: { ...shareHeaders(), 'Content-Type': 'application/json' },
+    headers: { ...shareHeaders(), ...authorHeaders(), 'Content-Type': 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     body: JSON.stringify(payload),
   })
@@ -141,7 +142,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
 
     async function snapshot() {
-      const response = await fetch(api, { headers: shareHeaders(), cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
+      const response = await fetch(api, { headers: { ...shareHeaders(), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
       if (signal.aborted) return
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         deny(response.status)
@@ -334,7 +335,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       ...put.map(after => {
         const before = objects.get(after.id)
         const threadIntent = !record && before?.kind === 'thread' && after.kind === 'thread'
-          ? (after.messages?.length ?? 0) > (before.messages?.length ?? 0) ? 'append' as const : 'resolve' as const
+          ? (after.messages?.length ?? 0) > (before.messages?.length ?? 0) ? 'append' as const
+            : before.resolved !== after.resolved ? 'resolve' as const : undefined
           : undefined
         return { id: after.id, before, after, threadIntent }
       }),

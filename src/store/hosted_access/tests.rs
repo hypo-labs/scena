@@ -1630,3 +1630,70 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     .unwrap();
     assert_eq!(owner_count, 64);
 }
+
+#[tokio::test]
+async fn board_authorship_survives_redaction_and_foreign_replies_require_management() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Discussion"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let id = &board.id;
+    let update = |v, o| serde_json::from_value(json!({"version":v,"put":[o]})).unwrap();
+    let remove =
+        |v| serde_json::from_value(json!({"version":v,"remove":["conversation"]})).unwrap();
+    let grant = |role| serde_json::from_value(json!({"user_id":"member","role":role})).unwrap();
+    boards::update_grant(&mut tx, &f.owner, id, grant("commenter"))
+        .await
+        .unwrap();
+    let first = json!({"id":"conversation","kind":"thread","x":1,"y":2,"w":24,"h":24,"messages":[{"id":"question","name":"me","text":"Where?"}]});
+    let saved = boards::mutate(&mut tx, Some(&f.member), id, update(1, first.clone()), None)
+        .await
+        .unwrap();
+    let mut item = serde_json::to_value(&saved.objects[0]).unwrap();
+    item["messages"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"reply","name":"me","text":"Here"}));
+    let saved = boards::mutate(&mut tx, Some(&f.owner), id, update(2, item), None)
+        .await
+        .unwrap();
+    let item = serde_json::to_value(&saved.objects[0]).unwrap();
+    let redact = |i: usize| {
+        let mut redacted = item.clone();
+        redacted["messages"][i]["text"] = json!("");
+        redacted["messages"][i]["deleted"] = json!(true);
+        redacted
+    };
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.member), id, update(3, redact(1)), None).await,
+        Err(StoreError::Forbidden)
+    ));
+    boards::mutate(&mut tx, Some(&f.member), id, update(3, redact(0)), None)
+        .await
+        .unwrap();
+    boards::update_grant(&mut tx, &f.owner, id, grant("editor"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.member), id, remove(4), None).await,
+        Err(StoreError::Forbidden)
+    ));
+    boards::mutate(&mut tx, Some(&f.owner), id, remove(4), None)
+        .await
+        .unwrap();
+    boards::update_grant(&mut tx, &f.owner, id, grant("commenter"))
+        .await
+        .unwrap();
+    boards::mutate(&mut tx, Some(&f.member), id, update(5, first), None)
+        .await
+        .unwrap();
+    boards::mutate(&mut tx, Some(&f.member), id, remove(6), None)
+        .await
+        .unwrap();
+}

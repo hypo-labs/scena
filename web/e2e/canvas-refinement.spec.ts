@@ -1,0 +1,46 @@
+import { expect, test } from '@playwright/test'
+import { withBoard } from './canvas-fixture'
+
+test('keeps a comment on its sticky and separates message removal from deleting a thread', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const note = { id: 'memo', kind: 'note', text: 'Margins', x: 0, y: 0, w: 180, h: 120 }
+    const read = async () => (await request.get(api)).json()
+    await request.post(api, { data: { version: board.version, put: [note] } })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('[data-kind="note"]').first().click()
+    await page.getByRole('button', { name: 'Comment on selection' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Keep this note')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    const discussion = page.getByRole('complementary', { name: /Canvas thread/ })
+    const del = discussion.getByRole('button', { name: 'Delete message' })
+    await expect(del).toBeVisible()
+    const saved = await read()
+    const thread = saved.objects.find((item: {kind: string}) => item.kind === 'thread')
+    expect(thread.anchor).toBe('memo')
+    const pin = page.getByRole('button', { name: 'Thread 1', exact: true })
+    const initial = await pin.boundingBox()
+    expect(initial).toBeTruthy()
+    const forged = { ...thread, messages: [{ ...thread.messages[0], text: '', deleted: true }] }
+    const response = await request.post(api, { headers: { 'X-Scena-Author': 'f40c8e4b-82ee-49e5-8881-31fdc93e884d' },
+      data: { version: saved.version, put: [forged] } })
+    expect(response.status()).toBe(403)
+    const reply = { name: thread.messages[0].name, text: 'Same name, other person' }
+    await request.post(api, { data: { version: saved.version, put: [{ ...note, x: 60 },
+      { ...thread, messages: [...thread.messages, reply] }] } })
+    await expect(discussion).toContainText(reply.text)
+    await expect.poll(async () => (await pin.boundingBox())?.x).not.toBe(initial!.x)
+    await expect(del).toHaveCount(1)
+    await del.click()
+    await discussion.getByRole('button', { name: 'Delete permanently' }).click()
+    await expect.poll(async () => (await read()).objects.find((o: {id: string}) => o.id === thread.id).messages[0].deleted).toBe(true)
+    await expect(discussion).toContainText('Message deleted')
+    await expect(discussion).toContainText(reply.text)
+    await discussion.getByRole('button', { name: 'Delete thread' }).click()
+    await expect(discussion).toContainText('2 messages')
+    await discussion.getByRole('button', { name: 'Cancel' }).click()
+    await discussion.getByRole('button', { name: 'Delete thread' }).click()
+    await discussion.getByRole('button', { name: 'Delete permanently' }).click()
+    await expect.poll(async () => (await read()).objects.length).toBe(1)
+  })
+})

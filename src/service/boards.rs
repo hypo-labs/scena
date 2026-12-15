@@ -259,6 +259,7 @@ impl IntoResponse for BoardError {
 struct Board {
     #[serde(flatten)]
     snapshot: db::Snapshot,
+    discussion_access: HashMap<String, db::discussions::Permissions>,
     presence: Vec<Presence>,
 }
 
@@ -285,35 +286,68 @@ async fn snapshot(
     State(app): State<Arc<BoardServer>>,
     client: BoardClient,
     Path(id): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<Board>> {
     let mut tx = client.read(&app).await?;
     let mut snapshot = db::snapshot(&mut tx, client.0.as_ref(), &id).await?;
     if let Some(role) = client.1 {
         snapshot.role = role;
     }
+    board_response(&app, &client, &mut tx, &headers, snapshot).await
+}
+
+async fn board_response(
+    app: &BoardServer,
+    client: &BoardClient,
+    tx: &mut Tx,
+    headers: &HeaderMap,
+    snapshot: db::Snapshot,
+) -> Result<Json<Board>> {
+    let id = &snapshot.summary.id;
+    let author = db::discussions::identity(
+        id,
+        client.0.as_ref(),
+        headers.get("x-scena-author").and_then(|h| h.to_str().ok()),
+    );
+    let discussion_access = db::discussions::permissions(
+        tx,
+        id,
+        &snapshot.objects,
+        author.as_deref(),
+        client.1.is_none() && (client.0.is_none() || snapshot.manage_access),
+    )
+    .await?;
     let presence = app
-        .visible_presence(&mut tx, &id, client.0.as_ref(), Some(&snapshot.objects))
+        .visible_presence(tx, id, client.0.as_ref(), Some(&snapshot.objects))
         .await?;
-    Ok(Json(Board { snapshot, presence }))
+    Ok(Json(Board {
+        snapshot,
+        discussion_access,
+        presence,
+    }))
 }
 
 async fn mutate(
     State(app): State<Arc<BoardServer>>,
     client: BoardClient,
     Path(id): Path<String>,
-    Json(input): Json<db::Mutation>,
+    headers: HeaderMap,
+    Json(mut input): Json<db::Mutation>,
 ) -> Result<Json<Board>> {
     let mut tx = client.write(&app).await?;
+    input.author_key = headers
+        .get("x-scena-author")
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_owned);
     let version = input.version;
     let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input, client.1).await?;
-    let presence = app
-        .visible_presence(&mut tx, &id, client.0.as_ref(), Some(&snapshot.objects))
-        .await?;
+    let changed = snapshot.summary.version != version;
+    let response = board_response(&app, &client, &mut tx, &headers, snapshot).await?;
     tx.commit().await.map_err(StoreError::from)?;
-    if snapshot.summary.version != version {
+    if changed {
         app.notify(&id);
     }
-    Ok(Json(Board { snapshot, presence }))
+    Ok(response)
 }
 
 async fn management(

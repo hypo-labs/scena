@@ -76,3 +76,13 @@ BEGIN
     UPDATE board_images SET touched=unixepoch()
     WHERE board_id=OLD.board_id AND digest=json_extract(OLD.object,'$.image');
 END;
+
+-- A thread is append-only. Indexes remain stable when a message is redacted.
+CREATE TABLE IF NOT EXISTS board_message_authors (
+    board_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    author TEXT NOT NULL,
+    PRIMARY KEY(board_id, thread_id, position),
+    FOREIGN KEY(board_id, thread_id) REFERENCES board_objects(board_id, id) ON DELETE CASCADE
+);
