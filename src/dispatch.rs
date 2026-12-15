@@ -294,14 +294,9 @@ impl Dispatch {
         let mut cmd = Command::new(agent.program());
         match agent {
             Agent::Codex => {
-                cmd.args([
-                    "queue",
-                    "--thread",
-                    session,
-                    "--resume",
-                    "--message",
-                    &message,
-                ]);
+                return queue_codex(session, &message).await.with_context(|| {
+                    format!("{reference} is still pending; check the target session")
+                });
             }
             Agent::Claude => {
                 cmd.args([
@@ -469,7 +464,23 @@ async fn request_pending(owner: &owner::Owner, route: &str) -> Result<bool> {
     Ok(serde_json::from_str(&pending)?)
 }
 
-fn shell_quote(text: &str) -> String {
+pub(crate) async fn queue_codex(session: &str, message: &str) -> Result<()> {
+    let mut command = Command::new(Agent::Codex.program());
+    command
+        .args([
+            "queue",
+            "--thread",
+            session,
+            "--resume",
+            "--message",
+            message,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null());
+    run_child(command, Duration::from_secs(900)).await
+}
+
+pub(crate) fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 

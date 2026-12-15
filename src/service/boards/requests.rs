@@ -1,0 +1,232 @@
+use super::*;
+use crate::store::boards::requests as queue;
+use axum::{extract::Query, routing::post};
+use uuid::Uuid;
+
+pub(super) fn receiver_routes() -> Router<Arc<BoardServer>> {
+    Router::new()
+        .route("/api/boards/{id}/requests", get(list))
+        .route("/api/boards/{id}/requests/watch", get(watch_request))
+        .route("/api/boards/{id}/requests/{request}", get(show))
+        .route("/api/boards/{id}/requests/{request}/pending", get(pending))
+        .route("/api/boards/{id}/requests/{request}/ack", post(acknowledge))
+}
+
+fn recipient(app: &BoardServer, board: &str, session: Uuid) -> Option<Connection> {
+    app.presence
+        .rooms
+        .lock()
+        .expect("board presence lock")
+        .get(board)?
+        .get(&session.to_string())
+        .filter(|entry| entry.can_receive())
+        .cloned()
+}
+
+pub(super) async fn send(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(board): Path<Uuid>,
+    Json(input): Json<queue::Input>,
+) -> Result<Response> {
+    let board = board.to_string();
+    let mut tx = client.write(&app).await?;
+    let sender = client.0.as_ref();
+    queue::authorize_send(&mut tx, sender, &board, client.1).await?;
+    if let Some(receipt) = queue::retry(&mut tx, sender, &board, &input).await? {
+        return Ok((StatusCode::ACCEPTED, Json(receipt)).into_response());
+    }
+    let target = if let Some(session) = input.agent_session {
+        let Some(target) = recipient(&app, &board, session) else {
+            return Ok((
+                StatusCode::CONFLICT,
+                "The selected agent session is no longer available.",
+            )
+                .into_response());
+        };
+        Some(target)
+    } else {
+        None
+    };
+    let recipient = match &target {
+        Some(target) => {
+            db::authorize(&mut tx, target.principal.as_ref(), &board).await?;
+            target.principal.as_ref()
+        }
+        None => sender,
+    };
+    let receipt = match queue::send(&mut tx, sender, recipient, &board, input).await {
+        Ok(receipt) => receipt,
+        Err(queue::SendError::Store(error)) => return Err(error.into()),
+        Err(queue::SendError::Full) => {
+            return Ok((
+                StatusCode::TOO_MANY_REQUESTS,
+                "This board already has 64 pending requests.",
+            )
+                .into_response());
+        }
+        Err(queue::SendError::ContextTooLarge) => {
+            return Ok((
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "Select a smaller area or fewer objects.",
+            )
+                .into_response());
+        }
+    };
+    tx.commit().await.map_err(StoreError::from)?;
+    app.notify(&board);
+    Ok((StatusCode::ACCEPTED, Json(receipt)).into_response())
+}
+
+#[derive(Serialize)]
+struct List {
+    schema_version: u8,
+    requests: Vec<queue::Receipt>,
+}
+
+async fn list(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(board): Path<Uuid>,
+) -> Result<Json<List>> {
+    let mut tx = client.read(&app).await?;
+    Ok(Json(List {
+        schema_version: 1,
+        requests: queue::list(&mut tx, client.0.as_ref(), &board.to_string()).await?,
+    }))
+}
+
+fn authorize_consumer(app: &BoardServer, client: &BoardClient, headers: &HeaderMap) -> Result<()> {
+    let can_consume = match &app.mode {
+        Mode::Local(owner) => client.1.is_none() && super::super::authorized(headers, owner),
+        Mode::Trusted(_) => true,
+        Mode::Authenticated(_) => client
+            .0
+            .as_ref()
+            .is_some_and(|p| p.kind == CredentialKind::Cli),
+    };
+    if !can_consume {
+        return Err(StoreError::Forbidden.into());
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Watch {
+    agent_session: Option<Uuid>,
+    waiting_for_ack: Option<Uuid>,
+    #[serde(default)]
+    include_default: bool,
+}
+
+async fn watch_request(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(board): Path<Uuid>,
+    Query(input): Query<Watch>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    authorize_consumer(&app, &client, &headers)?;
+    let board = board.to_string();
+    let _slot = match (&app.mode, &client.0) {
+        (Mode::Authenticated(auth), Some(principal)) => {
+            auth.streams.acquire(&principal.credential_id)?
+        }
+        _ => app.presence.slots.acquire(&board)?,
+    };
+    // Subscribe first so an enqueue cannot slip between the lookup and wait.
+    let mut events = app.presence.events.subscribe();
+    let mut shutdown = app.shutdown();
+    if *shutdown.borrow_and_update() {
+        return Ok(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    }
+    let waiting = input.waiting_for_ack.map(|id| id.to_string());
+    let wait = async {
+        loop {
+            let mut tx = client.read(&app).await?;
+            let item = queue::next(
+                &mut tx,
+                client.0.as_ref(),
+                &board,
+                input.agent_session,
+                input.include_default,
+            )
+            .await?;
+            tx.commit().await.map_err(StoreError::from)?;
+            if let Some(item) = item
+                && waiting.as_ref() != Some(&item.id)
+            {
+                return Ok::<_, BoardError>(Some(item));
+            }
+            loop {
+                match events.recv().await {
+                    Ok(Signal::Changed(id)) if id != board => continue,
+                    Err(broadcast::error::RecvError::Closed) => return Ok(None),
+                    _ => break,
+                }
+            }
+        }
+    };
+    tokio::select! {
+        _ = shutdown.changed() => Ok(StatusCode::SERVICE_UNAVAILABLE.into_response()),
+        result = tokio::time::timeout(Duration::from_secs(5), wait) => match result {
+            Ok(Ok(Some(item))) => Ok(Json(queue::Event::from(item)).into_response()),
+            Ok(Err(error)) => Err(error),
+            _ => Ok(StatusCode::NO_CONTENT.into_response()),
+        }
+    }
+}
+
+async fn show(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path((board, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<queue::Details>> {
+    authorize_consumer(&app, &client, &headers)?;
+    let mut tx = client.read(&app).await?;
+    Ok(Json(
+        queue::show(
+            &mut tx,
+            client.0.as_ref(),
+            &board.to_string(),
+            &id.to_string(),
+        )
+        .await?,
+    ))
+}
+
+async fn pending(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path((board, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Json<bool>> {
+    authorize_consumer(&app, &client, &headers)?;
+    let mut tx = client.read(&app).await?;
+    Ok(Json(
+        queue::pending(
+            &mut tx,
+            client.0.as_ref(),
+            &board.to_string(),
+            &id.to_string(),
+        )
+        .await?,
+    ))
+}
+
+async fn acknowledge(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path((board, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<StatusCode> {
+    authorize_consumer(&app, &client, &headers)?;
+    let board = board.to_string();
+    let mut tx = client.write(&app).await?;
+    queue::acknowledge(&mut tx, client.0.as_ref(), &board, &id.to_string()).await?;
+    tx.commit().await.map_err(StoreError::from)?;
+    app.notify(&board);
+    Ok(StatusCode::NO_CONTENT)
+}
