@@ -430,7 +430,7 @@ test('switches canvas panels without covering the picker or losing an inbox sear
     await expect(search).toBeHidden()
     const picker = page.getByRole('region', { name: 'Add an artifact' })
     await expect(picker.getByRole('searchbox')).toBeFocused()
-    await button('Threads').click()
+    await button('Close artifact picker').click()
     await expect(picker).toBeHidden()
     const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
     await expect(inbox).toBeVisible()

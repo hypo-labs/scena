@@ -71,7 +71,11 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [agentStatus, setAgentStatus] = useState<{ status: RequestStatus, modal?: Element | null }>()
   const [drafts, setDrafts] = useState(() => new Map<string, AgentDraft>())
   const requestDrafts = useRef(drafts)
-  const requestSending = useRef(false)
+  const sendingKeys = useRef(new Set<string>())
+  function trackSend(key: string, working: boolean) {
+    if (working) sendingKeys.current.add(key)
+    else sendingKeys.current.delete(key)
+  }
   const activeRequest = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { activeRequest.current = request?.key }, [request?.key])
   const activePost = useRef<string | undefined>(undefined)
@@ -148,8 +152,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function startRequest(source: RequestSource, selection: string[], opener?: HTMLElement, automatic?: boolean) {
-    if (!board || !canComment || requestSending.current) return
+    if (!board || !canComment) return
     const key = JSON.stringify([source, [...selection].sort()])
+    if (sendingKeys.current.has(key)) return
     const saved = requestDrafts.current.get(key)
     setPicker(false)
     setAgentStatus(undefined)
@@ -180,7 +185,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function closeRequest(current = request, outcome?: RequestStatus) {
-    if (!current || (outcome === undefined && requestSending.current)) return
+    if (!current || (outcome === undefined && sendingKeys.current.has(current.key))) return
     const drawer = current.source.type === 'review-thread'
       ? reviewOverlay?.querySelector('dialog:has([data-agent-panel])') : null
     if (outcome !== undefined) {
@@ -244,7 +249,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function openComment(target: CommentTarget) {
-    if (!board || !canComment || requestSending.current) return
+    if (!board || !canComment || sendingKeys.current.has(target.key)) return
     setPicker(false)
     setAreaPicker(undefined)
     setOpenReview(undefined)
@@ -500,14 +505,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       const draft = requestDrafts.current.get(threadTarget.key)
       const attempt = draft?.attempt?.attempt
       if (draft?.message) {
-        if (attempt && requestSending.current) sync.parkPin(attempt, draft.message)
-        else if (!threadTarget.keepDraft) {
-          const posted = attempt && source.some(item => item.messages?.some(message => message.id === attempt))
-          if (!posted && draft.message.trim() && !attempt) sync.recover(draft.message)
-        }
+        if (attempt && (sendingKeys.current.has(threadTarget.key) || !threadTarget.keepDraft)) {
+          sync.parkPin(attempt, draft.message)
+          if (!sendingKeys.current.has(threadTarget.key)) {
+            sync.checkPin(attempt)
+            sync.refresh()
+          }
+        } else if (!threadTarget.keepDraft && draft.message.trim()) sync.recover(draft.message)
         sync.editDraft(undefined, '')
       }
-      if (!threadTarget.keepDraft && !attempt) updateRequest(threadTarget.key)
+      if (!threadTarget.keepDraft && !sendingKeys.current.has(threadTarget.key)) updateRequest(threadTarget.key)
     }
     setThreadTarget(undefined)
   }
@@ -682,6 +689,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function commentOnSelection(opener: HTMLButtonElement) {
+    gestures.reset()
     const selection = [...selected].sort()
     const key = JSON.stringify(['selection', selection])
     const items = selection.map(id => byId.get(id)!)
@@ -690,12 +698,14 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       showThread(item)
       return
     }
-    const bounds = items.map(object => visibleBounds(object, byId))
+    const bounds = items.flatMap(object => clippedBounds(object, byId) ?? [])
+    if (!bounds.length) return sync.setNotice('Select a visible object to comment.')
     if (item) {
       const visible = bounds[0]!
       const world = worldBounds(item, byId)
       openComment({ key, selection, opener, keepDraft: true,
-        x: visible.x + visible.w - world.x, y: visible.y - world.y, anchor: item.id,
+        x: visible.x + visible.w - Math.min(12, visible.w / 2) - world.x,
+        y: visible.y + Math.min(12, visible.h / 2) - world.y, anchor: item.id,
         revision: artifactStatuses[item.id]?.revision ?? item.revision, label: item.text || (item.kind === 'artifact' ? 'HTML artifact' : undefined) })
     } else {
       const left = Math.min(...bounds.map(box => box.x))
@@ -744,7 +754,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       ? draft(requestDrafts.current.get(request.key) ?? forwardDraft) : draft)}
     objects={byId} previews={artifactStatuses} pending={sync.pending || !!gestures.objectDraft.length} people={collaborators}
     onClose={() => closeRequest(request)} onSent={outcome => closeRequest(request, outcome)} onConflict={sync.refresh}
-    onWorking={working => { requestSending.current = working }}
+    onWorking={working => trackSend(request.key, working)}
     automatic={request.automatic}
     reviewSource={request.source.type === 'review-thread' ? { review: request.source.review, thread: request.source.thread } : undefined} />
   const commentDraft = board && postKey && (drafts.get(postKey) ?? newRequestDraft(
@@ -772,7 +782,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       setAgentStatus({ status: outcome })
     }}
     onWorking={(working, attempt) => {
-      requestSending.current = working
+      trackSend(postKey, working)
       if (working || !attempt || openThread) return
       const saved = requestDrafts.current.get(postKey)
       if (saved?.feedback?.kind === 'retry' && activePost.current !== postKey) {
@@ -797,7 +807,6 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
         {canComment && !focused && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
           aria-expanded={!!(areaPicker || area)} onClick={event => {
-            if (requestSending.current) return
             interruptFollow()
             setOpenPreview(undefined)
             setOpenReview(undefined)

@@ -203,3 +203,40 @@ test('retrying an HTML handoff after losing the receipt never reposts the commen
     expect(requests).toMatchObject([{ review_thread: { review, thread: threads[0].thread } }])
   })
 })
+
+test('recovers a free pin closed after delivery fails before reaching the server', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.route(origin + '/api/boards/' + board.id + '/requests', route =>
+      route.request().method() === 'POST' ? route.abort('failed') : route.continue())
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Recover this pin')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await expect(page.getByRole('button', { name: 'Retry request' })).toBeVisible()
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Recover this pin')
+  })
+})
+
+test('pins a sent comment inside the visible portion of a clipped note', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const frame = { id: 'box', kind: 'frame', text: 'Box', x: 0, y: 0, w: 320, h: 260 }
+    const note = { id: 'memo', kind: 'note', text: 'Partially visible', frame: 'box', x: 240, y: 70, w: 180, h: 120 }
+    expect((await request.post(api, { data: { version: board.version, put: [frame, note] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('[data-kind="note"]').click({ position: { x: 24, y: 30 } })
+    await page.getByRole('button', { name: 'Comment on selection' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Review the edge')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toBeVisible()
+    const { objects } = await (await request.get(api)).json()
+    const pin = objects.find((object: { kind: string }) => object.kind === 'thread')
+    expect(pin.anchor).toBe(note.id)
+    expect(pin.x).toBeGreaterThan(0)
+    expect(pin.x + note.x).toBeLessThan(frame.w)
+  })
+})
