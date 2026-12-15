@@ -3090,23 +3090,27 @@ fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
     .unwrap();
     let session = uuid::Uuid::new_v4().to_string();
     let state = profile.dir.path().join("state");
-    let mut worker = Foreground(
-        profile
-            .cmd()
-            .args(["board", "requests", "dispatch", id, "--session", &session])
-            .env("PATH", &path)
-            .env("XDG_STATE_HOME", &state)
-            .env("SCENA_TEST_QUEUE_LOG", &log)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
-    let mut ready = String::new();
-    BufReader::new(worker.0.stdout.take().unwrap())
-        .read_line(&mut ready)
-        .unwrap();
-    assert_eq!(ready.trim(), "Ready");
+    let spawn = || {
+        let mut worker = Foreground(
+            profile
+                .cmd()
+                .args(["board", "requests", "dispatch", id, "--session", &session])
+                .env("PATH", &path)
+                .env("XDG_STATE_HOME", &state)
+                .env("SCENA_TEST_QUEUE_LOG", &log)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let mut ready = String::new();
+        BufReader::new(worker.0.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
+        assert_eq!(ready.trim(), "Ready");
+        worker
+    };
+    let mut worker = spawn();
     let board = profile.cmd().args(["board", "read", id]).output().unwrap();
     let board: Value = serde_json::from_slice(&board.stdout).unwrap();
     let presence = &board["presence"][0];
@@ -3267,6 +3271,8 @@ fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
     assert_ne!(listener["busy"], true);
     assert!(!queued.contains("Keep this feedback"));
     assert!(!queued.contains(second_ref));
+    assert!(profile.cmd().arg("stop").output().unwrap().status.success());
+
     assert!(
         profile
             .cmd()
@@ -3279,13 +3285,52 @@ fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
     let queued = wait_for(second_ref);
     assert_eq!(queued.matches("queue\n--thread").count(), 2);
     assert!(!queued.contains("Wait for the first request"));
+    worker.0.kill().unwrap();
+    worker.0.wait().unwrap();
+    let third = send("Only deliver after explicit acknowledgment.", None);
+    let third_ref = third["request"].as_str().unwrap();
+    let mut worker = spawn();
+    let status = (0..100).find_map(|_| {
+        let output = profile
+            .cmd()
+            .args(["board", "requests", "show", second_ref])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let request: Value = serde_json::from_slice(&output.stdout).unwrap();
+        if request["status"] == "delivery_unconfirmed" {
+            return Some(request);
+        }
+        thread::sleep(Duration::from_millis(20));
+        None
+    });
+    assert!(
+        status.is_some(),
+        "restart must pause the ambiguous delivery"
+    );
+    let queued = fs::read_to_string(&log).unwrap();
+    assert_eq!(queued.matches("queue\n--thread").count(), 2);
+    assert!(!queued.contains(third_ref));
+    assert!(
+        profile
+            .cmd()
+            .args(["board", "requests", "ack", second_ref])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let queued = wait_for(third_ref);
+    assert_eq!(queued.matches("queue\n--thread").count(), 3);
     rustix::process::kill_process(
         rustix::process::Pid::from_raw(worker.0.id() as i32).unwrap(),
         rustix::process::Signal::TERM,
     )
     .unwrap();
     assert!(worker.0.wait().unwrap().success());
-    let live: Value = serde_json::from_str(&get(&host, &board_path).1).unwrap();
+    let output = profile.cmd().args(["board", "read", id]).output().unwrap();
+    assert!(output.status.success());
+    let live: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(
         live["presence"]
             .as_array()

@@ -230,6 +230,20 @@ h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
         .await?
     }
 
+    pub(crate) async fn api_stream(
+        &self,
+        path: &str,
+    ) -> Result<hyper::Response<hyper::body::Incoming>> {
+        let mut tx = self.verified_connection().await?;
+        let request = Request::builder()
+            .uri(path)
+            .header("Host", self.host())
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Accept", "text/event-stream")
+            .body(Full::new(Bytes::new()))?;
+        Ok(tx.send_request(request).await?)
+    }
+
     pub async fn review_snapshot(&self, review: Uuid) -> Result<String> {
         timeout(Duration::from_secs(10), async {
             let mut tx = self.verified_connection().await?;
@@ -333,7 +347,7 @@ async fn response_text(res: hyper::Response<hyper::body::Incoming>) -> Result<St
     Ok(text)
 }
 
-fn read(profile: &Path) -> Option<Owner> {
+pub(crate) fn read(profile: &Path) -> Option<Owner> {
     serde_json::from_slice(&fs::read(profile.join("owner.json")).ok()?).ok()
 }
 

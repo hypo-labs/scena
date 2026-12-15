@@ -1507,6 +1507,235 @@ async fn hosted_board_requests_check_recipient_access_at_send_and_read() {
 }
 
 #[tokio::test]
+async fn hosted_board_dispatch_stream_is_scoped_and_revocable() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    async fn event(stream: &mut reqwest::Response) -> String {
+        let mut data = Vec::new();
+        while !data.ends_with(b"\n\n") || !data.starts_with(b"event:") {
+            let chunk = stream.chunk().await.unwrap().expect("queue event missing");
+            data.extend(chunk);
+            if data.starts_with(b":") && data.ends_with(b"\n\n") {
+                data.clear();
+            }
+        }
+        String::from_utf8(data).unwrap()
+    }
+
+    let fixture = Fixture::new().await;
+    let http = Http::start(&fixture).await;
+    let owner = cli(&fixture.store, "owner").await;
+    let member = cli(&fixture.store, "member").await;
+    let second_member = cli(&fixture.store, "member").await;
+    let outsider = cli(&fixture.store, "outsider").await;
+    let board: Value = http
+        .post("/api/boards")
+        .bearer_auth(&owner)
+        .json(&json!({"title":"Dispatch stream"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let api = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let requests = format!("{api}/requests");
+    let listener = format!("{requests}/listener");
+    let session = Uuid::new_v4();
+    let events = format!("{requests}/events?agent_session={session}");
+    let watch = format!("{requests}/watch?agent_session={session}&include_default=true&wait=false");
+    assert_eq!(
+        http.post(&format!("{api}/access"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":"member","role":"viewer"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let presence = format!("{api}/presence");
+    let registration = json!({"session":session});
+    assert_eq!(
+        http.post(&listener)
+            .bearer_auth(&member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        http.post(&presence)
+            .bearer_auth(&member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert_eq!(
+        http.post(&listener)
+            .bearer_auth(&member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert_eq!(http.get(&events).send().await.unwrap().status(), 401);
+    for token in [&owner, &outsider, &second_member] {
+        assert_eq!(
+            http.get(&events)
+                .bearer_auth(token)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+        assert_eq!(
+            http.post(&listener)
+                .bearer_auth(token)
+                .json(&registration)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+    }
+    let browser_token = fixture
+        .store
+        .complete_oidc_login(
+            hosted_auth::Identity {
+                issuer: "https://issuer.example.org".into(),
+                subject: "browser".into(),
+                email: None,
+                display_name: "Browser".into(),
+            },
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    assert_eq!(
+        http.get(&events)
+            .header("cookie", format!("__Host-scena-session={browser_token}"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let mut stream = http
+        .get(&events)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(event(&mut stream).await.starts_with("event: queue"));
+    let send = |session: Option<Uuid>| {
+        http.post(&requests).bearer_auth(&owner).json(&json!({
+            "attempt":Uuid::new_v4(),
+            "version":board["version"],
+            "region":{"x":0,"y":0,"w":100,"h":100},
+            "agent_session":session,
+            "message":"Private context"
+        }))
+    };
+    // Another account's default queue must not wake this listener.
+    assert_eq!(send(None).send().await.unwrap().status(), 202);
+    assert!(
+        timeout(Duration::from_millis(200), stream.chunk())
+            .await
+            .is_err()
+    );
+    let receipt: Value = send(Some(session))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let signal = event(&mut stream).await;
+    assert_eq!(signal, "event: queue\ndata: refresh\n\n");
+    let durable: Value = http
+        .get(&watch)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(durable["request"], receipt["request"]);
+    let claim = format!("{requests}/{}/delivery", receipt["id"].as_str().unwrap());
+    assert_eq!(
+        http.post(&claim)
+            .bearer_auth(&second_member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    for expected in ["claimed", "paused"] {
+        let outcome: String = http
+            .post(&claim)
+            .bearer_auth(&member)
+            .json(&registration)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(outcome, expected);
+    }
+    let credential = fixture
+        .store
+        .hosted_principal(&member, false)
+        .await
+        .unwrap()
+        .unwrap()
+        .credential_id;
+    assert!(fixture.store.revoke_credential(&credential).await.unwrap());
+    assert_eq!(
+        event(&mut stream).await,
+        "event: revoked\ndata: refresh\n\n"
+    );
+    assert!(stream.chunk().await.unwrap().is_none());
+    assert_eq!(
+        http.get(&watch)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+}
+
+#[tokio::test]
 async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     use crate::store::boards::{self, requests};
 

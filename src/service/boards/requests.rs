@@ -9,6 +9,8 @@ pub(super) fn receiver_routes() -> Router<Arc<BoardServer>> {
         .route("/api/boards/{id}/requests", get(list))
         .route("/api/boards/{id}/requests/watch", get(watch_request))
         .route("/api/boards/{id}/requests/listener", post(listener))
+        .route("/api/boards/{id}/requests/events", get(queue_events))
+        .route("/api/boards/{id}/requests/{request}/delivery", post(claim))
         .route("/api/boards/{id}/requests/{request}", get(show))
         .route(
             "/api/boards/{id}/requests/{request}/images/{digest}",
@@ -192,18 +194,193 @@ async fn listener(
     headers: HeaderMap,
     Json(input): Json<Listener>,
 ) -> Result<StatusCode> {
-    // Automatic dispatch runs only on the local owner machine.
-    if !matches!(app.mode, Mode::Local(_)) {
+    if matches!(app.mode, Mode::Trusted(_)) {
         return Err(StoreError::Forbidden.into());
     }
     authorize_consumer(&app, &client, &headers)?;
+    let board = board.to_string();
+    if matches!(app.mode, Mode::Authenticated(_)) {
+        require_listener_owner(&app, &client, &board, input.session, false)?;
+    }
     let presence = Presence {
         session: input.session.to_string(),
         agent: Some(true),
         leave: input.leave,
         ..Presence::default()
     };
-    apply_presence(&app, client, board.to_string(), &headers, presence, true).await
+    apply_presence(&app, client, board, &headers, presence, true).await
+}
+
+fn require_listener_owner(
+    app: &BoardServer,
+    client: &BoardClient,
+    board: &str,
+    session: Uuid,
+    listening: bool,
+) -> Result<()> {
+    let entry = recipient(app, board, session).ok_or(StoreError::NotFound)?;
+    let credential = |p: &Option<Principal>| p.as_ref().map(|p| p.credential_id.clone());
+    if credential(&entry.principal) != credential(&client.0) || (listening && !entry.listening()) {
+        return Err(StoreError::NotFound.into());
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QueueScope {
+    agent_session: Uuid,
+}
+
+async fn queue_events(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(board): Path<Uuid>,
+    Query(scope): Query<QueueScope>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    authorize_consumer(&app, &client, &headers)?;
+    let board = board.to_string();
+    let events = app.presence.events.subscribe();
+    let shutdown = app.shutdown();
+    let session = scope.agent_session;
+    let head = listener_head(&app, &client, &board, session).await?;
+    let slot = queue_slot(&app, &client, &board)?;
+    let mut periodic = tokio::time::interval(Duration::from_secs(3));
+    periodic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let subscription = QueueSubscription {
+        app,
+        client,
+        board,
+        session,
+        head,
+        events,
+        shutdown,
+        periodic,
+        first: true,
+        ended: false,
+        _slot: slot,
+    };
+    let stream = futures_util::stream::unfold(subscription, |mut sub| async move {
+        let event = sub.next().await?;
+        Some((Ok::<_, Infallible>(event), sub))
+    });
+    Ok((
+        [("x-accel-buffering", "no"), ("cache-control", "no-store")],
+        Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(5))),
+    )
+        .into_response())
+}
+
+fn queue_slot(
+    app: &BoardServer,
+    client: &BoardClient,
+    board: &str,
+) -> Result<super::super::hosted_access::StreamSlot> {
+    Ok(match (&app.mode, &client.0) {
+        (Mode::Authenticated(auth), Some(principal)) => {
+            auth.streams.acquire(&principal.credential_id)?
+        }
+        _ => app.presence.slots.acquire(board)?,
+    })
+}
+
+async fn listener_head(
+    app: &BoardServer,
+    client: &BoardClient,
+    board: &str,
+    session: Uuid,
+) -> Result<Option<String>> {
+    require_listener_owner(app, client, board, session, true)?;
+    let mut tx = client.read(app).await?;
+    Ok(
+        queue::next(&mut tx, client.0.as_ref(), board, Some(session), true)
+            .await?
+            .map(|item| item.id),
+    )
+}
+
+struct QueueSubscription {
+    app: Arc<BoardServer>,
+    client: BoardClient,
+    board: String,
+    session: Uuid,
+    head: Option<String>,
+    events: broadcast::Receiver<Signal>,
+    shutdown: watch::Receiver<bool>,
+    periodic: tokio::time::Interval,
+    first: bool,
+    ended: bool,
+    _slot: super::super::hosted_access::StreamSlot,
+}
+
+impl QueueSubscription {
+    async fn next(&mut self) -> Option<Event> {
+        if self.ended || *self.shutdown.borrow() {
+            return None;
+        }
+        let refresh = || Event::default().event("queue").data("refresh");
+        if std::mem::take(&mut self.first) {
+            return Some(refresh());
+        }
+        loop {
+            tokio::select! {
+                _ = self.shutdown.changed() => return None,
+                _ = self.periodic.tick() => (),
+                result = self.events.recv() => match result {
+                    Ok(Signal::Changed(board)) if board != self.board => continue,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                    _ => (),
+                }
+            }
+            match listener_head(&self.app, &self.client, &self.board, self.session).await {
+                Ok(head) if head != self.head => {
+                    self.head = head;
+                    return Some(refresh());
+                }
+                Ok(_) => (),
+                Err(BoardError(
+                    StoreError::NotFound | StoreError::Forbidden | StoreError::Unauthorized,
+                )) => {
+                    self.ended = true;
+                    return Some(Event::default().event("revoked").data("refresh"));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Claim {
+    session: Uuid,
+}
+
+async fn claim(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path((board, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(input): Json<Claim>,
+) -> Result<Json<queue::Delivery>> {
+    authorize_consumer(&app, &client, &headers)?;
+    let board = board.to_string();
+    require_listener_owner(&app, &client, &board, input.session, true)?;
+    let mut tx = client.write(&app).await?;
+    let result = queue::claim_delivery(
+        &mut tx,
+        client.0.as_ref(),
+        &board,
+        &id.to_string(),
+        input.session,
+    )
+    .await?;
+    tx.commit().await.map_err(StoreError::from)?;
+    if matches!(result, queue::Delivery::Paused) {
+        app.notify(&board);
+    }
+    Ok(Json(result))
 }
 
 #[derive(Deserialize)]
@@ -213,6 +390,12 @@ struct Watch {
     waiting_for_ack: Option<Uuid>,
     #[serde(default)]
     include_default: bool,
+    #[serde(default = "wait_by_default")]
+    wait: bool,
+}
+
+fn wait_by_default() -> bool {
+    true
 }
 
 async fn watch_request(
@@ -224,12 +407,10 @@ async fn watch_request(
 ) -> Result<Response> {
     authorize_consumer(&app, &client, &headers)?;
     let board = board.to_string();
-    let _slot = match (&app.mode, &client.0) {
-        (Mode::Authenticated(auth), Some(principal)) => {
-            auth.streams.acquire(&principal.credential_id)?
-        }
-        _ => app.presence.slots.acquire(&board)?,
-    };
+    let _slot = input
+        .wait
+        .then(|| queue_slot(&app, &client, &board))
+        .transpose()?;
     // Subscribe first so an enqueue cannot slip between the lookup and wait.
     let mut events = app.presence.events.subscribe();
     let mut shutdown = app.shutdown();
@@ -253,6 +434,9 @@ async fn watch_request(
                 && waiting.as_ref() != Some(&item.id)
             {
                 return Ok::<_, BoardError>(Some(item));
+            }
+            if !input.wait {
+                return Ok(None);
             }
             loop {
                 match events.recv().await {

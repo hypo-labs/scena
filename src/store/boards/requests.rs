@@ -774,6 +774,45 @@ pub(crate) enum Progress {
     Acknowledged,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Delivery {
+    Claimed,
+    Paused,
+    Changed,
+}
+
+pub(crate) async fn claim_delivery(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    board: &str,
+    id: &str,
+    session: Uuid,
+) -> Result<Delivery> {
+    let head = next(conn, principal, board, Some(session), true).await?;
+    if !head.is_some_and(|head| head.id == id) {
+        return Ok(Delivery::Changed);
+    }
+    let row = recipient_row(conn, principal, board, id).await?;
+    if row.state.is_some() {
+        return Ok(Delivery::Paused);
+    }
+    // Commit before invoking Codex. A crash or lost reply after this write leaves
+    // the request recoverable without submitting the same work twice.
+    let marker =
+        sqlx::query("INSERT OR IGNORE INTO board_request_delivery(board_id,id) VALUES(?,?)")
+            .bind(board)
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+    if marker.rows_affected() == 1 {
+        Ok(Delivery::Claimed)
+    } else {
+        update_progress(conn, principal, board, id, Progress::DeliveryUnconfirmed).await?;
+        Ok(Delivery::Paused)
+    }
+}
+
 pub(crate) async fn update_progress(
     conn: &mut SqliteConnection,
     principal: Option<&Principal>,

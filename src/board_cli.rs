@@ -261,6 +261,23 @@ enum Client {
     Peer(peer::Peer),
 }
 
+#[derive(Debug)]
+struct RequestStatus {
+    status: StatusCode,
+    detail: Option<String>,
+}
+
+impl std::fmt::Display for RequestStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.detail {
+            Some(detail) => write!(f, "{}: {detail}", self.status),
+            None => self.status.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for RequestStatus {}
+
 impl Client {
     async fn new(profile: &Path, remote: Option<Remote>) -> Result<Self> {
         match remote {
@@ -299,20 +316,24 @@ impl Client {
         if matches!(self, Self::Peer(_)) && !status.is_success() && status != StatusCode::CONFLICT {
             anyhow::bail!("shared board request failed ({status})");
         }
-        if status == StatusCode::CONFLICT {
-            if bytes.is_empty() {
-                anyhow::bail!("{status}: board changed; read its latest version and retry");
+        if !status.is_success() {
+            let message = String::from_utf8_lossy(&bytes);
+            let detail = if status == StatusCode::CONFLICT {
+                let recovery = "board changed; read its latest version and retry";
+                if message.is_empty() {
+                    recovery.to_owned()
+                } else {
+                    format!("{recovery}: {message}")
+                }
+            } else {
+                message.into_owned()
+            };
+            return Err(RequestStatus {
+                status,
+                detail: Some(detail),
             }
-            anyhow::bail!(
-                "{status}: board changed; read its latest version and retry: {}",
-                String::from_utf8_lossy(&bytes)
-            );
+            .into());
         }
-        ensure!(
-            status.is_success(),
-            "{status}: {}",
-            String::from_utf8_lossy(&bytes)
-        );
         Ok(bytes)
     }
 

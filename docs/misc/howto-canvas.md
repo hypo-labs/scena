@@ -121,20 +121,37 @@ conversation. It emits one JSON line per request and waits for acknowledgment
 before returning the next. Use one consumer per queue. Restarting a watch before
 acknowledgment can deliver the same reference again.
 
-On the local owner machine, opt in to automatic delivery to an existing Codex
-session. Pass the exact Codex thread UUID.
+Run the dispatcher on the machine where Codex runs. Pass the exact Codex
+thread UUID to deliver requests from a local board.
 
 ```sh
 scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background
 ```
 
-Run this inside the intended Codex session or supply its UUID directly. Use the returned `agent_session` for presence updates. Keep the Codex UUID private.
+For a hosted board, sign in to the instance from that same machine. Use the
+same Scena profile for sign-in, dispatch, and the request commands.
 
-The dispatcher registers a board presence session and uses the [local Codex queue](https://learn.chatgpt.com/docs/developer-commands?surface=app#codex-queue). It sends a request reference, then waits for acknowledgment
-before it sends another. It returns the worker PID and private log path.
-Send `kill -TERM "$pid"` to stop the worker. If delivery fails, use the log
-and the pending queue to recover the request. The worker stops after 15 minutes without acknowledgment. Check for ongoing work before restarting. A retry can deliver the reference again. Only one Scena dispatcher can use that Codex thread at a time. Hosted consumers can use
-`--remote <url>` for list, watch, show, start, complete, fail and ack.
+```sh
+scena auth login --remote "$SCENA_REMOTE"
+scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --remote "$SCENA_REMOTE"
+```
+
+Use the returned `agent_session` for presence updates. Keep the Codex thread UUID
+private. The dispatcher uses the [local Codex queue](https://learn.chatgpt.com/docs/developer-commands?surface=app#codex-queue)
+to send a request reference. It waits for acknowledgment before sending the next
+one. Only one Scena dispatcher can use that Codex thread at a time.
+
+Scena reconnects after a stream interruption and reads the saved queue again.
+If a proxy blocks event streams, the dispatcher uses the same bounded wait as
+`scena board requests watch`. Use `watch --follow` to route references through
+another agent host.
+
+The background command prints the worker PID and private log path. Run
+`kill -TERM "$pid"` to stop the worker. If the worker cannot confirm a delivery,
+it pauses on that request. Check the Codex session and use `complete`, `fail`,
+or `ack` to close the request. If the worker exits after 15 minutes without
+acknowledgment, restart it to process the rest of the queue. Restarting keeps an
+unconfirmed request pending for you to resolve.
 
 A board accepts up to 64 pending requests. It keeps the most recent 32
 acknowledged requests. A retry with the same attempt ID returns the existing

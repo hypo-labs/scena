@@ -56,6 +56,13 @@ CREATE TABLE IF NOT EXISTS board_request_progress (
     FOREIGN KEY(board_id,id) REFERENCES board_requests(board_id,id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS board_request_delivery (
+    board_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    PRIMARY KEY(board_id,id),
+    FOREIGN KEY(board_id,id) REFERENCES board_requests(board_id,id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS board_images (
     board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
     digest TEXT NOT NULL,
