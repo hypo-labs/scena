@@ -1,5 +1,12 @@
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { defineConfig } from "astro/config";
 import tailwindcss from "@tailwindcss/vite";
+
+// The Workers asset binding can omit Content-Length. Bundle the exact size
+// with the worker so a two-byte probe never has to buffer the entire film.
+const film = new URL("./public/assets/scena-film.mp4", import.meta.url);
+mkdirSync(new URL("./.astro/", import.meta.url), { recursive: true });
+writeFileSync(new URL("./.astro/film-size.json", import.meta.url), JSON.stringify(statSync(film).size));
 
 // Existing Workers Builds still supply the original workers.dev URL.
 const origin = process.env.SITE_URL && new URL(process.env.SITE_URL).origin;

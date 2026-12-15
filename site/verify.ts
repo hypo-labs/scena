@@ -1,3 +1,4 @@
+import { verifyVideo } from "./verify-video.ts";
 import { verifyMobile } from "./verify-mobile.ts";
 import { chromium } from "playwright";
 import { strict as assert } from "node:assert";
@@ -15,6 +16,7 @@ const routes = [
   ...["river", "diagram", "essay"].map((name) => "/examples/" + name + "/"),
   ...docs.map((d) => d.url),
 ];
+await verifyVideo();
 const browser = await chromium.launch({
   executablePath:
     process.env.CHROMIUM_PATH ||

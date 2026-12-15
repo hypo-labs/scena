@@ -1,3 +1,4 @@
+import { videoRange } from "./video.ts";
 import { gzipSync } from "node:zlib";
 import { createServer } from "node:http";
 import { readFileSync, statSync } from "node:fs";
@@ -41,24 +42,17 @@ export function serve(port: number, host = "127.0.0.1") {
       // Mobile video players request byte ranges when they load or seek.
       if (file.endsWith(".mp4")) {
         res.setHeader("Accept-Ranges", "bytes");
-        const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
-        if (range && (range[1] || range[2])) {
-          const size = data.length;
-          const start = range[1]
-            ? Number(range[1])
-            : Math.max(0, size - Number(range[2]));
-          const end = range[1] && range[2]
-            ? Math.min(size - 1, Number(range[2]))
-            : size - 1;
-          if (start > end) {
-            res.writeHead(416, { "Content-Range": `bytes */${size}` }).end();
+        const range = videoRange(req.headers.range ?? null, data.length);
+        if (range) {
+          res.setHeader("Content-Range", range.contentRange);
+          if (range.status === 416) {
+            res.writeHead(416).end();
             return;
           }
           res.writeHead(206, {
             "Content-Type": types[".mp4"],
-            "Content-Range": `bytes ${start}-${end}/${size}`,
-            "Content-Length": end - start + 1,
-          }).end(data.subarray(start, end + 1));
+            "Content-Length": range.end - range.start + 1,
+          }).end(data.subarray(range.start, range.end + 1));
           return;
         }
       }
