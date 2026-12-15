@@ -139,3 +139,27 @@ test('stops retrying an already posted discussion after its receipt expires', as
     expect(posts).toBe(2)
   })
 })
+
+test('closing a new pin during a successful send leaves no unposted text', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      await wait
+      await route.continue()
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Save once')
+    await page.getByRole('checkbox', { name: 'Also send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    release()
+    await expect(page.getByRole('button', { name: 'Thread 1', exact: true })).toBeVisible()
+    await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toHaveCount(0)
+  })
+})

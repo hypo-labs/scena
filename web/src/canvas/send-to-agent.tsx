@@ -305,7 +305,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   board: Board, session?: Session, draft: AgentDraft, update: (draft: DraftUpdate) => void, objects: Map<string, CanvasObject>,
   previews: Record<string, ArtifactStatus>,
   view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string, reviewSource?: ReviewSource,
-  onClose: () => void, onSent: (status: RequestStatus, canvasThread?: string) => void, onPick: () => void, onWorking: (working: boolean) => void,
+  onClose: () => void, onSent: (status: RequestStatus, canvasThread?: string) => void, onPick: () => void, onWorking: (working: boolean, attempt?: string) => void,
   onConflict: () => void,
 }) {
   const title = useId()
@@ -460,7 +460,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       update({ ...draft, attempt: payload, feedback: unconfirmed })
     } finally {
       sending.current = false
-      onWorking(false)
+      onWorking(false, payload.attempt)
       setWorking(false)
     }
   }

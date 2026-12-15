@@ -486,8 +486,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   function closeThreadTarget() {
     if (threadTarget && sync.readDraft()) {
-      if (sync.readDraft().trim()) sync.recover(sync.readDraft())
-      sync.editDraft(undefined, '')
+      const id = request?.source.type === 'post' && request.draft.attempt?.attempt
+      if (id && requestSending.current) sync.parkPin(id, sync.readDraft())
+      else {
+        const posted = id && source.some(item => item.messages?.some(message => message.id === id))
+        if (!posted && sync.readDraft().trim()) sync.recover(sync.readDraft())
+        sync.editDraft(undefined, '')
+      }
     }
     setThreadTarget(undefined)
   }
@@ -707,7 +712,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       ? draft(requestDrafts.current.get(request.key) ?? request.draft) : draft)} objects={byId} previews={artifactStatuses} view={view} size={size}
     pending={sync.pending || !!gestures.objectDraft.length} people={collaborators}
     onClose={() => closeRequest(request)} onSent={(outcome, thread) => closeRequest(request, outcome, thread)} onConflict={sync.refresh}
-    onWorking={working => { requestSending.current = working }}
+    onWorking={(working, attempt) => {
+      requestSending.current = working
+      if (!working && attempt) sync.finishPin(attempt, !requestDrafts.current.has(request.key))
+    }}
     onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
     reviewSource={request.source.type === 'review-thread' ? { review: request.source.review, thread: request.source.thread } : undefined}
     threadLabel={composingPost ? 'Canvas comment' : request.source.type === 'canvas-thread' ? `Canvas thread #${threadNumber}` :

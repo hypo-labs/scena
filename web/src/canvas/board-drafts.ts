@@ -114,12 +114,21 @@ export function useBoardDrafts(key: string) {
     const threads = new Map(board.objects.filter(object => object.kind === 'thread').map(object => [object.id, object.messages]))
     // Check the original message ID before exposing the text for manual recovery.
     const text = current.current.pending.flatMap(post =>
-      threads.get(post.thread)?.some(message => message.id === post.id) ? [] : [post.text])
+      (post.thread ? threads.get(post.thread) : [...threads.values()].flat())?.some(message => message?.id === post.id) ? [] : [post.text])
     save({ ...current.current, recovered: [...current.current.recovered, ...text], pending: [] })
   }
 
   return {
     recovered: drafts.recovered, track, finish, restore, recoverOrphans, edit,
+    parkPin(id: string, text: string) {
+      save({ ...current.current, edits: current.current.edits.filter(edit => edit.target !== ''),
+        pending: [...current.current.pending, { thread: '', id, text }] })
+    },
+    finishPin(id: string, accepted: boolean) {
+      const pin = current.current.pending.find(post => !post.thread && post.id === id)
+      if (pin) save({ ...current.current, pending: current.current.pending.filter(post => post !== pin),
+        recovered: accepted ? current.current.recovered : [...current.current.recovered, pin.text] })
+    },
     clearSubmitted(thread: CanvasObject | undefined, text: string) {
       if (current.current.edits.some(entry => entry.target === targetKey(thread) && entry.text === text)) edit(thread, '')
     },
