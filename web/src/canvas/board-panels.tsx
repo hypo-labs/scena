@@ -6,7 +6,8 @@ import { composerActions, composerField } from '../threads/comment-composer'
 import { ConversationMessage, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
 import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
-import type { CanvasObject } from './model'
+import type { Board, CanvasObject } from './model'
+import { linkedConversation, useAgentReceipts } from './send-to-agent'
 import type { Thread } from '../review/use-review'
 
 export type ReviewChoice = { review: string, title: string }
@@ -66,7 +67,8 @@ function closeOnEscape(event: KeyboardEvent, close: () => void) {
 
 export type ReviewInboxThread = { artifact: string, title: string, thread: Thread }
 
-export function CanvasInbox({ threads, reviewThreads, onOpen, onOpenReview, onClose }: {
+export function CanvasInbox({ board, threads, reviewThreads, onOpen, onOpenReview, onClose }: {
+  board: Board
   threads: CanvasObject[]
   reviewThreads: ReviewInboxThread[]
   onOpen: (thread: CanvasObject) => void
@@ -75,6 +77,12 @@ export function CanvasInbox({ threads, reviewThreads, onOpen, onOpenReview, onCl
 }) {
   const [filter, setFilter] = useState<Filter>('open')
   const [query, setQuery] = useState('')
+  const [agentsOnly, setAgentsOnly] = useState(false)
+  const { receipts, error } = useAgentReceipts(board.id, agentsOnly)
+  const requested = new Set(receipts?.flatMap(receipt => {
+    const link = linkedConversation(receipt, board.objects)
+    return link ? [link.thread ? 'review:' + link.thread : link.object.id] : []
+  }))
   const rows = [
     ...threads.map(thread => ({ item: { kind: 'canvas' as const, thread }, id: thread.id,
       filter: thread.resolved ? 'resolved' as const : 'open' as const, body: thread.messages?.[0]?.deleted ? 'Message deleted' : thread.messages?.[0]?.text ?? 'Thread',
@@ -84,14 +92,24 @@ export function CanvasInbox({ threads, reviewThreads, onOpen, onOpenReview, onCl
       id: 'review:' + thread.thread, filter: thread.lifecycle, body: thread.deleted ? 'Message deleted' : thread.body, source: title,
       context: [title, thread.original_target.label, thread.original_target.quote, ...thread.replies.map(reply => reply.body)],
     })),
-  ]
+  ].filter(row => {
+    if (!agentsOnly || requested.has(row.id)) return true
+    const { item } = row
+    return item.kind === 'canvas' ? item.thread.messages?.some(message => message.agent)
+      : item.thread.actor?.role === 'agent' || item.thread.replies.some(reply => reply.actor?.role === 'agent')
+  })
   type InboxItem = typeof rows[number]['item']
   return <dialog open role="complementary" aria-label="Canvas inbox" className={drawerClass + ' canvas-discussion'}
     onKeyDown={event => closeOnEscape(event, onClose)}>
     <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
       <h2 className="inbox-heading m-0 flex-1">Canvas inbox</h2>
+      <IconButton icon="agent" label="Filter by agent" title="Threads sent to or answered by an agent"
+        aria-pressed={agentsOnly} className={agentsOnly ? 'bg-active' : ''} onClick={() => setAgentsOnly(value => !value)}>
+        Agent
+      </IconButton>
       <IconButton icon="close" label="Close threads" onClick={onClose} />
     </header>
+    {agentsOnly && error && <small role="status" className="px-[var(--drawer-gutter)] text-muted">Could not refresh agent requests.</small>}
     <InboxItems<InboxItem> filter={filter} query={query} onFilter={setFilter} onQuery={setQuery} rows={rows}
       onOpen={item => {
         if (item.kind === 'review') onOpenReview(item.artifact, item.thread.thread)

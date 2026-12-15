@@ -43,7 +43,7 @@ const capture = params.get('capture') === '1'
 const clean = capture && params.get('clean') === '1'
 const empty: CanvasObject[] = []
 type RequestSource = { type: 'selection' | 'area' | 'canvas-thread' } |
-  { type: 'review-thread', thread: string, artifact: string, reference: string }
+  { type: 'review-thread', thread: string, artifact: string, review: string }
 type CanvasRequest = { key: string, source: RequestSource, draft: AgentDraft, opener?: HTMLElement }
 
 function numberParam(name: string, fallback: number) {
@@ -661,7 +661,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     onClose={() => closeRequest(request)} onSent={outcome => closeRequest(request, outcome)} onConflict={sync.refresh}
     onWorking={working => { requestSending.current = working }}
     onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
-    prefix={request.source.type === 'review-thread' ? request.source.reference : undefined}
+    reviewSource={request.source.type === 'review-thread' ? { review: request.source.review, thread: request.source.thread } : undefined}
     threadLabel={request.source.type === 'canvas-thread' ? `Canvas thread #${threadObjects.indexOf(openThread!) + 1}` :
       request.source.type === 'review-thread' ? 'Review thread' : undefined} />
 
@@ -743,9 +743,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           }}
           commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
           onSendReview={canComment ? (threadId, text, opener) => {
-            const reference = 'Review thread ' + object.review + '/' + threadId + '\n'
-            startRequest({ type: 'review-thread', thread: threadId, artifact: object.id, reference }, [object.id], opener,
-              text.slice(0, 2000 - reference.length))
+            if (object.review) startRequest({ type: 'review-thread', thread: threadId, artifact: object.id, review: object.review },
+              [object.id], opener, text.slice(0, 2000))
           } : undefined}
           agentRequest={request?.source.type === 'review-thread' && request.source.artifact === object.id && requestEditor ?
             { thread: request.source.thread, editor: requestEditor } : undefined}
@@ -805,7 +804,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     {!capture && <>
       {images.feedback}
       {request && (request.source.type === 'selection' || request.source.type === 'area') && requestEditor}
-      {board && canComment && !shared && agentHistory && <AgentHistory board={board} onThread={thread => { setThreads(true); showThread(thread, true) }} onClose={() => {
+      {board && canComment && !shared && agentHistory && <AgentHistory board={board}
+        onReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
+        onThread={thread => { setOpenReview(undefined); setThreads(true); showThread(thread, true) }} onClose={() => {
         setAgentHistory(false)
         restoreRequestFocus(historyButton.current ?? undefined)
       }} />}
@@ -883,7 +884,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           onClick={() => { setAgentHistory(false); setPicker(false); setOpenReview(undefined); setThreads(!threads || picker || agentHistory); closeThread() }}><MessagesSquare /></button>
       </div>}
       {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
-      {threads && !openThread && !threadTarget && <CanvasInbox threads={threadObjects} reviewThreads={reviewThreads}
+      {board && threads && !openThread && !threadTarget && <CanvasInbox board={board} threads={threadObjects} reviewThreads={reviewThreads}
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onClose={() => setThreads(false)} />}
       {(openThread || canComment && threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}

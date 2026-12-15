@@ -122,7 +122,8 @@ test('posts to the artifact review from a canvas card and restores the thread af
     const queued = await (await request.get(origin + queuePath + '/' + requests[0].id)).json()
     const latest = await (await request.get(origin + '/api/reviews/' + review)).json() as Snapshot
     const posted = latest.threads.find(item => item.body === 'Ask the agent to check the migration.')
-    expect(queued.message).toBe('Review thread ' + review + '/' + posted?.thread + '\nCheck the rollback step.')
+    expect(queued.message).toBe('Check the rollback step.')
+    expect(queued.review_thread).toEqual({ review, thread: posted?.thread })
   })
 })
 

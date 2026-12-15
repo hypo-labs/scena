@@ -61,7 +61,16 @@ impl Region {
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
+struct ReviewThread {
+    review: Uuid,
+    thread: Uuid,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Input {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_thread: Option<ReviewThread>,
     pub(crate) attempt: Uuid,
     version: i64,
     #[serde(default)]
@@ -112,6 +121,8 @@ pub(crate) struct Context {
 
 #[derive(Serialize)]
 pub(crate) struct Receipt {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_thread: Option<ReviewThread>,
     pub(crate) schema_version: u8,
     pub(crate) request: String,
     board: String,
@@ -182,6 +193,7 @@ impl Row {
             }
         };
         Ok(Receipt {
+            review_thread: input.review_thread,
             schema_version: 1,
             request: format!("{board}/{}", self.id),
             board: board.to_owned(),
@@ -412,6 +424,26 @@ pub(crate) async fn send(
         input.region,
         all.iter().filter(|item| visible.contains(&item.id)),
     )?;
+    if let Some(source) = &input.review_thread {
+        let review = source.review.to_string();
+        if input.region.is_some()
+            || input.selection.len() != 1
+            || !captured.iter().any(|item| {
+                item.id == input.selection[0] && item.review.as_deref() == Some(review.as_str())
+            })
+        {
+            return Err(StoreError::Invalid.into());
+        }
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM threads WHERE review=? AND thread=?)")
+                .bind(&review)
+                .bind(source.thread.to_string())
+                .fetch_one(&mut *conn)
+                .await?;
+        if !exists {
+            return Err(StoreError::Stale.into());
+        }
+    }
     let reviews: BTreeSet<_> = captured
         .iter()
         .filter_map(|item| item.review.as_deref())

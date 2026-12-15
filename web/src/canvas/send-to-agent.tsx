@@ -29,14 +29,16 @@ export function RequestNotice({ status }: { status: RequestStatus }) {
     : status === 'delivery_unconfirmed' ? label : 'Request ' + label.toLowerCase()}</>
 }
 
+type ReviewSource = { review: string, thread: string }
 type Receipt = {
+  source?: ReviewSource
   selection: string[], region: boolean, sender?: string, id: string, createdAt: string
   status: keyof typeof progress, message?: string, destination?: string
 }
 type Selection = { selection: string[], region?: Bounds, version: number }
 type Context = Selection & { context_key?: string, previews: Record<string, ArtifactStatus> }
 type ObservedContext = { key: string, revisions: [string, string][] }
-type Payload = Selection & { attempt: string, observed_context: string, message?: string, agent_session?: string }
+type Payload = Selection & { review_thread?: ReviewSource, attempt: string, observed_context: string, message?: string, agent_session?: string }
 type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' | 'check' }
 type DraftUpdate = AgentDraft | ((current: AgentDraft) => AgentDraft)
 export type AgentDraft = {
@@ -72,6 +74,8 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
   const status = typeof value.status === 'string' && Object.hasOwn(progress, value.status)
     ? value.status as keyof typeof progress : acknowledged ? 'acknowledged' : 'queued'
   return {
+    source: isRecord(value.review_thread) && typeof value.review_thread.review === 'string' && typeof value.review_thread.thread === 'string'
+      ? { review: value.review_thread.review, thread: value.review_thread.thread } : undefined,
     id: value.id, createdAt: value.created_at, selection: value.selection, region: isRecord(value.region),
     sender: value.sent_by_you === true ? 'You' : typeof value.sender_name === 'string' ? value.sender_name : undefined,
     status,
@@ -102,7 +106,7 @@ function RequestRow({ board, item, open }: { board: string, item: Receipt, open?
       <strong>{label}</strong>
       <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
       <small>{item.sender && item.sender + ' → '}{item.destination ?? 'Board queue'}</small>
-      {item.message && <p className="line-clamp-2" title={item.message}>{open ? item.message.replace(/^Review thread [a-f0-9-]+\/[a-f0-9-]+\n?/, '') : item.message}</p>}
+      {item.message && <p className="line-clamp-2" title={item.message}>{item.message}</p>}
       {open && <ReviewButton className="flex items-center gap-1" onClick={open}>Open conversation</ReviewButton>}
       <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
         {' · '}{item.id.slice(0, 8)}</small>
@@ -116,33 +120,17 @@ function RequestRow({ board, item, open }: { board: string, item: Receipt, open?
   </li>
 }
 
-export function AgentHistory({ board, onClose, onThread, onReview }: {
-  board: Board, onClose: () => void, onThread: (thread: CanvasObject) => void,
-  onReview?: (artifact: string, id: string) => void,
-}) {
-  function conversation(item: Receipt) {
-    if (item.selection.length !== 1 || item.region) return
-    const object = board.objects.find(obj => obj.id === item.selection[0])
-    if (object?.kind === 'thread') return () => onThread(object)
-    // Restrict navigation to the review actually placed in this visible card.
-    const match = item.message?.match(/^Review thread ([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\n|$)/)
-    const thread = match?.[2]
-    if (onReview && object?.kind === 'artifact' && object.review === match?.[1] && thread) {
-      return () => onReview(object.id, thread)
-    }
-  }
+export function useAgentReceipts(boardId: string, enabled: boolean) {
   const [receipts, setReceipts] = useState<Receipt[]>()
   const [error, setError] = useState(false)
-  const close = useRef<HTMLButtonElement>(null)
   const needsLauncher = requestUnavailable()
-  useLayoutEffect(() => { close.current?.focus({ preventScroll: true }) }, [])
   useEffect(() => {
-    if (shared || needsLauncher) return
+    if (!enabled || shared || needsLauncher) return
     const controller = new AbortController()
     let timer = 0
     async function refresh() {
       try {
-        const response = await fetch(requestApi(board.id), {
+        const response = await fetch(requestApi(boardId), {
           headers: boardReviewHeaders(), cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         })
@@ -153,7 +141,7 @@ export function AgentHistory({ board, onClose, onThread, onReview }: {
         const result: unknown = await response.json()
         if (!isRecord(result) || !Array.isArray(result.requests)) throw Error()
         if (controller.signal.aborted) return
-        setReceipts(result.requests.flatMap(request => parseReceipt(request, board.id) ?? [])
+        setReceipts(result.requests.flatMap(request => parseReceipt(request, boardId) ?? [])
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
         setError(false)
       } catch { if (!controller.signal.aborted) setError(true) }
@@ -161,8 +149,35 @@ export function AgentHistory({ board, onClose, onThread, onReview }: {
     }
     void refresh()
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [board.id, needsLauncher])
+  }, [boardId, needsLauncher, enabled])
 
+  return { receipts, needsLauncher, error }
+}
+
+export function linkedConversation(item: Receipt, objects: CanvasObject[]) {
+  if (item.selection.length !== 1 || item.region) return
+  const object = objects.find(obj => obj.id === item.selection[0])
+  if (object?.kind === 'thread') return { object, thread: undefined }
+  // Restrict navigation to the review actually placed in this visible card.
+  if (object?.kind === 'artifact' && item.source && object.review === item.source.review) {
+    return { object, thread: item.source.thread }
+  }
+}
+
+export function AgentHistory({ board, onClose, onThread, onReview }: {
+  board: Board, onClose: () => void, onThread: (thread: CanvasObject) => void,
+  onReview?: (artifact: string, id: string) => void,
+}) {
+  function conversation(item: Receipt) {
+    const source = linkedConversation(item, board.objects)
+    if (!source) return
+    const { object, thread } = source
+    if (!thread) return () => onThread(object)
+    if (onReview) return () => onReview(object.id, thread)
+  }
+  const close = useRef<HTMLButtonElement>(null)
+  const { receipts, needsLauncher, error } = useAgentReceipts(board.id, true)
+  useLayoutEffect(() => { close.current?.focus({ preventScroll: true }) }, [])
   return <section data-agent-panel className="agent-request agent-history" aria-label="Recent requests"
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose() } }}>
     <header className="agent-request-header"><h2 className="inbox-heading">Recent requests</h2>
@@ -270,11 +285,11 @@ function contextName(context: Context, objects: Map<string, CanvasObject>, threa
   return context.selection.length + (context.selection.length === 1 ? ' object' : ' objects')
 }
 
-export function AgentRequest({ board, session, draft, update, objects, previews, view, size, pending, people, threadLabel, prefix = '',
+export function AgentRequest({ board, session, draft, update, objects, previews, view, size, pending, people, threadLabel, reviewSource,
   onClose, onSent, onPick, onWorking, onConflict }: {
   board: Board, session?: Session, draft: AgentDraft, update: (draft: DraftUpdate) => void, objects: Map<string, CanvasObject>,
   previews: Record<string, ArtifactStatus>,
-  view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string, prefix?: string,
+  view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string, reviewSource?: ReviewSource,
   onClose: () => void, onSent: (status: RequestStatus) => void, onPick: () => void, onWorking: (working: boolean) => void,
   onConflict: () => void,
 }) {
@@ -385,7 +400,7 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
     if (!canSend || sending.current) return
     const payload = retry ? draft.attempt : observed && {
       selection, region, version, observed_context: observed.key, attempt: requestId(),
-      message: (prefix + message.trim()).trimEnd() || undefined, agent_session: target || undefined,
+      review_thread: reviewSource, message: message.trim() || undefined, agent_session: target || undefined,
     }
     if (!payload) return
     sending.current = true
@@ -447,7 +462,7 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
         </header>
         {needsLauncher ? <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p> : <>
           <label className="sr-only" htmlFor={field}>Request message</label>
-          <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000 - prefix.length} rows={2}
+          <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000} rows={2}
             placeholder="What should the agent do? (optional)" onChange={event => {
               const message = event.target.value
               update(current => ({ ...current, message }))
