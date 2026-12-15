@@ -1,3 +1,4 @@
+mod context;
 use super::{App, hosted::HostedApp, hosted_auth::HostedAuth};
 use crate::store::{
     Store, StoreError, boards as db,
@@ -51,6 +52,12 @@ fn shared_routes() -> Router<Arc<BoardServer>> {
     Router::new()
         .route("/api/boards/{id}", get(snapshot).post(mutate))
         .route("/api/boards/{id}/presence", axum::routing::post(presence))
+        .route(
+            "/api/boards/{id}/context/{object}",
+            get(context::load)
+                .post(context::save)
+                .layer(DefaultBodyLimit::max(context::LIMIT)),
+        )
 }
 
 fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {

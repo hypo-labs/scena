@@ -20,3 +20,11 @@ CREATE TABLE IF NOT EXISTS board_grants (
     PRIMARY KEY(board_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS board_grants_person ON board_grants(user_id, board_id);
+CREATE TABLE IF NOT EXISTS board_context (
+    board_id TEXT NOT NULL,
+    object_id TEXT NOT NULL,
+    reviews TEXT NOT NULL,
+    png BLOB NOT NULL,
+    PRIMARY KEY(board_id,object_id),
+    FOREIGN KEY(board_id,object_id) REFERENCES board_objects(board_id,id) ON DELETE CASCADE
+);
