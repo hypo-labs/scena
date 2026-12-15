@@ -1,4 +1,6 @@
+use super::peer::{self, Peer};
 use anyhow::{Context, Result, bail, ensure};
+use axum::http::Method;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::{
@@ -20,7 +22,7 @@ pub(super) struct Render<'a> {
     pub width: u32,
     pub height: u32,
     pub version: u64,
-    pub credential: Option<&'a str>,
+    pub access: Access<'a>,
     pub png: bool,
     pub elements: bool,
 }
@@ -28,6 +30,14 @@ pub(super) struct Render<'a> {
 pub(super) struct Rendered {
     pub png: Option<Vec<u8>>,
     pub elements: Vec<Value>,
+    pub cards: Vec<Value>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Access<'a> {
+    Local,
+    Hosted(&'a str),
+    Peer(&'a Peer),
 }
 
 struct DevTools<'a> {
@@ -35,7 +45,7 @@ struct DevTools<'a> {
     writer: WriteHalf<UnixStream>,
     next_id: u64,
     origin: url::Origin,
-    credential: Option<&'a str>,
+    access: Access<'a>,
     top_frame: String,
 }
 
@@ -47,23 +57,36 @@ pub(super) async fn render(settings: Render<'_>) -> Result<Rendered> {
     drop(browser);
     parent.set_nonblocking(true)?;
     let (reader, writer) = tokio::io::split(UnixStream::from_std(parent)?);
-    let mut browser = launch(profile.path(), descriptor.as_raw_fd())?;
+    let mut browser = launch(
+        profile.path(),
+        descriptor.as_raw_fd(),
+        matches!(settings.access, Access::Peer(_)),
+    )?;
     drop(descriptor);
     let mut channel = DevTools {
         reader: BufReader::new(reader),
         writer,
         next_id: 0,
         origin: settings.url.origin(),
-        credential: settings.credential,
+        access: settings.access,
         top_frame: String::new(),
     };
+    let access = settings.access;
     let result = timeout(Duration::from_secs(30), channel.render(settings)).await;
     let _ = channel.send(None, "Browser.close", json!({})).await;
     let _ = timeout(Duration::from_secs(3), browser.wait()).await;
-    result.context("timed out waiting for Chromium to render the board")?
+    result
+        .context("timed out waiting for Chromium to render the board")?
+        .map_err(|error| {
+            if let Access::Peer(peer) = access {
+                anyhow::anyhow!(error.to_string().replace(&peer.token, "[redacted]"))
+            } else {
+                error
+            }
+        })
 }
 
-fn launch(profile: &std::path::Path, descriptor: i32) -> Result<Child> {
+fn launch(profile: &std::path::Path, descriptor: i32, peer: bool) -> Result<Child> {
     let commands = match std::env::var_os("SCENA_CHROMIUM") {
         Some(path) => vec![path],
         None => [
@@ -80,7 +103,11 @@ fn launch(profile: &std::path::Path, descriptor: i32) -> Result<Child> {
         let mut profile_arg = OsString::from("--user-data-dir=");
         profile_arg.push(profile);
         let mut command = Command::new(&executable);
+        if peer {
+            command.arg("--no-proxy-server");
+        }
         command
+            .env_remove(peer::ENV)
             .args([
                 "--headless",
                 "--remote-debugging-pipe",
@@ -166,27 +193,67 @@ impl DevTools<'_> {
     async fn continue_request(&mut self, event: &Value) -> Result<()> {
         let request = &event["params"];
         let mut params = json!({"requestId": request["requestId"]});
-        // Never authorize requests from an artifact frame or requests to another origin.
-        if let Some(token) = self.credential
-            && request["frameId"].as_str() == Some(&self.top_frame)
-            && let Some(url) = request["request"]["url"]
-                .as_str()
-                .and_then(|url| Url::parse(url).ok())
-            && url.origin() == self.origin
-            && authorized_path(request["request"]["method"].as_str(), url.path())
+        let session = event["sessionId"].as_str();
+        if let Some(status) = request["responseStatusCode"].as_u64()
+            && matches!(self.access, Access::Peer(_))
         {
+            if (300..400).contains(&status) && status != 304 {
+                params["errorReason"] = json!("BlockedByClient");
+                self.send(session, "Fetch.failRequest", params).await?;
+            } else {
+                self.send(session, "Fetch.continueResponse", params).await?;
+            }
+            return Ok(());
+        }
+        if matches!(self.access, Access::Peer(_)) && request["responseErrorReason"].is_string() {
+            self.send(session, "Fetch.continueRequest", params).await?;
+            return Ok(());
+        }
+        let url = request["request"]["url"]
+            .as_str()
+            .and_then(|url| Url::parse(url).ok());
+        let same_origin = url.as_ref().is_some_and(|url| url.origin() == self.origin);
+        let top_frame = request["frameId"].as_str() == Some(&self.top_frame);
+        let method = request["request"]["method"].as_str();
+        let path = url.as_ref().map_or("", Url::path);
+        let authorization = match self.access {
+            Access::Hosted(token) if same_origin && top_frame && authorized_path(method, path) => {
+                Some(("Authorization", format!("Bearer {token}")))
+            }
+            Access::Peer(peer)
+                if same_origin
+                    && top_frame
+                    && url.as_ref().is_some_and(|url| url.query().is_none())
+                    && method
+                        .and_then(|method| Method::from_bytes(method.as_bytes()).ok())
+                        .is_some_and(|method| peer.path_allowed(&method, path)) =>
+            {
+                Some((peer::HEADER, peer.token.clone()))
+            }
+            _ => None,
+        };
+        if let Some((header, token)) = authorization {
             let mut headers = request["request"]["headers"]
                 .as_object()
                 .into_iter()
                 .flatten()
-                .filter(|(name, _)| !name.eq_ignore_ascii_case("authorization"))
+                .filter(|(name, _)| {
+                    !name.eq_ignore_ascii_case(header)
+                        && !(matches!(self.access, Access::Peer(_))
+                            && name.eq_ignore_ascii_case("origin"))
+                })
                 .map(|(name, value)| json!({"name": name, "value": value}))
                 .collect::<Vec<_>>();
-            headers.push(json!({"name": "Authorization", "value": format!("Bearer {token}")}));
+            headers.push(json!({"name": header, "value": token}));
+            if let Access::Peer(peer) = self.access {
+                headers.push(json!({"name": "Origin", "value": peer.origin}));
+            }
             params["headers"] = json!(headers);
         }
-        self.send(event["sessionId"].as_str(), "Fetch.continueRequest", params)
-            .await?;
+        if matches!(self.access, Access::Peer(_)) {
+            params["interceptResponse"] = json!(true);
+        }
+        self.send(session, "Fetch.continueRequest", params).await?;
         Ok(())
     }
 
@@ -198,8 +265,13 @@ impl DevTools<'_> {
         let page = Some(session.as_str());
         let tree = self.command(page, "Page.getFrameTree", json!({})).await?;
         self.top_frame = field(&tree["frameTree"]["frame"], "id")?.to_owned();
-        if self.credential.is_some() {
-            self.command(page, "Fetch.enable", json!({"patterns": [{"urlPattern": format!("{}/api/*", self.origin.ascii_serialization())}]})).await?;
+        let suffix = match self.access {
+            Access::Local => None,
+            Access::Hosted(_) => Some("/api/*"),
+            Access::Peer(_) => Some("/*"),
+        };
+        if let Some(suffix) = suffix {
+            self.command(page, "Fetch.enable", json!({"patterns": [{"urlPattern": format!("{}{suffix}", self.origin.ascii_serialization())}]})).await?;
         }
         self.command(
             page,
@@ -236,6 +308,11 @@ impl DevTools<'_> {
             }
             sleep(Duration::from_millis(100)).await;
         }
+        let cards = if settings.elements {
+            self.cards(page).await?
+        } else {
+            Vec::new()
+        };
         let png = if settings.png {
             let image = self
                 .command(
@@ -261,7 +338,24 @@ impl DevTools<'_> {
             version.as_str().and_then(|version| version.parse().ok()) == Some(settings.version),
             "board changed during render; retry the command"
         );
-        Ok(Rendered { png, elements })
+        if settings.elements {
+            ensure!(
+                self.cards(page).await? == cards,
+                "a preview revision changed during render; retry the command"
+            );
+        }
+        Ok(Rendered {
+            png,
+            elements,
+            cards,
+        })
+    }
+
+    async fn cards(&mut self, page: Option<&str>) -> Result<Vec<Value>> {
+        let cards = self.evaluate(page, r#"Array.from(document.querySelectorAll('article[data-kind="artifact"]'), ({dataset}) => ({
+            object_id: dataset.object, review: dataset.review, revision: dataset.revision,
+        }))"#, None).await?;
+        Ok(serde_json::from_value(cards)?)
     }
 
     async fn attach(&mut self, target_id: &str) -> Result<String> {
@@ -343,7 +437,7 @@ impl DevTools<'_> {
             let viewport = &owner["bounds"];
             let elements = visible_elements(elements, viewport, width, height)?;
             artifacts.push(
-                json!({"object_id": owner["id"], "viewport": viewport, "elements": elements}),
+                json!({"object_id": owner["id"], "review": owner["review"], "revision": owner["revision"], "viewport": viewport, "elements": elements}),
             );
         }
         Ok(artifacts)
@@ -362,7 +456,7 @@ impl DevTools<'_> {
             .await?;
         let result = self.command(Some(page), "Runtime.callFunctionOn", json!({
             "objectId": node["object"]["objectId"], "returnByValue": true,
-            "functionDeclaration": "function () { const item = this.closest('[data-kind=artifact][data-object]'); const { x, y, width, height } = this.getBoundingClientRect(); return item && {id: item.dataset.object, bounds: {x,y,width,height}} }",
+            "functionDeclaration": "function () { const item = this.closest('[data-kind=artifact][data-object]'); const { x, y, width, height } = this.getBoundingClientRect(); return item && {id: item.dataset.object, review: item.dataset.review, revision: item.dataset.revision, bounds: {x,y,width,height}} }",
         })).await?;
         Ok(result["result"]["value"].clone())
     }

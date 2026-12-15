@@ -1,5 +1,6 @@
 mod chromium;
 mod inspect;
+mod peer;
 
 use crate::{owner, remote::Remote, terminal};
 use anyhow::{Context, Result, ensure};
@@ -241,6 +242,7 @@ pub(super) fn positive_number(input: &str) -> std::result::Result<f64, String> {
 enum Client {
     Local(owner::Owner),
     Hosted(Remote),
+    Peer(peer::Peer),
 }
 
 impl Client {
@@ -255,6 +257,7 @@ impl Client {
         match self {
             Self::Local(owner) => owner.origin(),
             Self::Hosted(remote) => remote.base_url().to_owned(),
+            Self::Peer(peer) => peer.origin.clone(),
         }
     }
 
@@ -265,6 +268,7 @@ impl Client {
     async fn request(&self, method: Method, path: &str, input: Option<Value>) -> Result<Vec<u8>> {
         let (status, bytes) = match self {
             Self::Local(owner) => owner.api_request(method, path, input).await?,
+            Self::Peer(peer) => peer.request(method, path, input).await?,
             Self::Hosted(remote) => {
                 let request = remote.request(method, path);
                 let request = match input {
@@ -276,7 +280,13 @@ impl Client {
                 (status, response.bytes().await?.to_vec())
             }
         };
+        if matches!(self, Self::Peer(_)) && !status.is_success() && status != StatusCode::CONFLICT {
+            anyhow::bail!("shared board request failed ({status})");
+        }
         if status == StatusCode::CONFLICT {
+            if bytes.is_empty() {
+                anyhow::bail!("{status}: board changed; read its latest version and retry");
+            }
             anyhow::bail!(
                 "{status}: board changed; read its latest version and retry: {}",
                 String::from_utf8_lossy(&bytes)
@@ -305,7 +315,11 @@ impl Client {
     }
 
     async fn read(&self, board: Uuid) -> Result<Value> {
-        self.get(&board_path(board)).await
+        let snapshot = self.get(&board_path(board)).await?;
+        if let Self::Peer(peer) = self {
+            peer.bind_reviews(&snapshot)?;
+        }
+        Ok(snapshot)
     }
 
     async fn create(&self, title: &str, organization: Option<Uuid>) -> Result<Value> {
@@ -338,14 +352,26 @@ impl Client {
         Ok(json!({"object_id": object_id, "board": snapshot}))
     }
 
-    async fn review_id(&self, artifact: &Path) -> Result<Uuid> {
+    async fn review_id(&self, artifact: &Path, snapshot: &Value) -> Result<Uuid> {
         if let Some(review) = artifact
             .to_str()
             .and_then(|value| Uuid::parse_str(value).ok())
         {
+            if matches!(self, Self::Peer(_)) {
+                let id = review.to_string();
+                ensure!(
+                    objects(snapshot)?
+                        .iter()
+                        .any(|item| item["review"].as_str() == Some(&id)),
+                    "a shared board can only add reviews already on that board"
+                );
+            }
             return Ok(review);
         }
         match self {
+            Self::Peer(_) => {
+                anyhow::bail!("a shared board can only add reviews already on that board")
+            }
             Self::Local(owner) => {
                 let absolute = std::path::absolute(artifact)?;
                 let registered = owner
@@ -357,7 +383,13 @@ impl Client {
             Self::Hosted(remote) => {
                 let path = crate::portable::registration_path(artifact)?;
                 let document = crate::portable::load(&path)?;
-                let published = remote.publish(&document.html, None, None, None).await?;
+                let organization = snapshot["organization_id"]
+                    .as_str()
+                    .map(Uuid::parse_str)
+                    .transpose()?;
+                let published = remote
+                    .publish(&document.html, None, None, organization)
+                    .await?;
                 required_id(&published, "review_id")
             }
         }
@@ -430,16 +462,39 @@ fn print_json(value: &Value) -> Result<()> {
 }
 
 impl BoardCommand {
-    pub(crate) async fn run(self, profile: &Path, remote: Option<Remote>) -> Result<()> {
-        if let Self::Publish {
-            board,
-            organization,
-        } = self
-        {
-            let remote = remote.context("missing --remote <URL> (or set SCENA_REMOTE)")?;
-            return print_json(&publish(profile, remote, board, organization).await?);
-        }
-        let client = Client::new(profile, remote).await?;
+    pub(crate) async fn run(self, profile: &Path, remote_arg: Option<String>) -> Result<()> {
+        let link = std::env::var(peer::ENV);
+        let client = match link {
+            Ok(link) => {
+                ensure!(
+                    remote_arg.is_none()
+                        && std::env::var("SCENA_REMOTE")
+                            .ok()
+                            .is_none_or(|value| value.trim().is_empty()),
+                    "use SCENA_BOARD_LINK without --remote or SCENA_REMOTE"
+                );
+                ensure!(
+                    !matches!(self, Self::Publish { .. }),
+                    "publishing requires a local board"
+                );
+                Client::Peer(peer::Peer::connect(&link).await?)
+            }
+            Err(std::env::VarError::NotPresent) => {
+                let remote = crate::resolve_remote(remote_arg, profile)?;
+                if let Self::Publish {
+                    board,
+                    organization,
+                } = self
+                {
+                    let remote = remote.context("missing --remote <URL> (or set SCENA_REMOTE)")?;
+                    return print_json(&publish(profile, remote, board, organization).await?);
+                }
+                Client::new(profile, remote).await?
+            }
+            Err(std::env::VarError::NotUnicode(_)) => {
+                anyhow::bail!("SCENA_BOARD_LINK must contain a Scena Tailnet board URL")
+            }
+        };
         let output = match self {
             Self::Publish { .. } => unreachable!(),
             Self::Share {
@@ -463,13 +518,23 @@ impl BoardCommand {
                 title,
                 organization,
             } => client.create(&title, organization).await?,
-            Self::List => client.get("/api/boards").await?,
+            Self::List => match &client {
+                Client::Peer(peer) => {
+                    let board = client.read(peer.board).await?;
+                    json!([{"id": peer.board, "title": board["title"], "version": board["version"], "created_at": board["created_at"], "updated_at": board["updated_at"]}])
+                }
+                _ => client.get("/api/boards").await?,
+            },
             Self::Open { board, no_browser } => {
                 let state = client.read(board).await?;
                 let url = client.board_url(board);
                 print_json(&json!({"id": board, "title": state["title"], "board_url": url}))?;
                 if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
-                    open_browser(&url);
+                    let destination = match &client {
+                        Client::Peer(peer) => peer.launcher(profile, &url)?.into_os_string(),
+                        _ => url.into(),
+                    };
+                    open_browser(&destination);
                 }
                 return Ok(());
             }
@@ -520,8 +585,13 @@ impl BoardCommand {
                 height,
                 change,
             } => {
-                let version = expected_version(&client.read(board).await?, &change)?;
-                let review = client.review_id(&artifact).await?;
+                let snapshot = client.read(board).await?;
+                let version = expected_version(&snapshot, &change)?;
+                ensure!(
+                    snapshot["role"] == "editor",
+                    "adding an artifact requires editor access"
+                );
+                let review = client.review_id(&artifact, &snapshot).await?;
                 let mut item = new_object("artifact", position.x, position.y, width, height);
                 item["review"] = json!(review);
                 client.add_object(board, version, item).await?
@@ -673,7 +743,7 @@ impl BoardCommand {
     }
 }
 
-fn open_browser(url: &str) {
+fn open_browser(url: &OsStr) {
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else {
@@ -681,6 +751,7 @@ fn open_browser(url: &str) {
     };
     if let Err(error) = Command::new(opener)
         .arg(url)
+        .env_remove(peer::ENV)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

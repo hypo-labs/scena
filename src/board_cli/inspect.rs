@@ -7,7 +7,7 @@ use axum::http::Method;
 use clap::Args;
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     io::{Write, stdout},
     path::Path,
 };
@@ -86,7 +86,7 @@ fn number(value: &Value, field: &str) -> f64 {
     value[field].as_f64().unwrap_or(0.0)
 }
 
-fn object_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) -> Result<Bounds> {
+fn world_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) -> Result<Bounds> {
     let id = item["id"].as_str().context("missing board object ID")?;
     ensure!(
         ancestors.insert(id.to_owned()),
@@ -99,25 +99,94 @@ fn object_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) -
         height: number(item, "h"),
     };
     if let Some(anchor) = item["anchor"].as_str() {
-        let anchor = object_bounds(board, find_object(board, anchor)?, ancestors)?;
+        let anchor = world_bounds(board, find_object(board, anchor)?, ancestors)?;
         bounds.x += anchor.x;
         bounds.y += anchor.y;
     }
-    if item["kind"] == "connection"
-        && let (Some(from), Some(to)) = (item["from"].as_str(), item["to"].as_str())
-    {
-        let center = |bounds: Bounds| Bounds {
-            x: bounds.x + bounds.width / 2.0,
-            y: bounds.y + bounds.height / 2.0,
-            width: 0.0,
-            height: 0.0,
-        };
-        let from = center(object_bounds(board, find_object(board, from)?, ancestors)?);
-        let to = center(object_bounds(board, find_object(board, to)?, ancestors)?);
-        bounds = from.union(to);
-    }
     ancestors.remove(id);
     Ok(bounds)
+}
+
+fn object_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) -> Result<Bounds> {
+    let bounds = world_bounds(board, item, ancestors)?;
+    if item["kind"] != "arrow" && item["kind"] != "connection" {
+        return Ok(bounds);
+    }
+    let from = line_target(board, item, "from", ancestors)?;
+    let to = line_target(board, item, "to", ancestors)?;
+    let fixed_start = line_point(item, 0, bounds, (0.0, 0.0));
+    let fixed_end = line_point(item, 1, bounds, (bounds.width, bounds.height));
+    let start = from.map_or(fixed_start, |(shape, ellipse)| {
+        port(
+            shape,
+            to.map_or(fixed_end, |(bounds, _)| center(bounds)),
+            ellipse,
+        )
+    });
+    let end = to.map_or(fixed_end, |(shape, ellipse)| {
+        port(
+            shape,
+            from.map_or(fixed_start, |(bounds, _)| center(bounds)),
+            ellipse,
+        )
+    });
+    Ok(Bounds {
+        x: start.0.min(end.0),
+        y: start.1.min(end.1),
+        width: (start.0 - end.0).abs(),
+        height: (start.1 - end.1).abs(),
+    })
+}
+
+fn line_target(
+    board: &Value,
+    item: &Value,
+    key: &str,
+    ancestors: &mut HashSet<String>,
+) -> Result<Option<(Bounds, bool)>> {
+    item[key]
+        .as_str()
+        .map(|id| {
+            let target = find_object(board, id)?;
+            Ok((
+                world_bounds(board, target, ancestors)?,
+                target["kind"] == "ellipse",
+            ))
+        })
+        .transpose()
+}
+
+fn line_point(item: &Value, index: usize, bounds: Bounds, fallback: (f64, f64)) -> (f64, f64) {
+    let point = &item["points"][index];
+    (
+        bounds.x + point[0].as_f64().unwrap_or(fallback.0),
+        bounds.y + point[1].as_f64().unwrap_or(fallback.1),
+    )
+}
+
+fn center(bounds: Bounds) -> (f64, f64) {
+    (
+        bounds.x + bounds.width / 2.0,
+        bounds.y + bounds.height / 2.0,
+    )
+}
+
+fn port(bounds: Bounds, (target_x, target_y): (f64, f64), ellipse: bool) -> (f64, f64) {
+    let (x, y) = center(bounds);
+    let dx = target_x - x;
+    let dy = target_y - y;
+    let rx = dx / (bounds.width / 2.0).max(1.0);
+    let ry = dy / (bounds.height / 2.0).max(1.0);
+    let factor = if ellipse {
+        rx.hypot(ry)
+    } else {
+        rx.abs().max(ry.abs())
+    };
+    if factor > 0.0 {
+        (x + dx / factor, y + dy / factor)
+    } else {
+        (x, y)
+    }
 }
 
 fn area_for(board: &Value, area: &Area) -> Result<(Bounds, Vec<String>)> {
@@ -231,29 +300,35 @@ pub(super) async fn run(
     );
     let width = width as u32;
     let height = height as u32;
+    let viewport = Bounds {
+        width: f64::from(width) / zoom,
+        height: f64::from(height) / zoom,
+        ..bounds
+    };
+    ensure!(
+        viewport.width.is_finite() && viewport.height.is_finite(),
+        "zoom produces an invalid canvas area"
+    );
     let mut included = Vec::new();
-    let mut review_ids = HashSet::new();
+    let mut expected_cards = BTreeMap::new();
     for item in objects(&snapshot)? {
         let item_bounds = object_bounds(&snapshot, item, &mut HashSet::new())?;
-        if item_bounds.intersects(bounds) {
-            if let Some(review) = item["review"].as_str() {
-                review_ids.insert(Uuid::parse_str(review)?);
+        if item_bounds.intersects(viewport) {
+            if item["kind"] == "artifact" {
+                let id = item["id"].as_str().context("missing board object ID")?;
+                let review = item["review"]
+                    .as_str()
+                    .context("missing board artifact review")?;
+                expected_cards.insert(id, Uuid::parse_str(review)?);
             }
             included.push(json!({"object": item, "bounds": item_bounds.json()}));
         }
     }
     let mut reports = Vec::new();
-    if inspect {
-        let mut review_ids = review_ids.iter().copied().collect::<Vec<_>>();
-        review_ids.sort_unstable();
-        for review in review_ids {
-            let state = client.get(&format!("/api/reviews/{review}")).await?;
-            reports.push(json!({"review": review, "revision": state["revision"], "threads": state["threads"]}));
-        }
-    }
     let mut elements = Vec::new();
+    let mut cards = Vec::new();
     let needs_png = !inspect || output.is_some();
-    if needs_png || (inspect && !review_ids.is_empty()) {
+    if needs_png || (inspect && !expected_cards.is_empty()) {
         let mut url = url::Url::parse(&client.board_url(board))?;
         url.query_pairs_mut()
             .append_pair("capture", "1")
@@ -263,9 +338,12 @@ pub(super) async fn run(
         if area.clean {
             url.query_pairs_mut().append_pair("clean", "1");
         }
-        let credential = match client {
-            Client::Local(_) => None,
-            Client::Hosted(remote) => remote.credential(),
+        let access = match client {
+            Client::Local(_) => chromium::Access::Local,
+            Client::Hosted(remote) => remote
+                .credential()
+                .map_or(chromium::Access::Local, chromium::Access::Hosted),
+            Client::Peer(peer) => chromium::Access::Peer(peer),
         };
         let label = if inspect {
             "Inspecting board"
@@ -284,13 +362,27 @@ pub(super) async fn run(
                 width,
                 height,
                 version,
-                credential,
+                access,
                 png: needs_png,
                 elements: inspect,
             }),
         )
         .await?;
         elements = rendered.elements;
+        cards = rendered.cards;
+        if inspect {
+            let revisions = revisions_for_cards(&expected_cards, &cards)?;
+            for (review, revision) in revisions {
+                let state = client.get(&format!("/api/reviews/{review}")).await?;
+                ensure!(
+                    state["revision"].as_str() == Some(revision),
+                    "preview revision changed for review {review}; retry the command"
+                );
+                reports.push(
+                    json!({"review": review, "revision": revision, "threads": state["threads"]}),
+                );
+            }
+        }
         if let Some(png) = rendered.png {
             write_png(&png, output)?;
         }
@@ -304,6 +396,11 @@ pub(super) async fn run(
             result["objects"] = json!(included);
             result["reviews"] = json!(reports);
             result["artifacts"] = json!(elements);
+            result["rendered_cards"] = json!(cards);
+            result["screenshots"] = snapshot
+                .get("screenshots")
+                .cloned()
+                .unwrap_or_else(|| json!([]));
         }
         if let Some(path) = output {
             result["png"] = json!(path);
@@ -311,6 +408,42 @@ pub(super) async fn run(
         print_json(&result)?;
     }
     Ok(())
+}
+
+fn revisions_for_cards<'a>(
+    expected: &BTreeMap<&str, Uuid>,
+    cards: &'a [Value],
+) -> Result<BTreeMap<Uuid, &'a str>> {
+    let mut by_review = BTreeMap::new();
+    let mut seen = HashSet::new();
+    for card in cards {
+        let id = card["object_id"]
+            .as_str()
+            .context("missing rendered artifact ID")?;
+        let review = card["review"]
+            .as_str()
+            .context("missing rendered artifact review")?;
+        let review = Uuid::parse_str(review)?;
+        ensure!(
+            expected.get(id) == Some(&review) && seen.insert(id),
+            "rendered artifacts changed during inspection; retry the command"
+        );
+        let revision = card["revision"]
+            .as_str()
+            .filter(|revision| !revision.is_empty())
+            .with_context(|| format!("missing rendered revision for review {review}"))?;
+        if let Some(previous) = by_review.insert(review, revision) {
+            ensure!(
+                revision == previous,
+                "rendered cards show different revisions for review {review}; retry the command"
+            );
+        }
+    }
+    ensure!(
+        seen.len() == expected.len(),
+        "a rendered artifact is missing; retry the command"
+    );
+    Ok(by_review)
 }
 
 async fn with_presence<T>(
@@ -371,6 +504,36 @@ fn write_png(png: &[u8], output: Option<&Path>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrow_bounds_follow_the_current_ports_and_free_endpoint() {
+        let board = json!({"objects": [
+            {"id":"origin","kind":"rect","x":100,"y":100,"w":100,"h":100},
+            {"id":"arrow","kind":"arrow","x":10,"y":10,"w":200,"h":140,"from":"origin","points":[[0,0],[400,140]]},
+        ]});
+        let arrow = find_object(&board, "arrow").unwrap();
+        let bounds = object_bounds(&board, arrow, &mut HashSet::new()).unwrap();
+        assert_eq!(
+            bounds.json(),
+            json!({"x":200.0,"y":150.0,"width":210.0,"height":0.0})
+        );
+    }
+
+    #[test]
+    fn reports_require_one_consistent_rendered_revision_per_review() {
+        let review = Uuid::new_v4();
+        let expected = BTreeMap::from([("left", review), ("right", review)]);
+        let left = json!({"object_id":"left","review":review,"revision":"abc"});
+        let right = json!({"object_id":"right","review":review,"revision":"abc"});
+        assert!(revisions_for_cards(&expected, std::slice::from_ref(&left)).is_err());
+        assert_eq!(
+            revisions_for_cards(&expected, &[left.clone(), right.clone()]).unwrap()[&review],
+            "abc"
+        );
+        let mut stale = right;
+        stale["revision"] = json!("def");
+        assert!(revisions_for_cards(&expected, &[left, stale]).is_err());
+    }
 
     #[test]
     fn selection_uses_world_coordinates_for_anchored_objects() {
