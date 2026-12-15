@@ -1,4 +1,4 @@
-import { shared, shareHeaders } from './share'
+import { draftStorageKey, shared, shareHeaders } from './share'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { hostedWrite } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
@@ -24,7 +24,19 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   const api = '/api/boards/' + encodeURIComponent(id)
   const [board, setBoard] = useState<Board>()
   const [online, setOnline] = useState(true)
-  const [drafts, setDrafts] = useState<string[]>([])
+  const draftKey = draftStorageKey(session?.user.id)
+  const [drafts, setDrafts] = useState<string[]>(() => {
+    try {
+      const saved: unknown = JSON.parse(sessionStorage.getItem(draftKey) ?? '[]')
+      return Array.isArray(saved) && saved.every(item => typeof item === 'string') ? saved : []
+    } catch { return [] }
+  })
+  useEffect(() => {
+    try {
+      if (drafts.length) sessionStorage.setItem(draftKey, JSON.stringify(drafts))
+      else sessionStorage.removeItem(draftKey)
+    } catch { /* Keep the in-memory copy when tab storage is unavailable. */ }
+  }, [draftKey, drafts])
   function keepText(patch: Change[]) {
     const text = patch.flatMap(({ before, after }) => {
       if (after?.kind === 'thread') {

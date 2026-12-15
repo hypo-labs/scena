@@ -5,6 +5,8 @@ import { usePreviewBridge } from '../preview/use-preview-bridge'
 import type { Bounds, CanvasObject } from './model'
 import { shareHeaders, shared } from './share'
 
+const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
+const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
 const previewOrigin = document.querySelector('meta[name="scena-preview-origin"]')?.getAttribute('content') || location.origin
 const idleEvents = {
   onReset: () => {},
@@ -102,7 +104,7 @@ export function ArtifactCard({ object, bounds, capture, active, selected, onActi
         <Maximize2 />
       </button>
       {object.review && !shared && <a data-ui href={'/reviews/' + encodeURIComponent(object.review)} target="_blank"
-        rel="noopener noreferrer" aria-label="Open artifact review" title="Open artifact review"><ExternalLink /></a>}
+        rel="noopener noreferrer" aria-label={reviewLabel} title={reviewLabel}><ExternalLink /></a>}
     </header>}
     {url && <iframe key={bridge.generation} ref={bridge.frame} src={url.href} title={title} tabIndex={active ? 0 : -1}
       inert={!active} sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={bridge.loaded} />}

@@ -14,7 +14,7 @@ function Freehand({ object, bounds }: { object: CanvasObject, bounds: Bounds }) 
   const points = (object.points ?? []).map(([x, y]) => [x + bounds.x, y + bounds.y])
   const outline = getStroke(points, { size: 5, thinning: 0.55, smoothing: 0.6, streamline: 0.5, last: true })
   const data = outline.length ? 'M' + outline.map(point => point.join(',')).join(' L') + ' Z' : ''
-  return <path fill={markColor(object.color)} d={data} />
+  return <path stroke="#fff" strokeOpacity=".8" strokeWidth={2} strokeLinejoin="round" paintOrder="stroke" fill={markColor(object.color)} d={data} />
 }
 
 function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, CanvasObject> }) {
