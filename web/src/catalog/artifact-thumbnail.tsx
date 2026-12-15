@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { isRecord } from '../preview/preview-protocol'
 
-const origin = document.querySelector('meta[name="scena-preview-origin"]')?.getAttribute('content')
+const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
+const origin = local ? location.origin : document.querySelector('meta[name="scena-preview-origin"]')?.getAttribute('content')
 const width = 1040
 
 async function thumbnailUrl(review: string, revision: string, signal: AbortSignal) {

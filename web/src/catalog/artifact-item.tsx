@@ -5,7 +5,7 @@ import { buttonClass, Icon } from '../ui/review-controls'
 import { ArtifactThumbnail } from './artifact-thumbnail'
 import type { ReviewSummary } from './catalog-app'
 
-function formatTime(iso: string) {
+export function formatTime(iso: string) {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
   const minutes = Math.floor((Date.now() - date.getTime()) / 60000)
