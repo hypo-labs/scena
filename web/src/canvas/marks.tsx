@@ -1,6 +1,6 @@
 import { getStroke } from 'perfect-freehand'
 import { MessageCircle } from 'lucide-react'
-import type { CSSProperties } from 'react'
+import { cloneElement, type CSSProperties, type ReactElement, type SVGProps } from 'react'
 import { line, lineEnds, visibleBounds, worldBounds } from './geometry'
 import type { Bounds, CanvasObject, Presence } from './model'
 
@@ -15,6 +15,14 @@ function Freehand({ object, bounds }: { object: CanvasObject, bounds: Bounds }) 
   const outline = getStroke(points, { size: 5, thinning: 0.55, smoothing: 0.6, streamline: 0.5, last: true })
   const data = outline.length ? 'M' + outline.map(point => point.join(',')).join(' L') + ' Z' : ''
   return <path stroke="#fff" strokeOpacity=".8" strokeWidth={2} strokeLinejoin="round" paintOrder="stroke" fill={markColor(object.color)} d={data} />
+}
+
+// Keep the ink legible on dark HTML without changing the shared mark color.
+function outlined(shape: ReactElement<SVGProps<SVGElement>>, color: string) {
+  return <>
+    {cloneElement(shape, { stroke: '#fff', strokeWidth: 4.5, strokeOpacity: .8, pointerEvents: 'none' })}
+    {cloneElement(shape, { stroke: color, strokeWidth: 2.5 })}
+  </>
 }
 
 function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, CanvasObject> }) {
@@ -32,13 +40,13 @@ function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, 
     const tail = { x: end.x - ux * cap, y: end.y - uy * cap }
     return <g fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path className="canvas-line-hit" d={`M${start.x} ${start.y} L${end.x} ${end.y}`} />
-      <path stroke={color} strokeWidth={2.5}
-        d={`M${start.x} ${start.y} L${end.x} ${end.y} M${tail.x + uy * cap * .5} ${tail.y - ux * cap * .5} L${end.x} ${end.y} L${tail.x - uy * cap * .5} ${tail.y + ux * cap * .5}`} />
+      {outlined(<path
+        d={`M${start.x} ${start.y} L${end.x} ${end.y} M${tail.x + uy * cap * .5} ${tail.y - ux * cap * .5} L${end.x} ${end.y} L${tail.x - uy * cap * .5} ${tail.y + ux * cap * .5}`} />, color)}
     </g>
   }
   if (object.kind === 'draw') return <Freehand object={object} bounds={bounds} />
-  if (object.kind === 'rect') return <rect x={x} y={y} width={w} height={h} rx={4} fill="transparent" stroke={color} strokeWidth={2.5} />
-  return <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="transparent" stroke={color} strokeWidth={2.5} />
+  if (object.kind === 'rect') return outlined(<rect x={x} y={y} width={w} height={h} rx={4} fill="transparent" />, color)
+  return outlined(<ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="transparent" />, color)
 }
 
 export function MarkLayer({ objects, byId, draft, staleRevision }: {

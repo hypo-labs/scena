@@ -81,7 +81,7 @@ test('anchors marks over live previews and captures the persisted board', async 
       .toMatchObject({ anchor: 'first', revision, x: 75, y: 80, w: 95, h: 80 })
     const mark = page.locator('g[data-kind="rect"]')
     await expect(mark).toBeVisible()
-    const visibleMark = await mark.locator('rect').evaluate(element => {
+    const visibleMark = await mark.locator('rect[stroke-width="2.5"]').evaluate(element => {
       const box = element.getBoundingClientRect()
       return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element
     })
