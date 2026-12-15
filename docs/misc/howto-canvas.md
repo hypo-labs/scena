@@ -47,7 +47,7 @@ Choose **Comment on artifact**, then pick an element or select a passage in the 
 
 Open a numbered pin on the card to read its conversation. You can also find the conversation in **Threads** in the canvas toolbar. Opening it brings the card into view and scrolls the preview to the target. Use **Show on artifact** in the conversation header to find it again. If an edit removes the target, the conversation stays available with a **Target removed** notice.
 
-A pin on empty space belongs to the canvas. To send an HTML comment to an agent, select **Send to agent** before posting. Scena fills the request with the comment and thread reference. You can edit the message before sending.
+A pin on empty space belongs to the canvas. To send an HTML comment to an agent, select **Send to agent** before posting. Scena posts the comment first, then sends the agent a reference to that thread. If delivery fails, open the saved thread and retry the send.
 
 ## Give an agent visual context
 
@@ -105,13 +105,13 @@ On a trusted server, everyone with network access can edit. On an authenticated 
 
 ## Send board feedback to an agent
 
-Select a mark, note or frame and choose the paper airplane (**Send to agent**) beside the selection. To send a discussion, open the thread and use **Send to agent** in its header. For a region, choose **Select area for agent** in the canvas header and drag across the board.
+Select an object and choose **Comment on selection**. For a region, choose **Comment area** in the header and drag across the board. Write the comment where you want the discussion to happen.
 
-To turn a canvas comment or reply into a request, select **Also send to agent** and choose **Post and send**. Scena saves the public message and request together. A regular comment stays out of the queue.
+- To start a discussion, choose **Post comment**. The agent queue stays empty for that comment.
+- To ask an agent to work on the comment or reply, check **Send to agent**, confirm the recipient and choose **Post and send**. Scena saves the canvas message and the request together.
+- To forward a discussion, use the paper airplane in the thread header. The agent receives the posted discussion. Any reply you are still writing stays in the editor.
 
-When you start with the paper airplane, only the request is sent by default. Select **Post as a comment on the canvas** to share the message. On an existing thread, this option posts a reply. Open **Requests** and choose **Open conversation** to return to the thread.
-
-Check the target and recipient. Add a message if needed. Press Enter or choose **Send request**. Shift+Enter adds a line. Escape closes the request without sending it.
+Anyone who can see the thread can read your message. A comment on an area or multiple objects creates a pin visible to everyone on the board. Check the audience before quoting a restricted artifact.
 
 When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the board can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
 
@@ -134,9 +134,11 @@ scena board requests complete "$board/$request"
 
 Use `scena board requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
 
-Open **Recent requests** to check the recipient, message preview and status.
-On a Tailnet board, this list shows requests you sent from the same browser
-at the same board address.
+Open **Threads** and select **Agent** to find requests and agent replies.
+Open a conversation to check delivery status and the recipient. The filter
+also lists older requests without a conversation. On Tailscale, receipts
+belong to the browser profile and address that sent the request. Changing
+the hostname or port, or clearing site data, can hide those receipts.
 Use **Copy request reference** to look up the saved context. The board marks a
 request **In progress** when the agent runs `start`. If the work fails, run
 `scena board requests fail "$board/$request"`. Both `complete` and `fail`
