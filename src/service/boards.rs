@@ -50,7 +50,7 @@ pub(super) fn authenticated(app: Arc<HostedAuth>) -> Router {
 
 pub(super) fn scoped_local<S: Clone + Send + Sync + 'static>(app: App) -> Router<S> {
     shared_routes()
-        .layer(DefaultBodyLimit::max(1024 * 1024))
+        .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
         .with_state(board_server(Mode::Local(app)))
 }
 
@@ -71,7 +71,7 @@ fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
         .route("/api/boards", get(list).post(create))
         .route("/api/boards/{id}/events", get(events))
         .route("/api/boards/{id}/access", get(management).post(grant))
-        .layer(DefaultBodyLimit::max(1024 * 1024))
+        .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
         .with_state(board_server(mode))
 }
 

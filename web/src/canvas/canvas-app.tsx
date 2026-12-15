@@ -13,7 +13,7 @@ import { ArtifactCard } from './artifact-card'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel } from './board-panels'
 import type { ReviewChoice, ThreadTarget } from './board-panels'
-import { clampZoom, dependentIds, fitCamera, intersects, origin, screenPoint, visibleBounds,
+import { dependentIds, fitCamera, intersects, origin, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { MarkLayer, personColor, personName, ResizeHandle, SelectionMarks, TextCard, ThreadPin } from './marks'
 import type { Camera, CanvasObject, Point, Presence } from './model'
@@ -35,7 +35,7 @@ function numberParam(name: string, fallback: number) {
   const value = params.get(name)
   return value !== null && Number.isFinite(Number(value)) ? Number(value) : fallback
 }
-const captureCamera = { x: numberParam('x', 0), y: numberParam('y', 0), zoom: clampZoom(numberParam('zoom', 1)) }
+const captureCamera = { x: numberParam('x', 0), y: numberParam('y', 0), zoom: numberParam('zoom', 1) > 0 ? numberParam('zoom', 1) : 1 }
 
 function participantInitials(person: Presence) {
   return personName(person).trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
@@ -71,7 +71,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const collaborators = board?.presence.filter(person => person.session !== sync.presenceId) ?? []
   const followed = collaborators.find(person => person.session === follow)
   const view = followed?.camera ?? camera
-  const name = session?.user.name || session?.user.email || 'Reviewer'
+  const name = session?.user.name || session?.user.email || 'Reviewer ' + sync.presenceId.slice(0, 4)
   const activeTool = tool === 'thread' && !canComment || tool !== 'select' && tool !== 'hand' && tool !== 'thread' && !canEdit
     ? 'select' : tool
 

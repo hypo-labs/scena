@@ -23,6 +23,7 @@ pub(crate) struct Summary {
 pub(crate) struct Snapshot {
     #[serde(flatten)]
     pub(crate) summary: Summary,
+    pub(crate) organization_id: Option<String>,
     pub(crate) role: ArtifactRole,
     pub(crate) manage_access: bool,
     pub(crate) objects: Vec<Object>,
@@ -35,11 +36,15 @@ pub(crate) struct Snapshot {
 pub(crate) struct Create {
     title: String,
     organization_id: Option<String>,
+    #[serde(default)]
+    objects: Vec<Object>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Mutation {
+    #[serde(skip)]
+    imported: bool,
     pub(crate) version: i64,
     #[serde(default)]
     put: Vec<Object>,
@@ -275,7 +280,19 @@ pub(crate) async fn create(
         .await?;
         access::audit(conn, principal, &board, "board_create", &board).await?;
     }
-    Ok(summary)
+    if input.objects.is_empty() {
+        return Ok(summary);
+    }
+    // Import the initial graph in the same transaction as its grants.
+    let mutation = Mutation {
+        version: 1,
+        imported: true,
+        put: input.objects,
+        remove: vec![],
+    };
+    Ok(mutate(conn, principal, &board, mutation, None)
+        .await?
+        .summary)
 }
 
 async fn objects(conn: &mut SqliteConnection, id: &str) -> Result<Vec<Object>> {
@@ -380,8 +397,17 @@ pub(crate) async fn snapshot(
             screenshots.push(object);
         }
     }
+    let organization_id = if principal.is_some() {
+        sqlx::query_scalar("SELECT org_id FROM boards WHERE id=?")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?
+    } else {
+        None
+    };
     Ok(Snapshot {
         summary,
+        organization_id,
         role: access.role,
         manage_access: access.manage,
         objects,
@@ -510,7 +536,19 @@ pub(crate) async fn mutate(
             }
         }
         if object.kind == Kind::Thread {
-            update_thread(object, before, grant.role, name.as_deref())?;
+            if mutation.imported && principal.is_some() {
+                // Names on a local canvas are unverified. Retain the label
+                // without attributing these messages to an authenticated user.
+                for message in object.messages.iter_mut().flatten() {
+                    let mut label = format!("Imported · {}", message.name);
+                    while label.len() > 160 {
+                        label.pop();
+                    }
+                    message.name = label;
+                }
+            } else {
+                update_thread(object, before, grant.role, name.as_deref())?;
+            }
         }
     }
     let mut after = previous.clone();
