@@ -1,3 +1,4 @@
+mod board_cli;
 mod dispatch;
 mod first_review;
 mod hosted_cli;
@@ -54,6 +55,11 @@ enum Operation {
         /// Print the review details as JSON.
         #[arg(long)]
         json: bool,
+    },
+    /// Create and work on artifact boards.
+    Board {
+        #[command(subcommand)]
+        command: board_cli::BoardCommand,
     },
     /// Read, post, and deliver review comments.
     Threads {
@@ -609,6 +615,11 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 AuthCommand::Status => auth.status(&profile).await?,
                 AuthCommand::Logout => auth.logout(&profile).await?,
             }
+        }
+        Operation::Board { command } => {
+            command
+                .run(&profile, resolve_remote(remote_arg, &profile)?)
+                .await?;
         }
         Operation::Org { command } => {
             command.run(&require_remote(remote_arg, &profile)?).await?;

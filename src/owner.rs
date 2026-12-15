@@ -177,6 +177,37 @@ h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
         );
         Ok(tx)
     }
+    pub(crate) async fn api_request(
+        &self,
+        method: Method,
+        path: &str,
+        input: Option<serde_json::Value>,
+    ) -> Result<(axum::http::StatusCode, Vec<u8>)> {
+        timeout(Duration::from_secs(15), async {
+            let mut tx = self.verified_connection().await?;
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("Host", self.host())
+                .header("Authorization", format!("Bearer {}", self.token));
+            let request = match input {
+                Some(input) => request
+                    .header("Content-Type", "application/json")
+                    .body(Full::new(Bytes::from(serde_json::to_vec(&input)?)))?,
+                None => request.body(Full::new(Bytes::new()))?,
+            };
+            let response = tx.send_request(request).await?;
+            let status = response.status();
+            let bytes = Limited::new(response.into_body(), 32 * 1024 * 1024)
+                .collect()
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?
+                .to_bytes();
+            Ok((status, bytes.to_vec()))
+        })
+        .await?
+    }
+
     pub async fn review_snapshot(&self, review: Uuid) -> Result<String> {
         timeout(Duration::from_secs(10), async {
             let mut tx = self.verified_connection().await?;
