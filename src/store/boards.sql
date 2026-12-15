@@ -60,3 +60,10 @@ BEGIN
     UPDATE board_images SET touched=unixepoch()
     WHERE board_id=OLD.board_id AND digest=json_extract(OLD.object,'$.image');
 END;
+CREATE TRIGGER IF NOT EXISTS board_image_replaced BEFORE UPDATE OF object ON board_objects
+WHEN json_extract(OLD.object,'$.image') IS NOT NULL AND
+     json_extract(OLD.object,'$.image') IS NOT json_extract(NEW.object,'$.image')
+BEGIN
+    UPDATE board_images SET touched=unixepoch()
+    WHERE board_id=OLD.board_id AND digest=json_extract(OLD.object,'$.image');
+END;

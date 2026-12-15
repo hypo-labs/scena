@@ -917,4 +917,66 @@ mod tests {
         line.image = Some("a9".repeat(32));
         assert!(!line.valid());
     }
+
+    #[tokio::test]
+    async fn replacing_an_image_preserves_the_old_digest_for_undo() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let board = create(
+            &mut tx,
+            None,
+            serde_json::from_value(json!({"title":"Images"})).unwrap(),
+        )
+        .await
+        .unwrap();
+        let old = "ab".repeat(32);
+        let new = "cd".repeat(32);
+        for digest in [&old, &new] {
+            sqlx::query(
+                "INSERT INTO board_images(board_id,digest,png,touched) VALUES(?,?,X'00',0)",
+            )
+            .bind(&board.id)
+            .bind(digest)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        let placement = |version, digest: &str| {
+            serde_json::from_value(json!({
+                "version": version,
+                "put": [{"id":"photo","kind":"image","image":digest,"x":0,"y":0,"w":10,"h":10}]
+            }))
+            .unwrap()
+        };
+        let first = mutate(
+            &mut tx,
+            None,
+            &board.id,
+            placement(board.version, &old),
+            None,
+        )
+        .await
+        .unwrap();
+        mutate(
+            &mut tx,
+            None,
+            &board.id,
+            placement(first.summary.version, &new),
+            None,
+        )
+        .await
+        .unwrap();
+        let retained: bool = sqlx::query_scalar(
+            "SELECT touched >= unixepoch()-86400 FROM board_images WHERE board_id=? AND digest=?",
+        )
+        .bind(&board.id)
+        .bind(&old)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        assert!(retained);
+    }
 }

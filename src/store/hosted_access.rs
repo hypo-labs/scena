@@ -65,21 +65,17 @@ pub(crate) async fn authorize(
     action: Action,
 ) -> Result<Capabilities> {
     let kind = live(conn, p).await?;
-    let (direct, inherited, manage): (Option<String>, Option<String>, bool) = sqlx::query_as(
-        "SELECT g.role,CASE WHEN m.role IS NOT NULL THEN a.org_role END,COALESCE(g.manage,0)
-         FROM artifact_access a LEFT JOIN artifact_grants g ON g.review=a.review AND g.user_id=?
-         LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=?
-         WHERE a.review=?",
+    let grants: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT role,manage FROM artifact_account_grants WHERE review=? AND user_id=?",
     )
-    .bind(&p.user_id)
-    .bind(&p.user_id)
     .bind(review)
-    .fetch_one(&mut *conn)
+    .bind(&p.user_id)
+    .fetch_all(&mut *conn)
     .await?;
-    let mut role = [direct, inherited]
+    let manage = grants.iter().any(|(_, manage)| *manage);
+    let mut role = grants
         .iter()
-        .flatten()
-        .map(|s| ArtifactRole::parse(s))
+        .map(|(role, _)| ArtifactRole::parse(role))
         .collect::<Result<Vec<_>>>()?
         .into_iter()
         .max()

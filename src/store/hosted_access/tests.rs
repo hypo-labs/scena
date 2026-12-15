@@ -1381,3 +1381,128 @@ async fn hosted_board_requests_check_recipient_access_at_send_and_read() {
         .unwrap();
     assert_eq!(hidden["requests"], json!([]));
 }
+
+#[tokio::test]
+async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
+    use crate::store::boards::{self, requests};
+
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({
+            "title":"Dispatch", "objects":[
+                {"id":"note","kind":"note","x":100,"y":0,"w":10,"h":10},
+                {"id":"preview","kind":"artifact","x":0,"y":0,"w":10,"h":10,"review":f.id}
+            ]
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let member_grant = |role: Option<&str>| {
+        serde_json::from_value(json!({"user_id":"member","role":role})).unwrap()
+    };
+    boards::update_grant(&mut tx, &f.owner, &board.id, member_grant(Some("viewer")))
+        .await
+        .unwrap();
+    // This recipient can view the review through organization membership.
+    sqlx::query("UPDATE artifact_access SET org_role='viewer' WHERE review=?")
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let input = |object: &str| {
+        serde_json::from_value(json!({
+            "attempt":Uuid::new_v4(),"version":board.version,"selection":[object]
+        }))
+        .unwrap()
+    };
+    let mut member_requests = Vec::new();
+    for object in ["note", "preview"] {
+        let receipt = requests::send(
+            &mut tx,
+            Some(&f.owner),
+            false,
+            Some(&f.member),
+            &board.id,
+            input(object),
+        )
+        .await
+        .unwrap();
+        member_requests.push(receipt.id);
+    }
+    for _ in 2..64 {
+        requests::send(
+            &mut tx,
+            Some(&f.owner),
+            false,
+            Some(&f.owner),
+            &board.id,
+            input("note"),
+        )
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=?")
+        .bind(&f.member.credential_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(matches!(
+        requests::send(
+            &mut tx,
+            Some(&f.owner),
+            false,
+            Some(&f.owner),
+            &board.id,
+            input("note")
+        )
+        .await,
+        Err(requests::SendError::Full)
+    ));
+    sqlx::query("UPDATE artifact_access SET org_role=NULL WHERE review=?")
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    requests::send(
+        &mut tx,
+        Some(&f.owner),
+        false,
+        Some(&f.owner),
+        &board.id,
+        input("note"),
+    )
+    .await
+    .unwrap();
+    let retained: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM board_requests WHERE board_id=? AND recipient='member'")
+            .bind(&board.id)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+    assert_eq!(retained, &member_requests[..1]);
+    boards::update_grant(&mut tx, &f.owner, &board.id, member_grant(None))
+        .await
+        .unwrap();
+    requests::send(
+        &mut tx,
+        Some(&f.owner),
+        false,
+        Some(&f.owner),
+        &board.id,
+        input("note"),
+    )
+    .await
+    .unwrap();
+    let owner_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM board_requests WHERE board_id=? AND recipient='owner'",
+    )
+    .bind(&board.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(owner_count, 64);
+}

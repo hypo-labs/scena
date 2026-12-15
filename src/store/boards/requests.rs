@@ -306,7 +306,7 @@ pub(crate) async fn send(
     .bind(board)
     .fetch_one(&mut *conn)
     .await?;
-    if pending >= MAX_PENDING {
+    if pending >= MAX_PENDING && (sender.is_none() || !evict_revoked_request(conn, board).await?) {
         return Err(SendError::Full);
     }
     let all = objects(conn, board).await?;
@@ -358,6 +358,30 @@ pub(crate) async fn send(
     Ok(row
         .receipt(conn, board, input, sender_account(sender, shared))
         .await?)
+}
+
+// Keep offline recipients' work through credential rotation. Reclaim one slot
+// only under queue pressure and only after the recipient loses an account grant.
+async fn evict_revoked_request(conn: &mut SqliteConnection, board: &str) -> Result<bool> {
+    let deleted = sqlx::query(
+        "DELETE FROM board_requests WHERE sequence=(
+             SELECT r.sequence FROM board_requests r
+             WHERE r.board_id=? AND r.acknowledged_at IS NULL AND r.recipient<>''
+             AND (NOT EXISTS (
+                    SELECT 1 FROM board_grants WHERE board_id=r.board_id AND user_id=r.recipient
+                  ) OR EXISTS (
+                    SELECT 1 FROM json_each(r.reviews) dependency WHERE NOT EXISTS (
+                        SELECT 1 FROM artifact_account_grants
+                        WHERE review=dependency.value AND user_id=r.recipient
+                    )
+                  ))
+             ORDER BY r.sequence LIMIT 1
+         )",
+    )
+    .bind(board)
+    .execute(conn)
+    .await?;
+    Ok(deleted.rows_affected() == 1)
 }
 
 fn capture<'a>(
@@ -422,6 +446,12 @@ fn capture<'a>(
             selected.push(item.id.as_str());
         }
     }
+    // Edges between captured shapes are separate objects with no frame parent.
+    let selected_ids: HashSet<_> = selected.iter().copied().collect();
+    selected.extend(objects.values().filter_map(|item| {
+        (selected_ids.contains(item.from.as_deref()?) && selected_ids.contains(item.to.as_deref()?))
+            .then_some(item.id.as_str())
+    }));
     let mut included = HashSet::new();
     while let Some(id) = selected.pop() {
         let item = objects.get(id).ok_or(StoreError::NotFound)?;
@@ -669,6 +699,8 @@ mod tests {
             {"id":"bound-mark","kind":"rect","x":1,"y":1,"w":10,"h":10,"anchor":"preview"},
             {"id":"loose-mark","kind":"rect","x":120,"y":130,"w":10,"h":10},
             {"id":"visible-child","kind":"note","x":180,"y":190,"w":10,"h":10,"frame":"frame"},
+            {"id":"frame-edge","kind":"connection","x":0,"y":0,"w":0,"h":0,"from":"preview","to":"visible-child"},
+            {"id":"outgoing-edge","kind":"connection","x":0,"y":0,"w":0,"h":0,"from":"visible-child","to":"outside"},
             {"id":"group-note","kind":"note","x":500,"y":510,"w":10,"h":10,"group":"controls"},
             {"id":"hidden-group","kind":"artifact","x":510,"y":520,"w":10,"h":10,"group":"controls","review":Uuid::new_v4()},
             {"id":"hidden-child","kind":"artifact","x":1,"y":1,"w":10,"h":10,"frame":"frame","review":Uuid::new_v4()},
@@ -696,7 +728,13 @@ mod tests {
         };
         assert_eq!(
             ids(input("frame")),
-            ["frame", "preview", "bound-mark", "visible-child"]
+            [
+                "frame",
+                "preview",
+                "bound-mark",
+                "visible-child",
+                "frame-edge"
+            ]
         );
         assert_eq!(
             ids(input("group-note")),
