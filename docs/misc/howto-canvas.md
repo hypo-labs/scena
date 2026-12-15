@@ -20,7 +20,7 @@ scena board open "$board"
 Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal.html` to keep working in the individual review. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
 
 - **Explore.** Use the hand tool or hold Space and drag. Zoom with the wheel or pinch. Press 0 to fit the canvas.
-- Choose **Interact** in the card header to use the HTML controls. Choose **Focus artifact** to expand the same preview. Press Esc or choose **Exit focus** to restore the previous canvas position and zoom.
+- Choose the pointer icon in the card header to interact with the HTML. Choose **Focus artifact** to expand the preview. Press Esc or choose the inward arrows in the canvas header to return to your previous position and zoom.
 - **Arrange.** Shift-click or drag a selection. Drag a corner to resize. Use the toolbar to duplicate, delete, undo or redo. Each tab has its own undo history.
 - **Annotate.** Choose a sticky note, text, freehand, rectangle, ellipse, diamond, line or arrow. Start a mark on an artifact to attach it. Start on empty space for a free mark. A mark keeps its original coordinates after an HTML change. Check it against the new layout.
 - **Discuss.** Add a pin, reply and resolve in Threads. Switching conversations or reloading the same tab keeps each reply with its thread. If a collaborator deletes the thread, look for the reply in **Unsaved draft**. If you move a new comment to another target, copy the original text from **Unsaved draft**. After a network failure, reopen the board in the same tab with the same account or link. Scena checks which posts reached the server and offers the remaining text for manual recovery. It never resubmits those posts on reload.
@@ -35,7 +35,7 @@ Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal
 
 ## Follow a discussion
 
-Select a sticky note or drawing and choose **Comment on selection**. The pin moves with the object. Open **Threads** to search canvas and HTML conversations together. Choose **Agent** to see threads with an agent reply or a request you can access. Returning from a conversation keeps your search and filters.
+Select a sticky note or drawing and choose **Comment on selection**. The pin moves with the object. Editors can drag the pin with the selection tool. An attached pin stays within its object. A pin on empty space moves freely. Open **Threads** to search canvas and HTML conversations together. Choose **Agent** to see threads with an agent reply or a request you can access. Returning from a conversation keeps your search and filters.
 
 Use the menu beside your message to delete its text. The other replies stay in place. To remove the conversation, use **Thread actions** and confirm **Delete thread**. You can delete a canvas thread if you wrote every message. Owners and managers with comment or edit access can also remove mixed threads. A viewer has read-only access. Resolving a thread keeps it searchable.
 
@@ -98,7 +98,7 @@ On a trusted server, everyone with network access can edit. On an authenticated 
 
 ## Send board feedback to an agent
 
-Select a mark, note or frame and choose **Send to agent** in the selection toolbar. To send a discussion, open the thread and use **Send to agent** in its header. For a region, choose **Select area for agent** in the canvas header and drag across the board.
+Select a mark, note or frame and choose the paper airplane (**Send to agent**) beside the selection. To send a discussion, open the thread and use **Send to agent** in its header. For a region, choose **Select area for agent** in the canvas header and drag across the board.
 
 Check the target and recipient. Add a message if needed. Press Enter or choose **Send request**. Shift+Enter adds a line. Escape closes the request without sending it.
 
