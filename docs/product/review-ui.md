@@ -50,11 +50,11 @@ Scena replaces its text with **Message deleted** and keeps the replies in place.
 The same controls are available when you open the review inside a canvas.
 
 Choose **Delete thread** in the thread menu to remove the conversation.
-The confirmation shows how many messages the action removes. The person who
-started the thread can delete it until someone else replies. A review manager
-can delete the whole thread at any time. On an authenticated server, this
-requires **Manage access**. Use **Resolve** to close a thread and keep its
-conversation in the Inbox.
+The confirmation shows how many messages the action removes. On a phone, it
+opens in a compact drawer. The person who started the thread can delete it
+until someone else replies. A review manager can delete it at any time.
+On an authenticated server, this requires **Manage access**. Use **Resolve**
+to close a thread and keep its conversation in the Inbox.
 
 A display name can change without changing who owns a message. Scena uses the
 account, named invite, or write credential for ownership. Private hosted reviews

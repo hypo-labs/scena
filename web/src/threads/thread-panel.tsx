@@ -83,7 +83,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, fe
       if (modal && event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
     }}
     className={drawerClass}>
-    <div aria-hidden="true" className="hidden h-5 shrink-0 touch-none cursor-ns-resize place-items-center phone:grid"
+    {pane.page !== 'delete' && <div aria-hidden="true" className="hidden h-5 shrink-0 touch-none cursor-ns-resize place-items-center phone:grid"
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
         drag.current = { id: event.pointerId, y: event.clientY }
@@ -96,7 +96,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, fe
       }}
       onPointerCancel={() => { drag.current = null }}>
       <span className="h-1 w-[34px] rounded-control bg-border" />
-    </div>
+    </div>}
     <header className="shrink-0 phone:border-0 phone:border-b phone:border-solid phone:border-border">
       <div className="flex min-h-[48px] items-center gap-1 ps-[var(--drawer-gutter)] pe-2 phone:gap-0 phone:ps-2 phone:pe-1">
         {pane.page !== 'list' && <IconButton icon="left"
@@ -110,7 +110,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, fe
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
         </> : title}
-        {modal && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
+        {modal && pane.page !== 'delete' && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
           label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
           onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
         <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
