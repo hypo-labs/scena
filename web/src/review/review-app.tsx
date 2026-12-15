@@ -26,7 +26,7 @@ type View = { page: 'closed' | 'list' | 'compose' } |
   { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement' | 'delete', thread: string }
 type Undo = { thread: string, previous: Filter, current: Filter, version: number }
 const emptySpace: PreviewSpace = { width: 0, height: 0, covers: [] }
-const phoneLayout = '(max-width: 850px), (pointer: coarse) and (max-height: 500px)'
+export const phoneReviewLayout = '(max-width: 850px), (pointer: coarse) and (max-height: 500px)'
 
 type ReviewProps = {
   account?: HostedAccount
@@ -43,7 +43,7 @@ type EmbeddedReview = {
   panelRight: number
   onOpenPanel: () => void
   onClosePanel: () => void
-  onReveal: () => void
+  onReveal: (peekUnderDrawer: boolean) => void
   onReturn: () => boolean
   onExitFocus?: () => void
   fallbackFocus: () => void
@@ -104,7 +104,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const [locate, setLocate] = useState(0)
   const [view, setView] = useState<View>({ page: linkedFilter ? 'list' : 'closed' })
   const [expanded, setExpanded] = useState(!!embedded || Boolean(linkedFilter))
-  const [phone, setPhone] = useState(() => window.matchMedia(phoneLayout).matches)
+  const [phone, setPhone] = useState(() => window.matchMedia(phoneReviewLayout).matches)
   const [size, setSize] = useState<DrawerSize>('medium')
   const [filter, setFilter] = useState<Filter>(linkedFilter ?? 'open')
   const [query, setQuery] = useState('')
@@ -244,7 +244,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }, [controlsOpen, canPick])
 
   useLayoutEffect(() => {
-    const media = window.matchMedia(phoneLayout)
+    const media = window.matchMedia(phoneReviewLayout)
     const update = () => setPhone(media.matches)
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
@@ -414,7 +414,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     rememberList()
     if (view.page === 'closed' || view.page === 'reveal' || button?.hasAttribute('data-thread-pin')) opener.current = button ?? null
     embedded?.onOpenPanel()
-    embedded?.onReveal()
+    embedded?.onReveal(phone)
     preview.changeMode('browse', false)
     setExpanded(true)
     if (phone) setSize('medium')
@@ -625,7 +625,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     page: 'conversation' as const, thread, review, replies, pending, canReplace: canPick && canManageThreads,
     manualReference: manualReference === thread.thread, onCopy: copyReference,
     onReveal: () => {
-      embedded?.onReveal()
+      embedded?.onReveal(false)
       if (embedded && !phone) setLocate(current => current + 1)
       else {
         preview.changeMode('browse', false)
@@ -710,6 +710,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         </span>}
         <ReviewButton ref={returnButton} onClick={() => {
           if (view.page === 'reveal' || view.page === 'pick-replacement') {
+            if (view.page === 'reveal') embedded?.onReveal(phone)
             preview.changeMode('browse', false)
             setView({ page: 'conversation', thread: view.thread })
           }

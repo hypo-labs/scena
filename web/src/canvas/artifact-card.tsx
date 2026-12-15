@@ -38,7 +38,7 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
     inbox: boolean
     onOpen: () => void
     onClose: () => void
-    onReveal: () => void
+    onReveal: (peekUnderDrawer: boolean) => void
     onReturn: () => boolean
   }
   onActivate: () => void

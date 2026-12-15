@@ -23,6 +23,7 @@ import { tools } from './tools'
 import type { Tool } from './tools'
 import { useBoard } from './use-board'
 import { BoardReviewSync } from '../review/board-review-sync'
+import { phoneReviewLayout } from '../review/review-app'
 import type { Snapshot } from '../review/use-review'
 import { useCanvasGestures } from './use-canvas-gestures'
 import type { Attachment } from './use-canvas-gestures'
@@ -483,9 +484,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     }
   }
 
-  function bringArtifactIntoView(object: CanvasObject) {
+  function bringArtifactIntoView(object: CanvasObject, peekUnderDrawer = false) {
     if (focused && focus === object.id) return
     const bounds = worldBounds(object, byId)
+    if (peekUnderDrawer) {
+      const fitted = fitCamera([bounds], size.w, size.h)
+      const zoom = Math.min(view.zoom, fitted.zoom)
+      interruptFollow()
+      setCamera({ x: bounds.x + (bounds.w - size.w / zoom) / 2, y: bounds.y - 48 - 4 / zoom, zoom })
+      return
+    }
     // Leave room for the title and the floating canvas controls.
     const workspace = { x: view.x + 12 / view.zoom, y: view.y + 52 / view.zoom,
       w: (size.w - 24) / view.zoom, h: (size.h - 124) / view.zoom }
@@ -497,7 +505,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   const keepReviewInView = useEffectEvent(() => {
     const artifact = openReview && byId.get(openReview.artifact)
-    if (artifact) bringArtifactIntoView(artifact)
+    if (artifact) bringArtifactIntoView(artifact, window.matchMedia(phoneReviewLayout).matches)
   })
   useLayoutEffect(() => { keepReviewInView() }, [size.w, size.h])
 
@@ -728,7 +736,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
               setOpenReview(current => current?.artifact === object.id ? current : { artifact: object.id })
             },
             onClose: () => setOpenReview(current => current?.artifact === object.id ? undefined : current),
-            onReveal: () => bringArtifactIntoView(object),
+            onReveal: peekUnderDrawer => bringArtifactIntoView(object, peekUnderDrawer),
             onReturn: () => {
               if (openReview?.artifact !== object.id || !openReview.fromInbox) return false
               setThreads(true)
