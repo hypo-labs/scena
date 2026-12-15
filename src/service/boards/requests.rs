@@ -84,7 +84,22 @@ pub(super) async fn send(
     let sender = client.0.as_ref();
     queue::authorize_send(&mut tx, sender, &board, client.1).await?;
     let shared = client.1.is_some();
-    if let Some(receipt) = queue::retry(&mut tx, sender, shared, &board, &input).await? {
+    let shared_author = if shared && headers.contains_key("x-scena-author") {
+        let key = super::super::browser_author_key(&headers).ok_or(StoreError::Invalid)?;
+        Some(queue::shared_author_key(&board, key))
+    } else {
+        None
+    };
+    if let Some(receipt) = queue::retry(
+        &mut tx,
+        sender,
+        shared,
+        &board,
+        &input,
+        shared_author.as_deref(),
+    )
+    .await?
+    {
         return Ok((StatusCode::ACCEPTED, Json(receipt)).into_response());
     }
     let target = if let Some(session) = input.agent_session {
@@ -110,6 +125,9 @@ pub(super) async fn send(
         Ok(receipt) => receipt,
         Err(error) => return send_error(error),
     };
+    if let Some(author) = shared_author {
+        queue::record_shared_author(&mut tx, &board, &receipt.id, &author).await?;
+    }
     if let Some(agent) = target.map(|target| target.participant) {
         let name = [agent.agent_label, agent.name]
             .into_iter()
@@ -158,6 +176,25 @@ async fn list(
         schema_version: 1,
         requests: queue::list(&mut tx, client.0.as_ref(), &board.to_string()).await?,
     }))
+}
+
+pub(super) async fn mine(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(board): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Response> {
+    let role = client.1.ok_or(StoreError::Forbidden)?;
+    let key = super::super::browser_author_key(&headers).ok_or(StoreError::Forbidden)?;
+    let board = board.to_string();
+    let mut tx = client.read(&app).await?;
+    queue::authorize_send(&mut tx, None, &board, Some(role)).await?;
+    let author = queue::shared_author_key(&board, key);
+    let list = List {
+        schema_version: 1,
+        requests: queue::list_mine(&mut tx, &board, &author).await?,
+    };
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(list)).into_response())
 }
 
 pub(super) fn authorize_consumer(

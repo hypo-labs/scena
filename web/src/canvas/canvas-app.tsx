@@ -730,7 +730,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             gestures.reset()
             startRequest({ type: 'area' }, [], event.currentTarget)
           }}><Send /><span>Send area</span></button>}
-        {canComment && !shared && !focused && <button type="button" ref={historyButton} className={buttonClass + ' canvas-send'}
+        {canComment && !focused && <button type="button" ref={historyButton} className={buttonClass + ' canvas-send'}
           aria-label="Recent requests" title="Recent requests" aria-expanded={agentHistory} onClick={() => { setPicker(false); setAgentHistory(!agentHistory) }}>
           <History /><span>Requests</span>
         </button>}
@@ -846,7 +846,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     {!capture && <>
       {images.feedback}
       {request && (request.source.type === 'selection' || request.source.type === 'area') && requestEditor}
-      {board && canComment && !shared && agentHistory && <AgentHistory board={board}
+      {board && canComment && agentHistory && <AgentHistory board={board}
         hasThread={(artifact, id) => !!reviewSnapshots[artifact]?.threads.some(thread => thread.thread === id)}
         onReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onThread={thread => { setOpenReview(undefined); setThreads(true); showThread(thread, true) }} onClose={() => {

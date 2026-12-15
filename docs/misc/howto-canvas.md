@@ -128,6 +128,8 @@ scena board requests complete "$board/$request"
 Use `scena board requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
 
 Open **Recent requests** to check the recipient, message preview and status.
+On a Tailnet board, this list shows requests you sent from the same browser
+at the same board address.
 Use **Copy request reference** to look up the saved context. The board marks a
 request **In progress** when the agent runs `start`. If the work fails, run
 `scena board requests fail "$board/$request"`. Both `complete` and `fail`

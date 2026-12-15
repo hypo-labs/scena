@@ -83,7 +83,7 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, onOpen, on
   onClose: () => void
 }) {
   const { filter, setFilter, query, setQuery, agentsOnly, setAgentsOnly } = filters
-  const { receipts, error } = useAgentReceipts(board.id, agentsOnly)
+  const { receipts, error } = useAgentReceipts(board, agentsOnly)
   const requested = new Set(receipts?.flatMap(receipt => {
     const link = linkedConversation(receipt, board.objects)
     return link ? [link.thread ? 'review:' + link.thread : link.object.id] : []

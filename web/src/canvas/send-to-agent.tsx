@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
 import { Check, CircleAlert, Clock3, Copy, Play, Scan, Send } from 'lucide-react'
+import { authorHeaders } from '../author-key'
 import { requestId } from '../request-id'
 import type { Session } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
@@ -123,18 +124,20 @@ function RequestRow({ board, item, open }: { board: string, item: Receipt, open?
   </li>
 }
 
-export function useAgentReceipts(boardId: string, enabled: boolean) {
+export function useAgentReceipts(board: Board, enabled: boolean) {
   const [receipts, setReceipts] = useState<Receipt[]>()
   const [error, setError] = useState(false)
+  const boardId = board.id
+  const canRead = !shared || board.role !== 'viewer'
   const needsLauncher = requestUnavailable()
   useEffect(() => {
-    if (!enabled || shared || needsLauncher) return
+    if (!enabled || !canRead || needsLauncher) return
     const controller = new AbortController()
     let timer = 0
     async function refresh() {
       try {
-        const response = await fetch(requestApi(boardId), {
-          headers: boardReviewHeaders(), cache: 'no-store',
+        const response = await fetch(requestApi(boardId) + (shared ? '/mine' : ''), {
+          headers: { ...boardReviewHeaders(), ...(shared && authorHeaders()) }, cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         })
         if (!response.ok) {
@@ -152,9 +155,9 @@ export function useAgentReceipts(boardId: string, enabled: boolean) {
     }
     void refresh()
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [boardId, needsLauncher, enabled])
+  }, [boardId, canRead, needsLauncher, enabled])
 
-  return { receipts, needsLauncher, error }
+  return { receipts: canRead ? receipts : undefined, needsLauncher, error: canRead && error }
 }
 
 export function linkedConversation(item: Receipt, objects: CanvasObject[]) {
@@ -184,13 +187,14 @@ export function AgentHistory({ board, onClose, onThread, onReview, hasThread }: 
     if (onReview && hasThread(object.id, thread)) return () => onReview(object.id, thread)
   }
   const close = useRef<HTMLButtonElement>(null)
-  const { receipts, needsLauncher, error } = useAgentReceipts(board.id, true)
+  const { receipts, needsLauncher, error } = useAgentReceipts(board, true)
   useLayoutEffect(() => { close.current?.focus({ preventScroll: true }) }, [])
   return <section data-agent-panel className="agent-request agent-history" aria-label="Recent requests"
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose() } }}>
     <header className="agent-request-header"><h2 className="inbox-heading">Recent requests</h2>
       <IconButton ref={close} icon="close" label="Close recent requests" onClick={onClose} />
     </header>
+    {shared && <p>Shows only requests sent from this browser.</p>}
     {needsLauncher ? <p>Open with <code>scena board open {board.id}</code> to view your requests.</p> :
       error && !receipts ? <p role="status">Could not load requests. Retrying…</p> :
       !receipts ? <p role="status">Loading requests…</p> :
@@ -423,7 +427,8 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
     update({ ...draft, attempt: payload, feedback: unconfirmed })
     try {
       const response = await fetch(requestApi(board.id), {
-        method: 'POST', headers: { ...boardReviewHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+        method: 'POST', headers: { ...boardReviewHeaders(), ...authorHeaders(), 'Content-Type': 'application/json',
+          ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
         signal: AbortSignal.timeout(12000), body: JSON.stringify(payload),
       })
       if (response.ok) {

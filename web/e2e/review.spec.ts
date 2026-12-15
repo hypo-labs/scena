@@ -36,7 +36,7 @@ function openReview(html: string) {
     const stdout = execFileSync(binary, ['open', '--no-browser', source], cliOptions)
     const launcher = stdout.split('\n').find(line => line.startsWith('file://'))
     if (!launcher) throw new Error('Scena did not print a file:// launcher')
-    return { launcher, source, dispose, cli: (...args: string[]) => execFileSync(binary, args, cliOptions) }
+    return { launcher, source, profile, dispose, cli: (...args: string[]) => execFileSync(binary, args, cliOptions) }
   } catch (error) {
     dispose()
     throw error
@@ -1069,13 +1069,26 @@ test('switches canvas roles when a new Tailnet link opens in the same tab', asyn
   }
 })
 
-test('a Tailnet commenter sends the visible preview to the owner without access to the inbox', async ({ page }) => {
-  test.skip(process.env.SCENA_TEST_TAILNET !== '1', 'requires an active Tailscale connection')
+test('a Tailnet commenter tracks requests from the browser that sent them', async ({ page, browser, request }) => {
   const review = openReview(fixture)
+  const other = await browser.newPage()
   try {
     const { id } = JSON.parse(review.cli('board', 'create', 'Remote design review'))
     review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0')
-    const { ip_url } = JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', 'commenter'))
+    const owner = JSON.parse(readFileSync(join(review.profile, 'owner.json'), 'utf8')) as { port: number, token: string }
+    const origin = 'http://127.0.0.1:' + owner.port
+    const headers = { Authorization: 'Bearer ' + owner.token }
+    const api = origin + '/api/boards/' + id
+    const { version } = await (await request.get(api, { headers })).json()
+    expect((await request.post(api, { headers, data: { version, put: [{
+      id: 'discussion', kind: 'thread', x: 20, y: 20, w: 24, h: 24,
+      messages: [{ name: 'Reviewer', text: 'Discuss the preview' }],
+    }] } })).ok()).toBe(true)
+    const exposed = await request.post(origin + '/owner/boards/' + id + '/tailnet?role=commenter', {
+      headers, data: { ip: '127.0.0.1' },
+    })
+    expect(exposed.ok()).toBe(true)
+    const { ip_url } = await exposed.json()
     await page.goto(ip_url)
     const card = page.locator('.canvas-artifact')
     await expect(card.locator('iframe')).toBeVisible()
@@ -1087,13 +1100,47 @@ test('a Tailnet commenter sends the visible preview to the owner without access 
     await page.getByLabel('Request message').fill('Check the heading')
     await page.getByRole('button', { name: 'Send request', exact: true }).click()
     await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Recent requests' })).toHaveCount(0)
     const { requests } = JSON.parse(review.cli('board', 'requests', 'list', id))
     expect(requests).toHaveLength(1)
     const detail = JSON.parse(review.cli('board', 'requests', 'show', requests[0].request))
     expect(detail.objects[0].revision).toBe(revision)
     expect(detail.message).toBe('Check the heading')
+    await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+    const discussion = page.getByRole('complementary', { name: /Canvas thread/ })
+    await discussion.getByRole('button', { name: 'Send to agent' }).click()
+    const sent = page.waitForResponse(response => response.request().method() === 'POST' &&
+      response.url().endsWith('/api/boards/' + id + '/requests'))
+    await discussion.getByRole('button', { name: 'Send request', exact: true }).click()
+    expect((await sent).status()).toBe(202)
+
+    await page.reload()
+    await page.getByRole('button', { name: 'Recent requests', exact: true }).click()
+    const history = page.getByRole('region', { name: 'Recent requests' })
+    await expect(history.getByText('Shows only requests sent from this browser.')).toBeVisible()
+    await expect(history.getByText('Check the heading')).toBeVisible()
+    review.cli('board', 'requests', 'start', requests[0].request)
+    await expect(history.getByText('In progress', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await history.getByRole('button', { name: 'Close recent requests' }).click()
+    await page.getByRole('button', { name: 'Threads', exact: true }).click()
+    const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
+    const loaded = page.waitForResponse(response => response.url().endsWith('/requests/mine'))
+    await inbox.getByRole('button', { name: 'Filter by agent' }).click()
+    expect((await loaded).status()).toBe(200)
+    await expect(inbox.getByRole('button', { name: /Discuss the preview/ })).toBeVisible()
+
+    await other.goto(ip_url)
+    await other.getByRole('button', { name: 'Recent requests', exact: true }).click()
+    await expect(other.getByRole('region', { name: 'Recent requests' }).getByText('No requests yet.')).toBeVisible()
+    await other.getByRole('button', { name: 'Close recent requests' }).click()
+    await other.getByRole('button', { name: 'Threads', exact: true }).click()
+    const otherInbox = other.getByRole('complementary', { name: 'Canvas inbox' })
+    await expect(otherInbox.getByRole('button', { name: /Discuss the preview/ })).toBeVisible()
+    const otherLoaded = other.waitForResponse(response => response.url().endsWith('/requests/mine'))
+    await otherInbox.getByRole('button', { name: 'Filter by agent' }).click()
+    expect((await otherLoaded).status()).toBe(200)
+    await expect(otherInbox.getByText('No open threads.')).toBeVisible()
   } finally {
+    await other.close()
     review.dispose()
   }
 })

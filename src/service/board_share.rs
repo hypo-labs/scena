@@ -145,8 +145,10 @@ async fn admit(
     let has_token = credential_role.is_some();
     let send_request = req.method() == Method::POST
         && (path == format!("{api}/requests") || path == format!("{api}/requests/context"));
+    let read_own_requests = req.method() == Method::GET && path == format!("{api}/requests/mine");
     let board_request = path == api
         || send_request
+        || read_own_requests
         || path == format!("{api}/images")
         || path
             .strip_prefix(&format!("{api}/images/"))

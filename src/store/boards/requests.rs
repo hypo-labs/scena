@@ -259,6 +259,28 @@ fn sender_account(principal: Option<&Principal>, shared: bool) -> &str {
     }
 }
 
+pub(crate) fn shared_author_key(board: &str, browser_key: Uuid) -> String {
+    format!(
+        "{:x}",
+        Sha256::digest(format!("board-request:{board}:{browser_key}"))
+    )
+}
+
+pub(crate) async fn record_shared_author(
+    conn: &mut SqliteConnection,
+    board: &str,
+    id: &str,
+    author: &str,
+) -> Result<()> {
+    sqlx::query("INSERT INTO board_request_authors(board_id,id,browser_key_hash) VALUES(?,?,?)")
+        .bind(board)
+        .bind(id)
+        .bind(author)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 type Visibility = HashMap<String, bool>;
 
 async fn can_read(
@@ -309,6 +331,7 @@ pub(crate) async fn retry(
     shared: bool,
     board: &str,
     input: &Input,
+    shared_author: Option<&str>,
 ) -> Result<Option<Receipt>> {
     let row: Option<Row> = sqlx::query_as(
         "SELECT id,sender,input,reviews,created_at,acknowledged_at,state FROM board_requests
@@ -323,6 +346,18 @@ pub(crate) async fn retry(
     let Some(row) = row else {
         return Ok(None);
     };
+    if shared {
+        let author: Option<String> = sqlx::query_scalar(
+            "SELECT browser_key_hash FROM board_request_authors WHERE board_id=? AND id=?",
+        )
+        .bind(board)
+        .bind(&row.id)
+        .fetch_optional(&mut *conn)
+        .await?;
+        if author.as_deref() != shared_author {
+            return Err(StoreError::Forbidden);
+        }
+    }
     if !can_read(conn, sender, &row.reviews, &mut Visibility::new()).await? {
         return Err(StoreError::NotFound);
     }
@@ -685,6 +720,36 @@ pub(crate) async fn list(
     .bind(account(principal))
     .fetch_all(&mut *conn)
     .await?;
+    receipts(conn, principal, board, account(principal), rows).await
+}
+
+pub(crate) async fn list_mine(
+    conn: &mut SqliteConnection,
+    board: &str,
+    author: &str,
+) -> Result<Vec<Receipt>> {
+    let rows = sqlx::query_as(
+        "SELECT id,sender,input,reviews,created_at,acknowledged_at,state,agent_name FROM board_requests
+         JOIN board_request_authors USING(board_id,id)
+         LEFT JOIN board_request_progress USING(board_id,id)
+         WHERE board_id=? AND sender=? AND browser_key_hash=?
+         ORDER BY acknowledged_at IS NOT NULL, acknowledged_at DESC, sequence",
+    )
+    .bind(board)
+    .bind(TAILNET_SENDER)
+    .bind(author)
+    .fetch_all(&mut *conn)
+    .await?;
+    receipts(conn, None, board, TAILNET_SENDER, rows).await
+}
+
+async fn receipts(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    board: &str,
+    viewer: &str,
+    rows: Vec<Row>,
+) -> Result<Vec<Receipt>> {
     let mut result = Vec::new();
     let mut cache = Visibility::new();
     for row in rows {
@@ -694,7 +759,7 @@ pub(crate) async fn list(
                 .message
                 .take()
                 .map(|text| text.chars().take(180).collect());
-            let mut receipt = row.receipt(conn, board, input, account(principal)).await?;
+            let mut receipt = row.receipt(conn, board, input, viewer).await?;
             receipt.message_preview = preview;
             result.push(receipt);
         }
@@ -1034,6 +1099,7 @@ mod tests {
             false,
             &board.id,
             &send_input(version, attempt, &before.key),
+            None,
         )
         .await
         .unwrap()

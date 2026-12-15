@@ -2770,6 +2770,164 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
 }
 
 #[test]
+fn tailnet_request_history_requires_the_browser_that_sent_each_request() {
+    let profile = Profile::new();
+    let (host, _) = url(profile.open(&profile.fixture()));
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let owner_headers = format!(
+        "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+        owner["token"].as_str().unwrap()
+    );
+    let (status, body) = request_body(
+        &host,
+        "POST",
+        "/api/boards",
+        &host,
+        &owner_headers,
+        r#"{"title":"Private receipts"}"#,
+    );
+    assert!(status.starts_with("HTTP/1.1 201"), "{status}");
+    let board: Value = serde_json::from_str(&body).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let share = |role| {
+        let (status, body) = request_body(
+            &host,
+            "POST",
+            &format!("/owner/boards/{id}/tailnet?role={role}"),
+            &host,
+            &owner_headers,
+            r#"{"ip":"127.0.0.1"}"#,
+        );
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        let link: Value = serde_json::from_str(&body).unwrap();
+        url::Url::parse(link["ip_url"].as_str().unwrap()).unwrap()
+    };
+    let link = share("commenter");
+    let peer = link.authority();
+    let headers = |link: &url::Url| {
+        format!(
+            "X-Scena-Board: {}\r\nOrigin: http://{peer}\r\nContent-Type: application/json\r\n",
+            link.fragment().unwrap()
+        )
+    };
+    let cli = headers(&link);
+    let alice_key = uuid::Uuid::new_v4();
+    let bob_key = uuid::Uuid::new_v4();
+    let alice = format!("{cli}X-Scena-Author: {alice_key}\r\n");
+    let bob = format!("{}X-Scena-Author: {bob_key}\r\n", headers(&share("editor")));
+    let viewer = format!(
+        "{}X-Scena-Author: {alice_key}\r\n",
+        headers(&share("viewer"))
+    );
+    let requests = format!("/api/boards/{id}/requests");
+    let mine = format!("{requests}/mine");
+    let payload = |message| {
+        json!({"attempt":uuid::Uuid::new_v4(),"version":board["version"],
+            "region":{"x":0,"y":0,"w":24,"h":24},"message":message})
+        .to_string()
+    };
+    let send =
+        |headers: &str, data: &str| request_body(peer, "POST", &requests, peer, headers, data);
+    let accepted = |(status, body): (String, String)| {
+        assert!(status.starts_with("HTTP/1.1 202"), "{status} {body}");
+        serde_json::from_str::<Value>(&body).unwrap()
+    };
+    let legacy_payload = payload("CLI request");
+    let legacy = accepted(send(&cli, &legacy_payload));
+    assert_eq!(accepted(send(&cli, &legacy_payload))["id"], legacy["id"]);
+    let alice_payload = payload("Alice request");
+    let alice_receipt = accepted(send(&alice, &alice_payload));
+    let alice_id = alice_receipt["id"].as_str().unwrap();
+    // Use the same role credential as Alice to verify the browser keys isolate receipts.
+    let bob_commenter = format!("{cli}X-Scena-Author: {bob_key}\r\n");
+    let bob_receipt = accepted(send(&bob_commenter, &payload("Bob request")));
+    for (headers, data) in [
+        (&bob_commenter, &alice_payload),
+        (&cli, &alice_payload),
+        (&alice, &legacy_payload),
+    ] {
+        let (status, body) = send(headers, data);
+        assert!(status.starts_with("HTTP/1.1 403"), "{status} {body}");
+    }
+    assert_eq!(accepted(send(&alice, &alice_payload))["id"], alice_id);
+    let read = |headers| request(peer, "GET", &mine, peer, headers);
+    let duplicate_proof = format!("{alice}X-Scena-Author: {alice_key}\r\n");
+    let no_link = format!("X-Scena-Author: {alice_key}\r\n");
+    for headers in [&no_link, &cli, &viewer, &duplicate_proof] {
+        assert!(read(headers).0.starts_with("HTTP/1.1 403"));
+    }
+    let list = |headers, expected: &Value, state: &str, message: &str| {
+        let (status, body) = read(headers);
+        assert!(status.starts_with("HTTP/1.1 200"), "{status} {body}");
+        assert!(
+            status
+                .to_ascii_lowercase()
+                .contains("cache-control: no-store")
+        );
+        assert!(!body.contains(&alice_key.to_string()));
+        assert!(!body.contains(link.fragment().unwrap()));
+        let list: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(list["schema_version"], 1);
+        let rows = list["requests"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["id"], expected["id"]);
+        assert_eq!(rows[0]["status"], state);
+        assert_eq!(rows[0]["message_preview"], message);
+        assert_eq!(rows[0]["sent_by_you"], true);
+        assert!(rows[0].get("objects").is_none());
+        assert!(rows[0].get("message").is_none());
+    };
+    list(&alice, &alice_receipt, "queued", "Alice request");
+    list(&bob_commenter, &bob_receipt, "queued", "Bob request");
+    list(&bob, &bob_receipt, "queued", "Bob request");
+    let detail = format!("{requests}/{alice_id}");
+    for path in [&requests, &detail, &format!("{requests}/watch")] {
+        assert!(
+            request(peer, "GET", path, peer, &alice)
+                .0
+                .starts_with("HTTP/1.1 404"),
+            "{path}"
+        );
+    }
+    let progress = format!("{detail}/progress");
+    assert!(
+        request_body(peer, "POST", &progress, peer, &alice, r#""working""#)
+            .0
+            .starts_with("HTTP/1.1 404")
+    );
+    assert!(
+        request_body(
+            &host,
+            "POST",
+            &progress,
+            &host,
+            &owner_headers,
+            r#""working""#
+        )
+        .0
+        .starts_with("HTTP/1.1 204")
+    );
+    list(&alice, &alice_receipt, "working", "Alice request");
+    list(&bob, &bob_receipt, "queued", "Bob request");
+    let (status, body) = request(&host, "GET", &requests, &host, &owner_headers);
+    assert!(status.starts_with("HTTP/1.1 200"), "{status} {body}");
+    let owner_list: Value = serde_json::from_str(&body).unwrap();
+    let owner_rows = owner_list["requests"].as_array().unwrap();
+    assert_eq!(owner_rows.len(), 3);
+    assert!(owner_rows.iter().all(|row| row["sent_by_you"] == false));
+    assert!(
+        request(&host, "GET", &detail, &host, &owner_headers)
+            .0
+            .starts_with("HTTP/1.1 200")
+    );
+    assert!(
+        !request(&host, "GET", &mine, &host, &owner_headers)
+            .0
+            .starts_with("HTTP/1.1 200")
+    );
+}
+
+#[test]
 fn board_artifact_threads_share_the_review_and_check_write_scope() {
     let profile = Profile::new();
     let (host, review) = url(profile.open(&profile.fixture()));
