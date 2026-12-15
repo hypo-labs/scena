@@ -43,7 +43,7 @@ pub(crate) enum BoardCommand {
         #[arg(long, value_enum, default_value = "viewer")]
         role: Role,
     },
-    /// Publish an independent copy of a local board and its artifacts.
+    /// Publish a copy including HTML, board threads and attached screenshots.
     Publish {
         board: Uuid,
         /// Destination organization on an authenticated server.
@@ -832,6 +832,17 @@ async fn publish(
         .as_str()
         .context("missing title in local board")?;
     let mut objects = objects(&snapshot)?.to_vec();
+    let mut screenshots = Vec::new();
+    for item in snapshot["screenshots"].as_array().into_iter().flatten() {
+        let object = item.as_str().context("invalid screenshot reference")?;
+        let path = format!("{}/context/{object}", board_path(board));
+        let png = local.request(Method::GET, &path, None).await?;
+        screenshots.push((object, png));
+    }
+    ensure!(
+        local.read(board).await?["context_key"] == snapshot["context_key"],
+        "board changed while collecting screenshots; retry publication"
+    );
     let mut artifacts = HashMap::new();
     let mut published_reviews = Vec::new();
     let result = async {
@@ -856,21 +867,35 @@ async fn publish(
             };
             object["review"] = json!(published);
         }
-        let destination = Client::Hosted(remote);
-        let created = destination.create(title, organization).await?;
+        let destination = Client::Hosted(remote.clone());
+        let created = destination
+            .post(
+                "/api/boards",
+                json!({
+                    "title":title, "organization_id":organization, "objects":objects,
+                }),
+            )
+            .await?;
         let id = board_id(&created)?;
-        let mut result = if objects.is_empty() {
-            created
-        } else {
-            destination
-                .edit(id, board_version(&created)?, objects, vec![])
+        let mut result = destination.read(id).await?;
+        for (object, png) in screenshots {
+            let key = result["context_key"]
+                .as_str()
+                .context("missing destination context")?;
+            let path = format!("{}/context/{object}", board_path(id));
+            remote
+                .request(Method::POST, &path)
+                .header("content-type", "image/png")
+                .header("x-scena-context", key)
+                .body(png)
+                .send()
                 .await
+                .and_then(reqwest::Response::error_for_status)
                 .with_context(|| {
-                    format!(
-                        "destination board {id} was created before its contents failed to publish"
-                    )
-                })?
-        };
+                    format!("board {id} was created but screenshot {object} failed to publish")
+                })?;
+            result = destination.read(id).await?;
+        }
         result["board_url"] = json!(destination.board_url(id));
         result["published_reviews"] = json!(published_reviews);
         Ok(result)
