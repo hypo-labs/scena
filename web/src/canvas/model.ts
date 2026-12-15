@@ -6,19 +6,22 @@ export type Point = { x: number, y: number }
 export type Bounds = Point & { w: number, h: number }
 export type Camera = Point & { zoom: number }
 
-export const kinds = ['artifact', 'note', 'text', 'draw', 'rect', 'ellipse', 'arrow', 'connection', 'thread'] as const
+export const kinds = ['artifact', 'image', 'frame', 'note', 'text', 'draw', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'thread'] as const
 export type Kind = typeof kinds[number]
 export type Message = { id?: string, name: string, text: string }
 export type CanvasObject = Bounds & {
   id: string
   kind: Kind
   review?: string
+  image?: string
   text?: string
   points?: [number, number][]
   color?: string
   from?: string
   to?: string
   anchor?: string
+  frame?: string
+  group?: string
   revision?: string
   messages?: Message[]
   resolved?: boolean
@@ -31,6 +34,9 @@ export type Presence = {
   y?: number
   selection?: string[]
   camera?: Camera
+  agent_label?: string
+  can_receive?: boolean
+  busy?: boolean
   activity?: string
 }
 export type Board = {
@@ -66,8 +72,9 @@ function message(value: unknown): value is Message {
 function validObject(value: unknown): value is CanvasObject {
   return isRecord(value) && typeof value.id === 'string' && kinds.some(kind => kind === value.kind) &&
     finite(value.x) && finite(value.y) && finite(value.w) && finite(value.h) && value.w >= 0 && value.h >= 0 &&
-    [value.review, value.text, value.color, value.from, value.to, value.anchor, value.revision]
+    [value.review, value.text, value.color, value.from, value.to, value.anchor, value.frame, value.group, value.revision]
       .every(item => item === undefined || typeof item === 'string') &&
+    (value.kind === 'image' ? typeof value.image === 'string' && /^[0-9a-f]{64}$/.test(value.image) : value.image === undefined) &&
     (value.points === undefined || Array.isArray(value.points) && value.points.every(pair)) &&
     (value.messages === undefined || Array.isArray(value.messages) && value.messages.every(message)) &&
     (value.resolved === undefined || typeof value.resolved === 'boolean')
@@ -80,6 +87,7 @@ function validPresence(value: unknown): value is Presence {
     (value.x === undefined || finite(value.x)) && (value.y === undefined || finite(value.y)) &&
     (value.selection === undefined || Array.isArray(value.selection) && value.selection.every(id => typeof id === 'string')) &&
     (value.camera === undefined || validCamera(value.camera)) &&
+    (value.busy === undefined || typeof value.busy === 'boolean') &&
     (value.activity === undefined || typeof value.activity === 'string')
 }
 

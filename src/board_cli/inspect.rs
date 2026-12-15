@@ -60,6 +60,20 @@ impl Bounds {
         }
     }
 
+    fn intersection(self, other: Self) -> Option<Self> {
+        if !self.intersects(other) {
+            return None;
+        }
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        Some(Self {
+            x,
+            y,
+            width: (self.x + self.width).min(other.x + other.width) - x,
+            height: (self.y + self.height).min(other.y + other.height) - y,
+        })
+    }
+
     fn pad(self, world_units: f64) -> Self {
         Self {
             x: self.x - world_units,
@@ -98,13 +112,38 @@ fn world_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) ->
         width: number(item, "w"),
         height: number(item, "h"),
     };
-    if let Some(anchor) = item["anchor"].as_str() {
+    if let Some(anchor) = container_id(item) {
         let anchor = world_bounds(board, find_object(board, anchor)?, ancestors)?;
         bounds.x += anchor.x;
         bounds.y += anchor.y;
     }
     ancestors.remove(id);
     Ok(bounds)
+}
+
+fn container_id(item: &Value) -> Option<&str> {
+    item["anchor"].as_str().or_else(|| item["frame"].as_str())
+}
+
+fn clipped_bounds(board: &Value, item: &Value, bounds: Bounds) -> Result<Option<Bounds>> {
+    if matches!(item["kind"].as_str(), Some("thread" | "connection"))
+        || item["from"].is_string()
+        || item["to"].is_string()
+    {
+        return Ok(Some(bounds));
+    }
+    let mut parent = container_id(item);
+    let mut seen = HashSet::new();
+    while let Some(id) = parent {
+        ensure!(seen.insert(id), "cyclic board links at object {id}");
+        let current = find_object(board, id)?;
+        if current["kind"] == "frame" {
+            let frame = world_bounds(board, current, &mut HashSet::new())?;
+            return Ok(bounds.intersection(frame));
+        }
+        parent = container_id(current);
+    }
+    Ok(Some(bounds))
 }
 
 pub(super) fn object_center(board: &Value, id: &str) -> Result<(f64, f64)> {
@@ -129,25 +168,25 @@ pub(super) fn detach_thread(snapshot: &Value, thread: &Value) -> Result<Value> {
 
 fn object_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) -> Result<Bounds> {
     let bounds = world_bounds(board, item, ancestors)?;
-    if item["kind"] != "arrow" && item["kind"] != "connection" {
+    if !matches!(item["kind"].as_str(), Some("arrow" | "line" | "connection")) {
         return Ok(bounds);
     }
     let from = line_target(board, item, "from", ancestors)?;
     let to = line_target(board, item, "to", ancestors)?;
     let fixed_start = line_point(item, 0, bounds, (0.0, 0.0));
     let fixed_end = line_point(item, 1, bounds, (bounds.width, bounds.height));
-    let start = from.map_or(fixed_start, |(shape, ellipse)| {
+    let start = from.map_or(fixed_start, |(shape, kind)| {
         port(
             shape,
             to.map_or(fixed_end, |(bounds, _)| center(bounds)),
-            ellipse,
+            kind,
         )
     });
-    let end = to.map_or(fixed_end, |(shape, ellipse)| {
+    let end = to.map_or(fixed_end, |(shape, kind)| {
         port(
             shape,
             from.map_or(fixed_start, |(bounds, _)| center(bounds)),
-            ellipse,
+            kind,
         )
     });
     Ok(Bounds {
@@ -158,19 +197,19 @@ fn object_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) -
     })
 }
 
-fn line_target(
-    board: &Value,
+fn line_target<'a>(
+    board: &'a Value,
     item: &Value,
     key: &str,
     ancestors: &mut HashSet<String>,
-) -> Result<Option<(Bounds, bool)>> {
+) -> Result<Option<(Bounds, &'a str)>> {
     item[key]
         .as_str()
         .map(|id| {
             let target = find_object(board, id)?;
             Ok((
                 world_bounds(board, target, ancestors)?,
-                target["kind"] == "ellipse",
+                target["kind"].as_str().unwrap_or_default(),
             ))
         })
         .transpose()
@@ -191,16 +230,16 @@ fn center(bounds: Bounds) -> (f64, f64) {
     )
 }
 
-fn port(bounds: Bounds, (target_x, target_y): (f64, f64), ellipse: bool) -> (f64, f64) {
+fn port(bounds: Bounds, (target_x, target_y): (f64, f64), kind: &str) -> (f64, f64) {
     let (x, y) = center(bounds);
     let dx = target_x - x;
     let dy = target_y - y;
     let rx = dx / (bounds.width / 2.0).max(1.0);
     let ry = dy / (bounds.height / 2.0).max(1.0);
-    let factor = if ellipse {
-        rx.hypot(ry)
-    } else {
-        rx.abs().max(ry.abs())
+    let factor = match kind {
+        "ellipse" => rx.hypot(ry),
+        "diamond" => rx.abs() + ry.abs(),
+        _ => rx.abs().max(ry.abs()),
     };
     if factor > 0.0 {
         (x + dx / factor, y + dy / factor)
@@ -265,7 +304,11 @@ fn area_for(board: &Value, area: &Area) -> Result<(Bounds, Vec<String>)> {
     let mut combined: Option<Bounds> = None;
     for item in items {
         let bounds = object_bounds(board, item, &mut HashSet::new())?;
-        combined = Some(combined.map_or(bounds, |current| current.union(bounds)));
+        let visible = clipped_bounds(board, item, bounds)?
+            .or_else(|| (!selected.is_empty()).then_some(bounds));
+        if let Some(bounds) = visible {
+            combined = Some(combined.map_or(bounds, |current| current.union(bounds)));
+        }
     }
     Ok((
         combined.map_or(fallback, |bounds| bounds.pad(24.0)),
@@ -333,6 +376,9 @@ pub(super) async fn run(
     let mut expected_cards = BTreeMap::new();
     for item in objects(&snapshot)? {
         let item_bounds = object_bounds(&snapshot, item, &mut HashSet::new())?;
+        let Some(item_bounds) = clipped_bounds(&snapshot, item, item_bounds)? else {
+            continue;
+        };
         if item_bounds.intersects(viewport) {
             if item["kind"] == "artifact" {
                 let id = item["id"].as_str().context("missing board object ID")?;
@@ -576,6 +622,44 @@ mod tests {
         assert_eq!(
             bounds.json(),
             json!({"x":86.0,"y":196.0,"width":98.0,"height":128.0})
+        );
+    }
+
+    #[test]
+    fn framed_content_uses_world_coordinates_and_cascades_on_removal() {
+        let board = json!({"objects": [
+            {"id":"frame","kind":"frame","x":100,"y":200,"w":300,"h":300},
+            {"id":"artifact","kind":"artifact","x":30,"y":20,"w":100,"h":100,"frame":"frame"},
+            {"id":"line","kind":"line","x":10,"y":15,"w":60,"h":2,"anchor":"artifact","points":[[0,2],[60,0]]},
+            {"id":"thread","kind":"thread","x":5,"y":6,"w":24,"h":24,"anchor":"line"},
+        ]});
+        let line = find_object(&board, "line").unwrap();
+        let bounds = object_bounds(&board, line, &mut HashSet::new()).unwrap();
+        assert_eq!(
+            bounds.json(),
+            json!({"x":140.0,"y":235.0,"width":60.0,"height":2.0})
+        );
+
+        let (detached, removed) = super::super::removal_set(&board, vec!["frame".into()]).unwrap();
+        assert_eq!(removed, ["frame", "artifact", "line"]);
+        assert_eq!(
+            detached,
+            vec![json!({"id":"thread","kind":"thread","x":145.0,"y":241.0,"w":24,"h":24})]
+        );
+    }
+
+    #[test]
+    fn framed_content_bounds_match_the_clipped_region() {
+        let board = json!({"objects": [
+            {"id":"frame","kind":"frame","x":100,"y":200,"w":100,"h":100},
+            {"id":"note","kind":"note","x":75,"y":80,"w":50,"h":50,"frame":"frame"},
+        ]});
+        let note = find_object(&board, "note").unwrap();
+        let bounds = object_bounds(&board, note, &mut HashSet::new()).unwrap();
+        let visible = clipped_bounds(&board, note, bounds).unwrap().unwrap();
+        assert_eq!(
+            visible.json(),
+            json!({"x":175.0,"y":280.0,"width":25.0,"height":20.0})
         );
     }
 }

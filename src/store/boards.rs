@@ -64,6 +64,8 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) review: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) image: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     points: Option<Vec<[f64; 2]>>,
@@ -76,6 +78,10 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     anchor: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    frame: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     messages: Option<Vec<Message>>,
@@ -87,11 +93,15 @@ pub(crate) struct Object {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
     Artifact,
+    Image,
+    Frame,
     Note,
     Text,
     Draw,
     Rect,
     Ellipse,
+    Diamond,
+    Line,
     Arrow,
     Connection,
     Thread,
@@ -121,6 +131,7 @@ impl Object {
     fn references(&self) -> impl Iterator<Item = &str> {
         [
             self.anchor.as_deref(),
+            self.frame.as_deref(),
             self.from.as_deref(),
             self.to.as_deref(),
         ]
@@ -149,6 +160,36 @@ impl Object {
             Some(id) => self.kind == Kind::Artifact && Uuid::parse_str(id).is_ok(),
             None => self.kind != Kind::Artifact,
         };
+        let valid_image = match &self.image {
+            Some(digest) => {
+                self.kind == Kind::Image
+                    && digest.len() == 64
+                    && digest
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+            }
+            None => self.kind != Kind::Image,
+        };
+        let valid_frame = if self.kind == Kind::Frame {
+            self.anchor.is_none()
+                && self.frame.is_none()
+                && self.group.is_none()
+                && self.w > 0.0
+                && self.h > 0.0
+                && self
+                    .text
+                    .as_ref()
+                    .is_none_or(|title| title.len() <= 640 && !title.chars().any(char::is_control))
+        } else {
+            (self.frame.is_none()
+                || self.anchor.is_none()
+                    && self.from.is_none()
+                    && self.to.is_none()
+                    && !matches!(self.kind, Kind::Thread | Kind::Connection))
+                && self.group.as_deref().is_none_or(|group| {
+                    self.kind != Kind::Thread && identifier(group) && group != self.id
+                })
+        };
         let valid_endpoints = match self.kind {
             Kind::Connection => self.from.is_some() && self.to.is_some() && self.from != self.to,
             Kind::Arrow => true,
@@ -171,7 +212,7 @@ impl Object {
             }),
             _ => self.messages.is_none() && self.resolved.is_none(),
         };
-        valid_review && valid_endpoints && valid_thread
+        valid_review && valid_image && valid_frame && valid_endpoints && valid_thread
     }
 }
 
@@ -430,6 +471,13 @@ fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
             return Err(StoreError::Invalid);
         }
         let object = objects.get(id).ok_or(StoreError::Invalid)?;
+        if let Some(frame) = object.frame.as_deref()
+            && !objects
+                .get(frame)
+                .is_some_and(|target| target.kind == Kind::Frame)
+        {
+            return Err(StoreError::Invalid);
+        }
         for reference in object.references() {
             visit(reference, objects, visiting, finished)?;
         }
@@ -794,4 +842,49 @@ pub(super) async fn recover(
         return Err(StoreError::NotFound);
     }
     access::audit(conn, principal, board, "board_recover_management", user).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn object(id: &str, kind: &str) -> Object {
+        serde_json::from_value(json!({"id":id,"kind":kind,"x":0,"y":0,"w":10,"h":10})).unwrap()
+    }
+
+    #[test]
+    fn frame_membership_references_only_frames() {
+        let frame = object("frame", "frame");
+        let mut child = object("child", "line");
+        child.frame = Some(frame.id.clone());
+        child.group = Some("group".into());
+        assert!(frame.valid() && child.valid());
+        let mut objects = HashMap::from([(frame.id.as_str(), &frame), (child.id.as_str(), &child)]);
+        assert!(validate_references(&objects).is_ok());
+        objects.remove("frame");
+        assert!(validate_references(&objects).is_err());
+        let shape = object("frame", "diamond");
+        objects.insert(shape.id.as_str(), &shape);
+        assert!(validate_references(&objects).is_err());
+
+        child.anchor = Some("other".into());
+        assert!(!child.valid());
+        let mut nested = object("nested", "frame");
+        nested.frame = Some(frame.id);
+        assert!(!nested.valid());
+    }
+
+    #[test]
+    fn only_images_require_a_canonical_digest() {
+        let mut image = object("image", "image");
+        assert!(!image.valid());
+        image.image = Some("a9".repeat(32));
+        assert!(image.valid());
+        image.image = Some("A9".repeat(32));
+        assert!(!image.valid());
+        let mut line = object("line", "line");
+        line.image = Some("a9".repeat(32));
+        assert!(!line.valid());
+    }
 }

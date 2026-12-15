@@ -837,7 +837,7 @@ fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<(Vec<Value>,
     while index < remove.len() {
         let id = remove[index].clone();
         for item in items {
-            let attached = ["from", "to", "anchor"]
+            let attached = ["from", "to", "anchor", "frame"]
                 .iter()
                 .any(|key| item[key].as_str() == Some(&id));
             if attached

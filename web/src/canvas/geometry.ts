@@ -26,7 +26,7 @@ export function rectFrom(a: Point, b: Point): Bounds {
 
 export function worldBounds(object: CanvasObject, objects: Map<string, CanvasObject>): Bounds {
   let { x, y } = object
-  let next = object.anchor
+  let next = object.anchor ?? object.frame
   const seen = new Set([object.id])
   while (next && !seen.has(next)) {
     seen.add(next)
@@ -34,7 +34,7 @@ export function worldBounds(object: CanvasObject, objects: Map<string, CanvasObj
     if (!anchor) break
     x += anchor.x
     y += anchor.y
-    next = anchor.anchor
+    next = anchor.anchor ?? anchor.frame
   }
   return { x, y, w: object.w, h: object.h }
 }
@@ -43,13 +43,15 @@ function center(bounds: Bounds): Point {
   return { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }
 }
 
-function port(bounds: Bounds, target: Point, ellipse: boolean): Point {
+function port(bounds: Bounds, target: Point, kind?: CanvasObject['kind']): Point {
   const mid = center(bounds)
   const dx = target.x - mid.x
   const dy = target.y - mid.y
   const xRadius = Math.max(bounds.w / 2, 1)
   const yRadius = Math.max(bounds.h / 2, 1)
-  const factor = ellipse ? Math.hypot(dx / xRadius, dy / yRadius) : Math.max(Math.abs(dx / xRadius), Math.abs(dy / yRadius))
+  const x = Math.abs(dx / xRadius)
+  const y = Math.abs(dy / yRadius)
+  const factor = kind === 'ellipse' ? Math.hypot(x, y) : kind === 'diamond' ? x + y : Math.max(x, y)
   return factor ? { x: mid.x + dx / factor, y: mid.y + dy / factor } : mid
 }
 
@@ -61,18 +63,52 @@ export function lineEnds(object: CanvasObject, bounds: Bounds, objects: Map<stri
   const [a, b] = object.points ?? []
   const fixedA = { x: bounds.x + (a?.[0] ?? 0), y: bounds.y + (a?.[1] ?? 0) }
   const fixedB = { x: bounds.x + (b?.[0] ?? bounds.w), y: bounds.y + (b?.[1] ?? bounds.h) }
-  const startPoint = from ? port(from, to ? center(to) : fixedB, start?.kind === 'ellipse') : fixedA
-  const endPoint = to ? port(to, from ? center(from) : fixedA, end?.kind === 'ellipse') : fixedB
+  const startPoint = from ? port(from, to ? center(to) : fixedB, start?.kind) : fixedA
+  const endPoint = to ? port(to, from ? center(from) : fixedA, end?.kind) : fixedB
   return [startPoint, endPoint]
 }
 
 export function line(object: CanvasObject) {
-  return object.kind === 'arrow' || object.kind === 'connection'
+  return object.kind === 'line' || object.kind === 'arrow' || object.kind === 'connection'
 }
 
 export function visibleBounds(object: CanvasObject, objects: Map<string, CanvasObject>) {
   const bounds = worldBounds(object, objects)
   return line(object) ? rectFrom(...lineEnds(object, bounds, objects)) : bounds
+}
+
+export function clippingFrame(object: CanvasObject, objects: Map<string, CanvasObject>) {
+  if (object.kind === 'thread' || object.kind === 'connection' || object.from || object.to) return
+  const seen = new Set([object.id])
+  let parent = object.anchor ?? object.frame
+  while (parent && !seen.has(parent)) {
+    const item = objects.get(parent)
+    if (!item) return
+    if (item.kind === 'frame') return item
+    seen.add(parent)
+    parent = item.anchor ?? item.frame
+  }
+}
+
+export function clippedBounds(object: CanvasObject, objects: Map<string, CanvasObject>): Bounds | undefined {
+  const bounds = visibleBounds(object, objects)
+  const frame = clippingFrame(object, objects)
+  if (!frame) return bounds
+  if (!intersects(frame, bounds)) return
+  const x = Math.max(bounds.x, frame.x)
+  const y = Math.max(bounds.y, frame.y)
+  return { x, y, w: Math.min(bounds.x + bounds.w, frame.x + frame.w) - x,
+    h: Math.min(bounds.y + bounds.h, frame.y + frame.h) - y }
+}
+
+export function frameClipPath(bounds: Bounds, frame?: Bounds) {
+  if (!frame || bounds.x >= frame.x && bounds.y >= frame.y &&
+    bounds.x + bounds.w <= frame.x + frame.w && bounds.y + bounds.h <= frame.y + frame.h) return
+  const left = frame.x - bounds.x
+  const top = frame.y - bounds.y
+  const right = left + frame.w
+  const bottom = top + frame.h
+  return `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`
 }
 
 export function intersects(a: Bounds, b: Bounds) {
@@ -97,7 +133,7 @@ export function dependentIds(objects: CanvasObject[], ids: string[]) {
     added = false
     for (const object of objects) {
       if (removed.has(object.id)) continue
-      if ([object.anchor, object.from, object.to].some(id => id && removed.has(id))) {
+      if ([object.anchor, object.frame, object.from, object.to].some(id => id && removed.has(id))) {
         removed.add(object.id)
         added = true
       }

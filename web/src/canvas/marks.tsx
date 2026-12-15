@@ -1,7 +1,7 @@
 import { getStroke } from 'perfect-freehand'
 import { MessageCircle } from 'lucide-react'
-import { cloneElement, type CSSProperties, type ReactElement, type SVGProps } from 'react'
-import { line, lineEnds, visibleBounds, worldBounds } from './geometry'
+import { cloneElement, useId, type CSSProperties, type ReactElement, type SVGProps } from 'react'
+import { clippedBounds, clippingFrame, line, lineEnds, worldBounds } from './geometry'
 import type { Bounds, CanvasObject, Presence } from './model'
 
 const defaultColor = 'var(--margin-action)'
@@ -31,6 +31,10 @@ function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, 
   const color = markColor(object.color)
   if (line(object)) {
     const [start, end] = lineEnds(object, bounds, objects)
+    if (object.kind === 'line') {
+      const d = `M${start.x} ${start.y} L${end.x} ${end.y}`
+      return <g strokeLinecap="round"><path className="canvas-line-hit" d={d} />{outlined(<path d={d} />, color)}</g>
+    }
     const dx = end.x - start.x
     const dy = end.y - start.y
     const length = Math.hypot(dx, dy)
@@ -45,21 +49,31 @@ function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, 
     </g>
   }
   if (object.kind === 'draw') return <Freehand object={object} bounds={bounds} />
+  if (object.kind === 'diamond') return outlined(<polygon fill="transparent"
+    points={`${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}`} />, color)
   if (object.kind === 'rect') return outlined(<rect x={x} y={y} width={w} height={h} rx={4} fill="transparent" />, color)
   return outlined(<ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="transparent" />, color)
 }
 
-export function MarkLayer({ objects, byId, draft, staleRevision }: {
-  objects: CanvasObject[], byId: Map<string, CanvasObject>, draft?: CanvasObject, staleRevision: (object: CanvasObject) => boolean
+export function MarkLayer({ objects, byId, draft, moving, staleRevision }: {
+  objects: CanvasObject[], byId: Map<string, CanvasObject>, draft?: CanvasObject, moving?: Set<string>, staleRevision: (object: CanvasObject) => boolean
 }) {
-  const marks = objects.filter(object => line(object) || ['draw', 'rect', 'ellipse'].includes(object.kind))
+  const clipId = useId()
+  const marks = objects.filter(object => line(object) || ['draw', 'rect', 'ellipse', 'diamond'].includes(object.kind))
   return <svg className="canvas-marks">
-    {marks.map(object => <g key={object.id} role="graphics-symbol" aria-label={object.kind}
-      data-object={object.id} data-kind={object.kind}>
-      {staleRevision(object) && <title>Created on an earlier artifact revision</title>}
-      <Mark object={object} objects={byId} />
-    </g>)}
-    {draft && <g className="canvas-draft"><Mark object={draft} objects={byId} /></g>}
+    <defs>{objects.filter(object => object.kind === 'frame').map(frame =>
+      <clipPath key={frame.id} id={`${clipId}-${frame.id}`} clipPathUnits="userSpaceOnUse">
+        <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} />
+      </clipPath>)}</defs>
+    {marks.map(object => {
+      const frame = !moving?.has(object.id) && clippingFrame(object, byId)
+      return <g key={object.id} role="graphics-symbol" aria-label={object.kind}
+        data-object={object.id} data-kind={object.kind} clipPath={frame ? `url(#${clipId}-${frame.id})` : undefined}>
+        {staleRevision(object) && <title>Created on an earlier artifact revision</title>}
+        <Mark object={object} objects={byId} />
+      </g>
+    })}
+    {draft && draft.kind !== 'frame' && <g className="canvas-draft"><Mark object={draft} objects={byId} /></g>}
   </svg>
 }
 
@@ -67,20 +81,21 @@ export function ResizeHandle() {
   return <span className="canvas-resize" data-resize aria-hidden="true" />
 }
 
-export function TextCard({ object, bounds, selected, editing, staleRevision, canEdit, onSave, onCancel }: {
+export function TextCard({ object, bounds, selected, editing, staleRevision, canEdit, clipPath, onSave, onCancel }: {
   object: CanvasObject
   bounds: Bounds
   selected: boolean
   editing: boolean
   staleRevision: boolean
   canEdit: boolean
+  clipPath?: string
   onSave: (text: string) => void
   onCancel: () => void
 }) {
   const note = object.kind === 'note'
   return <article className={'canvas-object ' + (note ? 'canvas-note' : 'canvas-text')}
     data-kind={object.kind} data-object={object.id} data-selected={selected || undefined}
-    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h,
+    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath,
       backgroundColor: note && object.color ? `color-mix(in srgb, ${object.color} 45%, #fff9e9)` : undefined }}>
     {editing ? <textarea data-ui aria-label={note ? 'Edit sticky note' : 'Edit text'} autoFocus maxLength={4000}
       defaultValue={object.text} onBlur={event => onSave(event.currentTarget.value)}
@@ -110,7 +125,8 @@ export function personColor(person: Presence) {
   return participantColors[Array.from(person.session).reduce((sum, char) => sum + char.charCodeAt(0), 0) % participantColors.length]!
 }
 export function personName(person: Presence) {
-  return person.name || (person.agent ? 'Agent' : 'Collaborator')
+  if (person.agent && person.agent_label && person.name) return person.agent_label + ' · ' + person.name
+  return person.name || (person.agent ? 'Agent ' + person.session.slice(0, 6) : 'Collaborator')
 }
 
 export function SelectionMarks({ selected, collaborators, objects, canResize }: {
@@ -119,13 +135,14 @@ export function SelectionMarks({ selected, collaborators, objects, canResize }: 
   function outlines(ids: string[], person?: Presence) {
     return ids.flatMap(id => {
       const object = objects.get(id)
-      if (!object || object.kind === 'thread' || !person && ['artifact', 'note', 'text'].includes(object.kind)) return []
-      const bounds = visibleBounds(object, objects)
+      if (!object || object.kind === 'thread' || !person && ['artifact', 'note', 'text', 'frame', 'image'].includes(object.kind)) return []
+      const bounds = clippedBounds(object, objects)
+      if (!bounds) return []
       const color = person && personColor(person)
       const style = { left: bounds.x - 3, top: bounds.y - 3, width: bounds.w + 6, height: bounds.h + 6,
         '--collaborator': color } as CSSProperties
       return [<div key={id} data-object={id} className={person ? 'canvas-remote-selection' : 'canvas-selection'} style={style}>
-        {!person && canResize && (object.kind === 'rect' || object.kind === 'ellipse') && <ResizeHandle />}
+        {!person && canResize && ['rect', 'ellipse', 'diamond'].includes(object.kind) && <ResizeHandle />}
       </div>]
     })
   }
