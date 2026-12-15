@@ -12,7 +12,7 @@ async function thumbnailUrl(review: string, revision: string, signal: AbortSigna
   if (!response.ok) throw Error()
   const result: unknown = await response.json()
   if (!isRecord(result) || typeof result.url !== 'string') throw Error()
-  const url = new URL(result.url)
+  const url = new URL(result.url, location.origin)
   if (url.origin !== origin || url.username || url.password || url.hash ||
       !url.pathname.startsWith('/preview/') || !url.pathname.endsWith('/' + revision)) throw Error()
   return url.href

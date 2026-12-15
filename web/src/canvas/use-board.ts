@@ -1,3 +1,4 @@
+import { shared, shareHeaders } from './share'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { hostedWrite } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
@@ -13,7 +14,7 @@ function localWrite(path: string, payload: object, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(5000)
   return fetch(path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...shareHeaders(), 'Content-Type': 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     body: JSON.stringify(payload),
   })
@@ -55,6 +56,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     const controller = new AbortController()
     const signal = controller.signal
     let timer = 0
+    let source: EventSource | undefined
     let running = false
     let repeated = false
 
@@ -67,7 +69,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
 
     async function snapshot() {
-      const response = await fetch(api, { cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
+      const response = await fetch(api, { headers: shareHeaders(), cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         deny(response.status)
         return
@@ -88,7 +90,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       }
       running = true
       clearTimeout(timer)
-      let delay = pollDelay
+      let delay = source?.readyState === EventSource.OPEN ? 8000 : pollDelay
       try {
         if (!base.current || !queue.current.length) await snapshot()
         for (let patch = queue.current[0]; patch && base.current; patch = queue.current[0]) {
@@ -141,9 +143,16 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
 
     wake.current = () => void sync()
+    if (!capture && !shared) {
+      source = new EventSource(api + '/events')
+      source.onmessage = wake.current
+      source.addEventListener('revoked', wake.current)
+      source.onerror = wake.current
+    }
     window.addEventListener('online', wake.current)
     void sync()
     return () => {
+      source?.close()
       window.removeEventListener('online', wake.current)
       wake.current = () => {}
       controller.abort()
@@ -180,6 +189,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       void fetch(path, {
         method: 'POST',
         headers: {
+          ...shareHeaders(),
           'Content-Type': 'application/json',
           ...(session ? { 'X-Scena-CSRF': session.csrf_token } : {}),
         },

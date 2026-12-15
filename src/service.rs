@@ -1,3 +1,4 @@
+mod board_share;
 mod boards;
 mod guest;
 mod hosted;
@@ -981,6 +982,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             get(async |State(app): State<App>, Path(nonce): Path<String>| app.owner.proof(&nonce)),
         )
         .route("/owner/register", post(register))
+        .route("/owner/boards/{id}/tailnet", post(board_share::expose))
         .route("/owner/reviews/{id}", post(recover))
         .route("/owner/tailnet/{id}", post(expose_tailnet))
         .route("/owner/reviews/{id}/threads", post(comment_as_agent))

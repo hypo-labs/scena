@@ -5,6 +5,8 @@ import { buttonClass, Icon } from '../ui/review-controls'
 import { ArtifactThumbnail } from './artifact-thumbnail'
 import type { ReviewSummary } from './catalog-app'
 
+const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
+
 export function formatTime(iso: string) {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso
@@ -50,9 +52,9 @@ export function ArtifactItem({ item, view }: { item: ReviewSummary, view: 'galle
             <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = artifact }}>
               <Eye size={16} />View artifact
             </Menu.Item>
-            <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = '/api' + artifact + '/export' }}>
+            {!local && <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = '/api' + artifact + '/export' }}>
               <Download size={16} />Download HTML
-            </Menu.Item>
+            </Menu.Item>}
             <div className="border-0 border-t border-solid border-border px-2.5 py-2 text-xs text-muted">
               <div title={revision}>Revision {revision.slice(0, 8)}</div>
               <div title={review}>Review {review.slice(0, 8)}</div>
