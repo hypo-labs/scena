@@ -22,7 +22,7 @@ function localWrite(path: string, payload: object, signal?: AbortSignal) {
 
 export function useBoard(id: string, capture: boolean, session?: Session, onSessionEnded?: () => void) {
   const api = '/api/boards/' + encodeURIComponent(id)
-  const [board, setBoard] = useState<Board>()
+  const [{ board, savedImages }, setSnapshot] = useState<{ board?: Board, savedImages: Set<string> }>(() => ({ savedImages: new Set() }))
   const [online, setOnline] = useState(true)
   const draftKey = draftStorageKey(session?.user.id)
   const [drafts, setDrafts] = useState<string[]>(() => {
@@ -67,7 +67,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       ...current,
       objects: queue.current.reduce(applyChanges, current.objects),
     }
-    setBoard(visible.current)
+    setSnapshot({ board: visible.current, savedImages: new Set(current?.objects.flatMap(object => object.image ?? [])) })
     setPending(queue.current.length > 0)
   }
 
@@ -291,7 +291,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   }
 
   return {
-    board, online, pending, access, notice, history, update, travel, presenceId,
+    board, savedImages, online, pending, access, notice, history, update, travel, presenceId,
     drafts, dismissDraft: () => setDrafts(previous => previous.slice(1)),
     recover: (text: string) => setDrafts(previous => [...previous, text]),
     setNotice, reportConflict: () => setNotice('Someone changed these objects during your edit.'),

@@ -515,7 +515,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             onEdit={() => activateObject(object)} onCancel={() => setEditing(undefined)} onSave={text => saveText(object, text)} />)}
         {gestures.markDraft?.kind === 'frame' && <FrameCard draft object={gestures.markDraft} bounds={gestures.markDraft} />}
         {visibleImages.map(object => <ImageCard clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
-          bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
+          saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
         {!clean && <MarkLayer objects={displayed} byId={byId} moving={new Set(overrides.keys())} draft={gestures.markDraft} staleRevision={staleRevision} />}
         {visibleArtifacts.map(object => <ArtifactCard clipped={clipFor(object) ? clippedBounds(object, byId) ?? null : undefined}

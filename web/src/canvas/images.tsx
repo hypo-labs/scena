@@ -108,14 +108,16 @@ export function useImages(board: string, session: Session | undefined, enabled: 
       pending ? <div className="canvas-status" role="status">Adding images…</div> : null }
 }
 
-export function ImageCard({ board, object, bounds, selected, clipPath, onPhase }: {
+export function ImageCard({ board, object, bounds, selected, clipPath, saved, onPhase }: {
   clipPath?: string
-  board: string, object: CanvasObject, bounds: Bounds, selected: boolean, onPhase: (ready: boolean) => void
+  board: string, object: CanvasObject, bounds: Bounds, selected: boolean, saved: boolean, onPhase: (ready: boolean) => void
 }) {
   const node = useRef<HTMLCanvasElement>(null)
   const [failed, setFailed] = useState(false)
   const phase = useEffectEvent(onPhase)
   useEffect(() => {
+    // The server serves the bitmap once a saved object references its digest.
+    if (!saved) return
     const controller = new AbortController()
     const { signal } = controller
     async function load() {
@@ -134,7 +136,7 @@ export function ImageCard({ board, object, bounds, selected, clipPath, onPhase }
     }
     void load().catch(() => { if (!signal.aborted) { setFailed(true); phase(false) } })
     return () => controller.abort()
-  }, [board, object.image])
+  }, [board, object.image, saved])
   return <div className="canvas-object canvas-image" data-object={object.id} data-kind="image" data-selected={selected || undefined}
     style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
     {failed ? 'Image unavailable' : <canvas ref={node} role="img" aria-label="Canvas image" />}

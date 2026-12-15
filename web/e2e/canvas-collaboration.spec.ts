@@ -159,11 +159,14 @@ test('keeps an uploaded image selectable above an overlapping HTML preview', asy
     const preview = page.locator('[data-object="background"]')
     await expect(preview).toBeVisible()
     const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 96, height: 48 } })
+    await page.route(api, async route => {
+      if (route.request().method() === 'POST') await new Promise(resolve => setTimeout(resolve, 1000))
+      await route.continue()
+    })
     await page.getByLabel('Choose images').setInputFiles({ name: 'overlay.png', mimeType: 'image/png', buffer })
     await expect.poll(async () => (await (await request.get(api)).json()).objects).toHaveLength(2)
-    await page.reload()
     const image = page.getByRole('img', { name: 'Canvas image' })
-    await expect(image).toBeVisible()
+    await expect(image).toHaveJSProperty('width', 96)
     const bounds = (await image.boundingBox())!
     await expect(preview.evaluate((node, point) => {
       const rect = node.getBoundingClientRect()
