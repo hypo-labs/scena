@@ -311,9 +311,13 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
         "INSERT INTO hosted_migrated_artifacts(artifact, organization_id)
         SELECT artifact, ? FROM registrations",
     )
-    .bind(organization_id)
+    .bind(&organization_id)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("UPDATE boards SET org_id=? WHERE org_id IS NULL")
+        .bind(&organization_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
 }

@@ -76,6 +76,7 @@ struct Service {
     shutdown: watch::Sender<bool>,
     tailnet_links: Mutex<HashMap<String, TailnetLink>>,
     shares: guest::Shares,
+    board_presence: boards::PresenceRooms,
 }
 
 struct TailnetLink {
@@ -960,6 +961,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         shutdown,
         tailnet_links: Mutex::new(HashMap::new()),
         shares: guest::Shares::default(),
+        board_presence: boards::PresenceRooms::default(),
     });
     let watcher = app.clone();
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });

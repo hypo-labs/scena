@@ -391,8 +391,12 @@ pub(crate) async fn mutate(
     principal: Option<&Principal>,
     id: &str,
     mut mutation: Mutation,
+    shared_role: Option<ArtifactRole>,
 ) -> Result<Snapshot> {
-    let grant = authorize(conn, principal, id).await?;
+    let mut grant = authorize(conn, principal, id).await?;
+    if let Some(role) = shared_role {
+        grant.role = grant.role.min(role);
+    }
     if grant.role == ArtifactRole::Viewer
         || (grant.role == ArtifactRole::Commenter
             && (!mutation.remove.is_empty() || mutation.put.iter().any(|o| o.kind != Kind::Thread)))
@@ -432,6 +436,10 @@ pub(crate) async fn mutate(
         .iter()
         .map(|object| (object.id.as_str(), object))
         .collect();
+    let existing_reviews: HashSet<_> = previous
+        .values()
+        .filter_map(|object| object.review.as_deref())
+        .collect();
     let mut accessible = visible;
     accessible.extend(mutation.put.iter().map(|object| object.id.clone()));
     let name = if let Some(principal) = principal {
@@ -456,6 +464,9 @@ pub(crate) async fn mutate(
             return Err(StoreError::Invalid);
         }
         if let Some(review) = &object.review {
+            if shared_role.is_some() && !existing_reviews.contains(review.as_str()) {
+                return Err(StoreError::Forbidden);
+            }
             if let Some(principal) = principal {
                 access::authorize(conn, principal, review, access::Action::View).await?;
             } else {
@@ -518,7 +529,9 @@ pub(crate) async fn mutate(
             .execute(&mut *conn)
             .await?;
     }
-    snapshot(conn, principal, id).await
+    let mut snapshot = snapshot(conn, principal, id).await?;
+    snapshot.role = grant.role;
+    Ok(snapshot)
 }
 
 fn update_thread(
@@ -684,4 +697,30 @@ pub(crate) async fn update_grant(
         return Err(StoreError::Invalid);
     }
     access::audit(conn, principal, id, "board_grant", &input.user_id).await
+}
+
+// The organization recovery endpoint checks roster-manager authority before calling this.
+pub(super) async fn recover(
+    conn: &mut SqliteConnection,
+    principal: &Principal,
+    organization: &str,
+    board: &str,
+    user: &str,
+) -> Result<()> {
+    let count = sqlx::query(
+        "INSERT INTO board_grants(board_id,user_id,role,manage)
+         SELECT b.id,m.user_id,'viewer',1 FROM boards b JOIN hosted_memberships m ON m.org_id=b.org_id
+         WHERE b.id=? AND b.org_id=? AND m.user_id=?
+         ON CONFLICT(board_id,user_id) DO UPDATE SET manage=1",
+    )
+    .bind(board)
+    .bind(organization)
+    .bind(user)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if count == 0 {
+        return Err(StoreError::NotFound);
+    }
+    access::audit(conn, principal, board, "board_recover_management", user).await
 }

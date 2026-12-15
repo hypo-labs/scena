@@ -171,6 +171,9 @@ impl Store {
     pub(crate) async fn init_access(&self) -> Result<()> {
         let mut tx = self.access_tx().await?;
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(super::boards::SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -633,10 +636,10 @@ pub(crate) async fn recover(
     let granted=sqlx::query("INSERT INTO artifact_grants(review,user_id,role,manage) SELECT a.review,m.user_id,'viewer',1
        FROM artifact_access a JOIN hosted_memberships m USING(org_id) WHERE a.review=? AND a.org_id=? AND m.user_id=?
        ON CONFLICT(review,user_id) DO UPDATE SET manage=1").bind(review).bind(org).bind(user).execute(&mut *conn).await?.rows_affected();
-    if granted == 0 {
-        return Err(StoreError::NotFound);
+    if granted != 0 {
+        return audit(conn, p, review, "recover_management", user).await;
     }
-    audit(conn, p, review, "recover_management", user).await
+    super::boards::recover(conn, p, org, review, user).await
 }
 
 pub(super) async fn select_organization(

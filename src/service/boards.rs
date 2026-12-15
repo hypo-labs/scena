@@ -1,7 +1,7 @@
 use super::{App, hosted::HostedApp, hosted_auth::HostedAuth};
 use crate::store::{
     Store, StoreError, boards as db,
-    hosted_access::{AccessResult, Tx},
+    hosted_access::{AccessResult, ArtifactRole, Tx},
     hosted_auth::{CredentialKind, Principal},
 };
 use axum::{
@@ -41,23 +41,43 @@ pub(super) fn authenticated(app: Arc<HostedAuth>) -> Router {
     router(Mode::Authenticated(app))
 }
 
-fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
-    let state = Arc::new(BoardServer {
-        mode,
-        presence: Mutex::default(),
-    });
+pub(super) fn scoped_local<S: Clone + Send + Sync + 'static>(app: App) -> Router<S> {
+    shared_routes()
+        .layer(DefaultBodyLimit::max(1024 * 1024))
+        .with_state(board_server(Mode::Local(app)))
+}
+
+fn shared_routes() -> Router<Arc<BoardServer>> {
     Router::new()
-        .route("/api/boards", get(list).post(create))
         .route("/api/boards/{id}", get(snapshot).post(mutate))
         .route("/api/boards/{id}/presence", axum::routing::post(presence))
+}
+
+fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
+    shared_routes()
+        .route("/api/boards", get(list).post(create))
         .route("/api/boards/{id}/access", get(management).post(grant))
         .layer(DefaultBodyLimit::max(1024 * 1024))
-        .with_state(state)
+        .with_state(board_server(mode))
 }
+
+fn board_server(mode: Mode) -> Arc<BoardServer> {
+    let presence = match &mode {
+        Mode::Local(app) => app.board_presence.clone(),
+        _ => PresenceRooms::default(),
+    };
+    Arc::new(BoardServer { mode, presence })
+}
+
+#[derive(Clone, Default)]
+pub(super) struct PresenceRooms(Arc<Mutex<HashMap<String, HashMap<String, Connection>>>>);
+
+#[derive(Clone, Copy)]
+pub(super) struct SharedRole(pub(super) ArtifactRole);
 
 pub(super) struct BoardServer {
     mode: Mode,
-    presence: Mutex<HashMap<String, HashMap<String, Connection>>>,
+    presence: PresenceRooms,
 }
 
 impl BoardServer {
@@ -70,7 +90,10 @@ impl BoardServer {
     }
 }
 
-pub(super) struct BoardClient(pub(super) Option<Principal>);
+pub(super) struct BoardClient(
+    pub(super) Option<Principal>,
+    pub(super) Option<ArtifactRole>,
+);
 
 impl BoardClient {
     pub(super) async fn read(&self, app: &BoardServer) -> AccessResult<Tx> {
@@ -90,7 +113,8 @@ impl FromRequestParts<Arc<BoardServer>> for BoardClient {
         state: &Arc<BoardServer>,
     ) -> Result<Self, Self::Rejection> {
         let Mode::Authenticated(app) = &state.mode else {
-            return Ok(Self(None));
+            let role = parts.extensions.get::<SharedRole>().map(|role| role.0);
+            return Ok(Self(None, role));
         };
         let principal = app
             .authenticate(&parts.headers)
@@ -107,7 +131,7 @@ impl FromRequestParts<Arc<BoardServer>> for BoardClient {
             }
             _ => {}
         }
-        Ok(Self(Some(principal)))
+        Ok(Self(Some(principal), None))
     }
 }
 
@@ -166,7 +190,10 @@ async fn snapshot(
     Path(id): Path<String>,
 ) -> Result<Json<Board>> {
     let mut tx = client.read(&app).await?;
-    let snapshot = db::snapshot(&mut tx, client.0.as_ref(), &id).await?;
+    let mut snapshot = db::snapshot(&mut tx, client.0.as_ref(), &id).await?;
+    if let Some(role) = client.1 {
+        snapshot.role = role;
+    }
     let presence = app.visible_presence(&mut tx, &snapshot).await?;
     Ok(Json(Board { snapshot, presence }))
 }
@@ -178,7 +205,7 @@ async fn mutate(
     Json(input): Json<db::Mutation>,
 ) -> Result<Json<Board>> {
     let mut tx = client.write(&app).await?;
-    let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input).await?;
+    let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input, client.1).await?;
     let presence = app.visible_presence(&mut tx, &snapshot).await?;
     tx.commit().await.map_err(StoreError::from)?;
     Ok(Json(Board { snapshot, presence }))
@@ -284,7 +311,7 @@ impl BoardServer {
         principal: Option<Principal>,
         update: Presence,
     ) -> Result<()> {
-        let mut rooms = self.presence.lock().expect("board presence lock");
+        let mut rooms = self.presence.0.lock().expect("board presence lock");
         let timestamp = Instant::now();
         rooms.retain(|_, entries| {
             entries.retain(|_, entry| timestamp.duration_since(entry.updated) < PRESENCE_TTL);
@@ -337,6 +364,7 @@ impl BoardServer {
     ) -> Result<Vec<Presence>> {
         let connections: Vec<_> = self
             .presence
+            .0
             .lock()
             .expect("board presence lock")
             .get(&snapshot.summary.id)
