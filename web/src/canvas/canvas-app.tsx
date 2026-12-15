@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Bot, Send, Copy, Focus, Frame, Group, Ungroup, Pencil, Maximize, MessageSquare, Minus, MousePointer2,
-  Plus, Redo2, Trash2, Undo2, X,
+  Bot, Check, Clock3, Copy, Focus, Frame, Group, History, Pencil, Maximize, MessageSquare, Minus, MousePointer2,
+  Plus, Redo2, Scan, Send, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
@@ -28,7 +28,8 @@ import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
-import { AgentRequest } from './send-to-agent'
+import { AgentHistory, AgentRequest } from './send-to-agent'
+import type { AgentDraft } from './send-to-agent'
 import { SelectionTools } from './selection-tools'
 import { useCanvasClipboard } from './use-canvas-clipboard'
 import './canvas.css'
@@ -37,6 +38,9 @@ const params = new URLSearchParams(location.search)
 const capture = params.get('capture') === '1'
 const clean = capture && params.get('clean') === '1'
 const empty: CanvasObject[] = []
+type RequestSource = { type: 'selection' | 'area' | 'canvas-thread' } |
+  { type: 'review-thread', thread: string, artifact: string }
+type CanvasRequest = { key: string, source: RequestSource, draft: AgentDraft, opener?: HTMLElement }
 
 function numberParam(name: string, fallback: number) {
   const value = params.get(name)
@@ -53,7 +57,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const source = board?.objects ?? empty
   const canEdit = !capture && board?.role === 'editor'
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
-  const [request, setRequest] = useState<{ selection: string[], initialMessage?: string }>()
+  const [request, setRequest] = useState<CanvasRequest>()
+  const [agentHistory, setAgentHistory] = useState(false)
+  const [agentStatus, setAgentStatus] = useState<{ acknowledged: boolean }>()
+  const requestDrafts = useRef(new Map<string, AgentDraft>())
+  const requestSending = useRef(false)
+  const historyButton = useRef<HTMLButtonElement>(null)
   const [tool, setTool] = useState<Tool>('select')
   const [selection, setSelection] = useState<string[]>([])
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
@@ -98,6 +107,44 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     if (followingView) setCamera(followingView)
     setFollow(undefined)
   }
+
+  function startRequest(source: RequestSource, selection: string[], opener?: HTMLElement, message = '') {
+    if (!board || !canComment || requestSending.current) return
+    const key = JSON.stringify([source, [...selection].sort()])
+    const saved = requestDrafts.current.get(key)
+    setAgentHistory(false)
+    setAgentStatus(undefined)
+    if (source.type === 'area' || source.type === 'selection') interruptFollow()
+    setRequest({ key, source, opener, draft: saved ?? { context: { selection, version: board.version }, message, target: '' } })
+  }
+
+  function updateRequest(key: string, draft: AgentDraft) {
+    requestDrafts.current.set(key, draft)
+    setRequest(current => current?.key === key ? { ...current, draft } : current)
+  }
+
+  function restoreRequestFocus(opener?: HTMLElement) {
+    requestAnimationFrame(() => {
+      if (opener?.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true })
+      else if (!document.querySelector('dialog:modal')) stage.current?.focus({ preventScroll: true })
+    })
+  }
+
+  function closeRequest(current = request, acknowledged?: boolean) {
+    if (!current || (acknowledged === undefined && requestSending.current)) return
+    if (acknowledged !== undefined) {
+      requestDrafts.current.delete(current.key)
+      setAgentStatus({ acknowledged })
+    }
+    setRequest(active => active?.key === current.key ? undefined : active)
+    restoreRequestFocus(current.opener)
+  }
+
+  useEffect(() => {
+    if (!agentStatus) return
+    const timer = window.setTimeout(() => setAgentStatus(undefined), 5500)
+    return () => window.clearTimeout(timer)
+  }, [agentStatus])
 
   function toolChoice(next: Tool) {
     setTool(next)
@@ -342,11 +389,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function closeThread() {
+    if (request?.source.type === 'canvas-thread') setRequest(undefined)
     setThreadId(undefined)
     setThreadTarget(undefined)
   }
 
   function showThread(thread: CanvasObject, reveal = false) {
+    if (request?.source.type === 'canvas-thread' && request.draft.context.selection[0] !== thread.id) setRequest(undefined)
     setThreadTarget(undefined)
     setThreadId(thread.id)
     if (reveal) {
@@ -368,12 +417,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   const key = useEffectEvent((event: KeyboardEvent) => {
-    if (request) {
-      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setRequest(undefined)
+    if (capture || event.defaultPrevented || event.target instanceof HTMLElement &&
+      (event.target.closest('dialog, [role="dialog"], [data-agent-panel]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
+    if (event.key === 'Escape' && request) {
+      event.preventDefault()
+      closeRequest()
       return
     }
-    if (capture || event.defaultPrevented || event.target instanceof HTMLElement &&
-      (event.target.closest('dialog, [role="dialog"]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
     if (focused && event.key !== 'Escape') return
     const pressed = event.key.toUpperCase()
     const command = event.ctrlKey || event.metaKey
@@ -474,6 +524,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice || (sync.pending ? 'Saving…' : '')
   const selectedNote = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
+  const requestEditor = board && canComment && request && <AgentRequest key={request.key} board={board} session={session}
+    draft={request.draft} update={draft => updateRequest(request.key, draft)} objects={byId} view={view} size={size}
+    pending={sync.pending} people={collaborators} onClose={() => closeRequest(request)} onSent={acknowledged => closeRequest(request, acknowledged)}
+    onWorking={working => { requestSending.current = working }}
+    onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
+    threadLabel={request.source.type === 'canvas-thread' ? `Canvas thread #${threadObjects.indexOf(openThread!) + 1}` :
+      request.source.type === 'review-thread' ? 'Review thread' : undefined} />
 
   return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined}>
     {!capture && <header className="canvas-header">
@@ -485,12 +542,17 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
       <Participants people={collaborators} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
-        {canComment && !focused && <button type="button" title="Send to agent" aria-label="Send to agent" className="canvas-send"
-          data-selected={selected.length || undefined} onClick={() => {
+        {canComment && !focused && <button type="button" title="Select area for agent" aria-label="Select area for agent" className="canvas-send"
+          aria-expanded={request?.source.type === 'area'} onClick={event => {
             interruptFollow()
             setOpenPreview(undefined)
-            setRequest({ selection: selected })
-          }}><Send /><span>Send to agent</span></button>}
+            gestures.reset()
+            startRequest({ type: 'area' }, [], event.currentTarget)
+          }}><Scan /><span>Send area</span></button>}
+        {canComment && !shared && !focused && <button type="button" ref={historyButton} className="canvas-send"
+          aria-label="Recent requests" title="Recent requests" aria-expanded={agentHistory} onClick={() => setAgentHistory(!agentHistory)}>
+          <History />
+        </button>}
         {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
           manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
         {focused ? <button type="button" className="canvas-primary" onClick={() => { setFocus(undefined); setOpenPreview(undefined) }}>
@@ -522,10 +584,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           key={object.id + (object.review ?? '')} object={object}
           bounds={worldBounds(object, byId)} capture={capture} boardId={id} boardRole={board?.role}
           session={session} scale={view.zoom} commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
-          onSendReview={canComment ? (threadId, text) => {
+          onSendReview={canComment ? (threadId, text, opener) => {
             const reference = object.review + '/' + threadId
-            setRequest({ selection: [object.id], initialMessage: ('Review thread ' + reference + '\n' + text).slice(0, 2000) })
+            startRequest({ type: 'review-thread', thread: threadId, artifact: object.id }, [object.id], opener,
+              ('Review thread ' + reference + '\n' + text).slice(0, 2000))
           } : undefined}
+          agentRequest={request?.source.type === 'review-thread' && request.source.artifact === object.id && requestEditor ?
+            { thread: request.source.thread, editor: requestEditor } : undefined}
           onComment={canComment ? () => inspectComment(object.id) : undefined}
           selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
           onFocus={() => {
@@ -574,8 +639,15 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
     {!capture && <>
       {images.feedback}
-      {board && canComment && request && <AgentRequest board={board} session={session} context={{ selection: request.selection }} initialMessage={request.initialMessage} view={view}
-        pending={sync.pending} people={collaborators} onClose={() => setRequest(undefined)} />}
+      {request && (request.source.type === 'selection' || request.source.type === 'area') && requestEditor}
+      {board && canComment && !shared && agentHistory && <AgentHistory board={board} onClose={() => {
+        setAgentHistory(false)
+        restoreRequestFocus(historyButton.current ?? undefined)
+      }} />}
+      <div className="agent-notice" role="status">
+        {agentStatus && <span>{agentStatus.acknowledged ? <Check aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
+          {agentStatus.acknowledged ? 'Acknowledged by agent' : 'Request queued'}</span>}
+      </div>
       {!board && <div className="canvas-empty" role={sync.access ? 'alert' : 'status'}>
         <h2>{sync.access || (sync.online ? 'Loading board…' : 'Reconnecting…')}</h2>
         {sync.access && !shared && <a href="/">Back to catalog</a>}
@@ -595,13 +667,19 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
-      {canEdit && !focused && !editing && nonThreadSelection && <div className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">
+      {canComment && !focused && !editing && !!selected.length && <div className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">
+        <button type="button" aria-label="Send to agent" title="Send to agent" className="canvas-selection-send"
+          aria-expanded={request?.source.type === 'selection'} onClick={event => startRequest({ type: 'selection' }, selected, event.currentTarget)}>
+          <Send /><span>Send to agent</span></button>
+        {canEdit && nonThreadSelection && <>
+        <div className="canvas-divider" />
         <SelectionTools ids={selected} objects={byId} update={sync.update} zoom={zoomSelection} />
         {canGroupSelection(selected, byId) && <button type="button" aria-label="Group" title="Group (Ctrl+G)" onClick={() => group()}><Group /></button>}
         {selected.some(id => byId.get(id)?.group) && <button type="button" aria-label="Ungroup" title="Ungroup (Ctrl+Shift+G)" onClick={() => group(true)}><Ungroup /></button>}
         {selectedNote?.kind === 'frame' ? <button type="button" aria-label="Rename frame" title="Rename frame" onClick={editSelected}><Pencil /></button> :
           canWrap(selected, byId) &&
           <button type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
+        </>}
       </div>}
       {board && <nav className="canvas-dock" aria-label="Canvas tools">
         {tools.map(({ id, label, icon: Icon, key }) => {
@@ -633,7 +711,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {threads && !openThread && !threadTarget && <CanvasInbox threads={threadObjects}
         onOpen={thread => showThread(thread, true)} onClose={() => setThreads(false)} />}
       {(openThread || threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}
-        onSend={canComment ? thread => setRequest({ selection: [thread.id] }) : undefined}
+        onSend={canComment ? (thread, opener) => startRequest({ type: 'canvas-thread' }, [thread.id], opener) : undefined}
+        agentRequest={request?.source.type === 'canvas-thread' && request.draft.context.selection[0] === openThread?.id ? requestEditor : undefined}
         number={openThread ? threadObjects.indexOf(openThread) + 1 : undefined} onBack={threads ? closeThread : undefined}
         target={threadTarget} canComment={canComment} staleRevision={!!openThread && staleRevision(openThread)} onClose={closeThread} onPost={post}
         onResolve={() => openThread && sync.update([{ ...openThread, resolved: !openThread.resolved }], [], false)} />}

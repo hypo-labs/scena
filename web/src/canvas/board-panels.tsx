@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import { FileCode, X } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
 import { composerActions, composerField } from '../threads/comment-composer'
@@ -49,7 +49,7 @@ export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: Revie
 export type ThreadTarget = { x: number, y: number, anchor?: string, revision?: string, label?: string }
 
 function closeOnEscape(event: KeyboardEvent, close: () => void) {
-  if (event.key !== 'Escape') return
+  if (event.key !== 'Escape' || event.defaultPrevented) return
   event.preventDefault()
   close()
 }
@@ -76,7 +76,7 @@ export function CanvasInbox({ threads, onOpen, onClose }: {
 }
 
 export function ThreadPanel({ thread, target, canComment, staleRevision, onClose, onPost, onResolve,
-  onSend, onBack, number }: {
+  onSend, agentRequest, onBack, number }: {
   thread?: CanvasObject
   target?: ThreadTarget
   canComment: boolean
@@ -84,7 +84,8 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
   onClose: () => void
   onPost: (text: string) => void
   onResolve: () => void
-  onSend?: (thread: CanvasObject) => void
+  onSend?: (thread: CanvasObject, opener: HTMLButtonElement) => void
+  agentRequest?: ReactNode
   onBack?: () => void
   number?: number
 }) {
@@ -98,7 +99,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
       {onBack && <IconButton icon="left" label="Back to canvas inbox" onClick={onBack} />}
       <h2 className="inbox-heading m-0 flex-1">{title}</h2>
       {thread && onSend && <IconButton icon="agent" label="Send to agent" title="Send to agent"
-        onClick={() => onSend(thread)} />}
+        aria-expanded={!!agentRequest} onClick={event => onSend(thread, event.currentTarget)} />}
       {thread && canComment && <IconButton icon={thread.resolved ? 'reopen' : 'check'}
         label={statusControl} title={statusControl} onClick={onResolve} />}
       <IconButton icon="close" label="Close thread" onClick={onClose} />
@@ -114,7 +115,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
           body={message.text} actor={{ role: 'reviewer', name: message.name }} reply={index > 0} />)}
       </article>}
     </div>}
-    {canComment && (thread?.messages?.length ?? 0) < 256 && <form className="shrink-0 space-y-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4"
+    {agentRequest ?? (canComment && (thread?.messages?.length ?? 0) < 256 && <form className="shrink-0 space-y-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4"
       onSubmit={event => {
       event.preventDefault()
       const text = draft.trim()
@@ -130,6 +131,6 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
       <div className={composerActions}>
         <ReviewButton type="submit" primary disabled={!draft.trim()}>{thread ? 'Post reply' : 'Post comment'}</ReviewButton>
       </div>
-    </form>}
+    </form>)}
   </dialog>
 }

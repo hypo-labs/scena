@@ -1,168 +1,342 @@
-import { useEffect, useRef, useState } from 'react'
-import type { PointerEvent } from 'react'
-import { Bot, Check, Clock3, Scan, Send, X } from 'lucide-react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
+import { Check, Clock3, History, Scan, Send, X } from 'lucide-react'
 import { requestId } from '../request-id'
 import type { Session } from '../access/hosted-api'
+import { isRecord } from '../preview/preview-protocol'
 import { ReviewButton } from '../ui/review-controls'
-import { rectFrom, worldPoint } from './geometry'
+import { clippedBounds, rectFrom, screenPoint, worldPoint } from './geometry'
 import { personName } from './marks'
-import type { Board, Bounds, Camera, Point, Presence } from './model'
+import type { Board, Bounds, Camera, CanvasObject, Point, Presence } from './model'
 import { boardReviewHeaders, local, shared } from './share'
 import './send-to-agent.css'
 
-type Context = { selection: string[], region?: Bounds }
-type Receipt = Context & { sender_name?: string, sent_by_you?: boolean, id: string, created_at: string, acknowledged_at?: string }
+type Context = { selection: string[], region?: Bounds, version: number }
+type Payload = Context & { attempt: string, message?: string, agent_session?: string }
+type Receipt = { selection: string[], region: boolean, sender?: string, id: string, createdAt: string, acknowledged: boolean }
+type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' }
+export type AgentDraft = {
+  context: Context
+  message: string
+  target: string
+  attempt?: Payload
+  feedback?: Feedback
+}
+
+function parseReceipt(value: unknown, board: string): Receipt | undefined {
+  if (!isRecord(value) || value.board !== board || typeof value.id !== 'string' ||
+    typeof value.created_at !== 'string' || !Array.isArray(value.selection) ||
+    !value.selection.every(id => typeof id === 'string')) return
+  return {
+    id: value.id, createdAt: value.created_at, selection: value.selection, region: isRecord(value.region),
+    sender: value.sent_by_you === true ? 'You' : typeof value.sender_name === 'string' ? value.sender_name : undefined,
+    acknowledged: typeof value.acknowledged_at === 'string',
+  }
+}
+
+const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
+const requestUnavailable = () => local && !boardReviewHeaders().Authorization
+
+export function AgentHistory({ board, onClose }: { board: Board, onClose: () => void }) {
+  const [receipts, setReceipts] = useState<Receipt[]>()
+  const [error, setError] = useState(false)
+  const close = useRef<HTMLButtonElement>(null)
+  const needsLauncher = requestUnavailable()
+  useLayoutEffect(() => { close.current?.focus({ preventScroll: true }) }, [])
+  useEffect(() => {
+    if (shared || needsLauncher) return
+    const controller = new AbortController()
+    let timer = 0
+    async function refresh() {
+      try {
+        const response = await fetch(requestApi(board.id), {
+          headers: boardReviewHeaders(), cache: 'no-store',
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        })
+        if (!response.ok) throw Error()
+        const result: unknown = await response.json()
+        if (!isRecord(result) || !Array.isArray(result.requests)) throw Error()
+        if (controller.signal.aborted) return
+        setReceipts(result.requests.flatMap(request => parseReceipt(request, board.id) ?? []))
+        setError(false)
+      } catch { if (!controller.signal.aborted) setError(true) }
+      finally { if (!controller.signal.aborted) timer = window.setTimeout(refresh, 4000) }
+    }
+    void refresh()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [board.id, needsLauncher])
+
+  return <section data-agent-panel className="agent-request agent-history" aria-label="Recent requests"
+    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose() } }}>
+    <header className="agent-request-header"><History aria-hidden="true" /><h2>Recent requests</h2>
+      <ReviewButton type="button" ref={close} aria-label="Close recent requests" onClick={onClose}><X aria-hidden="true" /></ReviewButton>
+    </header>
+    {needsLauncher ? <p>Open with <code>scena board open {board.id}</code> to view your requests.</p> :
+      error && !receipts ? <p role="status">Could not load requests. Retrying…</p> :
+      !receipts ? <p role="status">Loading requests…</p> :
+      !receipts.length ? <p>No requests yet.</p> : <>
+        {error && <p role="status">Could not refresh requests. Retrying…</p>}
+        <ul>{receipts.slice(0, 10).map(item => <li key={item.id}>
+          {item.acknowledged ? <Check aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
+          <span><strong>{item.acknowledged ? 'Acknowledged' : 'Queued'}</strong>
+            <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
+              {item.sender && ' · ' + item.sender}</small></span>
+          <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+        </li>)}</ul>
+      </>}
+  </section>
+}
+
+function screenBounds(bounds: Bounds, view: Camera) {
+  return { ...screenPoint(bounds, view), w: bounds.w * view.zoom, h: bounds.h * view.zoom }
+}
 
 function RegionPicker({ view, cancel, choose }: {
   view: Camera, cancel: () => void, choose: (region: Bounds) => void
 }) {
-  const start = useRef<Point | undefined>(undefined)
+  const picker = useRef<HTMLDivElement>(null)
+  const start = useRef<{ point: Point, view: Camera }>(undefined)
   const [area, setArea] = useState<Bounds>()
+  const [keyboard, setKeyboard] = useState(false)
+  const help = useId()
+  useLayoutEffect(() => { picker.current?.focus({ preventScroll: true }) }, [])
+
   function point(event: PointerEvent) {
     const rect = event.currentTarget.getBoundingClientRect()
     return { x: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
       y: Math.max(0, Math.min(rect.height, event.clientY - rect.top)) }
   }
-  return <div className="agent-region" role="dialog" aria-label="Select an area"
+
+  function select(bounds: Bounds, camera: Camera) {
+    if (bounds.w < 4 || bounds.h < 4) return
+    choose({ ...worldPoint(bounds, camera), w: bounds.w / camera.zoom, h: bounds.h / camera.zoom })
+  }
+
+  function onKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      cancel()
+    }
+    if (event.target !== event.currentTarget) return
+    const { clientWidth: w, clientHeight: h } = event.currentTarget
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (keyboard && area) select(area, view)
+      else {
+        setKeyboard(true)
+        setArea({ x: w / 3, y: h / 3, w: w / 3, h: h / 3 })
+      }
+    } else if (event.key.startsWith('Arrow')) {
+      event.preventDefault()
+      setKeyboard(true)
+      const box = (keyboard && area) || { x: w / 3, y: h / 3, w: w / 3, h: h / 3 }
+      const x = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0
+      const y = event.key === 'ArrowUp' ? -16 : event.key === 'ArrowDown' ? 16 : 0
+      setArea(event.shiftKey ? { ...box, w: Math.max(4, Math.min(w - box.x, box.w + x)),
+        h: Math.max(4, Math.min(h - box.y, box.h + y)) } :
+        { ...box, x: Math.max(0, Math.min(w - box.w, box.x + x)), y: Math.max(0, Math.min(h - box.h, box.y + y)) })
+    }
+  }
+
+  return <div ref={picker} tabIndex={0} className="agent-region" role="group" aria-label="Select an area" aria-describedby={help}
+    data-agent-panel onKeyDown={onKey}
     onPointerDown={event => {
-      if (!event.isPrimary || event.button !== 0 || (event.target as Element).closest('button')) return
+      if (!event.isPrimary || event.button !== 0 || (event.target instanceof Element && event.target.closest('button'))) return
       event.currentTarget.setPointerCapture(event.pointerId)
-      start.current = point(event)
+      setKeyboard(false)
+      const next = point(event)
+      start.current = { point: next, view }
+      setArea(rectFrom(next, next))
     }}
-    onPointerMove={event => { if (start.current && event.isPrimary) setArea(rectFrom(start.current, point(event))) }}
-    onPointerCancel={cancel}
+    onPointerMove={event => { if (start.current && event.isPrimary) setArea(rectFrom(start.current.point, point(event))) }}
+    onPointerCancel={() => { start.current = undefined; setArea(undefined) }}
     onPointerUp={event => {
       if (!event.isPrimary || !start.current) return
-      const end = point(event)
-      const bounds = rectFrom(start.current, end)
-      if (bounds.w >= 4 && bounds.h >= 4) choose(rectFrom(worldPoint(start.current, view), worldPoint(end, view)))
+      select(rectFrom(start.current.point, point(event)), start.current.view)
       start.current = undefined
       setArea(undefined)
     }}>
-    {area && <div className="canvas-marquee" style={{ left: area.x, top: area.y, width: area.w, height: area.h }} />}
-    <button type="button" className="canvas-follow" onClick={cancel}>Drag to select an area <X size={16} /></button>
+    {area && <div className="agent-area-mark" aria-hidden="true" style={{ left: area.x, top: area.y, width: area.w, height: area.h }} />}
+    <div className="agent-region-guide">
+      <Scan aria-hidden="true" />
+      <div><p>{keyboard ? 'Adjust the area, then press Enter' : 'Drag to select an area'}</p>
+        <small id={help} className={keyboard ? undefined : 'sr-only'}>Arrow keys move the area. Shift + arrows resize it. Enter confirms.</small></div>
+      <ReviewButton type="button" aria-label="Cancel area selection" title="Cancel area selection" onClick={cancel}><X aria-hidden="true" /></ReviewButton>
+    </div>
   </div>
 }
 
-export function AgentRequest({ board, session, context, view, pending, people, initialMessage, onClose }: {
-  initialMessage?: string, board: Board, session?: Session, context: Context, view: Camera, pending: boolean, people: Presence[], onClose: () => void
+function contextName(context: Context, objects: Map<string, CanvasObject>, threadLabel?: string) {
+  if (threadLabel) return threadLabel
+  if (context.region) return 'Selected area'
+  const object = context.selection.length === 1 ? objects.get(context.selection[0]!) : undefined
+  const label = (object?.kind === 'thread' ? object.messages?.[0]?.text : object?.text)?.trim().replace(/\s+/g, ' ')
+  if (label) return label.length > 90 ? label.slice(0, 89) + '…' : label
+  if (object) {
+    const labels = { artifact: 'HTML artifact', thread: 'Canvas thread', note: 'Sticky note', draw: 'Drawing', rect: 'Rectangle' }
+    return labels[object.kind as keyof typeof labels] ?? object.kind[0]!.toUpperCase() + object.kind.slice(1)
+  }
+  return context.selection.length + (context.selection.length === 1 ? ' object' : ' objects')
+}
+
+export function AgentRequest({ board, session, draft, update, objects, view, size, pending, people, threadLabel, onClose, onSent, onPick, onWorking }: {
+  board: Board, session?: Session, draft: AgentDraft, update: (draft: AgentDraft) => void, objects: Map<string, CanvasObject>,
+  view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string,
+  onClose: () => void, onSent: (acknowledged: boolean) => void, onPick: () => void, onWorking: (working: boolean) => void,
 }) {
-  const api = '/api/boards/' + encodeURIComponent(board.id) + '/requests'
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [area, setArea] = useState(context)
-  const [picking, setPicking] = useState(false)
-  const [target, setTarget] = useState('')
-  const [message, setMessage] = useState(initialMessage ?? '')
-  const [error, setError] = useState('')
+  const title = useId()
+  const field = useId()
+  const targetInfo = useId()
+  const section = useRef<HTMLElement>(null)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  const sending = useRef(false)
   const [working, setWorking] = useState(false)
-  const [sent, setSent] = useState<Receipt>()
-  const [receipts, setReceipts] = useState<Receipt[]>()
-  const [version, setVersion] = useState(board.version)
-  const attempt = useRef<{ key: string, id: string } | undefined>(undefined)
-  const needsLauncher = local && !boardReviewHeaders().Authorization
+  const [picking, setPicking] = useState(!draft.context.selection.length && !draft.context.region && !requestUnavailable())
+  const { context, target, message, feedback } = draft
+  const { selection, region, version } = context
   const agents = people.filter(person => person.can_receive)
-  const listener = session ? undefined : agents.find(agent => agent.listening)
-  const destination = session ? 'My account queue' : shared ? "Owner’s board queue" : 'Board queue'
+  const listener = local || shared ? agents.find(agent => agent.listening) : undefined
   const receiver = agents.find(agent => agent.session === target)
-  const live = target ? receiver?.listening : listener
-  const missing = area.selection.some(id => !board.objects.some(object => object.id === id))
-  const unavailable = target && !agents.some(person => person.session === target)
-  const current = sent && (receipts?.find(item => item.id === sent.id) ?? sent)
-  const count = area.selection.length
-
-  useEffect(() => {
-    if (picking) return
-    const element = dialog.current!
-    element.showModal()
-    return () => element.close()
-  }, [picking])
-
-  useEffect(() => {
-    if (shared || picking || needsLauncher) return
-    const controller = new AbortController()
-    async function refresh() {
-      try {
-        const response = await fetch(api, { headers: boardReviewHeaders(), cache: 'no-store', signal: controller.signal })
-        if (!response.ok) throw Error()
-        const result = await response.json()
-        if (!controller.signal.aborted) setReceipts(result.requests)
-      } catch { if (!controller.signal.aborted) setReceipts(undefined) }
-    }
-    void refresh()
-    const timer = setInterval(refresh, 4000)
-    return () => { controller.abort(); clearInterval(timer) }
-  }, [api, sent, picking, needsLauncher])
-
-  async function send() {
-    if (working || pending || needsLauncher || missing || (!count && !area.region)) return
-    setWorking(true)
-    setError('')
-    const data = { ...area, version, message: message.trim() || undefined, agent_session: target || undefined }
-    const key = JSON.stringify(data)
-    if (attempt.current?.key !== key) attempt.current = { key, id: requestId() }
-    try {
-      const response = await fetch(api, {
-        method: 'POST', headers: { ...boardReviewHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
-        signal: AbortSignal.timeout(12000), body: JSON.stringify({ attempt: attempt.current.id, ...data }),
-      })
-      if (response.status === 409) {
-        setVersion(board.version)
-        return setError('The canvas or agent changed. Check the selection and recipient before sending again.')
-      }
-      if (response.status === 429) return setError('The queue is full. Wait for an agent to acknowledge a request.')
-      if (response.status === 413 || response.status === 400) return setError('Choose fewer objects or a smaller area.')
-      if (response.status === 403) return setError('You or the agent no longer have access to this selection.')
-      if (!response.ok) throw Error()
-      setSent(await response.json())
-    } catch { setError('Could not confirm delivery. Retry to check this request.') }
-    finally { setWorking(false) }
+  const destination = session ? 'My account queue' : shared ? 'Owner’s board queue' : 'Board queue'
+  const unavailable = !!target && !receiver
+  const retry = feedback?.kind === 'retry'
+  const stale = version !== board.version || feedback?.kind === 'stale'
+  const missing = selection.some(id => !objects.has(id))
+  const needsLauncher = requestUnavailable()
+  const hasContext = !!(selection.length || region)
+  const canSend = !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && hasContext))
+  const live = receiver?.listening ? receiver : !target ? listener : undefined
+  const bounds = (region ? [region] : selection.flatMap(id => {
+    const object = objects.get(id)
+    return object ? clippedBounds(object, objects) ?? [] : []
+  })).map(box => screenBounds(box, view))
+  const right = Math.max(...bounds.map(box => box.x + box.w))
+  const left = Math.min(...bounds.map(box => box.x))
+  const anchor = bounds.length && right > 0 && left < size.w && {
+    x: right + 365 <= size.w ? right + 12 : left >= 365 ? left - 352 : (left + right) / 2 - 170,
+    y: right + 365 <= size.w || left >= 365 ? Math.min(...bounds.map(box => box.y)) : Math.max(...bounds.map(box => box.y + box.h)) + 12,
   }
 
-  if (picking) return <RegionPicker view={view} cancel={() => setPicking(false)} choose={region => {
-    setArea({ selection: [], region })
-    setVersion(board.version)
+  useLayoutEffect(() => {
+    const panel = section.current
+    if (!panel || picking) return
+    if (window.matchMedia('(max-width: 720px), (pointer: coarse)').matches || !textarea.current || retry) panel.focus({ preventScroll: true })
+    else textarea.current.focus({ preventScroll: true })
+    if (threadLabel) return
+    const viewport = window.visualViewport
+    const measure = () => panel.style.setProperty('--agent-height', panel.offsetHeight + 'px')
+    const fit = () => {
+      const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0
+      panel.style.setProperty('--agent-keyboard-bottom', inset ? inset + 8 + 'px' : '')
+      panel.style.setProperty('--agent-keyboard-height', inset ? viewport!.height - 16 + 'px' : '')
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(panel)
+    viewport?.addEventListener('resize', fit)
+    viewport?.addEventListener('scroll', fit)
+    measure()
+    fit()
+    return () => {
+      observer.disconnect()
+      viewport?.removeEventListener('resize', fit)
+      viewport?.removeEventListener('scroll', fit)
+    }
+  }, [picking, threadLabel])
+
+  function close() { if (!sending.current) onClose() }
+
+  async function send() {
+    if (!canSend || sending.current) return
+    const payload = retry && draft.attempt ? draft.attempt : {
+      ...context, attempt: requestId(), message: message.trim() || undefined, agent_session: target || undefined,
+    }
+    sending.current = true
+    onWorking(true)
+    setWorking(true)
+    const unconfirmed: Feedback = { kind: 'retry', text: 'Delivery is unconfirmed. Retry this request to check.' }
+    update({ ...draft, attempt: payload, feedback: unconfirmed })
+    try {
+      const response = await fetch(requestApi(board.id), {
+        method: 'POST', headers: { ...boardReviewHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+        signal: AbortSignal.timeout(12000), body: JSON.stringify(payload),
+      })
+      if (response.ok) {
+        const receipt = parseReceipt(await response.json(), board.id)
+        if (!receipt) throw Error()
+        onSent(receipt.acknowledged)
+        return
+      }
+      let problem: Feedback
+      if (response.status === 409) {
+        const ended = (await response.text()).includes('agent session is no longer available')
+        problem = ended ? { kind: 'error', text: 'That agent session ended. Choose another recipient.' } :
+          { kind: 'stale', text: 'The canvas changed. Review the context before sending.' }
+      } else if (response.status === 429) problem = { kind: 'error', text: 'Too many requests are waiting. Try again after an agent picks one up.' }
+      else if (response.status === 413 || response.status === 400) problem = { kind: 'error', text: 'Choose fewer objects or a smaller area.' }
+      else if ([401, 403, 404].includes(response.status)) problem = { kind: 'error', text: 'You or the agent can no longer access this context.' }
+      else throw Error()
+      update({ ...draft, attempt: undefined, feedback: problem })
+    } catch {
+      update({ ...draft, attempt: payload, feedback: unconfirmed })
+    } finally {
+      sending.current = false
+      onWorking(false)
+      setWorking(false)
+    }
+  }
+
+  if (picking) return <RegionPicker view={view} cancel={() => hasContext ? setPicking(false) : close()} choose={region => {
+    update({ ...draft, context: { selection: [], region, version: board.version }, feedback: undefined })
     setPicking(false)
   }} />
-  return <dialog className="agent-request" ref={dialog} aria-labelledby="agent-title" onCancel={onClose}>
-    <form onSubmit={event => { event.preventDefault(); void send() }}>
-      <header><Bot size={19} /><h2 id="agent-title">Send to agent</h2>
-        <ReviewButton type="button" aria-label="Close" onClick={onClose}><X size={17} /></ReviewButton></header>
-      {current ? <>
-        <p role="status">{current.acknowledged_at ? 'Acknowledged by agent' : 'Request queued'}</p>
-        <p>{live ? 'The dispatcher delivers one request at a time.' : 'The request stays in the queue until an agent picks it up.'}</p>
-        <footer><ReviewButton type="button" primary onClick={onClose}>Done</ReviewButton></footer>
-      </> : <>
-        <div className="agent-context">
-          <span>{area.region ? 'Selected area' : count ? count + (count === 1 ? ' object' : ' objects') : 'No selection'}</span>
-          {!initialMessage && <ReviewButton type="button" disabled={working} onClick={() => setPicking(true)}><Scan size={16} />Select area</ReviewButton>}
-        </div>
-        {(agents.length > 0 || target) && <label>Recipient
-          <select value={target} disabled={working} onChange={event => setTarget(event.target.value)}>
-            <option value="">{destination}{listener ? ' · ' + personName(listener) + ' listening' : ''}</option>
-            {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)} · {agent.listening ? "Listening" : "Session queue"}</option>)}
-            {unavailable && <option value={target}>Session ended</option>}
-          </select>
-        </label>}
-        <p className="agent-delivery">{live ? 'Automatic delivery to ' + personName(receiver ?? listener!) :
-          (target ? 'Session queue' : destination) + ' · Requires a watcher or manual pickup'}</p>
-        <label>What should the agent do?
-          <textarea autoFocus value={message} disabled={working} onChange={event => setMessage(event.target.value)}
-            maxLength={2000} rows={3} placeholder="Add a message (optional)"
-            onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') event.currentTarget.form?.requestSubmit() }} />
-        </label>
-        {needsLauncher && <p role="status">To send requests, open this canvas with <code>scena board open {board.id}</code>.</p>}
-        {error && <p role="alert">{error}</p>}
-        {missing && <p role="alert">Part of this selection was removed. Choose a new area.</p>}
-        <footer><span>{pending ? 'Saving changes…' : 'Queues one request'}</span>
-          <ReviewButton primary type="submit" disabled={working || pending || needsLauncher || !!unavailable || missing || (!count && !area.region)}>
-            <Send size={15} />{working ? 'Sending…' : 'Send request'}</ReviewButton></footer>
-      </>}
-      {!!receipts?.length && <details><summary>Recent requests · {receipts.filter(item => !item.acknowledged_at).length} pending</summary>
-        {receipts.slice(0, 10).map(item => <div key={item.id}>
-          {item.acknowledged_at ? <Check size={15} /> : <Clock3 size={15} />}
-          {item.sender_name || (item.sent_by_you ? 'You' : 'Guest')} · {item.acknowledged_at ? 'Acknowledged' : 'Queued'} · {item.region ? 'Area' : item.selection.length + ' selected'}
-          <time>{new Date(item.created_at).toLocaleTimeString()}</time></div>)}
-      </details>}
-    </form>
-  </dialog>
+  const label = contextName(context, objects, threadLabel)
+  const outline = region && screenBounds(region, view)
+  return <>
+    {outline && <div className="agent-area-mark agent-area-confirmed" aria-hidden="true"
+      style={{ left: outline.x, top: `calc(var(--canvas-bar-height) + ${outline.y}px)`, width: outline.w, height: outline.h }} />}
+    <section ref={section} tabIndex={-1} data-agent-panel className="agent-request" data-inline={!!threadLabel || undefined} aria-labelledby={title}
+      style={anchor ? { '--agent-x': anchor.x + 'px', '--agent-y': anchor.y + 'px' } as CSSProperties : undefined}
+      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
+      <form onSubmit={event => { event.preventDefault(); void send() }}>
+        <header className="agent-request-header"><Send aria-hidden="true" />
+          <div className="agent-request-context"><h2 id={title}>Send to agent</h2>
+            {hasContext && <span title={label}>{label}</span>}</div>
+          {hasContext && !threadLabel && <ReviewButton type="button" aria-label="Select area" title={region ? 'Select a different area' : 'Select area'} disabled={working || retry || needsLauncher}
+            onClick={() => { onPick(); setPicking(true) }}><Scan aria-hidden="true" /></ReviewButton>}
+          <ReviewButton type="button" aria-label="Close send to agent" title="Close send to agent" disabled={working} onClick={close}><X aria-hidden="true" /></ReviewButton>
+        </header>
+        {needsLauncher ? <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p> : <>
+          <label className="sr-only" htmlFor={field}>Request message</label>
+          <textarea ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000} rows={2}
+            placeholder="What should the agent do? (optional)" onChange={event => update({ ...draft, message: event.target.value })}
+            onKeyDown={event => {
+              if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+              event.preventDefault()
+              if (!event.repeat && canSend) event.currentTarget.form?.requestSubmit()
+            }} />
+          {feedback && !working && <p role="alert">{feedback.text}</p>}
+          {!retry && missing && <p role="alert">Part of this selection was removed. {threadLabel ? 'Reopen a current thread.' : 'Select a new area.'}</p>}
+          {!retry && stale && !missing && <div className="agent-stale">
+            {feedback?.kind !== 'stale' && <p role="status">The canvas changed. Review this context before sending.</p>}
+            <ReviewButton type="button" disabled={pending || working || version === board.version}
+              onClick={() => update({ ...draft, context: { ...context, version: board.version }, feedback: undefined })}>Use current canvas</ReviewButton>
+          </div>}
+          <footer>
+            <div className="agent-recipient">
+              {(agents.length > 0 || target) ? <select aria-label="Recipient" value={target} disabled={working || retry} aria-describedby={targetInfo}
+                onChange={event => update({ ...draft, target: event.target.value, feedback: undefined })}>
+                <option value="">{destination}</option>
+                {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)}{agent.listening ? ' · Listening' : ''}</option>)}
+                {unavailable && <option value={target}>Session ended</option>}
+              </select> : <strong>{destination}</strong>}
+              <small id={targetInfo}>{live ? personName(live) + ' is listening' : unavailable ? 'Choose an available recipient.' : 'Waits for agent pickup'}</small>
+            </div>
+            <ReviewButton primary type="submit" title="Send request (Enter)" disabled={!canSend}><Send aria-hidden="true" />
+              {working ? 'Sending…' : retry ? 'Retry request' : 'Send request'}</ReviewButton>
+          </footer>
+          {pending && !retry && <small role="status">Saving changes…</small>}
+        </>}
+      </form>
+    </section>
+  </>
 }

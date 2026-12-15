@@ -11,7 +11,7 @@ const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact 
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable', revision?: string }
 
 export function ArtifactCard({ object, bounds, capture, active, selected, boardId, boardRole, scale, session, clipped,
-  commentRequest, onActivate, onFocus, onComment, onPhase, onSendReview, children }: {
+  commentRequest, onActivate, onFocus, onComment, onPhase, onSendReview, agentRequest, children }: {
   object: CanvasObject
   bounds: Bounds
   capture: boolean
@@ -26,7 +26,8 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
   onActivate: () => void
   onFocus: () => void
   onComment?: () => void
-  onSendReview?: (thread: string, body: string) => void
+  onSendReview?: (thread: string, body: string, opener?: HTMLButtonElement) => void
+  agentRequest?: { thread: string, editor: React.ReactNode }
   onPhase: (id: string, status: ArtifactStatus) => void
   children?: React.ReactNode
 }) {
@@ -66,7 +67,7 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
       <div className="canvas-artifact-viewport" style={clipped ? { left: -left, top: -top, width: bounds.w, height: bounds.h } : undefined}>
         <ReviewSurface state={state} onObserve={observations} embedded={{
           id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
-          commentRequest, scale, onSendReview, onPhase: next => {
+          commentRequest, scale, onSendReview, agentRequest, onPhase: next => {
             setPhase(next)
             onPhase(object.id, { phase: next, revision: review?.revision })
           },

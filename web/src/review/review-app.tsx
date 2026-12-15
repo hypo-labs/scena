@@ -43,7 +43,8 @@ type EmbeddedReview = {
   scale: number
   title: string
   onPhase: (phase: 'loading' | 'ready' | 'unavailable') => void
-  onSendReview?: (thread: string, body: string) => void
+  onSendReview?: (thread: string, body: string, opener?: HTMLButtonElement) => void
+  agentRequest?: { thread: string, editor: ReactNode }
 }
 
 export function ReviewApp({ account, renderStatus }: ReviewProps) {
@@ -136,7 +137,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const validReplacement = replacement?.revision === revision ? replacement : null
   const composer = useCommentComposer({
     name, write, persist, scope, canSendToAgent: embedded ? !!embedded.onSendReview : undefined,
-    onHandoff: embedded?.onSendReview,
+    onHandoff: embedded?.onSendReview && ((thread, body) => {
+      setExpanded(true)
+      setView({ page: 'conversation', thread })
+      embedded.onSendReview?.(thread, body)
+    }),
     pick: validPick,
     clearPick: () => setPick(null),
     onPosted: sentToAgent => {
@@ -634,6 +639,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       </div>}
       {drawer && pane && <ThreadPanel pane={pane} size={size} modal={phone} id={inboxId}
         number={numbered.find(({ thread }) => thread.thread === selected)?.number}
+        agentRequest={canWrite && selected === embedded?.agentRequest?.thread ? embedded?.agentRequest?.editor : undefined}
+        onSend={canWrite ? embedded?.onSendReview : undefined}
         feedback={phone && feedback} drawerRef={drawerElement} headingRef={heading} geometry={preview.geometry}
         canWrite={canWrite} canManageThreads={canManageThreads} onBack={goBack} onClose={closeDrawer} onSize={setSize} />}
       {account && canManageAccess && managingAccess && review && <ManageAccess account={account} phone={phone}

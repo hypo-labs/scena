@@ -173,7 +173,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
             Send to agent
           </label>
           {sendToAgent && <p id={helpId} className="m-0 mb-1 text-xs text-muted">
-            {handoff ? 'Opens a canvas handoff for you to confirm.' : 'Queues even when no agent is watching.'}
+            {handoff ? 'Choose a recipient after you post.' : 'Queues even when no agent is watching.'}
           </p>}
         </div>}
         <ReviewButton type="submit" primary className="min-h-12 text-sm" disabled={!canSubmit}>

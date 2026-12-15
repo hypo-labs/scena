@@ -51,12 +51,14 @@ type ThreadPanelProps = {
   geometry: ReadonlyMap<string, TargetGeometry>
   canWrite: boolean
   canManageThreads: boolean
+  agentRequest?: ReactNode
+  onSend?: (thread: string, body: string, opener: HTMLButtonElement) => void
   onBack: () => void
   onClose: () => void
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
@@ -100,6 +102,8 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, fe
         {conversation ? <>
           <div className="flex-1" />
           {attachment?.status === 'ambiguous' && <UnconfirmedLocation />}
+          {onSend && <IconButton icon="agent" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
+            onClick={event => onSend(pane.thread.thread, pane.thread.body, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
         </> : title}
@@ -113,7 +117,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, fe
     {feedback}
     {pane.page === 'list' && <InboxList {...pane} />}
     {pane.page === 'conversation' && <Conversation key={pane.thread.thread} {...pane} canWrite={canWrite}
-      attachment={attachment} />}
+      attachment={attachment} agentRequest={agentRequest} />}
     {pane.page === 'compose' && <CommentComposer composer={pane.composer} scrollClass={drawerScroll}
       onPick={pane.onPick} />}
     {pane.page === 'replace' && <ReplacementDraft {...pane} />}
@@ -198,8 +202,8 @@ function ThreadActions({ thread, review, showReplace, canReplace, container, onC
   </Menu.Root>
 }
 
-function Conversation({ thread, review, replies, canWrite, attachment, manualReference }:
-  Extract<Pane, { page: 'conversation' }> & { canWrite: boolean, attachment?: TargetGeometry }) {
+function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest }:
+  Extract<Pane, { page: 'conversation' }> & { canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode }) {
   return <>
     <div className={drawerScroll}>
       {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
@@ -216,7 +220,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
         {thread.replies.map(reply => <ConversationMessage key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor} reply />)}
       </article>
     </div>
-    {canWrite && <ReplyComposer thread={thread.thread} composer={replies} />}
+    {agentRequest ?? (canWrite && <ReplyComposer thread={thread.thread} composer={replies} />)}
   </>
 }
 
