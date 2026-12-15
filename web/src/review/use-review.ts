@@ -285,7 +285,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
   }, [refresh, access, session, boardHeaders, activeBoard, capturingBoard])
 
   useEffect(() => {
-    if (!activeBoard || capturingBoard || sharedBoard || authenticated || access) return
+    if (!activeBoard || capturingBoard || sharedBoard || access) return
     // Only the active review needs observations. Other cards use polling.
     const events = new EventSource(snapshotApi + '/events')
     const onObservation = (event: MessageEvent<unknown>) => observe(event.data)

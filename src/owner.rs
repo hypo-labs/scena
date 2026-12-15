@@ -110,9 +110,31 @@ impl Owner {
     }
     // The desktop receives only the path of this private, atomically replaced file.
     pub fn publish_handoff(&self, directory: &Path, review: &str) -> Result<PathBuf> {
-        let review = Uuid::parse_str(review)?;
+        self.publish_launcher(directory, Uuid::parse_str(review)?, false)
+    }
+
+    pub fn publish_board_handoff(&self, directory: &Path, board: Uuid) -> Result<PathBuf> {
+        self.publish_launcher(directory, board, true)
+    }
+
+    fn publish_launcher(&self, directory: &Path, id: Uuid, board: bool) -> Result<PathBuf> {
         let host = self.host();
-        let authority = self.review_authority(&review.to_string());
+        let (route, command, file, scope) = if board {
+            (
+                "boards",
+                "board open",
+                format!("board-{id}.html"),
+                format!("board-author/{id}"),
+            )
+        } else {
+            (
+                "reviews",
+                "open --review",
+                format!("{id}.html"),
+                id.to_string(),
+            )
+        };
+        let authority = self.review_authority(&scope);
         let mut tmp = tempfile::NamedTempFile::new_in(directory)?;
         let nonce = Uuid::new_v4().to_string();
         let proof = self.proof(&nonce);
@@ -132,13 +154,13 @@ h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
 @media(prefers-color-scheme:dark) {{ body {{ color:#f7efe2; background:#211711 }} }}
 </style>
 <main>{symbol}<h1 id="status">Connecting to Scena…</h1>
-<p hidden id="recovery">Run <code>scena open --review {review} --no-browser</code> and open the printed link.</p></main>
+<p hidden id="recovery">Run <code>scena {command} {id} --no-browser</code> and open the printed link.</p></main>
 <script>
 (async () => {{
   try {{
     const response = await fetch("http://{host}/owner/identity/{nonce}", {{ credentials:"omit", signal:AbortSignal.timeout(4000) }});
     if (!response.ok || await response.text() !== "{proof}") throw Error();
-    location.replace("http://{host}/reviews/{review}#{authority}");
+    location.replace("http://{host}/{route}/{id}#{authority}");
   }} catch {{
     document.getElementById("status").textContent = "Scena could not reconnect.";
     document.getElementById("recovery").hidden = false;
@@ -146,7 +168,7 @@ h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
 }})()
 </script>"#
         )?;
-        let launcher = directory.join(format!("{review}.html"));
+        let launcher = directory.join(file);
         tmp.persist(&launcher)?;
         Ok(launcher)
     }

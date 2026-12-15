@@ -294,7 +294,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     board, online, pending, access, notice, history, update, travel, presenceId,
     drafts, dismissDraft: () => setDrafts(previous => previous.slice(1)),
     recover: (text: string) => setDrafts(previous => [...previous, text]),
-    reportConflict: () => setNotice('Someone changed these objects during your edit.'),
+    setNotice, reportConflict: () => setNotice('Someone changed these objects during your edit.'),
     announce: (data: Omit<Presence, 'session'>) => { presence.current = { ...data, session: presenceId } },
   }
 }

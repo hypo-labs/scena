@@ -565,10 +565,21 @@ impl BoardCommand {
             Self::Open { board, no_browser } => {
                 let state = client.read(board).await?;
                 let url = client.board_url(board);
-                print_json(&json!({"id": board, "title": state["title"], "board_url": url}))?;
+                let mut output = json!({"id": board, "title": state["title"], "board_url": url});
+                let launcher = if let Client::Local(owner) = &client {
+                    let path = owner.publish_board_handoff(profile, board)?;
+                    let link = url::Url::from_file_path(&path)
+                        .map_err(|_| anyhow::anyhow!("invalid board launcher path"))?;
+                    output["launcher_url"] = json!(link.as_str());
+                    Some(path)
+                } else {
+                    None
+                };
+                print_json(&output)?;
                 if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
                     let destination = match &client {
                         Client::Peer(peer) => peer.launcher(profile, &url)?.into_os_string(),
+                        Client::Local(_) => launcher.unwrap().into_os_string(),
                         _ => url.into(),
                     };
                     open_browser(&destination);

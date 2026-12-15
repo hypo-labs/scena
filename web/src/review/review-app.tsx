@@ -163,7 +163,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const previewPath = preview.closed ? undefined : review?.preview
   const guestPreviewSrc = useGuestPreview(previewPath, preview.generation)
   const session = account?.session ?? embedded?.session
-  const hostedPreviewSrc = useHostedPreview(session, revision, previewPath, preview.generation, refresh)
+  const hostedPreviewSrc = useHostedPreview(review?.review, session, revision, previewPath, preview.generation, refresh)
   const previewSrc = session ? hostedPreviewSrc : guestPreviewSrc
   useLayoutEffect(() => {
     onObserve.current = data => preview.observe(data, review)

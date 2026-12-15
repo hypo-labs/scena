@@ -136,8 +136,8 @@ async fn listener(
     headers: HeaderMap,
     Json(input): Json<Listener>,
 ) -> Result<StatusCode> {
-    // Trusted networks lack a bearer credential for a specific consumer.
-    if matches!(app.mode, Mode::Trusted(_)) {
+    // Automatic dispatch runs only on the local owner machine.
+    if !matches!(app.mode, Mode::Local(_)) {
         return Err(StoreError::Forbidden.into());
     }
     authorize_consumer(&app, &client, &headers)?;

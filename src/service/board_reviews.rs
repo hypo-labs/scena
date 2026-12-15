@@ -60,8 +60,16 @@ impl Access {
         app: &Service,
         board: &str,
         review: &str,
+        headers: &HeaderMap,
         edit: bool,
     ) -> Result<Tx, StoreError> {
+        if self.0.is_none()
+            && !can_write(app, review, headers)
+            && !can_write(app, &format!("board-author/{board}"), headers)
+            && !authorized(headers, app)
+        {
+            return Err(StoreError::Forbidden);
+        }
         if self.0.is_some_and(|Extension(role)| {
             role.0 == ArtifactRole::Viewer || (edit && role.0 != ArtifactRole::Editor)
         }) {
@@ -90,10 +98,11 @@ async fn create(
     State(app): State<App>,
     Path((board, id)): Path<(String, String)>,
     role: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
     Json(mut input): Json<Attempt>,
 ) -> Result<Json<Thread>, StoreError> {
     let access = Access(role);
-    let mut tx = access.write(&app, &board, &id, false).await?;
+    let mut tx = access.write(&app, &board, &id, &headers, false).await?;
     let peer = role.map(|_| access.actor(input.name.clone())).transpose()?;
     // The canvas handoff has its own confirmation and queue.
     input.send_to_agent = false;
@@ -107,10 +116,11 @@ async fn reply(
     State(app): State<App>,
     Path((board, id, thread)): Path<(String, String, String)>,
     role: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
     Json(input): Json<ReplyAttempt>,
 ) -> Result<Json<Reply>, StoreError> {
     let access = Access(role);
-    let mut tx = access.write(&app, &board, &id, false).await?;
+    let mut tx = access.write(&app, &board, &id, &headers, false).await?;
     let actor = access.actor(input.name)?;
     let (reply, changed) = Store::reply_in(
         &mut tx,
@@ -133,9 +143,12 @@ async fn attach(
     State(app): State<App>,
     Path((board, id, thread)): Path<(String, String, String)>,
     role: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
     Json(input): Json<Attachment>,
 ) -> Result<Json<Thread>, StoreError> {
-    let mut tx = Access(role).write(&app, &board, &id, true).await?;
+    let mut tx = Access(role)
+        .write(&app, &board, &id, &headers, true)
+        .await?;
     let thread = Store::attach_in(&mut tx, &id, &thread, input).await?;
     tx.commit().await?;
     let _ = app.updates.send(id);
@@ -146,6 +159,7 @@ async fn lifecycle(
     State(app): State<App>,
     Path((board, id, thread, action)): Path<(String, String, String, String)>,
     role: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
     Json(input): Json<LifecycleInput>,
 ) -> Result<Json<LifecycleResult>, StoreError> {
     let state = match action.as_str() {
@@ -154,7 +168,7 @@ async fn lifecycle(
         _ => return Err(StoreError::NotFound),
     };
     let access = Access(role);
-    let mut tx = access.write(&app, &board, &id, true).await?;
+    let mut tx = access.write(&app, &board, &id, &headers, true).await?;
     let actor = access.actor(input.name)?;
     let (thread, changed) =
         Store::lifecycle_in(&mut tx, &id, &thread, state, actor, input.if_status_version).await?;
@@ -169,6 +183,7 @@ async fn observed(
     State(app): State<App>,
     Path((board, id, request)): Path<(String, String, String)>,
     role: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
     Json(observation): Json<Observation>,
 ) -> Result<StatusCode, StoreError> {
     if role.is_some() {
@@ -177,7 +192,9 @@ async fn observed(
     if Uuid::parse_str(&request).is_err() || observation.revision.len() != 64 {
         return Err(StoreError::Invalid);
     }
-    let tx = Access(None).write(&app, &board, &id, false).await?;
+    let tx = Access(None)
+        .write(&app, &board, &id, &headers, false)
+        .await?;
     tx.commit().await?;
     let _ = app.observations.send((id, request, observation));
     Ok(StatusCode::NO_CONTENT)

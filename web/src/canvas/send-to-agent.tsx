@@ -60,7 +60,7 @@ export function AgentRequest({ board, session, context, view, pending, people, i
   const [version, setVersion] = useState(board.version)
   const attempt = useRef<{ key: string, id: string } | undefined>(undefined)
   const agents = people.filter(person => person.can_receive)
-  const listener = agents.find(agent => agent.listening)
+  const listener = session ? undefined : agents.find(agent => agent.listening)
   const destination = session ? 'My account queue' : shared ? "Owner’s board queue" : 'Board queue'
   const receiver = agents.find(agent => agent.session === target)
   const live = target ? receiver?.listening : listener

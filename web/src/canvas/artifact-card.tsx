@@ -1,13 +1,12 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useCallback } from 'react'
 import { ExternalLink, Maximize2, MessageSquarePlus, Play, Square } from 'lucide-react'
 import type { Role, Session } from '../access/hosted-api'
 import { ReviewSurface } from '../review/review-app'
 import { hosted, useReview } from '../review/use-review'
 import type { Bounds, CanvasObject } from './model'
-import { shareHeaders, shared } from './share'
+import { boardReviewHeaders, local, shared } from './share'
 import './review-embed.css'
 
-const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
 const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable', revision?: string }
 
@@ -33,21 +32,23 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
 }) {
   const [phase, setPhase] = useState<ArtifactStatus['phase']>('loading')
   const observations = useRef<((data: unknown) => void) | null>(null)
+  const headers = useCallback(() => boardReviewHeaders(object.review ?? ''), [object.review])
+  const authorized = !local || !!headers().Authorization
   const state = useReview(data => observations.current?.(data), session, {
-    id: boardId, review: object.review ?? '', headers: shareHeaders, shared, capture, active,
+    id: boardId, review: object.review ?? '', headers, shared, capture, active,
   })
   const review = state.review
   const title = review?.title || object.text || 'HTML preview'
   const allowed = hosted && session ? review?.capabilities?.comment === true : boardRole === 'editor' || boardRole === 'commenter'
-  const canComment = !capture && allowed && !!review
-  const canManageThreads = hosted && session ? review?.capabilities?.edit === true : boardRole === 'editor'
+  const canComment = !capture && allowed && !!review && authorized
+  const canManageThreads = hosted && session ? review?.capabilities?.edit === true : authorized && boardRole === 'editor'
   return <article className="canvas-object canvas-artifact" data-object={object.id} data-kind="artifact" data-review={object.review} data-revision={review?.revision}
     data-selected={selected || undefined} data-active={active || undefined}
     style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
     {!capture && <header className="canvas-artifact-label">
       <span title={title}>{title}</span>
       {onComment && <button type="button" data-ui aria-label="Comment on artifact" title="Comment on artifact"
-        disabled={!canComment || phase !== 'ready'} onClick={onComment}><MessageSquarePlus /></button>}
+        disabled={!allowed || phase !== 'ready'} onClick={onComment}><MessageSquarePlus /></button>}
       <button type="button" data-ui aria-label={active ? 'Exit preview' : 'Interact with preview'} title={active ? 'Exit preview' : 'Interact with preview'}
         disabled={!review} aria-pressed={active} onClick={onActivate}>
         {active ? <Square /> : <Play />}

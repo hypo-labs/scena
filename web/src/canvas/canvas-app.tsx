@@ -23,7 +23,7 @@ import { useBoard } from './use-board'
 import { useCanvasGestures } from './use-canvas-gestures'
 import type { Attachment } from './use-canvas-gestures'
 import { LiveContext } from './live-context'
-import { shared } from './share'
+import { shared, boardReviewHeaders, local } from './share'
 import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
@@ -118,12 +118,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     setTool('select')
   }
 
-  function inspectComment(id: string) {
+  function inspectComment(objectId: string) {
+    if (local && !boardReviewHeaders(sourceMap.get(objectId)?.review ?? '').Authorization) {
+      sync.setNotice(`To comment on HTML, open this canvas with scena board open ${id}`)
+      return
+    }
     interruptFollow()
     closeThread()
-    setSelection([id])
-    setOpenPreview(id)
-    setCommentRequest({ id, nonce: requestId() })
+    setSelection([objectId])
+    setOpenPreview(objectId)
+    setCommentRequest({ id: objectId, nonce: requestId() })
     setTool('select')
   }
 

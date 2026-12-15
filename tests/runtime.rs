@@ -2730,7 +2730,27 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
             .0
             .starts_with("HTTP/1.1 401")
     );
-    let (status, body) = put(&route, &local, &local_attempt);
+    assert!(
+        put(&route, &local, &local_attempt)
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    let opened = profile
+        .cmd()
+        .args(["board", "open", id, "--no-browser"])
+        .output()
+        .unwrap();
+    let opened: Value = serde_json::from_slice(&opened.stdout).unwrap();
+    let launcher = url::Url::parse(opened["launcher_url"].as_str().unwrap()).unwrap();
+    let page = fs::read_to_string(launcher.to_file_path().unwrap()).unwrap();
+    let token = &page.split(&format!("/boards/{id}#")).nth(1).unwrap()[..64];
+    let author = format!("{local}Authorization: Bearer {token}\r\n");
+    assert!(
+        put(&format!("/api{review}/threads"), &author, &local_attempt)
+            .0
+            .starts_with("HTTP/1.1 401")
+    );
+    let (status, body) = put(&route, &author, &local_attempt);
     assert!(status.starts_with("HTTP/1.1 200"), "{status}");
     let root: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(root["actor"]["role"], "author");
@@ -2837,7 +2857,7 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
             .starts_with("HTTP/1.1 200")
     );
     assert!(
-        put(&route, &local, &input("Removed").to_string())
+        put(&route, &author, &input("Removed").to_string())
             .0
             .starts_with("HTTP/1.1 404")
     );
