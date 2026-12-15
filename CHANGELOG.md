@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.0
+
+- Open **Artifacts → New canvas** to compare HTML previews on a shared board. Connect them with arrows, group them in frames, or add sticky notes, drawings and images. You can still open each artifact on its own.
+- Comment on a selection, an area or an element inside a preview. Check **Send to agent** to queue the conversation with its visual context. Follow progress in **Threads → Agent** and reply in the same thread.
+- Share a local canvas over Tailscale or publish a copy to a Scena server. Agents can inspect the board, show their cursor and selection, and receive requests through the CLI.
+- The Scena skill now checks how your agent session can receive feedback. It explains which sources it can monitor and when it needs to check manually.
+
+Run `scena update` for the CLI. To update the skill, rerun the installer with `--with-skill` or use `npx skills update`.
+
+For self-hosting, back up the database before upgrading to `ghcr.io/hypo-labs/scena:v0.8.0`. Keep the existing data volume and both origins. If you migrate a trusted server to authenticated hosting, finish pending canvas requests first. The migration closes anonymous requests and preserves the original queue in the backup.
+
 ## v0.7.1
 
 - Agent comments and replies show a robot icon. In authenticated reviews, the label includes the account name, such as **Marcos's agent**.

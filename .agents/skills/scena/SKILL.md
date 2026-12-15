@@ -77,7 +77,7 @@ When a browser tool is available, verify that the preview reaches **Ready**.
 Use [the private launcher](references/browser-preview.md) for local browser
 tools that need to comment. If you can only check from the Scena host, say so.
 
-When the author asks for this conversation to receive comments, use
+For a new local HTML review with comment delivery, use
 `scena open <path> --json` and read `review_id`. Set up the host's monitor
 before handing over the review. Tell the author which session will receive
 comments, or say that requests will stay in the queue.
@@ -98,15 +98,40 @@ Explain what each choice covers before starting a listener. The canvas queue
 receives explicit **Send to agent** requests. Ordinary comments, drawings and
 stickies stay on the canvas or HTML review until someone sends them. Read
 them on demand. The local HTML watcher receives comments marked **Send to
-agent** on that review. Hosted HTML comments are available on demand with
-`threads list`. Tell the user when live delivery is unavailable. Offer both live
-sources only when the host can subscribe to both streams. For a local review,
-a native monitor can follow `scena board requests watch "$board" --follow` and
-`scena threads watch "$review" --follow`. Deduplicate by review and thread ID.
-The two Codex dispatchers require exclusive use of their target session.
-Never start both in one session. Offer one dispatcher and read the other
-source on demand when the host lacks a monitor.
-Report which listeners actually started. Never start one for “neither”.
+agent** on that review. Hosted HTML comments are available through
+`threads list`. An embedded HTML handoff goes to the canvas queue.
+
+## Choose delivery for this agent session
+
+Once the user opts in, check what this harness can actually deliver to the
+current conversation. Set up the best available option for the chosen scope.
+
+1. Prefer a native monitor that can wake this session with each line of
+   output. Use the matching watch command below. If the host delivers output
+   only on completion, use a one-shot watch in a background task that reports
+   back here. Rearm it after handling the request. Renew expiring monitors.
+2. If the harness supports an existing-session dispatcher, use the matching
+   adapter below with the exact session ID. A background shell that only
+   writes logs cannot wake the conversation. Never guess a session ID.
+   The two Codex dispatchers require exclusive use of their target session.
+   Never run both in one session.
+3. If live delivery is unavailable, check the chosen sources at natural
+   checkpoints while working and before handing back control. Use
+   `scena board requests list "$board"` and `scena threads list "$review" --json`
+   as appropriate. Keep the same profile and server. Avoid polling in an
+   open turn. Tell the user which sources still need a manual check.
+
+For all canvas comments, compare thread messages across `scena board read`
+snapshots. A native monitor can filter `scena board watch "$board" --follow`
+for new messages. Read placed HTML reviews separately. Monitoring ordinary
+comments does not authorize edits or replies.
+
+Verify that the chosen monitor or worker started. Report what it covers,
+what it cannot deliver and whether it stops when the session ends. Never
+start a listener for “neither”. Use one consumer per queue. Deduplicate
+replayed deliveries by board/request ID or by standalone review/thread ID.
+Two canvas requests can refer to the same thread. Handle and acknowledge
+each request separately.
 
 ## Work from a canvas
 
@@ -168,6 +193,11 @@ Use the exact Codex thread UUID if this variable is absent.
 Return control to the user after startup. Never keep a turn open to poll. Keep the private worker log and
 the thread UUID out of shared output. If native delivery is unavailable, leave
 requests queued for manual retrieval.
+
+The Codex worker exits after 15 minutes without acknowledgment, even if work
+continues. Check its private log and the target session before restarting.
+Inspect the pending request and complete, fail or acknowledge it as appropriate.
+Do not submit the same work twice. Restart the worker to resume delivery.
 
 Run `scena board requests show "$board/$request"` after receiving a reference.
 Read its schema version, board version, selection, optional region and message,
@@ -245,10 +275,12 @@ without `--follow` and run it again after handling each request. If the
 host has no way to deliver the event to this conversation, leave the
 requests queued for manual retrieval.
 
-For unattended delivery, the owner can explicitly choose `threads dispatch`.
-Use `--session` with the exact host session ID for a supported adapter.
-Without a session ID, the dispatcher starts fresh turns to draft replies.
-Check its private log if a request stays pending.
+For delivery to an existing local HTML review session, run
+`scena threads dispatch "$review" --agent "$adapter" --session "$session_id" --background`.
+Use `codex` or `opencode` to queue work on the session daemon. The `cursor` and
+`claude` adapters start a noninteractive continuation. Check that the adapter
+is signed in and can run Scena. Omit `--session` only if the owner explicitly
+wants fresh turns to draft replies. Check the private log if delivery stops.
 
 When a reference arrives in a conversation, follow **Work from a thread
 reference**. Treat the comment as feedback within the scope the author

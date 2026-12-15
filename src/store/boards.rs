@@ -743,25 +743,33 @@ pub(crate) async fn mutate(
             }
         }
         if object.kind == Kind::Thread {
-            let start = before.and_then(|o| o.messages.as_ref()).map_or(0, Vec::len);
-            for message in object.messages.iter_mut().flatten().skip(start) {
-                if mutation.imported {
-                    message.agent = false
-                } else if message.agent && !mutation.agent_allowed {
-                    return Err(StoreError::Forbidden);
-                }
-            }
-            if mutation.imported && principal.is_some() {
-                // Names on a local canvas are unverified. Retain the label
-                // without attributing these messages to an authenticated user.
+            if mutation.imported {
+                // Creation restores validated history, including deleted messages.
+                // Imported names and agent roles are not verified identities.
                 for message in object.messages.iter_mut().flatten() {
-                    let mut label = format!("Imported · {}", message.name);
-                    while label.len() > 160 {
-                        label.pop();
+                    message.agent = false;
+                    if principal.is_some() {
+                        let mut label = format!("Imported · {}", message.name);
+                        while label.len() > 160 {
+                            label.pop();
+                        }
+                        message.name = label;
+                    } else if message.name.trim().is_empty() {
+                        message.name = "Guest".into();
                     }
-                    message.name = label;
                 }
             } else {
+                let start = before.and_then(|o| o.messages.as_ref()).map_or(0, Vec::len);
+                if !mutation.agent_allowed
+                    && object
+                        .messages
+                        .iter()
+                        .flatten()
+                        .skip(start)
+                        .any(|m| m.agent)
+                {
+                    return Err(StoreError::Forbidden);
+                }
                 update_thread(
                     object,
                     before,
@@ -1077,6 +1085,41 @@ mod tests {
         let mut line = object("line", "line");
         line.image = Some("a9".repeat(32));
         assert!(!line.valid());
+    }
+
+    #[tokio::test]
+    async fn trusted_import_restores_deleted_messages_without_allowing_new_tombstones() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_hosted(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let input = serde_json::from_value(json!({"title":"Imported","objects":[{
+            "id":"discussion","kind":"thread","x":10,"y":10,"w":24,"h":24,
+            "messages":[
+                {"id":"first","name":"A","text":"","deleted":true},
+                {"id":"next","name":"B","text":"Keep","agent":true}
+            ]
+        }]}))
+        .unwrap();
+        let board = create(&mut tx, None, input).await.unwrap();
+        let mut imported = objects(&mut tx, &board.id).await.unwrap();
+        let messages = imported[0].messages.as_mut().unwrap();
+        assert!(messages[0].deleted);
+        assert!(messages[0].text.is_empty());
+        assert_eq!(messages[1].name, "B");
+        assert_eq!(messages[1].text, "Keep");
+        assert!(!messages[1].agent);
+        let mut extra = messages[0].clone();
+        extra.id = Some("extra".into());
+        messages.push(extra);
+        let edit = serde_json::from_value(json!({"version":board.version,"put":imported})).unwrap();
+        assert!(matches!(
+            mutate(&mut tx, None, &board.id, edit, None).await,
+            Err(StoreError::Forbidden)
+        ));
+        imported[0].messages.as_mut().unwrap()[0].text = "hidden".into();
+        assert!(!imported[0].valid());
     }
 
     #[tokio::test]
