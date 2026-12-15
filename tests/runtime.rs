@@ -2473,3 +2473,91 @@ exec sleep 60
             .success()
     );
 }
+
+#[test]
+fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
+    let profile = Profile::new();
+    let source = profile.fixture();
+    let (host, review_path) = url(profile.open(&source));
+    let json_headers = "Content-Type: application/json\r\n";
+    let (head, body) = request_body(
+        &host,
+        "POST",
+        "/api/boards",
+        &host,
+        json_headers,
+        r#"{"title":"Shared sketch"}"#,
+    );
+    assert!(head.starts_with("HTTP/1.1 201"), "{head} {body}");
+    let created: Value = serde_json::from_str(&body).unwrap();
+    let id = created["id"].as_str().unwrap();
+    assert_eq!(created["version"], 1);
+    assert!(
+        get(&host, &format!("/boards/{id}"))
+            .1
+            .contains("scena-access")
+    );
+    let path = format!("/api/boards/{id}");
+    let baseline = json!({"version":1, "put":[{
+        "id":"artifact","kind":"artifact","x":10,"y":11,"w":400,"h":300,
+        "review":review_path.trim_start_matches("/reviews/")
+    }]});
+    let (head, body) = request_body(
+        &host,
+        "POST",
+        &path,
+        &host,
+        json_headers,
+        &baseline.to_string(),
+    );
+    assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
+    let first: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(first["version"], 2);
+    let results = thread::scope(|scope| {
+        let host = &host;
+        let path = &path;
+        let send = |id| {
+            scope.spawn(move || {
+                let update = json!({"version":2, "put":[{"id":id,"kind":"note","x":25,"y":25,"w":80,"h":90,"text":id}]});
+                request_body(host, "POST", path, host, json_headers, &update.to_string())
+            })
+        };
+        let a = send("alice");
+        let b = send("bob");
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(
+        results
+            .iter()
+            .filter(|(head, _)| head.starts_with("HTTP/1.1 200"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        results
+            .iter()
+            .filter(|(head, _)| head.starts_with("HTTP/1.1 409"))
+            .count(),
+        1
+    );
+    let presence_path = format!("{path}/presence");
+    for body in [
+        r#"{"session":"alice","name":"Alice","selection":["artifact","unknown"]}"#,
+        r#"{"session":"alice","x":12,"y":32}"#,
+    ] {
+        let (head, text) = request_body(&host, "POST", &presence_path, &host, json_headers, body);
+        assert!(head.starts_with("HTTP/1.1 200"), "{head} {text}");
+    }
+    let live: Value = serde_json::from_str(&get(&host, &path).1).unwrap();
+    assert_eq!(live["version"], 3);
+    assert_eq!(live["objects"].as_array().unwrap().len(), 2);
+    assert_eq!(live["presence"][0]["name"], "Alice");
+    assert_eq!(live["presence"][0]["selection"], json!(["artifact"]));
+    assert_eq!(live["presence"][0]["x"], 12);
+    assert!(profile.cmd().arg("stop").output().unwrap().status.success());
+    let (host, _) = url(profile.open(&source));
+    let reopened: Value = serde_json::from_str(&get(&host, &path).1).unwrap();
+    assert_eq!(reopened["version"], live["version"]);
+    assert_eq!(reopened["objects"], live["objects"]);
+    assert_eq!(reopened["presence"], json!([]));
+}

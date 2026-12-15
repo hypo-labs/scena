@@ -979,3 +979,101 @@ async fn live_browser_downgrade_then_logout_closes_stream_and_outstanding_previe
         401
     );
 }
+
+#[tokio::test]
+async fn board_roles_and_artifact_reference_access_are_independent() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Private canvas"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let id = &board.id;
+    let put = |version, objects| {
+        serde_json::from_value(json!({"version":version,"put":objects})).unwrap()
+    };
+    let note = json!({"id":"note","kind":"note","x":20,"y":40,"w":10,"h":10});
+    let reference = json!({"id":"ref","kind":"artifact","x":0,"y":0,"w":80,"h":50,"review":f.id});
+    let hidden_thread = json!({"id":"private_thread","kind":"thread","x":4,"y":6,"w":10,"h":10,"anchor":"ref","messages":[{"name":"Owner","text":"Private feedback"}]});
+    boards::mutate(
+        &mut tx,
+        Some(&f.owner),
+        id,
+        put(1, vec![note.clone(), reference, hidden_thread]),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        boards::snapshot(&mut tx, Some(&f.member), id).await,
+        Err(StoreError::NotFound)
+    ));
+    let board_grant =
+        |role| serde_json::from_value(json!({"user_id":"member","role":role})).unwrap();
+    boards::update_grant(&mut tx, &f.owner, id, board_grant("viewer"))
+        .await
+        .unwrap();
+    let member = boards::snapshot(&mut tx, Some(&f.member), id)
+        .await
+        .unwrap();
+    assert_eq!(member.role, ArtifactRole::Viewer);
+    assert_eq!(member.objects.len(), 1);
+    assert_eq!(member.objects[0].id, "note");
+    assert!(matches!(
+        boards::mutate(
+            &mut tx,
+            Some(&f.member),
+            id,
+            put(2, vec![note.clone()]),
+            None
+        )
+        .await,
+        Err(StoreError::Forbidden)
+    ));
+    boards::update_grant(&mut tx, &f.owner, id, board_grant("commenter"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        boards::mutate(
+            &mut tx,
+            Some(&f.member),
+            id,
+            put(2, vec![note.clone()]),
+            None
+        )
+        .await,
+        Err(StoreError::Forbidden)
+    ));
+    let mut thread = json!({"id":"comment","kind":"thread","x":4,"y":6,"w":10,"h":10,"messages":[{"name":"Spoofed","text":"Board feedback"}]});
+    let member = boards::mutate(
+        &mut tx,
+        Some(&f.member),
+        id,
+        put(2, vec![thread.clone()]),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(member.objects.len(), 2);
+    let accepted = serde_json::to_value(&member.objects[1]).unwrap();
+    assert_eq!(accepted["messages"][0]["name"], "member");
+    thread["messages"][0]["text"] = json!("Replaced");
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.member), id, put(3, vec![thread]), None).await,
+        Err(StoreError::Forbidden)
+    ));
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    let member = boards::snapshot(&mut tx, Some(&f.member), id)
+        .await
+        .unwrap();
+    assert_eq!(member.objects.len(), 4);
+    let outsider = boards::list(&mut tx, Some(&f.outsider)).await.unwrap();
+    assert!(outsider.is_empty());
+    tx.commit().await.unwrap();
+}
