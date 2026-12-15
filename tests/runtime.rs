@@ -2561,3 +2561,96 @@ fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
     assert_eq!(reopened["objects"], live["objects"]);
     assert_eq!(reopened["presence"], json!([]));
 }
+
+#[test]
+fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
+    let profile = Profile::new();
+    let (host, review) = url(profile.open(&profile.fixture()));
+    let registered = review.trim_start_matches("/reviews/");
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let board = profile
+        .cmd()
+        .args(["board", "create", "Variants"])
+        .output()
+        .unwrap();
+    let board: Value = serde_json::from_slice(&board.stdout).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let api = format!("/api/boards/{id}");
+    let result = profile
+        .cmd()
+        .args(["board", "add", id, registered, "--x", "0", "--y", "0"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let other = profile.dir.path().join("other.html");
+    fs::write(&other, include_str!("fixtures/proposal.html")).unwrap();
+    let (_, other_path) = url(profile.open(&other));
+    for role in ["viewer", "commenter", "editor"] {
+        let (_, body) = request_body(
+            &host,
+            "POST",
+            &format!("/owner/boards/{id}/tailnet?role={role}"),
+            &host,
+            &format!(
+                "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+                owner["token"].as_str().unwrap()
+            ),
+            r#"{"ip":"127.0.0.1"}"#,
+        );
+        let links: Value = serde_json::from_str(&body).unwrap();
+        let link = url::Url::parse(links["url"].as_str().unwrap()).unwrap();
+        let peer = link.authority();
+        let headers = format!(
+            "X-Scena-Board: {}\r\nOrigin: http://{peer}\r\nContent-Type: application/json\r\n",
+            link.fragment().unwrap()
+        );
+        assert!(
+            request(peer, "GET", &api, peer, "")
+                .0
+                .starts_with("HTTP/1.1 403")
+        );
+        for path in [
+            "/api/boards",
+            "/api/reviews",
+            "/owner/register",
+            &format!("/api{other_path}"),
+        ] {
+            assert!(
+                request(peer, "GET", path, peer, &headers)
+                    .0
+                    .starts_with("HTTP/1.1 404"),
+                "{path}"
+            );
+        }
+        assert!(
+            request(peer, "GET", &format!("/api{review}"), peer, &headers)
+                .0
+                .starts_with("HTTP/1.1 200")
+        );
+        let (_, body) = request(peer, "GET", &api, peer, &headers);
+        let state: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(state["role"], role);
+        let put = |object: Value| {
+            request_body(
+                peer,
+                "POST",
+                &api,
+                peer,
+                &headers,
+                &json!({"version":state["version"],"put":[object]}).to_string(),
+            )
+            .0
+        };
+        let mut object = json!({"kind":"artifact","id":"new","x":0,"y":0,"w":200,"h":200,"review":other_path.trim_start_matches("/reviews/")});
+        assert!(put(object.clone()).starts_with("HTTP/1.1 403"));
+        object = json!({"kind":"note","id":"note","x":0,"y":0,"w":200,"h":200,"text":"compare"});
+        assert_eq!(put(object).starts_with("HTTP/1.1 200"), role == "editor");
+        if role == "commenter" {
+            assert!(put(json!({"kind":"thread","id":"discussion","x":0,"y":0,"w":32,"h":32,"messages":[{"name":"Test","text":"compare"}]})).starts_with("HTTP/1.1 200"));
+        }
+    }
+}
