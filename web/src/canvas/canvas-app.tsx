@@ -77,8 +77,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [picker, setPicker] = useState(false)
   const [threads, setThreads] = useState(false)
   const [threadId, setThreadId] = useState<string>()
-  const [threadTarget, setThreadTarget] = useState<ThreadTarget & { draft: string }>()
-  const [replyDrafts, setReplyDrafts] = useState(() => new Map<string, string>())
+  const [threadTarget, setThreadTarget] = useState<ThreadTarget>()
   const [follow, setFollow] = useState<string>()
   const [artifactStatuses, setArtifactStatuses] = useState<Record<string, ArtifactStatus>>({})
   const stage = useRef<HTMLElement>(null)
@@ -98,7 +97,6 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   useEffect(() => {
     if (canComment) return
     setThreadTarget(undefined)
-    setReplyDrafts(current => current.size ? new Map() : current)
   }, [canComment])
 
   function announce() {
@@ -201,7 +199,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     setAgentHistory(false)
     closeThread()
     setThreadTarget({ x: point.x - (bounds?.x ?? 0), y: point.y - (bounds?.y ?? 0),
-      anchor: object?.id, revision, label: object?.text, draft: '' })
+      anchor: object?.id, revision, label: object?.text })
     setTool('select')
   }
 
@@ -405,7 +403,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function closeThreadTarget() {
-    if (threadTarget?.draft.trim()) sync.recover(threadTarget.draft)
+    if (threadTarget && sync.readDraft()) {
+      if (sync.readDraft().trim()) sync.recover(sync.readDraft())
+      sync.editDraft(undefined, '')
+    }
     setThreadTarget(undefined)
   }
 
@@ -530,27 +531,15 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     const message = { id: requestId(), name, text }
     if (openThread) {
       sync.update([{ ...openThread, messages: [...openThread.messages ?? [], message] }], [], false)
-      changeDraft('')
+      sync.editDraft(openThread, '')
     } else if (threadTarget) {
       const { x, y, anchor, revision } = threadTarget
       const thread: CanvasObject = { id: requestId(), kind: 'thread', x, y, w: 24, h: 24,
         anchor, revision, messages: [message] }
       sync.update([thread], [], false)
+      sync.editDraft(undefined, '')
       setThreadTarget(undefined)
       setThreadId(thread.id)
-    }
-  }
-
-  function changeDraft(text: string) {
-    if (openThread) {
-      setReplyDrafts(previous => {
-        const next = new Map(previous)
-        if (text) next.set(openThread.id, text)
-        else next.delete(openThread.id)
-        return next
-      })
-    } else {
-      setThreadTarget(target => target && { ...target, draft: text })
     }
   }
 
@@ -761,7 +750,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         agentRequest={request?.source.type === 'canvas-thread' && request.draft.context.selection[0] === openThread?.id ? requestEditor : undefined}
         number={openThread ? threadObjects.indexOf(openThread) + 1 : undefined} onBack={threads ? closeThread : undefined}
         target={threadTarget} canComment={canComment} staleRevision={!!openThread && staleRevision(openThread)}
-        draft={openThread ? replyDrafts.get(openThread.id) ?? '' : threadTarget?.draft ?? ''} onDraft={changeDraft}
+        draft={sync.readDraft(openThread)} onDraft={text => sync.editDraft(openThread, text)}
         onClose={closeThread} onPost={post}
         onResolve={() => openThread && sync.update([{ ...openThread, resolved: !openThread.resolved }], [], false)} />}
     </>}

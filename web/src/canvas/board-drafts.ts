@@ -3,8 +3,9 @@ import { isRecord } from '../preview/preview-protocol'
 import type { Board, CanvasObject, Change } from './model'
 
 type PendingPost = { thread: string, id: string, text: string }
-type Drafts = { recovered: string[], pending: PendingPost[] }
-const empty: Drafts = { recovered: [], pending: [] }
+type Edit = { target: string, text: string }
+type Drafts = { edits: Edit[], recovered: string[], pending: PendingPost[] }
+const empty: Drafts = { edits: [], recovered: [], pending: [] }
 
 function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(item => typeof item === 'string')
@@ -19,6 +20,8 @@ function read(key: string): Drafts {
     const data: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null')
     if (strings(data)) return { ...empty, recovered: data }
     if (isRecord(data)) return {
+      edits: Array.isArray(data.edits) ? data.edits.filter((edit): edit is Edit =>
+        isRecord(edit) && typeof edit.target === 'string' && typeof edit.text === 'string') : [],
       recovered: strings(data.recovered) ? data.recovered : [],
       pending: Array.isArray(data.pending) ? data.pending.filter(validPost) : [],
     }
@@ -36,6 +39,14 @@ export function confirmedCreation(change: Change, current?: CanvasObject) {
     current.messages?.[0]?.id === first.id
 }
 
+// A new pin has no durable target. Never attach its draft to another pin.
+// Include the first message identity so reusing a thread ID cannot redirect a reply.
+function targetKey(thread?: CanvasObject) {
+  if (!thread) return ''
+  const first = thread.messages?.[0]
+  return JSON.stringify([thread.id, thread.anchor, first?.id ?? first?.text])
+}
+
 export function useBoardDrafts(key: string) {
   const [drafts, setDrafts] = useState(() => read(key))
   const current = useRef(drafts)
@@ -45,9 +56,26 @@ export function useBoardDrafts(key: string) {
     current.current = next
     setDrafts(next)
     try {
-      if (next.recovered.length || next.pending.length) sessionStorage.setItem(key, JSON.stringify(next))
+      if (next.recovered.length || next.pending.length || next.edits.length) sessionStorage.setItem(key, JSON.stringify(next))
       else sessionStorage.removeItem(key)
     } catch { /* Keep the in-memory copy when tab storage is unavailable. */ }
+  }
+
+  function edit(thread: CanvasObject | undefined, text: string) {
+    const target = targetKey(thread)
+    const edits = current.current.edits.filter(entry => entry.target !== target)
+    if (text) edits.push({ target, text })
+    save({ ...current.current, edits })
+  }
+
+  function recoverOrphans(board: Board) {
+    if (!current.current.edits.length) return
+    const live = new Set(board.objects.filter(item => item.kind === 'thread').map(targetKey))
+    if (!needsRestore.current) live.add('')
+    const lost = current.current.edits.filter(entry => !live.has(entry.target))
+    if (!lost.length) return
+    save({ ...current.current, edits: current.current.edits.filter(entry => live.has(entry.target)),
+      recovered: [...current.current.recovered, ...lost.map(entry => entry.text).filter(text => text.trim())] })
   }
 
   function track(patch: Change[]) {
@@ -65,25 +93,27 @@ export function useBoardDrafts(key: string) {
       return addedMessages(change).map(message => message.text)
     }) : []
     if (pending.length !== current.current.pending.length || text.length) {
-      save({ recovered: [...current.current.recovered, ...text], pending })
+      save({ ...current.current, recovered: [...current.current.recovered, ...text], pending })
     }
   }
 
   function restore(board: Board) {
     if (!needsRestore.current) return
+    recoverOrphans(board)
     needsRestore.current = false
     if (!current.current.pending.length) return
     const threads = new Map(board.objects.filter(object => object.kind === 'thread').map(object => [object.id, object.messages]))
     // Check the original message ID before exposing the text for manual recovery.
     const text = current.current.pending.flatMap(post =>
       threads.get(post.thread)?.some(message => message.id === post.id) ? [] : [post.text])
-    save({ recovered: [...current.current.recovered, ...text], pending: [] })
+    save({ ...current.current, recovered: [...current.current.recovered, ...text], pending: [] })
   }
 
   return {
-    recovered: drafts.recovered, track, finish, restore,
+    recovered: drafts.recovered, track, finish, restore, recoverOrphans, edit,
+    readEdit: (thread?: CanvasObject) => drafts.edits.find(entry => entry.target === targetKey(thread))?.text ?? '',
     clear: () => {
-      if (current.current.recovered.length || current.current.pending.length) save(empty)
+      if (current.current.recovered.length || current.current.pending.length || current.current.edits.length) save(empty)
     },
     recover: (text: string) => save({ ...current.current, recovered: [...current.current.recovered, text] }),
     dismiss: () => save({ ...current.current, recovered: current.current.recovered.slice(1) }),

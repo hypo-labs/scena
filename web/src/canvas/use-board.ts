@@ -46,6 +46,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       ...current,
       objects: queue.current.reduce(applyChanges, current.objects),
     }
+    if (!capture && visible.current) drafts.recoverOrphans(visible.current)
     setSnapshot({ board: visible.current, savedImages: new Set(current?.objects.flatMap(object => object.image ?? [])) })
     setPending(queue.current.length > 0)
   }
@@ -279,6 +280,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
   return {
     board, savedImages, online, pending, access, notice, history, update, travel, presenceId,
+    editDraft: drafts.edit, readDraft: drafts.readEdit,
     drafts: drafts.recovered, dismissDraft: drafts.dismiss, recover: drafts.recover,
     setNotice, reportConflict: () => setNotice('Someone changed these objects during your edit.'),
     announce: (data: Omit<Presence, 'session'>) => { presence.current = { ...data, session: presenceId } },

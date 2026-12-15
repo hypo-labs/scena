@@ -75,7 +75,9 @@ test('recovers submitted offline comments and replies after reload without repos
     const api = origin + '/api/boards/' + board.id
     await seedThreads(request, api, board, firstThread)
     let writes = 0
+    let offline = false
     await page.route(api, async route => {
+      if (offline) return route.abort('internetdisconnected')
       if (route.request().method() !== 'POST') return route.continue()
       writes++
       await route.abort('internetdisconnected')
@@ -88,8 +90,13 @@ test('recovers submitted offline comments and replies after reload without repos
     await (await newComment(page)).fill('Comment written offline')
     await page.getByRole('button', { name: 'Post comment' }).click()
     await expect(page.getByRole('article', { name: 'Conversation' })).toContainText('Comment written offline')
+    offline = true
     await page.reload()
+    await expect(page.getByRole('heading', { name: 'Reconnecting…' })).toBeVisible()
     const recovery = page.getByLabel('Unsaved text')
+    await expect(recovery).toBeHidden()
+    offline = false
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
     await expect(recovery).toHaveValue('Reply written offline')
     const writesAfterReload = writes
     await page.getByRole('button', { name: 'Discard draft' }).click()
@@ -201,5 +208,27 @@ test('recovers only pending submissions from the signed-in user', async ({ page,
     user = 'first-account'
     await page.reload()
     await expect(page.getByLabel('Unsaved text')).toHaveValue('Only the first account can recover this text')
+  })
+})
+
+test('restores unsent replies across reload and recovers their text if the thread disappears', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    await seedThreads(request, api, board, firstThread)
+    await page.goto(origin + '/boards/' + board.id)
+    const pin = page.getByRole('button', { name: 'Thread 1', exact: true })
+    const reply = page.getByRole('textbox', { name: 'Reply' })
+    await pin.click()
+    await reply.fill('Keep this reply')
+    await page.reload()
+    await pin.click()
+    await expect(reply).toHaveValue('Keep this reply')
+    const { version } = await (await request.get(api)).json()
+    expect((await request.post(api, { data: { version, remove: [firstThread.id] } })).ok()).toBe(true)
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Keep this reply')
+    await page.getByRole('button', { name: 'Discard draft' }).click()
+    await (await newComment(page)).fill('Still typing')
+    await page.reload()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Still typing')
   })
 })
