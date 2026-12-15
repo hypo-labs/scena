@@ -12,7 +12,7 @@ Keep the existing artifact, review and revision identities. A canvas owns placem
 
 Use the same Rust operations and SQLite tables in local, private and authenticated modes. Each write carries an expected version and an atomic set of upserts and removals. After a conflict, clients retry independent edits and rebase replies by message ID. The server checks the complete graph, revision preconditions and grants. Undo applies only when the affected objects still match the participant's edit.
 
-Keep cursor, selection, activity and camera in memory. Browser clients use server-sent invalidations and read authorized snapshots again. Polling covers reconnects and scoped Tailnet links. Tailnet links bind a role to a single local board. The private listener never serves the catalog. Hosted access to the board and to each review remains separate.
+Keep cursor, selection, activity and camera in memory. Browser clients refresh authorized presence separately from board content. Moving a cursor never requires a new content snapshot. Cards for the same review share reads while each iframe keeps its own runtime state. Authenticated previews still issue a separate ticket per placement. Polling covers reconnects and scoped Tailnet links. Tailnet links bind a role to a single local board. The private listener never serves the catalog. Hosted access to the board and to each review remains separate.
 
 Use positioned DOM nodes for HTML, SVG for vector marks and Perfect Freehand for stroke outlines. Keep the camera in world coordinates. This preserves iframe state as the author moves and zooms. Annotations can use placement-relative coordinates. The original revision provides context when content moves.
 
@@ -24,9 +24,11 @@ A frame owns a coordinate system and clips its children. A group changes selecti
 
 The card mounts the same review surface as an individual review. Element anchors, quotes, replies and lifecycle events belong to the original review. Canvas pins use the same conversation components with board coordinates and board permissions. The local launcher proves the owner's identity and places a board capability in the URL fragment. The browser clears the fragment and keeps the capability in tab storage. Embedded writes check both authorization and current placement. Scoped Tailnet links retain their role. Authenticated review permissions remain independent.
 
+The browser checks a digest of the selected context before submission. The server recomputes the digest in the write transaction, including the HTML revisions. This lets unrelated edits proceed without silently replacing the requested content. CLI clients can still require an exact board version.
+
 Only an explicit submission enters the agent queue. Store the selection or area, visible dependencies, review revisions and optional message in a single transaction. Check recipient access again on retrieval. At capacity, a hosted submission can reclaim an inaccessible pending request. A credential expiring alone does not invalidate the recipient.
 
-The optional local Codex worker owns a board and thread lock. It delivers a reference to one existing thread and waits for acknowledgment. A restart can repeat a reference. Consumers check the receipt before acting. Presence reports listening, current selection and recent activity separately. A heartbeat cannot prove that an agent is doing work.
+The optional local Codex worker owns a board and thread lock. It delivers a reference to one existing thread and waits for acknowledgment. A restart can repeat a reference. Consumers check the receipt before acting. Presence reports listening, current selection and recent activity separately. The recipient reports when work starts and how it ends. Completion and failure release the queue. A plain acknowledgment records no outcome. A heartbeat cannot prove that an agent is doing work.
 
 ## Alternatives and limits
 

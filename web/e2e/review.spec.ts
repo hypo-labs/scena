@@ -1054,3 +1054,32 @@ test('switches canvas roles when a new Tailnet link opens in the same tab', asyn
     review.dispose()
   }
 })
+
+test('a Tailnet commenter sends the visible preview to the owner without access to the inbox', async ({ page }) => {
+  test.skip(process.env.SCENA_TEST_TAILNET !== '1', 'requires an active Tailscale connection')
+  const review = openReview(fixture)
+  try {
+    const { id } = JSON.parse(review.cli('board', 'create', 'Remote design review'))
+    review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0')
+    const { ip_url } = JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', 'commenter'))
+    await page.goto(ip_url)
+    const card = page.locator('.canvas-artifact')
+    await expect(card.locator('iframe')).toBeVisible()
+    await expect(card.locator('.canvas-artifact-placeholder')).toHaveCount(0)
+    const revision = await card.getAttribute('data-revision')
+    expect(revision).toBeTruthy()
+    await card.click()
+    await page.getByRole('button', { name: 'Send to agent', exact: true }).click()
+    await page.getByLabel('Request message').fill('Check the heading')
+    await page.getByRole('button', { name: 'Send request', exact: true }).click()
+    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Recent requests' })).toHaveCount(0)
+    const { requests } = JSON.parse(review.cli('board', 'requests', 'list', id))
+    expect(requests).toHaveLength(1)
+    const detail = JSON.parse(review.cli('board', 'requests', 'show', requests[0].request))
+    expect(detail.objects[0].revision).toBe(revision)
+    expect(detail.message).toBe('Check the heading')
+  } finally {
+    review.dispose()
+  }
+})

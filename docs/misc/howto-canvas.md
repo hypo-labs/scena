@@ -23,7 +23,7 @@ Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal
 - **Interact.** Use the play button to operate an artifact. Focus expands that preview without reloading it. Exit focus to return to the canvas.
 - **Arrange.** Shift-click or drag a selection. Drag a corner to resize. Use the toolbar to duplicate, delete, undo or redo. Each tab has its own undo history.
 - **Annotate.** Choose a sticky note, text, freehand, rectangle, ellipse, diamond, line or arrow. Start a mark on an artifact to attach it. Start on empty space for a free mark. A mark keeps its original coordinates after an HTML change. Check it against the new layout.
-- **Discuss.** Add a pin, reply and resolve in Threads. If the server rejects a comment, copy the text from **Unsaved draft** before closing the tab.
+- **Discuss.** Add a pin, reply and resolve in Threads. Switching conversations keeps each reply in its own thread until you close or reload the tab. If you move a new comment to another target, copy the original text from **Unsaved draft**. After a network failure, reopen the board in the same tab with the same account or link. Scena checks which posts reached the server and offers the remaining text for manual recovery. It never resubmits those posts on reload.
 - **Follow.** Choose a participant or agent by name. Follow tracks the shared camera, selection or cursor. Stop following to return to independent navigation.
 
 ## Edit the board
@@ -85,7 +85,7 @@ Select a mark, note or frame and choose **Send to agent** in the selection toolb
 
 Check the target and recipient. Add a message if needed. Press Enter or choose **Send request**. Shift+Enter adds a line. Escape closes the request without sending it.
 
-Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
+When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the board can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
 
 The board keeps requests pending until acknowledgment. At capacity, a hosted board can reclaim a slot from a recipient who lost access.
 A local board has a default queue for the profile owner. A hosted board defaults
