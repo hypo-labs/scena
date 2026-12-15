@@ -283,7 +283,7 @@
   scrollbar-color: var(--margin-field-border) transparent;
 }
 .canvas-dock { left: 50%; transform: translateX(-50%); width: max-content; }
-.canvas-arrange { top: calc(var(--canvas-bar-height) + 12px); left: 12px; }
+.canvas-arrange { top: 0; left: 0; width: max-content; touch-action: pan-x; }
 .canvas-zoom { right: max(20px, env(safe-area-inset-right)); }
 .canvas-zoom span {
   min-width: 44px;
@@ -471,7 +471,6 @@
 }
 .canvas-status[role=alert] { display: flex; align-items: center; gap: 10px; }
 
-.canvas-status:has(~ .canvas-arrange) { top: calc(var(--canvas-bar-height) + 80px); }
 .canvas-arrange select {
   min-height: var(--canvas-control);
   padding-inline: 8px;

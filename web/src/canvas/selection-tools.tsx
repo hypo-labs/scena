@@ -1,6 +1,6 @@
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, PaintBucket,
-  SquareDashed, ZoomIn } from 'lucide-react'
+  SquareDashed } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import { movingObjects } from './structure'
 import { visibleBounds } from './geometry'
@@ -12,8 +12,8 @@ const axes = [
   ['y', .5, 'Align centers vertically', AlignVerticalJustifyCenter], ['y', 1, 'Align bottom', AlignVerticalJustifyEnd],
 ] as const
 
-export function SelectionTools({ ids, objects, update, zoom }: {
-  ids: string[], objects: Map<string, CanvasObject>, update: (objects: CanvasObject[]) => void, zoom: () => void
+export function SelectionTools({ ids, objects, update }: {
+  ids: string[], objects: Map<string, CanvasObject>, update: (objects: CanvasObject[]) => void
 }) {
   const roots = movingObjects(ids, objects)
   const items = ids.flatMap(id => objects.get(id) ?? [])
@@ -40,7 +40,6 @@ export function SelectionTools({ ids, objects, update, zoom }: {
   }
 
   return <>
-    <button className={buttonClass} type="button" aria-label="Zoom to selection" title="Zoom to selection (Shift+2)" onClick={zoom}><ZoomIn /></button>
     {representative && <label className="canvas-color" title="Color">
       <input type="color" aria-label={representative.kind === 'note' ? 'Sticky note color' : 'Color'}
         value={representative.color ?? (representative.kind === 'note' ? '#ffcf4a' : '#593628')}

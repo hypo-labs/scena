@@ -28,7 +28,7 @@ import { phoneReviewLayout } from '../review/review-app'
 import type { Snapshot } from '../review/use-review'
 import { useCanvasGestures } from './use-canvas-gestures'
 import type { Attachment } from './use-canvas-gestures'
-import { LiveContext } from './live-context'
+import { CanvasAccess } from './canvas-access'
 import { shared, boardReviewHeaders, local } from './share'
 import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, reparentMoved, ungroupSelection } from './structure'
@@ -37,6 +37,7 @@ import { ImageCard, useImages } from './images'
 import { AgentHistory, AgentRequest, RequestNotice, observeRequest } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionTools } from './selection-tools'
+import { SelectionToolbar } from './selection-toolbar'
 import { useCanvasClipboard } from './use-canvas-clipboard'
 import './canvas.css'
 
@@ -698,14 +699,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           aria-label="Recent requests" title="Recent requests" aria-expanded={agentHistory} onClick={() => { setPicker(false); setAgentHistory(!agentHistory) }}>
           <Bot />
         </button>}
-        {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
-          manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
+        {board?.manage_access && session && <CanvasAccess board={id} session={session} />}
         {!focused && !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
           aria-expanded={picker} onClick={() => { setAgentHistory(false); setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
       </div>
     </header>}
 
-    <main ref={stage} className="canvas-stage" data-board-surface data-tool={space ? 'hand' : activeTool} data-preview={!!openPreview || undefined} data-dragging={gestures.dragging || undefined}
+    <main ref={stage} className="canvas-stage" data-tool={space ? 'hand' : activeTool} data-preview={!!openPreview || undefined} data-dragging={gestures.dragging || undefined}
       {...images.drop} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
       onPointerDown={capture ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('[data-ui]')) stage.current?.focus({ preventScroll: true })
@@ -839,7 +839,11 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
-      {canComment && !focused && !editing && !!selected.length && <div className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">
+      {canComment && !focused && !!selected.length && <SelectionToolbar stage={stage} view={view}
+        selection={selected.map(id => {
+          const object = byId.get(id)!
+          return clippedBounds(object, byId) ?? visibleBounds(object, byId)
+        })}>
         {commentItem && ['note', 'draw', 'text', 'rect', 'image', 'ellipse', 'diamond'].includes(commentItem.kind) &&
           <button type="button" aria-label="Comment on selection" title="Comment on selection" className={buttonClass}
             onClick={() => {
@@ -848,17 +852,17 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             }}><MessageSquarePlus /></button>}
         <button type="button" aria-label="Send to agent" title="Send to agent" className={buttonClass + ' canvas-selection-send'}
           aria-expanded={request?.source.type === 'selection'} onClick={event => startRequest({ type: 'selection' }, selected, event.currentTarget)}>
-          <Send /><span>Send to agent</span></button>
+          <Send aria-hidden="true" /></button>
         {canEdit && nonThreadSelection && <>
         <div className="canvas-divider" aria-hidden="true" />
-        <SelectionTools ids={selected} objects={byId} update={sync.update} zoom={zoomSelection} />
+        <SelectionTools ids={selected} objects={byId} update={sync.update} />
         {canGroupSelection(selected, byId) && <button className={buttonClass} type="button" aria-label="Group" title="Group (Ctrl+G)" onClick={() => group()}><Group /></button>}
         {selected.some(id => byId.get(id)?.group) && <button className={buttonClass} type="button" aria-label="Ungroup" title="Ungroup (Ctrl+Shift+G)" onClick={() => group(true)}><Ungroup /></button>}
         {selectedNote?.kind === 'frame' ? <button className={buttonClass} type="button" aria-label="Rename frame" title="Rename frame" onClick={editSelected}><Pencil /></button> :
           canWrap(selected, byId) &&
           <button className={buttonClass} type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
         </>}
-      </div>}
+      </SelectionToolbar>}
       {board && <nav className="canvas-dock" aria-label="Canvas tools">
         {tools.map(({ id, label, icon: Icon, key }) => {
           const disabled = id === 'thread' ? !canComment : id !== 'select' && id !== 'hand' && !canEdit

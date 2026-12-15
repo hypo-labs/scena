@@ -30,8 +30,8 @@ Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal
 
 - Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review.
 - Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
-- Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The selection toolbar offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
-- Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. These are movable images. Use **Attach screenshot** for a live browser state tied to a specific object.
+- Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The toolbar follows your selection and offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
+- Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. Drag an image to move it around the canvas.
 
 ## Follow a discussion
 
@@ -62,7 +62,7 @@ scena board inspect "$board" --region 0 0 640 480 -o detail.png
 
 Fresh rendering requires Chromium or Chrome. Set `SCENA_CHROMIUM` to the executable if needed. The browser must trust the server's TLS certificate. Inspect returns the rendered revision, visible element text and bounds, board objects and related review threads. Use `--session ID` to inspect another participant's selection.
 
-A fresh render starts a new document. For a modal, scroll position or form state, select an object and choose **Attach screenshot**. Capture the current tab in a compatible browser or choose a PNG. Check the preview before attaching. Anyone who can view the object and all captured reviews can retrieve the image. A newer attachment replaces the previous one.
+A fresh render starts a new document. If an object already has an attached screenshot, use `--context` to retrieve it. You need access to the object and every review visible in the screenshot.
 
 ```sh
 object=$(scena board read "$board" | jq -r '.screenshots[0] // empty')

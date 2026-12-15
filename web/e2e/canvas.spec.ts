@@ -174,6 +174,9 @@ test('creates a canvas in the catalog and rejects an outdated screenshot', async
     await expect(entry.getByText('Canvas', { exact: true })).toBeVisible()
     await entry.getByRole('link').click()
     await expect(page.getByText('Release notes')).toBeVisible()
+    await page.getByText('Release notes').click()
+    await expect(page.getByRole('button', { name: 'Attach screenshot' })).toHaveCount(0)
+    expect(await (await request.get(api + '/context/memo')).body()).toEqual(png)
   })
 })
 
