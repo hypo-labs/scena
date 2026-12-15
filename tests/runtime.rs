@@ -2557,7 +2557,7 @@ fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
     assert_eq!(live["objects"].as_array().unwrap().len(), 2);
     assert_eq!(live["presence"][0]["name"], "Alice");
     assert_eq!(live["presence"][0]["selection"], json!(["artifact"]));
-    assert_eq!(live["presence"][0]["x"], 12);
+    assert_eq!(live["presence"][0]["x"].as_f64(), Some(12.0));
     drop(events);
     assert!(profile.cmd().arg("stop").output().unwrap().status.success());
     let (host, _) = url(profile.open(&source));
