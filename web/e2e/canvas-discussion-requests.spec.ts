@@ -140,7 +140,7 @@ test('stops retrying an already posted discussion after its receipt expires', as
   })
 })
 
-test('closing a new pin during a successful send leaves no unposted text', async ({ page, request }) => {
+for (const lost of [false, true]) test('closing a new pin during a send leaves no unposted text, lost receipt ' + lost, async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const api = origin + '/api/boards/' + board.id
     let release!: () => void
@@ -148,6 +148,10 @@ test('closing a new pin during a successful send leaves no unposted text', async
     await page.route(api + '/requests', async route => {
       if (route.request().method() !== 'POST') return route.continue()
       await wait
+      if (lost) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort('failed')
+      }
       await route.continue()
     })
     await page.goto(origin + '/boards/' + board.id)

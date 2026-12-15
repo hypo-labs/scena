@@ -398,7 +398,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
   return {
     board, savedImages, online, pending, access, notice, history, update, moveThread, travel, presenceId, participants, refresh: () => wake.current(),
-    parkPin: drafts.parkPin, finishPin: drafts.finishPin,
+    parkPin: drafts.parkPin, finishPin: drafts.finishPin, checkPin: drafts.checkPin,
     editDraft: drafts.edit, clearSubmitted: drafts.clearSubmitted, readDraft: drafts.readEdit,
     drafts: drafts.recovered, dismissDraft: drafts.dismiss, recover: drafts.recover,
     setNotice, reportConflict,

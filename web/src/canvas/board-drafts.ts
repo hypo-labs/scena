@@ -51,6 +51,7 @@ export function useBoardDrafts(key: string) {
   const [drafts, setDrafts] = useState(() => read(key))
   const current = useRef(drafts)
   const needsRestore = useRef(true)
+  const unconfirmed = useRef(new Set<string>())
 
   function save(next: Drafts) {
     current.current = next
@@ -98,7 +99,13 @@ export function useBoardDrafts(key: string) {
   }
 
   function restore(board: Board) {
-    if (!needsRestore.current) return
+    if (!needsRestore.current) {
+      for (const attempt of unconfirmed.current) {
+        finishPin(attempt, board.objects.some(item => item.messages?.some(message => message.id === attempt)))
+      }
+      unconfirmed.current.clear()
+      return
+    }
     // The combined request UUID is also the public message ID. A reload
     // after a lost receipt must not offer the posted text as an unsent draft.
     if (current.current.edits.some(edit => edit.attempt)) {
@@ -118,17 +125,19 @@ export function useBoardDrafts(key: string) {
     save({ ...current.current, recovered: [...current.current.recovered, ...text], pending: [] })
   }
 
+  function finishPin(id: string, accepted: boolean) {
+    const pin = current.current.pending.find(post => !post.thread && post.id === id)
+    if (pin) save({ ...current.current, pending: current.current.pending.filter(post => post !== pin),
+      recovered: accepted ? current.current.recovered : [...current.current.recovered, pin.text] })
+  }
+
   return {
     recovered: drafts.recovered, track, finish, restore, recoverOrphans, edit,
     parkPin(id: string, text: string) {
       save({ ...current.current, edits: current.current.edits.filter(edit => edit.target !== ''),
         pending: [...current.current.pending, { thread: '', id, text }] })
     },
-    finishPin(id: string, accepted: boolean) {
-      const pin = current.current.pending.find(post => !post.thread && post.id === id)
-      if (pin) save({ ...current.current, pending: current.current.pending.filter(post => post !== pin),
-        recovered: accepted ? current.current.recovered : [...current.current.recovered, pin.text] })
-    },
+    finishPin, checkPin: (id: string) => unconfirmed.current.add(id),
     clearSubmitted(thread: CanvasObject | undefined, text: string) {
       if (current.current.edits.some(entry => entry.target === targetKey(thread) && entry.text === text)) edit(thread, '')
     },

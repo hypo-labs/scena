@@ -714,7 +714,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     onClose={() => closeRequest(request)} onSent={(outcome, thread) => closeRequest(request, outcome, thread)} onConflict={sync.refresh}
     onWorking={(working, attempt) => {
       requestSending.current = working
-      if (!working && attempt) sync.finishPin(attempt, !requestDrafts.current.has(request.key))
+      if (working || !attempt || request.source.type !== 'post' || request.source.reply) return
+      const saved = requestDrafts.current.get(request.key)
+      if (saved?.feedback?.kind === 'retry') {
+        sync.checkPin(attempt)
+        sync.refresh()
+      } else sync.finishPin(attempt, !saved)
     }}
     onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
     reviewSource={request.source.type === 'review-thread' ? { review: request.source.review, thread: request.source.thread } : undefined}
