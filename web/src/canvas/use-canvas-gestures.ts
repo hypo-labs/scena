@@ -22,6 +22,7 @@ type Gesture = {
 } & (
   | { kind: 'pan', camera: Camera }
   | { kind: 'move', objects: CanvasObject[], target: string }
+  | { kind: 'move-pin', object: CanvasObject }
   | { kind: 'pick', target: string }
   | { kind: 'resize', object: CanvasObject }
   | { kind: 'marquee', existing: string[] }
@@ -43,6 +44,7 @@ type GestureOptions = {
   space: boolean
   addText: (kind: 'note' | 'text', point: Point, attachment?: Attachment) => void
   addThread: (point: Point, object?: CanvasObject) => void
+  moveThread: (object: CanvasObject, position: Point) => void
   commit: (objects: CanvasObject[]) => void
   erase: (ids: string[]) => void
   cursor: (point?: Point) => void
@@ -107,6 +109,15 @@ function draftMove(gesture: Extract<Gesture, { kind: 'move' | 'resize' }>, end: 
   return gesture.objects.map(object => ({ ...object, x: object.x + dx, y: object.y + dy }))
 }
 
+function pinPosition(gesture: Extract<Gesture, { kind: 'move-pin' }>, end: Point, objects: Map<string, CanvasObject>): Point {
+  const { object, start } = gesture
+  const parent = object.anchor ? objects.get(object.anchor) : undefined
+  const x = object.x + (end.x - start.x)
+  const y = object.y + (end.y - start.y)
+  // Pin coordinates locate the center of the button, including at a parent's edge.
+  return parent ? { x: Math.max(0, Math.min(parent.w, x)), y: Math.max(0, Math.min(parent.h, y)) } : { x, y }
+}
+
 function distance(a: Point, b: Point) {
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
@@ -119,7 +130,7 @@ function pinchData(touches: Map<number, Point>) {
 
 export function useCanvasGestures(options: GestureOptions) {
   const { camera, setCamera, objects, selection, setSelection, tool, canEdit, canComment,
-    space, addText, addThread, commit, erase, cursor, interrupt, revision, conflict, activate } = options
+    space, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, activate } = options
   const gesture = useRef<Gesture>(undefined)
   const lastClick = useRef<{ id?: string, at: number, point: Point }>(undefined)
   const touches = useRef(new Map<number, Point>())
@@ -186,9 +197,10 @@ export function useCanvasGestures(options: GestureOptions) {
   }
 
   function start(event: ReactPointerEvent<HTMLElement>) {
-    if (!(event.target instanceof Element) || event.target.closest('[data-ui]') ||
-      (event.button !== 0 && event.button !== 1)) return
-    interrupt()
+    if (!(event.target instanceof Element) || (event.button !== 0 && event.button !== 1)) return
+    const pin = event.button === 0 ? event.target.closest<HTMLButtonElement>('.canvas-pin[data-movable]') : null
+    if (!pin && event.target.closest('[data-ui]')) return
+    if (!pin) interrupt()
     const screenStart = localPoint(event)
     const start = worldPoint(screenStart, camera)
     cursor(start)
@@ -197,6 +209,7 @@ export function useCanvasGestures(options: GestureOptions) {
       event.currentTarget.setPointerCapture(event.pointerId)
       const pair = pinchData(touches.current)
       if (pair) {
+        if (pin) interrupt()
         clearGesture()
         pinch.current = { ...pair, camera }
         return
@@ -206,7 +219,10 @@ export function useCanvasGestures(options: GestureOptions) {
     const object = targetObject(event.target)
     const attachment = attachmentFor(object, start)
     const pan = tool === 'hand' || space || event.button === 1
-    if (pan) gesture.current = { ...base, kind: 'pan', camera }
+    if (pin && object?.kind === 'thread') {
+      pin.focus({ preventScroll: true })
+      gesture.current = { ...base, kind: 'move-pin', object }
+    } else if (pan) gesture.current = { ...base, kind: 'pan', camera }
     else if (canEdit && tool === 'eraser') {
       const point = { x: event.clientX, y: event.clientY }
       const active = { ...base, kind: 'erase', point, ids: new Set<string>() } as const
@@ -247,7 +263,7 @@ export function useCanvasGestures(options: GestureOptions) {
         : !deep && unit.every(id => selection.includes(id)) ? selection : unit
       setSelection(selected)
       if (canEdit && selected.includes(object.id)) {
-        const moving = movingObjects(selected, objects)
+        const moving = movingObjects(selected, objects).filter(item => item.kind !== 'thread')
         gesture.current = { ...base, kind: 'move', objects: moving, target: object.id }
       } else gesture.current = { ...base, kind: 'pick', target: object.id }
     } else {
@@ -276,6 +292,7 @@ export function useCanvasGestures(options: GestureOptions) {
     }
     const active = gesture.current
     if (!active || active.pointer !== event.pointerId) return
+    const wasMoved = active.moved
     active.moved ||= distance(point, active.screenStart) > 3
     if (!active.moved && active.kind !== 'ink' && active.kind !== 'erase') return
     if (active.kind === 'add-text' || active.kind === 'add-thread' || active.kind === 'pick') return
@@ -288,6 +305,11 @@ export function useCanvasGestures(options: GestureOptions) {
       case 'move':
       case 'resize':
         setObjectDraft(draftMove(active, world))
+        break
+      case 'move-pin':
+        if (!canEdit) return clearGesture()
+        if (!wasMoved) interrupt()
+        setObjectDraft([{ ...active.object, ...pinPosition(active, world, objects) }])
         break
       case 'marquee':
         setMarquee(rectFrom(active.start, world))
@@ -318,6 +340,7 @@ export function useCanvasGestures(options: GestureOptions) {
     if (!active || active.pointer !== event.pointerId) return
     const point = localPoint(event)
     const end = constrain(active, worldPoint(point, camera), event.shiftKey)
+    if (active.kind === 'move-pin') active.moved ||= distance(point, active.screenStart) > 3
     if (active.moved || active.kind !== 'move' && active.kind !== 'pick' && active.kind !== 'marquee') lastClick.current = undefined
     if (!active.moved && (active.kind === 'move' || active.kind === 'pick' || active.kind === 'marquee') &&
       !event.shiftKey && !event.ctrlKey && !event.metaKey) {
@@ -350,6 +373,10 @@ export function useCanvasGestures(options: GestureOptions) {
         if (translated.length === changes.length) commit(active.kind === 'move' ? reparentMoved(translated, objects) : translated)
         else conflict()
       }
+    } else if (active.kind === 'move-pin') {
+      const current = objects.get(active.object.id)
+      if (!active.moved && current) activate(current)
+      else if (active.moved && canEdit) moveThread(active.object, pinPosition(active, end, objects))
     } else if (active.kind === 'add-text') {
       if (!active.moved) addText(active.tool, active.start, active.attachment)
     } else if (active.kind === 'add-thread') {

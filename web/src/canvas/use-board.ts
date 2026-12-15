@@ -6,7 +6,7 @@ import type { Session } from '../access/hosted-api'
 import { requestId } from '../request-id'
 import { confirmedCreation, useBoardDrafts } from './board-drafts'
 import { applyChanges, rebaseThread, sameObject, validBoard, validPresence } from './model'
-import type { Board, CanvasObject, Change, Presence } from './model'
+import type { Board, CanvasObject, Change, Point, Presence } from './model'
 
 const pollDelay = 2000
 const presencePollDelay = 650
@@ -188,8 +188,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           const rebased = patch.map(change => {
             const latest = objects.get(change.id)
             if (sameObject(latest, change.after) || confirmedCreation(change, latest)) return { ...change, before: latest, after: latest }
-            if (sameObject(latest, change.before)) return change
-            return rebaseThread(change, latest)
+            if (change.threadIntent !== 'move' && sameObject(latest, change.before)) return change
+            return rebaseThread(change, objects)
           })
           const applicable = rebased.flatMap(change => change && !sameObject(change.before, change.after) ? [change] : [])
           const conflicted = rebased.some(change => !change)
@@ -329,19 +329,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     wake.current()
   }
 
-  function update(put: CanvasObject[], remove: string[] = [], record = true) {
-    const objects = new Map(visible.current?.objects.map(object => [object.id, object]))
-    const changes: Change[] = [
-      ...put.map(after => {
-        const before = objects.get(after.id)
-        const threadIntent = !record && before?.kind === 'thread' && after.kind === 'thread'
-          ? (after.messages?.length ?? 0) > (before.messages?.length ?? 0) ? 'append' as const
-            : before.resolved !== after.resolved ? 'resolve' as const : undefined
-          : undefined
-        return { id: after.id, before, after, threadIntent }
-      }),
-      ...remove.map(id => ({ id, before: objects.get(id), after: undefined })),
-    ].filter(change => !sameObject(change.before, change.after))
+  function applyEdit(changes: Change[], record: boolean) {
+    changes = changes.filter(change => !sameObject(change.before, change.after))
     if (changes.length && record) {
       const latest = changes.length === 1 ? changes[0] : undefined
       const lastEntry = undo.current.at(-1)
@@ -356,6 +345,29 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       setHistory({ undo: undo.current.length, redo: 0 })
     }
     submit(changes)
+  }
+
+  function update(put: CanvasObject[], remove: string[] = [], record = true) {
+    const objects = new Map(visible.current?.objects.map(object => [object.id, object]))
+    applyEdit([
+      ...put.map(after => {
+        const before = objects.get(after.id)
+        const threadIntent = !record && before?.kind === 'thread' && after.kind === 'thread'
+          ? (after.messages?.length ?? 0) > (before.messages?.length ?? 0) ? 'append' as const
+            : before.resolved !== after.resolved ? 'resolve' as const : undefined
+          : undefined
+        return { id: after.id, before, after, threadIntent }
+      }),
+      ...remove.map(id => ({ id, before: objects.get(id), after: undefined })),
+    ], record)
+  }
+
+  function moveThread(before: CanvasObject, position: Point) {
+    if (visible.current?.role !== 'editor' || before.x === position.x && before.y === position.y) return
+    const objects = new Map(visible.current.objects.map(object => [object.id, object]))
+    const change = rebaseThread({ id: before.id, before, after: { ...before, ...position }, threadIntent: 'move' }, objects)
+    if (change) applyEdit([change], true)
+    else reportConflict()
   }
 
   function travel(direction: 'undo' | 'redo') {
@@ -376,11 +388,15 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     setHistory({ undo: undo.current.length, redo: redo.current.length })
   }
 
+  function reportConflict() {
+    setNotice('Someone changed these objects during your edit.')
+  }
+
   return {
-    board, savedImages, online, pending, access, notice, history, update, travel, presenceId, participants, refresh: () => wake.current(),
+    board, savedImages, online, pending, access, notice, history, update, moveThread, travel, presenceId, participants, refresh: () => wake.current(),
     editDraft: drafts.edit, readDraft: drafts.readEdit,
     drafts: drafts.recovered, dismissDraft: drafts.dismiss, recover: drafts.recover,
-    setNotice, reportConflict: () => setNotice('Someone changed these objects during your edit.'),
+    setNotice, reportConflict,
     announce: (data: Omit<Presence, 'session'>) => { presence.current = { ...data, session: presenceId } },
   }
 }

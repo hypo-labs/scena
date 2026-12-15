@@ -115,10 +115,10 @@ export function TextCard({ object, bounds, selected, editing, staleRevision, can
   </article>
 }
 
-export function ThreadPin({ object, bounds, number, selected, onOpen }: {
-  object: CanvasObject, bounds: Bounds, number: number, selected: boolean, onOpen: () => void
+export function ThreadPin({ object, bounds, number, selected, movable, onOpen }: {
+  object: CanvasObject, bounds: Bounds, number: number, selected: boolean, movable: boolean, onOpen: () => void
 }) {
-  return <button type="button" data-ui data-object={object.id} className="canvas-pin" data-resolved={object.resolved || undefined}
+  return <button type="button" data-ui data-object={object.id} className="canvas-pin" data-movable={movable || undefined} data-resolved={object.resolved || undefined}
     style={{ left: bounds.x, top: bounds.y }} aria-label={`Thread ${number}${object.resolved ? ', resolved' : ''}`}
     aria-pressed={selected} title={object.messages?.[0]?.text} onClick={onOpen}>
     <MessageCircle size={14} />{number}

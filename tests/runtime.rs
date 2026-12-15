@@ -2619,6 +2619,21 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+    let pin = json!({
+        "kind":"thread","id":"pin","x":10,"y":20,"w":24,"h":24,
+        "messages":[{"name":"Reviewer","text":"Check this pin."}]
+    });
+    let (_, body) = get(&host, &api);
+    let state: Value = serde_json::from_str(&body).unwrap();
+    let (status, _) = request_body(
+        &host,
+        "POST",
+        &api,
+        &host,
+        "Content-Type: application/json\r\n",
+        &json!({"version":state["version"],"put":[pin]}).to_string(),
+    );
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
     let other = profile.dir.path().join("other.html");
     fs::write(&other, include_str!("fixtures/proposal.html")).unwrap();
     let (_, other_path) = url(profile.open(&other));
@@ -2734,6 +2749,23 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         if role == "commenter" {
             assert!(put(json!({"kind":"thread","id":"discussion","x":0,"y":0,"w":32,"h":32,"messages":[{"name":"Test","text":"compare"}]})).starts_with("HTTP/1.1 200"));
         }
+        let (_, body) = request(peer, "GET", &api, peer, &headers);
+        let state: Value = serde_json::from_str(&body).unwrap();
+        let mut moved = pin.clone();
+        moved["x"] = json!(35);
+        let (status, _) = request_body(
+            peer,
+            "POST",
+            &api,
+            peer,
+            &headers,
+            &json!({"version":state["version"],"put":[moved]}).to_string(),
+        );
+        let expected = if role == "editor" { "200" } else { "403" };
+        assert!(
+            status.starts_with(&format!("HTTP/1.1 {expected}")),
+            "{status}"
+        );
     }
 }
 

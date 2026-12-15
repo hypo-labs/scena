@@ -242,6 +242,8 @@
   transform: translate(-50%, -50%) scale(var(--canvas-inverse-zoom));
   transform-origin: center;
 }
+.canvas-pin[data-movable] { cursor: grab; }
+.canvas-pin[data-movable]:active { cursor: grabbing; }
 .canvas-pin[data-resolved] { border-style: dashed; color: var(--margin-action); background: var(--canvas-panel); }
 
 .canvas-cursor { z-index: 2; display: flex; align-items: start; gap: 2px; pointer-events: none; color: var(--collaborator); }

@@ -241,9 +241,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     toolChoice('select')
   })
 
+  const canMovePin = canEdit && !focused && !space && activeTool === 'select'
   const gestures = useCanvasGestures({
     camera: view, setCamera, objects: sourceMap, selection: selected, setSelection, tool: activeTool, canEdit, canComment, space,
-    addText, addThread, erase: remove, commit: sync.update, cursor: setCursor,
+    addText, addThread, moveThread: sync.moveThread, erase: remove, commit: sync.update, cursor: setCursor,
     interrupt: () => { interruptFollow(); setOpenPreview(undefined) },
     revision: object => artifactStatuses[object]?.revision, conflict: sync.reportConflict,
     activate: object => activateObject(object),
@@ -276,7 +277,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const displayed = clean ? objects.filter(object => object.kind === 'artifact' || object.kind === 'image') : objects
   const threadObjects = objects.filter(object => object.kind === 'thread')
   const commentItem = selected.length === 1 ? byId.get(selected[0]!) : undefined
-  const openThread = threadId && byId.get(threadId) || undefined
+  const openThread = threadId && sourceMap.get(threadId) || undefined
 
   function staleRevision(object: CanvasObject) {
     if (!object.revision) return false
@@ -788,7 +789,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             staleRevision={staleRevision(object)} canEdit={canEdit} onCancel={() => setEditing(undefined)}
             onSave={text => saveText(object, text)} />)}
         {!clean && threadObjects.map((object, index) => <ThreadPin key={object.id} object={object}
-          bounds={worldBounds(object, byId)} number={index + 1} selected={threadId === object.id}
+          bounds={worldBounds(object, byId)} number={index + 1} selected={threadId === object.id} movable={canMovePin}
           onOpen={() => showThread(object)} />)}
         {!capture && <SelectionMarks selected={gestures.connectFrom ? [...new Set([...selected, gestures.connectFrom])] : selected}
           collaborators={collaborators} objects={byId} canResize={canEdit} />}

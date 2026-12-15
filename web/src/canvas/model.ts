@@ -56,7 +56,7 @@ export type Board = {
   objects: CanvasObject[]
   presence: Presence[]
 }
-export type Change = { id: string, before?: CanvasObject, after?: CanvasObject, threadIntent?: 'append' | 'resolve' }
+export type Change = { id: string, before?: CanvasObject, after?: CanvasObject, threadIntent?: 'append' | 'resolve' | 'move' }
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -130,11 +130,22 @@ function sameMessage(a: Message | undefined, b: Message) {
   return b.id ? a?.id === b.id : !a?.id && a?.name === b.name && a.text === b.text
 }
 
-// Thread replies append to a durable prefix. Merge with replies received since the local edit.
-export function rebaseThread(change: Change, current?: CanvasObject): Change | undefined {
+// Merge independent edits to the same thread against the latest saved object.
+export function rebaseThread(change: Change, objects: ReadonlyMap<string, CanvasObject>): Change | undefined {
   const { before, after, threadIntent } = change
+  const current = objects.get(change.id)
   if (!before || !after || current?.kind !== 'thread' || !threadIntent) return
   if (threadIntent === 'resolve') return { ...change, before: current, after: { ...current, resolved: after.resolved } }
+  if (threadIntent === 'move') {
+    const first = before.messages?.[0]
+    if (current.anchor !== before.anchor || current.revision !== before.revision ||
+      !first || !sameMessage(current.messages?.[0], first)) return
+    if (current.x === after.x && current.y === after.y) return { ...change, before: current, after: current }
+    if (current.x !== before.x || current.y !== before.y) return
+    const parent = current.anchor ? objects.get(current.anchor) : undefined
+    if (parent && (after.x < 0 || after.y < 0 || after.x > parent.w || after.y > parent.h)) return
+    return { ...change, before: current, after: { ...current, x: after.x, y: after.y } }
+  }
   const existing = current.messages ?? []
   const earlier = before.messages ?? []
   const appended = (after.messages ?? []).slice(earlier.length)
