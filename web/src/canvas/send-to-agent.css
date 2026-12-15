@@ -82,8 +82,12 @@
   padding: 8px 0;
   border-top: 1px solid var(--canvas-hairline);
 }
-.agent-history li span, .agent-history li small { display: block; overflow-wrap: anywhere; }
-.agent-history time { color: var(--margin-muted); font-size: .75rem; white-space: nowrap; }
+.agent-history li > div { overflow-wrap: anywhere; }
+.agent-history li small { display: block; }
+.agent-history li > svg { align-self: start; margin-top: 2px; color: var(--margin-muted); }
+.agent-history li:is([data-status=failed], [data-status=delivery_unconfirmed]) :is(strong, svg) { color: var(--margin-rust); }
+.agent-history li input { min-width: 0; font-size: 1rem; }
+.agent-history time { margin-left: 8px; color: var(--margin-muted); font-size: .75rem; white-space: nowrap; }
 
 .agent-region { position: absolute; inset: var(--canvas-bar-height) 0 0; z-index: 8; cursor: crosshair; touch-action: none; }
 .agent-region:focus-visible { outline-offset: -3px; }

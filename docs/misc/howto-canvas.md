@@ -99,10 +99,19 @@ List and handle requests with the same profile or hosted CLI account.
 scena board requests list "$board"
 scena board requests watch "$board"
 scena board requests show "$board/$request"
-scena board requests ack "$board/$request"
+scena board requests start "$board/$request"
+# After the work succeeds
+scena board requests complete "$board/$request"
 ```
 
 Use `scena board requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
+
+Open **Recent requests** to check the recipient, message preview and status.
+Use **Copy request reference** to look up the saved context. The board marks a
+request **In progress** when the agent runs `start`. If the work fails, run
+`scena board requests fail "$board/$request"`. Both `complete` and `fail`
+acknowledge the request and release the next item. Older consumers can still
+use `ack` to acknowledge a request without reporting an outcome.
 
 The list returns immediately. Watch waits for a pending request and prints its
 reference. Use `--agent-session "$session"` to receive a named queue, or
@@ -125,7 +134,7 @@ The dispatcher registers a board presence session and uses the [local Codex queu
 before it sends another. It returns the worker PID and private log path.
 Send `kill -TERM "$pid"` to stop the worker. If delivery fails, use the log
 and the pending queue to recover the request. The worker stops after 15 minutes without acknowledgment. Check for ongoing work before restarting. A retry can deliver the reference again. Only one Scena dispatcher can use that Codex thread at a time. Hosted consumers can use
-`--remote <url>` for list, watch, show, and ack.
+`--remote <url>` for list, watch, show, start, complete, fail and ack.
 
 A board accepts up to 64 pending requests. It keeps the most recent 32
 acknowledged requests. A retry with the same attempt ID returns the existing

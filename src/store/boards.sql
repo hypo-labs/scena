@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS board_requests (
 CREATE INDEX IF NOT EXISTS board_request_inbox
 ON board_requests(board_id,recipient,agent_session,acknowledged_at,sequence);
 
+CREATE TABLE IF NOT EXISTS board_request_progress (
+    board_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    agent_name TEXT,
+    state TEXT CHECK (state IN ('working','completed','failed','delivery_unconfirmed')),
+    PRIMARY KEY(board_id,id),
+    FOREIGN KEY(board_id,id) REFERENCES board_requests(board_id,id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS board_images (
     board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
     digest TEXT NOT NULL,

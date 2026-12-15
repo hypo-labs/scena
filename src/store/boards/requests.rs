@@ -102,6 +102,11 @@ pub(crate) struct Receipt {
     pub(crate) acknowledged_at: Option<String>,
     sent_by_you: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    message_preview: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent_name: Option<String>,
+    status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     sender_name: Option<String>,
 }
 
@@ -130,6 +135,10 @@ struct Row {
     reviews: String,
     created_at: String,
     acknowledged_at: Option<String>,
+    #[sqlx(default)]
+    state: Option<String>,
+    #[sqlx(default)]
+    agent_name: Option<String>,
 }
 
 impl Row {
@@ -160,7 +169,17 @@ impl Row {
             region: input.region,
             agent_session: input.agent_session,
             created_at: self.created_at,
+            status: self.state.unwrap_or_else(|| {
+                if self.acknowledged_at.is_some() {
+                    "acknowledged"
+                } else {
+                    "queued"
+                }
+                .into()
+            }),
             acknowledged_at: self.acknowledged_at,
+            agent_name: self.agent_name,
+            message_preview: None,
             sent_by_you: self.sender == viewer,
             sender_name,
         })
@@ -258,7 +277,8 @@ pub(crate) async fn retry(
     input: &Input,
 ) -> Result<Option<Receipt>> {
     let row: Option<Row> = sqlx::query_as(
-        "SELECT id,sender,input,reviews,created_at,acknowledged_at FROM board_requests
+        "SELECT id,sender,input,reviews,created_at,acknowledged_at,state FROM board_requests
+         LEFT JOIN board_request_progress USING(board_id,id)
          WHERE board_id=? AND sender=? AND attempt=?",
     )
     .bind(board)
@@ -545,7 +565,8 @@ pub(crate) async fn list(
 ) -> Result<Vec<Receipt>> {
     authorize(conn, principal, board).await?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id,sender,input,reviews,created_at,acknowledged_at FROM board_requests
+        "SELECT id,sender,input,reviews,created_at,acknowledged_at,state,agent_name FROM board_requests
+         LEFT JOIN board_request_progress USING(board_id,id)
          WHERE board_id=? AND (sender=? OR recipient=?)
          ORDER BY acknowledged_at IS NOT NULL, acknowledged_at DESC, sequence",
     )
@@ -558,8 +579,14 @@ pub(crate) async fn list(
     let mut cache = Visibility::new();
     for row in rows {
         if can_read(conn, principal, &row.reviews, &mut cache).await? {
-            let input = serde_json::from_str(&row.input)?;
-            result.push(row.receipt(conn, board, input, account(principal)).await?);
+            let mut input: Input = serde_json::from_str(&row.input)?;
+            let preview = input
+                .message
+                .take()
+                .map(|text| text.chars().take(180).collect());
+            let mut receipt = row.receipt(conn, board, input, account(principal)).await?;
+            receipt.message_preview = preview;
+            result.push(receipt);
         }
     }
     Ok(result)
@@ -607,7 +634,8 @@ async fn recipient_row(
 ) -> Result<Row> {
     authorize(conn, principal, board).await?;
     let row: Row = sqlx::query_as(
-        "SELECT id,sender,input,reviews,created_at,acknowledged_at FROM board_requests
+        "SELECT id,sender,input,reviews,created_at,acknowledged_at,state,agent_name FROM board_requests
+         LEFT JOIN board_request_progress USING(board_id,id)
          WHERE board_id=? AND id=? AND recipient=?",
     )
     .bind(board)
@@ -643,14 +671,70 @@ pub(crate) async fn show(
     })
 }
 
-pub(crate) async fn acknowledge(
+pub(crate) async fn save_agent_name(
+    conn: &mut SqliteConnection,
+    board: &str,
+    id: &str,
+    name: &str,
+) -> Result<()> {
+    sqlx::query("INSERT INTO board_request_progress(board_id,id,agent_name) VALUES(?,?,?)")
+        .bind(board)
+        .bind(id)
+        .bind(name)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Progress {
+    Working,
+    Completed,
+    Failed,
+    DeliveryUnconfirmed,
+    Acknowledged,
+}
+
+pub(crate) async fn update_progress(
     conn: &mut SqliteConnection,
     principal: Option<&Principal>,
     board: &str,
     id: &str,
+    progress: Progress,
 ) -> Result<()> {
     let row = recipient_row(conn, principal, board, id).await?;
+    let state = match progress {
+        Progress::Working => "working",
+        Progress::Completed => "completed",
+        Progress::Failed => "failed",
+        Progress::DeliveryUnconfirmed => "delivery_unconfirmed",
+        Progress::Acknowledged => "acknowledged",
+    };
     if row.acknowledged_at.is_some() {
+        return if matches!(progress, Progress::Acknowledged) || row.state.as_deref() == Some(state)
+        {
+            Ok(())
+        } else {
+            Err(StoreError::Conflict)
+        };
+    }
+    // A dispatcher timeout cannot undo an explicit start from the recipient.
+    if matches!(progress, Progress::DeliveryUnconfirmed) && row.state.as_deref() == Some("working")
+    {
+        return Ok(());
+    }
+    // A legacy ack closes the receipt without claiming the work succeeded.
+    sqlx::query(
+        "INSERT INTO board_request_progress(board_id,id,state) VALUES(?,?,?)
+                 ON CONFLICT(board_id,id) DO UPDATE SET state=excluded.state",
+    )
+    .bind(board)
+    .bind(id)
+    .bind((!matches!(progress, Progress::Acknowledged)).then_some(state))
+    .execute(&mut *conn)
+    .await?;
+    if matches!(progress, Progress::Working | Progress::DeliveryUnconfirmed) {
         return Ok(());
     }
     sqlx::query(

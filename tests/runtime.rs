@@ -2961,12 +2961,36 @@ fn board_requests_preserve_selection_and_fifo_across_restart() {
     let frozen = run(&["board", "requests", "show", first_ref]);
     assert_eq!(frozen["objects"][0]["text"], "Original text");
     assert_eq!(frozen["message"], "Please verify the note.");
+    assert_eq!(frozen["status"], "queued");
+    run(&["board", "requests", "start", first_ref]);
+    let active = run(&["board", "requests", "list", id]);
+    assert_eq!(active["requests"][0]["status"], "working");
+    assert_eq!(
+        active["requests"][0]["message_preview"],
+        "Please verify the note."
+    );
+    assert_eq!(run(&watch), event);
+    run(&["board", "requests", "complete", first_ref]);
+    run(&["board", "requests", "complete", first_ref]);
     run(&["board", "requests", "ack", first_ref]);
-    run(&["board", "requests", "ack", first_ref]);
+    assert!(
+        !profile
+            .cmd()
+            .args(["board", "requests", "start", first_ref])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
     assert_eq!(run(&watch)["request"], second_ref);
     let listed = run(&["board", "requests", "list", id]);
     assert_eq!(listed["requests"][0]["request"], second_ref);
     assert!(listed["requests"][1]["acknowledged_at"].is_string());
+    assert_eq!(listed["requests"][1]["status"], "completed");
+    run(&["board", "requests", "fail", second_ref]);
+    let failed = run(&["board", "requests", "show", second_ref]);
+    assert_eq!(failed["status"], "failed");
+    assert!(failed["acknowledged_at"].is_string());
 }
 
 #[test]
@@ -3158,6 +3182,18 @@ fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
         "board focus {id} {public} --x X --y Y --activity TEXT"
     )));
     assert!(queued.contains(&format!("board select {id} {public} OBJECT")));
+    for step in ["start", "complete", "fail"] {
+        assert!(queued.contains(&format!("board requests {step} {first_ref}")));
+    }
+    let waiting = profile.cmd().args(["board", "read", id]).output().unwrap();
+    let waiting: Value = serde_json::from_slice(&waiting.stdout).unwrap();
+    let listener = waiting["presence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["session"] == public)
+        .unwrap();
+    assert_ne!(listener["busy"], true);
     assert!(!queued.contains("Keep this feedback"));
     assert!(!queued.contains(second_ref));
     assert!(

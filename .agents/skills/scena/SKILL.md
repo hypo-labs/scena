@@ -152,7 +152,12 @@ or region. An artifact's saved revision can differ from the one now displayed.
 Read a saved image with
 `scena board requests image "$board/$request" "$digest" -o saved.png`.
 For an HTML comment reference, open the matching review thread too.
-Acknowledge a handled request with `scena board requests ack "$board/$request"`.
+If `acknowledged_at` is set, stop. Check for ongoing work before retrying a
+request marked `working` or `delivery_unconfirmed`. When you begin the task,
+run `scena board requests start "$board/$request"`. Report the outcome with
+`scena board requests complete "$board/$request"` on success or
+`scena board requests fail "$board/$request"` on failure. Either command
+releases the next request. Use `ack` only to close a request without an outcome.
 
 ## Read all comments in a review
 

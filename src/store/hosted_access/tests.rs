@@ -1309,6 +1309,29 @@ async fn hosted_board_requests_check_recipient_access_at_send_and_read() {
             404
         );
     }
+    let progress = format!("{detail}/progress");
+    for token in [&owner, &outsider] {
+        assert_eq!(
+            http.post(&progress)
+                .bearer_auth(token)
+                .json("working")
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+    }
+    assert_eq!(
+        http.post(&progress)
+            .bearer_auth(&member)
+            .json("working")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
     let delivered: Value = http
         .get(&format!("{requests}/watch?agent_session={session}"))
         .bearer_auth(&member)
@@ -1334,6 +1357,7 @@ async fn hosted_board_requests_check_recipient_access_at_send_and_read() {
         .unwrap();
     assert_eq!(frozen["sent_by_you"], false);
     assert_eq!(frozen["sender_name"], "owner");
+    assert_eq!(frozen["status"], "working");
     assert_eq!(frozen["objects"].as_array().unwrap().len(), 2);
     assert!(
         frozen["objects"]

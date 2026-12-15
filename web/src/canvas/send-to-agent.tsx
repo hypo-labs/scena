@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
-import { Check, Clock3, Scan, Send } from 'lucide-react'
+import { Check, CircleAlert, Clock3, Copy, Play, Scan, Send } from 'lucide-react'
 import { requestId } from '../request-id'
 import type { Session } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
@@ -14,7 +14,18 @@ import './send-to-agent.css'
 
 type Context = { selection: string[], region?: Bounds, version: number }
 type Payload = Context & { attempt: string, message?: string, agent_session?: string }
-type Receipt = { selection: string[], region: boolean, sender?: string, id: string, createdAt: string, acknowledged: boolean }
+const progress = {
+  queued: ['Queued', Clock3],
+  working: ['In progress', Play],
+  completed: ['Completed', Check],
+  failed: ['Failed', CircleAlert],
+  delivery_unconfirmed: ['Delivery unconfirmed', CircleAlert],
+  acknowledged: ['Acknowledged', Check],
+} as const
+type Receipt = {
+  selection: string[], region: boolean, sender?: string, id: string, createdAt: string, acknowledged: boolean
+  status: keyof typeof progress, message?: string, destination?: string
+}
 type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' }
 export type AgentDraft = {
   context: Context
@@ -28,15 +39,52 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
   if (!isRecord(value) || value.board !== board || typeof value.id !== 'string' ||
     typeof value.created_at !== 'string' || !Array.isArray(value.selection) ||
     !value.selection.every(id => typeof id === 'string')) return
+  const acknowledged = typeof value.acknowledged_at === 'string'
+  const status = typeof value.status === 'string' && Object.hasOwn(progress, value.status)
+    ? value.status as keyof typeof progress : acknowledged ? 'acknowledged' : 'queued'
   return {
     id: value.id, createdAt: value.created_at, selection: value.selection, region: isRecord(value.region),
     sender: value.sent_by_you === true ? 'You' : typeof value.sender_name === 'string' ? value.sender_name : undefined,
-    acknowledged: typeof value.acknowledged_at === 'string',
+    acknowledged, status,
+    message: typeof value.message_preview === 'string' ? value.message_preview : undefined,
+    destination: typeof value.agent_session === 'string'
+      ? (typeof value.agent_name === 'string' && value.agent_name || 'Agent') + ' · ' + value.agent_session.slice(0, 6)
+      : undefined,
   }
 }
 
 const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
 const requestUnavailable = () => local && !boardReviewHeaders().Authorization
+
+function RequestRow({ board, item }: { board: string, item: Receipt }) {
+  const [copy, setCopy] = useState<'copied' | 'manual'>()
+  const [label, Symbol] = progress[item.status]
+  const reference = board + '/' + item.id
+  const date = new Date(item.createdAt)
+  async function copyReference() {
+    try {
+      await navigator.clipboard.writeText(reference)
+      setCopy('copied')
+    } catch { setCopy('manual') }
+  }
+  return <li data-status={item.status}>
+    <Symbol aria-hidden="true" />
+    <div>
+      <strong>{label}</strong>
+      <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+      <small>{item.sender && item.sender + ' → '}{item.destination ?? 'Board queue'}</small>
+      {item.message && <p className="line-clamp-2" title={item.message}>{item.message}</p>}
+      <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
+        {' · '}{item.id.slice(0, 8)}</small>
+    </div>
+    <ReviewButton aria-label="Copy request reference" title="Copy request reference" onClick={() => void copyReference()}>
+      {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+    </ReviewButton>
+    {copy === 'manual' && <input className="review-field col-span-full min-h-11 rounded-control px-2" aria-label="Request reference"
+      autoFocus readOnly value={reference} onFocus={event => event.currentTarget.select()} />}
+    {copy === 'copied' && <span className="sr-only" role="status">Reference copied</span>}
+  </li>
+}
 
 export function AgentHistory({ board, onClose }: { board: Board, onClose: () => void }) {
   const [receipts, setReceipts] = useState<Receipt[]>()
@@ -54,11 +102,15 @@ export function AgentHistory({ board, onClose }: { board: Board, onClose: () => 
           headers: boardReviewHeaders(), cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         })
-        if (!response.ok) throw Error()
+        if (!response.ok) {
+          if ([401, 403, 404].includes(response.status) && !controller.signal.aborted) setReceipts(undefined)
+          throw Error()
+        }
         const result: unknown = await response.json()
         if (!isRecord(result) || !Array.isArray(result.requests)) throw Error()
         if (controller.signal.aborted) return
-        setReceipts(result.requests.flatMap(request => parseReceipt(request, board.id) ?? []))
+        setReceipts(result.requests.flatMap(request => parseReceipt(request, board.id) ?? [])
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
         setError(false)
       } catch { if (!controller.signal.aborted) setError(true) }
       finally { if (!controller.signal.aborted) timer = window.setTimeout(refresh, 4000) }
@@ -77,13 +129,7 @@ export function AgentHistory({ board, onClose }: { board: Board, onClose: () => 
       !receipts ? <p role="status">Loading requests…</p> :
       !receipts.length ? <p>No requests yet.</p> : <>
         {error && <p role="status">Could not refresh requests. Retrying…</p>}
-        <ul>{receipts.slice(0, 10).map(item => <li key={item.id}>
-          {item.acknowledged ? <Check aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
-          <span><strong>{item.acknowledged ? 'Acknowledged' : 'Queued'}</strong>
-            <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
-              {item.sender && ' · ' + item.sender}</small></span>
-          <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-        </li>)}</ul>
+        <ul>{receipts.map(item => <RequestRow key={item.id} item={item} board={board.id} />)}</ul>
       </>}
   </section>
 }

@@ -15,6 +15,10 @@ pub(super) fn receiver_routes() -> Router<Arc<BoardServer>> {
         )
         .route("/api/boards/{id}/requests/{request}/pending", get(pending))
         .route("/api/boards/{id}/requests/{request}/ack", post(acknowledge))
+        .route(
+            "/api/boards/{id}/requests/{request}/progress",
+            post(progress),
+        )
 }
 
 fn recipient(app: &BoardServer, board: &str, session: Uuid) -> Option<Connection> {
@@ -99,6 +103,11 @@ pub(super) async fn send(
                 .into_response());
         }
     };
+    if let Some(agent) = target.map(|target| target.participant)
+        && let Some(name) = agent.agent_label.or(agent.name)
+    {
+        queue::save_agent_name(&mut tx, &board, &receipt.id, &name).await?;
+    }
     tx.commit().await.map_err(StoreError::from)?;
     app.notify(&board);
     Ok((StatusCode::ACCEPTED, Json(receipt)).into_response())
@@ -283,10 +292,46 @@ async fn acknowledge(
     Path((board, id)): Path<(Uuid, Uuid)>,
     headers: HeaderMap,
 ) -> Result<StatusCode> {
+    update_progress(
+        app,
+        client,
+        board,
+        id,
+        headers,
+        queue::Progress::Acknowledged,
+    )
+    .await
+}
+
+async fn progress(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path((board, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    Json(progress): Json<queue::Progress>,
+) -> Result<StatusCode> {
+    update_progress(app, client, board, id, headers, progress).await
+}
+
+async fn update_progress(
+    app: Arc<BoardServer>,
+    client: BoardClient,
+    board: Uuid,
+    id: Uuid,
+    headers: HeaderMap,
+    progress: queue::Progress,
+) -> Result<StatusCode> {
     authorize_consumer(&app, &client, &headers)?;
     let board = board.to_string();
     let mut tx = client.write(&app).await?;
-    queue::acknowledge(&mut tx, client.0.as_ref(), &board, &id.to_string()).await?;
+    queue::update_progress(
+        &mut tx,
+        client.0.as_ref(),
+        &board,
+        &id.to_string(),
+        progress,
+    )
+    .await?;
     tx.commit().await.map_err(StoreError::from)?;
     app.notify(&board);
     Ok(StatusCode::NO_CONTENT)
