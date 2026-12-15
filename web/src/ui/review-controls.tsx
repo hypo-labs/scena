@@ -60,6 +60,17 @@ export function IconButton({ icon, label, tooltip, className = '', children, ...
   </ReviewButton>
 }
 
+export function PanelSearch({ label, value, onChange, autoFocus }: {
+  label: string, value: string, onChange: (value: string) => void, autoFocus?: boolean
+}) {
+  return <label className="relative mb-1.5 block">
+    <span className="sr-only">{label}</span>
+    <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"><Icon name="search" /></span>
+    <input type="search" autoFocus={autoFocus} className="review-field min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
+      placeholder={label + '…'} autoComplete="off" value={value} onChange={event => onChange(event.target.value)} />
+  </label>
+}
+
 export function UnconfirmedLocation() {
   return <span role="img" aria-label="Location unconfirmed" title="Location unconfirmed"
     className="inline-flex shrink-0 items-center px-1 text-muted">

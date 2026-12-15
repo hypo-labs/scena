@@ -1,5 +1,6 @@
-import { Bot, ScanEye } from 'lucide-react'
+import { ScanEye } from 'lucide-react'
 import type { CSSProperties } from 'react'
+import { Icon } from '../ui/review-controls'
 import { fitCamera, visibleBounds } from './geometry'
 import { personColor, personName } from './marks'
 import type { Camera, CanvasObject, Presence } from './model'
@@ -32,10 +33,10 @@ export function Participants({ people, follow, toggle }: {
         style={{ '--collaborator': personColor(person) } as CSSProperties}
         aria-label={action} title={[action, person.activity].filter(Boolean).join(' · ')} onClick={() => toggle(person.session)}>
         {person.agent ? <>
-          <span className="agent-avatar"><Bot size={17} />
+          <span className="agent-avatar"><Icon name="agent" />
             {person.busy && <span className="agent-busy" role="img" aria-label="Working" />}</span>
           <span className="agent-details"><strong>{name}</strong><span aria-live="polite">{activity}</span></span>
-          <ScanEye size={16} />
+          <ScanEye aria-hidden="true" size={18} strokeWidth={1.55} />
         </> : name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()}
       </button>
     })}

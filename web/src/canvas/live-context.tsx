@@ -1,9 +1,9 @@
 import { shareHeaders } from './share'
-import { Camera, ImagePlus, Users, X } from 'lucide-react'
+import { Camera, ImagePlus, Users } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { hostedWrite, roleLabels } from '../access/hosted-api'
 import type { Role, Session } from '../access/hosted-api'
-import { ReviewButton } from '../ui/review-controls'
+import { IconButton, ReviewButton } from '../ui/review-controls'
 
 type Grant = { id: string, name: string, role: Role | null, manage_access: boolean }
 type Props = {
@@ -124,48 +124,51 @@ export function LiveContext({ board, contextKey, selection, session, manageAcces
 
   return <>
     {canEdit && selection.length === 1 && <ReviewButton aria-label="Attach screenshot" title="Attach screenshot"
-      disabled={pending} onClick={() => show(selection[0]!)}><Camera size={17} /></ReviewButton>}
+      disabled={pending} onClick={() => show(selection[0]!)}><Camera aria-hidden="true" size={18} strokeWidth={1.55} /></ReviewButton>}
     {manageAccess && session && <ReviewButton aria-label="Canvas access" title="Canvas access"
-      disabled={pending} onClick={() => show('')}><Users size={17} /></ReviewButton>}
-    <dialog ref={dialog} aria-labelledby="context-heading" className="w-[min(95vw,32rem)] rounded-surface border border-solid border-border bg-panel p-5 text-inherit backdrop:bg-black/35"
+      disabled={pending} onClick={() => show('')}><Users aria-hidden="true" size={18} strokeWidth={1.55} /></ReviewButton>}
+    <dialog ref={dialog} aria-labelledby="context-heading" className="access-panel"
       onKeyDown={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="review-heading m-0" id="context-heading">{object ? 'Attach screenshot' : 'Canvas access'}</h2>
-        <ReviewButton aria-label="Close" onClick={() => dialog.current?.close()}><X size={17} /></ReviewButton>
+      <header className="access-panel-head">
+        <h2 className="inbox-heading" id="context-heading">{object ? 'Attach screenshot' : 'Canvas access'}</h2>
+        <IconButton icon="close" label="Close" onClick={() => dialog.current?.close()} />
+      </header>
+      <div className="access-panel-body pb-4">
+        {object ? <>
+          <p className="mt-1 mb-4 text-sm text-muted">Anyone with access to this canvas and object can read the image. Attaching replaces its previous screenshot.</p>
+          <div className="grid gap-3">
+            <ReviewButton className="review-button-surface inline-flex items-center justify-center gap-2 text-sm" disabled={pending} onClick={() => void choose()}>
+              <Camera aria-hidden="true" size={18} strokeWidth={1.55} />Capture this tab</ReviewButton>
+            <input type="file" accept="image/png" hidden ref={upload} aria-label="Choose a PNG" disabled={pending} onChange={event => {
+              const file = event.target.files?.[0]
+              if (file) void choose(file)
+              event.target.value = ''
+            }} />
+            <ReviewButton className="inline-flex w-full items-center justify-center gap-2 border border-dashed border-border bg-field py-5 text-sm" disabled={pending}
+              onClick={() => upload.current?.click()} onDragOver={event => event.preventDefault()}
+              onDrop={event => {
+                event.preventDefault()
+                const file = event.dataTransfer.files[0]
+                if (file && !pending) void choose(file)
+              }}><ImagePlus aria-hidden="true" size={18} strokeWidth={1.55} />Drop a PNG or choose a file</ReviewButton>
+          </div>
+          <canvas ref={preview} aria-label="Screenshot preview" hidden={!png} className="mx-auto mt-3 max-h-[40dvh] max-w-full rounded-control border border-solid border-border object-contain" />
+          <ReviewButton primary className="mt-4 block ms-auto px-3 text-sm phone:w-full" disabled={!png || pending} onClick={() => void share()}>Attach to selection</ReviewButton>
+        </> : <>
+          <p className="mt-1 mb-4 text-sm text-muted">Share each HTML artifact separately so collaborators can open its preview.</p>
+          {grants?.map(person => <label key={person.id} className="flex flex-wrap items-center justify-between gap-3 text-sm border-0 border-t border-solid border-border py-3">
+            <span className="[overflow-wrap:anywhere]">{person.name}</span>
+            {person.manage_access ? <span>Manager</span> :
+              <select className="review-field min-h-11 max-w-full rounded-control px-2 phone:text-base" disabled={pending} value={person.role ?? ''}
+                onChange={event => void roster({ user_id: person.id, role: event.target.value || null })}>
+                <option value="">No access</option>
+                {Object.entries(roleLabels).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
+              </select>}
+          </label>)}
+        </>}
+        {pending && <p className="text-sm text-muted" role="status">Working…</p>}
+        {error && <p className="text-sm text-[var(--margin-rust)]" role="alert">{error}</p>}
       </div>
-      {object ? <>
-        <p className="text-sm">Anyone with access to this canvas and object can read the image. Attaching replaces its previous screenshot.</p>
-        <div className="flex flex-wrap items-center gap-3">
-          <ReviewButton disabled={pending} onClick={() => void choose()}>Capture this tab</ReviewButton>
-          <input type="file" accept="image/png" hidden ref={upload} aria-label="Choose a PNG" disabled={pending} onChange={event => {
-            const file = event.target.files?.[0]
-            if (file) void choose(file)
-            event.target.value = ''
-          }} />
-          <ReviewButton className="w-full border border-dashed border-border py-5" disabled={pending}
-            onClick={() => upload.current?.click()} onDragOver={event => event.preventDefault()}
-            onDrop={event => {
-              event.preventDefault()
-              const file = event.dataTransfer.files[0]
-              if (file && !pending) void choose(file)
-            }}><ImagePlus size={17} />Drop a PNG or choose a file</ReviewButton>
-        </div>
-        <canvas ref={preview} aria-label="Screenshot preview" hidden={!png} className="my-3 max-h-[45dvh] max-w-full object-contain" />
-        <ReviewButton primary className="mt-3" disabled={!png || pending} onClick={() => void share()}>Attach to selection</ReviewButton>
-      </> : <>
-        <p className="text-sm">Share each HTML artifact separately so collaborators can open its preview.</p>
-        {grants?.map(person => <label key={person.id} className="flex items-center justify-between gap-3 border-0 border-t border-solid border-border py-3">
-          <span className="[overflow-wrap:anywhere]">{person.name}</span>
-          {person.manage_access ? <span>Manager</span> :
-            <select className="rounded-control bg-panel p-2 text-inherit" disabled={pending} value={person.role ?? ''}
-              onChange={event => void roster({ user_id: person.id, role: event.target.value || null })}>
-              <option value="">No access</option>
-              {Object.entries(roleLabels).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
-            </select>}
-        </label>)}
-      </>}
-      {pending && <p role="status">Working…</p>}
-      {error && <p role="alert">{error}</p>}
     </dialog>
   </>
 }

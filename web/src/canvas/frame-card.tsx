@@ -1,3 +1,4 @@
+import { Frame } from 'lucide-react'
 import { ResizeHandle } from './marks'
 import type { Bounds, CanvasObject } from './model'
 import './frames.css'
@@ -14,6 +15,7 @@ export function FrameCard({ object, bounds, selected, canEdit, editing, onEdit, 
   draft?: boolean
 }) {
   const title = object.text?.trim() || 'Frame'
+  const label = <><Frame aria-hidden="true" size={18} strokeWidth={1.55} /><span>{title}</span></>
   const save = (value: string) => onSave?.(value.trim() || 'Frame')
   return <div className="canvas-frame" data-object={draft ? undefined : object.id} data-kind="frame"
     data-draft={draft || undefined} data-selected={selected || undefined}
@@ -33,8 +35,8 @@ export function FrameCard({ object, bounds, selected, canEdit, editing, onEdit, 
         }
       }} /> : canEdit && !draft ? <button type="button" className="canvas-frame-title" aria-label={`Rename frame ${title}`}
         title={`${title} · Double-click to rename`} onClick={event => { if (event.detail === 0) onEdit?.() }}>
-      {title}
-    </button> : <span className="canvas-frame-title" title={title}>{title}</span>}
+      {label}
+    </button> : <span className="canvas-frame-title" title={title}>{label}</span>}
     {selected && canEdit && !editing && <ResizeHandle />}
   </div>
 }

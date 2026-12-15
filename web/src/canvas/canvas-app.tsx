@@ -1,10 +1,11 @@
 import { createPortal } from 'react-dom'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Bot, Check, Clock3, Copy, Focus, Frame, Group, History, Pencil, Maximize, MessageSquare, Minus, MousePointer2,
+  Bot, Check, Clock3, Copy, Focus, Frame, Group, History, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
   Plus, Redo2, Scan, Send, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
+import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
@@ -114,6 +115,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     const key = JSON.stringify([source, [...selection].sort()])
     const saved = requestDrafts.current.get(key)
     setAgentHistory(false)
+    setPicker(false)
     setAgentStatus(undefined)
     if (source.type === 'area' || source.type === 'selection') interruptFollow()
     setRequest({ key, source, opener, draft: saved ?? { context: { selection, version: board.version }, message, target: '' } })
@@ -169,6 +171,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function inspectComment(objectId: string) {
+    setPicker(false)
+    setAgentHistory(false)
     if (local && !boardReviewHeaders(sourceMap.get(objectId)?.review ?? '').Authorization) {
       sync.setNotice(`To comment on HTML, open this canvas with scena board open ${id}`)
       return
@@ -186,6 +190,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     if (object?.kind === 'artifact') return inspectComment(object.id)
     const bounds = object && worldBounds(object, sourceMap)
     const revision = object && (artifactStatuses[object.id]?.revision ?? object.revision)
+    setPicker(false)
+    setAgentHistory(false)
     setThreadId(undefined)
     setThreadTarget({ x: point.x - (bounds?.x ?? 0), y: point.y - (bounds?.y ?? 0),
       anchor: object?.id, revision, label: object?.text })
@@ -398,6 +404,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function showThread(thread: CanvasObject, reveal = false) {
+    setPicker(false)
+    setAgentHistory(false)
     if (request?.source.type === 'canvas-thread' && request.draft.context.selection[0] !== thread.id) setRequest(undefined)
     setThreadTarget(undefined)
     setThreadId(thread.id)
@@ -550,23 +558,24 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
       <Participants people={collaborators} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
-        {canComment && !focused && <button type="button" title="Select area for agent" aria-label="Select area for agent" className="canvas-send"
+        {canComment && !focused && <button type="button" title="Select area for agent" aria-label="Select area for agent" className={buttonClass + ' canvas-send'}
           aria-expanded={request?.source.type === 'area'} onClick={event => {
             interruptFollow()
             setOpenPreview(undefined)
             gestures.reset()
             startRequest({ type: 'area' }, [], event.currentTarget)
           }}><Scan /><span>Send area</span></button>}
-        {canComment && !shared && !focused && <button type="button" ref={historyButton} className="canvas-send"
-          aria-label="Recent requests" title="Recent requests" aria-expanded={agentHistory} onClick={() => setAgentHistory(!agentHistory)}>
+        {canComment && !shared && !focused && <button type="button" ref={historyButton} className={buttonClass + ' canvas-send'}
+          aria-label="Recent requests" title="Recent requests" aria-expanded={agentHistory} onClick={() => { setPicker(false); setAgentHistory(!agentHistory) }}>
           <History />
         </button>}
         {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
           manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
-        {focused ? <button type="button" className="canvas-primary" onClick={() => { setFocus(undefined); setOpenPreview(undefined) }}>
-          <X />Exit focus
-        </button> : !shared && <button type="button" className="canvas-primary" disabled={!canEdit} aria-label="Add artifact"
-          aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
+        {focused ? <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} aria-label="Exit focus" title="Exit focus"
+          onClick={() => { setFocus(undefined); setOpenPreview(undefined) }}>
+          <X /><span>Exit focus</span>
+        </button> : !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
+          aria-expanded={picker} onClick={() => { setAgentHistory(false); setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
       </div>
     </header>}
 
@@ -666,52 +675,55 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <h2>Unsaved draft</h2>
         <p role="alert">This edit could not be saved. Copy your text before trying again.</p>
         <textarea readOnly aria-label="Unsaved text" value={sync.drafts[0]} onFocus={event => event.target.select()} />
-        <button type="button" onClick={sync.dismissDraft}>Discard draft</button>
+        <button className={buttonClass} type="button" onClick={sync.dismissDraft}>Discard draft</button>
       </section>}
       {board && status && <div className="canvas-status" role="status">{status}</div>}
-      {followed && <button type="button" className="canvas-follow" onClick={interruptFollow}>
+      {followed && <button type="button" className={buttonClass + ' canvas-follow'} onClick={interruptFollow}>
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
       {canComment && !focused && !editing && !!selected.length && <div className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">
-        <button type="button" aria-label="Send to agent" title="Send to agent" className="canvas-selection-send"
+        <button type="button" aria-label="Send to agent" title="Send to agent" className={buttonClass + ' canvas-selection-send'}
           aria-expanded={request?.source.type === 'selection'} onClick={event => startRequest({ type: 'selection' }, selected, event.currentTarget)}>
           <Send /><span>Send to agent</span></button>
         {canEdit && nonThreadSelection && <>
-        <div className="canvas-divider" />
+        <div className="canvas-divider" aria-hidden="true" />
         <SelectionTools ids={selected} objects={byId} update={sync.update} zoom={zoomSelection} />
-        {canGroupSelection(selected, byId) && <button type="button" aria-label="Group" title="Group (Ctrl+G)" onClick={() => group()}><Group /></button>}
-        {selected.some(id => byId.get(id)?.group) && <button type="button" aria-label="Ungroup" title="Ungroup (Ctrl+Shift+G)" onClick={() => group(true)}><Ungroup /></button>}
-        {selectedNote?.kind === 'frame' ? <button type="button" aria-label="Rename frame" title="Rename frame" onClick={editSelected}><Pencil /></button> :
+        {canGroupSelection(selected, byId) && <button className={buttonClass} type="button" aria-label="Group" title="Group (Ctrl+G)" onClick={() => group()}><Group /></button>}
+        {selected.some(id => byId.get(id)?.group) && <button className={buttonClass} type="button" aria-label="Ungroup" title="Ungroup (Ctrl+Shift+G)" onClick={() => group(true)}><Ungroup /></button>}
+        {selectedNote?.kind === 'frame' ? <button className={buttonClass} type="button" aria-label="Rename frame" title="Rename frame" onClick={editSelected}><Pencil /></button> :
           canWrap(selected, byId) &&
-          <button type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
+          <button className={buttonClass} type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
         </>}
       </div>}
       {board && <nav className="canvas-dock" aria-label="Canvas tools">
         {tools.map(({ id, label, icon: Icon, key }) => {
           const disabled = id === 'thread' ? !canComment : id !== 'select' && id !== 'hand' && !canEdit
-          return <button type="button" key={id} disabled={disabled} aria-label={label} title={`${label} (${key})`}
-            aria-pressed={activeTool === id} onClick={() => toolChoice(id)}><Icon /></button>
+          return <Fragment key={id}>
+            {(id === 'note' || id === 'rect' || id === 'thread') && <div className="canvas-divider" aria-hidden="true" />}
+            <button className={buttonClass} type="button" disabled={disabled} aria-label={label} title={`${label} (${key})`}
+              aria-pressed={activeTool === id} onClick={() => toolChoice(id)}><Icon /></button>
+          </Fragment>
         })}
         {canEdit && images.button}
-        <div className="canvas-divider" />
-        <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canEdit || !sync.history.undo}
+        <div className="canvas-divider" aria-hidden="true" />
+        <button className={buttonClass} type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canEdit || !sync.history.undo}
           onClick={() => sync.travel('undo')}><Undo2 /></button>
-        <button type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canEdit || !sync.history.redo}
+        <button className={buttonClass} type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canEdit || !sync.history.redo}
           onClick={() => sync.travel('redo')}><Redo2 /></button>
-        <button type="button" aria-label="Duplicate selection" title="Duplicate selection (Ctrl+D)" disabled={!canEdit || !nonThreadSelection}
+        <button className={buttonClass} type="button" aria-label="Duplicate selection" title="Duplicate selection (Ctrl+D)" disabled={!canEdit || !nonThreadSelection}
           onClick={duplicate}><Copy /></button>
-        <button type="button" aria-label="Delete selection" title="Delete selection" disabled={!canEdit || !nonThreadSelection}
+        <button className={buttonClass} type="button" aria-label="Delete selection" title="Delete selection" disabled={!canEdit || !nonThreadSelection}
           onClick={() => remove()}><Trash2 /></button>
       </nav>}
       {board && <div className="canvas-zoom" role="group" aria-label="View controls">
-        <button type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(.8)}><Minus /></button>
+        <button className={buttonClass} type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(.8)}><Minus /></button>
         <span>{Math.round(view.zoom * 100)}%</span>
-        <button type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}><Plus /></button>
-        <button type="button" aria-label="Fit canvas" title="Fit canvas (0)" onClick={fit}><Maximize /></button>
-        <div className="canvas-divider" />
-        <button type="button" aria-label="Threads" title="Threads" aria-expanded={threads}
-          onClick={() => { setThreads(!threads); closeThread() }}><MessageSquare /></button>
+        <button className={buttonClass} type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}><Plus /></button>
+        <button className={buttonClass} type="button" aria-label="Fit canvas" title="Fit canvas (0)" onClick={fit}><Maximize /></button>
+        <div className="canvas-divider" aria-hidden="true" />
+        <button className={buttonClass} type="button" aria-label="Threads" title="Threads" aria-expanded={threads && !agentHistory && !picker}
+          onClick={() => { setAgentHistory(false); setPicker(false); setThreads(!threads || picker || agentHistory); closeThread() }}><MessagesSquare /></button>
       </div>}
       {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
       {threads && !openThread && !threadTarget && <CanvasInbox threads={threadObjects}

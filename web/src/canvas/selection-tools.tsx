@@ -1,6 +1,7 @@
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, PaintBucket,
   SquareDashed, ZoomIn } from 'lucide-react'
+import { buttonClass } from '../ui/review-controls'
 import { movingObjects } from './structure'
 import { visibleBounds } from './geometry'
 import type { CanvasObject } from './model'
@@ -39,7 +40,7 @@ export function SelectionTools({ ids, objects, update, zoom }: {
   }
 
   return <>
-    <button type="button" aria-label="Zoom to selection" title="Zoom to selection (Shift+2)" onClick={zoom}><ZoomIn /></button>
+    <button className={buttonClass} type="button" aria-label="Zoom to selection" title="Zoom to selection (Shift+2)" onClick={zoom}><ZoomIn /></button>
     {representative && <label className="canvas-color" title="Color">
       <input type="color" aria-label={representative.kind === 'note' ? 'Sticky note color' : 'Color'}
         value={representative.color ?? (representative.kind === 'note' ? '#ffcf4a' : '#593628')}
@@ -53,11 +54,12 @@ export function SelectionTools({ ids, objects, update, zoom }: {
       onChange={event => update(text.map(item => ({ ...item, font_size: Number(event.target.value) })))}>
       {[14, 18, 24, 32, 48].map(size => <option value={size} key={size}>{size} px</option>)}
     </select>}
-    {!!shapes.length && <button type="button" aria-label="Fill shape" title="Fill shape" aria-pressed={fill}
+    {!!shapes.length && <button className={buttonClass} type="button" aria-label="Fill shape" title="Fill shape" aria-pressed={fill}
       onClick={() => update(shapes.map(item => ({ ...item, filled: !fill })))}><PaintBucket /></button>}
-    {!!strokes.length && <button type="button" aria-label="Dashed stroke" title="Dashed stroke" aria-pressed={dashed}
+    {!!strokes.length && <button className={buttonClass} type="button" aria-label="Dashed stroke" title="Dashed stroke" aria-pressed={dashed}
       onClick={() => update(strokes.map(item => ({ ...item, dashed: !dashed })))}><SquareDashed /></button>}
-    {alignable && axes.map(([axis, fraction, label, Icon]) => <button key={label} type="button" aria-label={label}
+    {alignable && <div className="canvas-divider" aria-hidden="true" />}
+    {alignable && axes.map(([axis, fraction, label, Icon]) => <button className={buttonClass} key={label} type="button" aria-label={label}
       title={label} onClick={() => align(axis, fraction)}><Icon /></button>)}
   </>
 }

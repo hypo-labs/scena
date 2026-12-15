@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from 'react'
 import { ExternalLink, Maximize2, MessageSquarePlus, Play, Square } from 'lucide-react'
+import { buttonClass } from '../ui/review-controls'
 import type { Role, Session } from '../access/hosted-api'
 import { ReviewSurface } from '../review/review-app'
 import { hosted, useReview } from '../review/use-review'
@@ -51,16 +52,16 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
     {!capture && clipped !== null && <header className="canvas-artifact-label"
       style={clipped && { left, bottom: bounds.h - top, width: clipped.w }}>
       <span title={title}>{title}</span>
-      {onComment && <button type="button" data-ui aria-label="Comment on artifact" title="Comment on artifact"
+      {onComment && <button className={buttonClass} type="button" data-ui aria-label="Comment on artifact" title="Comment on artifact"
         disabled={!allowed || phase !== 'ready'} onClick={onComment}><MessageSquarePlus /></button>}
-      <button type="button" data-ui aria-label={active ? 'Exit preview' : 'Interact with preview'} title={active ? 'Exit preview' : 'Interact with preview'}
+      <button className={buttonClass} type="button" data-ui aria-label={active ? 'Exit preview' : 'Interact with preview'} title={active ? 'Exit preview' : 'Interact with preview'}
         disabled={!review} aria-pressed={active} onClick={onActivate}>
         {active ? <Square /> : <Play />}
       </button>
-      <button type="button" data-ui aria-label="Focus artifact" title="Focus artifact" disabled={!review} onClick={onFocus}>
+      <button className={buttonClass} type="button" data-ui aria-label="Focus artifact" title="Focus artifact" disabled={!review} onClick={onFocus}>
         <Maximize2 />
       </button>
-      {object.review && !shared && <a data-ui href={'/reviews/' + encodeURIComponent(object.review)} target="_blank"
+      {object.review && !shared && <a className={buttonClass} data-ui href={'/reviews/' + encodeURIComponent(object.review)} target="_blank"
         rel="noopener noreferrer" aria-label={reviewLabel} title={reviewLabel}><ExternalLink /></a>}
     </header>}
     <div className="canvas-artifact-clip" style={clipped ? { left, top, width: clipped.w, height: clipped.h, overflow: 'hidden' } : undefined}>

@@ -7,7 +7,7 @@ import { guest } from '../review/guest-access'
 import { actorRoles } from '../review/use-review'
 import type { Actor, Snapshot, Thread } from '../review/use-review'
 import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass, Icon, IconButton, PanelFilters, ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
+import { buttonClass, Icon, IconButton, PanelFilters, PanelSearch, ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
@@ -151,12 +151,7 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
   })
   const openCount = rows.filter(row => row.filter === 'open').length
   return <div ref={scrollRef} className={drawerScroll}>
-    <label className="relative mb-1.5 block">
-      <span className="sr-only">Search threads</span>
-      <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"><Icon name="search" /></span>
-      <input type="search" className="review-field min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
-        placeholder="Search threads…" autoComplete="off" value={query} onChange={event => onQuery(event.target.value)} />
-    </label>
+    <PanelSearch label="Search threads" value={query} onChange={onQuery} />
     <PanelFilters<Filter> label="Thread status" current={filter} onChange={onFilter} className="mb-1"
       options={[
         { value: 'open', label: 'Open', count: openCount },

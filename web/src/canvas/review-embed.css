@@ -18,17 +18,45 @@
 }
 .review-embedded [data-reveal-boundary]:not(.review-toolbar) { right: 10px; bottom: 66px; }
 
+/* Keep the conversation mounted so switching panels preserves the reply draft. */
+.canvas-app:has(> :is(.canvas-picker, .agent-history)) > :is(.canvas-discussion, .agent-request:not(.agent-history)) {
+  display: none;
+}
+.canvas-app .canvas-picker, .canvas-app .agent-history {
+  inset: calc(var(--canvas-bar-height) + 12px) max(16px, env(safe-area-inset-right)) auto auto;
+  max-height: calc(100dvh - var(--canvas-bar-height) - 108px);
+  user-select: text;
+}
 .canvas-discussion.inbox-drawer {
-  max-height: calc(100% - var(--canvas-bar-height) - 108px);
+  max-height: calc(100dvh - var(--canvas-bar-height) - 108px);
   user-select: text;
 }
 
-@media (max-width: 850px) {
+@media (max-width: 1500px) {
   .canvas-discussion.inbox-drawer {
-    inset: auto 0 max(68px, env(safe-area-inset-bottom));
+    bottom: calc(var(--canvas-bottom) + 132px);
+  }
+  .canvas-discussion.inbox-drawer, .canvas-app .canvas-picker, .canvas-app .agent-history {
+    max-height: calc(100dvh - var(--canvas-bar-height) - var(--canvas-bottom) - 144px);
+  }
+}
+
+@media (max-width: 850px), (max-height: 500px) {
+  .canvas-app .canvas-picker, .canvas-app .agent-history {
+    right: max(12px, env(safe-area-inset-right));
+    max-width: calc(100% - 24px);
+    max-height: calc(100dvh - var(--canvas-bar-height) - 24px);
+  }
+  .canvas-discussion.inbox-drawer {
+    inset: auto 0 0;
     width: 100%;
     max-width: none;
-    max-height: calc(80% - 68px);
+    max-height: min(80dvh, calc(100dvh - var(--canvas-bar-height) - 8px));
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+  }
+  .canvas-app:has(> :is(.canvas-picker, .canvas-discussion, .agent-history)) > :is(.canvas-dock, .canvas-zoom) {
+    visibility: hidden;
   }
 }
 

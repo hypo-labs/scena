@@ -164,7 +164,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       <CatalogHeader account={account}>
         <ReviewButton className="inline-flex items-center gap-2 px-3" aria-expanded={creating}
           onClick={() => { setCreating(!creating); setPublishError('') }}>
-          <PanelsTopLeft size={17} strokeWidth={1.6} />New canvas
+          <PanelsTopLeft aria-hidden="true" size={18} strokeWidth={1.55} />New canvas
         </ReviewButton>
         {!account && !local && <>
           <input ref={fileInput} type="file" accept=".html,.htm,text/html" className="hidden"

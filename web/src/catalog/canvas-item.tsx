@@ -57,6 +57,6 @@ export function CanvasItem({ board, gallery }: { board: BoardSummary, gallery: b
         <time dateTime={board.updated_at} title={board.updated_at}>{formatTime(board.updated_at)}</time>
       </div>
     </div>
-    <span className="inline-flex items-center gap-1.5 text-sm text-muted"><PanelsTopLeft size={16} />Canvas</span>
+    <span className="inline-flex items-center gap-1.5 text-sm text-muted"><PanelsTopLeft aria-hidden="true" size={18} strokeWidth={1.55} />Canvas</span>
   </li>
 }

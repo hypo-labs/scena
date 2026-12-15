@@ -4,7 +4,9 @@
   pointer-events: none;
 }
 
-.canvas-frame[data-selected] { --frame-outline: var(--canvas-mark); }
+.canvas-frame:is([data-selected], [data-draft]) { --frame-outline: var(--canvas-mark); }
+.canvas-frame[data-selected] .canvas-frame-border { border-width: calc(2px * var(--canvas-inverse-zoom)); }
+.canvas-frame[data-selected] .canvas-frame-title { color: var(--canvas-mark); }
 
 .canvas-frame-border {
   position: absolute;
@@ -40,24 +42,30 @@
   inset-inline-start: 0;
   bottom: 100%;
   width: max-content;
-  min-width: 4.5rem;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   max-width: min(20rem, calc(100% / var(--canvas-inverse-zoom)));
   overflow: hidden;
-  padding: 4px 8px;
+  padding: 6px 8px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-control);
   color: var(--margin-text);
   background: var(--margin-paper);
   font: 650 .875rem/1.3 "Instrument Sans", system-ui, sans-serif;
   text-align: start;
-  text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: auto;
   transform: scale(var(--canvas-inverse-zoom));
   transform-origin: bottom left;
 }
 
+.canvas-frame-title > span { overflow: hidden; text-overflow: ellipsis; }
+.canvas-frame-title svg { flex: none; }
+button.canvas-frame-title:hover { background: var(--margin-hover); }
+
 input.canvas-frame-title {
+  font-size: 1rem;
   width: 15rem;
   max-width: none;
   border-color: var(--margin-focus);

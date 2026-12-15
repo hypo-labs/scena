@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react'
-import { Check, Clock3, History, Scan, Send, X } from 'lucide-react'
+import { Check, Clock3, Scan, Send } from 'lucide-react'
 import { requestId } from '../request-id'
 import type { Session } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
-import { ReviewButton } from '../ui/review-controls'
+import { composerField } from '../threads/comment-composer'
+import { IconButton, ReviewButton } from '../ui/review-controls'
 import { clippedBounds, rectFrom, screenPoint, worldPoint } from './geometry'
 import { personName } from './marks'
 import type { Board, Bounds, Camera, CanvasObject, Point, Presence } from './model'
@@ -68,8 +69,8 @@ export function AgentHistory({ board, onClose }: { board: Board, onClose: () => 
 
   return <section data-agent-panel className="agent-request agent-history" aria-label="Recent requests"
     onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose() } }}>
-    <header className="agent-request-header"><History aria-hidden="true" /><h2>Recent requests</h2>
-      <ReviewButton type="button" ref={close} aria-label="Close recent requests" onClick={onClose}><X aria-hidden="true" /></ReviewButton>
+    <header className="agent-request-header"><h2 className="inbox-heading">Recent requests</h2>
+      <IconButton ref={close} icon="close" label="Close recent requests" onClick={onClose} />
     </header>
     {needsLauncher ? <p>Open with <code>scena board open {board.id}</code> to view your requests.</p> :
       error && !receipts ? <p role="status">Could not load requests. Retrying…</p> :
@@ -161,7 +162,7 @@ function RegionPicker({ view, cancel, choose }: {
       <Scan aria-hidden="true" />
       <div><p>{keyboard ? 'Adjust the area, then press Enter' : 'Drag to select an area'}</p>
         <small id={help} className={keyboard ? undefined : 'sr-only'}>Arrow keys move the area. Shift + arrows resize it. Enter confirms.</small></div>
-      <ReviewButton type="button" aria-label="Cancel area selection" title="Cancel area selection" onClick={cancel}><X aria-hidden="true" /></ReviewButton>
+      <IconButton icon="close" label="Cancel area selection" title="Cancel area selection" onClick={cancel} />
     </div>
   </div>
 }
@@ -300,16 +301,16 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
       style={anchor ? { '--agent-x': anchor.x + 'px', '--agent-y': anchor.y + 'px' } as CSSProperties : undefined}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
       <form onSubmit={event => { event.preventDefault(); void send() }}>
-        <header className="agent-request-header"><Send aria-hidden="true" />
-          <div className="agent-request-context"><h2 id={title}>Send to agent</h2>
+        <header className="agent-request-header">
+          <div className="agent-request-context"><h2 className="inbox-heading" id={title}>Send to agent</h2>
             {hasContext && <span title={label}>{label}</span>}</div>
           {hasContext && !threadLabel && <ReviewButton type="button" aria-label="Select area" title={region ? 'Select a different area' : 'Select area'} disabled={working || retry || needsLauncher}
             onClick={() => { onPick(); setPicking(true) }}><Scan aria-hidden="true" /></ReviewButton>}
-          <ReviewButton type="button" aria-label="Close send to agent" title="Close send to agent" disabled={working} onClick={close}><X aria-hidden="true" /></ReviewButton>
+          <IconButton icon="close" label="Close send to agent" title="Close send to agent" disabled={working} onClick={close} />
         </header>
         {needsLauncher ? <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p> : <>
           <label className="sr-only" htmlFor={field}>Request message</label>
-          <textarea ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000 - prefix.length} rows={2}
+          <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000 - prefix.length} rows={2}
             placeholder="What should the agent do? (optional)" onChange={event => update({ ...draft, message: event.target.value })}
             onKeyDown={event => {
               if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
@@ -325,7 +326,7 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
           </div>}
           <footer>
             <div className="agent-recipient">
-              {(agents.length > 0 || target) ? <select aria-label="Recipient" value={target} disabled={working || retry} aria-describedby={targetInfo}
+              {(agents.length > 0 || target) ? <select className="review-field min-h-11 rounded-control px-2" aria-label="Recipient" value={target} disabled={working || retry} aria-describedby={targetInfo}
                 onChange={event => update({ ...draft, target: event.target.value, feedback: undefined })}>
                 <option value="">{destination}</option>
                 {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)}{agent.listening ? ' · Listening' : ''}</option>)}

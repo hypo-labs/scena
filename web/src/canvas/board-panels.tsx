@@ -1,11 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
-import { FileCode, X } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
 import { composerActions, composerField } from '../threads/comment-composer'
 import { ConversationMessage, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
-import { Icon, IconButton, ReviewButton } from '../ui/review-controls'
+import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
 import type { CanvasObject } from './model'
 
 export type ReviewChoice = { review: string, title: string }
@@ -32,17 +31,26 @@ export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: Revie
     return () => controller.abort()
   }, [])
   const matches = reviews?.filter(review => review.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-  return <section className="canvas-panel canvas-picker" aria-label="Add an artifact">
-    <header><h2>Add an artifact</h2><button type="button" onClick={onClose} aria-label="Close artifact picker"><X /></button></header>
-    <input type="search" autoFocus aria-label="Search artifacts" placeholder="Search artifacts" value={query}
-      onChange={event => setQuery(event.target.value)} />
-    {error ? <p role="alert">Could not load artifacts. Reopen this panel to try again.</p> :
-      !reviews ? <p role="status">Loading artifacts…</p> :
-        !reviews.length ? <p>Open or publish an HTML artifact in Scena first.</p> :
-          !matches?.length ? <p>No matching artifacts.</p> :
-            <ul>{matches.map(review => <li key={review.review}><button type="button" onClick={() => onAttach(review)}>
-              <FileCode /> <span>{review.title}</span>
-            </button></li>)}</ul>}
+  return <section className={drawerClass + ' canvas-picker'} aria-label="Add an artifact"
+    onKeyDown={event => closeOnEscape(event, onClose)}>
+    <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
+      <h2 className="inbox-heading m-0 flex-1">Add an artifact</h2>
+      <IconButton icon="close" label="Close artifact picker" onClick={onClose} />
+    </header>
+    <div className="px-[var(--drawer-gutter)]">
+      <PanelSearch autoFocus label="Search artifacts" value={query} onChange={setQuery} />
+    </div>
+    <div className={drawerScroll + ' text-muted'}>
+      {error ? <p role="alert" className="text-[var(--margin-rust)]">Could not load artifacts. Reopen this panel to try again.</p> :
+        !reviews ? <p role="status">Loading artifacts…</p> :
+          !reviews.length ? <p>Open or publish an HTML artifact in Scena first.</p> :
+            !matches?.length ? <p>No matching artifacts.</p> :
+              <ul className="m-0 list-none p-0">{matches.map(review => <li key={review.review}>
+                <ReviewButton className="flex w-full items-center gap-2 text-left text-sm" onClick={() => onAttach(review)}>
+                  <Icon name="file" /><span className="line-clamp-2">{review.title}</span>
+                </ReviewButton>
+              </li>)}</ul>}
+    </div>
   </section>
 }
 

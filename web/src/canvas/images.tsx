@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { ImagePlus, X } from 'lucide-react'
+import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import { requestId } from '../request-id'
 import { shareHeaders } from './share'
@@ -99,12 +100,12 @@ export function useImages(board: string, session: Session | undefined, enabled: 
     },
   }
   return { drop, dragging, pending,
-    button: <><button type="button" disabled={!enabled || pending} title="Add image · Drop or paste" aria-label="Add image"
+    button: <><button className={buttonClass} type="button" disabled={!enabled || pending} title="Add image · Drop or paste" aria-label="Add image"
       onClick={() => input.current?.click()}><ImagePlus /></button>
       <input ref={input} hidden type="file" accept={imageTypes} multiple aria-label="Choose images"
         onChange={e => { if (e.target.files) void add(e.target.files); e.target.value = '' }} /></>,
     feedback: dragging ? <div className="canvas-drop">Drop images here</div> :
-      error ? <div className="canvas-status" role="alert">{error}<button type="button" aria-label="Dismiss upload error" onClick={() => setError('')}><X size={16} /></button></div> :
+      error ? <div className="canvas-status" role="alert">{error}<button className={buttonClass} type="button" aria-label="Dismiss upload error" onClick={() => setError('')}><X size={16} /></button></div> :
       pending ? <div className="canvas-status" role="status">Adding images…</div> : null }
 }
 
