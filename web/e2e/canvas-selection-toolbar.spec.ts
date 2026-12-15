@@ -52,6 +52,7 @@ test('shows the toolbar beside new objects and follows drag, zoom and pan', asyn
     await expect(tool('Zoom to selection')).toHaveCount(0)
     await expect(tool('Attach screenshot')).toHaveCount(0)
     await expect(tool('Comment area')).toBeVisible()
+    await expect(tool('Recent requests')).toHaveCount(0)
 
     await tool('Select').click()
     await page.mouse.move(415, 370)

@@ -118,7 +118,7 @@ test('posts to the artifact review from a canvas card and restores the thread af
     const queued = await (await request.get(origin + queuePath + '/' + requests[0].id)).json()
     const latest = await (await request.get(origin + '/api/reviews/' + review)).json() as Snapshot
     const posted = latest.threads.find(item => item.body === 'Ask the agent to check the migration.')
-    expect(queued.message).toBeUndefined()
+    expect(queued.message).toBeNull()
     expect(queued.review_thread).toEqual({ review, thread: posted?.thread })
     const current = await (await request.get(origin + '/api/boards/' + board.id)).json()
     const forged = await request.post(origin + queuePath, { data: {
@@ -162,12 +162,14 @@ test('posts to the artifact review from a canvas card and restores the thread af
     await reply.fill('Keep this reply as a draft.')
     await sendToAgent.click()
     await expect(page.getByRole('textbox', { name: 'Request message' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Send request', exact: true }).click()
+    const forward = page.getByRole('button', { name: 'Send request', exact: true })
+    await forward.click()
+    await expect(forward).toBeHidden()
     await expect(reply).toHaveValue('Keep this reply as a draft.')
     const forwarded = (await (await request.get(origin + queuePath)).json()).requests
       .find((item: { id: string }) => item.id !== requests[0].id)
     const forwardedDetail = await (await request.get(origin + queuePath + '/' + forwarded.id)).json()
-    expect(forwardedDetail.message).toBeUndefined()
+    expect(forwardedDetail.message).toBeNull()
     expect(forwardedDetail.review_thread).toEqual({ review, thread: thread?.thread })
     const final = await (await request.get(origin + '/api/reviews/' + review)).json() as Snapshot
     expect(final.threads.find(item => item.thread === thread?.thread)?.replies).toEqual([])
@@ -228,6 +230,7 @@ test('fits a deferred placement from the canvas inbox and reveals its thread aga
     await conversation.getByRole('textbox', { name: 'Reply' }).fill('Checked at the new position.')
     await conversation.getByRole('button', { name: 'Post reply' }).click()
     await expect(conversation.getByRole('article')).toContainText('Checked at the new position.')
+    expect((await (await request.get(boardApi + '/requests')).json()).requests).toEqual([])
     await expect(outline).toBeInViewport()
     const updated = await request.post(origin + '/api/publish', { data: {
       title: 'Checkout', review, html: html.replace('id="buy"', 'id="refund"').replace('Confirm purchase', 'Request refund'),
