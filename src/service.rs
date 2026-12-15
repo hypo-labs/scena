@@ -1,3 +1,4 @@
+mod board_reviews;
 mod board_share;
 mod boards;
 mod guest;
@@ -967,6 +968,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     let watcher = app.clone();
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });
     let routes = review_routes()
+        .merge(board_reviews::routes())
         .merge(guest::owner_routes())
         .merge(boards::local(app.clone()))
         .route("/", get(async || hosted::shell_html("local", "")))

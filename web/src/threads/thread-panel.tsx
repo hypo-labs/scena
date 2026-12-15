@@ -17,8 +17,10 @@ export type NumberedThread = { thread: Thread, number: number }
 export type Filter = Thread['lifecycle']
 export type DrawerSize = 'medium' | 'expanded'
 
-const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
+export const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
   'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[var(--drawer-gutter)] pt-2 pb-3 [scrollbar-width:thin] phone:pt-3'
+export const drawerClass = 'inbox-drawer pointer-events-auto flex min-h-0 flex-col rounded-surface ' +
+  'border border-solid border-border bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]'
 
 type Pane =
   | {
@@ -38,6 +40,7 @@ type Pane =
     }
 
 type ThreadPanelProps = {
+  id?: string
   pane: Pane
   size: DrawerSize
   modal: boolean
@@ -53,7 +56,7 @@ type ThreadPanelProps = {
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
@@ -61,19 +64,20 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
   const conversation = pane.page === 'conversation'
   const attachment = conversation ? geometry.get(pane.thread.thread) : undefined
   const titleLabel = conversation && number ? `Thread #${number}: ${targetTitle}` : undefined
-  const title = <h1 ref={headingRef} id="inbox-title" tabIndex={-1} title={targetTitle} aria-label={titleLabel}
+  const titleId = id === 'inbox-drawer' ? 'inbox-title' : id + '-title'
+  const title = <h1 ref={headingRef} id={titleId} tabIndex={-1} title={targetTitle} aria-label={titleLabel}
     className={'inbox-heading m-0 min-w-0 outline-none ' + (conversation
       ? 'truncate px-[var(--drawer-gutter)] pb-2 phone:px-2'
       : 'flex-1 line-clamp-2')}>
     {targetTitle}
   </h1>
-  return <dialog ref={drawerRef} id="inbox-drawer" role={modal ? undefined : 'complementary'}
-    aria-labelledby="inbox-title" data-review-occluder data-size={size} data-page={pane.page}
+  return <dialog ref={drawerRef} id={id} role={modal ? undefined : 'complementary'}
+    aria-labelledby={titleId} data-ui data-review-occluder data-size={size} data-page={pane.page}
     onCancel={event => { event.preventDefault(); onClose() }}
     onClick={event => {
       if (modal && event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
     }}
-    className="inbox-drawer pointer-events-auto flex min-h-0 flex-col rounded-surface border border-solid border-border bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]">
+    className={drawerClass}>
     <div aria-hidden="true" className="hidden h-5 shrink-0 touch-none cursor-ns-resize place-items-center phone:grid"
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
@@ -118,15 +122,30 @@ export function ThreadPanel({ pane, size, modal, number, feedback, drawerRef, he
 
 function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpen }:
   Extract<Pane, { page: 'list' }>) {
+  return <InboxItems filter={filter} query={query} scrollRef={scrollRef} onFilter={onFilter} onQuery={onQuery}
+    onOpen={onOpen} rows={threads.map(({ thread }) => ({ item: thread, id: thread.thread, filter: thread.lifecycle,
+      body: thread.body, context: [targetName(thread.original_target), thread.original_target.quote,
+        targetName(thread.current_target), thread.current_target.quote, ...thread.replies.map(reply => reply.body)] }))} />
+}
+
+type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[] }
+
+export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuery, onOpen }: {
+  filter: Filter
+  query: string
+  rows: InboxRow<T>[]
+  scrollRef?: Ref<HTMLDivElement>
+  onFilter: (filter: Filter) => void
+  onQuery: (query: string) => void
+  onOpen: (item: T, opener: HTMLButtonElement) => void
+}) {
   const search = query.trim().toLocaleLowerCase()
-  const matches = threads.filter(({ thread }) => {
-    if (thread.lifecycle !== filter) return false
+  const matches = rows.filter(row => {
+    if (row.filter !== filter) return false
     if (!search) return true
-    return [targetName(thread.original_target), thread.original_target.quote, targetName(thread.current_target),
-      thread.current_target.quote, thread.body, ...thread.replies.map(reply => reply.body)]
-      .some(text => text.toLocaleLowerCase().includes(search))
+    return [row.body, ...row.context].some(text => text.toLocaleLowerCase().includes(search))
   })
-  const openCount = threads.filter(({ thread }) => thread.lifecycle === 'open').length
+  const openCount = rows.filter(row => row.filter === 'open').length
   return <div ref={scrollRef} className={drawerScroll}>
     <label className="relative mb-1.5 block">
       <span className="sr-only">Search threads</span>
@@ -137,14 +156,14 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
     <PanelFilters<Filter> label="Thread status" current={filter} onChange={onFilter} className="mb-1"
       options={[
         { value: 'open', label: 'Open', count: openCount },
-        { value: 'resolved', label: 'Resolved', count: threads.length - openCount },
+        { value: 'resolved', label: 'Resolved', count: rows.length - openCount },
       ]} />
     {matches.length ? <ul className="m-0 list-none p-0">
-      {matches.map(({ thread }) =>
-        <li key={thread.thread} className="border-0 border-solid border-border [&+li]:border-t">
-          <ReviewButton data-thread-row={thread.thread} onClick={event => onOpen(thread, event.currentTarget)}
+      {matches.map(row =>
+        <li key={row.id} className="border-0 border-solid border-border [&+li]:border-t">
+          <ReviewButton data-thread-row={row.id} onClick={event => onOpen(row.item, event.currentTarget)}
             className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
-            <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{thread.body}</span>
+            <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{row.body}</span>
             <span className="text-muted"><Icon name="right" /></span>
           </ReviewButton>
         </li>)}
@@ -166,7 +185,7 @@ function ThreadActions({ thread, review, showReplace, canReplace, container, onC
       <Icon name="more" />
     </Menu.Trigger>
     <Menu.Portal container={container}>
-      <Menu.Positioner side="bottom" sideOffset={3} align="end" className="z-20">
+      <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
         <Menu.Popup className={menuPopup}>
           <Menu.Item className={menuItem} onClick={onReveal}>Show on artifact</Menu.Item>
           <Menu.Item className={menuItem} onClick={() => onCopy(review.review + '/' + thread.thread)}>Copy reference</Menu.Item>
@@ -193,8 +212,8 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
           readOnly value={review.review + '/' + thread.thread} onFocus={event => event.currentTarget.select()} />
       </label>}
       <article aria-label="Conversation" className="mt-0 mb-2 grid gap-3 phone:gap-5">
-        <Message body={thread.body} date={thread.created_at} actor={thread.actor} />
-        {thread.replies.map(reply => <Message key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor} reply />)}
+        <ConversationMessage body={thread.body} date={thread.created_at} actor={thread.actor} />
+        {thread.replies.map(reply => <ConversationMessage key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor} reply />)}
       </article>
     </div>
     {canWrite && <ReplyComposer thread={thread.thread} composer={replies} />}
@@ -208,8 +227,8 @@ function actorName(actor?: Actor) {
   return actor?.name || (actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer'])
 }
 
-function Message({ body, date, actor, reply = false }: { body: string, date: string, actor?: Actor, reply?: boolean }) {
-  const timestamp = new Date(date)
+export function ConversationMessage({ body, date, actor, reply = false }: { body: string, date?: string, actor?: Actor, reply?: boolean }) {
+  const timestamp = date ? new Date(date) : undefined
   const role = actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer']
   const name = actorName(actor)
   const agent = actor?.role === 'agent'
@@ -224,7 +243,7 @@ function Message({ body, date, actor, reply = false }: { body: string, date: str
           <strong className="text-[.875rem]">{name}</strong>
           {actor?.name && !agent && <span className="text-xs text-muted">{role}</span>}
         </div>
-        {Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-xs whitespace-nowrap text-muted">
+        {timestamp && Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-xs whitespace-nowrap text-muted">
           {displayDate.format(timestamp)}
         </time>}
       </header>

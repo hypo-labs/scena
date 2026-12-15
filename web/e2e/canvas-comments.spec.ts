@@ -1,0 +1,79 @@
+import { expect, test } from '@playwright/test'
+import type { CanvasObject } from '../src/canvas/model'
+import type { Snapshot } from '../src/review/use-review'
+import { withBoard } from './canvas-fixture'
+
+test('posts to the artifact review from a canvas card and restores the thread after reload', async ({ page, context, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Canvas HTML',
+      html: '<!doctype html><button id="cutover" data-scena-anchor onclick="this.textContent=\'Cut over complete\'">Cut over</button>',
+    } })
+    expect(published.ok()).toBeTruthy()
+    const { review_id: review } = await published.json() as { review_id: string }
+    const placement: CanvasObject = { id: 'migration', kind: 'artifact', review, x: 20, y: 20, w: 700, h: 500 }
+    expect((await request.post(origin + '/api/boards/' + board.id, {
+      data: { version: board.version, put: [placement] },
+    })).ok()).toBeTruthy()
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(origin + '/boards/' + board.id)
+
+    const card = page.locator('[data-object="migration"]')
+    const shortcut = card.getByRole('button', { name: 'Comment on artifact' })
+    const inspect = card.getByRole('button', { name: 'Comment', exact: true })
+    const preview = card.locator('iframe')
+    const target = preview.contentFrame().getByRole('button', { name: 'Cut over', exact: true })
+    const exit = card.getByRole('button', { name: 'Exit preview' })
+    await expect(shortcut).toBeEnabled()
+    await expect(preview).toHaveAttribute('inert', '')
+    await shortcut.click()
+    await expect(inspect).toHaveAttribute('aria-pressed', 'true')
+    await exit.click()
+    await expect(preview).toHaveAttribute('inert', '')
+    await card.getByRole('button', { name: 'Interact with preview' }).click()
+    await expect(inspect).toHaveAttribute('aria-pressed', 'false')
+    await exit.click()
+    await shortcut.click()
+
+    await expect(inspect).toHaveAttribute('aria-busy', 'false')
+    await target.focus()
+    await target.press('Enter')
+    await expect(card.getByText('Selected element', { exact: true })).toBeVisible()
+    await expect(target).toHaveText('Cut over')
+    await card.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check the rollback plan.')
+    await card.getByRole('button', { name: 'Post comment' }).click()
+    await expect(card.getByText('Comment posted.', { exact: true })).toBeVisible()
+    const saved: Snapshot = await (await request.get(origin + '/api/reviews/' + review)).json()
+    const thread = saved.threads[0]
+    expect(thread).toMatchObject({ body: 'Check the rollback plan.', original_target: { anchor: 'cutover' } })
+
+    await page.reload()
+    await card.getByRole('button', { name: 'Interact with preview' }).click()
+    await card.getByRole('button', { name: 'Thread 1: Cut over', exact: true }).click()
+    await expect(card.getByRole('article', { name: 'Conversation' })).toContainText('Check the rollback plan.')
+    await card.getByRole('button', { name: 'Thread actions' }).click()
+    await page.getByRole('menuitem', { name: 'Copy reference' }).click()
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(review + '/' + thread?.thread)
+
+    const queuePath = '/api/boards/' + board.id + '/requests'
+    let enqueued = 0
+    page.on('request', operation => {
+      if (operation.method() === 'POST' && new URL(operation.url()).pathname === queuePath) enqueued++
+    })
+    await shortcut.click()
+    await expect(inspect).toHaveAttribute('aria-busy', 'false')
+    await target.focus()
+    await target.press('Enter')
+    await card.getByRole('textbox', { name: 'Comment', exact: true }).fill('Ask the agent to check the migration.')
+    await card.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await card.getByRole('button', { name: 'Post comment' }).click()
+    const handoff = page.getByRole('dialog', { name: 'Send to agent' })
+    await expect(handoff.getByText('1 object', { exact: true })).toBeVisible()
+    await expect(handoff.getByRole('textbox')).toHaveValue(new RegExp(review + '/[^\\s]+\\nAsk the agent to check the migration.'))
+    expect(enqueued).toBe(0)
+    await handoff.getByRole('button', { name: 'Send request' }).click()
+    await expect(handoff.getByRole('status')).toHaveText('Request queued')
+    expect(enqueued).toBe(1)
+  })
+})

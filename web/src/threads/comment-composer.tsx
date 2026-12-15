@@ -1,5 +1,5 @@
 import { guest } from '../review/guest-access'
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
@@ -41,7 +41,7 @@ function parseDraft(value: unknown): Draft {
   const attempt = value.attempt
   if (isRecord(attempt) && validTarget(attempt.target) && typeof attempt.revision === 'string' &&
       typeof attempt.attempt === 'string' && attempt.body === value.body) {
-    return { body: value.body, sendToAgent: attempt.send_to_agent === true, attempt: {
+    return { body: value.body, sendToAgent: value.sendToAgent === true || attempt.send_to_agent === true, attempt: {
       target: attempt.target, revision: attempt.revision, attempt: attempt.attempt, body: value.body,
       name: typeof attempt.name === 'string' ? attempt.name : undefined,
       send_to_agent: typeof attempt.send_to_agent === 'boolean' ? attempt.send_to_agent : undefined,
@@ -59,10 +59,14 @@ type ComposerOptions = {
   reportUnavailable: () => void
   write: ReviewWriter
   persist: boolean
+  scope?: string
+  canSendToAgent?: boolean
+  onHandoff?: (thread: string, body: string) => void
 }
 
-export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, persist }: ComposerOptions) {
-  const [{ body, sendToAgent, attempt }, update] = useDraft('comment', parseDraft, emptyDraft, persist)
+export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, persist,
+  scope, onHandoff, canSendToAgent = !guest && !hosted }: ComposerOptions) {
+  const [{ body, sendToAgent, attempt }, update] = useDraft(scope ? scope + '/comment' : 'comment', parseDraft, emptyDraft, persist)
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
   const posting = useRef(false)
@@ -72,7 +76,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
   async function submit() {
     if (!canSubmit || posting.current) return
     const payload = attempt ?? (pick && {
-      attempt: requestId(), body, revision: pick.revision, name, send_to_agent: !guest && !hosted && sendToAgent,
+      attempt: requestId(), body, revision: pick.revision, name, send_to_agent: canSendToAgent && sendToAgent && !onHandoff,
       target: pick.target,
     })
     if (!payload) return
@@ -97,6 +101,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
         clearPick()
         await refresh().catch(reportUnavailable)
         onPosted(payload.send_to_agent === true)
+        if (sendToAgent && onHandoff) onHandoff(receipt.thread, payload.body)
       }
     } catch {
       setNotice('Submission unconfirmed. Retry this comment.')
@@ -107,7 +112,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
   }
 
   return {
-    attempt, body, canSubmit, excess, notice, pending, sendToAgent, readOnly: !!attempt || pending,
+    attempt, body, canSubmit, excess, notice, pending, sendToAgent, canSendToAgent, handoff: !!onHandoff, readOnly: !!attempt || pending,
     setBody: (body: string) => update(draft => ({ ...draft, body })),
     setSendToAgent: (sendToAgent: boolean) => update(draft => ({ ...draft, sendToAgent })),
     resetTarget: () => setNotice(''),
@@ -123,7 +128,10 @@ type CommentComposerProps = {
 
 export function CommentComposer({ composer, scrollClass, onPick }: CommentComposerProps) {
   const { target, body, readOnly, excess, attempt, canSubmit, notice,
-    sendToAgent, setBody, setSendToAgent, submit } = composer
+    sendToAgent, canSendToAgent, handoff, setBody, setSendToAgent, submit } = composer
+  const fieldId = useId()
+  const limitId = fieldId + '-limit'
+  const helpId = fieldId + '-help'
   const isQuote = target && 'kind' in target && target.kind === 'range'
   return <>
     <div className={scrollClass + ' phone:max-h-32 phone:flex-none'}>
@@ -141,8 +149,8 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
     <form className="grid gap-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4 phone:flex phone:flex-1 phone:flex-col"
       onSubmit={event => { event.preventDefault(); void submit() }}>
       {notice && <p role="alert" className="my-1 text-xs">{notice}</p>}
-      <label htmlFor="comment-body" className="text-[.8125rem] font-semibold">Comment</label>
-      <textarea id="comment-body" aria-describedby={excess > 0 ? 'comment-limit' : undefined} aria-invalid={excess > 0}
+      <label htmlFor={fieldId} className="text-[.8125rem] font-semibold">Comment</label>
+      <textarea id={fieldId} aria-describedby={excess > 0 ? limitId : undefined} aria-invalid={excess > 0}
         className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}
         value={body} readOnly={readOnly} rows={2}
         placeholder="What should change?" onChange={event => setBody(event.target.value)}
@@ -152,20 +160,20 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
           event.preventDefault()
           if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
         }} />
-      {excess > 0 && <small id="comment-limit" className="block text-muted">
+      {excess > 0 && <small id={limitId} className="block text-muted">
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}
       <div className={composerActions}>
-        {!guest && !hosted && <div className="min-w-0 flex-1 phone:basis-full">
+        {canSendToAgent && <div className="min-w-0 flex-1 phone:basis-full">
           <label className="flex w-fit cursor-pointer items-center gap-1.5 py-1 text-sm has-disabled:cursor-default has-disabled:text-muted touch:min-h-11">
             <input type="checkbox" className="m-0 size-4 accent-action focus-visible:outline-offset-2"
               checked={sendToAgent} disabled={readOnly}
-              aria-describedby={sendToAgent ? 'send-to-agent-help' : undefined}
+              aria-describedby={sendToAgent ? helpId : undefined}
               onChange={event => setSendToAgent(event.target.checked)} />
             Send to agent
           </label>
-          {sendToAgent && <p id="send-to-agent-help" className="m-0 mb-1 text-xs text-muted">
-            Queues even when no agent is watching.
+          {sendToAgent && <p id={helpId} className="m-0 mb-1 text-xs text-muted">
+            {handoff ? 'Opens a canvas handoff for you to confirm.' : 'Queues even when no agent is watching.'}
           </p>}
         </div>}
         <ReviewButton type="submit" primary className="min-h-12 text-sm" disabled={!canSubmit}>

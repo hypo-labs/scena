@@ -25,11 +25,11 @@ function parseDrafts(value: unknown): Record<string, ReplyDraft> {
   return Object.fromEntries(drafts)
 }
 
-export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, persist, name }: {
+export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, persist, name, scope }: {
   refresh: () => Promise<unknown>, reportUnavailable: () => void, canWrite: boolean,
-  write: ReviewWriter, persist: boolean, name?: string,
+  write: ReviewWriter, persist: boolean, name?: string, scope?: string,
 }) {
-  const [drafts, update] = useDraft('replies', parseDrafts, {}, persist)
+  const [drafts, update] = useDraft(scope ? scope + '/replies' : 'replies', parseDrafts, {}, persist)
   const [notices, setNotices] = useState<Record<string, string>>({})
   const [posting, setPosting] = useState<ReadonlySet<string>>(new Set())
   const inFlight = useRef(new Set<string>())

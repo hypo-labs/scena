@@ -42,6 +42,8 @@ function placeSelection(box: Box, space: PreviewSpace): Box {
 
 type ArtifactPreviewProps = {
   src: string | undefined
+  title?: string
+  inactive?: boolean
   bridge: PreviewBridge
   threads: NumberedThread[]
   activeThread?: string
@@ -53,7 +55,7 @@ type ArtifactPreviewProps = {
   onPinLost: () => void
 }
 
-export function ArtifactPreview({ src, bridge, threads, activeThread, attachmentOutline, space, showPins, selectionAction,
+export function ArtifactPreview({ src, title = 'Artifact preview', inactive, bridge, threads, activeThread, attachmentOutline, space, showPins, selectionAction,
                                   onOpenThread, onPinLost }: ArtifactPreviewProps) {
   const { closed, generation, frame, loaded, phase, highlight } = bridge
   const switching = bridge.modePending || (bridge.mode !== 'browse' && phase.state !== 'ready')
@@ -70,9 +72,9 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, attachment
   })
 
   return <div className="absolute inset-0 isolate overflow-hidden bg-field">
-    {!closed && src && <iframe key={generation} ref={frame} sandbox="allow-scripts" inert={switching}
+    {!closed && src && <iframe key={generation} ref={frame} sandbox="allow-scripts" inert={inactive || switching}
       className={'artifact-frame block size-full border-0 bg-[Canvas]' + (switching ? ' pointer-events-none' : '')}
-      title="Artifact preview" src={src + '&generation=' + generation}
+      title={title} src={src + (src.includes('?') ? '&' : '?') + 'generation=' + generation}
       referrerPolicy="no-referrer" onLoad={loaded} />}
     {!closed && phase.state === 'ready' && !highlight && !!attachmentOutline?.length &&
       <div aria-hidden="true" className="inspect-overlay pointer-events-none absolute inset-0 z-[1]">
@@ -91,7 +93,7 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, attachment
           style={{ left: `clamp(0px, ${firstBox[0]}px, 100% - min(12rem, 65%))`, top: Math.max(0, firstBox[1] - 21) }}>
           {highlight.hint}</span>}
       </div>}
-    {selectionAction && selectionBox && <div className="absolute z-[3] w-[116px]"
+    {selectionAction && selectionBox && <div data-ui className="absolute z-[3] w-[116px]"
       style={{ left: selectionBox[0], top: selectionBox[1] }}>
       <ReviewButton aria-label={selectionAction.kind === 'comment' ? 'Comment on selection' : undefined}
         primary className="inline-flex items-center gap-1.5 px-3 text-[.875rem] shadow-lift"
@@ -106,6 +108,7 @@ export function ArtifactPreview({ src, bridge, threads, activeThread, attachment
         return <ReviewButton key={thread.thread}
           aria-label={`Thread ${number}: ${threadTitle(thread.original_target)}${approximate ? ', approximate location' : ''}`}
           aria-current={activeThread === thread.thread ? 'true' : undefined} data-thread-pin={thread.thread}
+          data-ui
           className="review-pin-button group pointer-events-auto absolute grid size-11 place-items-center p-0 enabled:hover:bg-transparent"
           style={{ left, top }} onFocus={() => { focusedPin.current = thread.thread }}
           onBlur={event => { if (event.relatedTarget) focusedPin.current = null }}

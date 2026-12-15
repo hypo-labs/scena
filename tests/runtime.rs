@@ -2659,3 +2659,162 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         }
     }
 }
+
+#[test]
+fn board_artifact_threads_share_the_review_and_check_write_scope() {
+    let profile = Profile::new();
+    let (host, review) = url(profile.open(&profile.fixture()));
+    let registered = review.trim_start_matches("/reviews/");
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let board = profile
+        .cmd()
+        .args(["board", "create", "Artifact comments"])
+        .output()
+        .unwrap();
+    let board: Value = serde_json::from_slice(&board.stdout).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let result = profile
+        .cmd()
+        .args(["board", "add", id, registered, "--x", "0", "--y", "0"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let route = format!("/api/boards/{id}{review}/threads");
+    let revision = snapshot(&host, &review)["revision"].clone();
+    let input = |body| {
+        json!({"attempt":uuid::Uuid::new_v4().to_string(),"revision":revision,
+          "body":body,"name":"Tester","target":{"anchor":"cutover","label":"2. Cut over",
+          "quote":"2. Cut over","before":"","after":"","truncated":false}})
+    };
+    let local = format!("Origin: http://{host}\r\nContent-Type: application/json\r\n");
+    let payload = |body| {
+        let mut attempt = input(body);
+        attempt["send_to_agent"] = json!(true);
+        attempt
+    };
+    let local_attempt = payload("Comment from a fresh canvas").to_string();
+    let put = |path: &str, headers: &str, body: &str| {
+        request_body(&host, "POST", path, &host, headers, body)
+    };
+    assert!(
+        put(&route, "Content-Type: application/json\r\n", &local_attempt)
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        put(&format!("/api{review}/threads"), &local, &local_attempt)
+            .0
+            .starts_with("HTTP/1.1 401")
+    );
+    let (status, body) = put(&route, &local, &local_attempt);
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+    let root: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(root["actor"]["role"], "author");
+    let thread = root["thread"].as_str().unwrap();
+    let assert_not_queued = |thread: &str| {
+        let (status, body) = put(
+            &format!("/owner/threads/{registered}/{thread}/pending"),
+            &format!(
+                "Authorization: Bearer {}\r\n",
+                owner["token"].as_str().unwrap()
+            ),
+            "",
+        );
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        assert_eq!(body, "false");
+    };
+    assert_not_queued(thread);
+    assert_eq!(
+        snapshot(&host, &review)["threads"][0]["body"],
+        "Comment from a fresh canvas"
+    );
+    let reply = json!({"attempt":uuid::Uuid::new_v4().to_string(),"body":"Reply from the board","name":"Tester"});
+    for (role, can_comment, can_edit) in [
+        ("viewer", false, false),
+        ("commenter", true, false),
+        ("editor", true, true),
+    ] {
+        let links: Value = serde_json::from_str(
+            &put(
+                &format!("/owner/boards/{id}/tailnet?role={role}"),
+                &format!(
+                    "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+                    owner["token"].as_str().unwrap()
+                ),
+                r#"{"ip":"127.0.0.1"}"#,
+            )
+            .1,
+        )
+        .unwrap();
+        let link = url::Url::parse(links["url"].as_str().unwrap()).unwrap();
+        let peer = link.authority();
+        let headers = format!(
+            "X-Scena-Board: {}\r\nOrigin: http://{peer}\r\nContent-Type: application/json\r\n",
+            link.fragment().unwrap()
+        );
+        let send = |path: &str, body: &Value| {
+            request_body(peer, "POST", path, peer, &headers, &body.to_string())
+        };
+        let attempt = payload("Comment from a shared board");
+        let (status, body) = send(&route, &attempt);
+        assert_eq!(
+            status.starts_with("HTTP/1.1 200"),
+            can_comment,
+            "{role}: {status}"
+        );
+        if can_comment {
+            let comment: Value = serde_json::from_str(&body).unwrap();
+            assert_eq!(comment["actor"]["role"], "reviewer");
+            assert_not_queued(comment["thread"].as_str().unwrap());
+        }
+        assert_eq!(
+            send(&format!("{route}/{thread}/replies"), &reply)
+                .0
+                .starts_with("HTTP/1.1 200"),
+            can_comment
+        );
+        let attach = json!({"target":input("unused")["target"], "revision":revision});
+        assert_eq!(
+            send(&format!("{route}/{thread}/attach"), &attach)
+                .0
+                .starts_with("HTTP/1.1 200"),
+            can_edit
+        );
+        assert_eq!(
+            send(&format!("{route}/{thread}/resolve"), &json!({}))
+                .0
+                .starts_with("HTTP/1.1 200"),
+            can_edit
+        );
+        assert!(
+            send(&format!("/api{review}/threads"), &attempt)
+                .0
+                .starts_with("HTTP/1.1 404")
+        );
+        assert!(
+            send(
+                &format!(
+                    "/api/boards/{}/{}/threads",
+                    uuid::Uuid::new_v4(),
+                    review.trim_start_matches('/')
+                ),
+                &attempt
+            )
+            .0
+            .starts_with("HTTP/1.1 404")
+        );
+    }
+    let path = format!("/api/boards/{id}");
+    let board: Value = serde_json::from_str(&get(&host, &path).1).unwrap();
+    let remove = json!({"version":board["version"],"remove":[board["objects"][0]["id"]]});
+    assert!(
+        put(&path, &local, &remove.to_string())
+            .0
+            .starts_with("HTTP/1.1 200")
+    );
+    assert!(
+        put(&route, &local, &input("Removed").to_string())
+            .0
+            .starts_with("HTTP/1.1 404")
+    );
+}

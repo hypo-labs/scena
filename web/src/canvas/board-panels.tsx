@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react'
-import { FileCode, MessageCircle, X } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
+import type { KeyboardEvent } from 'react'
+import { FileCode, X } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
+import { composerActions, composerField } from '../threads/comment-composer'
+import { ConversationMessage, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
+import type { Filter } from '../threads/thread-panel'
+import { Icon, IconButton, ReviewButton } from '../ui/review-controls'
 import type { CanvasObject } from './model'
 
 export type ReviewChoice = { review: string, title: string }
@@ -43,7 +48,35 @@ export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: Revie
 
 export type ThreadTarget = { x: number, y: number, anchor?: string, revision?: string, label?: string }
 
-export function ThreadPanel({ thread, target, canComment, staleRevision, onClose, onPost, onResolve }: {
+function closeOnEscape(event: KeyboardEvent, close: () => void) {
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  close()
+}
+
+export function CanvasInbox({ threads, onOpen, onClose }: {
+  threads: CanvasObject[]
+  onOpen: (thread: CanvasObject) => void
+  onClose: () => void
+}) {
+  const [filter, setFilter] = useState<Filter>('open')
+  const [query, setQuery] = useState('')
+  return <dialog open role="complementary" aria-label="Canvas inbox" className={drawerClass + ' canvas-discussion'}
+    onKeyDown={event => closeOnEscape(event, onClose)}>
+    <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
+      <h2 className="inbox-heading m-0 flex-1">Canvas inbox</h2>
+      <IconButton icon="close" label="Close threads" onClick={onClose} />
+    </header>
+    <InboxItems filter={filter} query={query} onFilter={setFilter} onQuery={setQuery} onOpen={onOpen}
+      rows={threads.map(thread => ({ item: thread, id: thread.id,
+        filter: thread.resolved ? 'resolved' : 'open', body: thread.messages?.[0]?.text ?? 'Thread',
+        context: thread.messages?.slice(1).map(message => message.text) ?? [],
+      }))} />
+  </dialog>
+}
+
+export function ThreadPanel({ thread, target, canComment, staleRevision, onClose, onPost, onResolve,
+  onSend, onBack, number }: {
   thread?: CanvasObject
   target?: ThreadTarget
   canComment: boolean
@@ -51,33 +84,52 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
   onClose: () => void
   onPost: (text: string) => void
   onResolve: () => void
+  onSend?: (thread: CanvasObject) => void
+  onBack?: () => void
+  number?: number
 }) {
   const [draft, setDraft] = useState('')
-  const title = thread ? thread.resolved ? 'Resolved thread' : 'Thread' : 'New thread'
-  return <section className="canvas-panel canvas-thread" aria-label={title}>
-    <header>
-      <h2><MessageCircle />{title}</h2>
-      {thread && canComment && <button type="button" className="canvas-small" onClick={onResolve}>
-        {thread.resolved ? 'Reopen' : 'Resolve'}
-      </button>}
-      <button type="button" aria-label="Close thread" onClick={onClose}><X /></button>
+  const fieldId = useId()
+  const title = thread ? 'Canvas thread' + (number ? ' #' + number : '') : 'Canvas comment'
+  const statusControl = thread?.resolved ? 'Reopen' : 'Resolve'
+  return <dialog open role="complementary" className={drawerClass + ' canvas-discussion'} aria-label={title}
+    onKeyDown={event => closeOnEscape(event, onClose)}>
+    <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
+      {onBack && <IconButton icon="left" label="Back to canvas inbox" onClick={onBack} />}
+      <h2 className="inbox-heading m-0 flex-1">{title}</h2>
+      {thread && onSend && <IconButton icon="agent" label="Send to agent" title="Send to agent"
+        onClick={() => onSend(thread)} />}
+      {thread && canComment && <IconButton icon={thread.resolved ? 'reopen' : 'check'}
+        label={statusControl} title={statusControl} onClick={onResolve} />}
+      <IconButton icon="close" label="Close thread" onClick={onClose} />
     </header>
-    {target?.label && <p className="canvas-thread-target">{target.label}</p>}
-    {staleRevision && <p className="canvas-thread-target">Started on an earlier artifact revision.</p>}
-    {!!thread?.messages?.length && <ol>{thread.messages.map((message, i) => <li key={i}>
-      <strong>{message.name}</strong><p>{message.text}</p>
-    </li>)}</ol>}
-    {canComment && (thread?.messages?.length ?? 0) < 256 && <form onSubmit={event => {
+    {(target?.label || thread) && <div className={drawerScroll}>
+      {target?.label && <div className="review-attachment flex items-center gap-2 rounded-control border px-3 py-2">
+        <span className="text-muted"><Icon name="file" /></span><span>{target.label}</span>
+      </div>}
+      {staleRevision && <p className="my-1 text-xs text-muted">Started on an earlier artifact revision.</p>}
+      {thread?.resolved && <p className="my-1 text-xs text-muted">Resolved</p>}
+      {!!thread?.messages?.length && <article aria-label="Conversation" className="mb-2 grid gap-3">
+        {thread.messages.map((message, index) => <ConversationMessage key={message.id ?? index}
+          body={message.text} actor={{ role: 'reviewer', name: message.name }} reply={index > 0} />)}
+      </article>}
+    </div>}
+    {canComment && (thread?.messages?.length ?? 0) < 256 && <form className="shrink-0 space-y-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4"
+      onSubmit={event => {
       event.preventDefault()
       const text = draft.trim()
       if (!text) return
       onPost(text)
       setDraft('')
     }}>
-      <textarea autoFocus={!!target} value={draft} maxLength={1000}
-        placeholder={thread ? 'Write a reply' : 'Write a comment'} aria-label={thread ? 'Reply' : 'Comment'}
+      <label htmlFor={fieldId} className="block text-[.8125rem] font-semibold">{thread ? 'Reply' : 'Comment'}</label>
+      <textarea autoFocus={!!target} id={fieldId} value={draft} maxLength={1000} rows={2}
+        className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px]'}
+        placeholder={thread ? 'Add a reply…' : 'What should change?'}
         onChange={event => setDraft(event.target.value)} />
-      <button type="submit" className="canvas-primary" disabled={!draft.trim()}>{thread ? 'Post reply' : 'Post comment'}</button>
+      <div className={composerActions}>
+        <ReviewButton type="submit" primary disabled={!draft.trim()}>{thread ? 'Post reply' : 'Post comment'}</ReviewButton>
+      </div>
     </form>}
-  </section>
+  </dialog>
 }

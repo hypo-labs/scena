@@ -1,0 +1,37 @@
+.canvas-artifact .review-embedded {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  border-radius: inherit;
+  container-type: inline-size;
+}
+
+.review-embedded .review-canvas { border-radius: inherit; }
+.review-embedded .review-stage { border-radius: inherit; }
+.review-embedded .review-dock { bottom: 8px; }
+.review-embedded .review-dock[data-expanded="false"] { bottom: 0; }
+.review-embedded .inbox-drawer:not(:modal) {
+  inset: auto 10px 66px auto;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 76px);
+  user-select: text;
+}
+.review-embedded [data-reveal-boundary]:not(.review-toolbar) { right: 10px; bottom: 66px; }
+
+.canvas-discussion.inbox-drawer {
+  max-height: calc(100% - var(--canvas-bar-height) - 108px);
+  user-select: text;
+}
+
+@media (max-width: 850px) {
+  .canvas-discussion.inbox-drawer {
+    inset: auto 0 max(68px, env(safe-area-inset-bottom));
+    width: 100%;
+    max-width: none;
+    max-height: calc(80% - 68px);
+  }
+}
+
+@container (max-width: 320px) {
+  .review-embedded-label { display: none; }
+}

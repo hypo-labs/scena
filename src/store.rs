@@ -931,6 +931,18 @@ impl Store {
     pub async fn create(
         &self,
         review: &str,
+        input: Attempt,
+        guest: Option<Actor>,
+    ) -> Result<Thread> {
+        let mut tx = self.0.begin().await?;
+        let result = Self::create_in(&mut tx, review, input, guest).await?;
+        tx.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn create_in(
+        tx: &mut SqliteConnection,
+        review: &str,
         mut input: Attempt,
         guest: Option<Actor>,
     ) -> Result<Thread> {
@@ -941,7 +953,8 @@ impl Store {
             }
             None => Actor::author(input.name)?,
         };
-        self.create_thread(
+        Self::create_thread_in(
+            tx,
             review,
             NewThread {
                 attempt: &input.attempt,

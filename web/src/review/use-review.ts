@@ -87,6 +87,15 @@ export const readOnly = !canWrite && document.querySelector('meta[name="scena-ac
 
 export type ReviewWriter = (path: string, payload?: object) => Promise<Response>
 
+type BoardReview = {
+  id: string
+  review: string
+  shared: boolean
+  headers: () => Record<string, string>
+  active: boolean
+  capture: boolean
+}
+
 export function writeReview(path: string, payload?: object) {
   const headers = new Headers({ 'Content-Type': 'application/json' })
   const invite = guestHeaders()
@@ -100,7 +109,16 @@ export function writeReview(path: string, payload?: object) {
   })
 }
 
-export function useReview(onObserve: (data: unknown) => void, session?: Session) {
+export function useReview(onObserve: (data: unknown) => void, session?: Session, board?: BoardReview) {
+  const reviewId = board?.review
+  const snapshotApi = reviewId ? '/api/reviews/' + encodeURIComponent(reviewId) : api
+  const localBoardId = !hosted ? board?.id : undefined
+  const writeApi = localBoardId ? '/api/boards/' + encodeURIComponent(localBoardId) +
+    '/reviews/' + encodeURIComponent(reviewId!) : snapshotApi
+  const boardHeaders = board?.headers
+  const sharedBoard = board?.shared
+  const activeBoard = board?.active
+  const capturingBoard = board?.capture
   const [review, setReview] = useState<Snapshot>()
   const [connection, setConnection] = useState('')
   const observe = useEffectEvent(onObserve)
@@ -120,18 +138,24 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session)
   }, [])
 
   const write = useCallback<ReviewWriter>(async (path, payload) => {
-    if (!session) return writeReview(path, payload)
     const signal = inFlight.current.signal
-    const response = await hostedWrite(api + path, session, payload ?? {}, 'POST', signal)
+    if (!session) {
+      if (!boardHeaders) return writeReview(path, payload)
+      return fetch(writeApi + path, {
+        method: 'POST', headers: { ...boardHeaders(), 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]), body: JSON.stringify(payload ?? {}),
+      })
+    }
+    const response = await hostedWrite(writeApi + path, session, payload ?? {}, 'POST', signal)
     if (response.status === 401 && !signal.aborted) clearAccess('signed-out')
     return response
-  }, [session, clearAccess])
+  }, [session, clearAccess, boardHeaders, writeApi])
 
   const refresh = useCallback(async (poll = false) => {
     const read = ++lastRead.current
     const signal = AbortSignal.any([inFlight.current.signal, AbortSignal.timeout(5000)])
-    const target = guest && poll && version.current !== undefined ? api + '?since=' + version.current : api
-    const request = () => fetch(target, { signal, headers: guestHeaders() })
+    const target = guest && poll && version.current !== undefined ? snapshotApi + '?since=' + version.current : snapshotApi
+    const request = () => fetch(target, { signal, headers: boardHeaders?.() ?? guestHeaders(), cache: 'no-store' })
     let response = await request()
     if (guest && response.status === 401 && discardGuestSession()) response = await request()
     if (guest && (response.status === 401 || response.status === 403 || response.status === 428)) {
@@ -140,8 +164,8 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session)
       setAccess(response.status === 428 ? 'pin' : 'denied')
       return
     }
-    if (session && read < appliedRead.current) return
-    if (session && (response.status === 401 || response.status === 403 || response.status === 404)) {
+    if ((session || boardHeaders) && read < appliedRead.current) return
+    if ((session || boardHeaders) && (response.status === 401 || response.status === 403 || response.status === 404)) {
       clearAccess(response.status === 401 ? 'signed-out' : heldAccess.current ? 'revoked' : 'denied')
       return
     }
@@ -151,9 +175,9 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session)
       return
     }
     const next: unknown = await response.json()
-    if (!validSnapshot(next)) throw Error()
+    if (!validSnapshot(next) || (reviewId && next.review !== reviewId)) throw Error()
     const snapshot: Snapshot = { ...next, threads: next.threads.map(thread => ({ ...thread, replies: thread.replies ?? [] })) }
-    if (session) {
+    if (session || boardHeaders) {
       if (read < appliedRead.current) return
       appliedRead.current = read
       heldAccess.current = true
@@ -163,11 +187,25 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session)
     setReview(previous => previous && previous.version > snapshot.version ? previous : snapshot)
     setConnection('')
     return snapshot
-  }, [session, clearAccess])
+  }, [session, clearAccess, snapshotApi, reviewId, boardHeaders])
 
   useEffect(() => () => { inFlight.current.abort() }, [])
 
   useEffect(() => {
+    if (boardHeaders) {
+      let stopped = false
+      let timer = 0
+      async function refreshBoardReview() {
+        try {
+          await refresh()
+        } catch {
+          if (!stopped) setConnection('Review unavailable')
+        }
+        if (!stopped && !capturingBoard) timer = window.setTimeout(refreshBoardReview, activeBoard ? 1000 : 2000)
+      }
+      void refreshBoardReview()
+      return () => { stopped = true; clearTimeout(timer) }
+    }
     if (session && access) return
     if (guest) {
       if (access) return
@@ -244,7 +282,16 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session)
       events.close()
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [refresh, access, session])
+  }, [refresh, access, session, boardHeaders, activeBoard, capturingBoard])
+
+  useEffect(() => {
+    if (!activeBoard || capturingBoard || sharedBoard || authenticated || access) return
+    // Only the active review needs observations. Other cards use polling.
+    const events = new EventSource(snapshotApi + '/events')
+    const onObservation = (event: MessageEvent<unknown>) => observe(event.data)
+    events.addEventListener('observe', onObservation)
+    return () => events.close()
+  }, [activeBoard, capturingBoard, sharedBoard, access, snapshotApi])
 
   function reportUnavailable() {
     setConnection('Review unavailable')

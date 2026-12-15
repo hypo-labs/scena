@@ -27,6 +27,7 @@ type ReviewToolbarProps = {
   canPick: boolean
   hasDraft: boolean
   account?: HostedAccount
+  embedded?: { toolsId: string, inboxId: string, review: string, readonly: boolean }
   role?: Role
   canManageAccess: boolean
   onAccess: () => void
@@ -54,18 +55,18 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
                                 threadsButton, optionsButton, drawer, composing, openCount, canWrite, canPick, hasDraft,
-                                account, role, canManageAccess, onAccess,
+                                account, embedded, role, canManageAccess, onAccess,
                                 onExpand, onThreads, onIdentity, onInspect, onText, onResume }: ReviewToolbarProps) {
   const { theme, automatic, choose } = useReviewTheme()
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const inspecting = bridge.mode !== 'browse'
-  const labelClass = hosted ? 'hidden min-[450px]:inline' : 'hidden min-[360px]:inline'
+  const labelClass = embedded ? 'review-embedded-label' : hosted ? 'hidden min-[450px]:inline' : 'hidden min-[360px]:inline'
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
-  return <footer aria-label="Review controls" data-review-occluder data-reveal-boundary
+  return <footer aria-label="Review controls" data-ui data-review-occluder data-reveal-boundary
     className="review-toolbar pointer-events-auto flex shrink-0 items-center text-[.875rem]">
-    <div id="review-toolbar-tools" className="review-toolbar-tools" inert={!expanded} aria-hidden={!expanded}>
+    <div id={embedded?.toolsId ?? 'review-toolbar-tools'} className="review-toolbar-tools" inert={!expanded} aria-hidden={!expanded}>
       <div className="flex min-w-0 items-center gap-0.5 whitespace-nowrap [&>*]:max-w-none [&>*]:shrink-0">
-        {hosted && <a href="/" aria-label="All artifacts" data-tip="All artifacts"
+        {hosted && !embedded && <a href="/" aria-label="All artifacts" data-tip="All artifacts"
           className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
           <Icon name="gallery" />
         </a>}
@@ -77,7 +78,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           className="hidden touch:inline-flex" aria-busy={bridge.modePending}
           aria-pressed={bridge.mode === 'text'} onClick={onText} />}
         <IconButton ref={threadsButton} icon="threads" label={`Threads, ${openCount} open`} tooltip={phone ? 'Threads' : undefined}
-          aria-controls={drawer ? 'inbox-drawer' : undefined} aria-expanded={drawer} onClick={onThreads}
+          aria-controls={drawer ? embedded?.inboxId ?? 'inbox-drawer' : undefined} aria-expanded={drawer} onClick={onThreads}
           className="px-2 tabular-nums"><span className={labelClass}>Threads</span><span className="text-xs text-muted">{openCount}</span></IconButton>
         {hasDraft && <IconButton icon="text" label="Resume comment" tooltip="Resume comment" onClick={onResume} />}
         {!phone && <span aria-hidden="true" className="mx-0.5 h-[22px] w-px bg-border" />}
@@ -87,7 +88,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
             <Icon name="more" />
           </Menu.Trigger>
           <Menu.Portal>
-            <Menu.Positioner side="top" align="end" sideOffset={6} className="z-20">
+            <Menu.Positioner data-ui side="top" align="end" sideOffset={6} className="z-20">
               <Menu.Popup className={menuPopup}>
                 {account ? <div className="access-menu-account">
                   <strong>{account.session.user.name || account.session.user.email}</strong>
@@ -97,8 +98,10 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                 {!automatic && <Menu.Item className={menuItem} onClick={() => choose(nextTheme)}>
                   {nextTheme === 'dark' ? 'Dark controls' : 'Light controls'}
                 </Menu.Item>}
-                {!account && !guest && !readOnly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
-                {hosted && <Menu.Item className={menuItem} onClick={() => { location.href = '/api' + location.pathname + '/export' }}>Download HTML</Menu.Item>}
+                {!account && !guest && !readOnly && !embedded?.readonly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
+                {hosted && <Menu.Item className={menuItem} onClick={() => {
+                  location.href = (embedded ? '/api/reviews/' + encodeURIComponent(embedded.review) : '/api' + location.pathname) + '/export'
+                }}>Download HTML</Menu.Item>}
                 <Menu.Item className={menuItem} onClick={bridge.reload}>
                   {bridge.closed ? 'Open preview' : 'Reload preview'}
                 </Menu.Item>
@@ -117,7 +120,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
       </div>
     </div>
     <IconButton ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
-      onClick={onExpand} aria-expanded={expanded} aria-controls="review-toolbar-tools" className={expanded ? 'review-toolbar-toggle' :
+      onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'} className={expanded ? 'review-toolbar-toggle' :
         'h-11 w-12 items-end border-0 p-0 enabled:hover:bg-transparent enabled:active:bg-transparent focus-visible:outline-none ' +
         '[&>svg]:h-[18px] [&>svg]:w-[38px] [&>svg]:rounded-t-control [&>svg]:border [&>svg]:border-b-0 ' +
         '[&>svg]:border-solid [&>svg]:border-border [&>svg]:bg-panel [&>svg]:px-2.5 [&>svg]:text-muted ' +

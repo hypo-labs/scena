@@ -1,0 +1,184 @@
+use super::*;
+use crate::store::Reply;
+use crate::store::hosted_access::{ArtifactRole, Tx};
+
+pub(super) fn routes() -> Router<App> {
+    Router::new()
+        .route("/api/boards/{board}/reviews/{id}/threads", post(create))
+        .route(
+            "/api/boards/{board}/reviews/{id}/threads/{thread}/replies",
+            post(reply),
+        )
+        .route(
+            "/api/boards/{board}/reviews/{id}/threads/{thread}/attach",
+            post(attach),
+        )
+        .route(
+            "/api/boards/{board}/reviews/{id}/threads/{thread}/{action}",
+            post(lifecycle),
+        )
+        .route(
+            "/api/boards/{board}/reviews/{id}/observations/{request}",
+            post(observed),
+        )
+        .layer(DefaultBodyLimit::max(128 * 1024))
+        .layer(middleware::from_fn(check_origin))
+}
+
+async fn check_origin(req: Request, next: Next) -> Response {
+    // The outer admission checks Host against the listener before this route.
+    // A canvas browser may write only from its own origin.
+    let headers = req.headers();
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    let origin = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok())
+        .map(|host| format!("http://{host}"));
+    if req.method() != Method::POST
+        || origin.is_none_or(|origin| origins.next().is_none_or(|value| value != origin.as_str()))
+        || origins.next().is_some()
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(req).await
+}
+
+#[derive(Clone, Copy)]
+struct Access(Option<Extension<boards::SharedRole>>);
+
+impl Access {
+    fn actor(self, name: Option<String>) -> Result<Actor, StoreError> {
+        if self.0.is_some() {
+            Actor::reviewer(name)
+        } else {
+            Actor::author(name)
+        }
+    }
+
+    async fn write(
+        self,
+        app: &Service,
+        board: &str,
+        review: &str,
+        edit: bool,
+    ) -> Result<Tx, StoreError> {
+        if self.0.is_some_and(|Extension(role)| {
+            role.0 == ArtifactRole::Viewer || (edit && role.0 != ArtifactRole::Editor)
+        }) {
+            return Err(StoreError::Forbidden);
+        }
+        let mut tx = app.store.access_tx().await?;
+        let placed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1 FROM board_objects WHERE board_id=?
+                 AND json_extract(object, '$.kind')='artifact'
+                 AND json_extract(object, '$.review')=?
+             )",
+        )
+        .bind(board)
+        .bind(review)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !placed {
+            return Err(StoreError::NotFound);
+        }
+        Ok(tx)
+    }
+}
+
+async fn create(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+    role: Option<Extension<boards::SharedRole>>,
+    Json(mut input): Json<Attempt>,
+) -> Result<Json<Thread>, StoreError> {
+    let access = Access(role);
+    let mut tx = access.write(&app, &board, &id, false).await?;
+    let peer = role.map(|_| access.actor(input.name.clone())).transpose()?;
+    // The canvas handoff has its own confirmation and queue.
+    input.send_to_agent = false;
+    let thread = Store::create_in(&mut tx, &id, input, peer).await?;
+    tx.commit().await?;
+    let _ = app.updates.send(id);
+    Ok(Json(thread))
+}
+
+async fn reply(
+    State(app): State<App>,
+    Path((board, id, thread)): Path<(String, String, String)>,
+    role: Option<Extension<boards::SharedRole>>,
+    Json(input): Json<ReplyAttempt>,
+) -> Result<Json<Reply>, StoreError> {
+    let access = Access(role);
+    let mut tx = access.write(&app, &board, &id, false).await?;
+    let actor = access.actor(input.name)?;
+    let (reply, changed) = Store::reply_in(
+        &mut tx,
+        &id,
+        &thread,
+        &input.attempt,
+        &input.body,
+        actor,
+        false,
+    )
+    .await?;
+    tx.commit().await?;
+    if changed {
+        let _ = app.updates.send(id);
+    }
+    Ok(Json(reply))
+}
+
+async fn attach(
+    State(app): State<App>,
+    Path((board, id, thread)): Path<(String, String, String)>,
+    role: Option<Extension<boards::SharedRole>>,
+    Json(input): Json<Attachment>,
+) -> Result<Json<Thread>, StoreError> {
+    let mut tx = Access(role).write(&app, &board, &id, true).await?;
+    let thread = Store::attach_in(&mut tx, &id, &thread, input).await?;
+    tx.commit().await?;
+    let _ = app.updates.send(id);
+    Ok(Json(thread))
+}
+
+async fn lifecycle(
+    State(app): State<App>,
+    Path((board, id, thread, action)): Path<(String, String, String, String)>,
+    role: Option<Extension<boards::SharedRole>>,
+    Json(input): Json<LifecycleInput>,
+) -> Result<Json<LifecycleResult>, StoreError> {
+    let state = match action.as_str() {
+        "resolve" => "resolved",
+        "reopen" => "open",
+        _ => return Err(StoreError::NotFound),
+    };
+    let access = Access(role);
+    let mut tx = access.write(&app, &board, &id, true).await?;
+    let actor = access.actor(input.name)?;
+    let (thread, changed) =
+        Store::lifecycle_in(&mut tx, &id, &thread, state, actor, input.if_status_version).await?;
+    tx.commit().await?;
+    if changed {
+        let _ = app.updates.send(id);
+    }
+    Ok(Json(LifecycleResult { thread, changed }))
+}
+
+async fn observed(
+    State(app): State<App>,
+    Path((board, id, request)): Path<(String, String, String)>,
+    role: Option<Extension<boards::SharedRole>>,
+    Json(observation): Json<Observation>,
+) -> Result<StatusCode, StoreError> {
+    if role.is_some() {
+        return Err(StoreError::Forbidden);
+    }
+    if Uuid::parse_str(&request).is_err() || observation.revision.len() != 64 {
+        return Err(StoreError::Invalid);
+    }
+    let tx = Access(None).write(&app, &board, &id, false).await?;
+    tx.commit().await?;
+    let _ = app.observations.send((id, request, observation));
+    Ok(StatusCode::NO_CONTENT)
+}

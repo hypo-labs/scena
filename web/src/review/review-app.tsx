@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import type { HostedAccount, ReviewAccessProps } from '../access/hosted-app'
 import { ManageAccess } from '../access/manage-access'
 import { useHostedPreview } from '../access/use-hosted-preview'
+import type { Session } from '../access/hosted-api'
 import { ArtifactPreview } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
 import { targetStates, usePreviewBridge } from '../preview/use-preview-bridge'
@@ -31,6 +32,20 @@ type ReviewProps = {
   renderStatus?: (props: ReviewAccessProps) => ReactNode
 }
 
+type EmbeddedReview = {
+  id: string
+  active: boolean
+  canWrite: boolean
+  canManageThreads: boolean
+  shared: boolean
+  session?: Session
+  commentRequest?: string
+  scale: number
+  title: string
+  onPhase: (phase: 'loading' | 'ready' | 'unavailable') => void
+  onSendReview?: (thread: string, body: string) => void
+}
+
 export function ReviewApp({ account, renderStatus }: ReviewProps) {
   const onObserve = useRef<((data: unknown) => void) | null>(null)
   const state = useReview(data => onObserve.current?.(data), account?.session)
@@ -52,22 +67,29 @@ export function ReviewApp({ account, renderStatus }: ReviewProps) {
   return <ReviewSurface state={state} account={account} onObserve={onObserve} />
 }
 
-function ReviewSurface({ state, account, onObserve }: {
+export function ReviewSurface({ state, account, onObserve, embedded }: {
   state: ReturnType<typeof useReview>, account?: HostedAccount, onObserve: RefObject<((data: unknown) => void) | null>,
+  embedded?: EmbeddedReview,
 }) {
   const { review, connection, refresh, reportUnavailable, write } = state
-  const identity = useReviewIdentity()
-  const name = account ? undefined : identity.name
-  const canWrite = account ? review?.capabilities?.comment === true : localCanWrite
-  const canManageThreads = account ? review?.capabilities?.edit === true : !guest && !readOnly
-  const canManageAccess = review?.capabilities?.manage_access === true
+  const identity = useReviewIdentity(!embedded)
+  const name = account || embedded?.session ? undefined : identity.name
+  const canWrite = embedded ? embedded.active && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite
+  const canManageThreads = embedded ? embedded.active && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && !readOnly
+  const canManageAccess = !embedded && review?.capabilities?.manage_access === true
+  const enabled = !embedded || embedded.active
+  const scope = embedded?.id
+  const embeddedId = useId()
+  const inboxId = embedded ? embeddedId + '-inbox' : undefined
+  const persist = !account && !embedded?.session && !embedded?.shared
+  const scale = embedded?.scale ?? 1
   const [managingAccess, setManagingAccess] = useState(false)
   const [linkedFilter] = useState<Filter | null>(() => {
-    const value = new URLSearchParams(location.search).get('threads')
+    const value = !embedded && new URLSearchParams(location.search).get('threads')
     return value === 'open' || value === 'resolved' ? value : null
   })
   const [view, setView] = useState<View>({ page: linkedFilter ? 'list' : 'closed' })
-  const [expanded, setExpanded] = useState(Boolean(linkedFilter))
+  const [expanded, setExpanded] = useState(!!embedded || Boolean(linkedFilter))
   const [phone, setPhone] = useState(() => window.matchMedia(phoneLayout).matches)
   const [size, setSize] = useState<DrawerSize>('medium')
   const [filter, setFilter] = useState<Filter>(linkedFilter ?? 'open')
@@ -98,12 +120,13 @@ function ReviewSurface({ state, account, onObserve }: {
   const opener = useRef<HTMLButtonElement | null>(null)
   const focusRow = useRef('')
   const priorView = useRef(view)
+  const handledComment = useRef<string>(undefined)
   const revision = review?.revision
   const selected = 'thread' in view ? view.thread : undefined
   const thread = review?.threads.find(thread => thread.thread === selected)
   const activeAttachment = view.page === 'conversation' ? view.thread : undefined
-  const numbered = useMemo(() => review?.threads.map((thread, index) => ({ thread, number: index + 1 })) ?? [],
-    [review?.threads])
+  const numbered = useMemo(() => enabled ? review?.threads.map((thread, index) => ({ thread, number: index + 1 })) ?? [] : [],
+    [enabled, review?.threads])
   const geometryTargets = useMemo(() => numbered
     .filter(({ thread }) => thread.lifecycle === 'open' || thread.thread === selected)
     .map(({ thread }) => ({ thread: thread.thread, target: thread.current_target,
@@ -112,7 +135,8 @@ function ReviewSurface({ state, account, onObserve }: {
   const validPick = pick?.revision === revision ? pick : null
   const validReplacement = replacement?.revision === revision ? replacement : null
   const composer = useCommentComposer({
-    name, write, persist: !account,
+    name, write, persist, scope, canSendToAgent: embedded ? !!embedded.onSendReview : undefined,
+    onHandoff: embedded?.onSendReview,
     pick: validPick,
     clearPick: () => setPick(null),
     onPosted: sentToAgent => {
@@ -125,35 +149,57 @@ function ReviewSurface({ state, account, onObserve }: {
     },
     refresh, reportUnavailable,
   })
-  const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist: !account })
+  const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist, scope })
   const preview = usePreviewBridge(revision, geometryTargets, {
     onReset: () => { setPick(null); setReplacement(null) },
     onBrowse: finishInspect,
     onPick: openComment,
     onObservation: ({ request, revision, status }) => {
-      if (!guest && (canWrite || account)) void write('/observations/' + request, { revision, status }).catch(() => {})
+      if (!guest && !embedded?.shared && (canWrite || account)) {
+        void write('/observations/' + request, { revision, status }).catch(() => {})
+      }
     },
   })
   const previewPath = preview.closed ? undefined : review?.preview
   const guestPreviewSrc = useGuestPreview(previewPath, preview.generation)
-  const hostedPreviewSrc = useHostedPreview(account?.session, revision, previewPath, preview.generation, refresh)
-  const previewSrc = account ? hostedPreviewSrc : guestPreviewSrc
+  const session = account?.session ?? embedded?.session
+  const hostedPreviewSrc = useHostedPreview(session, revision, previewPath, preview.generation, refresh)
+  const previewSrc = session ? hostedPreviewSrc : guestPreviewSrc
   useLayoutEffect(() => {
     onObserve.current = data => preview.observe(data, review)
     return () => { onObserve.current = null }
   }, [onObserve, preview, review])
   const ready = !preview.closed && preview.phase.state === 'ready'
-  const drawer = (view.page === 'list' && !!review) || view.page === 'compose' ||
-    !!thread && (view.page === 'conversation' || view.page === 'replace')
+  const drawer = enabled && ((view.page === 'list' && !!review) || view.page === 'compose' ||
+    !!thread && (view.page === 'conversation' || view.page === 'replace'))
   const inspecting = preview.mode !== 'browse'
-  const showIdentity = !account && !guest && !readOnly && !!review && identity.editing && view.page === 'closed' && !inspecting
+  const showIdentity = enabled && !session && !guest && !readOnly && !embedded?.shared &&
+    !!review && identity.editing && view.page === 'closed' && !inspecting
   const canPick = canWrite && ready && !pending && !composer.pending && !composer.attempt
   const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
   const canUndo = canManageThreads && undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
-  const controlsOpen = expanded && (view.page !== 'list' || !!review)
+  const controlsOpen = enabled && expanded && (view.page !== 'list' || !!review)
   const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
+  const phase = connection || state.access || review?.source_status === 'unavailable' ||
+    preview.phase.state === 'blocked' || preview.phase.state === 'timeout' ? 'unavailable' : ready ? 'ready' : 'loading'
+  const reportPhase = useEffectEvent(() => embedded?.onPhase(phase))
+  useEffect(() => { reportPhase() }, [phase, revision])
+
+  const requestComment = useEffectEvent(() => {
+    const request = embedded?.commentRequest
+    if (!request || handledComment.current === request) return
+    if (!enabled) {
+      handledComment.current = request
+      return
+    }
+    if (!canPick) return
+    handledComment.current = request
+    setExpanded(true)
+    startInspect()
+  })
+  useLayoutEffect(() => { requestComment() }, [enabled, canPick, embedded?.commentRequest])
 
   useLayoutEffect(() => {
     if (!controlsOpen || !focusExpanded.current) return
@@ -163,11 +209,12 @@ function ReviewSurface({ state, account, onObserve }: {
   }, [controlsOpen, canPick])
 
   useLayoutEffect(() => {
+    if (!enabled) return
     const media = window.matchMedia(phoneLayout)
     const update = () => setPhone(media.matches)
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
-  }, [])
+  }, [enabled])
 
   useLayoutEffect(() => {
     const panel = drawerElement.current
@@ -183,6 +230,7 @@ function ReviewSurface({ state, account, onObserve }: {
   }, [drawer, phone])
 
   useLayoutEffect(() => {
+    if (!enabled) return
     const viewport = window.visualViewport
     if (!viewport) return
     function fitViewport() {
@@ -208,9 +256,10 @@ function ReviewSurface({ state, account, onObserve }: {
       viewport.removeEventListener('scroll', fitViewport)
       window.removeEventListener('resize', fitViewport)
     }
-  }, [])
+  }, [enabled])
 
   useLayoutEffect(() => {
+    if (!enabled) return
     const surface = previewRegion.current
     if (!surface || !stage.current) return
     const occluders = Array.from(stage.current.querySelectorAll('[data-review-occluder]'))
@@ -218,8 +267,8 @@ function ReviewSurface({ state, account, onObserve }: {
       const { left, top, width, height } = surface.getBoundingClientRect()
       const covers = occluders.map(element => element.getBoundingClientRect())
         .filter(box => box.width > 0 && box.height > 0)
-        .map(({ x, y, width, height }): PreviewSpace['covers'][number] => [x - left, y - top, width, height])
-      const next = { width, height, covers }
+        .map(({ x, y, width, height }): PreviewSpace['covers'][number] => [(x - left) / scale, (y - top) / scale, width / scale, height / scale])
+      const next = { width: width / scale, height: height / scale, covers }
       setSpace(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next)
     }
     measure()
@@ -227,7 +276,7 @@ function ReviewSurface({ state, account, onObserve }: {
     observer.observe(surface)
     for (const element of occluders) observer.observe(element)
     return () => observer.disconnect()
-  }, [drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess])
+  }, [enabled, scale, drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess])
 
   useLayoutEffect(() => {
     const previous = priorView.current
@@ -263,20 +312,25 @@ function ReviewSurface({ state, account, onObserve }: {
     if (!canvas || !stage.current) return
     const chrome = Array.from(stage.current.querySelectorAll('[data-reveal-boundary]'), element => element.getBoundingClientRect())
     const boundaries: RevealBoundary[] = chrome.filter(rect => rect.width && rect.height)
-      .map(rect => [rect.left - canvas.left, rect.right - canvas.left, rect.top - canvas.top])
+      .map(rect => [(rect.left - canvas.left) / scale, (rect.right - canvas.left) / scale, (rect.top - canvas.top) / scale])
     const panel = drawerElement.current
     if (panel?.open) {
       const { left, right, top } = panel.getBoundingClientRect()
-      boundaries.push([left - canvas.left, right - canvas.left, (phone ? panel.offsetTop : top) - canvas.top])
+      boundaries.push([(left - canvas.left) / scale, (right - canvas.left) / scale,
+        ((phone && !embedded ? panel.offsetTop : top) - canvas.top) / scale])
     }
     preview.reveal(target, boundaries, thread?.current_revision === revision, view.page === 'conversation')
   })
   useLayoutEffect(() => {
-    if (ready) revealTarget()
-  }, [view, target && JSON.stringify(target), thread?.current_revision, revision, preview.sessionId, ready, phone, size])
+    if (enabled && ready) revealTarget()
+  }, [enabled, scale, view, target && JSON.stringify(target), thread?.current_revision, revision, preview.sessionId, ready, phone, size])
 
   useLayoutEffect(() => {
-    if (!account) return
+    if (!account && !embedded) return
+    if (!enabled) {
+      if (inspecting) preview.changeMode('browse', false)
+      return
+    }
     if (!canWrite && (inspecting || view.page === 'compose')) {
       preview.changeMode('browse', false)
       setView({ page: 'closed' })
@@ -288,7 +342,7 @@ function ReviewSurface({ state, account, onObserve }: {
       setManagingAccess(false)
       optionsButton.current?.focus({ preventScroll: true })
     }
-  }, [account, canWrite, canManageThreads, canManageAccess, inspecting, managingAccess, preview, view])
+  }, [account, embedded, enabled, canWrite, canManageThreads, canManageAccess, inspecting, managingAccess, preview, view])
 
   function focusToolbar(preferThreads: boolean) {
     const control = !controlsOpen ? expandButton.current :
@@ -474,6 +528,9 @@ function ReviewSurface({ state, account, onObserve }: {
   } : null
 
   function onEscape(event: React.KeyboardEvent) {
+    if (embedded && event.key !== 'Escape' && event.target instanceof Element && event.target.closest('[data-ui]')) {
+      event.stopPropagation()
+    }
     if (event.key !== 'Escape' || event.defaultPrevented || showIdentity || managingAccess) return
     if (inspecting) {
       event.preventDefault()
@@ -489,7 +546,7 @@ function ReviewSurface({ state, account, onObserve }: {
     }
   }
 
-  const feedback = (notice || canUndo || account?.signOutError) && <div data-review-occluder={!phone || !drawer || undefined}
+  const feedback = (notice || canUndo || account?.signOutError) && <div data-ui data-review-occluder={!phone || !drawer || undefined}
     className={'review-feedback flex max-w-full items-center gap-1 border border-solid border-border bg-panel px-2.5 text-[.8125rem] ' +
       (phone && drawer ? 'shrink-0 border-x-0 border-t-0' :
         'absolute top-2 left-1/2 z-[6] w-max max-w-[calc(100%-16px)] -translate-x-1/2 rounded-surface shadow-lift')}>
@@ -497,12 +554,13 @@ function ReviewSurface({ state, account, onObserve }: {
     {canUndo && <ReviewButton disabled={pending} onClick={() => void lifecycle(undoThread, undo.previous, undo.version)}>Undo</ReviewButton>}
   </div>
 
-  return <div ref={shell} className="review-shell">
-    <main ref={stage} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onEscape}>
+  const Stage = embedded ? 'div' : 'main'
+  return <div ref={shell} className={'review-shell' + (embedded ? ' review-embedded' : '')}>
+    <Stage ref={element => { stage.current = element }} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onEscape}>
       <section aria-label="Artifact canvas"
         className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field">
         <div ref={previewRegion} className="relative min-h-0 flex-1">
-          <ArtifactPreview src={previewSrc} bridge={preview} threads={numbered} activeThread={selected}
+          <ArtifactPreview src={previewSrc} title={embedded?.title} inactive={!enabled} bridge={preview} threads={numbered} activeThread={selected}
             attachmentOutline={preview.attachmentOutline}
             space={space} showPins={controlsOpen && !inspecting && view.page !== 'compose' && view.page !== 'replace'}
             selectionAction={canPick && inspecting && preview.selection ? {
@@ -511,18 +569,18 @@ function ReviewSurface({ state, account, onObserve }: {
             onOpenThread={openThread} onPinLost={() => focusToolbar(true)} />
         </div>
       </section>
-      <div role="status" data-review-occluder={status !== 'Ready' || undefined}
+      {enabled && <div role="status" data-review-occluder={status !== 'Ready' || undefined}
         className={status === 'Ready' ? 'sr-only' :
-          'absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[4] max-w-[calc(100%-24px)] rounded-surface border border-solid border-border bg-panel px-3 py-2 text-xs text-muted shadow-lift [overflow-wrap:anywhere]'}>{status}</div>
-      <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
+          'absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[4] max-w-[calc(100%-24px)] rounded-surface border border-solid border-border bg-panel px-3 py-2 text-xs text-muted shadow-lift [overflow-wrap:anywhere]'}>{status}</div>}
+      {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
           const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : expandButton.current)
           nameOpener.current = null
           return control
         }}
-        onSave={identity.save} onClose={() => identity.setEditing(false)} />
-      {(view.page === 'reveal' || view.page === 'pick-replacement') && <div
-        data-review-occluder data-reveal-boundary
+        onSave={identity.save} onClose={() => identity.setEditing(false)} />}
+      {enabled && (view.page === 'reveal' || view.page === 'pick-replacement') && <div
+        data-ui data-review-occluder data-reveal-boundary
         className="absolute right-[max(22px,env(safe-area-inset-right))] bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 phone:bottom-16">
         {view.page === 'reveal' && preview.attachment && <span role="status" className="px-1.5 text-muted">
           {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation /> : preview.attachment}
@@ -534,14 +592,16 @@ function ReviewSurface({ state, account, onObserve }: {
           }
         }}>{view.page === 'reveal' ? 'Back to thread' : 'Cancel replacement'}</ReviewButton>
       </div>}
-      {(!phone || !drawer) && feedback}
-      <div className="review-dock" data-expanded={controlsOpen}>
+      {enabled && (!phone || !drawer) && feedback}
+      {enabled && <div className="review-dock" data-expanded={controlsOpen}>
         <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
           inspectButton={inspectButton} expandButton={expandButton}
           threadsButton={threadsButton} optionsButton={optionsButton} drawer={threadsOpen}
           composing={!phone && view.page === 'compose'}
           openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
           account={account}
+          embedded={embedded && { toolsId: embeddedId + '-tools', inboxId: inboxId!, review: review?.review ?? '',
+            readonly: !canWrite }}
           role={review?.role}
           canManageAccess={canManageAccess}
           onAccess={() => {
@@ -571,8 +631,8 @@ function ReviewSurface({ state, account, onObserve }: {
             preview.changeMode('browse', false)
             setView({ page: 'compose' })
           }} />
-      </div>
-      {pane && <ThreadPanel pane={pane} size={size} modal={phone}
+      </div>}
+      {drawer && pane && <ThreadPanel pane={pane} size={size} modal={phone} id={inboxId}
         number={numbered.find(({ thread }) => thread.thread === selected)?.number}
         feedback={phone && feedback} drawerRef={drawerElement} headingRef={heading} geometry={preview.geometry}
         canWrite={canWrite} canManageThreads={canManageThreads} onBack={goBack} onClose={closeDrawer} onSize={setSize} />}
@@ -582,6 +642,6 @@ function ReviewSurface({ state, account, onObserve }: {
           setManagingAccess(false)
           requestAnimationFrame(() => optionsButton.current?.focus({ preventScroll: true }))
         }} />}
-    </main>
+    </Stage>
   </div>
 }

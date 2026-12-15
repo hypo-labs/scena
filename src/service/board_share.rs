@@ -55,6 +55,7 @@ pub(super) async fn expose(
             hosts,
         });
         let routes = review_routes()
+            .merge(board_reviews::routes())
             .merge(boards::scoped_local(app.clone()))
             .layer(middleware::from_fn_with_state((app.clone(), scope), admit))
             .with_state(app.clone());
@@ -147,6 +148,15 @@ async fn admit(
         || path
             .strip_prefix(&format!("{api}/context/"))
             .is_some_and(db::identifier);
+    let review_write = req.method() == Method::POST
+        && path.starts_with(&format!("{api}/reviews/"));
+    if review_write {
+        let Some(role) = credential_role else {
+            return StatusCode::FORBIDDEN.into_response();
+        };
+        req.extensions_mut().insert(boards::SharedRole(role));
+        return protect(next.run(req).await);
+    }
     if board_request {
         let Some(role) = credential_role else {
             return StatusCode::FORBIDDEN.into_response();
