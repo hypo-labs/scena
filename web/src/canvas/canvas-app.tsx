@@ -279,6 +279,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const commentItem = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const openThread = threadId && sourceMap.get(threadId) || undefined
 
+  const threadNumber = openThread ? threadObjects.findIndex(item => item.id === openThread.id) + 1 : undefined
+
   function staleRevision(object: CanvasObject) {
     if (!object.revision) return false
     const seen = new Set([object.id])
@@ -674,7 +676,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     onWorking={working => { requestSending.current = working }}
     onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
     reviewSource={request.source.type === 'review-thread' ? { review: request.source.review, thread: request.source.thread } : undefined}
-    threadLabel={request.source.type === 'canvas-thread' ? `Canvas thread #${threadObjects.indexOf(openThread!) + 1}` :
+    threadLabel={request.source.type === 'canvas-thread' ? `Canvas thread #${threadNumber}` :
       request.source.type === 'review-thread' ? 'Review thread' : undefined} />
 
   return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined}>
@@ -900,7 +902,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {(openThread || canComment && threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}
         onSend={canComment ? (thread, opener) => startRequest({ type: 'canvas-thread' }, [thread.id], opener) : undefined}
         agentRequest={request?.source.type === 'canvas-thread' && request.draft.context.selection[0] === openThread?.id ? requestEditor : undefined}
-        number={openThread ? threadObjects.indexOf(openThread) + 1 : undefined} onBack={threads ? closeThread : undefined}
+        number={threadNumber} onBack={threads ? closeThread : undefined}
         target={threadTarget} canComment={canComment} staleRevision={!!openThread && staleRevision(openThread)}
         draft={sync.readDraft(openThread)} onDraft={text => sync.editDraft(openThread, text)}
         onClose={closeThread} onPost={post}

@@ -256,3 +256,31 @@ test('an unavailable object does not erase unrelated queued comments', async ({ 
       .toMatchObject([{ messages: [{ text: 'Independent comment' }] }])
   })
 })
+
+test('a canvas manager sees existing grant levels and submits API role values', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const url = origin + '/boards/' + board.id
+    const api = origin + '/api/boards/' + board.id
+    await setAccessMode(page, url, 'authenticated')
+    await page.route(origin + '/api/auth/session', route => route.fulfill({
+      json: { providers: [], authenticated: true, csrf_token: 'test', user: { id: 'owner', name: 'Owner', email: null } },
+    }))
+    await page.route(api, route => route.fulfill({ json: { ...board, manage_access: true } }))
+    let role = 'viewer'
+    await page.route(api + '/access', async route => {
+      if (route.request().method() === 'POST') {
+        const payload = route.request().postDataJSON()
+        role = payload.role
+        return route.fulfill({ json: {} })
+      }
+      return route.fulfill({ json: { people: [{ id: 'peer', name: 'Alex', role, manage_access: false }] } })
+    })
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Canvas access' }).click()
+    const grant = page.getByRole('combobox', { name: 'Alex' })
+    await expect(grant).toHaveValue('viewer')
+    await grant.selectOption({ label: 'Editor' })
+    await expect.poll(() => role).toBe('editor')
+    await expect(grant).toHaveValue('editor')
+  })
+})

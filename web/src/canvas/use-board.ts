@@ -378,10 +378,14 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     const objects = new Map(visible.current.objects.map(object => [object.id, object]))
     const changes = source.pop()
     if (!changes) return
-    const patch = back ? changes.map(change => ({ id: change.id, before: change.after, after: change.before })) : changes
-    if (patch.every(change => sameObject(objects.get(change.id), change.before))) {
+    const patch = changes.map(change => {
+      const edit = back ? { ...change, before: change.after, after: change.before } : change
+      if (edit.threadIntent === 'move') return rebaseThread(edit, objects)
+      return sameObject(objects.get(edit.id), edit.before) ? edit : undefined
+    })
+    if (patch.every((change): change is Change => change !== undefined)) {
       target.push(changes)
-      submit(patch)
+      submit(patch.filter(change => !sameObject(change.before, change.after)))
     } else {
       setNotice('Someone changed these objects since your edit.')
     }

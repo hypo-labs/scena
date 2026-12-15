@@ -27,10 +27,14 @@ export function RemoteCursor({ person, x, y, view, size }: Point & {
     }
     // Animate in board coordinates so panning and zooming stay in sync with the drawing.
     const duration = Math.min(720, 140 + 16 * Math.sqrt(distance))
-    const startTime = performance.now()
+    let elapsed = 0
+    let previous = performance.now()
     let frame = requestAnimationFrame(step)
     function step(now: number) {
-      const t = Math.max(0, (now - startTime) / duration)
+      // A delayed first frame should still show the path after a busy render.
+      elapsed += Math.min(64, Math.max(0, now - previous))
+      previous = now
+      const t = elapsed / duration
       if (t >= 1) return place({ x, y })
       const progress = t * t * (3 - 2 * t)
       const bend = Math.sin(progress * Math.PI) * Math.min(0.055, 32 / distance)

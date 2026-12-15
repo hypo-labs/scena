@@ -49,7 +49,7 @@ export function CanvasAccess({ board, session }: { board: string, session: Sessi
             <select className="review-field min-h-11 max-w-full rounded-control px-2 phone:text-base" disabled={pending} value={person.role ?? ''}
               onChange={event => void roster({ user_id: person.id, role: event.target.value || null })}>
               <option value="">No access</option>
-              {Object.entries(roleLabels).map(([role, label]) => <option key={role} value={label}>{label}</option>)}
+              {Object.entries(roleLabels).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
             </select>}
         </label>)}
         {pending && <p className="text-sm text-muted" role="status">Working…</p>}

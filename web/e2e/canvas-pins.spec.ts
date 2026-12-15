@@ -64,8 +64,24 @@ test('moves canvas pins at zoom and keeps an attached pin with its note and repl
       x: 100, y: 96, anchor: note.id, revision: attached.revision, messages: [...attached.messages!, reply],
     })
     expect(staleMove).toBe(409)
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => savedPin(attached.id)).toMatchObject({
+      x: attached.x, y: attached.y, messages: [...attached.messages!, reply],
+    })
+    await page.getByRole('button', { name: 'Redo', exact: true }).click()
+    await expect.poll(() => savedPin(attached.id)).toMatchObject({
+      x: 100, y: 96, messages: [...attached.messages!, reply],
+    })
 
-    await drag(page, pin, 300, -200)
+    await pin.click()
+    await expect(discussion).toBeVisible()
+    const center = await pinCenter(pin)
+    await page.mouse.move(center.x, center.y)
+    await page.mouse.down()
+    await page.mouse.move(center.x + 300, center.y - 200, { steps: 5 })
+    await expect(discussion).toBeVisible()
+    await page.mouse.up()
+    await discussion.getByRole('button', { name: 'Close thread' }).click()
     await expect.poll(() => savedPin(attached.id)).toMatchObject({ x: note.w, y: 0, anchor: note.id })
     const freePin = page.getByRole('button', { name: 'Thread 2', exact: true })
     await drag(page, freePin, -125, 25)
