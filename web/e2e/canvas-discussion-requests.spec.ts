@@ -240,3 +240,30 @@ test('pins a sent comment inside the visible portion of a clipped note', async (
     expect(pin.x + note.x).toBeLessThan(frame.w)
   })
 })
+
+test('a late receipt never clears a different pin with identical text', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() === 'POST') await wait
+      await route.continue()
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    const newPin = async (x: number) => {
+      await page.getByRole('button', { name: 'Comment', exact: true }).click()
+      await page.mouse.click(x, 300)
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Fix this')
+    }
+    await newPin(310)
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    await newPin(510)
+    release()
+    await expect(page.getByRole('button', { name: 'Thread 1', exact: true })).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Fix this')
+  })
+})

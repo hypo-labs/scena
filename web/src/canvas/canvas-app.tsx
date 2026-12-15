@@ -771,7 +771,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     onSent={(outcome, thread) => {
       const submitted = requestDrafts.current.get(postKey)
       updateRequest(postKey)
-      sync.clearSubmitted(openThread, submitted?.message ?? commentDraft.message)
+      if (submitted?.attempt) sync.clearSubmitted(openThread, submitted.attempt.attempt)
       sync.refresh()
       if (activePost.current !== postKey) return
       if (thread) {

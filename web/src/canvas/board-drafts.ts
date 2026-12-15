@@ -138,8 +138,8 @@ export function useBoardDrafts(key: string) {
         pending: [...current.current.pending, { thread: '', id, text }] })
     },
     finishPin, checkPin: (id: string) => unconfirmed.current.add(id),
-    clearSubmitted(thread: CanvasObject | undefined, text: string) {
-      if (current.current.edits.some(entry => entry.target === targetKey(thread) && entry.text === text)) edit(thread, '')
+    clearSubmitted(thread: CanvasObject | undefined, attempt: string) {
+      if (current.current.edits.some(entry => entry.target === targetKey(thread) && entry.attempt === attempt)) edit(thread, '')
     },
     readEdit: (thread?: CanvasObject) => drafts.edits.find(entry => entry.target === targetKey(thread))?.text ?? '',
     clear: () => {
