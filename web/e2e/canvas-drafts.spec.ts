@@ -1,0 +1,205 @@
+import { expect, test } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
+import type { Board, CanvasObject } from '../src/canvas/model'
+import { withBoard } from './canvas-fixture'
+
+const firstThread: CanvasObject = {
+  id: 'first', kind: 'thread', x: 100, y: 100, w: 24, h: 24,
+  messages: [{ name: 'Reviewer', text: 'First conversation' }],
+}
+
+async function seedThreads(request: APIRequestContext, api: string, board: Board, ...threads: CanvasObject[]) {
+  expect((await request.post(api, { data: { version: board.version, put: threads } })).ok()).toBe(true)
+}
+
+async function newComment(page: Page, x = 300, y = 300) {
+  await page.getByRole('button', { name: 'Comment', exact: true }).click()
+  await page.mouse.click(x, y)
+  const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+  await expect(field).toBeVisible()
+  return field
+}
+
+async function setAccessMode(page: Page, url: string, mode: 'local' | 'board-share' | 'authenticated') {
+  await page.route(url, async route => {
+    const response = await route.fetch()
+    const headers = response.headers()
+    delete headers['content-length']
+    delete headers['content-encoding']
+    const body = (await response.text()).replace(/<meta name="scena-access" content="[^"]*">/, '')
+      .replace('<head>', `<head><meta name="scena-access" content="${mode}">`)
+    await route.fulfill({ status: response.status(), headers, body })
+  })
+}
+
+test('keeps separate reply drafts when switching and closing conversations', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await seedThreads(request, origin + '/api/boards/' + board.id, board, firstThread,
+      { ...firstThread, id: 'second', x: 300, messages: [{ name: 'Reviewer', text: 'Second conversation' }] })
+    await page.goto(origin + '/boards/' + board.id)
+    const first = page.getByRole('button', { name: 'Thread 1', exact: true })
+    const second = page.getByRole('button', { name: 'Thread 2', exact: true })
+    const reply = page.getByRole('textbox', { name: 'Reply' })
+    await first.click()
+    await reply.fill('Reply for the first conversation')
+    await second.click()
+    await expect(reply).toHaveValue('')
+    await reply.fill('Reply for the second conversation')
+    await page.getByRole('button', { name: 'Close thread' }).click()
+    await expect(reply).toBeHidden()
+    await first.click()
+    await expect(reply).toHaveValue('Reply for the first conversation')
+    await second.click()
+    await expect(reply).toHaveValue('Reply for the second conversation')
+  })
+})
+
+test('recovers abandoned comments and starts with empty text at the next target', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.goto(origin + '/boards/' + board.id)
+    const comment = await newComment(page)
+    await comment.fill('Text for the first point')
+    await newComment(page, 500)
+    await expect(comment).toHaveValue('')
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Text for the first point')
+    await page.getByRole('button', { name: 'Discard draft' }).click()
+    await comment.fill('Text for the second point')
+    await page.getByRole('button', { name: 'Close thread' }).click()
+    await expect(comment).toBeHidden()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Text for the second point')
+  })
+})
+
+test('recovers submitted offline comments and replies after reload without reposting', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    await seedThreads(request, api, board, firstThread)
+    let writes = 0
+    await page.route(api, async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      writes++
+      await route.abort('internetdisconnected')
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Reply' }).fill('Reply written offline')
+    await page.getByRole('button', { name: 'Post reply' }).click()
+    await expect(page.getByText('Reconnecting…', { exact: true })).toBeVisible()
+    await (await newComment(page)).fill('Comment written offline')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await expect(page.getByRole('article', { name: 'Conversation' })).toContainText('Comment written offline')
+    await page.reload()
+    const recovery = page.getByLabel('Unsaved text')
+    await expect(recovery).toHaveValue('Reply written offline')
+    const writesAfterReload = writes
+    await page.getByRole('button', { name: 'Discard draft' }).click()
+    await expect(recovery).toHaveValue('Comment written offline')
+    await page.getByRole('button', { name: 'Discard draft' }).click()
+    await expect(recovery).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Thread 1', exact: true })).toBeVisible()
+    expect(writes).toBe(writesAfterReload)
+    const saved: Board = await (await request.get(api)).json()
+    expect(saved.objects).toEqual([firstThread])
+  })
+})
+
+for (const kind of ['comment', 'reply'] as const) {
+  test(`recognizes a saved ${kind} after a lost response and reload`, async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      const api = origin + '/api/boards/' + board.id
+      if (kind === 'reply') await seedThreads(request, api, board, firstThread)
+      let savedWrites = 0
+      let replayedWrites = 0
+      await page.route(api, async route => {
+        if (route.request().method() !== 'POST') return route.continue()
+        if (savedWrites === 0) {
+          expect((await route.fetch()).ok()).toBe(true)
+          savedWrites++
+        } else {
+          replayedWrites++
+        }
+        await route.abort('failed')
+      })
+      await page.goto(origin + '/boards/' + board.id)
+      if (kind === 'reply') {
+        await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+        await page.getByRole('textbox', { name: 'Reply' }).fill('Keep this once')
+      } else {
+        await (await newComment(page)).fill('Keep this once')
+      }
+      await page.getByRole('button', { name: 'Post ' + kind }).click()
+      await expect(page.getByText('Reconnecting…', { exact: true })).toBeVisible()
+      const beforeReload = replayedWrites
+      await page.reload()
+      await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+      await expect(page.getByText('Keep this once', { exact: true })).toHaveCount(1)
+      await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+      expect(savedWrites).toBe(1)
+      expect(replayedWrites).toBe(beforeReload)
+    })
+  })
+}
+
+test('clears the recovered text when board access is revoked', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const url = origin + '/boards/' + board.id
+    let allowed = true
+    await page.route(api, route => allowed ? route.continue() : route.fulfill({ status: 403 }))
+    await page.goto(url)
+    await (await newComment(page)).fill('Draft before revocation')
+    await page.getByRole('button', { name: 'Close thread' }).click()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Draft before revocation')
+    allowed = false
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(page.getByRole('heading', { name: 'This board is unavailable.' })).toBeVisible()
+    await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+    allowed = true
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeEnabled()
+    await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+  })
+})
+
+for (const mode of ['local', 'board-share'] as const) {
+  test(`clears ${mode} drafts when a different capability replaces the current one`, async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      const url = origin + '/boards/' + board.id
+      await setAccessMode(page, url, mode)
+      await page.goto(url + '#' + 'a'.repeat(64))
+      await (await newComment(page)).fill('Text from the first link')
+      await page.getByRole('button', { name: 'Close thread' }).click()
+      await page.reload()
+      await expect(page.getByLabel('Unsaved text')).toHaveValue('Text from the first link')
+      await page.evaluate(() => { location.hash = 'b'.repeat(64) })
+      await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+      await expect(await newComment(page)).toHaveValue('')
+    })
+  })
+}
+
+test('recovers only pending submissions from the signed-in user', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const url = origin + '/boards/' + board.id
+    const api = origin + '/api/boards/' + board.id
+    let user = 'first-account'
+    await setAccessMode(page, url, 'authenticated')
+    await page.route(origin + '/api/auth/session', route => route.fulfill({
+      json: { providers: [], authenticated: true, csrf_token: 'test', user: { id: user, name: user, email: null } },
+    }))
+    await page.route(api, route => route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.continue())
+    await page.goto(url)
+    await (await newComment(page)).fill('Only the first account can recover this text')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await expect(page.getByText('Reconnecting…', { exact: true })).toBeVisible()
+
+    user = 'second-account'
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeEnabled()
+    await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+
+    user = 'first-account'
+    await page.reload()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Only the first account can recover this text')
+  })
+})

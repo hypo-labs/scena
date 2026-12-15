@@ -83,12 +83,14 @@ export function CanvasInbox({ threads, onOpen, onClose }: {
   </dialog>
 }
 
-export function ThreadPanel({ thread, target, canComment, staleRevision, onClose, onPost, onResolve,
+export function ThreadPanel({ thread, target, canComment, staleRevision, draft, onDraft, onClose, onPost, onResolve,
   onSend, agentRequest, onBack, number }: {
   thread?: CanvasObject
   target?: ThreadTarget
   canComment: boolean
   staleRevision: boolean
+  draft: string
+  onDraft: (text: string) => void
   onClose: () => void
   onPost: (text: string) => void
   onResolve: () => void
@@ -97,7 +99,6 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
   onBack?: () => void
   number?: number
 }) {
-  const [draft, setDraft] = useState('')
   const fieldId = useId()
   const title = thread ? 'Canvas thread' + (number ? ' #' + number : '') : 'Canvas comment'
   const statusControl = thread?.resolved ? 'Reopen' : 'Resolve'
@@ -127,15 +128,13 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
       onSubmit={event => {
       event.preventDefault()
       const text = draft.trim()
-      if (!text) return
-      onPost(text)
-      setDraft('')
+      if (text) onPost(text)
     }}>
       <label htmlFor={fieldId} className="block text-[.8125rem] font-semibold">{thread ? 'Reply' : 'Comment'}</label>
       <textarea autoFocus={!!target} id={fieldId} value={draft} maxLength={1000} rows={2}
         className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px]'}
         placeholder={thread ? 'Add a reply…' : 'What should change?'}
-        onChange={event => setDraft(event.target.value)} />
+        onChange={event => onDraft(event.target.value)} />
       <div className={composerActions}>
         <ReviewButton type="submit" primary disabled={!draft.trim()}>{thread ? 'Post reply' : 'Post comment'}</ReviewButton>
       </div>

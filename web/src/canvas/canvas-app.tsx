@@ -77,7 +77,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [picker, setPicker] = useState(false)
   const [threads, setThreads] = useState(false)
   const [threadId, setThreadId] = useState<string>()
-  const [threadTarget, setThreadTarget] = useState<ThreadTarget>()
+  const [threadTarget, setThreadTarget] = useState<ThreadTarget & { draft: string }>()
+  const [replyDrafts, setReplyDrafts] = useState(() => new Map<string, string>())
   const [follow, setFollow] = useState<string>()
   const [artifactStatuses, setArtifactStatuses] = useState<Record<string, ArtifactStatus>>({})
   const stage = useRef<HTMLElement>(null)
@@ -93,6 +94,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const name = session?.user.name || session?.user.email || 'Reviewer ' + sync.presenceId.slice(0, 4)
   const activeTool = tool === 'thread' && !canComment || tool !== 'select' && tool !== 'hand' && tool !== 'thread' && !canEdit
     ? 'select' : tool
+
+  useEffect(() => {
+    if (canComment) return
+    setThreadTarget(undefined)
+    setReplyDrafts(current => current.size ? new Map() : current)
+  }, [canComment])
 
   function announce() {
     if (capture) return
@@ -192,9 +199,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     const revision = object && (artifactStatuses[object.id]?.revision ?? object.revision)
     setPicker(false)
     setAgentHistory(false)
-    setThreadId(undefined)
+    closeThread()
     setThreadTarget({ x: point.x - (bounds?.x ?? 0), y: point.y - (bounds?.y ?? 0),
-      anchor: object?.id, revision, label: object?.text })
+      anchor: object?.id, revision, label: object?.text, draft: '' })
     setTool('select')
   }
 
@@ -397,17 +404,22 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     else { sync.reportConflict(); sync.recover(text) }
   }
 
+  function closeThreadTarget() {
+    if (threadTarget?.draft.trim()) sync.recover(threadTarget.draft)
+    setThreadTarget(undefined)
+  }
+
   function closeThread() {
+    closeThreadTarget()
     if (request?.source.type === 'canvas-thread') setRequest(undefined)
     setThreadId(undefined)
-    setThreadTarget(undefined)
   }
 
   function showThread(thread: CanvasObject, reveal = false) {
     setPicker(false)
     setAgentHistory(false)
+    closeThreadTarget()
     if (request?.source.type === 'canvas-thread' && request.draft.context.selection[0] !== thread.id) setRequest(undefined)
-    setThreadTarget(undefined)
     setThreadId(thread.id)
     if (reveal) {
       const bounds = worldBounds(thread, byId)
@@ -514,15 +526,31 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function post(text: string) {
+    if (!canComment) return
     const message = { id: requestId(), name, text }
     if (openThread) {
       sync.update([{ ...openThread, messages: [...openThread.messages ?? [], message] }], [], false)
+      changeDraft('')
     } else if (threadTarget) {
       const { x, y, anchor, revision } = threadTarget
       const thread: CanvasObject = { id: requestId(), kind: 'thread', x, y, w: 24, h: 24,
         anchor, revision, messages: [message] }
       sync.update([thread], [], false)
-      showThread(thread)
+      setThreadTarget(undefined)
+      setThreadId(thread.id)
+    }
+  }
+
+  function changeDraft(text: string) {
+    if (openThread) {
+      setReplyDrafts(previous => {
+        const next = new Map(previous)
+        if (text) next.set(openThread.id, text)
+        else next.delete(openThread.id)
+        return next
+      })
+    } else {
+      setThreadTarget(target => target && { ...target, draft: text })
     }
   }
 
@@ -671,9 +699,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <h2>Empty canvas</h2>
         <p>{canEdit ? shared ? 'Choose a canvas tool to get started.' : 'Add an HTML artifact or choose a canvas tool.' : 'The board has no objects yet.'}</p>
       </div>}
-      {!!sync.drafts.length && <section className="canvas-panel canvas-recovery" aria-label="Unsaved draft">
+      {canComment && !!sync.drafts.length && <section className="canvas-panel canvas-recovery" aria-label="Unsaved draft">
         <h2>Unsaved draft</h2>
-        <p role="alert">This edit could not be saved. Copy your text before trying again.</p>
+        <p role="alert">Copy your text before trying again.</p>
         <textarea readOnly aria-label="Unsaved text" value={sync.drafts[0]} onFocus={event => event.target.select()} />
         <button className={buttonClass} type="button" onClick={sync.dismissDraft}>Discard draft</button>
       </section>}
@@ -728,11 +756,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
       {threads && !openThread && !threadTarget && <CanvasInbox threads={threadObjects}
         onOpen={thread => showThread(thread, true)} onClose={() => setThreads(false)} />}
-      {(openThread || threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}
+      {(openThread || canComment && threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}
         onSend={canComment ? (thread, opener) => startRequest({ type: 'canvas-thread' }, [thread.id], opener) : undefined}
         agentRequest={request?.source.type === 'canvas-thread' && request.draft.context.selection[0] === openThread?.id ? requestEditor : undefined}
         number={openThread ? threadObjects.indexOf(openThread) + 1 : undefined} onBack={threads ? closeThread : undefined}
-        target={threadTarget} canComment={canComment} staleRevision={!!openThread && staleRevision(openThread)} onClose={closeThread} onPost={post}
+        target={threadTarget} canComment={canComment} staleRevision={!!openThread && staleRevision(openThread)}
+        draft={openThread ? replyDrafts.get(openThread.id) ?? '' : threadTarget?.draft ?? ''} onDraft={changeDraft}
+        onClose={closeThread} onPost={post}
         onResolve={() => openThread && sync.update([{ ...openThread, resolved: !openThread.resolved }], [], false)} />}
     </>}
   </div>
