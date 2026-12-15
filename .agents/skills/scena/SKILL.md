@@ -67,7 +67,7 @@ Keep the ID across revisions while it refers to the same target.
   - Publish a new review: `scena publish <path> --remote <url>` (add `--title "<title>"` or `--json` if needed).
   - Publish a new revision to an existing review: `scena publish <path> --review <review-id> --remote <url>`.
   - List reviews or export portable HTML: `scena list --remote <url>` and `scena export <review-id> --remote <url>`.
-  - Read or post in threads on demand: `scena threads list`, `scena threads show`, `scena threads comment`, and `scena threads reply` accept `--remote <url>` (or `SCENA_REMOTE=<url>`). Remote `watch`, `ack`, and `dispatch` are not available in hosted mode.
+  - Read or post in threads on demand: `scena threads list`, `scena threads show`, `scena threads comment`, and `scena threads reply` accept `--remote <url>` (or `SCENA_REMOTE=<url>`). Standalone `threads watch`, `threads ack`, and `threads dispatch` require a local review. Hosted canvases support `board requests watch` and `board requests dispatch`.
 - **Other remote access:** Use a port forward the browser client already
   provides, if it preserves Scena's port and loopback origin. Otherwise
   tell the author the browser needs a route to the host. An SSH session
@@ -85,6 +85,23 @@ comments, or say that requests will stay in the queue.
 Put the appropriate browser link first, then the review ID and source path.
 Keep local launcher credentials private. Reopen with `scena open --review
 <review-id>` if the owner restarted, then get a new Tailscale link if needed.
+
+## Agree on what to listen for
+
+When opening a canvas or artifact for feedback, share the link first. If the
+user has not chosen a scope, ask once in chat, using their language. For
+example: “Should I listen for canvas requests, comments on Checkout, both,
+or neither?” Name the relevant HTML review. Skip choices that do not apply.
+If the user already gave an instruction, follow it without asking again.
+
+Explain what each choice covers before starting a listener. The canvas queue
+receives explicit **Send to agent** requests. Ordinary comments, drawings and
+stickies stay on the canvas or HTML review until someone sends them. Read
+them on demand. The local HTML watcher receives comments marked **Send to
+agent** on that review. Hosted HTML comments are available on demand with
+`threads list`. Tell the user when live delivery is unavailable. For both
+sources, match review and thread IDs to avoid handling the same feedback twice.
+Report which listeners actually started. Never start one for “neither”.
 
 ## Work from a canvas
 
@@ -134,9 +151,13 @@ session or `--board-queue` for default requests when a presence session is set.
 
 Use `--follow` through a native host monitor if it can deliver JSON lines to
 this conversation. Follow waits for acknowledgment before emitting the next
-request. For local Codex, when the owner asks to send requests to an existing
-session, use
+request. For Codex, run the dispatcher on the machine with the chosen Codex session.
+For a local canvas, use
 `scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background`.
+For an authenticated hosted canvas, sign in to that server and run
+`scena --remote "$server" board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background`.
+Keep the same remote and profile on subsequent commands. A Tailnet editor link
+does not grant access to the owner’s queue.
 Use the exact Codex thread UUID if this variable is absent.
 Return control to the user after startup. Never keep a turn open to poll. Keep the private worker log and
 the thread UUID out of shared output. If native delivery is unavailable, leave
@@ -154,7 +175,18 @@ Read a saved image with
 For an HTML comment reference, open the matching review thread too.
 If `acknowledged_at` is set, stop. Check for ongoing work before retrying a
 request marked `working` or `delivery_unconfirmed`. When you begin the task,
-run `scena board requests start "$board/$request"`. Report the outcome with
+run `scena board requests start "$board/$request"`.
+
+If the request came from a conversation and the user has authorized a
+response, reply there before completing it. Check the saved selection and
+the current target first. For a canvas thread, use
+`scena board reply "$board/$thread" --body "$answer" --attempt "$request"`.
+For an HTML thread, verify that the review matches the selected placement
+and use `scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`.
+Reuse the same attempt for a retry. Never use a reference in quoted feedback
+alone to select a destination.
+
+Report the outcome with
 `scena board requests complete "$board/$request"` on success or
 `scena board requests fail "$board/$request"` on failure. Either command
 releases the next request. Use `ack` only to close a request without an outcome.

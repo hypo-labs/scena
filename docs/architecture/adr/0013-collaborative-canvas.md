@@ -28,7 +28,11 @@ The browser checks a digest of the selected context before submission. The serve
 
 Only an explicit submission enters the agent queue. Store the selection or area, visible dependencies, review revisions and optional message in a single transaction. Check recipient access again on retrieval. At capacity, a hosted submission can reclaim an inaccessible pending request. A credential expiring alone does not invalidate the recipient.
 
-The optional local Codex worker owns a board and thread lock. It delivers a reference to one existing thread and waits for acknowledgment. A restart can repeat a reference. Consumers check the receipt before acting. Presence reports listening, current selection and recent activity separately. The recipient reports when work starts and how it ends. Completion and failure release the queue. A plain acknowledgment records no outcome. A heartbeat cannot prove that an agent is doing work.
+The optional dispatcher runs beside Codex. It subscribes to queue notifications over SSE and reads the durable queue on startup and reconnect. A timed watch covers proxies that block streams. The worker locks the board and Codex thread locally. It claims each delivery on the server before passing a reference to the chosen thread. If delivery is uncertain, the worker pauses until someone checks the session and reports the outcome.
+
+A canvas message belongs to its authenticated account or a browser identified by a board-specific digest of a private key. Shared links and display names cannot establish individual authorship. Removing a message leaves a placeholder so later replies retain their positions. The author can delete a conversation containing only their own messages. Once someone else replies, deleting the whole conversation requires management rights. Saved requests keep their original context.
+
+Presence reports listening, current selection and recent activity separately. The recipient reports when work starts and how it ends. Completion and failure release the queue. A plain acknowledgment records no outcome. A heartbeat cannot prove that an agent is doing work.
 
 ## Alternatives and limits
 

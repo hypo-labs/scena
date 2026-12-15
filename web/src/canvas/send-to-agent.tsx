@@ -85,7 +85,7 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
 const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
 const requestUnavailable = () => local && !boardReviewHeaders().Authorization
 
-function RequestRow({ board, item }: { board: string, item: Receipt }) {
+function RequestRow({ board, item, open }: { board: string, item: Receipt, open?: () => void }) {
   const [copy, setCopy] = useState<'copied' | 'manual'>()
   const [label, Symbol] = progress[item.status]
   const reference = board + '/' + item.id
@@ -102,7 +102,8 @@ function RequestRow({ board, item }: { board: string, item: Receipt }) {
       <strong>{label}</strong>
       <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
       <small>{item.sender && item.sender + ' → '}{item.destination ?? 'Board queue'}</small>
-      {item.message && <p className="line-clamp-2" title={item.message}>{item.message}</p>}
+      {item.message && <p className="line-clamp-2" title={item.message}>{open ? item.message.replace(/^Review thread [a-f0-9-]+\/[a-f0-9-]+\n?/, '') : item.message}</p>}
+      {open && <ReviewButton className="flex items-center gap-1" onClick={open}>Open conversation</ReviewButton>}
       <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
         {' · '}{item.id.slice(0, 8)}</small>
     </div>
@@ -115,7 +116,21 @@ function RequestRow({ board, item }: { board: string, item: Receipt }) {
   </li>
 }
 
-export function AgentHistory({ board, onClose }: { board: Board, onClose: () => void }) {
+export function AgentHistory({ board, onClose, onThread, onReview }: {
+  board: Board, onClose: () => void, onThread: (thread: CanvasObject) => void,
+  onReview?: (artifact: string, id: string) => void,
+}) {
+  function conversation(item: Receipt) {
+    if (item.selection.length !== 1 || item.region) return
+    const object = board.objects.find(obj => obj.id === item.selection[0])
+    if (object?.kind === 'thread') return () => onThread(object)
+    // Restrict navigation to the review actually placed in this visible card.
+    const match = item.message?.match(/^Review thread ([a-f0-9-]{36})\/([a-f0-9-]{36})(?:\n|$)/)
+    const thread = match?.[2]
+    if (onReview && object?.kind === 'artifact' && object.review === match?.[1] && thread) {
+      return () => onReview(object.id, thread)
+    }
+  }
   const [receipts, setReceipts] = useState<Receipt[]>()
   const [error, setError] = useState(false)
   const close = useRef<HTMLButtonElement>(null)
@@ -158,7 +173,7 @@ export function AgentHistory({ board, onClose }: { board: Board, onClose: () => 
       !receipts ? <p role="status">Loading requests…</p> :
       !receipts.length ? <p>No requests yet.</p> : <>
         {error && <p role="status">Could not refresh requests. Retrying…</p>}
-        <ul>{receipts.map(item => <RequestRow key={item.id} item={item} board={board.id} />)}</ul>
+        <ul>{receipts.map(item => <RequestRow key={item.id} item={item} board={board.id} open={conversation(item)} />)}</ul>
       </>}
   </section>
 }
@@ -433,7 +448,10 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
         {needsLauncher ? <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p> : <>
           <label className="sr-only" htmlFor={field}>Request message</label>
           <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000 - prefix.length} rows={2}
-            placeholder="What should the agent do? (optional)" onChange={event => update({ ...draft, message: event.target.value })}
+            placeholder="What should the agent do? (optional)" onChange={event => {
+              const message = event.target.value
+              update(current => ({ ...current, message }))
+            }}
             onKeyDown={event => {
               if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
               event.preventDefault()
@@ -455,7 +473,10 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
           <footer>
             <div className="agent-recipient">
               {(agents.length > 0 || target) ? <select className="review-field min-h-11 rounded-control px-2" aria-label="Recipient" value={target} disabled={working || retry} aria-describedby={targetInfo}
-                onChange={event => update({ ...draft, target: event.target.value, feedback: feedback?.kind === 'error' ? undefined : feedback })}>
+                onChange={event => {
+                  const target = event.target.value
+                  update(current => ({ ...current, target, feedback: current.feedback?.kind === 'error' ? undefined : current.feedback }))
+                }}>
                 <option value="">{destination}</option>
                 {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)}{agent.listening ? ' · Listening' : ''}</option>)}
                 {unavailable && <option value={target}>Session ended</option>}

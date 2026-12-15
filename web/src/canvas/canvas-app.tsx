@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Bot, Copy, Focus, Frame, Group, History, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
+  Bot, Copy, Focus, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
   Plus, Redo2, Scan, Send, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
@@ -604,7 +604,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           }}><Scan /><span>Send area</span></button>}
         {canComment && !shared && !focused && <button type="button" ref={historyButton} className={buttonClass + ' canvas-send'}
           aria-label="Recent requests" title="Recent requests" aria-expanded={agentHistory} onClick={() => { setPicker(false); setAgentHistory(!agentHistory) }}>
-          <History />
+          <Bot />
         </button>}
         {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
           manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
@@ -695,7 +695,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     {!capture && <>
       {images.feedback}
       {request && (request.source.type === 'selection' || request.source.type === 'area') && requestEditor}
-      {board && canComment && !shared && agentHistory && <AgentHistory board={board} onClose={() => {
+      {board && canComment && !shared && agentHistory && <AgentHistory board={board} onThread={thread => { setThreads(true); showThread(thread, true) }} onClose={() => {
         setAgentHistory(false)
         restoreRequestFocus(historyButton.current ?? undefined)
       }} />}

@@ -300,6 +300,7 @@ test('keeps an inline draft after a lost response and retries the same request o
     await field.pressSequentially('before release')
     await expect(field).toHaveValue('Check this\nbefore release')
     expect(attempts).toHaveLength(0)
+    await expect(page.getByRole('button', { name: 'Send request' })).toBeEnabled()
     await field.press('Enter')
     await expect(page.getByRole('alert')).toBeVisible()
     await expect(field).toHaveValue('Check this\nbefore release')
