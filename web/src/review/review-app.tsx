@@ -155,7 +155,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     onBrowse: finishInspect,
     onPick: openComment,
     onObservation: ({ request, revision, status }) => {
-      if (!guest && !embedded?.shared && (canWrite || account)) {
+      if (!guest && !embedded?.shared && (canWrite || session)) {
         void write('/observations/' + request, { revision, status }).catch(() => {})
       }
     },
