@@ -466,7 +466,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
               if (editing?.id !== object.id) return
               setEditing(undefined)
               if (object.text === editing.initial || text === object.text) sync.update([{ ...object, text }])
-              else sync.reportConflict()
+              else { sync.reportConflict(); sync.recover(text) }
             }} />)}
         {!clean && threadObjects.map((object, index) => <ThreadPin key={object.id} object={object}
           bounds={worldBounds(object, byId)} number={index + 1} selected={threadId === object.id}
@@ -495,6 +495,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <h2>Empty canvas</h2>
         <p>{canEdit ? shared ? 'Choose a canvas tool to get started.' : 'Add an HTML artifact or choose a canvas tool.' : 'The board has no objects yet.'}</p>
       </div>}
+      {!!sync.drafts.length && <section className="canvas-panel canvas-recovery" aria-label="Unsaved draft">
+        <h2>Unsaved draft</h2>
+        <p role="alert">This edit could not be saved. Copy your text before trying again.</p>
+        <textarea readOnly aria-label="Unsaved text" value={sync.drafts[0]} onFocus={event => event.target.select()} />
+        <button type="button" onClick={sync.dismissDraft}>Discard draft</button>
+      </section>}
       {board && status && <div className="canvas-status" role="status">{status}</div>}
       {followed && <button type="button" className="canvas-follow" onClick={interruptFollow}>
         <Focus />Following {personName(followed)} <X />

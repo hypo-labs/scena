@@ -523,7 +523,7 @@ const ELEMENTS: &str = r#"(() => {
     const text = (element.getAttribute('aria-label') || element.innerText || element.getAttribute('title') || '').trim().slice(0, 500);
     const authored = element.hasAttribute('data-scena-anchor');
     if (!text && !authored) continue;
-    visible.push({ tag: element.localName, anchor: authored ? element.id.slice(0, 256) : null,
+    visible.push({ tag: element.localName, anchor: authored ? (element.getAttribute('data-scena-anchor') || element.id).slice(0, 256) : null,
       text, bounds: {x,y,width,height} });
     if (visible.length === 200) break;
   }

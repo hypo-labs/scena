@@ -200,3 +200,19 @@ test('creates a canvas in the catalog and rejects an outdated screenshot', async
     await expect(page.getByText('Release notes')).toBeVisible()
   })
 })
+
+test('keeps the submitted comment when the canvas rejects an edit', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.route(api, route => route.request().method() === 'POST'
+      ? route.fulfill({ status: 400, body: 'Invalid board data.' }) : route.continue())
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(300, 300)
+    await page.getByRole('textbox', { name: 'Comment' }).fill('Keep the retry plan')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Keep the retry plan')
+    await page.getByRole('button', { name: 'Discard draft' }).click()
+    await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+  })
+})

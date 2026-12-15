@@ -413,3 +413,4 @@
   display: none;
 }
 .canvas-cursor span { max-width: min(320px, 65vw); text-overflow: ellipsis; }
+.canvas-recovery { z-index: 5; top: calc(var(--canvas-bar-height) + 12px); right: 12px; }

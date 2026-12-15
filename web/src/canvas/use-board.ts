@@ -24,6 +24,17 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   const api = '/api/boards/' + encodeURIComponent(id)
   const [board, setBoard] = useState<Board>()
   const [online, setOnline] = useState(true)
+  const [drafts, setDrafts] = useState<string[]>([])
+  function keepText(patch: Change[]) {
+    const text = patch.flatMap(({ before, after }) => {
+      if (after?.kind === 'thread') {
+        return after.messages?.slice(before?.messages?.length ?? 0).map(message => message.text) ?? []
+      }
+      if ((after?.kind === 'note' || after?.kind === 'text') && after.text && after.text !== before?.text) return [after.text]
+      return []
+    })
+    if (text.length) setDrafts(previous => [...previous, ...text])
+  }
   const [notice, setNotice] = useState('')
   const [access, setAccess] = useState('')
   const [pending, setPending] = useState(false)
@@ -61,6 +72,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     let repeated = false
 
     function deny(status: number) {
+      queue.current.forEach(keepText)
       queue.current = []
       base.current = undefined
       publish()
@@ -106,6 +118,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           const conflicted = rebased.some(change => !change)
           if (conflicted || !applicable.length) {
             queue.current.shift()
+            if (conflicted) keepText(patch)
             if (conflicted) setNotice('Someone changed the same objects. Your overlapping edit was skipped.')
             publish()
             continue
@@ -123,7 +136,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
             deny(response.status)
             break
           }
-          if (response.status === 403 || response.status === 400 || response.status === 422) {
+          if ([400, 403, 413, 422].includes(response.status)) {
+            keepText(patch)
             queue.current.shift()
             setNotice(response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
             await snapshot()
@@ -266,6 +280,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
   return {
     board, online, pending, access, notice, history, update, travel, presenceId,
+    drafts, dismissDraft: () => setDrafts(previous => previous.slice(1)),
+    recover: (text: string) => setDrafts(previous => [...previous, text]),
     reportConflict: () => setNotice('Someone changed these objects during your edit.'),
     announce: (data: Omit<Presence, 'session'>) => { presence.current = { ...data, session: presenceId } },
   }
