@@ -1077,3 +1077,102 @@ async fn board_roles_and_artifact_reference_access_are_independent() {
     assert!(outsider.is_empty());
     tx.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn board_event_stream_requires_current_access() {
+    let f = Fixture::new().await;
+    let http = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let member = cli(&f.store, "member").await;
+    let board: Value = http
+        .post("/api/boards")
+        .bearer_auth(&owner)
+        .json(&json!({"title":"Live canvas"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let path = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let events = format!("{path}/events");
+    assert_eq!(
+        http.get(&events)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(
+        http.post(&format!("{path}/access"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":"member","role":"viewer"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let mut stream = http
+        .get(&events)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("data: refresh")
+    );
+    assert_eq!(
+        http.post(&format!("{path}/presence"))
+            .bearer_auth(&member)
+            .json(&json!({"session":"viewer","name":"spoofed","agent":false}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert!(
+        String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("data: refresh")
+    );
+    let snapshot: Value = http
+        .get(&path)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snapshot["presence"][0]["name"], "member");
+    assert_eq!(snapshot["presence"][0]["agent"], true);
+    assert_eq!(
+        http.post(&format!("{path}/access"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":"member","role":null}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let revoked = stream.chunk().await.unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&revoked).contains("event: revoked"));
+    assert!(stream.chunk().await.unwrap().is_none());
+    let snapshot: Value = http
+        .get(&path)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snapshot["presence"], json!([]));
+}
