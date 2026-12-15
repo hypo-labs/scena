@@ -62,3 +62,16 @@ Keep a thread attached when the revised artifact still provides enough evidence 
 - Open Inbox, pin, and target links after moving, duplicating, or removing the target. Test both palette extremes and a visually dense artifact.
 - Keep drafts and their context through live reload. Check the drawer with the phone keyboard open and the desktop panel over a scrolled artifact.
 - Confirm the artifact still works outside Scena.
+
+## Canvas interactions
+
+Use the same comment composer, conversation rows and inbox controls on the canvas and in HTML reviews. Keep the pin's location explicit. A board pin tracks coordinates. A review pin follows an HTML target across placements. Sending a comment to an agent opens a confirmation with the destination and context.
+
+| Interaction | Design reference | Scena behavior |
+| --- | --- | --- |
+| Draw and organize | [Excalidraw tools](https://github.com/excalidraw/excalidraw) and [frames](https://plus.excalidraw.com/docs/sdk/codebase/frames) | Keep marks editable. Frame a selection, name it and move its contents together. |
+| Crop or group | [tldraw frames](https://tldraw.dev/sdk-features/frame-shape) and [groups](https://tldraw.dev/sdk-features/groups) | Frame edges clip content and inspection results. Groups preserve the existing coordinate system. |
+| Start writing | [tldraw text](https://tldraw.dev/sdk-features/text-shape) | Double-click empty space to type. Double-click a frame title to rename it. |
+| Follow a collaborator | [Figma spotlight](https://help.figma.com/hc/en-us/articles/360040322673-Present-to-collaborators-using-spotlight) | Choose a named participant. An agent can point at an object without publishing a full camera. |
+
+These interactions use Scena's DOM and SVG editor. Scena does not import Excalidraw libraries or scene files.

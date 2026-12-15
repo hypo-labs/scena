@@ -17,14 +17,22 @@ scena board note "$board" 'Compare the cutover step' --x 640 --y 390
 scena board open "$board"
 ```
 
-Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal.html` to keep working in the individual review. The local canvas link opens the individual review read-only. Use the link from `scena open` to comment on HTML elements.
+Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal.html` to keep working in the individual review. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
 
 - **Explore.** Use the hand tool or hold Space and drag. Zoom with the wheel or pinch. Press 0 to fit the canvas.
 - **Interact.** Use the play button to operate an artifact. Focus expands that preview without reloading it. Exit focus to return to the canvas.
 - **Arrange.** Shift-click or drag a selection. Drag a corner to resize. Use the toolbar to duplicate, delete, undo or redo. Each tab has its own undo history.
-- **Annotate.** Choose a sticky note, text, freehand, rectangle, ellipse or arrow. Start a mark on an artifact to attach it. Start on empty space for a free mark. A mark keeps its original coordinates after an HTML change. Check it against the new layout.
+- **Annotate.** Choose a sticky note, text, freehand, rectangle, ellipse, diamond, line or arrow. Start a mark on an artifact to attach it. Start on empty space for a free mark. A mark keeps its original coordinates after an HTML change. Check it against the new layout.
 - **Discuss.** Add a pin, reply and resolve in Threads. If the server rejects a comment, copy the text from **Unsaved draft** before closing the tab.
-- **Follow.** Choose a participant who shares a camera. Stop following to return to independent navigation.
+- **Follow.** Choose a participant or agent by name. Follow tracks the shared camera, selection or cursor. Stop following to return to independent navigation.
+
+## Edit the board
+
+- Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review.
+- Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
+- Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The selection toolbar offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
+- Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. These are movable images. Use **Attach screenshot** for a live browser state tied to a specific object.
+- Choose **Comment on artifact** to pick an element or quote in the HTML. The card and the standalone review show the same discussion. A pin on empty space belongs to the canvas. **Send to agent** from an embedded comment opens the board confirmation with the thread reference.
 
 ## Give an agent visual context
 
@@ -61,10 +69,64 @@ scena board leave "$board" "$SCENA_BOARD_SESSION"
 unset SCENA_BOARD_SESSION
 ```
 
+A spinning ring marks active work. The label comes from the agent's last reported step. Use `--activity ''` with the current coordinates to clear it. After 45 seconds without an update the activity expires, even if a worker keeps the agent connected.
+
 An idle presence expires after 15 seconds. Use `scena board join "$board" --session "$SCENA_BOARD_SESSION" --follow` in a second terminal to keep it alive. Use `scena board watch "$board" --follow` for saved board changes. The file watcher handles HTML revisions separately.
 
 For a local board on Tailscale, run `scena board share "$board" --tailnet --role commenter`. Choose `viewer`, `commenter` or `editor`. Send the full link privately. The fragment grants access. A peer can set `SCENA_BOARD_LINK` to the link and use the same board commands. Keep it out of shell history. Unset it before switching servers. A peer can reuse reviews already attached to the board. The owner's local catalog stays private. Run `scena stop` to stop all links in that profile.
 
-To publish a separate copy, run `scena --remote "$server" board publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
+To publish a separate copy, run `scena --remote "$server" board publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
 
 On a trusted server, everyone with network access can edit. On an authenticated server, grant access through **Canvas access** or `scena --remote "$server" board grant "$remote_board" "$user_id" commenter`. Share each HTML review separately. Revoking a review hides the corresponding previews, dependent marks and screenshots. See [authenticated hosting](howto-authenticated-hosting.md) for login and review permissions.
+
+## Send board feedback to an agent
+
+Select one or more marks, notes, or comments and choose **Send to agent**.
+For a region, choose **Select area** and drag across the board. Add an optional
+message and send the request. The board saves the selected objects, the region
+bounds, and the referenced artifact revisions at submission. A request still
+has that context after someone moves or removes a selected object.
+
+The board keeps requests pending until acknowledgment. At capacity, a hosted board can reclaim a slot from a recipient who lost access.
+A local board has a default queue for the profile owner. A hosted board defaults
+to a queue for your account. Choose an active agent to send to that agent's
+named session. A scoped Tailnet commenter or editor can submit a request to the
+local owner's queue. Only the owner can read and acknowledge that queue.
+
+List and handle requests with the same profile or hosted CLI account.
+
+```sh
+scena board requests list "$board"
+scena board requests watch "$board"
+scena board requests show "$board/$request"
+scena board requests ack "$board/$request"
+```
+
+Use `scena board requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
+
+The list returns immediately. Watch waits for a pending request and prints its
+reference. Use `--agent-session "$session"` to receive a named queue, or
+`--board-queue` to receive the default queue when `SCENA_BOARD_SESSION` is set.
+Add `--follow` for a native host monitor that can deliver stdout to the
+conversation. It emits one JSON line per request and waits for acknowledgment
+before returning the next. Use one consumer per queue. Restarting a watch before
+acknowledgment can deliver the same reference again.
+
+On the local owner machine, opt in to automatic delivery to an existing Codex
+session. Pass the exact Codex thread UUID.
+
+```sh
+scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background
+```
+
+Run this inside the intended Codex session or supply its UUID directly. Use the returned `agent_session` for presence updates. Keep the Codex UUID private.
+
+The dispatcher registers a board presence session and uses the [local Codex queue](https://learn.chatgpt.com/docs/developer-commands?surface=app#codex-queue). It sends a request reference, then waits for acknowledgment
+before it sends another. It returns the worker PID and private log path.
+Send `kill -TERM "$pid"` to stop the worker. If delivery fails, use the log
+and the pending queue to recover the request. The worker stops after 15 minutes without acknowledgment. Check for ongoing work before restarting. A retry can deliver the reference again. Only one Scena dispatcher can use that Codex thread at a time. Hosted consumers can use
+`--remote <url>` for list, watch, show, and ack.
+
+A board accepts up to 64 pending requests. It keeps the most recent 32
+acknowledged requests. A retry with the same attempt ID returns the existing
+receipt while that request remains in the queue or history.

@@ -18,6 +18,16 @@ Use positioned DOM nodes for HTML, SVG for vector marks and Perfect Freehand for
 
 The CLI returns structured JSON and PNG. Chromium renders the requested area in a temporary profile. Live context requires an explicit image attachment. The server compares the board version and visible review set at upload and checks dependencies on every read. A fresh render can differ from a live browser even on the same revision.
 
+## Editing and feedback
+
+A frame owns a coordinate system and clips its children. A group changes selection and movement without introducing a clipping boundary. An image placement carries a digest. The board stores the bytes once, outside its object snapshot. Removing or replacing a placement leaves an undo window. Requests retain their captured image dependencies.
+
+The card mounts the same review surface as an individual review. Element anchors, quotes, replies and lifecycle events belong to the original review. Canvas pins use the same conversation components with board coordinates and board permissions. The local launcher proves the owner's identity and places a board capability in the URL fragment. The browser clears the fragment and keeps the capability in tab storage. Embedded writes check both authorization and current placement. Scoped Tailnet links retain their role. Authenticated review permissions remain independent.
+
+Only an explicit submission enters the agent queue. Store the selection or area, visible dependencies, review revisions and optional message in a single transaction. Check recipient access again on retrieval. At capacity, a hosted submission can reclaim an inaccessible pending request. A credential expiring alone does not invalidate the recipient.
+
+The optional local Codex worker owns a board and thread lock. It delivers a reference to one existing thread and waits for acknowledgment. A restart can repeat a reference. Consumers check the receipt before acting. Presence reports listening, current selection and recent activity separately. A heartbeat cannot prove that an agent is doing work.
+
 ## Alternatives and limits
 
 We considered Yjs and Yrs. A server already owns each board and validates individual changes against review permissions. Versioned operations keep that decision in one transaction. Revisit a CRDT for offline writers or character-level collaboration. A separate sync host would also require a second authority for local files.
