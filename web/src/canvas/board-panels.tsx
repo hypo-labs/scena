@@ -7,6 +7,7 @@ import { ConversationMessage, drawerClass, drawerScroll, InboxItems } from '../t
 import type { Filter } from '../threads/thread-panel'
 import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
 import type { CanvasObject } from './model'
+import type { Thread } from '../review/use-review'
 
 export type ReviewChoice = { review: string, title: string }
 
@@ -63,24 +64,39 @@ function closeOnEscape(event: KeyboardEvent, close: () => void) {
   close()
 }
 
-export function CanvasInbox({ threads, onOpen, onClose }: {
+export type ReviewInboxThread = { artifact: string, title: string, thread: Thread }
+
+export function CanvasInbox({ threads, reviewThreads, onOpen, onOpenReview, onClose }: {
   threads: CanvasObject[]
+  reviewThreads: ReviewInboxThread[]
   onOpen: (thread: CanvasObject) => void
+  onOpenReview: (artifact: string, thread: string) => void
   onClose: () => void
 }) {
   const [filter, setFilter] = useState<Filter>('open')
   const [query, setQuery] = useState('')
+  const rows = [
+    ...threads.map(thread => ({ item: { kind: 'canvas' as const, thread }, id: thread.id,
+      filter: thread.resolved ? 'resolved' as const : 'open' as const, body: thread.messages?.[0]?.deleted ? 'Message deleted' : thread.messages?.[0]?.text ?? 'Thread',
+      context: thread.messages?.slice(1).map(message => message.text) ?? [],
+    })),
+    ...reviewThreads.map(({ artifact, title, thread }) => ({ item: { kind: 'review' as const, artifact, thread },
+      id: 'review:' + thread.thread, filter: thread.lifecycle, body: thread.deleted ? 'Message deleted' : thread.body, source: title,
+      context: [title, thread.original_target.label, thread.original_target.quote, ...thread.replies.map(reply => reply.body)],
+    })),
+  ]
+  type InboxItem = typeof rows[number]['item']
   return <dialog open role="complementary" aria-label="Canvas inbox" className={drawerClass + ' canvas-discussion'}
     onKeyDown={event => closeOnEscape(event, onClose)}>
     <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
       <h2 className="inbox-heading m-0 flex-1">Canvas inbox</h2>
       <IconButton icon="close" label="Close threads" onClick={onClose} />
     </header>
-    <InboxItems filter={filter} query={query} onFilter={setFilter} onQuery={setQuery} onOpen={onOpen}
-      rows={threads.map(thread => ({ item: thread, id: thread.id,
-        filter: thread.resolved ? 'resolved' : 'open', body: thread.messages?.[0]?.deleted ? 'Message deleted' : thread.messages?.[0]?.text ?? 'Thread',
-        context: thread.messages?.slice(1).map(message => message.text) ?? [],
-      }))} />
+    <InboxItems<InboxItem> filter={filter} query={query} onFilter={setFilter} onQuery={setQuery} rows={rows}
+      onOpen={item => {
+        if (item.kind === 'review') onOpenReview(item.artifact, item.thread.thread)
+        else onOpen(item.thread)
+      }} />
   </dialog>
 }
 

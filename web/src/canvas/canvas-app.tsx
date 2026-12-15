@@ -5,7 +5,7 @@ import {
   Bot, Copy, Focus, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
   Plus, Redo2, Scan, Send, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass, ReviewButton } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
@@ -14,7 +14,7 @@ import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox } from './board-panels'
-import type { ReviewChoice, ThreadTarget } from './board-panels'
+import type { ReviewChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
 import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, origin, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { MarkLayer, personColor, personName, ResizeHandle, SelectionMarks, TextCard, ThreadPin } from './marks'
@@ -77,6 +77,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [commentRequest, setCommentRequest] = useState<{ id: string, nonce: string }>()
   const [focus, setFocus] = useState<string>()
   const [openPreview, setOpenPreview] = useState<string>()
+  const [openReview, setOpenReview] = useState<{ artifact: string, request?: { thread: string, nonce: string }, fromInbox?: boolean }>()
+  const [reviewSnapshots, setReviewSnapshots] = useState<Record<string, Snapshot>>({})
+  const [reviewOverlay, setReviewOverlay] = useState<HTMLDivElement | null>(null)
+  const exitFocusButton = useRef<HTMLButtonElement>(null)
+  const focusOpener = useRef<HTMLButtonElement>(null)
+  const inboxButton = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState(false)
   const [threads, setThreads] = useState(false)
   const [threadId, setThreadId] = useState<string>()
@@ -159,7 +165,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   function closeRequest(current = request, outcome?: RequestStatus) {
     if (!current || (outcome === undefined && requestSending.current)) return
     const drawer = current.source.type === 'review-thread'
-      ? document.querySelector('.review-embedded dialog:has([data-agent-panel])') : null
+      ? reviewOverlay?.querySelector('dialog:has([data-agent-panel])') : null
     if (outcome !== undefined) {
       requestDrafts.current.delete(current.key)
       setAgentStatus({ status: outcome, modal: drawer?.closest(':modal') })
@@ -204,6 +210,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     closeThread()
     setSelection([objectId])
     setOpenPreview(objectId)
+    setOpenReview(undefined)
     setCommentRequest({ id: objectId, nonce: requestId() })
     setTool('select')
   }
@@ -250,6 +257,18 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   })
   const byId = new Map(objects.map(object => [object.id, object]))
   const artifacts = objects.filter(object => object.kind === 'artifact')
+  const reviewThreads: ReviewInboxThread[] = []
+  if (threads) {
+    const seenReviews = new Set<string>()
+    for (const artifact of artifacts) {
+      const snapshot = reviewSnapshots[artifact.id]
+      if (!snapshot || snapshot.review !== artifact.review || seenReviews.has(snapshot.review)) continue
+      seenReviews.add(snapshot.review)
+      for (const thread of snapshot.threads) {
+        reviewThreads.push({ artifact: artifact.id, title: snapshot.title || artifact.text || 'HTML preview', thread })
+      }
+    }
+  }
   const displayed = clean ? objects.filter(object => object.kind === 'artifact' || object.kind === 'image') : objects
   const threadObjects = objects.filter(object => object.kind === 'thread')
   const commentItem = selected.length === 1 ? byId.get(selected[0]!) : undefined
@@ -284,6 +303,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     return () => resize.disconnect()
   }, [])
 
+  useLayoutEffect(() => {
+    if (focused) exitFocusButton.current?.focus({ preventScroll: true })
+  }, [focused])
+
   const fitInitial = useEffectEvent(fit)
   useLayoutEffect(() => {
     if (capture || !board || !size.w || fitsOnLoad.current) return
@@ -301,6 +324,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     refreshPresence()
   }, [camera, followed?.camera, openPreview, selection, session])
 
+  function onSnapshot(objectId: string, snapshot?: Snapshot) {
+    setReviewSnapshots(previous => {
+      if (previous[objectId] === snapshot) return previous
+      const next = { ...previous }
+      if (snapshot) next[objectId] = snapshot
+      else delete next[objectId]
+      return next
+    })
+  }
+
   function onPhase(objectId: string, status: ArtifactStatus) {
     setArtifactStatuses(previous => {
       const current = previous[objectId]
@@ -312,7 +345,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   const captureBounds = { x: view.x, y: view.y, w: size.w / view.zoom, h: size.h / view.zoom }
   function frameFor(object: CanvasObject) {
-    if (!capture && (openPreview === object.id || editing?.id === object.id || overrides.has(object.id))) return
+    if (!capture && (openPreview === object.id || openReview?.artifact === object.id || editing?.id === object.id || overrides.has(object.id))) return
     return clippingFrame(object, byId)
   }
   function clipFor(object: CanvasObject) {
@@ -450,6 +483,46 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     }
   }
 
+  function bringArtifactIntoView(object: CanvasObject) {
+    if (focused && focus === object.id) return
+    const bounds = worldBounds(object, byId)
+    // Leave room for the title and the floating canvas controls.
+    const workspace = { x: view.x + 12 / view.zoom, y: view.y + 52 / view.zoom,
+      w: (size.w - 24) / view.zoom, h: (size.h - 124) / view.zoom }
+    if (!followingView && bounds.x >= workspace.x && bounds.y >= workspace.y &&
+        bounds.x + bounds.w <= workspace.x + workspace.w && bounds.y + bounds.h <= workspace.y + workspace.h) return
+    interruptFollow()
+    setCamera(fitCamera([bounds], size.w, size.h))
+  }
+
+  const keepReviewInView = useEffectEvent(() => {
+    const artifact = openReview && byId.get(openReview.artifact)
+    if (artifact) bringArtifactIntoView(artifact)
+  })
+  useLayoutEffect(() => { keepReviewInView() }, [size.w, size.h])
+
+  function openReviewThread(artifactId: string, threadId: string, fromInbox = false) {
+    const artifact = byId.get(artifactId)
+    if (artifact?.kind !== 'artifact') return
+    if (focused && focus !== artifactId) exitFocus()
+    bringArtifactIntoView(artifact)
+    setPicker(false)
+    setAgentHistory(false)
+    setThreads(false)
+    closeThread()
+    setOpenReview({ artifact: artifactId, request: { thread: threadId, nonce: requestId() }, fromInbox })
+  }
+
+  function exitFocus() {
+    setFocus(undefined)
+    setOpenPreview(undefined)
+    requestAnimationFrame(() => {
+      const opener = focusOpener.current
+      focusOpener.current = null
+      ;(opener?.isConnected && !opener.disabled ? opener : stage.current)?.focus({ preventScroll: true })
+    })
+  }
+
   function activateObject(object: CanvasObject) {
     if (canEdit && (object.kind === 'note' || object.kind === 'text' || object.kind === 'frame')) setEditing({ id: object.id, initial: object.text })
     if (object.kind === 'artifact') setOpenPreview(current => current === object.id ? undefined : object.id)
@@ -469,13 +542,20 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       closeRequest()
       return
     }
-    if (focused && event.key !== 'Escape') return
+    if (focused) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        exitFocus()
+      }
+      return
+    }
     const pressed = event.key.toUpperCase()
     const command = event.ctrlKey || event.metaKey
     if (pressed === 'ESCAPE') {
       setEditing(undefined)
       setFocus(undefined)
       setOpenPreview(undefined)
+      setOpenReview(undefined)
       closeThread()
       setPicker(false)
       setThreads(false)
@@ -608,10 +688,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         </button>}
         {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
           manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
-        {focused ? <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} aria-label="Exit focus" title="Exit focus"
-          onClick={() => { setFocus(undefined); setOpenPreview(undefined) }}>
-          <X /><span>Exit focus</span>
-        </button> : !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
+        {!focused && !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
           aria-expanded={picker} onClick={() => { setAgentHistory(false); setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
       </div>
     </header>}
@@ -638,7 +715,33 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           key={object.id + (object.review ?? '')} object={object}
           bounds={worldBounds(object, byId)} viewport={captureBounds} reads={reviewReads} focusMode={!!focused}
           capture={capture} boardId={id} boardRole={board?.role}
-          session={session} scale={view.zoom} commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
+          session={session} scale={focused && openPreview === object.id ? 1 : view.zoom}
+          reviewPanel={{
+            open: openReview?.artifact === object.id && !picker && !agentHistory,
+            request: openReview?.artifact === object.id ? openReview.request : undefined,
+            overlay: reviewOverlay, inbox: threads,
+            onOpen: () => {
+              setThreads(false)
+              setPicker(false)
+              setAgentHistory(false)
+              closeThread()
+              setOpenReview(current => current?.artifact === object.id ? current : { artifact: object.id })
+            },
+            onClose: () => setOpenReview(current => current?.artifact === object.id ? undefined : current),
+            onReveal: () => bringArtifactIntoView(object),
+            onReturn: () => {
+              if (openReview?.artifact !== object.id || !openReview.fromInbox) return false
+              setThreads(true)
+              const thread = openReview.request?.thread
+              requestAnimationFrame(() => {
+                const row = Array.from(document.querySelectorAll<HTMLButtonElement>('.canvas-discussion [data-thread-row]'))
+                  .find(button => button.dataset.threadRow === 'review:' + thread)
+                ;(row || inboxButton.current)?.focus({ preventScroll: true })
+              })
+              return true
+            },
+          }}
+          commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
           onSendReview={canComment ? (threadId, text, opener) => {
             const reference = 'Review thread ' + object.review + '/' + threadId + '\n'
             startRequest({ type: 'review-thread', thread: threadId, artifact: object.id, reference }, [object.id], opener,
@@ -648,7 +751,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             { thread: request.source.thread, editor: requestEditor } : undefined}
           onComment={canComment ? () => inspectComment(object.id) : undefined}
           selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
-          onFocus={() => {
+          onFocus={button => {
+            focusOpener.current = button
             setFocus(object.id)
             setOpenPreview(object.id)
             setSelection([object.id])
@@ -658,8 +762,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             closeThread()
             interruptFollow()
           }}
+          onExitFocus={focused && focus === object.id ? exitFocus : undefined}
+          onFallbackFocus={() => {
+            const control = focused ? exitFocusButton.current : inboxButton.current
+            ;(control ?? stage.current)?.focus({ preventScroll: true })
+          }}
           onActivate={() => { setOpenPreview(openPreview === object.id ? undefined : object.id); setTool('select'); setSelection([object.id]) }}
-          onPhase={onPhase}>
+          onPhase={onPhase} onSnapshot={onSnapshot}>
           {canEdit && selected.includes(object.id) && <ResizeHandle />}
         </ArtifactCard>)}
         {displayed.filter(object => object.kind === 'note' || object.kind === 'text').map(object =>
@@ -691,6 +800,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         </div>
       })}
     </main>
+    <div ref={setReviewOverlay} className="canvas-review-overlay" />
 
     {!capture && <>
       {images.feedback}
@@ -715,6 +825,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <textarea readOnly aria-label="Unsaved text" value={sync.drafts[0]} onFocus={event => event.target.select()} />
         <button className={buttonClass} type="button" onClick={sync.dismissDraft}>Discard draft</button>
       </section>}
+      {focused && <ReviewButton ref={exitFocusButton} data-ui className="canvas-exit-focus" title="Exit focus (Esc)" onClick={exitFocus}>
+        <X size={18} aria-hidden="true" /><span>Exit focus</span>
+      </ReviewButton>}
       {board && status && <div className="canvas-status" role="status">{status}</div>}
       {followed && <button type="button" className={buttonClass + ' canvas-follow'} onClick={interruptFollow}>
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
@@ -766,12 +879,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <button className={buttonClass} type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}><Plus /></button>
         <button className={buttonClass} type="button" aria-label="Fit canvas" title="Fit canvas (0)" onClick={fit}><Maximize /></button>
         <div className="canvas-divider" aria-hidden="true" />
-        <button className={buttonClass} type="button" aria-label="Threads" title="Threads" aria-expanded={threads && !agentHistory && !picker}
-          onClick={() => { setAgentHistory(false); setPicker(false); setThreads(!threads || picker || agentHistory); closeThread() }}><MessagesSquare /></button>
+        <button ref={inboxButton} className={buttonClass} type="button" aria-label="Threads" title="Threads" aria-expanded={threads && !agentHistory && !picker}
+          onClick={() => { setAgentHistory(false); setPicker(false); setOpenReview(undefined); setThreads(!threads || picker || agentHistory); closeThread() }}><MessagesSquare /></button>
       </div>}
       {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
-      {threads && !openThread && !threadTarget && <CanvasInbox threads={threadObjects}
-        onOpen={thread => showThread(thread, true)} onClose={() => setThreads(false)} />}
+      {threads && !openThread && !threadTarget && <CanvasInbox threads={threadObjects} reviewThreads={reviewThreads}
+        onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
+        onClose={() => setThreads(false)} />}
       {(openThread || canComment && threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}
         onSend={canComment ? (thread, opener) => startRequest({ type: 'canvas-thread' }, [thread.id], opener) : undefined}
         agentRequest={request?.source.type === 'canvas-thread' && request.draft.context.selection[0] === openThread?.id ? requestEditor : undefined}

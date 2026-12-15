@@ -37,6 +37,7 @@ export const targetStates: Record<AttachmentStatus, string> = {
 type PreviewEvents = {
   onReset: () => void
   onBrowse: () => void
+  onEscape?: () => void
   onPick: (target: Target) => void
   onObservation: (observation: Observation) => void
 }
@@ -274,6 +275,9 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
           changeMode('browse')
           events.onBrowse()
         }
+        break
+      case 'escape':
+        if (mode === 'browse' && document.activeElement === frame.current) events.onEscape?.()
         break
       case 'highlight': {
         if (mode === 'browse' && !active.revealRequest) break

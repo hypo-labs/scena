@@ -28,11 +28,16 @@ test('anchors marks over live previews and captures the persisted board', async 
     await expect(second.frameLocator('iframe').getByRole('button', { name: 'Run' })).toBeVisible()
     await first.getByRole('button', { name: 'Exit preview' }).click()
 
-    await first.getByRole('button', { name: 'Focus artifact' }).click()
+    const focus = first.getByRole('button', { name: 'Focus artifact' })
+    const beforeFocus = await first.boundingBox()
+    await focus.click()
+    await expect(page.getByRole('button', { name: 'Exit focus' })).toBeFocused()
     await expect(second).toBeHidden()
     await expect(first.frameLocator('iframe').getByText('Updated')).toBeVisible()
-    await page.getByRole('button', { name: 'Exit focus' }).click()
+    await first.frameLocator('iframe').getByRole('button', { name: 'Updated' }).press('Escape')
+    await expect(focus).toBeFocused()
     await expect(second).toBeVisible()
+    expect(await first.boundingBox()).toEqual(beforeFocus)
 
     const card = await first.boundingBox()
     if (!card) throw Error('Artifact card is hidden')

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { validReply } from '../review/use-review'
 import type { ReviewWriter } from '../review/use-review'
@@ -87,6 +87,8 @@ export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, 
 
 export function ReplyComposer({ thread, composer }:
   { thread: string, composer: ReturnType<typeof useReplyComposer> }) {
+  const fieldId = useId()
+  const limitId = fieldId + '-limit'
   const draft = composer.drafts[thread] ?? emptyDraft
   const excess = Array.from(draft.body).length - commentLimit
   const pending = composer.posting.has(thread)
@@ -96,12 +98,12 @@ export function ReplyComposer({ thread, composer }:
   return <form className="shrink-0 space-y-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4"
     onSubmit={event => { event.preventDefault(); void composer.submit(thread) }}>
     <div aria-live="polite" role="status" className={error ? 'text-xs text-muted' : 'sr-only'}>{message}</div>
-    <label htmlFor="reply-body" className="block text-[.8125rem] font-semibold">Reply</label>
-    <textarea id="reply-body" className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:resize-none'}
-      aria-invalid={excess > 0} aria-describedby={excess > 0 ? 'reply-limit' : undefined}
+    <label htmlFor={fieldId} className="block text-[.8125rem] font-semibold">Reply</label>
+    <textarea id={fieldId} className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:resize-none'}
+      aria-invalid={excess > 0} aria-describedby={excess > 0 ? limitId : undefined}
       placeholder="Add a reply…" value={draft.body} rows={2}
       onChange={event => composer.setBody(thread, event.target.value)} />
-    {excess > 0 && <small id="reply-limit" className="block text-muted">
+    {excess > 0 && <small id={limitId} className="block text-muted">
       Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
     </small>}
     <div className={composerActions}>

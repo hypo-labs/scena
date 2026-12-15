@@ -1,6 +1,6 @@
 import { Menu } from '@base-ui/react/menu'
 import { useRef } from 'react'
-import type { ReactNode, Ref, RefObject } from 'react'
+import type { CSSProperties, ReactNode, Ref, RefObject } from 'react'
 import { targetStates } from '../preview/use-preview-bridge'
 import type { TargetGeometry } from '../preview/preview-protocol'
 import { guest } from '../review/guest-access'
@@ -46,6 +46,7 @@ type ThreadPanelProps = {
   pane: Pane
   size: DrawerSize
   modal: boolean
+  style?: CSSProperties
   number?: number
   feedback: ReactNode
   drawerRef: RefObject<HTMLDialogElement | null>
@@ -60,7 +61,7 @@ type ThreadPanelProps = {
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
@@ -82,7 +83,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, fe
     onClick={event => {
       if (modal && event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
     }}
-    className={drawerClass}>
+    className={drawerClass} style={style}>
     {pane.page !== 'delete' && <div aria-hidden="true" className="hidden h-5 shrink-0 touch-none cursor-ns-resize place-items-center phone:grid"
       onPointerDown={event => {
         event.currentTarget.setPointerCapture(event.pointerId)
@@ -105,6 +106,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, fe
         {conversation ? <>
           <div className="flex-1" />
           {attachment?.status === 'ambiguous' && <UnconfirmedLocation />}
+          <IconButton icon="locate" label="Show on artifact" title="Show on artifact" onClick={pane.onReveal} />
           {onSend && <IconButton data-agent-opener icon="agent" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
             onClick={event => onSend(pane.thread.thread, pane.thread.body, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
@@ -137,7 +139,7 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
         targetName(thread.current_target), thread.current_target.quote, ...thread.replies.map(reply => reply.body)] }))} />
 }
 
-type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[] }
+type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[], source?: string }
 
 export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuery, onOpen }: {
   filter: Filter
@@ -167,7 +169,10 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
         <li key={row.id} className="border-0 border-solid border-border [&+li]:border-t">
           <ReviewButton data-thread-row={row.id} onClick={event => onOpen(row.item, event.currentTarget)}
             className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
-            <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{row.body}</span>
+            <span className="min-w-0">
+              {row.source && <span className="block truncate text-xs text-muted">{row.source}</span>}
+              <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{row.body}</span>
+            </span>
             <span className="text-muted"><Icon name="right" /></span>
           </ReviewButton>
         </li>)}
@@ -185,7 +190,7 @@ function ResolveButton({ thread, pending, onClick }: { thread: Thread, pending: 
 const deletedMessage = 'Message deleted'
 const deleteItem = menuItem + ' text-[var(--margin-rust)]'
 
-function ThreadActions({ thread, review, showReplace, canReplace, container, onCopy, onReveal, onReplace, pending, onDeleteThread }:
+function ThreadActions({ thread, review, showReplace, canReplace, container, onCopy, onReplace, pending, onDeleteThread }:
   Extract<Pane, { page: 'conversation' }> & { showReplace: boolean, container?: RefObject<HTMLDialogElement | null> }) {
   return <Menu.Root>
     <Menu.Trigger className={buttonClass + ' inline-flex items-center justify-center px-0'} aria-label="Thread actions">
@@ -194,7 +199,6 @@ function ThreadActions({ thread, review, showReplace, canReplace, container, onC
     <Menu.Portal container={container}>
       <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
         <Menu.Popup className={menuPopup}>
-          <Menu.Item className={menuItem} onClick={onReveal}>Show on artifact</Menu.Item>
           <Menu.Item className={menuItem} onClick={() => onCopy(review.review + '/' + thread.thread)}>Copy reference</Menu.Item>
           {!guest && showReplace &&
             <Menu.Item className={menuItem} disabled={!canReplace} onClick={onReplace}>Replace attachment</Menu.Item>

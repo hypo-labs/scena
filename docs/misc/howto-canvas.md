@@ -20,7 +20,7 @@ scena board open "$board"
 Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal.html` to keep working in the individual review. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
 
 - **Explore.** Use the hand tool or hold Space and drag. Zoom with the wheel or pinch. Press 0 to fit the canvas.
-- **Interact.** Use the play button to operate an artifact. Focus expands that preview without reloading it. Exit focus to return to the canvas.
+- Choose **Interact** in the card header to use the HTML controls. Choose **Focus artifact** to expand the same preview. Press Esc or choose **Exit focus** to restore the previous canvas position and zoom.
 - **Arrange.** Shift-click or drag a selection. Drag a corner to resize. Use the toolbar to duplicate, delete, undo or redo. Each tab has its own undo history.
 - **Annotate.** Choose a sticky note, text, freehand, rectangle, ellipse, diamond, line or arrow. Start a mark on an artifact to attach it. Start on empty space for a free mark. A mark keeps its original coordinates after an HTML change. Check it against the new layout.
 - **Discuss.** Add a pin, reply and resolve in Threads. Switching conversations or reloading the same tab keeps each reply with its thread. If a collaborator deletes the thread, look for the reply in **Unsaved draft**. If you move a new comment to another target, copy the original text from **Unsaved draft**. After a network failure, reopen the board in the same tab with the same account or link. Scena checks which posts reached the server and offers the remaining text for manual recovery. It never resubmits those posts on reload.
@@ -32,7 +32,14 @@ Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal
 - Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
 - Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The selection toolbar offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
 - Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. These are movable images. Use **Attach screenshot** for a live browser state tied to a specific object.
-- Choose **Comment on artifact** to pick an element or quote in the HTML. The card and the standalone review show the same discussion. A pin on empty space belongs to the canvas. Choose **Send to agent** when you post an embedded comment. Scena fills in the request with the comment and thread reference. You can edit the message before sending.
+
+## Review an HTML artifact
+
+Choose **Comment on artifact**, then pick an element or select a passage in the preview. The canvas and the standalone review use the same comment and reply fields. Posting a reply leaves the conversation open.
+
+Open a numbered pin on the card to read its conversation. You can also find the conversation in **Threads** in the canvas toolbar. Opening it brings the card into view and scrolls the preview to the target. Use **Show on artifact** in the conversation header to find it again. If an edit removes the target, the conversation stays available with a **Target removed** notice.
+
+A pin on empty space belongs to the canvas. To send an HTML comment to an agent, select **Send to agent** before posting. Scena fills the request with the comment and thread reference. You can edit the message before sending.
 
 ## Give an agent visual context
 

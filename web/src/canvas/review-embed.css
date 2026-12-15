@@ -10,13 +10,32 @@
 .review-embedded .review-stage { border-radius: inherit; }
 .review-embedded .review-dock { bottom: 8px; }
 .review-embedded .review-dock[data-expanded="false"] { bottom: 0; }
-.review-embedded .inbox-drawer:not(:modal) {
-  inset: auto 10px 66px auto;
-  max-width: calc(100% - 20px);
-  max-height: calc(100% - 76px);
-  user-select: text;
+/* The panel follows its card horizontally and stays readable at the board's zoom levels. */
+.canvas-review-overlay > .inbox-drawer:not(:modal),
+.canvas-review-overlay > [data-reveal-boundary] {
+  right: clamp(12px, var(--review-panel-right, 22px), calc(100% - min(342px, 100% - 24px) - 12px));
+  bottom: calc(var(--canvas-bottom) + 64px);
+  max-height: calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - 76px);
+  z-index: 5;
 }
-.review-embedded [data-reveal-boundary]:not(.review-toolbar) { right: 10px; bottom: 66px; }
+.canvas-review-overlay > [data-keyboard="true"]:modal {
+  --phone-drawer-height: var(--shell-height, 100dvh);
+  --inbox-content-min: 3.75rem;
+  --inbox-scroll-chain: auto;
+  border-radius: 0;
+}
+@media (max-width: 1500px) {
+  .canvas-review-overlay > .inbox-drawer:not(:modal),
+  .canvas-review-overlay > [data-reveal-boundary] { bottom: calc(var(--canvas-bottom) + 132px); }
+  .canvas-review-overlay > .inbox-drawer:not(:modal) { max-height: calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - 144px); }
+}
+.canvas-app[data-focus] .canvas-review-overlay > :is(.inbox-drawer:not(:modal), [data-reveal-boundary]) {
+  bottom: max(84px, calc(64px + env(safe-area-inset-bottom)));
+}
+@media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
+  .canvas-review-overlay > [data-reveal-boundary] { bottom: calc(var(--canvas-bottom) + 132px); }
+}
+
 
 /* Keep the conversation mounted so switching panels preserves the reply draft. */
 .canvas-app:has(> :is(.canvas-picker, .agent-history)) > :is(.canvas-discussion, .agent-request:not(.agent-history)) {

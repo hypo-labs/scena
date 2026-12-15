@@ -1,7 +1,7 @@
 import { Button } from '@base-ui/react/button'
 import {
   Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, FileText, LayoutGrid,
-  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Sun, Type, Undo2, X,
+  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Scan, Search, Sun, Type, Undo2, X,
 } from 'lucide-react'
 import type { Ref } from 'react'
 
@@ -28,6 +28,7 @@ const icons = {
   check: Check,
   reopen: Undo2,
   more: Ellipsis,
+  locate: Scan,
   locationUnconfirmed: MapPinOff,
   text: Type,
 }
