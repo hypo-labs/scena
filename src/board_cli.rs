@@ -1,3 +1,6 @@
+mod chromium;
+mod inspect;
+
 use crate::{owner, remote::Remote, terminal};
 use anyhow::{Context, Result, ensure};
 use axum::http::{Method, StatusCode};
@@ -49,6 +52,27 @@ pub(crate) enum BoardCommand {
     /// Read the complete board state as JSON.
     #[command(alias = "show")]
     Read { board: Uuid },
+    /// Inspect board objects, artifact elements, and threads in an area.
+    Inspect {
+        board: Uuid,
+        #[command(flatten)]
+        area: inspect::Area,
+        /// Also write a fresh render to this PNG file.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+    /// Render a board area as PNG or download saved live context.
+    Capture {
+        board: Uuid,
+        #[command(flatten)]
+        area: inspect::Area,
+        /// Download the live PNG saved on this board object.
+        #[arg(long, conflicts_with_all = ["object", "region", "session", "zoom", "clean"])]
+        context: Option<String>,
+        /// Write PNG to a file. Omit to write PNG bytes to stdout.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Wait for changes and write one JSON snapshot per line.
     Watch {
         board: Uuid,
@@ -450,6 +474,26 @@ impl BoardCommand {
                 return Ok(());
             }
             Self::Read { board } => client.read(board).await?,
+            Self::Inspect {
+                board,
+                area,
+                output,
+            } => {
+                return inspect::run(&client, board, area, output.as_deref(), true).await;
+            }
+            Self::Capture {
+                board,
+                area,
+                context,
+                output,
+            } => {
+                return match context {
+                    Some(object) => {
+                        inspect::context(&client, board, &object, output.as_deref()).await
+                    }
+                    None => inspect::run(&client, board, area, output.as_deref(), false).await,
+                };
+            }
             Self::Watch {
                 board,
                 after,
@@ -681,9 +725,8 @@ async fn follow_presence(client: &Client, board: Uuid, session: Uuid, input: Val
 
 fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<Vec<String>> {
     let items = objects(snapshot)?;
-    let mut seen: HashSet<String> = remove.iter().cloned().collect();
-    remove.retain(|id| seen.remove(id));
-    let mut seen: HashSet<String> = remove.iter().cloned().collect();
+    let mut seen = HashSet::new();
+    remove.retain(|id| seen.insert(id.clone()));
     for id in &remove {
         find_object(snapshot, id)?;
     }
