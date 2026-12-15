@@ -56,7 +56,7 @@ type ThreadPanelProps = {
   canManageThreads: boolean
   agentRequest?: ReactNode
   requestStatus?: ReactNode
-  onSend?: (thread: string, body: string, opener: HTMLButtonElement) => void
+  onSend?: (thread: string, opener: HTMLButtonElement) => void
   onBack: () => void
   onClose: () => void
   onSize: (size: DrawerSize) => void
@@ -108,7 +108,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
           <div className="flex-1" />
           <IconButton icon="locate" label="Show on artifact" title="Show on artifact" onClick={pane.onReveal} />
           {onSend && <IconButton data-agent-opener icon="send" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
-            onClick={event => onSend(pane.thread.thread, pane.thread.body, event.currentTarget)} />}
+            onClick={event => onSend(pane.thread.thread, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
         </> : title}

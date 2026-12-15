@@ -61,7 +61,7 @@ type ComposerOptions = {
   persist: boolean
   scope?: string
   canSendToAgent?: boolean
-  onHandoff?: (thread: string, body: string) => void
+  onHandoff?: (thread: string) => void
 }
 
 export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, persist,
@@ -101,7 +101,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
         clearPick()
         await refresh().catch(reportUnavailable)
         onPosted(payload.send_to_agent === true)
-        if (sendToAgent && onHandoff) onHandoff(receipt.thread, payload.body)
+        if (sendToAgent && onHandoff) onHandoff(receipt.thread)
       }
     } catch {
       setNotice('Submission unconfirmed. Retry this comment.')
@@ -170,14 +170,14 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
               checked={sendToAgent} disabled={readOnly}
               aria-describedby={sendToAgent ? helpId : undefined}
               onChange={event => setSendToAgent(event.target.checked)} />
-            <Icon name="send" /><span className="sr-only">Send to agent</span>
+            <Icon name="send" /><span className={handoff ? undefined : 'sr-only'}>Send to agent</span>
           </label>
           {sendToAgent && <p id={helpId} className="m-0 mb-1 text-xs text-muted">
-            {handoff ? 'Choose a recipient after you post.' : 'Queues even when no agent is watching.'}
+            {handoff ? 'Sends the posted conversation to the board queue.' : 'Queues even when no agent is watching.'}
           </p>}
         </div>}
         <ReviewButton type="submit" primary className="text-sm" disabled={!canSubmit}>
-          {attempt ? 'Retry comment' : 'Post comment'}
+          {attempt ? 'Retry comment' : handoff && sendToAgent ? 'Post and send' : 'Post comment'}
         </ReviewButton>
       </div>
     </form>

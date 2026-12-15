@@ -47,7 +47,7 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
   onExitFocus?: () => void
   onFallbackFocus: () => void
   onComment?: () => void
-  onSendReview?: (thread: string, body: string, opener?: HTMLButtonElement) => void
+  onSendReview?: (thread: string, opener?: HTMLButtonElement, automatic?: boolean) => void
   agentRequest?: { thread: string, editor: React.ReactNode }
   reviewRequestStatus?: (thread: string) => React.ReactNode
   onPhase: (id: string, status: ArtifactStatus) => void

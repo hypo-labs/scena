@@ -1,7 +1,6 @@
-import { useEffect, useId, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import { useEffect, useState } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { isRecord } from '../preview/preview-protocol'
-import { composerActions, composerField } from '../threads/comment-composer'
 import { ConversationMessage, DeleteConfirmation, MessageActions, ResolutionStatus, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
 import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
@@ -137,27 +136,24 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, agentRecei
   </dialog>
 }
 
-export function ThreadPanel({ thread, target, canComment, staleRevision, draft, onDraft, onClose, onPost, onResolve,
-  onCombine, onSend, agentRequest, requestStatus, onBack, number, rights, onDelete }: {
+export function ThreadPanel({ thread, target, canComment, staleRevision, onClose, onResolve,
+  composer, onSend, agentRequest, requestStatus, aboveSpace, onBack, number, rights, onDelete }: {
   rights?: { thread: boolean, messages: number[] }
   onDelete: (index: number | null) => void
   thread?: CanvasObject
   target?: ThreadTarget
   canComment: boolean
   staleRevision: boolean
-  draft: string
-  onDraft: (text: string) => void
   onClose: () => void
-  onPost: (text: string) => void
   onResolve: () => void
-  onCombine?: () => void
+  composer?: ReactNode
   onSend?: (thread: CanvasObject, opener: HTMLButtonElement) => void
   agentRequest?: ReactNode
   requestStatus?: ReactNode
+  aboveSpace?: number
   onBack?: () => void
   number?: number
 }) {
-  const fieldId = useId()
   const [confirm, setConfirm] = useState<string>()
   const snapshot = JSON.stringify(thread?.messages)
   const cancel = () => setConfirm(undefined)
@@ -174,6 +170,9 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
   const title = thread ? 'Canvas thread' + (number ? ' #' + number : '') : 'Canvas comment'
   const statusControl = thread?.resolved ? 'Reopen' : 'Resolve'
   return <dialog open role="complementary" className={drawerClass + ' canvas-discussion'} aria-label={title}
+    data-above={aboveSpace !== undefined || undefined} style={aboveSpace === undefined ? undefined : {
+      '--comment-area-space': aboveSpace + 'px',
+    } as CSSProperties}
     onKeyDown={event => closeOnEscape(event, onClose)}>
     <header className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1">
       {onBack && <IconButton icon="left" label="Back to canvas inbox" onClick={onBack} />}
@@ -203,24 +202,6 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
             <MessageActions pending={false} reply={index > 0} onDelete={() => onDelete(index)} />} />)}
       </article>}
     </div>}
-    {agentRequest ?? (canComment && (thread?.messages?.length ?? 0) < 256 && <form className="shrink-0 space-y-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4"
-      onSubmit={event => {
-      event.preventDefault()
-      const text = draft.trim()
-      if (text) onPost(text)
-    }}>
-      <label htmlFor={fieldId} className="block text-[.8125rem] font-semibold">{thread ? 'Reply' : 'Comment'}</label>
-      <textarea autoFocus={!!target} id={fieldId} value={draft} maxLength={1000} rows={2}
-        className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px]'}
-        placeholder={thread ? 'Add a reply…' : 'What should change?'}
-        onChange={event => onDraft(event.target.value)} />
-      <div className={composerActions}>
-        {onCombine && <label className="canvas-discuss-option me-auto">
-          <input type="checkbox" checked={false} onChange={onCombine} />
-          Also send to agent
-        </label>}
-        <ReviewButton type="submit" primary disabled={!draft.trim()}>{thread ? 'Post reply' : 'Post comment'}</ReviewButton>
-      </div>
-    </form>)}
+    {agentRequest ?? composer}
   </dialog>
 }

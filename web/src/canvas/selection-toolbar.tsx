@@ -4,7 +4,7 @@ import { screenPoint } from './geometry'
 import type { Bounds, Camera, Point } from './model'
 
 const gap = 10
-const chrome = ':scope > :is(.canvas-dock, .canvas-zoom, .canvas-status, .canvas-follow, .canvas-connect-hint, .canvas-recovery, .canvas-discussion, .canvas-picker, .agent-history, .agent-request), ' +
+const chrome = ':scope > :is(.canvas-dock, .canvas-zoom, .canvas-status, .canvas-follow, .canvas-connect-hint, .canvas-recovery, .canvas-discussion, .canvas-picker), ' +
   ':scope > .canvas-review-overlay > .inbox-drawer, .canvas-artifact[data-selected] .canvas-artifact-label, .canvas-frame[data-selected] .canvas-frame-title'
 
 function overlap(a: Bounds, b: Bounds) {

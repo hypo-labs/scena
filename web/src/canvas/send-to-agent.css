@@ -1,41 +1,16 @@
 .agent-request {
-  --agent-width: 342px;
-  position: absolute;
-  z-index: 5;
-  left: clamp(12px, var(--agent-x, calc(100% - var(--agent-width) - 16px)), calc(100% - var(--agent-width) - 12px));
-  top: clamp(calc(var(--canvas-bar-height) + 62px), calc(var(--canvas-bar-height) + var(--agent-y, 62px)),
-    calc(100% - var(--agent-height, 180px) - 130px));
-  width: min(var(--agent-width), calc(100% - 24px));
-  max-height: max(100px, calc(100dvh - var(--canvas-bar-height) - 192px));
-  padding: 4px var(--drawer-gutter) var(--drawer-gutter);
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 4px var(--drawer-gutter) 12px;
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  background: var(--canvas-panel);
-  color: var(--margin-text);
-  border: 1px solid var(--canvas-hairline);
-  border-radius: var(--radius-surface);
-  box-shadow: var(--margin-shadow);
+  border-top: 1px solid var(--canvas-hairline);
+  background: var(--margin-panel);
   font-size: .875rem;
   line-height: 1.42;
   touch-action: pan-y;
   user-select: text;
-}
-
-.agent-request[data-inline] {
-  position: relative;
-  inset: auto;
-  z-index: auto;
-  flex: 0 1 auto;
-  width: 100%;
-  max-height: none;
-  min-height: 0;
-  padding: 4px var(--drawer-gutter) 12px;
-  border: 0;
-  border-top: 1px solid var(--canvas-hairline);
-  border-radius: 0;
-  background: var(--margin-panel);
-  box-shadow: none;
 }
 
 .agent-request form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -46,19 +21,11 @@
 .agent-request .review-button, .agent-region .review-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .agent-request-header { display: flex; min-height: 40px; align-items: center; gap: 8px; }
 .agent-request-header h2 { margin: 0; color: var(--margin-heading); overflow-wrap: anywhere; }
-.agent-request-header > h2, .agent-request-context { flex: 1; min-width: 0; }
+.agent-request-header > h2 { flex: 1; min-width: 0; }
 .agent-request-header .review-button { margin-right: -8px; }
-.agent-request-context span {
-  display: block;
-  overflow: hidden;
-  color: var(--margin-muted);
-  font-size: .8125rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .agent-request textarea { min-width: 0; min-height: 68px; max-height: 140px; resize: vertical; }
 .agent-request footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.agent-request footer .review-button { flex: none; white-space: nowrap; }
+.agent-request footer .review-button { flex: none; margin-inline-start: auto; white-space: nowrap; }
 .agent-recipient { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; align-items: center; }
 .agent-recipient select {
   min-width: 0;
@@ -172,21 +139,14 @@
 .agent-thread-notice svg { width: 18px; height: 18px; stroke-width: 1.55; }
 .agent-notice svg, .agent-thread-notice svg { color: var(--margin-rust); }
 
-.canvas-app .canvas-selection-send { color: var(--margin-rust); }
-.canvas-app :is(.canvas-send, .canvas-selection-send)[aria-expanded=true] { background: var(--margin-hover); }
+.canvas-app .canvas-comment-area[aria-expanded=true] { background: var(--margin-hover); }
 
-@media (max-width: 900px) { .canvas-send span { display: none; } }
-@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-  .agent-request:not([data-inline]) {
-    inset: auto max(8px, env(safe-area-inset-right))
-      var(--agent-keyboard-bottom, max(130px, calc(env(safe-area-inset-bottom) + 114px)))
-      max(8px, env(safe-area-inset-left));
-    width: auto;
-    max-height: min(var(--agent-keyboard-height, 54dvh), max(126px, calc(100dvh - var(--canvas-bar-height) - 144px)));
-  }
-  .agent-request[data-above]:not([data-inline]) {
-    top: calc(var(--canvas-bar-height) + 70px);
-    bottom: auto;
+@media (max-width: 900px) { .canvas-comment-area span { display: none; } }
+@media (max-width: 850px), (max-height: 500px) {
+  .canvas-discussion.inbox-drawer[data-above] {
+    inset: calc(var(--canvas-bar-height) + 12px) 0 auto;
+    max-height: var(--comment-area-space);
+    padding-bottom: 0;
   }
   .agent-notice { top: calc(var(--canvas-bar-height) + 67px); }
 }

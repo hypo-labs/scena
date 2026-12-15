@@ -2,8 +2,8 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  History, Copy, Focus, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus,
-  Minimize2, Plus, Redo2, Send, Trash2, Undo2, Ungroup, X,
+  Copy, Focus, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus,
+  Minimize2, Plus, Redo2, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
@@ -15,11 +15,11 @@ import { ArtifactCard } from './artifact-card'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { ReviewChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, origin, visibleBounds,
+import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, origin, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, TextCard, ThreadPin } from './marks'
-import type { Camera, CanvasObject, Point } from './model'
+import type { Bounds, Camera, CanvasObject, Point } from './model'
 import { tools } from './tools'
 import type { Tool } from './tools'
 import { useBoard } from './use-board'
@@ -34,7 +34,7 @@ import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, removesLastPlacement, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
-import { AgentHistory, AgentRequest, RequestNotice, observeRequest } from './send-to-agent'
+import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionTools } from './selection-tools'
 import { SelectionToolbar } from './selection-toolbar'
@@ -45,10 +45,10 @@ const params = new URLSearchParams(location.search)
 const capture = params.get('capture') === '1'
 const clean = capture && params.get('clean') === '1'
 const empty: CanvasObject[] = []
-type RequestSource = { type: 'selection' | 'area' | 'canvas-thread' } |
-  { type: 'post', reply?: string, point?: Point } |
+type RequestSource = { type: 'canvas-thread' } |
   { type: 'review-thread', thread: string, artifact: string, review: string }
-type CanvasRequest = { key: string, source: RequestSource, draft: AgentDraft, opener?: HTMLElement }
+type ForwardRequest = { key: string, source: RequestSource, opener?: HTMLElement, automatic?: boolean }
+type CommentTarget = ThreadTarget & { key: string, selection: string[], region?: Bounds, opener?: HTMLElement, keepDraft?: boolean }
 
 function numberParam(name: string, fallback: number) {
   const value = params.get(name)
@@ -66,14 +66,15 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const source = board?.objects ?? empty
   const canEdit = !capture && board?.role === 'editor'
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
-  const [request, setRequest] = useState<CanvasRequest>()
-  const [agentHistory, setAgentHistory] = useState(false)
+  const [request, setRequest] = useState<ForwardRequest>()
+  const [areaPicker, setAreaPicker] = useState<HTMLButtonElement>()
   const [agentStatus, setAgentStatus] = useState<{ status: RequestStatus, modal?: Element | null }>()
-  const requestDrafts = useRef(new Map<string, AgentDraft>())
+  const [drafts, setDrafts] = useState(() => new Map<string, AgentDraft>())
+  const requestDrafts = useRef(drafts)
   const requestSending = useRef(false)
   const activeRequest = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { activeRequest.current = request?.key }, [request?.key])
-  const historyButton = useRef<HTMLButtonElement>(null)
+  const activePost = useRef<string | undefined>(undefined)
   const [tool, setTool] = useState<Tool>('select')
   const [selection, setSelection] = useState<string[]>([])
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
@@ -93,7 +94,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const inboxFilters = useInboxFilters()
   const [threads, setThreads] = useState(false)
   const [threadId, setThreadId] = useState<string>()
-  const [threadTarget, setThreadTarget] = useState<ThreadTarget>()
+  const [threadTarget, setThreadTarget] = useState<CommentTarget>()
   const [follow, setFollow] = useState<string>()
   const [artifactStatuses, setArtifactStatuses] = useState<Record<string, ArtifactStatus>>({})
   const stage = useRef<HTMLElement>(null)
@@ -125,6 +126,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   useEffect(() => {
     if (canComment) return
+    setAreaPicker(undefined)
+    setRequest(undefined)
     setThreadTarget(undefined)
   }, [canComment])
 
@@ -144,28 +147,29 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     setFollow(undefined)
   }
 
-  function startRequest(source: RequestSource, selection: string[], opener?: HTMLElement, message = '') {
+  function startRequest(source: RequestSource, selection: string[], opener?: HTMLElement, automatic?: boolean) {
     if (!board || !canComment || requestSending.current) return
     const key = JSON.stringify([source, [...selection].sort()])
     const saved = requestDrafts.current.get(key)
-    setAgentHistory(false)
     setPicker(false)
     setAgentStatus(undefined)
-    if (source.type === 'area' || source.type === 'selection') interruptFollow()
-    // A free pin captures only what intersects its point, without opening the area picker.
-    const point = source.type === 'post' && !selection.length ? source.point : undefined
-    const region = point ? { x: point.x - .5, y: point.y - .5, w: 1, h: 1 } : undefined
-    const draft = saved && (source.type !== 'post' || saved.attempt) ? saved : {
-      context: observeRequest(board, selection, artifactStatuses, sync.pending || !!gestures.objectDraft.length, region),
-      message, target: saved?.target ?? '',
-    }
-    requestDrafts.current.set(key, draft)
-    setRequest({ key, source, opener, draft })
+    updateRequest(key, saved ?? newRequestDraft(selection))
+    setRequest({ key, source, opener, automatic: automatic && !saved })
   }
 
-  function updateRequest(key: string, draft: AgentDraft) {
-    requestDrafts.current.set(key, draft)
-    setRequest(current => current?.key === key ? { ...current, draft } : current)
+  function newRequestDraft(selection: string[], region?: Bounds, message = ''): AgentDraft {
+    return {
+      context: observeRequest(board!, selection, artifactStatuses, sync.pending || !!gestures.objectDraft.length, region),
+      message, target: '',
+    }
+  }
+
+  function updateRequest(key: string, draft?: AgentDraft) {
+    const next = new Map(requestDrafts.current)
+    if (draft) next.set(key, draft)
+    else next.delete(key)
+    requestDrafts.current = next
+    setDrafts(next)
   }
 
   function restoreRequestFocus(opener?: HTMLElement) {
@@ -175,24 +179,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     })
   }
 
-  function closeRequest(current = request, outcome?: RequestStatus, canvasThread?: string) {
+  function closeRequest(current = request, outcome?: RequestStatus) {
     if (!current || (outcome === undefined && requestSending.current)) return
     const drawer = current.source.type === 'review-thread'
       ? reviewOverlay?.querySelector('dialog:has([data-agent-panel])') : null
     if (outcome !== undefined) {
-      requestDrafts.current.delete(current.key)
-      if (canvasThread || outcome === 'expired') sync.refresh()
-      if (current.source.type === 'post' && (openThread || activeRequest.current === current.key)) {
-        sync.clearSubmitted(openThread, current.draft.message)
-      }
+      updateRequest(current.key)
       if (activeRequest.current !== current.key) return
-      if (canvasThread) {
-        if (current.source.type === 'post') {
-          setThreadTarget(undefined)
-        } else closeThreadTarget()
-        setThreadId(canvasThread)
-        setOpenReview(undefined)
-      }
       setAgentStatus({ status: outcome, modal: drawer?.closest(':modal') })
     }
     setRequest(active => active?.key === current.key ? undefined : active)
@@ -226,7 +219,6 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   function inspectComment(objectId: string) {
     setPicker(false)
-    setAgentHistory(false)
     if (local && !boardReviewHeaders(sourceMap.get(objectId)?.review ?? '').Authorization) {
       sync.setNotice(`To comment on HTML, open this canvas with scena board open ${id}`)
       return
@@ -245,11 +237,24 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     if (object?.kind === 'artifact') return inspectComment(object.id)
     const bounds = object && worldBounds(object, sourceMap)
     const revision = object && (artifactStatuses[object.id]?.revision ?? object.revision)
+    openComment({
+      key: requestId(), x: point.x - (bounds?.x ?? 0), y: point.y - (bounds?.y ?? 0),
+      anchor: object?.id, revision, label: object?.text, selection: object ? [object.id] : [],
+    })
+  }
+
+  function openComment(target: CommentTarget) {
+    if (!board || !canComment || requestSending.current) return
     setPicker(false)
-    setAgentHistory(false)
+    setAreaPicker(undefined)
+    setOpenReview(undefined)
     closeThread()
-    setThreadTarget({ x: point.x - (bounds?.x ?? 0), y: point.y - (bounds?.y ?? 0),
-      anchor: object?.id, revision, label: object?.text })
+    const { x, y, selection, region } = target
+    const draft = requestDrafts.current.get(target.key) ?? newRequestDraft(selection,
+      region ?? (!selection.length ? { x: x - .5, y: y - .5, w: 1, h: 1 } : undefined))
+    updateRequest(target.key, draft)
+    sync.editDraft(undefined, draft.message, draft.attempt?.attempt)
+    setThreadTarget(target)
     setTool('select')
   }
 
@@ -297,8 +302,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
   const displayed = clean ? objects.filter(object => object.kind === 'artifact' || object.kind === 'image') : objects
   const threadObjects = objects.filter(object => object.kind === 'thread')
-  const commentItem = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const openThread = threadId && sourceMap.get(threadId) || undefined
+  const firstMessage = openThread?.messages?.[0]
+  const postKey = openThread ? JSON.stringify(['reply', openThread.id, openThread.anchor, firstMessage?.id ?? firstMessage?.text]) : threadTarget?.key
+  useLayoutEffect(() => { activePost.current = postKey }, [postKey])
 
   const threadNumber = openThread ? threadObjects.findIndex(item => item.id === openThread.id) + 1 : undefined
 
@@ -489,30 +496,33 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function closeThreadTarget() {
-    if (threadTarget && sync.readDraft()) {
-      const id = request?.source.type === 'post' && request.draft.attempt?.attempt
-      if (id && requestSending.current) sync.parkPin(id, sync.readDraft())
-      else {
-        const posted = id && source.some(item => item.messages?.some(message => message.id === id))
-        if (!posted && sync.readDraft().trim()) sync.recover(sync.readDraft())
+    if (threadTarget) {
+      const draft = requestDrafts.current.get(threadTarget.key)
+      const attempt = draft?.attempt?.attempt
+      if (draft?.message) {
+        if (attempt && requestSending.current) sync.parkPin(attempt, draft.message)
+        else if (!threadTarget.keepDraft) {
+          const posted = attempt && source.some(item => item.messages?.some(message => message.id === attempt))
+          if (!posted && draft.message.trim() && !attempt) sync.recover(draft.message)
+        }
         sync.editDraft(undefined, '')
       }
+      if (!threadTarget.keepDraft && !attempt) updateRequest(threadTarget.key)
     }
     setThreadTarget(undefined)
   }
 
   function closeThread() {
     closeThreadTarget()
-    if (request?.source.type === 'canvas-thread' || request?.source.type === 'post') setRequest(undefined)
+    setRequest(undefined)
     setThreadId(undefined)
   }
 
   function showThread(thread: CanvasObject, reveal = false) {
     setPicker(false)
-    setAgentHistory(false)
+    setAreaPicker(undefined)
     closeThreadTarget()
-    if (request?.source.type === 'post' ||
-      request?.source.type === 'canvas-thread' && request.draft.context.selection[0] !== thread.id) setRequest(undefined)
+    if (request?.source.type !== 'canvas-thread' || drafts.get(request.key)?.context.selection[0] !== thread.id) setRequest(undefined)
     setThreadId(thread.id)
     if (reveal) {
       const bounds = worldBounds(thread, byId)
@@ -552,7 +562,6 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     if (focused && focus !== artifactId) exitFocus()
     bringArtifactIntoView(artifact)
     setPicker(false)
-    setAgentHistory(false)
     setThreads(false)
     closeThread()
     setOpenReview({ artifact: artifactId, request: { thread: threadId, nonce: requestId() }, fromInbox })
@@ -672,12 +681,30 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     setFollow(undefined)
   }
 
-  function combine() {
-    const target = openThread ?? threadTarget
-    if (!target) return
-    const selection = openThread ? [openThread.id] : target.anchor ? [target.anchor] : []
-    startRequest({ type: 'post', reply: openThread?.id,
-      point: openThread ? undefined : { x: target.x, y: target.y } }, selection, undefined, sync.readDraft(openThread))
+  function commentOnSelection(opener: HTMLButtonElement) {
+    const selection = [...selected].sort()
+    const key = JSON.stringify(['selection', selection])
+    const items = selection.map(id => byId.get(id)!)
+    const item = items.length === 1 ? items[0] : undefined
+    if (item?.kind === 'thread') {
+      showThread(item)
+      return
+    }
+    const bounds = items.map(object => visibleBounds(object, byId))
+    if (item) {
+      const visible = bounds[0]!
+      const world = worldBounds(item, byId)
+      openComment({ key, selection, opener, keepDraft: true,
+        x: visible.x + visible.w - world.x, y: visible.y - world.y, anchor: item.id,
+        revision: artifactStatuses[item.id]?.revision ?? item.revision, label: item.text || (item.kind === 'artifact' ? 'HTML artifact' : undefined) })
+    } else {
+      const left = Math.min(...bounds.map(box => box.x))
+      const top = Math.min(...bounds.map(box => box.y))
+      const right = Math.max(...bounds.map(box => box.x + box.w))
+      const bottom = Math.max(...bounds.map(box => box.y + box.h))
+      openComment({ key, selection, opener, keepDraft: true,
+        x: (left + right) / 2, y: (top + bottom) / 2, label: selection.length + ' objects' })
+    }
   }
 
   function post(text: string) {
@@ -695,6 +722,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       setThreadTarget(undefined)
       setThreadId(thread.id)
     }
+    if (postKey) updateRequest(postKey)
   }
 
   const gridStep = 24 * view.zoom * Math.max(1, 2 ** Math.ceil(Math.log2(.6 / view.zoom)))
@@ -704,31 +732,56 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     '--canvas-inverse-zoom': 1 / view.zoom,
   } as CSSProperties
   const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice || (sync.pending ? 'Saving…' : '')
+  const agentReceipts = useAgentReceipts(board, !capture && (
+    threads && inboxFilters.agentsOnly || !!openThread || !!openReview
+  ), agentStatus)
   const selectedNote = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
   const receipt = agentStatus && <RequestNotice status={agentStatus.status} />
-  const composingPost = request?.source.type === 'post' && request.source.reply === openThread?.id
-  const requestEditor = board && canComment && request && <AgentRequest key={request.key} board={board} session={session}
-    author={name} post={composingPost && request.source.type === 'post' ? {
-      point: request.source.point, reply: !!openThread, onEdit: (text, attempt) => sync.editDraft(openThread, text, attempt),
-    } : undefined}
-    draft={request.draft} update={draft => updateRequest(request.key, typeof draft === 'function'
-      ? draft(requestDrafts.current.get(request.key) ?? request.draft) : draft)} objects={byId} previews={artifactStatuses} view={view} size={size}
-    pending={sync.pending || !!gestures.objectDraft.length} people={collaborators}
-    onClose={() => closeRequest(request)} onSent={(outcome, thread) => closeRequest(request, outcome, thread)} onConflict={sync.refresh}
+  const forwardDraft = request && drafts.get(request.key)
+  const requestEditor = board && canComment && request && forwardDraft && <AgentRequest key={request.key} board={board} session={session}
+    author={name} draft={forwardDraft} update={draft => updateRequest(request.key, typeof draft === 'function'
+      ? draft(requestDrafts.current.get(request.key) ?? forwardDraft) : draft)}
+    objects={byId} previews={artifactStatuses} pending={sync.pending || !!gestures.objectDraft.length} people={collaborators}
+    onClose={() => closeRequest(request)} onSent={outcome => closeRequest(request, outcome)} onConflict={sync.refresh}
+    onWorking={working => { requestSending.current = working }}
+    automatic={request.automatic}
+    reviewSource={request.source.type === 'review-thread' ? { review: request.source.review, thread: request.source.thread } : undefined} />
+  const commentDraft = board && postKey && (drafts.get(postKey) ?? newRequestDraft(
+    openThread ? [openThread.id] : threadTarget!.selection, threadTarget?.region, sync.readDraft(openThread)))
+  const canvasComposer = board && canComment && postKey && commentDraft && (openThread?.messages?.length ?? 0) < 256 &&
+    <AgentRequest key={postKey} board={board} session={session} author={name}
+    post={{ reply: !!openThread, onPost: post, onEdit: (text, attempt) => sync.editDraft(openThread, text, attempt),
+      point: threadTarget && threadTarget.selection.length < 2 ? { x: threadTarget.x, y: threadTarget.y } : undefined }}
+    publicContext={!!threadTarget && !threadTarget.anchor && (threadTarget.selection.length > 1 || !!threadTarget.region)}
+    draft={commentDraft} update={draft => updateRequest(postKey, typeof draft === 'function'
+      ? draft(requestDrafts.current.get(postKey) ?? commentDraft) : draft)}
+    objects={byId} previews={artifactStatuses} pending={sync.pending || !!gestures.objectDraft.length} people={collaborators}
+    onClose={closeThread} onConflict={sync.refresh}
+    onSent={(outcome, thread) => {
+      const submitted = requestDrafts.current.get(postKey)
+      updateRequest(postKey)
+      sync.clearSubmitted(openThread, submitted?.message ?? commentDraft.message)
+      sync.refresh()
+      if (activePost.current !== postKey) return
+      if (thread) {
+        setThreadTarget(undefined)
+        setThreadId(thread)
+        setOpenReview(undefined)
+      } else if (outcome === 'expired') setThreadTarget(undefined)
+      setAgentStatus({ status: outcome })
+    }}
     onWorking={(working, attempt) => {
       requestSending.current = working
-      if (working || !attempt || request.source.type !== 'post' || request.source.reply) return
-      const saved = requestDrafts.current.get(request.key)
-      if (saved?.feedback?.kind === 'retry') {
+      if (working || !attempt || openThread) return
+      const saved = requestDrafts.current.get(postKey)
+      if (saved?.feedback?.kind === 'retry' && activePost.current !== postKey) {
         sync.checkPin(attempt)
         sync.refresh()
       } else sync.finishPin(attempt, !saved)
-    }}
-    onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
-    reviewSource={request.source.type === 'review-thread' ? { review: request.source.review, thread: request.source.thread } : undefined}
-    threadLabel={composingPost ? 'Canvas comment' : request.source.type === 'canvas-thread' ? `Canvas thread #${threadNumber}` :
-      request.source.type === 'review-thread' ? 'Review thread' : undefined} />
+    }} />
+  const area = threadTarget?.region
+  const areaMark = area && screenPoint(area, view)
 
   return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined}>
     {!capture && <header className="canvas-header">
@@ -742,20 +795,20 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       <div className="canvas-header-actions">
         {focused && <button ref={exitFocusButton} type="button" className={buttonClass} data-ui
           aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
-        {canComment && !focused && <button type="button" title="Select area for agent" aria-label="Select area for agent" className={buttonClass + ' canvas-send'}
-          aria-expanded={request?.source.type === 'area'} onClick={event => {
+        {canComment && !focused && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
+          aria-expanded={!!(areaPicker || area)} onClick={event => {
+            if (requestSending.current) return
             interruptFollow()
             setOpenPreview(undefined)
+            setOpenReview(undefined)
+            setPicker(false)
+            closeThread()
             gestures.reset()
-            startRequest({ type: 'area' }, [], event.currentTarget)
-          }}><Send /><span>Send area</span></button>}
-        {canComment && !focused && <button type="button" ref={historyButton} className={buttonClass + ' canvas-send'}
-          aria-label="Recent requests" title="Recent requests" aria-expanded={agentHistory} onClick={() => { setPicker(false); setAgentHistory(!agentHistory) }}>
-          <History /><span>Requests</span>
-        </button>}
+            setAreaPicker(event.currentTarget)
+          }}><MessageSquarePlus /><span>Comment area</span></button>}
         {board?.manage_access && session && <CanvasAccess board={id} session={session} />}
         {!focused && !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
-          aria-expanded={picker} onClick={() => { setAgentHistory(false); setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
+          aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
       </div>
     </header>}
 
@@ -783,17 +836,19 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           capture={capture} boardId={id} boardRole={board?.role}
           session={session} scale={focused && openPreview === object.id ? 1 : view.zoom}
           reviewPanel={{
-            open: openReview?.artifact === object.id && !picker && !agentHistory,
+            open: openReview?.artifact === object.id && !picker,
             request: openReview?.artifact === object.id ? openReview.request : undefined,
-            overlay: reviewOverlay, inbox: threads || agentHistory,
+            overlay: reviewOverlay, inbox: threads,
             onOpen: () => {
               setThreads(false)
               setPicker(false)
-              setAgentHistory(false)
               closeThread()
               setOpenReview(current => current?.artifact === object.id ? current : { artifact: object.id })
             },
-            onClose: () => setOpenReview(current => current?.artifact === object.id ? undefined : current),
+            onClose: () => {
+              setOpenReview(current => current?.artifact === object.id ? undefined : current)
+              setRequest(current => current?.source.type === 'review-thread' && current.source.artifact === object.id ? undefined : current)
+            },
             onReveal: peekUnderDrawer => bringArtifactIntoView(object, peekUnderDrawer),
             onReturn: () => {
               if (openReview?.artifact !== object.id || !openReview.fromInbox) return false
@@ -808,12 +863,14 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             },
           }}
           commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
-          onSendReview={canComment ? (threadId, text, opener) => {
+          onSendReview={canComment && (!local || boardReviewHeaders().Authorization) ? (threadId, opener, automatic) => {
             if (object.review) startRequest({ type: 'review-thread', thread: threadId, artifact: object.id, review: object.review },
-              [object.id], opener, text.slice(0, 2000))
+              [object.id], opener, automatic)
           } : undefined}
           agentRequest={request?.source.type === 'review-thread' && request.source.artifact === object.id && requestEditor ?
             { thread: request.source.thread, editor: requestEditor } : undefined}
+          reviewRequestStatus={board && object.review ? thread =>
+            <ThreadRequestStatus board={board.id} receipts={receiptsForThread(agentReceipts.receipts, { review: object.review!, thread })} /> : undefined}
           onComment={canComment ? () => inspectComment(object.id) : undefined}
           selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
           onFocus={button => {
@@ -864,14 +921,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
     {!capture && <>
       {images.feedback}
-      {request && (request.source.type === 'selection' || request.source.type === 'area') && requestEditor}
-      {board && canComment && agentHistory && <AgentHistory board={board}
-        hasThread={(artifact, id) => !!reviewSnapshots[artifact]?.threads.some(thread => thread.thread === id)}
-        onReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
-        onThread={thread => { setOpenReview(undefined); setThreads(true); showThread(thread, true) }} onClose={() => {
-        setAgentHistory(false)
-        restoreRequestFocus(historyButton.current ?? undefined)
-      }} />}
+      {areaPicker && <RegionPicker view={view} cancel={() => {
+        setAreaPicker(undefined)
+        restoreRequestFocus(areaPicker)
+      }} choose={region => openComment({
+        key: requestId(), x: region.x + region.w / 2, y: region.y + region.h / 2,
+        selection: [], region, label: 'Selected area', opener: areaPicker,
+      })} />}
+      {area && areaMark && <div className="agent-area-mark agent-area-confirmed" aria-hidden="true"
+        style={{ left: areaMark.x, top: `calc(var(--canvas-bar-height) + ${areaMark.y}px)`,
+          width: area.w * view.zoom, height: area.h * view.zoom }} />}
       {agentStatus?.modal ? createPortal(<div className="agent-thread-notice" role="status">{receipt}</div>, agentStatus.modal)
         : <div className="agent-notice" role="status">{receipt && <span>{receipt}</span>}</div>}
       {!board && <div className="canvas-empty" role={sync.access ? 'alert' : 'status'}>
@@ -898,15 +957,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           const object = byId.get(id)!
           return clippedBounds(object, byId) ?? visibleBounds(object, byId)
         })}>
-        {commentItem && ['note', 'draw', 'text', 'rect', 'image', 'ellipse', 'diamond'].includes(commentItem.kind) &&
-          <button type="button" aria-label="Comment on selection" title="Comment on selection" className={buttonClass}
-            onClick={() => {
-              const bounds = visibleBounds(commentItem, byId)
-              addThread({ x: bounds.x + bounds.w, y: bounds.y }, commentItem)
-            }}><MessageSquarePlus /></button>}
-        <button type="button" aria-label="Send to agent" title="Send to agent" className={buttonClass + ' canvas-selection-send'}
-          aria-expanded={request?.source.type === 'selection'} onClick={event => startRequest({ type: 'selection' }, selected, event.currentTarget)}>
-          <Send aria-hidden="true" /></button>
+        <button type="button" aria-label="Comment on selection" title="Comment on selection" className={buttonClass}
+          onClick={event => commentOnSelection(event.currentTarget)}><MessageSquarePlus aria-hidden="true" /></button>
         {canEdit && nonThreadSelection && <>
         <div className="canvas-divider" aria-hidden="true" />
         <SelectionTools ids={selected} objects={byId} update={sync.update} />
@@ -943,21 +995,29 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <button className={buttonClass} type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}><Plus /></button>
         <button className={buttonClass} type="button" aria-label="Fit canvas" title="Fit canvas (0)" onClick={fit}><Maximize /></button>
         <div className="canvas-divider" aria-hidden="true" />
-        <button ref={inboxButton} className={buttonClass} type="button" aria-label="Threads" title="Threads" aria-expanded={threads && !agentHistory && !picker}
-          onClick={() => { setAgentHistory(false); setPicker(false); setOpenReview(undefined); setThreads(!threads || picker || agentHistory); closeThread() }}><MessagesSquare /></button>
+        <button ref={inboxButton} className={buttonClass} type="button" aria-label="Threads" title="Threads" aria-expanded={threads && !picker}
+          onClick={() => { setPicker(false); setOpenReview(undefined); setThreads(!threads || picker); closeThread() }}><MessagesSquare /></button>
       </div>}
       {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
-      {board && threads && !openThread && !threadTarget && <CanvasInbox filters={inboxFilters} board={board} threads={threadObjects} reviewThreads={reviewThreads}
+      {board && threads && !openThread && !threadTarget && <CanvasInbox filters={inboxFilters} board={board} threads={threadObjects} reviewThreads={reviewThreads} agentReceipts={agentReceipts}
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onClose={() => setThreads(false)} />}
-      {(openThread || canComment && threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}
-        onCombine={canComment && (!local || boardReviewHeaders().Authorization) ? combine : undefined}
-        onSend={canComment && !composingPost ? (thread, opener) => startRequest({ type: 'canvas-thread' }, [thread.id], opener) : undefined}
-        agentRequest={composingPost || request?.source.type === 'canvas-thread' && request.draft.context.selection[0] === openThread?.id ? requestEditor : undefined}
+      {(openThread || canComment && threadTarget) && <ThreadPanel key={postKey} thread={openThread}
+        onSend={canComment && (!local || boardReviewHeaders().Authorization) ? (thread, opener) => {
+          if (requestEditor && request?.source.type === 'canvas-thread') closeRequest(request)
+          else startRequest({ type: 'canvas-thread' }, [thread.id], opener)
+        } : undefined}
+        agentRequest={request?.source.type === 'canvas-thread' && forwardDraft?.context.selection[0] === openThread?.id ? requestEditor : undefined}
+        requestStatus={board && openThread && <ThreadRequestStatus board={board.id}
+          receipts={receiptsForThread(agentReceipts.receipts, { canvasThread: openThread.id })} />}
+        composer={canvasComposer}
+        aboveSpace={areaMark && areaMark.y >= size.h / 2 ? areaMark.y - 24 : undefined}
         number={threadNumber} onBack={threads ? closeThread : undefined}
         target={threadTarget} canComment={canComment} staleRevision={!!openThread && staleRevision(openThread)}
-        draft={sync.readDraft(openThread)} onDraft={text => sync.editDraft(openThread, text)}
-        onClose={closeThread} onPost={post}
+        onClose={() => {
+          closeThread()
+          if (threadTarget?.opener) restoreRequestFocus(threadTarget.opener)
+        }}
         rights={openThread ? board?.discussion_access?.[openThread.id] : undefined}
         onDelete={index => {
           if (!openThread) return
