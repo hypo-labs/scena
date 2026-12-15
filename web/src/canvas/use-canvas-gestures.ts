@@ -57,6 +57,20 @@ function localPoint(event: ReactPointerEvent<HTMLElement>): Point {
   return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
 }
 
+function constrain(active: Gesture, end: Point, shift: boolean) {
+  if (!shift || active.kind !== 'ink') return end
+  const dx = end.x - active.start.x
+  const dy = end.y - active.start.y
+  if (['rect', 'ellipse', 'diamond'].includes(active.tool)) {
+    const side = Math.max(Math.abs(dx), Math.abs(dy))
+    return { x: active.start.x + (dx < 0 ? -side : side), y: active.start.y + (dy < 0 ? -side : side) }
+  }
+  if (active.tool !== 'line' && active.tool !== 'arrow') return end
+  const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4)
+  const length = Math.hypot(dx, dy)
+  return { x: active.start.x + length * Math.cos(angle), y: active.start.y + length * Math.sin(angle) }
+}
+
 function mark(gesture: Extract<Gesture, { kind: 'ink' }>, end: Point, to?: string, attach = false): CanvasObject {
   const { id, start, from, tool, attachment } = gesture
   const bounds = rectFrom(start, end)
@@ -288,7 +302,7 @@ export function useCanvasGestures(options: GestureOptions) {
             if (active.points.length < 2048 && distance(active.points.at(-1) ?? next, next) > 0.5 / camera.zoom) active.points.push(next)
           }
         }
-        setMarkDraft(mark(active, world))
+        setMarkDraft(mark(active, constrain(active, world, event.shiftKey)))
     }
   }
 
@@ -301,7 +315,7 @@ export function useCanvasGestures(options: GestureOptions) {
     const active = gesture.current
     if (!active || active.pointer !== event.pointerId) return
     const point = localPoint(event)
-    const end = worldPoint(point, camera)
+    const end = constrain(active, worldPoint(point, camera), event.shiftKey)
     if (active.moved || active.kind !== 'move' && active.kind !== 'pick' && active.kind !== 'marquee') lastClick.current = undefined
     if (!active.moved && (active.kind === 'move' || active.kind === 'pick' || active.kind === 'marquee') &&
       !event.shiftKey && !event.ctrlKey && !event.metaKey) {

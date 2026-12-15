@@ -90,3 +90,58 @@ test('drops a bitmap, reloads, duplicates and pastes without embedding binary da
     expect((await request.post(api + '/images', { headers: { 'Content-Type': 'image/png' }, data: Buffer.from('not png') })).status()).toBe(400)
   })
 })
+
+test('keeps the original image of a submitted frame after the frame is deleted', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const png = await page.screenshot()
+    const uploaded = await request.post(api + '/images', { data: png, headers: { 'Content-Type': 'image/png' } })
+    const { image } = await uploaded.json()
+    const frame = { id: 'checkout', kind: 'frame', text: 'Checkout', x: 0, y: 0, w: 500, h: 500 }
+    const icon = { id: 'button', kind: 'image', image, frame: frame.id, x: 20, y: 30, w: 50, h: 50 }
+    const saved = await request.post(api, { data: { version: board.version, put: [frame, icon] } })
+    expect(saved.ok()).toBeTruthy()
+    const { version } = await saved.json()
+    const sent = await request.post(api + '/requests', { data: {
+      version, selection: [frame.id], attempt: 'e505f0e8-f9d9-47af-9d41-ed9e1f63b39a',
+    } })
+    expect(sent.status()).toBe(202)
+    const receipt = await sent.json()
+    expect((await request.post(api, { data: { version, remove: [frame.id, icon.id] } })).ok()).toBeTruthy()
+    expect((await request.get(api + '/images/' + image)).status()).toBe(404)
+    const frozen = api + '/requests/' + receipt.id + '/images/'
+    expect(await (await request.get(frozen + image)).body()).toEqual(png)
+    expect((await request.get(frozen + '0'.repeat(64))).status()).toBe(404)
+  })
+})
+
+test('supports constrained shapes, styles, keyboard nudge and alignment', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const snapshot = async () => (await (await request.get(api)).json()).objects
+    await page.goto(origin + '/boards/' + board.id)
+    const tool = (name: string) => page.getByRole('button', { name, exact: true })
+    await tool('Diamond').click()
+    await page.keyboard.down('Shift')
+    await page.mouse.move(250, 240)
+    await page.mouse.down()
+    await page.mouse.move(390, 315, { steps: 4 })
+    await page.mouse.up()
+    await page.keyboard.up('Shift')
+    await tool('Fill shape').click()
+    await tool('Dashed stroke').click()
+    await page.getByLabel('Stroke width').selectOption('5')
+    await expect.poll(snapshot).toMatchObject([{ kind: 'diamond', w: 140, h: 140, filled: true, dashed: true, stroke: 5 }])
+    const [initial] = await snapshot()
+    await tool('Select').click()
+    await page.keyboard.press('Shift+ArrowRight')
+    await expect.poll(async () => (await snapshot())[0].x).toBe(initial.x + 10)
+    await page.keyboard.press('Control+d')
+    await expect.poll(snapshot).toHaveLength(2)
+    await page.keyboard.press('Control+a')
+    await tool('Align left').click()
+    await expect.poll(async () => new Set((await snapshot()).map((i: { x: number }) => i.x)).size).toBe(1)
+    await page.reload()
+    await expect(page.locator('polygon[stroke-width="5"][stroke-dasharray]')).toHaveCount(2)
+  })
+})

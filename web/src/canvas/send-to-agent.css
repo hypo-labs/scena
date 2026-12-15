@@ -33,3 +33,5 @@
 .canvas-header-actions .canvas-send { width: auto; gap: 6px; padding-inline: 10px; font-size: .87rem; font-weight: 600; }
 .canvas-send[data-selected] { background: var(--margin-hover); color: var(--margin-rust); }
 @media (max-width: 900px) { .canvas-send span { display: none; } }
+.agent-delivery { color: var(--margin-muted); font-size: .815rem; }
+.agent-request details div { flex-wrap: wrap; overflow-wrap: anywhere; }

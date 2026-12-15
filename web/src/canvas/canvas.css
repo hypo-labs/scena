@@ -492,3 +492,17 @@
   .canvas-header h1 { flex: 1; min-width: 0; }
   .canvas-people:not(:has([data-agent])) { max-width: 40px; }
 }
+.canvas-arrange { align-items: center; max-width: calc(100vw - 28px); overflow-x: auto; scrollbar-width: thin; }
+.canvas-arrange select { height: 32px; border: 1px solid var(--canvas-hairline); border-radius: 6px; padding-inline: 5px; font-size: .815rem; }
+.canvas-arrange button[aria-pressed=true] { color: var(--margin-on-action); background: var(--margin-action); }
+.canvas-color { display: grid; padding-inline: 6px; place-items: center; }
+.canvas-arrange .canvas-color input { width: 25px; height: 25px; border: 0; padding: 0; cursor: pointer; }
+.canvas-color input::-webkit-color-swatch-wrapper { padding: 0; }
+.canvas-color input::-webkit-color-swatch { border-radius: 50%; border: 1px solid var(--canvas-hairline); }
+.canvas-object .canvas-text-content, .canvas-object textarea { font-size: var(--object-font-size, 1.15rem); }
+.canvas-cursor[data-left] span { position: absolute; right: 100%; }
+.canvas-cursor[data-above] span { margin-top: -22px; }
+.canvas-cursor span { display: inline-block; text-overflow: ellipsis; }
+.canvas-cursor span svg { display: inline; margin-right: 4px; }
+.canvas-person .agent-busy { inset: -4px; width: 37px; height: 37px; stroke-width: 2px; }
+.canvas-stage:is([data-tool="line"],[data-tool="diamond"],[data-tool="frame"]) { cursor: crosshair; }

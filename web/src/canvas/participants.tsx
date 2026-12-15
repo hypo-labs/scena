@@ -25,7 +25,7 @@ export function Participants({ people, follow, toggle }: {
     {people.map(person => {
       const following = follow === person.session
       const name = personName(person)
-      const activity = person.activity || (person.selection?.length ? 'Selection shared' : 'Connected')
+      const activity = person.activity || (person.listening ? 'Listening for requests' : person.selection?.length ? 'Selection shared' : 'Connected')
       const action = (following ? 'Stop following ' : 'Follow ') + name
       return <button type="button" key={person.session} className="canvas-person" data-agent={person.agent || undefined}
         aria-pressed={following} disabled={!person.camera && !person.agent}

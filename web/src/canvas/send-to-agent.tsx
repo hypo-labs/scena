@@ -11,7 +11,7 @@ import { shareHeaders, shared } from './share'
 import './send-to-agent.css'
 
 type Context = { selection: string[], region?: Bounds }
-type Receipt = Context & { id: string, created_at: string, acknowledged_at?: string }
+type Receipt = Context & { sender_name?: string, sent_by_you?: boolean, id: string, created_at: string, acknowledged_at?: string }
 
 function RegionPicker({ view, cancel, choose }: {
   view: Camera, cancel: () => void, choose: (region: Bounds) => void
@@ -44,15 +44,15 @@ function RegionPicker({ view, cancel, choose }: {
   </div>
 }
 
-export function AgentRequest({ board, session, context, view, pending, people, onClose }: {
-  board: Board, session?: Session, context: Context, view: Camera, pending: boolean, people: Presence[], onClose: () => void
+export function AgentRequest({ board, session, context, view, pending, people, initialMessage, onClose }: {
+  initialMessage?: string, board: Board, session?: Session, context: Context, view: Camera, pending: boolean, people: Presence[], onClose: () => void
 }) {
   const api = '/api/boards/' + encodeURIComponent(board.id) + '/requests'
   const dialog = useRef<HTMLDialogElement>(null)
   const [area, setArea] = useState(context)
   const [picking, setPicking] = useState(false)
   const [target, setTarget] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(initialMessage ?? '')
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
   const [sent, setSent] = useState<Receipt>()
@@ -60,6 +60,10 @@ export function AgentRequest({ board, session, context, view, pending, people, o
   const [version, setVersion] = useState(board.version)
   const attempt = useRef<{ key: string, id: string } | undefined>(undefined)
   const agents = people.filter(person => person.can_receive)
+  const listener = agents.find(agent => agent.listening)
+  const destination = session ? 'My account queue' : shared ? "Owner’s board queue" : 'Board queue'
+  const receiver = agents.find(agent => agent.session === target)
+  const live = target ? receiver?.listening : listener
   const missing = area.selection.some(id => !board.objects.some(object => object.id === id))
   const unavailable = target && !agents.some(person => person.session === target)
   const current = sent && (receipts?.find(item => item.id === sent.id) ?? sent)
@@ -124,20 +128,22 @@ export function AgentRequest({ board, session, context, view, pending, people, o
         <ReviewButton type="button" aria-label="Close" onClick={onClose}><X size={17} /></ReviewButton></header>
       {current ? <>
         <p role="status">{current.acknowledged_at ? 'Acknowledged by agent' : 'Request queued'}</p>
-        <p>{target ? 'This request is for the selected session.' : 'An agent can pick up this request from the board queue.'}</p>
+        <p>{live ? 'The dispatcher delivers one request at a time.' : 'The request stays in the queue until an agent picks it up.'}</p>
         <footer><ReviewButton type="button" primary onClick={onClose}>Done</ReviewButton></footer>
       </> : <>
         <div className="agent-context">
           <span>{area.region ? 'Selected area' : count ? count + (count === 1 ? ' object' : ' objects') : 'No selection'}</span>
-          <ReviewButton type="button" disabled={working} onClick={() => setPicking(true)}><Scan size={16} />Select area</ReviewButton>
+          {!initialMessage && <ReviewButton type="button" disabled={working} onClick={() => setPicking(true)}><Scan size={16} />Select area</ReviewButton>}
         </div>
         {(agents.length > 0 || target) && <label>Recipient
           <select value={target} disabled={working} onChange={event => setTarget(event.target.value)}>
-            <option value="">Board queue</option>
-            {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)}</option>)}
+            <option value="">{destination}{listener ? ' · ' + personName(listener) + ' listening' : ''}</option>
+            {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)} · {agent.listening ? "Listening" : "Session queue"}</option>)}
             {unavailable && <option value={target}>Session ended</option>}
           </select>
         </label>}
+        <p className="agent-delivery">{live ? 'Automatic delivery to ' + personName(receiver ?? listener!) :
+          (target ? 'Session queue' : destination) + ' · Requires a watcher or manual pickup'}</p>
         <label>What should the agent do?
           <textarea autoFocus value={message} disabled={working} onChange={event => setMessage(event.target.value)}
             maxLength={2000} rows={3} placeholder="Add a message (optional)"
@@ -152,7 +158,7 @@ export function AgentRequest({ board, session, context, view, pending, people, o
       {!!receipts?.length && <details><summary>Recent requests · {receipts.filter(item => !item.acknowledged_at).length} pending</summary>
         {receipts.slice(0, 10).map(item => <div key={item.id}>
           {item.acknowledged_at ? <Check size={15} /> : <Clock3 size={15} />}
-          {item.acknowledged_at ? 'Acknowledged' : 'Queued'} · {item.region ? 'Area' : item.selection.length + ' selected'}
+          {item.sender_name || (item.sent_by_you ? 'You' : 'Guest')} · {item.acknowledged_at ? 'Acknowledged' : 'Queued'} · {item.region ? 'Area' : item.selection.length + ' selected'}
           <time>{new Date(item.created_at).toLocaleTimeString()}</time></div>)}
       </details>}
     </form>

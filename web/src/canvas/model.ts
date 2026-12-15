@@ -17,6 +17,10 @@ export type CanvasObject = Bounds & {
   text?: string
   points?: [number, number][]
   color?: string
+  filled?: boolean
+  dashed?: boolean
+  stroke?: number
+  font_size?: number
   from?: string
   to?: string
   anchor?: string
@@ -35,6 +39,7 @@ export type Presence = {
   selection?: string[]
   camera?: Camera
   agent_label?: string
+  listening?: boolean
   can_receive?: boolean
   busy?: boolean
   activity?: string
@@ -75,6 +80,9 @@ function validObject(value: unknown): value is CanvasObject {
     [value.review, value.text, value.color, value.from, value.to, value.anchor, value.frame, value.group, value.revision]
       .every(item => item === undefined || typeof item === 'string') &&
     (value.kind === 'image' ? typeof value.image === 'string' && /^[0-9a-f]{64}$/.test(value.image) : value.image === undefined) &&
+    (value.filled === undefined || typeof value.filled === 'boolean') &&
+    (value.dashed === undefined || typeof value.dashed === 'boolean') &&
+    (value.stroke === undefined || finite(value.stroke)) && (value.font_size === undefined || finite(value.font_size)) &&
     (value.points === undefined || Array.isArray(value.points) && value.points.every(pair)) &&
     (value.messages === undefined || Array.isArray(value.messages) && value.messages.every(message)) &&
     (value.resolved === undefined || typeof value.resolved === 'boolean')

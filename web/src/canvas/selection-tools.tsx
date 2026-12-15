@@ -1,0 +1,63 @@
+import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
+  AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, PaintBucket,
+  SquareDashed, ZoomIn } from 'lucide-react'
+import { movingObjects } from './structure'
+import { visibleBounds } from './geometry'
+import type { CanvasObject } from './model'
+
+const axes = [
+  ['x', 0, 'Align left', AlignHorizontalJustifyStart], ['x', .5, 'Align centers horizontally', AlignHorizontalJustifyCenter],
+  ['x', 1, 'Align right', AlignHorizontalJustifyEnd], ['y', 0, 'Align top', AlignVerticalJustifyStart],
+  ['y', .5, 'Align centers vertically', AlignVerticalJustifyCenter], ['y', 1, 'Align bottom', AlignVerticalJustifyEnd],
+] as const
+
+export function SelectionTools({ ids, objects, update, zoom }: {
+  ids: string[], objects: Map<string, CanvasObject>, update: (objects: CanvasObject[]) => void, zoom: () => void
+}) {
+  const roots = movingObjects(ids, objects)
+  const items = ids.flatMap(id => objects.get(id) ?? [])
+  const colored = items.filter(item => !['artifact', 'frame', 'image', 'thread'].includes(item.kind))
+  const marks = colored.filter(item => item.kind !== 'note' && item.kind !== 'text')
+  const shapes = marks.filter(item => ['ellipse', 'rect', 'diamond'].includes(item.kind))
+  const strokes = marks.filter(item => item.kind !== 'draw')
+  const text = colored.filter(item => item.kind === 'text' || item.kind === 'note')
+  const representative = colored[0]
+  const fill = shapes[0]?.filled ?? false
+  const dashed = strokes[0]?.dashed ?? false
+  const alignable = roots.length > 1 && roots.every(item => !item.group && !item.from && !item.to && item.kind !== 'thread')
+
+  function align(axis: 'x' | 'y', fraction: number) {
+    const size = axis === 'x' ? 'w' : 'h'
+    const boxes = roots.map(item => visibleBounds(item, objects))
+    const lower = Math.min(...boxes.map(box => box[axis]))
+    const upper = Math.max(...boxes.map(box => box[axis] + box[size]))
+    const target = lower + (upper - lower) * fraction
+    update(roots.map((item, i) => {
+      const bounds = boxes[i]!
+      return { ...item, [axis]: item[axis] + target - bounds[axis] - bounds[size] * fraction }
+    }))
+  }
+
+  return <>
+    <button type="button" aria-label="Zoom to selection" title="Zoom to selection (Shift+2)" onClick={zoom}><ZoomIn /></button>
+    {representative && <label className="canvas-color" title="Color">
+      <input type="color" aria-label={representative.kind === 'note' ? 'Sticky note color' : 'Color'}
+        value={representative.color ?? (representative.kind === 'note' ? '#ffcf4a' : '#593628')}
+        onChange={event => update(colored.map(item => ({ ...item, color: event.target.value })))} />
+    </label>}
+    {!!marks.length && <select aria-label="Stroke width" title="Stroke width" value={marks[0]?.stroke ?? 2.5}
+      onChange={event => update(marks.map(item => ({ ...item, stroke: Number(event.target.value) })))}>
+      <option value="1">Thin</option><option value="2.5">Medium</option><option value="5">Thick</option>
+    </select>}
+    {!!text.length && <select aria-label="Font size" title="Font size" value={text[0]?.font_size ?? 18}
+      onChange={event => update(text.map(item => ({ ...item, font_size: Number(event.target.value) })))}>
+      {[14, 18, 24, 32, 48].map(size => <option value={size} key={size}>{size} px</option>)}
+    </select>}
+    {!!shapes.length && <button type="button" aria-label="Fill shape" title="Fill shape" aria-pressed={fill}
+      onClick={() => update(shapes.map(item => ({ ...item, filled: !fill })))}><PaintBucket /></button>}
+    {!!strokes.length && <button type="button" aria-label="Dashed stroke" title="Dashed stroke" aria-pressed={dashed}
+      onClick={() => update(strokes.map(item => ({ ...item, dashed: !dashed })))}><SquareDashed /></button>}
+    {alignable && axes.map(([axis, fraction, label, Icon]) => <button key={label} type="button" aria-label={label}
+      title={label} onClick={() => align(axis, fraction)}><Icon /></button>)}
+  </>
+}

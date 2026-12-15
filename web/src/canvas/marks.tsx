@@ -12,28 +12,31 @@ function markColor(color?: string) {
 
 function Freehand({ object, bounds }: { object: CanvasObject, bounds: Bounds }) {
   const points = (object.points ?? []).map(([x, y]) => [x + bounds.x, y + bounds.y])
-  const outline = getStroke(points, { size: 5, thinning: 0.55, smoothing: 0.6, streamline: 0.5, last: true })
+  const outline = getStroke(points, { size: 2 * (object.stroke ?? 2.5), thinning: 0.55, smoothing: 0.6, streamline: 0.5, last: true })
   const data = outline.length ? 'M' + outline.map(point => point.join(',')).join(' L') + ' Z' : ''
   return <path stroke="#fff" strokeOpacity=".8" strokeWidth={2} strokeLinejoin="round" paintOrder="stroke" fill={markColor(object.color)} d={data} />
 }
 
 // Keep the ink legible on dark HTML without changing the shared mark color.
-function outlined(shape: ReactElement<SVGProps<SVGElement>>, color: string) {
+function outlined(shape: ReactElement<SVGProps<SVGElement>>, object: CanvasObject) {
+  const color = markColor(object.color)
+  const width = object.stroke ?? 2.5
+  const strokeDasharray = object.dashed ? '9 6' : undefined
   return <>
-    {cloneElement(shape, { stroke: '#fff', strokeWidth: 4.5, strokeOpacity: .8, pointerEvents: 'none' })}
-    {cloneElement(shape, { stroke: color, strokeWidth: 2.5 })}
+    {cloneElement(shape, { stroke: '#fff', strokeWidth: width + 2, strokeDasharray, fill: 'none', strokeOpacity: .8, pointerEvents: 'none' })}
+    {cloneElement(shape, { stroke: color, strokeWidth: width, strokeDasharray,
+      ...(object.filled && !line(object) ? { fill: color, fillOpacity: .24 } : {}) })}
   </>
 }
 
 function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, CanvasObject> }) {
   const bounds = worldBounds(object, objects)
   const { x, y, w, h } = bounds
-  const color = markColor(object.color)
   if (line(object)) {
     const [start, end] = lineEnds(object, bounds, objects)
     if (object.kind === 'line') {
       const d = `M${start.x} ${start.y} L${end.x} ${end.y}`
-      return <g strokeLinecap="round"><path className="canvas-line-hit" d={d} />{outlined(<path d={d} />, color)}</g>
+      return <g strokeLinecap="round"><path className="canvas-line-hit" d={d} />{outlined(<path d={d} />, object)}</g>
     }
     const dx = end.x - start.x
     const dy = end.y - start.y
@@ -45,14 +48,14 @@ function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, 
     return <g fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path className="canvas-line-hit" d={`M${start.x} ${start.y} L${end.x} ${end.y}`} />
       {outlined(<path
-        d={`M${start.x} ${start.y} L${end.x} ${end.y} M${tail.x + uy * cap * .5} ${tail.y - ux * cap * .5} L${end.x} ${end.y} L${tail.x - uy * cap * .5} ${tail.y + ux * cap * .5}`} />, color)}
+        d={`M${start.x} ${start.y} L${end.x} ${end.y} M${tail.x + uy * cap * .5} ${tail.y - ux * cap * .5} L${end.x} ${end.y} L${tail.x - uy * cap * .5} ${tail.y + ux * cap * .5}`} />, object)}
     </g>
   }
   if (object.kind === 'draw') return <Freehand object={object} bounds={bounds} />
   if (object.kind === 'diamond') return outlined(<polygon fill="transparent"
-    points={`${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}`} />, color)
-  if (object.kind === 'rect') return outlined(<rect x={x} y={y} width={w} height={h} rx={4} fill="transparent" />, color)
-  return outlined(<ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="transparent" />, color)
+    points={`${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}`} />, object)
+  if (object.kind === 'rect') return outlined(<rect x={x} y={y} width={w} height={h} rx={4} fill="transparent" />, object)
+  return outlined(<ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="transparent" />, object)
 }
 
 export function MarkLayer({ objects, byId, draft, moving, staleRevision }: {
@@ -96,6 +99,8 @@ export function TextCard({ object, bounds, selected, editing, staleRevision, can
   return <article className={'canvas-object ' + (note ? 'canvas-note' : 'canvas-text')}
     data-kind={object.kind} data-object={object.id} data-selected={selected || undefined}
     style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath,
+      ...object.font_size && { '--object-font-size': object.font_size + 'px' },
+      color: !note && object.color ? markColor(object.color) : undefined,
       backgroundColor: note && object.color ? `color-mix(in srgb, ${object.color} 45%, #fff9e9)` : undefined }}>
     {editing ? <textarea data-ui aria-label={note ? 'Edit sticky note' : 'Edit text'} autoFocus maxLength={4000}
       defaultValue={object.text} onBlur={event => onSave(event.currentTarget.value)}

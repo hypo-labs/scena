@@ -114,10 +114,21 @@ export function frameContents(frame: CanvasObject, objects: Objects) {
   return Array.from(contents.values())
 }
 
-export function frameSelection(ids: string[], objects: Objects) {
+function frameCandidates(ids: string[], objects: Objects) {
   const selected = [...new Set(ids.flatMap(id => selectionUnit(id, objects)))].filter(id => objects.get(id)?.kind !== 'thread')
   const roots = movingObjects(selected, objects)
   if (!roots.length || roots.some(object => !canEnterFrame(object) || object.frame)) return
+  return { roots, selected }
+}
+
+export function canWrap(ids: string[], objects: Objects) {
+  return !!frameCandidates(ids, objects)
+}
+
+export function frameSelection(ids: string[], objects: Objects) {
+  const candidates = frameCandidates(ids, objects)
+  if (!candidates) return
+  const { roots, selected } = candidates
   const bounds = union(selected.map(id => visibleBounds(objects.get(id)!, objects)))!
   const frame: CanvasObject = { id: requestId(), kind: 'frame', text: 'Frame',
     x: bounds.x - 32, y: bounds.y - 32, w: bounds.w + 64, h: bounds.h + 64 }

@@ -25,10 +25,12 @@ import type { Attachment } from './use-canvas-gestures'
 import { LiveContext } from './live-context'
 import { shared } from './share'
 import { Participants, viewFor } from './participants'
-import { canGroupSelection, deletionChanges, duplicateSelection, frameSelection, groupSelection, placeInFrame, ungroupSelection } from './structure'
+import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
 import { AgentRequest } from './send-to-agent'
+import { SelectionTools } from './selection-tools'
+import { useCanvasClipboard } from './use-canvas-clipboard'
 import './canvas.css'
 
 const params = new URLSearchParams(location.search)
@@ -51,7 +53,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const source = board?.objects ?? empty
   const canEdit = !capture && board?.role === 'editor'
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
-  const [request, setRequest] = useState<{ selection: string[] }>()
+  const [request, setRequest] = useState<{ selection: string[], initialMessage?: string }>()
   const [tool, setTool] = useState<Tool>('select')
   const [selection, setSelection] = useState<string[]>([])
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
@@ -151,6 +153,11 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     interrupt: () => { interruptFollow(); setOpenPreview(undefined) },
     revision: object => artifactStatuses[object]?.revision, conflict: sync.reportConflict,
     activate: object => activateObject(object),
+  })
+  const clipboardNotice = useCanvasClipboard({
+    board: id, objects: sourceMap, selection: selected, canCopy: !!board && !capture && !focused && !request,
+    canEdit, position: () => pointer.current ?? worldPoint({ x: size.w / 2, y: size.h / 2 }, view),
+    update: sync.update, setSelection: ids => { interruptFollow(); setSelection(ids); toolChoice('select') },
   })
   const overrides = new Map(gestures.objectDraft.map(object => [object.id, object]))
   const objects = source.map(object => {
@@ -291,6 +298,18 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     setSelection([])
   }
 
+  function zoomSelection() {
+    interruptFollow()
+    setCamera(fitCamera(selected.map(id => visibleBounds(byId.get(id)!, byId)), size.w, size.h))
+  }
+
+  function nudge(key: string, step: number) {
+    const x = key === 'ARROWLEFT' ? -step : key === 'ARROWRIGHT' ? step : 0
+    const y = key === 'ARROWUP' ? -step : key === 'ARROWDOWN' ? step : 0
+    const roots = movingObjects(selected, sourceMap).filter(item => item.kind !== 'thread' && !item.from && !item.to)
+    sync.update(reparentMoved(roots.map(item => ({ ...item, x: item.x + x, y: item.y + y })), sourceMap))
+  }
+
   function wrap() {
     if (!canEdit) return
     const next = frameSelection(selected, sourceMap)
@@ -382,7 +401,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     } else if (command || event.altKey) return
     else if (pressed === 'DELETE' || pressed === 'BACKSPACE') remove()
     else if (pressed === 'ENTER' && event.target === stage.current) editSelected()
-    else if (pressed === '0') fit()
+    else if (pressed.startsWith('ARROW') && canEdit && selected.length) nudge(pressed, event.shiftKey ? 10 : 1)
+    else if (event.shiftKey && event.code === 'Digit2' && selected.length) zoomSelection()
+    else if (pressed === '0' || (event.shiftKey && event.code === 'Digit1')) fit()
     else if (pressed === '+' || pressed === '=') zoom(1.25)
     else if (pressed === '-') zoom(.8)
     else {
@@ -437,13 +458,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     }
   }
 
-  const gridStep = 24 * view.zoom
+  const gridStep = 24 * view.zoom * Math.max(1, 2 ** Math.ceil(Math.log2(.6 / view.zoom)))
   const style = {
     '--canvas-grid': Math.max(gridStep, 7),
     backgroundPosition: `${-view.x * view.zoom % gridStep}px ${-view.y * view.zoom % gridStep}px`,
     '--canvas-inverse-zoom': 1 / view.zoom,
   } as CSSProperties
-  const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || (sync.pending ? 'Saving…' : '')
+  const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice || (sync.pending ? 'Saving…' : '')
   const selectedNote = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
 
@@ -463,9 +484,6 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             setOpenPreview(undefined)
             setRequest({ selection: selected })
           }}><Send /><span>Send to agent</span></button>}
-        {canEdit && selectedNote?.kind === 'note' && <input type="color" aria-label="Sticky note color" title="Sticky note color"
-          className="size-8 cursor-pointer border-0 bg-transparent" value={selectedNote.color ?? '#ffcf4a'}
-          onChange={event => sync.update([{ ...selectedNote, color: event.target.value }])} />}
         {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
           manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
         {focused ? <button type="button" className="canvas-primary" onClick={() => { setFocus(undefined); setOpenPreview(undefined) }}>
@@ -496,6 +514,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         {visibleArtifacts.map(object => <ArtifactCard clipPath={clipFor(object)} key={object.id + (object.review ?? '')} object={object}
           bounds={worldBounds(object, byId)} capture={capture} boardId={id} boardRole={board?.role}
           session={session} scale={view.zoom} commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
+          onSendReview={canComment ? (threadId, text) => {
+            const reference = object.review + '/' + threadId
+            setRequest({ selection: [object.id], initialMessage: ('Review thread ' + reference + '\n' + text).slice(0, 2000) })
+          } : undefined}
           onComment={canComment ? () => inspectComment(object.id) : undefined}
           selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
           onFocus={() => {
@@ -534,16 +556,17 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {!capture && collaborators.map(person => {
         if (person.x === undefined || person.y === undefined) return null
         const point = screenPoint({ x: person.x, y: person.y }, view)
-        return <div key={person.session} className="canvas-cursor" aria-hidden="true"
+        return <div key={person.session} className="canvas-cursor" data-left={point.x > size.w - 160 || undefined}
+          data-above={point.y > size.h - 48 || undefined} aria-hidden="true"
           style={{ left: point.x, top: point.y, '--collaborator': personColor(person) } as CSSProperties}>
-          <MousePointer2 fill="currentColor" /><span>{person.agent && <Bot size={12} />}{personName(person)}{person.agent && person.activity && ' · ' + person.activity}</span>
+          <MousePointer2 fill="currentColor" /><span>{person.agent && <Bot size={12} />}{personName(person)}</span>
         </div>
       })}
     </main>
 
     {!capture && <>
       {images.feedback}
-      {board && canComment && request && <AgentRequest board={board} session={session} context={request} view={view}
+      {board && canComment && request && <AgentRequest board={board} session={session} context={{ selection: request.selection }} initialMessage={request.initialMessage} view={view}
         pending={sync.pending} people={collaborators} onClose={() => setRequest(undefined)} />}
       {!board && <div className="canvas-empty" role={sync.access ? 'alert' : 'status'}>
         <h2>{sync.access || (sync.online ? 'Loading board…' : 'Reconnecting…')}</h2>
@@ -565,10 +588,11 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
       {canEdit && !focused && !editing && nonThreadSelection && <div className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">
+        <SelectionTools ids={selected} objects={byId} update={sync.update} zoom={zoomSelection} />
         {canGroupSelection(selected, byId) && <button type="button" aria-label="Group" title="Group (Ctrl+G)" onClick={() => group()}><Group /></button>}
         {selected.some(id => byId.get(id)?.group) && <button type="button" aria-label="Ungroup" title="Ungroup (Ctrl+Shift+G)" onClick={() => group(true)}><Ungroup /></button>}
         {selectedNote?.kind === 'frame' ? <button type="button" aria-label="Rename frame" title="Rename frame" onClick={editSelected}><Pencil /></button> :
-          selected.every(id => !byId.get(id)?.frame && byId.get(id)?.kind !== 'frame') &&
+          canWrap(selected, byId) &&
           <button type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
       </div>}
       {board && <nav className="canvas-dock" aria-label="Canvas tools">
