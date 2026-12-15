@@ -339,11 +339,35 @@ impl Client {
         put: Vec<Value>,
         remove: Vec<String>,
     ) -> Result<Value> {
-        self.post(
-            &board_path(board),
-            json!({"version": version, "put": put, "remove": remove}),
+        self.apply(
+            board,
+            json!({"version":version, "put":put, "remove":remove}),
         )
         .await
+    }
+
+    async fn apply(&self, board: Uuid, patch: Value) -> Result<Value> {
+        let session = agent_session()?;
+        let selected: Vec<_> = patch["put"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| o["id"].as_str().map(str::to_owned))
+            .collect();
+        let result = self.post(&board_path(board), patch).await?;
+        // A presence failure must never prompt a retry of an accepted edit.
+        if let Some(session) = session {
+            let mut update = json!({"session":session,"agent":true,"selection":selected,
+                "activity": if selected.is_empty() {"Removed objects"} else {"Updated selection"}});
+            if let Some(id) = selected.first()
+                && let Ok((x, y)) = inspect::object_center(&result, id)
+            {
+                update["x"] = json!(x);
+                update["y"] = json!(y);
+            }
+            let _ = self.presence(board, update).await;
+        }
+        Ok(result)
     }
 
     async fn add_object(&self, board: Uuid, version: u64, item: Value) -> Result<Value> {
@@ -404,6 +428,13 @@ impl Client {
         .await?;
         Ok(())
     }
+}
+
+fn agent_session() -> Result<Option<Uuid>> {
+    std::env::var("SCENA_BOARD_SESSION")
+        .ok()
+        .map(|raw| Uuid::parse_str(&raw).context("SCENA_BOARD_SESSION must be a session UUID"))
+        .transpose()
 }
 
 fn board_path(board: Uuid) -> String {
@@ -575,7 +606,7 @@ impl BoardCommand {
                     serde_json::from_str(&bytes).context("invalid board update JSON")?;
                 board_version(&update)
                     .context("include the expected version in the board update")?;
-                client.post(&board_path(board), update).await?
+                client.apply(board, update).await?
             }
             Self::Add {
                 board,
@@ -657,8 +688,8 @@ impl BoardCommand {
             } => {
                 let snapshot = client.read(board).await?;
                 let version = expected_version(&snapshot, &change)?;
-                let remove = removal_set(&snapshot, ids)?;
-                client.edit(board, version, vec![], remove).await?
+                let (detach, remove) = removal_set(&snapshot, ids)?;
+                client.edit(board, version, detach, remove).await?
             }
             Self::Join {
                 board,
@@ -794,13 +825,14 @@ async fn follow_presence(client: &Client, board: Uuid, session: Uuid, input: Val
     }
 }
 
-fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<Vec<String>> {
+fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<(Vec<Value>, Vec<String>)> {
     let items = objects(snapshot)?;
     let mut seen = HashSet::new();
     remove.retain(|id| seen.insert(id.clone()));
     for id in &remove {
         find_object(snapshot, id)?;
     }
+    let mut detach = Vec::new();
     let mut index = 0;
     while index < remove.len() {
         let id = remove[index].clone();
@@ -812,12 +844,16 @@ fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<Vec<String>>
                 && let Some(dependent) = item["id"].as_str()
                 && seen.insert(dependent.to_owned())
             {
-                remove.push(dependent.to_owned());
+                if item["kind"] == "thread" {
+                    detach.push(inspect::detach_thread(snapshot, item)?);
+                } else {
+                    remove.push(dependent.to_owned());
+                }
             }
         }
         index += 1;
     }
-    Ok(remove)
+    Ok((detach, remove))
 }
 
 async fn publish(

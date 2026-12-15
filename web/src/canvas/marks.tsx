@@ -72,7 +72,8 @@ export function TextCard({ object, bounds, selected, editing, staleRevision, can
   const note = object.kind === 'note'
   return <article className={'canvas-object ' + (note ? 'canvas-note' : 'canvas-text')}
     data-kind={object.kind} data-object={object.id} data-selected={selected || undefined}
-    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h }}>
+    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h,
+      backgroundColor: note && object.color ? `color-mix(in srgb, ${object.color} 45%, #fff9e9)` : undefined }}>
     {editing ? <textarea data-ui aria-label={note ? 'Edit sticky note' : 'Edit text'} autoFocus maxLength={4000}
       defaultValue={object.text} onBlur={event => onSave(event.currentTarget.value)}
       onKeyDown={event => {

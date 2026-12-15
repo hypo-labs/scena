@@ -64,6 +64,12 @@ test('anchors marks over live previews and captures the persisted board', async 
     await expect(second.frameLocator('iframe').getByRole('button', { name: 'Run' })).toBeVisible()
     await first.getByRole('button', { name: 'Exit preview' }).click()
 
+    await first.getByRole('button', { name: 'Focus artifact' }).click()
+    await expect(second).toBeHidden()
+    await expect(first.frameLocator('iframe').getByText('Updated')).toBeVisible()
+    await page.getByRole('button', { name: 'Exit focus' }).click()
+    await expect(second).toBeVisible()
+
     const card = await first.boundingBox()
     if (!card) throw Error('Artifact card is hidden')
     await page.getByRole('button', { name: 'Rectangle', exact: true }).click()
@@ -162,5 +168,35 @@ test('keeps both identical replies after a concurrent save conflict', async ({ p
     expect(conflicts).toBe(1)
     await expect(page.getByText('Looks good', { exact: true })).toHaveCount(2)
     await expect(other.getByText('Looks good', { exact: true })).toHaveCount(2)
+  })
+})
+
+test('creates a canvas in the catalog and rejects an outdated screenshot', async ({ page, request }) => {
+  await withBoard(request, async (origin) => {
+    await page.goto(origin)
+    await page.getByRole('button', { name: 'New canvas' }).click()
+    await page.getByLabel('Canvas name').fill('Release plan')
+    await page.getByRole('button', { name: 'Create canvas' }).click()
+    await expect(page.getByRole('heading', { name: 'Release plan' })).toBeVisible()
+    const api = origin + '/api' + new URL(page.url()).pathname
+    const snapshot = async () => await (await request.get(api)).json() as Board
+    const before = await snapshot()
+    const note = { id: 'memo', kind: 'note', text: 'Release notes', x: 30, y: 20, w: 196, h: 146 }
+    const saved = await request.post(api, { data: { version: before.version, put: [note] } })
+    expect(saved.ok()).toBe(true)
+    const state = await snapshot()
+    const png = await page.screenshot()
+    const attach = (key: string) => request.post(api + '/context/memo', {
+      headers: { 'Content-Type': 'image/png', 'X-Scena-Context': key }, data: png,
+    })
+    expect((await attach(before.context_key)).status()).toBe(409)
+    expect((await attach(state.context_key)).status()).toBe(204)
+    expect((await snapshot()).screenshots).toEqual(['memo'])
+    expect(await (await request.get(api + '/context/memo')).body()).toEqual(png)
+    await page.getByRole('link', { name: 'Scena catalog' }).click()
+    const entry = page.getByRole('listitem').filter({ hasText: 'Release plan' })
+    await expect(entry.getByText('Canvas', { exact: true })).toBeVisible()
+    await entry.getByRole('link').click()
+    await expect(page.getByText('Release notes')).toBeVisible()
   })
 })

@@ -397,6 +397,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     '--canvas-inverse-zoom': 1 / view.zoom,
   } as CSSProperties
   const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || (sync.pending ? 'Saving…' : '')
+  const selectedNote = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
 
   return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined}>
@@ -418,6 +419,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         </button>)}
       </div>
       <div className="canvas-header-actions">
+        {canEdit && selectedNote?.kind === 'note' && <input type="color" aria-label="Sticky note color" title="Sticky note color"
+          className="size-8 cursor-pointer border-0 bg-transparent" value={selectedNote.color ?? '#ffcf4a'}
+          onChange={event => sync.update([{ ...selectedNote, color: event.target.value }])} />}
         {!!board && <LiveContext board={id} contextKey={board.context_key} selection={selected} session={session}
           manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
         {focused ? <button type="button" className="canvas-primary" onClick={() => { setFocus(undefined); setOpenPreview(undefined) }}>

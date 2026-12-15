@@ -107,6 +107,26 @@ fn world_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) ->
     Ok(bounds)
 }
 
+pub(super) fn object_center(board: &Value, id: &str) -> Result<(f64, f64)> {
+    Ok(center(object_bounds(
+        board,
+        find_object(board, id)?,
+        &mut HashSet::new(),
+    )?))
+}
+
+pub(super) fn detach_thread(snapshot: &Value, thread: &Value) -> Result<Value> {
+    let bounds = world_bounds(snapshot, thread, &mut HashSet::new())?;
+    let mut detached = thread.clone();
+    detached["x"] = json!(bounds.x);
+    detached["y"] = json!(bounds.y);
+    detached
+        .as_object_mut()
+        .context("invalid thread")?
+        .remove("anchor");
+    Ok(detached)
+}
+
 fn object_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) -> Result<Bounds> {
     let bounds = world_bounds(board, item, ancestors)?;
     if item["kind"] != "arrow" && item["kind"] != "connection" {
@@ -455,10 +475,11 @@ async fn with_presence<T>(
     activity: &str,
     task: impl Future<Output = Result<T>>,
 ) -> Result<T> {
-    let session = Uuid::new_v4();
+    let existing = super::agent_session()?;
+    let session = existing.unwrap_or_else(Uuid::new_v4);
     let presence = json!({
         "session":session, "agent":true, "activity":activity, "selection":selection,
-        "x":bounds.x, "y":bounds.y, "camera":{"x":bounds.x,"y":bounds.y,"zoom":zoom},
+        "x":bounds.x + bounds.width / 2., "y":bounds.y + bounds.height / 2., "camera":{"x":bounds.x,"y":bounds.y,"zoom":zoom},
     });
     let path = format!("{}/presence", board_path(board));
     let update = || client.request(Method::POST, &path, Some(presence.clone()));
@@ -474,9 +495,12 @@ async fn with_presence<T>(
         }
     };
     if joined {
-        let _ = client
-            .presence(board, json!({"session":session, "leave":true}))
-            .await;
+        let completed = if existing.is_some() {
+            json!({"session":session,"agent":true,"activity": if rendered.is_ok() {"Inspection complete"} else {"Inspection failed"}})
+        } else {
+            json!({"session":session,"leave":true})
+        };
+        let _ = client.presence(board, completed).await;
     }
     rendered
 }
