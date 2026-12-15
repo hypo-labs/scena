@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
@@ -39,7 +40,7 @@ const capture = params.get('capture') === '1'
 const clean = capture && params.get('clean') === '1'
 const empty: CanvasObject[] = []
 type RequestSource = { type: 'selection' | 'area' | 'canvas-thread' } |
-  { type: 'review-thread', thread: string, artifact: string }
+  { type: 'review-thread', thread: string, artifact: string, reference: string }
 type CanvasRequest = { key: string, source: RequestSource, draft: AgentDraft, opener?: HTMLElement }
 
 function numberParam(name: string, fallback: number) {
@@ -59,7 +60,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
   const [request, setRequest] = useState<CanvasRequest>()
   const [agentHistory, setAgentHistory] = useState(false)
-  const [agentStatus, setAgentStatus] = useState<{ acknowledged: boolean }>()
+  const [agentStatus, setAgentStatus] = useState<{ acknowledged: boolean, modal?: Element | null }>()
   const requestDrafts = useRef(new Map<string, AgentDraft>())
   const requestSending = useRef(false)
   const historyButton = useRef<HTMLButtonElement>(null)
@@ -132,12 +133,14 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   function closeRequest(current = request, acknowledged?: boolean) {
     if (!current || (acknowledged === undefined && requestSending.current)) return
+    const drawer = current.source.type === 'review-thread'
+      ? document.querySelector('.review-embedded dialog:has([data-agent-panel])') : null
     if (acknowledged !== undefined) {
       requestDrafts.current.delete(current.key)
-      setAgentStatus({ acknowledged })
+      setAgentStatus({ acknowledged, modal: drawer?.closest(':modal') })
     }
     setRequest(active => active?.key === current.key ? undefined : active)
-    restoreRequestFocus(current.opener)
+    restoreRequestFocus(current.opener ?? drawer?.querySelector<HTMLElement>('[data-agent-opener]') ?? undefined)
   }
 
   useEffect(() => {
@@ -524,11 +527,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice || (sync.pending ? 'Saving…' : '')
   const selectedNote = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
+  const receipt = agentStatus && <>
+    {agentStatus.acknowledged ? <Check aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
+    {agentStatus.acknowledged ? 'Acknowledged by agent' : 'Request queued'}
+  </>
   const requestEditor = board && canComment && request && <AgentRequest key={request.key} board={board} session={session}
     draft={request.draft} update={draft => updateRequest(request.key, draft)} objects={byId} view={view} size={size}
     pending={sync.pending} people={collaborators} onClose={() => closeRequest(request)} onSent={acknowledged => closeRequest(request, acknowledged)}
     onWorking={working => { requestSending.current = working }}
     onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
+    prefix={request.source.type === 'review-thread' ? request.source.reference : undefined}
     threadLabel={request.source.type === 'canvas-thread' ? `Canvas thread #${threadObjects.indexOf(openThread!) + 1}` :
       request.source.type === 'review-thread' ? 'Review thread' : undefined} />
 
@@ -585,9 +593,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           bounds={worldBounds(object, byId)} capture={capture} boardId={id} boardRole={board?.role}
           session={session} scale={view.zoom} commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
           onSendReview={canComment ? (threadId, text, opener) => {
-            const reference = object.review + '/' + threadId
-            startRequest({ type: 'review-thread', thread: threadId, artifact: object.id }, [object.id], opener,
-              ('Review thread ' + reference + '\n' + text).slice(0, 2000))
+            const reference = 'Review thread ' + object.review + '/' + threadId + '\n'
+            startRequest({ type: 'review-thread', thread: threadId, artifact: object.id, reference }, [object.id], opener,
+              text.slice(0, 2000 - reference.length))
           } : undefined}
           agentRequest={request?.source.type === 'review-thread' && request.source.artifact === object.id && requestEditor ?
             { thread: request.source.thread, editor: requestEditor } : undefined}
@@ -644,10 +652,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         setAgentHistory(false)
         restoreRequestFocus(historyButton.current ?? undefined)
       }} />}
-      <div className="agent-notice" role="status">
-        {agentStatus && <span>{agentStatus.acknowledged ? <Check aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
-          {agentStatus.acknowledged ? 'Acknowledged by agent' : 'Request queued'}</span>}
-      </div>
+      {agentStatus?.modal ? createPortal(<div className="agent-thread-notice" role="status">{receipt}</div>, agentStatus.modal)
+        : <div className="agent-notice" role="status">{receipt && <span>{receipt}</span>}</div>}
       {!board && <div className="canvas-empty" role={sync.access ? 'alert' : 'status'}>
         <h2>{sync.access || (sync.online ? 'Loading board…' : 'Reconnecting…')}</h2>
         {sync.access && !shared && <a href="/">Back to catalog</a>}

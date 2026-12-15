@@ -297,6 +297,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     } else if (view.page === 'reveal' || view.page === 'pick-replacement') {
       returnButton.current?.focus({ preventScroll: true })
     } else if (drawer) {
+      if (drawerElement.current?.querySelector('[data-agent-panel]')) return
       const field = !phone && view.page === 'compose' && focusComment.current
         ? drawerElement.current?.querySelector<HTMLTextAreaElement>('textarea') : null
       ;(field ?? heading.current)?.focus({ preventScroll: true })

@@ -65,7 +65,7 @@ Keep a thread attached when the revised artifact still provides enough evidence 
 
 ## Canvas interactions
 
-Use the same comment composer, conversation rows and inbox controls on the canvas and in HTML reviews. Keep the pin's location explicit. A board pin tracks coordinates. A review pin follows an HTML target across placements. Sending a comment to an agent opens a confirmation with the destination and context.
+Use the same comment composer, conversation rows and inbox controls on the canvas and in HTML reviews. Keep the pin's location explicit. A board pin tracks coordinates. A review pin follows an HTML target across placements. Keep the request next to the selection or discussion. Show the target and destination before sending. Return focus to the canvas or conversation after submission.
 
 | Interaction | Design reference | Scena behavior |
 | --- | --- | --- |

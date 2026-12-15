@@ -491,7 +491,8 @@
   width: auto;
   padding: 3px;
 }
-.canvas-arrange:not(:has(button)), .canvas-status ~ .canvas-arrange { display: none; }
+.canvas-arrange:not(:has(button)) { display: none; }
+.canvas-status:has(~ .canvas-arrange) { top: calc(var(--canvas-bar-height) + 70px); }
 .canvas-dock { max-width: calc(100vw - 20px); overflow-x: auto; scrollbar-width: thin; }
 .canvas-dock button { flex-shrink: 0; }
 .canvas-stage[data-tool=eraser] { cursor: crosshair; }

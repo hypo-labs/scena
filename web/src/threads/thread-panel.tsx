@@ -102,7 +102,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, number, fe
         {conversation ? <>
           <div className="flex-1" />
           {attachment?.status === 'ambiguous' && <UnconfirmedLocation />}
-          {onSend && <IconButton icon="agent" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
+          {onSend && <IconButton data-agent-opener icon="agent" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
             onClick={event => onSend(pane.thread.thread, pane.thread.body, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />

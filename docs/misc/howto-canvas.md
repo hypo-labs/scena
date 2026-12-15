@@ -32,7 +32,7 @@ Use `scena board list` to recover an ID. Run `scena open tests/fixtures/proposal
 - Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
 - Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The selection toolbar offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
 - Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. These are movable images. Use **Attach screenshot** for a live browser state tied to a specific object.
-- Choose **Comment on artifact** to pick an element or quote in the HTML. The card and the standalone review show the same discussion. A pin on empty space belongs to the canvas. **Send to agent** from an embedded comment opens the board confirmation with the thread reference.
+- Choose **Comment on artifact** to pick an element or quote in the HTML. The card and the standalone review show the same discussion. A pin on empty space belongs to the canvas. Choose **Send to agent** when you post an embedded comment. Scena fills in the request with the comment and thread reference. You can edit the message before sending.
 
 ## Give an agent visual context
 
@@ -81,11 +81,11 @@ On a trusted server, everyone with network access can edit. On an authenticated 
 
 ## Send board feedback to an agent
 
-Select one or more marks, notes, or comments and choose **Send to agent**.
-For a region, choose **Select area** and drag across the board. Add an optional
-message and send the request. The board saves the selected objects, the region
-bounds, and the referenced artifact revisions at submission. A request still
-has that context after someone moves or removes a selected object.
+Select a mark, note or frame and choose **Send to agent** in the selection toolbar. To send a discussion, open the thread and use **Send to agent** in its header. For a region, choose **Select area for agent** in the canvas header and drag across the board.
+
+Check the target and recipient. Add a message if needed. Press Enter or choose **Send request**. Shift+Enter adds a line. Escape closes the request without sending it.
+
+Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
 
 The board keeps requests pending until acknowledgment. At capacity, a hosted board can reclaim a slot from a recipient who lost access.
 A local board has a default queue for the profile owner. A hosted board defaults

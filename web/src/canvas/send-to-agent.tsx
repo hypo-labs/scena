@@ -179,9 +179,9 @@ function contextName(context: Context, objects: Map<string, CanvasObject>, threa
   return context.selection.length + (context.selection.length === 1 ? ' object' : ' objects')
 }
 
-export function AgentRequest({ board, session, draft, update, objects, view, size, pending, people, threadLabel, onClose, onSent, onPick, onWorking }: {
+export function AgentRequest({ board, session, draft, update, objects, view, size, pending, people, threadLabel, prefix = '', onClose, onSent, onPick, onWorking }: {
   board: Board, session?: Session, draft: AgentDraft, update: (draft: AgentDraft) => void, objects: Map<string, CanvasObject>,
-  view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string,
+  view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string, prefix?: string,
   onClose: () => void, onSent: (acknowledged: boolean) => void, onPick: () => void, onWorking: (working: boolean) => void,
 }) {
   const title = useId()
@@ -212,6 +212,7 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
   })).map(box => screenBounds(box, view))
   const right = Math.max(...bounds.map(box => box.x + box.w))
   const left = Math.min(...bounds.map(box => box.x))
+  const above = bounds.length > 0 && Math.min(...bounds.map(box => box.y)) >= size.h / 2
   const anchor = bounds.length && right > 0 && left < size.w && {
     x: right + 365 <= size.w ? right + 12 : left >= 365 ? left - 352 : (left + right) / 2 - 170,
     y: right + 365 <= size.w || left >= 365 ? Math.min(...bounds.map(box => box.y)) : Math.max(...bounds.map(box => box.y + box.h)) + 12,
@@ -248,7 +249,7 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
   async function send() {
     if (!canSend || sending.current) return
     const payload = retry && draft.attempt ? draft.attempt : {
-      ...context, attempt: requestId(), message: message.trim() || undefined, agent_session: target || undefined,
+      ...context, attempt: requestId(), message: (prefix + message.trim()).trimEnd() || undefined, agent_session: target || undefined,
     }
     sending.current = true
     onWorking(true)
@@ -295,6 +296,7 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
     {outline && <div className="agent-area-mark agent-area-confirmed" aria-hidden="true"
       style={{ left: outline.x, top: `calc(var(--canvas-bar-height) + ${outline.y}px)`, width: outline.w, height: outline.h }} />}
     <section ref={section} tabIndex={-1} data-agent-panel className="agent-request" data-inline={!!threadLabel || undefined} aria-labelledby={title}
+      data-above={above || undefined}
       style={anchor ? { '--agent-x': anchor.x + 'px', '--agent-y': anchor.y + 'px' } as CSSProperties : undefined}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
       <form onSubmit={event => { event.preventDefault(); void send() }}>
@@ -307,7 +309,7 @@ export function AgentRequest({ board, session, draft, update, objects, view, siz
         </header>
         {needsLauncher ? <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p> : <>
           <label className="sr-only" htmlFor={field}>Request message</label>
-          <textarea ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000} rows={2}
+          <textarea ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={2000 - prefix.length} rows={2}
             placeholder="What should the agent do? (optional)" onChange={event => update({ ...draft, message: event.target.value })}
             onKeyDown={event => {
               if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
