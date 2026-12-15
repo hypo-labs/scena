@@ -27,9 +27,9 @@ export const faq = [
 
 export const install = {
   "CLI + skill":
-    "curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash -s -- --with-skill",
+    "curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh | bash -s -- --with-skill",
   "CLI only":
-    "curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash",
+    "curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh | bash",
 };
 export const stories = {
   proposal: {

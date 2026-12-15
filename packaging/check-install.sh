@@ -57,7 +57,7 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-base=https://github.com/vmarcosp/scena/releases
+base=https://github.com/hypo-labs/scena/releases
 case "$url" in
   "$base/latest") printf '%s/tag/%s' "$base" "$SCENA_TEST_TAG" ;;
   "$base/download/$SCENA_TEST_TAG/$SCENA_TEST_ASSET"|"$base/download/$SCENA_TEST_TAG/SHA256SUMS")
@@ -105,7 +105,7 @@ test "$1 $2" = "attestation verify"
 test "${3##*/}" = "$SCENA_TEST_ASSET"
 test ! -e "${3%.tar.gz}"
 shift 3
-test "$*" = "--repo vmarcosp/scena --signer-workflow vmarcosp/scena/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners --source-digest $SCENA_SOURCE_SHA"
+test "$*" = "--repo hypo-labs/scena --signer-workflow hypo-labs/scena/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners --source-digest $SCENA_SOURCE_SHA"
 test "$SCENA_TEST_ATTEST" = pass
 MOCK
 chmod +x "$work/mock/gh"

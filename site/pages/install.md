@@ -5,7 +5,7 @@ Scena runs on macOS 11+ and Linux with glibc 2.35+ on ARM64 and x86-64. You need
 ## CLI and skill
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash -s -- --with-skill
+curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh | bash -s -- --with-skill
 ```
 
 This replaces the Scena skill and both HTML starters in `~/.agents/skills/scena`, including local edits. Restart your agent and ask it to open your first Scena review. Tell it if others need to open the link. You can also run `scena start` to choose in a terminal.
@@ -13,7 +13,7 @@ This replaces the Scena skill and both HTML starters in `~/.agents/skills/scena`
 ## CLI only
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh | bash
 ```
 
 This leaves all skills and symlinks untouched. If a skill manager owns your installation, use it for updates.
@@ -32,7 +32,7 @@ Restart the agent and follow [Deploy Scena](/docs/deploy/). The installer’s `-
 
 ## Check the installation
 
-The [installer](https://github.com/vmarcosp/scena/blob/main/install.sh) verifies the release checksum and writes the binary to `~/.local/bin`. Add that directory to `PATH` if your shell can't find Scena.
+The [installer](https://github.com/hypo-labs/scena/blob/main/install.sh) verifies the release checksum and writes the binary to `~/.local/bin`. Add that directory to `PATH` if your shell can't find Scena.
 
 ```sh
 scena --version
@@ -53,10 +53,10 @@ To pin both the installer and the build, set `SCENA_SOURCE_SHA` to the
 commands in a fresh directory. Adjust the version when upgrading.
 
 ```sh
-export SCENA_REF=v0.6.1
+export SCENA_REF=v0.7.1
 : "${SCENA_SOURCE_SHA:?Set the reviewed release commit first}"
 export SCENA_SOURCE_SHA
-curl -fsSL "https://raw.githubusercontent.com/vmarcosp/scena/$SCENA_SOURCE_SHA/install.sh" -o install.sh &&
+curl -fsSL "https://raw.githubusercontent.com/hypo-labs/scena/$SCENA_SOURCE_SHA/install.sh" -o install.sh &&
   bash install.sh --verify-provenance --with-skill
 ```
 
@@ -65,7 +65,7 @@ the following command in the download directory.
 
 ```sh
 gh attestation verify "scena-hosting-$SCENA_REF.tar.gz" \
-  --repo vmarcosp/scena --signer-workflow vmarcosp/scena/.github/workflows/release.yml \
+  --repo hypo-labs/scena --signer-workflow hypo-labs/scena/.github/workflows/release.yml \
   --source-ref refs/heads/main --source-digest "$SCENA_SOURCE_SHA" --deny-self-hosted-runners
 ```
 

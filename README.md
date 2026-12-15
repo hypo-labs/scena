@@ -13,7 +13,7 @@
   <a href="https://scena.marcos.id/docs/install/"><strong>Get started</strong></a> ·
   <a href="https://scena.marcos.id/examples/">Examples</a> ·
   <a href="https://scena.marcos.id/docs/">Documentation</a> ·
-  <a href="https://github.com/vmarcosp/scena/releases">Releases</a>
+  <a href="https://github.com/hypo-labs/scena/releases">Releases</a>
 </p>
 
 Open an interactive prototype in your browser, try it, and leave a comment on

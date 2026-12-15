@@ -169,7 +169,7 @@ fn update_restarts_the_profile_with_the_installed_binary() {
 set -eu
 test "$1" = -fsSL
 test "$2" = --output
-test "$4" = https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh
+test "$4" = https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh
 cat > "$3" <<'INSTALLER'
 set -eu
 test "$(cd "$SCENA_BIN_DIR" && pwd -P)" = "$(pwd -P)"

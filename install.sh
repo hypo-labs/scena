@@ -72,7 +72,8 @@ if $with_skill; then
   [[ ! -L "$skills_dir/scena" ]] || fail "Skill destination is a symlink: $skills_dir/scena. Update it through its skill manager or choose SCENA_SKILLS_DIR."
 fi
 
-release_url=https://github.com/vmarcosp/scena/releases
+release_repo=hypo-labs/scena
+release_url="https://github.com/$release_repo/releases"
 tag=${SCENA_REF:-latest}
 if [[ $tag = latest || $tag = main ]]; then
   tag_url=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "$release_url/latest") \
@@ -109,7 +110,11 @@ actual=$("${checksum[@]}" "$work/$archive")
 [[ $expected =~ ^[0-9a-f]{64}$ && ${actual%% *} = "$expected" ]] \
   || fail "Checksum verification failed for $archive."
 if $verify; then
-  policy=(--repo vmarcosp/scena --signer-workflow vmarcosp/scena/.github/workflows/release.yml
+  attestation_repo=$release_repo
+  case $tag in
+    v0.6.1|v0.7.0) attestation_repo=vmarcosp/scena ;;
+  esac
+  policy=(--repo "$attestation_repo" --signer-workflow "$attestation_repo/.github/workflows/release.yml"
     --source-ref refs/heads/main --deny-self-hosted-runners)
   if [[ -n ${SCENA_SOURCE_SHA:-} ]]; then
     policy+=(--source-digest "$SCENA_SOURCE_SHA")

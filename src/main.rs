@@ -361,7 +361,7 @@ async fn update(profile: &Path) -> Result<()> {
     let status = tokio::process::Command::new("curl")
         .args(["-fsSL", "--output"])
         .arg(installer.path())
-        .arg("https://raw.githubusercontent.com/vmarcosp/scena/main/install.sh")
+        .arg("https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh")
         .status()
         .await
         .context("could not run curl to download the Scena installer")?;
