@@ -7,7 +7,12 @@ pub(super) fn receiver_routes() -> Router<Arc<BoardServer>> {
     Router::new()
         .route("/api/boards/{id}/requests", get(list))
         .route("/api/boards/{id}/requests/watch", get(watch_request))
+        .route("/api/boards/{id}/requests/listener", post(listener))
         .route("/api/boards/{id}/requests/{request}", get(show))
+        .route(
+            "/api/boards/{id}/requests/{request}/images/{digest}",
+            get(super::images::requested),
+        )
         .route("/api/boards/{id}/requests/{request}/pending", get(pending))
         .route("/api/boards/{id}/requests/{request}/ack", post(acknowledge))
 }
@@ -33,7 +38,8 @@ pub(super) async fn send(
     let mut tx = client.write(&app).await?;
     let sender = client.0.as_ref();
     queue::authorize_send(&mut tx, sender, &board, client.1).await?;
-    if let Some(receipt) = queue::retry(&mut tx, sender, &board, &input).await? {
+    let shared = client.1.is_some();
+    if let Some(receipt) = queue::retry(&mut tx, sender, shared, &board, &input).await? {
         return Ok((StatusCode::ACCEPTED, Json(receipt)).into_response());
     }
     let target = if let Some(session) = input.agent_session {
@@ -55,7 +61,7 @@ pub(super) async fn send(
         }
         None => sender,
     };
-    let receipt = match queue::send(&mut tx, sender, recipient, &board, input).await {
+    let receipt = match queue::send(&mut tx, sender, shared, recipient, &board, input).await {
         Ok(receipt) => receipt,
         Err(queue::SendError::Store(error)) => return Err(error.into()),
         Err(queue::SendError::Full) => {
@@ -96,7 +102,11 @@ async fn list(
     }))
 }
 
-fn authorize_consumer(app: &BoardServer, client: &BoardClient, headers: &HeaderMap) -> Result<()> {
+pub(super) fn authorize_consumer(
+    app: &BoardServer,
+    client: &BoardClient,
+    headers: &HeaderMap,
+) -> Result<()> {
     let can_consume = match &app.mode {
         Mode::Local(owner) => client.1.is_none() && super::super::authorized(headers, owner),
         Mode::Trusted(_) => true,
@@ -109,6 +119,35 @@ fn authorize_consumer(app: &BoardServer, client: &BoardClient, headers: &HeaderM
         return Err(StoreError::Forbidden.into());
     }
     Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Listener {
+    session: Uuid,
+    #[serde(default)]
+    leave: bool,
+}
+
+async fn listener(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(board): Path<Uuid>,
+    headers: HeaderMap,
+    Json(input): Json<Listener>,
+) -> Result<StatusCode> {
+    // Trusted networks lack a bearer credential for a specific consumer.
+    if matches!(app.mode, Mode::Trusted(_)) {
+        return Err(StoreError::Forbidden.into());
+    }
+    authorize_consumer(&app, &client, &headers)?;
+    let presence = Presence {
+        session: input.session.to_string(),
+        agent: Some(true),
+        leave: input.leave,
+        ..Presence::default()
+    };
+    apply_presence(&app, client, board.to_string(), &headers, presence, true).await
 }
 
 #[derive(Deserialize)]
@@ -171,7 +210,7 @@ async fn watch_request(
     tokio::select! {
         _ = shutdown.changed() => Ok(StatusCode::SERVICE_UNAVAILABLE.into_response()),
         result = tokio::time::timeout(Duration::from_secs(5), wait) => match result {
-            Ok(Ok(Some(item))) => Ok(Json(queue::Event::from(item)).into_response()),
+            Ok(Ok(Some(item))) => Ok(Json(item).into_response()),
             Ok(Err(error)) => Err(error),
             _ => Ok(StatusCode::NO_CONTENT.into_response()),
         }

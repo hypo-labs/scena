@@ -2,11 +2,12 @@ use crate::{owner, terminal::Terminal, thread_reference};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, ValueEnum};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
-    fs::{File, OpenOptions},
+    fs::{DirBuilder, File, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -478,6 +479,32 @@ pub(crate) async fn queue_codex(session: &str, message: &str) -> Result<()> {
         .stdin(Stdio::null())
         .stdout(Stdio::null());
     run_child(command, Duration::from_secs(900)).await
+}
+
+pub(crate) fn lock_codex_thread(thread: Uuid) -> Result<File> {
+    let uid = rustix::process::geteuid().as_raw();
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")));
+    let directory = state.map_or_else(
+        || std::env::temp_dir().join(format!("scena-dispatch-{uid}")),
+        |state| state.join("scena/dispatch-locks"),
+    );
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&directory)?;
+    let metadata = directory.symlink_metadata()?;
+    ensure!(
+        metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o077 == 0,
+        "dispatcher lock directory must be owner-only"
+    );
+    let digest = Sha256::digest(thread.as_bytes());
+    let lock = owner::lock_file(&directory, &format!("codex-{digest:x}.lock"))?;
+    lock.try_lock()
+        .context("a dispatcher is already running for this Codex thread")?;
+    Ok(lock)
 }
 
 pub(crate) fn shell_quote(text: &str) -> String {

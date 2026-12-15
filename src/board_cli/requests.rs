@@ -1,4 +1,4 @@
-use super::{Client, agent_session, board_path, board_version, finite_number, print_json};
+use super::{Client, agent_session, board_path, board_version, finite_number, inspect, print_json};
 use crate::{dispatch, owner};
 use anyhow::{Context, Result, ensure};
 use axum::http::Method;
@@ -9,7 +9,7 @@ use std::{
     fs::OpenOptions,
     io::Write,
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
 };
@@ -65,6 +65,13 @@ pub(crate) enum RequestCommand {
     },
     /// Read the saved selection and quoted feedback for a request.
     Show { request: String },
+    /// Read PNG bytes for an image included in a saved request.
+    Image {
+        request: String,
+        digest: String,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
     /// Acknowledge a handled request.
     Ack { request: String },
     /// Deliver requests to an existing local Codex session.
@@ -139,6 +146,25 @@ impl RequestCommand {
             Self::Show { request } => {
                 let (board, id) = reference(&request)?;
                 print_json(&client.get(&format!("{}/{id}", path(board))).await?)
+            }
+            Self::Image {
+                request,
+                digest,
+                output,
+            } => {
+                let (board, id) = reference(&request)?;
+                ensure!(
+                    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()),
+                    "pass a 64-character image digest"
+                );
+                let bytes = client
+                    .request(
+                        Method::GET,
+                        &format!("{}/{id}/images/{digest}", path(board)),
+                        None,
+                    )
+                    .await?;
+                inspect::write_png(&bytes, output.as_deref())
             }
             Self::Ack { request } => {
                 let (board, id) = reference(&request)?;
@@ -281,6 +307,7 @@ async fn dispatch(client: &Client, profile: &Path, board: Uuid, codex: Uuid) -> 
     let lock = owner::lock_file(profile, &format!("board-dispatch-{board}.lock"))?;
     lock.try_lock()
         .context("a dispatcher is already running for this board")?;
+    let _thread_lock = dispatch::lock_codex_thread(codex)?;
     let executable = std::env::current_exe()?;
     let command = format!(
         "SCENA_PROFILE={} {}",
@@ -290,15 +317,15 @@ async fn dispatch(client: &Client, profile: &Path, board: Uuid, codex: Uuid) -> 
     let mut terminate = signal(SignalKind::terminate())?;
     let session = presence_session(board, codex);
     client.presence(board, json!({"session":session,"agent":true,"name":"Codex","activity":"Waiting for requests","busy":false})).await?;
+    let listener = format!("{}/listener", path(board));
+    client.post(&listener, json!({"session":session})).await?;
     println!("Ready");
     std::io::stdout().flush()?;
 
     let heartbeat = async {
         loop {
             tokio::time::sleep(Duration::from_secs(5)).await;
-            client
-                .presence(board, json!({"session":session,"agent":true}))
-                .await?;
+            client.post(&listener, json!({"session":session})).await?;
         }
     };
     let result = tokio::select! {
@@ -308,7 +335,7 @@ async fn dispatch(client: &Client, profile: &Path, board: Uuid, codex: Uuid) -> 
         result = tokio::signal::ctrl_c() => Ok(result?),
     };
     let _ = client
-        .presence(board, json!({"session":session,"leave":true}))
+        .post(&listener, json!({"session":session,"leave":true}))
         .await;
     result
 }

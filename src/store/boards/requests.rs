@@ -100,6 +100,9 @@ pub(crate) struct Receipt {
     agent_session: Option<Uuid>,
     created_at: String,
     pub(crate) acknowledged_at: Option<String>,
+    sent_by_you: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sender_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -107,7 +110,7 @@ pub(crate) struct Details {
     #[serde(flatten)]
     receipt: Receipt,
     message: Option<String>,
-    objects: Vec<Object>,
+    pub(crate) objects: Vec<Object>,
 }
 
 #[derive(Serialize)]
@@ -115,21 +118,14 @@ pub(crate) struct Event {
     schema_version: u8,
     request: String,
     agent_session: Option<Uuid>,
-}
-
-impl From<Receipt> for Event {
-    fn from(receipt: Receipt) -> Self {
-        Self {
-            schema_version: receipt.schema_version,
-            request: receipt.request,
-            agent_session: receipt.agent_session,
-        }
-    }
+    #[serde(skip)]
+    pub(crate) id: String,
 }
 
 #[derive(FromRow)]
 struct Row {
     id: String,
+    sender: String,
     input: String,
     reviews: String,
     created_at: String,
@@ -137,8 +133,24 @@ struct Row {
 }
 
 impl Row {
-    fn receipt(self, board: &str, input: Input) -> Receipt {
-        Receipt {
+    async fn receipt(
+        self,
+        conn: &mut SqliteConnection,
+        board: &str,
+        input: Input,
+        viewer: &str,
+    ) -> Result<Receipt> {
+        let sender_name = match self.sender.as_str() {
+            "" => None,
+            TAILNET_SENDER => Some("Tailnet guest".to_owned()),
+            user => {
+                sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=?")
+                    .bind(user)
+                    .fetch_optional(conn)
+                    .await?
+            }
+        };
+        Ok(Receipt {
             schema_version: 1,
             request: format!("{board}/{}", self.id),
             board: board.to_owned(),
@@ -149,7 +161,9 @@ impl Row {
             agent_session: input.agent_session,
             created_at: self.created_at,
             acknowledged_at: self.acknowledged_at,
-        }
+            sent_by_you: self.sender == viewer,
+            sender_name,
+        })
     }
 }
 
@@ -180,6 +194,16 @@ impl From<serde_json::Error> for SendError {
 
 fn account(principal: Option<&Principal>) -> &str {
     principal.map_or("", |principal| &principal.user_id)
+}
+
+const TAILNET_SENDER: &str = "tailnet";
+
+fn sender_account(principal: Option<&Principal>, shared: bool) -> &str {
+    if shared {
+        TAILNET_SENDER
+    } else {
+        account(principal)
+    }
 }
 
 type Visibility = HashMap<String, bool>;
@@ -229,15 +253,16 @@ pub(crate) async fn authorize_send(
 pub(crate) async fn retry(
     conn: &mut SqliteConnection,
     sender: Option<&Principal>,
+    shared: bool,
     board: &str,
     input: &Input,
 ) -> Result<Option<Receipt>> {
     let row: Option<Row> = sqlx::query_as(
-        "SELECT id,input,reviews,created_at,acknowledged_at FROM board_requests
+        "SELECT id,sender,input,reviews,created_at,acknowledged_at FROM board_requests
          WHERE board_id=? AND sender=? AND attempt=?",
     )
     .bind(board)
-    .bind(account(sender))
+    .bind(sender_account(sender, shared))
     .bind(input.attempt.to_string())
     .fetch_optional(&mut *conn)
     .await?;
@@ -251,12 +276,16 @@ pub(crate) async fn retry(
     if *input != stored {
         return Err(StoreError::Conflict);
     }
-    Ok(Some(row.receipt(board, stored)))
+    Ok(Some(
+        row.receipt(conn, board, stored, sender_account(sender, shared))
+            .await?,
+    ))
 }
 
 pub(crate) async fn send(
     conn: &mut SqliteConnection,
     sender: Option<&Principal>,
+    shared: bool,
     recipient: Option<&Principal>,
     board: &str,
     input: Input,
@@ -313,20 +342,22 @@ pub(crate) async fn send(
     }
     let row: Row = sqlx::query_as(
         "INSERT INTO board_requests(board_id,id,attempt,sender,recipient,agent_session,input,objects,reviews)
-         VALUES(?,?,?,?,?,?,?,?,?) RETURNING id,input,reviews,created_at,acknowledged_at",
+         VALUES(?,?,?,?,?,?,?,?,?) RETURNING id,sender,input,reviews,created_at,acknowledged_at",
     )
     .bind(board)
     .bind(Uuid::new_v4().to_string())
     .bind(input.attempt.to_string())
-    .bind(account(sender))
+    .bind(sender_account(sender, shared))
     .bind(account(recipient))
     .bind(input.agent_session.map(|id| id.to_string()))
     .bind(serde_json::to_string(&input)?)
     .bind(captured)
     .bind(reviews)
-    .fetch_one(conn)
+    .fetch_one(&mut *conn)
     .await?;
-    Ok(row.receipt(board, input))
+    Ok(row
+        .receipt(conn, board, input, sender_account(sender, shared))
+        .await?)
 }
 
 fn capture<'a>(
@@ -339,17 +370,57 @@ fn capture<'a>(
         .filter(|item| visible.contains(&item.id))
         .map(|item| (item.id.as_str(), item))
         .collect();
-    let mut selected: Vec<&str> = input.selection.iter().map(String::as_str).collect();
-    if let Some(region) = input.region {
-        selected.extend(
-            objects
-                .values()
-                .filter(|item| {
-                    visible_bounds(item, &objects)
-                        .is_some_and(|bounds| region.intersection(bounds).is_some())
-                })
-                .map(|item| item.id.as_str()),
-        );
+    let mut roots = HashSet::new();
+    let mut groups = HashSet::new();
+    for id in &input.selection {
+        let item = objects.get(id.as_str()).ok_or(StoreError::NotFound)?;
+        roots.insert(item.id.as_str());
+        if let Some(group) = item.group.as_deref() {
+            groups.insert(group);
+        }
+    }
+    roots.extend(objects.values().filter_map(|item| {
+        groups
+            .contains(item.group.as_deref()?)
+            .then_some(item.id.as_str())
+    }));
+    let artifacts: Vec<_> = roots
+        .iter()
+        .map(|id| objects[id])
+        .filter(|item| item.kind == Kind::Artifact)
+        .filter_map(|item| visible_bounds(item, &objects))
+        .collect();
+    let mut selected: Vec<_> = roots.iter().copied().collect();
+    for item in objects.values() {
+        let mut parents = containers(item, &objects);
+        if parents.any(|parent| roots.contains(parent.id.as_str())) {
+            selected.push(item.id.as_str());
+            continue;
+        }
+        let overlay = item.anchor.is_none()
+            && matches!(
+                item.kind,
+                Kind::Draw
+                    | Kind::Rect
+                    | Kind::Ellipse
+                    | Kind::Diamond
+                    | Kind::Line
+                    | Kind::Arrow
+                    | Kind::Text
+                    | Kind::Note
+                    | Kind::Thread
+            );
+        let areas = input
+            .region
+            .iter()
+            .chain(artifacts.iter().filter(|_| overlay));
+        if let Some(bounds) = visible_bounds(item, &objects)
+            && areas
+                .into_iter()
+                .any(|area| area.intersection(bounds).is_some())
+        {
+            selected.push(item.id.as_str());
+        }
     }
     let mut included = HashSet::new();
     while let Some(id) = selected.pop() {
@@ -405,12 +476,8 @@ fn visible_bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Option<Reg
     {
         return Some(bounds);
     }
-    let mut container = item.anchor.as_deref().or(item.frame.as_deref());
-    while let Some(parent) = container.and_then(|id| objects.get(id)) {
-        if parent.kind == Kind::Frame {
-            return bounds.intersection(world_bounds(parent, objects));
-        }
-        container = parent.anchor.as_deref().or(parent.frame.as_deref());
+    if let Some(frame) = containers(item, objects).find(|parent| parent.kind == Kind::Frame) {
+        return bounds.intersection(world_bounds(frame, objects));
     }
     Some(bounds)
 }
@@ -422,13 +489,23 @@ fn world_bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
         w: item.w,
         h: item.h,
     };
-    let mut anchor = item.anchor.as_deref().or(item.frame.as_deref());
-    while let Some(parent) = anchor.and_then(|id| objects.get(id)) {
+    for parent in containers(item, objects) {
         region.x += parent.x;
         region.y += parent.y;
-        anchor = parent.anchor.as_deref().or(parent.frame.as_deref());
     }
     region
+}
+
+fn containers<'a>(
+    item: &'a Object,
+    objects: &'a HashMap<&str, &Object>,
+) -> impl Iterator<Item = &'a Object> {
+    let parent = |item: &'a Object| {
+        objects
+            .get(item.anchor.as_deref().or(item.frame.as_deref())?)
+            .copied()
+    };
+    std::iter::successors(parent(item), move |item| parent(item))
 }
 
 pub(crate) async fn list(
@@ -438,7 +515,7 @@ pub(crate) async fn list(
 ) -> Result<Vec<Receipt>> {
     authorize(conn, principal, board).await?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id,input,reviews,created_at,acknowledged_at FROM board_requests
+        "SELECT id,sender,input,reviews,created_at,acknowledged_at FROM board_requests
          WHERE board_id=? AND (sender=? OR recipient=?)
          ORDER BY acknowledged_at IS NOT NULL, acknowledged_at DESC, sequence",
     )
@@ -452,7 +529,7 @@ pub(crate) async fn list(
     for row in rows {
         if can_read(conn, principal, &row.reviews, &mut cache).await? {
             let input = serde_json::from_str(&row.input)?;
-            result.push(row.receipt(board, input));
+            result.push(row.receipt(conn, board, input, account(principal)).await?);
         }
     }
     Ok(result)
@@ -464,10 +541,10 @@ pub(crate) async fn next(
     board: &str,
     agent_session: Option<Uuid>,
     include_default: bool,
-) -> Result<Option<Receipt>> {
+) -> Result<Option<Event>> {
     authorize(conn, principal, board).await?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id,input,reviews,created_at,acknowledged_at FROM board_requests
+        "SELECT id,sender,input,reviews,created_at,acknowledged_at FROM board_requests
          WHERE board_id=? AND recipient=? AND acknowledged_at IS NULL
          AND (agent_session IS ? OR (? AND agent_session IS NULL)) ORDER BY sequence",
     )
@@ -480,8 +557,13 @@ pub(crate) async fn next(
     let mut cache = Visibility::new();
     for row in rows {
         if can_read(conn, principal, &row.reviews, &mut cache).await? {
-            let input = serde_json::from_str(&row.input)?;
-            return Ok(Some(row.receipt(board, input)));
+            let input: Input = serde_json::from_str(&row.input)?;
+            return Ok(Some(Event {
+                schema_version: 1,
+                request: format!("{board}/{}", row.id),
+                agent_session: input.agent_session,
+                id: row.id,
+            }));
         }
     }
     Ok(None)
@@ -495,7 +577,7 @@ async fn recipient_row(
 ) -> Result<Row> {
     authorize(conn, principal, board).await?;
     let row: Row = sqlx::query_as(
-        "SELECT id,input,reviews,created_at,acknowledged_at FROM board_requests
+        "SELECT id,sender,input,reviews,created_at,acknowledged_at FROM board_requests
          WHERE board_id=? AND id=? AND recipient=?",
     )
     .bind(board)
@@ -520,12 +602,12 @@ pub(crate) async fn show(
         sqlx::query_scalar("SELECT objects FROM board_requests WHERE board_id=? AND id=?")
             .bind(board)
             .bind(id)
-            .fetch_one(conn)
+            .fetch_one(&mut *conn)
             .await?;
     let mut input: Input = serde_json::from_str(&row.input)?;
     let message = input.message.take();
     Ok(Details {
-        receipt: row.receipt(board, input),
+        receipt: row.receipt(conn, board, input, account(principal)).await?,
         message,
         objects: serde_json::from_str(&captured)?,
     })
@@ -572,4 +654,58 @@ pub(crate) async fn pending(
         .await?
         .acknowledged_at
         .is_none())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn saved_context_expands_selected_frames_groups_and_artifact_marks() {
+        let objects: Vec<Object> = serde_json::from_value(json!([
+            {"id":"frame","kind":"frame","x":100,"y":100,"w":300,"h":300},
+            {"id":"preview","kind":"artifact","x":10,"y":10,"w":80,"h":80,"frame":"frame","group":"controls","review":Uuid::new_v4()},
+            {"id":"bound-mark","kind":"rect","x":1,"y":1,"w":10,"h":10,"anchor":"preview"},
+            {"id":"loose-mark","kind":"rect","x":120,"y":130,"w":10,"h":10},
+            {"id":"visible-child","kind":"note","x":180,"y":190,"w":10,"h":10,"frame":"frame"},
+            {"id":"group-note","kind":"note","x":500,"y":510,"w":10,"h":10,"group":"controls"},
+            {"id":"hidden-group","kind":"artifact","x":510,"y":520,"w":10,"h":10,"group":"controls","review":Uuid::new_v4()},
+            {"id":"hidden-child","kind":"artifact","x":1,"y":1,"w":10,"h":10,"frame":"frame","review":Uuid::new_v4()},
+            {"id":"outside","kind":"rect","x":550,"y":560,"w":10,"h":10}
+        ])).unwrap();
+        let visible = objects
+            .iter()
+            .filter(|item| !item.id.starts_with("hidden-"))
+            .map(|item| item.id.clone())
+            .collect();
+        let input = |id: &str| {
+            serde_json::from_value::<Input>(json!({
+                "attempt":Uuid::new_v4(),
+                "version":1,
+                "selection":[id]
+            }))
+            .unwrap()
+        };
+        let ids = |input: Input| {
+            capture(&input, &objects, &visible)
+                .unwrap()
+                .into_iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(input("frame")),
+            ["frame", "preview", "bound-mark", "visible-child"]
+        );
+        assert_eq!(
+            ids(input("group-note")),
+            ["frame", "preview", "bound-mark", "loose-mark", "group-note"]
+        );
+        assert_eq!(ids(input("bound-mark")), ["frame", "preview", "bound-mark"]);
+        assert!(matches!(
+            capture(&input("hidden-group"), &objects, &visible),
+            Err(StoreError::NotFound)
+        ));
+    }
 }
