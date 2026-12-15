@@ -95,6 +95,8 @@ pub(crate) enum Kind {
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Message {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
     name: String,
     text: String,
 }
@@ -149,9 +151,14 @@ impl Object {
         };
         let valid_thread = match self.kind {
             Kind::Thread => self.messages.as_ref().is_some_and(|messages| {
+                let mut ids = HashSet::new();
                 (1..=256).contains(&messages.len())
                     && messages.iter().all(|message| {
-                        message.name.len() <= 160
+                        message
+                            .id
+                            .as_deref()
+                            .is_none_or(|id| identifier(id) && ids.insert(id))
+                            && message.name.len() <= 160
                             && !message.name.chars().any(char::is_control)
                             && !message.text.trim().is_empty()
                             && message.text.len() <= 4096

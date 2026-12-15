@@ -104,6 +104,8 @@ type Result<T> = std::result::Result<T, StoreError>;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Review {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub artifact: String,
     pub review: String,
     pub revision: String,
@@ -737,15 +739,19 @@ impl Store {
         let revision = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
         let path = doc.source.as_os_str().as_bytes();
         let mut tx = self.0.begin().await?;
+        let title = crate::portable::extract_title(&doc.html);
         let changed = sqlx::query(
-            "INSERT INTO registrations(artifact,review,path,revision) VALUES(?,?,?,?)
+            "INSERT INTO registrations(artifact,review,path,revision,title,created_at,updated_at)
+            VALUES(?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))
             ON CONFLICT(path) DO UPDATE SET revision=excluded.revision,source_status='available',
-            version=version+1 WHERE revision!=excluded.revision OR source_status!='available'",
+            title=excluded.title,updated_at=excluded.updated_at,version=version+1
+            WHERE revision!=excluded.revision OR source_status!='available'",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(Uuid::new_v4().to_string())
         .bind(path)
         .bind(&revision)
+        .bind(title)
         .execute(&mut *tx)
         .await?;
         let (artifact, id): (String, String) =
@@ -762,6 +768,14 @@ impl Store {
         .bind(doc.bridge_offset as i64)
         .execute(&mut *tx)
         .await?;
+        // Older local profiles left catalog metadata empty. Backfill on
+        // the next registration without publishing a spurious revision.
+        if changed.rows_affected() == 0 {
+            sqlx::query("UPDATE registrations SET title=?, created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=? AND created_at IS NULL")
+                .bind(crate::portable::extract_title(&doc.html))
+                .bind(&id).execute(&mut *tx).await?;
+        }
         tx.commit().await?;
         Ok((id, changed.rows_affected() != 0))
     }
@@ -1326,7 +1340,7 @@ async fn bump_version(conn: &mut SqliteConnection, review: &str) -> Result<()> {
 
 async fn snapshot_in(conn: &mut SqliteConnection, id: &str) -> Result<Review> {
     let row = sqlx::query(
-        "SELECT artifact,revision,source_status,version FROM registrations WHERE review=?",
+        "SELECT artifact,revision,source_status,version,title FROM registrations WHERE review=?",
     )
     .bind(id)
     .fetch_one(&mut *conn)
@@ -1361,6 +1375,7 @@ async fn snapshot_in(conn: &mut SqliteConnection, id: &str) -> Result<Review> {
         })
         .collect::<Result<_>>()?;
     Ok(Review {
+        title: row.try_get("title")?,
         preview: format!("/preview/{artifact}/{revision}"),
         artifact,
         review: id.to_owned(),
