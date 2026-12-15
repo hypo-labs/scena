@@ -1031,3 +1031,26 @@ test.describe('touch review', () => {
     }
   })
 })
+
+test('switches canvas roles when a new Tailnet link opens in the same tab', async ({ page }) => {
+  test.skip(process.env.SCENA_TEST_TAILNET !== '1', 'requires an active Tailscale connection')
+  const review = openReview(fixture)
+  try {
+    const { id } = JSON.parse(review.cli('board', 'create', 'Role switch'))
+    const share = (role: string) => JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', role)).ip_url
+    const editor = share('editor')
+    const viewer = share('viewer')
+    await page.goto(editor)
+    const note = page.getByRole('button', { name: 'Sticky note', exact: true })
+    await expect(note).toBeEnabled()
+    await page.goto(viewer)
+    await expect(page.getByText('View only', { exact: true })).toBeVisible()
+    await expect(note).toBeDisabled()
+    expect(new URL(page.url()).hash).toBe('')
+    await page.reload()
+    await expect(page.getByText('View only', { exact: true })).toBeVisible()
+    await expect(note).toBeDisabled()
+  } finally {
+    review.dispose()
+  }
+})

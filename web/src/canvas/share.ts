@@ -16,3 +16,9 @@ export function shareHeaders(): Record<string, string> {
   const token = shared && sessionStorage.getItem(key)
   return token ? { 'X-Scena-Board': token } : {}
 }
+
+// A second link can change only the fragment. Restart the editor so no pending
+// operation, draft or selection carries over to the new capability.
+if (shared) window.addEventListener('hashchange', () => {
+  if (/^#[a-f0-9]{64}$/.test(location.hash)) location.reload()
+})
