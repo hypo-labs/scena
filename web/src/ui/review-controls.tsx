@@ -1,7 +1,7 @@
 import { Button } from '@base-ui/react/button'
 import {
   Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, LayoutGrid,
-  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Sun, Type, Undo2, X,
+  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Send, Sun, Type, Undo2, X,
 } from 'lucide-react'
 import type { Ref } from 'react'
 
@@ -10,6 +10,7 @@ export const buttonClass = 'review-button min-h-11 min-w-11 max-w-full touch-man
 
 const icons = {
   agent: Bot,
+  send: Send,
   gallery: LayoutGrid,
   sun: Sun,
   moon: Moon,
@@ -70,13 +71,6 @@ export function PanelSearch({ label, value, onChange, autoFocus }: {
     <input type="search" autoFocus={autoFocus} className="review-field min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
       placeholder={label + '…'} autoComplete="off" value={value} onChange={event => onChange(event.target.value)} />
   </label>
-}
-
-export function UnconfirmedLocation() {
-  return <span role="img" aria-label="Location unconfirmed" title="Location unconfirmed"
-    className="inline-flex shrink-0 items-center px-1 text-muted">
-    <Icon name="locationUnconfirmed" />
-  </span>
 }
 
 export function PanelFilters<Value extends string>({ label, options, current, onChange, className = '' }: {

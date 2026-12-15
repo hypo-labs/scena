@@ -13,9 +13,9 @@ import type { RevealBoundary, Target } from '../preview/preview-protocol'
 import { pickPrompt, useCommentComposer } from '../threads/comment-composer'
 import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
-import { ThreadPanel } from '../threads/thread-panel'
+import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
-import { ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
+import { ReviewButton } from '../ui/review-controls'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
 import { canWrite as localCanWrite, readOnly, useReview } from './use-review'
@@ -665,7 +665,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
 
   const feedback = (notice || canUndo || account?.signOutError) && <div data-ui data-review-occluder={!phone || !drawer || undefined}
     className={'review-feedback flex max-w-full items-center gap-1 border border-solid border-border bg-panel px-2.5 text-[.8125rem] ' +
-      (phone && drawer ? 'shrink-0 border-x-0 border-t-0' :
+      (phone && drawer ? 'shrink-0 border-x-0 ' + (view.page === 'conversation' ? 'border-b-0' : 'border-t-0') :
         'absolute top-2 left-1/2 z-[6] w-max max-w-[calc(100%-16px)] -translate-x-1/2 rounded-surface shadow-lift')}>
     <span role="status" className="py-2">{account?.signOutError ? 'Could not sign out. Try again.' : notice || (undo?.current === 'resolved' ? 'Thread resolved.' : 'Thread reopened.')}</span>
     {canUndo && <ReviewButton disabled={pending} onClick={() => void lifecycle(undoThread, undo.previous, undo.version)}>Undo</ReviewButton>}
@@ -705,7 +705,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       {(!embedded || embedded.panelOpen) && (view.page === 'reveal' || view.page === 'pick-replacement') && panel(<div ref={returnPanel}
         data-ui data-review-occluder data-reveal-boundary
         style={panelStyle} className="absolute right-[max(22px,env(safe-area-inset-right))] bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 phone:bottom-16">
-        {view.page === 'reveal' && preview.attachment && <span role="status" className="px-1.5 text-muted">
+        {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
           {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation /> : preview.attachment}
         </span>}
         <ReviewButton ref={returnButton} onClick={() => {

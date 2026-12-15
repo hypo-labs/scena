@@ -7,7 +7,7 @@ import { guest } from '../review/guest-access'
 import { actorRoles } from '../review/use-review'
 import type { Actor, Snapshot, Thread } from '../review/use-review'
 import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass, Icon, IconButton, PanelFilters, PanelSearch, ReviewButton, UnconfirmedLocation } from '../ui/review-controls'
+import { buttonClass, Icon, IconButton, PanelFilters, PanelSearch, ReviewButton } from '../ui/review-controls'
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
@@ -105,9 +105,8 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
           className="-ms-2 me-0.5" onClick={onBack} />}
         {conversation ? <>
           <div className="flex-1" />
-          {attachment?.status === 'ambiguous' && <UnconfirmedLocation />}
           <IconButton icon="locate" label="Show on artifact" title="Show on artifact" onClick={pane.onReveal} />
-          {onSend && <IconButton data-agent-opener icon="agent" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
+          {onSend && <IconButton data-agent-opener icon="send" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
             onClick={event => onSend(pane.thread.thread, pane.thread.body, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
@@ -119,10 +118,10 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
       </div>
       {conversation && title}
     </header>
-    {feedback}
+    {!conversation && feedback}
     {pane.page === 'list' && <InboxList {...pane} />}
     {pane.page === 'conversation' && <Conversation key={pane.thread.thread} {...pane} canWrite={canWrite}
-      attachment={attachment} agentRequest={agentRequest}
+      attachment={attachment} agentRequest={agentRequest} feedback={feedback}
       container={modal ? drawerRef : undefined} />}
     {pane.page === 'compose' && <CommentComposer composer={pane.composer} scrollClass={drawerScroll}
       onPick={pane.onPick} />}
@@ -245,17 +244,20 @@ export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extr
   </>
 }
 
-function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest, onDeleteMessage, pending, container }:
+function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest, feedback, onDeleteMessage, pending, container }:
   Extract<Pane, { page: 'conversation' }> & {
-    canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode, container?: RefObject<HTMLDialogElement | null>,
+    canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode, feedback: ReactNode, container?: RefObject<HTMLDialogElement | null>,
   }) {
   return <>
     <div className={drawerScroll}>
       {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
-      {thread.lifecycle === 'resolved' && <p className="my-1 text-xs text-muted">
-        {thread.status_actor ? `Resolved by ${actorName(thread.status_actor)}` : 'Resolved'}
-      </p>}
+      <div role="status">
+        {attachment?.status === 'ambiguous' && <div className="mb-2 rounded-control border border-solid border-border bg-field px-2.5 py-2">
+          <UnconfirmedLocation approximate={!!attachment.box} />
+        </div>}
+      </div>
+      <ResolutionStatus resolved={thread.lifecycle === 'resolved'} actor={thread.status_actor} />
       {manualReference && <label className="mb-2 grid gap-1 text-xs">Thread reference
         <input className="review-field min-h-11 w-full rounded-control p-2 text-sm phone:text-base touch:text-base"
           readOnly value={review.review + '/' + thread.thread} onFocus={event => event.currentTarget.select()} />
@@ -269,8 +271,26 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
             reply container={container} onDelete={() => onDeleteMessage(reply.id)} />} />)}
       </article>
     </div>
+    {feedback}
     {agentRequest ?? (canWrite && <ReplyComposer thread={thread.thread} composer={replies} />)}
   </>
+}
+
+export function UnconfirmedLocation({ approximate = false }: { approximate?: boolean }) {
+  return <span className="flex items-start gap-2 text-xs">
+    <span className="text-[var(--margin-rust)]"><Icon name="locationUnconfirmed" /></span>
+    <span>
+      <strong className="block font-semibold text-ink">{targetStates.ambiguous}</strong>
+      <span className="text-muted">{approximate ? 'The pin shows an approximate location because the target could not be verified.' :
+        'Scena could not find a reliable match for this attachment in the preview.'}</span>
+    </span>
+  </span>
+}
+
+export function ResolutionStatus({ resolved, actor }: { resolved: boolean, actor?: Actor }) {
+  const resolvedLabel = actor ? `Resolved by ${actorName(actor)}` : 'Resolved'
+  const label = resolved ? resolvedLabel : 'Open'
+  return <p role="status" title={label} className="m-0 mb-1 h-4 truncate text-xs leading-4 text-muted">{label}</p>
 }
 
 const displayDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })

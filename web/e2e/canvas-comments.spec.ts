@@ -116,7 +116,9 @@ test('posts to the artifact review from a canvas card and restores the thread af
     await handoff.getByRole('button', { name: 'Send request' }).click()
     await expect(handoff).toBeHidden()
     await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Send to agent', exact: true })).toBeFocused()
+    const sendToAgent = dialog.getByRole('button', { name: 'Send to agent', exact: true })
+    await expect(sendToAgent).toBeFocused()
+    await expect(sendToAgent.locator('svg.lucide-send')).toBeVisible()
     expect(enqueued).toBe(1)
     const { requests } = await (await request.get(origin + queuePath)).json()
     const queued = await (await request.get(origin + queuePath + '/' + requests[0].id)).json()
@@ -274,5 +276,33 @@ test.describe('touch review on a canvas card', () => {
       await page.getByRole('button', { name: 'Back to thread' }).tap()
       await expect(conversation).toBeVisible()
     })
+  })
+})
+
+test('keeps a canvas conversation in place when resolving and reopening', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const thread: CanvasObject = { id: 'discussion', kind: 'thread', x: 120, y: 120, w: 24, h: 24,
+      messages: [{ name: 'Reviewer', text: 'Check the handoff.' }] }
+    const api = origin + '/api/boards/' + board.id
+    expect((await request.post(api, { data: { version: board.version, put: [thread] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+    const discussion = page.getByRole('complementary', { name: 'Canvas thread #1' })
+    const conversation = discussion.getByRole('article', { name: 'Conversation' })
+    const status = discussion.getByRole('status')
+    await expect(status).toHaveText('Open')
+    const messageBefore = await conversation.boundingBox()
+    expect(messageBefore).not.toBeNull()
+    const send = discussion.getByRole('button', { name: 'Send to agent' })
+    await expect(send).toHaveAttribute('title', 'Send to agent')
+    await expect(send.locator('svg.lucide-send')).toBeVisible()
+
+    await discussion.getByRole('button', { name: 'Resolve', exact: true }).click()
+    await expect(status).toHaveText('Resolved')
+    await expect.poll(() => conversation.boundingBox()).toEqual(messageBefore)
+
+    await discussion.getByRole('button', { name: 'Reopen', exact: true }).click()
+    await expect(status).toHaveText('Open')
+    await expect.poll(() => conversation.boundingBox()).toEqual(messageBefore)
   })
 })

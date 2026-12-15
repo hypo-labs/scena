@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { isRecord } from '../preview/preview-protocol'
 import { composerActions, composerField } from '../threads/comment-composer'
-import { ConversationMessage, DeleteConfirmation, MessageActions, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
+import { ConversationMessage, DeleteConfirmation, MessageActions, ResolutionStatus, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
 import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
 import type { Board, CanvasObject } from './model'
@@ -162,7 +162,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
     <header className="flex min-h-12 items-center gap-1 ps-[var(--drawer-gutter)] pe-2">
       {onBack && <IconButton icon="left" label="Back to canvas inbox" onClick={onBack} />}
       {thread ? <span className="flex-1" /> : <h2 className="inbox-heading m-0 flex-1">{title}</h2>}
-      {thread && onSend && <IconButton icon="agent" label="Send to agent" title="Send to agent"
+      {thread && onSend && <IconButton icon="send" label="Send to agent" title="Send to agent"
         aria-expanded={!!agentRequest} onClick={event => onSend(thread, event.currentTarget)} />}
       {thread && canComment && <IconButton icon={thread.resolved ? 'reopen' : 'check'}
         label={statusControl} title={statusControl} onClick={onResolve} />}
@@ -175,7 +175,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
         <span className="text-muted"><Icon name="file" /></span><span>{target.label}</span>
       </div>}
       {staleRevision && <p className="my-1 text-xs text-muted">Started on an earlier artifact revision.</p>}
-      {thread?.resolved && <p className="my-1 text-xs text-muted">Resolved</p>}
+      {thread && <ResolutionStatus resolved={!!thread.resolved} />}
       {!!thread?.messages?.length && <article aria-label="Conversation" className="mb-2 grid gap-3">
         {thread.messages.map((message, index) => <ConversationMessage key={message.id ?? index}
           body={message.text} deleted={message.deleted} reply={index > 0}
