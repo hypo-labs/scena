@@ -398,7 +398,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
   return {
     board, savedImages, online, pending, access, notice, history, update, moveThread, travel, presenceId, participants, refresh: () => wake.current(),
-    editDraft: drafts.edit, readDraft: drafts.readEdit,
+    editDraft: drafts.edit, clearSubmitted: drafts.clearSubmitted, readDraft: drafts.readEdit,
     drafts: drafts.recovered, dismissDraft: drafts.dismiss, recover: drafts.recover,
     setNotice, reportConflict,
     announce: (data: Omit<Presence, 'session'>) => { presence.current = { ...data, session: presenceId } },

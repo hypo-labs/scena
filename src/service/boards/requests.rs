@@ -96,7 +96,12 @@ pub(super) async fn send(
     if let Some(receipt) =
         queue::retry(&mut tx, sender, shared, &board, &input, shared_author).await?
     {
-        return Ok((StatusCode::ACCEPTED, Json(receipt)).into_response());
+        return Ok(match receipt {
+            queue::Retry::Live(receipt) => (StatusCode::ACCEPTED, Json(receipt)).into_response(),
+            queue::Retry::Pruned => {
+                (StatusCode::GONE, "Discussion posted; receipt expired").into_response()
+            }
+        });
     }
     let target = if let Some(session) = input.agent_session {
         let Some(target) = recipient(&app, &board, session) else {

@@ -90,3 +90,52 @@ test('starts direct requests without publishing and allows an explicit public co
     })
   })
 })
+
+test('reconciles a combined post after a lost receipt and reload', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort('failed')
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    for (const label of ['Comment', 'Reply']) {
+      await page.getByRole('textbox', { name: label, exact: true }).fill('Save ' + label)
+      await page.getByRole('checkbox', { name: 'Also send to agent' }).check()
+      await page.getByRole('button', { name: 'Post and send' }).click()
+      await expect(page.getByRole('button', { name: 'Retry request' })).toBeVisible()
+      await page.reload()
+      await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+      await expect(page.getByText('Save ' + label, { exact: true })).toHaveCount(1)
+      await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+      await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toHaveValue('')
+    }
+  })
+})
+
+test('stops retrying an already posted discussion after its receipt expires', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    let posts = 0
+    await page.route(origin + '/api/boards/' + board.id + '/requests', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      if (++posts === 1) {
+        expect((await route.fetch()).ok()).toBe(true)
+        return route.abort('failed')
+      }
+      await route.fulfill({ status: 410, body: 'Discussion posted; receipt expired' })
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Already saved')
+    await page.getByRole('checkbox', { name: 'Also send to agent' }).check()
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await page.getByRole('button', { name: 'Retry request' }).click()
+    await expect(page.getByText('Posted and sent. Receipt expired.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Retry request' })).toHaveCount(0)
+    expect(posts).toBe(2)
+  })
+})

@@ -3,7 +3,7 @@ import { isRecord } from '../preview/preview-protocol'
 import type { Board, CanvasObject, Change } from './model'
 
 type PendingPost = { thread: string, id: string, text: string }
-type Edit = { target: string, text: string }
+type Edit = { target: string, text: string, attempt?: string }
 type Drafts = { edits: Edit[], recovered: string[], pending: PendingPost[] }
 const empty: Drafts = { edits: [], recovered: [], pending: [] }
 
@@ -61,10 +61,10 @@ export function useBoardDrafts(key: string) {
     } catch { /* Keep the in-memory copy when tab storage is unavailable. */ }
   }
 
-  function edit(thread: CanvasObject | undefined, text: string) {
+  function edit(thread: CanvasObject | undefined, text: string, attempt?: string) {
     const target = targetKey(thread)
     const edits = current.current.edits.filter(entry => entry.target !== target)
-    if (text) edits.push({ target, text })
+    if (text) edits.push({ target, text, attempt })
     save({ ...current.current, edits })
   }
 
@@ -99,6 +99,15 @@ export function useBoardDrafts(key: string) {
 
   function restore(board: Board) {
     if (!needsRestore.current) return
+    // The combined request UUID is also the public message ID. A reload
+    // after a lost receipt must not offer the posted text as an unsent draft.
+    if (current.current.edits.some(edit => edit.attempt)) {
+      const threads = board.objects.filter(item => item.kind === 'thread')
+      const edits = current.current.edits.filter(edit => !edit.attempt || !threads.some(thread =>
+        (!edit.target || edit.target === targetKey(thread)) &&
+        thread.messages?.some(message => message.id === edit.attempt && message.text === edit.text.trim())))
+      if (edits.length !== current.current.edits.length) save({ ...current.current, edits })
+    }
     recoverOrphans(board)
     needsRestore.current = false
     if (!current.current.pending.length) return
@@ -111,6 +120,9 @@ export function useBoardDrafts(key: string) {
 
   return {
     recovered: drafts.recovered, track, finish, restore, recoverOrphans, edit,
+    clearSubmitted(thread: CanvasObject | undefined, text: string) {
+      if (current.current.edits.some(entry => entry.target === targetKey(thread) && entry.text === text)) edit(thread, '')
+    },
     readEdit: (thread?: CanvasObject) => drafts.edits.find(entry => entry.target === targetKey(thread))?.text ?? '',
     clear: () => {
       if (current.current.recovered.length || current.current.pending.length || current.current.edits.length) save(empty)

@@ -181,11 +181,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       ? reviewOverlay?.querySelector('dialog:has([data-agent-panel])') : null
     if (outcome !== undefined) {
       requestDrafts.current.delete(current.key)
-      if (canvasThread) sync.refresh()
+      if (canvasThread || outcome === 'expired') sync.refresh()
+      if (current.source.type === 'post' && (openThread || activeRequest.current === current.key)) {
+        sync.clearSubmitted(openThread, current.draft.message)
+      }
       if (activeRequest.current !== current.key) return
       if (canvasThread) {
         if (current.source.type === 'post') {
-          sync.editDraft(openThread, '')
           setThreadTarget(undefined)
         } else closeThreadTarget()
         setThreadId(canvasThread)
@@ -699,7 +701,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const composingPost = request?.source.type === 'post' && request.source.reply === openThread?.id
   const requestEditor = board && canComment && request && <AgentRequest key={request.key} board={board} session={session}
     author={name} post={composingPost && request.source.type === 'post' ? {
-      point: request.source.point, reply: !!openThread, onEdit: text => sync.editDraft(openThread, text),
+      point: request.source.point, reply: !!openThread, onEdit: (text, attempt) => sync.editDraft(openThread, text, attempt),
     } : undefined}
     draft={request.draft} update={draft => updateRequest(request.key, typeof draft === 'function'
       ? draft(requestDrafts.current.get(request.key) ?? request.draft) : draft)} objects={byId} previews={artifactStatuses} view={view} size={size}

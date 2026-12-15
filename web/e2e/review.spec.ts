@@ -1084,11 +1084,11 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
       id: 'discussion', kind: 'thread', x: 20, y: 20, w: 24, h: 24,
       messages: [{ name: 'Reviewer', text: 'Discuss the preview' }],
     }] } })).ok()).toBe(true)
-    const exposed = await request.post(origin + '/owner/boards/' + id + '/tailnet?role=commenter', {
-      headers, data: { ip: '127.0.0.1' },
-    })
-    expect(exposed.ok()).toBe(true)
-    const { ip_url } = await exposed.json()
+    const { ip_url } = process.env.SCENA_TEST_TAILNET === '1'
+      ? JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', 'commenter'))
+      : await (await request.post(origin + '/owner/boards/' + id + '/tailnet?role=commenter', {
+        headers, data: { ip: '127.0.0.1' },
+      })).json()
     await page.goto(ip_url)
     const card = page.locator('.canvas-artifact')
     await expect(card.locator('iframe')).toBeVisible()
@@ -1107,17 +1107,19 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
     expect(detail.message).toBe('Check the heading')
     await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
     const discussion = page.getByRole('complementary', { name: /Canvas thread/ })
-    await discussion.getByRole('button', { name: 'Send to agent' }).click()
+    await discussion.getByRole('textbox', { name: 'Reply' }).fill('Keep this heading')
+    await discussion.getByRole('checkbox', { name: 'Also send to agent' }).check()
     const sent = page.waitForResponse(response => response.request().method() === 'POST' &&
       response.url().endsWith('/api/boards/' + id + '/requests'))
-    await discussion.getByRole('button', { name: 'Send request', exact: true }).click()
-    expect((await sent).status()).toBe(202)
+    await discussion.getByRole('button', { name: 'Post and send' }).click()
+    expect((await (await sent).json()).canvas_thread).toBe('discussion')
 
     await page.reload()
     await page.getByRole('button', { name: 'Recent requests', exact: true }).click()
     const history = page.getByRole('region', { name: 'Recent requests' })
     await expect(history.getByText('Shows only requests sent from this browser.')).toBeVisible()
     await expect(history.getByText('Check the heading')).toBeVisible()
+    await expect(history.getByText('Keep this heading')).toBeVisible()
     review.cli('board', 'requests', 'start', requests[0].request)
     await expect(history.getByText('In progress', { exact: true })).toBeVisible({ timeout: 10_000 })
     await history.getByRole('button', { name: 'Close recent requests' }).click()

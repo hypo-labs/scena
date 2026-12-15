@@ -398,6 +398,11 @@ fn discussion_attempt_key(
     format!("{:x}", hash.finalize())
 }
 
+pub(crate) enum Retry {
+    Live(Box<Receipt>),
+    Pruned,
+}
+
 pub(crate) async fn retry(
     conn: &mut SqliteConnection,
     sender: Option<&Principal>,
@@ -405,7 +410,7 @@ pub(crate) async fn retry(
     board: &str,
     input: &Input,
     shared_author: Option<&str>,
-) -> Result<Option<Receipt>> {
+) -> Result<Option<Retry>> {
     let row: Option<Row> = sqlx::query_as(
         "SELECT id,sender,input,reviews,created_at,acknowledged_at,state FROM board_requests
          LEFT JOIN board_request_progress USING(board_id,id)
@@ -426,7 +431,7 @@ pub(crate) async fn retry(
     .await?;
     let Some(row) = row else {
         return if discussion.is_some() {
-            Err(StoreError::Conflict)
+            Ok(Some(Retry::Pruned))
         } else {
             Ok(None)
         };
@@ -440,7 +445,7 @@ pub(crate) async fn retry(
         .fetch_optional(&mut *conn)
         .await?;
         if author.as_deref() != shared_author {
-            return Err(StoreError::NotFound);
+            return Err(StoreError::Forbidden);
         }
     }
     let stored: Input = serde_json::from_str(&row.input)?;
@@ -453,10 +458,10 @@ pub(crate) async fn retry(
     if *input != stored {
         return Err(StoreError::Conflict);
     }
-    Ok(Some(
+    Ok(Some(Retry::Live(Box::new(
         row.receipt(conn, board, stored, sender_account(sender, shared))
             .await?,
-    ))
+    ))))
 }
 
 async fn attach_revisions(conn: &mut SqliteConnection, captured: &mut [Object]) -> Result<()> {
@@ -1333,6 +1338,9 @@ mod tests {
         .await
         .unwrap()
         .unwrap();
+        let Retry::Live(recovered) = recovered else {
+            panic!("missing live receipt")
+        };
         assert_eq!(accepted.id, recovered.id);
         let details = show(&mut tx, None, &board.id, &accepted.id).await.unwrap();
         assert_eq!(details.objects.len(), 2);
@@ -1478,10 +1486,13 @@ mod tests {
         );
 
         let retry_input = serde_json::from_value(note_input.clone()).unwrap();
-        let recovered = retry(&mut tx, None, true, board, &retry_input, Some(&author))
-            .await
-            .unwrap()
-            .unwrap();
+        let Some(Retry::Live(recovered)) =
+            retry(&mut tx, None, true, board, &retry_input, Some(&author))
+                .await
+                .unwrap()
+        else {
+            panic!("missing live receipt")
+        };
         assert_eq!(
             serde_json::to_value(&receipt).unwrap(),
             serde_json::to_value(recovered).unwrap()
@@ -1496,7 +1507,7 @@ mod tests {
                 Some(&second_author)
             )
             .await,
-            Err(StoreError::NotFound)
+            Err(StoreError::Forbidden)
         ));
         let mut changed = note_input.clone();
         changed["message"] = json!("Changed message");
@@ -1597,7 +1608,7 @@ mod tests {
             .unwrap();
         assert!(matches!(
             retry(&mut tx, None, true, board, &retry_input, Some(&author)).await,
-            Err(StoreError::Conflict)
+            Ok(Some(Retry::Pruned))
         ));
         tx.commit().await.unwrap();
     }

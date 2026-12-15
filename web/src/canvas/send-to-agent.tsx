@@ -15,6 +15,7 @@ import { boardReviewHeaders, local, shared } from './share'
 import './send-to-agent.css'
 
 const progress = {
+  expired: ['Posted and sent. Receipt expired.', Check],
   queued: ['Queued', Clock3],
   working: ['In progress', Play],
   completed: ['Completed', Check],
@@ -27,7 +28,7 @@ export type RequestStatus = keyof typeof progress
 export function RequestNotice({ status }: { status: RequestStatus }) {
   const [label, Glyph] = progress[status]
   return <><Glyph aria-hidden="true" />{status === 'acknowledged' ? 'Acknowledged by agent'
-    : status === 'delivery_unconfirmed' ? label : 'Request ' + label.toLowerCase()}</>
+    : status === 'delivery_unconfirmed' || status === 'expired' ? label : 'Request ' + label.toLowerCase()}</>
 }
 
 type ReviewSource = { review: string, thread: string }
@@ -300,7 +301,7 @@ function contextName(context: Context, objects: Map<string, CanvasObject>, threa
 export function AgentRequest({ board, session, author, post, draft, update, objects, previews, view, size, pending, people, threadLabel, reviewSource,
   onClose, onSent, onPick, onWorking, onConflict }: {
   author: string
-  post?: { reply: boolean, point?: Point, onEdit: (message: string) => void }
+  post?: { reply: boolean, point?: Point, onEdit: (message: string, attempt?: string) => void }
   board: Board, session?: Session, draft: AgentDraft, update: (draft: DraftUpdate) => void, objects: Map<string, CanvasObject>,
   previews: Record<string, ArtifactStatus>,
   view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string, reviewSource?: ReviewSource,
@@ -421,6 +422,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
     }
     if (!payload) return
     sending.current = true
+    post?.onEdit(message, payload.attempt)
     onWorking(true)
     setWorking(true)
     const unconfirmed: Feedback = { kind: 'retry', text: 'Delivery is unconfirmed. Retry this request to check.' }
@@ -438,6 +440,10 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         onSent(receipt.status, receipt.canvasThread)
         return
       }
+      if (response.status === 410 && payload.discussion && await response.text() === 'Discussion posted; receipt expired') {
+        onSent('expired')
+        return
+      }
       let problem: Feedback
       if (response.status === 409) {
         const ended = (await response.text()).includes('agent session is no longer available')
@@ -445,6 +451,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
           { kind: 'stale', text: 'The canvas changed. Review the context before sending.' }
         if (!ended) onConflict()
       } else if (response.status === 429) problem = { kind: 'error', text: 'Too many requests are waiting. Try again after an agent picks one up.' }
+      else if (response.status === 422) problem = { kind: 'error', text: 'Check recent requests before sending again. This attempt may already be posted.' }
       else if (response.status === 413 || response.status === 400) problem = { kind: 'error', text: 'Choose fewer objects or a smaller area.' }
       else if ([401, 403, 404].includes(response.status)) problem = { kind: 'error', text: 'You or the agent can no longer access this context.' }
       else throw Error()
@@ -501,10 +508,12 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
                 if (post) close()
                 else update(current => ({ ...current, discuss: checked }))
               }} />
-            {post ? 'Also send to agent' : threadLabel ? 'Post as a reply on the canvas' : 'Post as a comment on the canvas'}
+            {post ? 'Also send to agent' : threadLabel ? 'Post as a reply on the canvas' :
+              selection.length === 1 ? 'Post as a comment on the canvas' : 'Post a comment visible to everyone on the canvas'}
           </label>}
           {discuss && !post && <small>{message.length > 1000 ? 'Shorten the comment to 1,000 characters.' :
-            'Everyone with access to this part of the canvas can read your comment.'}</small>}
+            selection.length === 1 ? 'Anyone who can see this item can read your comment.' :
+            'This pin is public to the whole board, including people without access to the selected artifacts.'}</small>}
           {feedback && !working && <p role="alert">{feedback.text}</p>}
           {!retry && missing && <p role="alert">Part of this selection was removed. {threadLabel ? 'Reopen a current thread.' : 'Select a new area.'}</p>}
           {!retry && stale && !missing && <div className="agent-stale">
