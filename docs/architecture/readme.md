@@ -29,6 +29,10 @@ Workspace ------------> Rust review service <----> SQLite
 
 The local artifact is one self-contained `index.html` with CSS and optional JavaScript. The runtime contract is web output. Authoring tools can produce that output as long as the result runs on its own. [Authoring contract](../product/artifact-authoring.md)
 
+## Collaborative canvases
+
+A board places multiple reviews on the same surface. SQLite holds the layout, annotations and canvas discussions. Each preview retains its own revision and isolation boundary. The CLI can capture the composed region, including freehand marks. See [ADR 0013](adr/0013-collaborative-canvas.md) and the [canvas guide](../misc/howto-canvas.md).
+
 ## Preview and revision
 
 Rust serves the accepted revision at a preview URL. The SPA loads it in an iframe with scripts allowed and an opaque origin. The response also applies a restrictive content policy, including the sandbox on direct navigation. The browser renders the page and executes its JavaScript in that document.

@@ -2,7 +2,9 @@
 
 A reviewer should be able to point to what they mean. A comment keeps the target or quote with its conversation. Opening the thread takes the reviewer back to the same context when Scena can still find it.
 
-## Find a hosted artifact
+## Find a canvas or artifact
+
+**Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](../misc/howto-canvas.md) let reviewers mark several previews and discuss them together. **Reviews** still lists individual HTML discussions.
 
 **Artifacts** shows everything you can open. Search by title, change the sort order, or switch to the compact list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
 

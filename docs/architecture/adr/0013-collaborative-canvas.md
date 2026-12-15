@@ -1,0 +1,29 @@
+# ADR 0013 — Collaborative canvases and visual inspection
+
+**Status** Proposed with the canvas implementation.
+
+## Context
+
+An author can compare two HTML files while a reviewer circles a control and an agent inspects the result. All three need the same saved layout. The reviewer may have a modal open that the agent cannot reconstruct from the file.
+
+## Decision
+
+Keep the existing artifact, review and revision identities. A canvas owns placements, connections, annotations and its own discussions. Each placement references one review. It runs in Scena's existing isolated preview. The Artifacts catalog opens a canvas at `/boards/{id}` and a single review at `/reviews/{id}`.
+
+Use the same Rust operations and SQLite tables in local, private and authenticated modes. Each write carries an expected version and an atomic set of upserts and removals. After a conflict, clients retry independent edits and rebase replies by message ID. The server checks the complete graph, revision preconditions and grants. Undo applies only when the affected objects still match the participant's edit.
+
+Keep cursor, selection, activity and camera in memory. Browser clients use server-sent invalidations and read authorized snapshots again. Polling covers reconnects and scoped Tailnet links. Tailnet links bind a role to a single local board. The private listener never serves the catalog. Hosted access to the board and to each review remains separate.
+
+Use positioned DOM nodes for HTML, SVG for vector marks and Perfect Freehand for stroke outlines. Keep the camera in world coordinates. This preserves iframe state as the author moves and zooms. Annotations can use placement-relative coordinates. The original revision provides context when content moves.
+
+The CLI returns structured JSON and PNG. Chromium renders the requested area in a temporary profile. Live context requires an explicit image attachment. The server compares the board version and visible review set at upload and checks dependencies on every read. A fresh render can differ from a live browser even on the same revision.
+
+## Alternatives and limits
+
+We considered Yjs and Yrs. A server already owns each board and validates individual changes against review permissions. Versioned operations keep that decision in one transaction. Revisit a CRDT for offline writers or character-level collaboration. A separate sync host would also require a second authority for local files.
+
+A published board is an independent copy. Artifact uploads, graph creation and screenshot uploads can fail separately. The CLI reports partial publication. V1 excludes bidirectional workspace replication, live source coediting and MCP. A board holds up to 512 objects and 2 MiB of serialized object data. Screenshots have a 4 MiB limit per image and 64 MiB in total.
+
+## Verification
+
+The runtime tests cover stale writes, restart and scoped links. Authenticated tests exercise grants and stream revocation. The browser suite covers independent previews, concurrent replies, annotation visibility, capture and undo. See [the canvas guide](../../misc/howto-canvas.md) for the local, Tailscale and hosted paths.
