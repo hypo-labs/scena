@@ -78,15 +78,18 @@ test('shares duplicate preview reads and defers offscreen previews while keeping
     await card('first').getByRole('button', { name: 'Exit preview' }).click()
 
     const remote = await request.post(api, { data: { version, put: [
+      { ...first, id: 'duplicate', x: 4420 },
       { ...first, id: 'far', review: far, x: 4000 },
       { ...first, id: 'farther', review: farther, x: 8000 },
     ] } })
     expect(remote.ok()).toBe(true)
     await expect(card('far')).toHaveCount(1)
     await expect(card('farther')).toHaveCount(1)
+    await expect(card('duplicate')).toHaveCount(1)
     // Wait through one visible-preview poll to check that neither offscreen card polls.
     const nearReads = reads.get(near) ?? 0
     await expect.poll(() => reads.get(near), { timeout: 6500 }).toBeGreaterThan(nearReads)
+    await expect(card('duplicate').locator('iframe')).toHaveCount(0)
     expect(reads.get(far)).toBeUndefined()
     expect(reads.get(farther)).toBeUndefined()
 
@@ -100,6 +103,7 @@ test('shares duplicate preview reads and defers offscreen previews while keeping
     await page.getByRole('button', { name: 'Follow Guide' }).click()
     await expect(card('far')).toBeInViewport()
     await expect(control('far', 'Original')).toBeVisible()
+    await expect(control('duplicate', 'Original')).toBeVisible()
     await expect(card('first')).not.toBeInViewport()
     expect(reads.get(farther)).toBeUndefined()
     await camera(-50)

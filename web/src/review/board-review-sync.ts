@@ -71,19 +71,24 @@ export class BoardReviewSync<T> {
   private readonly reviews = new Map<string, ReviewPoll<T>>()
 
   watch(id: string, load: Loader<T>, listener: Listener<T>, priority: PreviewPriority) {
-    let poll = this.reviews.get(id)
-    if (!poll) {
-      poll = new ReviewPoll(load)
-      this.reviews.set(id, poll)
-    }
-    const review = poll
-    review.watch(listener, priority)
-    return {
-      prioritize(priority: PreviewPriority) {
-        review.listeners.set(listener, priority)
+    // Subscribe each placement only once it enters the viewport. Keep its
+    // subscription afterwards so panning preserves the live iframe.
+    let review: ReviewPoll<T> | undefined
+    const prioritize = (next: PreviewPriority) => {
+      if (review) {
+        review.listeners.set(listener, next)
         review.schedule()
-      },
+      } else if (next !== 'offscreen') {
+        review = this.reviews.get(id) ?? new ReviewPoll(load)
+        this.reviews.set(id, review)
+        review.watch(listener, next)
+      }
+    }
+    prioritize(priority)
+    return {
+      prioritize,
       stop: () => {
+        if (!review) return
         review.listeners.delete(listener)
         if (review.listeners.size) {
           review.schedule()
