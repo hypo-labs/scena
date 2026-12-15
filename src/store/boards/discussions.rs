@@ -101,6 +101,7 @@ pub(super) fn check_prefix(
             || !new.text.is_empty()
             || new.id != old.id
             || new.name != old.name
+            || new.agent != old.agent
             || !rights.is_some_and(|p| p.messages.contains(&i))
         {
             return Err(StoreError::Forbidden);

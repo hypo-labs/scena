@@ -3294,3 +3294,55 @@ fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
             .all(|entry| entry["session"] != public)
     );
 }
+
+#[test]
+fn board_agent_replies_to_the_same_thread_once() {
+    let profile = Profile::new();
+    let run = |args: &[&str]| {
+        let output = profile.cmd().args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let board = run(&["board", "create", "Discussion"]);
+    let id = board["id"].as_str().unwrap();
+    let patch = profile.dir.path().join("thread.json");
+    std::fs::write(&patch,json!({"version":1,"put":[{"id":"pin","kind":"thread","x":1,"y":2,"w":24,"h":24,"messages":[{"name":"Reviewer","text":"Where?"}]}]}).to_string()).unwrap();
+    run(&["board", "apply", id, patch.to_str().unwrap()]);
+    let reference = format!("{id}/pin");
+    let key = uuid::Uuid::new_v4().to_string();
+    for _ in 0..2 {
+        run(&[
+            "board",
+            "reply",
+            &reference,
+            "--body",
+            "Fixed",
+            "--attempt",
+            &key,
+        ]);
+    }
+    let saved = run(&["board", "read", id]);
+    let messages = saved["objects"][0]["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1]["agent"], true);
+    assert!(
+        !profile
+            .cmd()
+            .args([
+                "board",
+                "reply",
+                &reference,
+                "--body",
+                "Other",
+                "--attempt",
+                &key
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+}

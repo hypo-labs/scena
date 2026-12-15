@@ -335,6 +335,14 @@ async fn mutate(
     Json(mut input): Json<db::Mutation>,
 ) -> Result<Json<Board>> {
     let mut tx = client.write(&app).await?;
+    input.agent_allowed = match &app.mode {
+        Mode::Authenticated(_) => client
+            .0
+            .as_ref()
+            .is_some_and(|p| matches!(p.kind, CredentialKind::Cli)),
+        Mode::Local(owner) => client.1.is_none() && super::authorized(&headers, owner),
+        Mode::Trusted(_) => true,
+    };
     input.author_key = headers
         .get("x-scena-author")
         .and_then(|h| h.to_str().ok())

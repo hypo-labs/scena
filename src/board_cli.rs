@@ -90,6 +90,16 @@ pub(crate) enum BoardCommand {
         #[command(subcommand)]
         command: requests::RequestCommand,
     },
+    /// Reply to a canvas conversation as an agent.
+    Reply {
+        /// Canvas reference in BOARD_ID/THREAD_ID form.
+        thread: String,
+        #[arg(long)]
+        body: String,
+        /// Reuse this UUID when retrying the same reply.
+        #[arg(long)]
+        attempt: Option<Uuid>,
+    },
     /// Apply a JSON board update using an explicit expected version.
     Apply {
         board: Uuid,
@@ -376,6 +386,36 @@ impl Client {
         Ok(result)
     }
 
+    async fn reply(&self, reference: &str, body: &str, attempt: Uuid) -> Result<Value> {
+        let (board, id) = reference
+            .split_once('/')
+            .context("pass BOARD_ID/THREAD_ID")?;
+        let board = Uuid::parse_str(board).context("invalid board ID")?;
+        let text = body.trim();
+        ensure!(
+            !text.is_empty() && text.len() <= 4096,
+            "reply must contain 1 to 4096 bytes"
+        );
+        let snapshot = self.read(board).await?;
+        let mut thread = find_object(&snapshot, id)?.clone();
+        ensure!(thread["kind"] == "thread", "choose a canvas conversation");
+        let messages = thread["messages"]
+            .as_array_mut()
+            .context("missing thread messages")?;
+        let key = attempt.to_string();
+        if let Some(existing) = messages.iter().find(|m| m["id"] == key) {
+            ensure!(
+                existing["text"] == text && existing["agent"] == true,
+                "reply ID already used or deleted"
+            );
+        } else {
+            messages.push(json!({"id":attempt,"text":text,"name":"Agent","agent":true}));
+            self.edit(board, board_version(&snapshot)?, vec![thread], vec![])
+                .await?;
+        }
+        Ok(json!({"thread":reference,"attempt":attempt}))
+    }
+
     async fn add_object(&self, board: Uuid, version: u64, item: Value) -> Result<Value> {
         let object_id = item["id"].clone();
         let snapshot = self.edit(board, version, vec![item], vec![]).await?;
@@ -613,6 +653,15 @@ impl BoardCommand {
                 follow,
             } => return watch(&client, board, after, follow).await,
             Self::Requests { command } => return command.run(&client, profile).await,
+            Self::Reply {
+                thread,
+                body,
+                attempt,
+            } => {
+                client
+                    .reply(&thread, &body, attempt.unwrap_or_else(Uuid::new_v4))
+                    .await?
+            }
             Self::Apply { board, file } => {
                 let bytes = if file.as_os_str() == OsStr::new("-") {
                     std::io::read_to_string(std::io::stdin().lock())?

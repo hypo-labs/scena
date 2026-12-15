@@ -140,7 +140,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
         {thread.messages.map((message, index) => <div className="flex items-start gap-1" key={message.id ?? index}>
           <div className="min-w-0 flex-1">{message.deleted
             ? <span className="text-sm italic text-muted">Message deleted</span>
-            : <ConversationMessage body={message.text} actor={{ role: 'reviewer', name: message.name }} reply={index > 0} />}</div>
+            : <ConversationMessage body={message.text} actor={{ role: message.agent ? 'agent' : 'reviewer', name: message.name }} reply={index > 0} />}</div>
           {canComment && !message.deleted && rights?.messages.includes(index) && removeButton(index)}
         </div>)}
       </article>}

@@ -50,6 +50,8 @@ pub(crate) struct Mutation {
     imported: bool,
     #[serde(skip)]
     pub(crate) author_key: Option<String>,
+    #[serde(skip)]
+    pub(crate) agent_allowed: bool,
     pub(crate) version: i64,
     #[serde(default)]
     put: Vec<Object>,
@@ -129,6 +131,8 @@ struct Message {
     text: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     deleted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    agent: bool,
 }
 
 pub(crate) fn identifier(value: &str) -> bool {
@@ -356,6 +360,7 @@ pub(crate) async fn create(
         version: 1,
         imported: true,
         author_key: None,
+        agent_allowed: false,
         put: input.objects,
         remove: vec![],
     };
@@ -723,6 +728,14 @@ pub(crate) async fn mutate(
             }
         }
         if object.kind == Kind::Thread {
+            let start = before.and_then(|o| o.messages.as_ref()).map_or(0, Vec::len);
+            for message in object.messages.iter_mut().flatten().skip(start) {
+                if mutation.imported {
+                    message.agent = false
+                } else if message.agent && !mutation.agent_allowed {
+                    return Err(StoreError::Forbidden);
+                }
+            }
             if mutation.imported && principal.is_some() {
                 // Names on a local canvas are unverified. Retain the label
                 // without attributing these messages to an authenticated user.
