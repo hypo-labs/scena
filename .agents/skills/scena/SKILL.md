@@ -184,8 +184,9 @@ run `scena board requests start "$board/$request"`.
 
 If the request came from a conversation and the user has authorized a
 response, reply there before completing it. Check the saved selection and
-the current target first. For a canvas thread, use
-`scena board reply "$board/$thread" --body "$answer" --attempt "$request"`.
+the current target first. For a canvas thread, use the ID in `canvas_thread`.
+For a plain request, use a saved canvas thread if it is the sole selected object.
+Run `scena board reply "$board/$thread" --body "$answer" --attempt "$request"`.
 For an HTML thread, read the structured `review_thread` field. Verify that
 the review matches the selected placement
 and use `scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`.

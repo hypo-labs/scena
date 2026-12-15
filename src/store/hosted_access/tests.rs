@@ -1899,7 +1899,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         let receipt = requests::send(
             &mut tx,
             Some(&f.owner),
-            false,
+            requests::SendAuthority::default(),
             Some(&f.member),
             &board.id,
             input(object),
@@ -1912,7 +1912,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         requests::send(
             &mut tx,
             Some(&f.owner),
-            false,
+            requests::SendAuthority::default(),
             Some(&f.owner),
             &board.id,
             input("note"),
@@ -1929,7 +1929,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         requests::send(
             &mut tx,
             Some(&f.owner),
-            false,
+            requests::SendAuthority::default(),
             Some(&f.owner),
             &board.id,
             input("note")
@@ -1945,7 +1945,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     requests::send(
         &mut tx,
         Some(&f.owner),
-        false,
+        requests::SendAuthority::default(),
         Some(&f.owner),
         &board.id,
         input("note"),
@@ -1965,7 +1965,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     requests::send(
         &mut tx,
         Some(&f.owner),
-        false,
+        requests::SendAuthority::default(),
         Some(&f.owner),
         &board.id,
         input("note"),
@@ -1980,6 +1980,140 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     .await
     .unwrap();
     assert_eq!(owner_count, 64);
+}
+
+#[tokio::test]
+async fn combined_hosted_board_requests_keep_account_ownership_and_review_permissions() {
+    use crate::store::boards::{self, requests};
+
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({
+            "title":"Discussion",
+            "objects":[{"id":"preview","kind":"artifact","x":0,"y":0,"w":40,"h":80,"review":f.id}]
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let id = &board.id;
+    boards::update_grant(
+        &mut tx,
+        &f.owner,
+        id,
+        serde_json::from_value(json!({"user_id":"member","role":"commenter"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let snapshot = boards::snapshot(&mut tx, Some(&f.owner), id).await.unwrap();
+    let observed = serde_json::to_value(
+        requests::context(
+            &mut tx,
+            Some(&f.owner),
+            id,
+            serde_json::from_value(json!({
+                "version":board.version,"context_key":snapshot.context_key,"selection":["preview"]
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let attempt = Uuid::new_v4();
+    let input = || {
+        serde_json::from_value(json!({
+        "version":board.version,"attempt":attempt,"selection":["preview"],
+        "observed_context":observed["key"],"message":"Check this","discussion":{"name":"impersonation"}
+    })).unwrap()
+    };
+    assert!(matches!(
+        requests::send(
+            &mut tx,
+            Some(&f.owner),
+            requests::SendAuthority::default(),
+            Some(&f.member),
+            id,
+            input()
+        )
+        .await,
+        Err(requests::SendError::Store(StoreError::Forbidden))
+    ));
+    assert!(matches!(
+        requests::send(
+            &mut tx,
+            Some(&f.member),
+            requests::SendAuthority::default(),
+            Some(&f.owner),
+            id,
+            input()
+        )
+        .await,
+        Err(requests::SendError::Store(StoreError::NotFound))
+    ));
+    assert_eq!(
+        boards::snapshot(&mut tx, Some(&f.owner), id)
+            .await
+            .unwrap()
+            .summary
+            .version,
+        board.version
+    );
+
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    let receipt = requests::send(
+        &mut tx,
+        Some(&f.member),
+        requests::SendAuthority::default(),
+        Some(&f.owner),
+        id,
+        input(),
+    )
+    .await
+    .unwrap();
+    let destination = serde_json::to_value(&receipt).unwrap();
+    let thread = destination["canvas_thread"].as_str().unwrap();
+    let snapshot = boards::snapshot(&mut tx, Some(&f.member), id)
+        .await
+        .unwrap();
+    let object = snapshot
+        .objects
+        .iter()
+        .find(|object| object.id == thread)
+        .unwrap();
+    let object = serde_json::to_value(object).unwrap();
+    assert_eq!(object["messages"][0]["name"], "member");
+    assert_eq!(object["revision"], f.rev);
+    let author = boards::discussions::identity(id, Some(&f.member), None).unwrap();
+    let rights =
+        boards::discussions::permissions(&mut tx, id, &snapshot.objects, Some(&author), false)
+            .await
+            .unwrap();
+    assert_eq!(
+        serde_json::to_value(&rights[thread]).unwrap(),
+        json!({"messages":[0],"thread":true})
+    );
+
+    sqlx::query("DELETE FROM artifact_grants WHERE review=? AND user_id='member'")
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        requests::list(&mut tx, Some(&f.member), id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        requests::retry(&mut tx, Some(&f.member), false, id, &input(), None).await,
+        Err(StoreError::NotFound)
+    ));
 }
 
 #[tokio::test]

@@ -71,7 +71,14 @@ if [ -n "$object" ]; then
 fi
 ```
 
-To reply to an authorized request, read its saved context first. Use `scena board reply "$board/$thread" --body "$answer" --attempt "$request"` for a single selected canvas thread. For HTML, check the structured `review_thread` against the placement and use `scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`. Reuse the request ID for retries.
+Read the saved context and check the current target before replying. A combined comment and send
+request identifies its canvas discussion in `canvas_thread`. A plain request can also identify a
+canvas discussion if a thread is the sole selected object. Use
+`scena board reply "$board/$thread" --body "$answer" --attempt "$request"`.
+
+For HTML, check the structured `review_thread` against the placement and use
+`scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`. Reuse the request ID
+for retries.
 
 ## Work together
 

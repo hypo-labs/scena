@@ -1,6 +1,6 @@
 use super::{
-    ArtifactRole, Kind, Object, Principal, Result, StoreError, access, authorize, coordinate,
-    identifier, objects, valid_revision, visible_objects,
+    ArtifactRole, Kind, Message, Mutation, Object, Principal, Result, StoreError, access,
+    authorize, coordinate, identifier, mutate, objects, valid_revision, visible_objects,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -39,6 +39,19 @@ impl Region {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
 
+    fn contains(self, point: Point) -> bool {
+        (self.x..=self.x + self.w).contains(&point.x)
+            && (self.y..=self.y + self.h).contains(&point.y)
+    }
+
+    fn cover(self, other: Self) -> Self {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        let w = (self.x + self.w).max(other.x + other.w) - x;
+        let h = (self.y + self.h).max(other.y + other.h) - y;
+        Self { x, y, w, h }
+    }
+
     fn port(self, target: (f64, f64), kind: Kind) -> (f64, f64) {
         let (x, y) = self.center();
         let (dx, dy) = (target.0 - x, target.1 - y);
@@ -66,11 +79,28 @@ struct ReviewThread {
     thread: Uuid,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Point {
+    x: f64,
+    y: f64,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Discussion {
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    point: Option<Point>,
+}
+
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
     #[serde(skip_serializing_if = "Option::is_none")]
     review_thread: Option<ReviewThread>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discussion: Option<Discussion>,
     pub(crate) attempt: Uuid,
     version: i64,
     #[serde(default)]
@@ -95,6 +125,18 @@ impl Input {
     fn valid(&self) -> bool {
         valid_selection(self.version, &self.selection, self.region)
             && self.observed_context.as_deref().is_none_or(valid_revision)
+            && self.discussion.as_ref().is_none_or(|discussion| {
+                self.review_thread.is_none()
+                    && self.observed_context.is_some()
+                    && self.message.as_ref().is_some_and(|message| {
+                        !message.trim().is_empty() && message.chars().count() <= 1000
+                    })
+                    && discussion.name.len() <= 160
+                    && !discussion.name.chars().any(char::is_control)
+                    && discussion
+                        .point
+                        .is_none_or(|point| coordinate(point.x) && coordinate(point.y))
+            })
             && self.message.as_ref().is_none_or(|message| {
                 message.chars().count() <= 2000
                     && !message.chars().any(|character| {
@@ -121,6 +163,8 @@ pub(crate) struct Context {
 
 #[derive(Serialize)]
 pub(crate) struct Receipt {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    canvas_thread: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     review_thread: Option<ReviewThread>,
     pub(crate) schema_version: u8,
@@ -188,11 +232,25 @@ impl Row {
             user => {
                 sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=?")
                     .bind(user)
-                    .fetch_optional(conn)
+                    .fetch_optional(&mut *conn)
                     .await?
             }
         };
+        let canvas_thread = if input.discussion.is_some() {
+            Some(
+                sqlx::query_scalar(
+                    "SELECT thread_id FROM board_request_discussions WHERE board_id=? AND id=?",
+                )
+                .bind(board)
+                .bind(&self.id)
+                .fetch_one(conn)
+                .await?,
+            )
+        } else {
+            None
+        };
         Ok(Receipt {
+            canvas_thread,
             review_thread: input.review_thread,
             schema_version: 1,
             request: format!("{board}/{}", self.id),
@@ -259,14 +317,7 @@ fn sender_account(principal: Option<&Principal>, shared: bool) -> &str {
     }
 }
 
-pub(crate) fn shared_author_key(board: &str, browser_key: Uuid) -> String {
-    format!(
-        "{:x}",
-        Sha256::digest(format!("board-request:{board}:{browser_key}"))
-    )
-}
-
-pub(crate) async fn record_shared_author(
+async fn record_shared_author(
     conn: &mut SqliteConnection,
     board: &str,
     id: &str,
@@ -325,6 +376,28 @@ pub(crate) async fn authorize_send(
     Ok(())
 }
 
+#[derive(Default)]
+pub(crate) struct SendAuthority {
+    pub(crate) shared_role: Option<ArtifactRole>,
+    pub(crate) browser_author: Option<String>,
+}
+
+fn discussion_attempt_key(
+    sender: Option<&Principal>,
+    shared: bool,
+    shared_author: Option<&str>,
+    attempt: Uuid,
+) -> String {
+    let mut hash = Sha256::new();
+    hash.update(sender_account(sender, shared));
+    hash.update([0]);
+    if shared {
+        hash.update(shared_author.unwrap_or_default());
+    }
+    hash.update(attempt.as_bytes());
+    format!("{:x}", hash.finalize())
+}
+
 pub(crate) async fn retry(
     conn: &mut SqliteConnection,
     sender: Option<&Principal>,
@@ -343,8 +416,20 @@ pub(crate) async fn retry(
     .bind(input.attempt.to_string())
     .fetch_optional(&mut *conn)
     .await?;
+    let attempt_key = discussion_attempt_key(sender, shared, shared_author, input.attempt);
+    let discussion: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM board_request_discussions WHERE board_id=? AND attempt_key=?",
+    )
+    .bind(board)
+    .bind(attempt_key)
+    .fetch_optional(&mut *conn)
+    .await?;
     let Some(row) = row else {
-        return Ok(None);
+        return if discussion.is_some() {
+            Err(StoreError::Conflict)
+        } else {
+            Ok(None)
+        };
     };
     if shared {
         let author: Option<String> = sqlx::query_scalar(
@@ -355,13 +440,16 @@ pub(crate) async fn retry(
         .fetch_optional(&mut *conn)
         .await?;
         if author.as_deref() != shared_author {
-            return Err(StoreError::Forbidden);
+            return Err(StoreError::NotFound);
         }
+    }
+    let stored: Input = serde_json::from_str(&row.input)?;
+    if stored.discussion.is_some() && discussion.as_deref() != Some(&row.id) {
+        return Err(StoreError::NotFound);
     }
     if !can_read(conn, sender, &row.reviews, &mut Visibility::new()).await? {
         return Err(StoreError::NotFound);
     }
-    let stored: Input = serde_json::from_str(&row.input)?;
     if *input != stored {
         return Err(StoreError::Conflict);
     }
@@ -437,13 +525,17 @@ pub(crate) async fn context(
 pub(crate) async fn send(
     conn: &mut SqliteConnection,
     sender: Option<&Principal>,
-    shared: bool,
+    authority: SendAuthority,
     recipient: Option<&Principal>,
     board: &str,
     input: Input,
 ) -> std::result::Result<Receipt, SendError> {
     if !input.valid() {
         return Err(StoreError::Invalid.into());
+    }
+    let shared = authority.shared_role.is_some();
+    if input.discussion.is_some() && shared && authority.browser_author.is_none() {
+        return Err(StoreError::Forbidden.into());
     }
     let version: i64 = sqlx::query_scalar("SELECT version FROM boards WHERE id=?")
         .bind(board)
@@ -491,13 +583,13 @@ pub(crate) async fn send(
         }
     }
     attach_revisions(conn, &mut captured).await?;
-    let captured = serde_json::to_string(&captured)?;
+    let serialized = serde_json::to_string(&captured)?;
     if let Some(observed) = &input.observed_context
-        && *observed != context_key(board, &input.selection, input.region, &captured)?
+        && *observed != context_key(board, &input.selection, input.region, &serialized)?
     {
         return Err(StoreError::Stale.into());
     }
-    if captured.len() > MAX_CONTEXT_BYTES {
+    if serialized.len() > MAX_CONTEXT_BYTES {
         return Err(SendError::ContextTooLarge);
     }
     let pending: i64 = sqlx::query_scalar(
@@ -509,24 +601,161 @@ pub(crate) async fn send(
     if pending >= MAX_PENDING && (sender.is_none() || !evict_revoked_request(conn, board).await?) {
         return Err(SendError::Full);
     }
+    let id = Uuid::new_v4().to_string();
+    if let Some(discussion) = &input.discussion {
+        let message = Message {
+            id: Some(input.attempt.to_string()),
+            name: discussion.name.clone(),
+            text: input
+                .message
+                .as_deref()
+                .ok_or(StoreError::Invalid)?
+                .to_owned(),
+            deleted: false,
+            agent: false,
+        };
+        let thread = discussion_thread(&input, discussion, &captured, message)?;
+        let attempt_key = discussion_attempt_key(
+            sender,
+            shared,
+            authority.browser_author.as_deref(),
+            input.attempt,
+        );
+        let thread_id = thread.id.clone();
+        mutate(
+            conn,
+            sender,
+            board,
+            Mutation {
+                imported: false,
+                browser_author: authority.browser_author.clone(),
+                local_management: false,
+                agent_allowed: false,
+                version,
+                put: vec![thread],
+                remove: vec![],
+            },
+            authority.shared_role,
+        )
+        .await?;
+        sqlx::query(
+            "INSERT INTO board_request_discussions(board_id,id,attempt_key,thread_id) VALUES(?,?,?,?)",
+        )
+        .bind(board)
+        .bind(&id)
+        .bind(attempt_key)
+        .bind(thread_id)
+        .execute(&mut *conn)
+        .await?;
+    }
     let row: Row = sqlx::query_as(
         "INSERT INTO board_requests(board_id,id,attempt,sender,recipient,agent_session,input,objects,reviews)
          VALUES(?,?,?,?,?,?,?,?,?) RETURNING id,sender,input,reviews,created_at,acknowledged_at",
     )
     .bind(board)
-    .bind(Uuid::new_v4().to_string())
+    .bind(id)
     .bind(input.attempt.to_string())
     .bind(sender_account(sender, shared))
     .bind(account(recipient))
     .bind(input.agent_session.map(|id| id.to_string()))
     .bind(serde_json::to_string(&input)?)
-    .bind(captured)
+    .bind(serialized)
     .bind(reviews)
     .fetch_one(&mut *conn)
     .await?;
+    if shared && let Some(author) = authority.browser_author {
+        record_shared_author(conn, board, &row.id, &author).await?;
+    }
     Ok(row
         .receipt(conn, board, input, sender_account(sender, shared))
         .await?)
+}
+
+fn discussion_thread(
+    input: &Input,
+    discussion: &Discussion,
+    captured: &[Object],
+    message: Message,
+) -> Result<Object> {
+    let objects: HashMap<_, _> = captured
+        .iter()
+        .map(|item| (item.id.as_str(), item))
+        .collect();
+    let target = match input.selection.as_slice() {
+        [id] => objects.get(id.as_str()).copied(),
+        _ => None,
+    };
+    if let Some(mut thread) = target.filter(|item| item.kind == Kind::Thread).cloned() {
+        if discussion.point.is_some() {
+            return Err(StoreError::Invalid);
+        }
+        thread
+            .messages
+            .as_mut()
+            .ok_or(StoreError::Invalid)?
+            .push(message);
+        return Ok(thread);
+    }
+    let (x, y) = if let Some(target) = target {
+        let origin = world_bounds(target, &objects);
+        let visible = visible_bounds(target, &objects);
+        if let Some(point) = discussion.point {
+            if !visible.is_some_and(|bounds| {
+                bounds.contains(Point {
+                    x: origin.x + point.x,
+                    y: origin.y + point.y,
+                })
+            }) {
+                return Err(StoreError::Invalid);
+            }
+            (point.x, point.y)
+        } else {
+            let (x, y) = visible.unwrap_or_else(|| bounds(target, &objects)).center();
+            (x - origin.x, y - origin.y)
+        }
+    } else if let Some(point) = discussion.point {
+        if !input.region.is_some_and(|region| region.contains(point)) {
+            return Err(StoreError::Invalid);
+        }
+        (point.x, point.y)
+    } else {
+        let region = input.region.or_else(|| {
+            input
+                .selection
+                .iter()
+                .map(|id| {
+                    let item = objects[id.as_str()];
+                    visible_bounds(item, &objects).unwrap_or_else(|| bounds(item, &objects))
+                })
+                .reduce(Region::cover)
+        });
+        region.ok_or(StoreError::Invalid)?.center()
+    };
+    Ok(Object {
+        id: Uuid::new_v4().to_string(),
+        kind: Kind::Thread,
+        x,
+        y,
+        w: 24.0,
+        h: 24.0,
+        anchor: target.map(|item| item.id.clone()),
+        revision: target.and_then(|item| item.revision.clone()),
+        messages: Some(vec![message]),
+        review: None,
+        image: None,
+        text: None,
+        points: None,
+        color: None,
+        filled: None,
+        dashed: None,
+        stroke: None,
+        font_size: None,
+        from: None,
+        to: None,
+        frame: None,
+        group: None,
+        resolved: None,
+    })
 }
 
 // Keep offline recipients' work through credential rotation. Reclaim one slot
@@ -1069,7 +1298,7 @@ mod tests {
         let accepted = send(
             &mut tx,
             None,
-            false,
+            SendAuthority::default(),
             None,
             &board.id,
             send_input(version, attempt, &before.key),
@@ -1085,7 +1314,7 @@ mod tests {
             send(
                 &mut tx,
                 None,
-                false,
+                SendAuthority::default(),
                 None,
                 &board.id,
                 send_input(changed.summary.version, Uuid::new_v4(), &before.key)
@@ -1132,7 +1361,7 @@ mod tests {
             send(
                 &mut tx,
                 None,
-                false,
+                SendAuthority::default(),
                 None,
                 &board.id,
                 send_input(changed.summary.version, Uuid::new_v4(), &current.key)
@@ -1140,6 +1369,435 @@ mod tests {
             .await,
             Err(SendError::Store(StoreError::Stale))
         ));
+    }
+
+    async fn discussion_input(
+        conn: &mut SqliteConnection,
+        board: &str,
+        selection: &[&str],
+        region: Option<Region>,
+        point: Option<Point>,
+    ) -> serde_json::Value {
+        let snapshot = super::super::snapshot(conn, None, board).await.unwrap();
+        let version = snapshot.summary.version;
+        let observed = context(
+            conn,
+            None,
+            board,
+            serde_json::from_value(json!({
+                "version":version, "context_key":snapshot.context_key,
+                "selection":selection, "region":region
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        json!({
+            "attempt":Uuid::new_v4(), "version":version, "observed_context":observed.key,
+            "selection":selection, "region":region, "message":"Please check this",
+            "discussion":{"name":"Reviewer", "point":point}
+        })
+    }
+
+    #[tokio::test]
+    async fn combined_board_requests_create_and_reply_with_original_context() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let board = super::super::create(
+            &mut tx,
+            None,
+            serde_json::from_value(json!({
+                "title":"Discussion",
+                "objects":[
+                    {"id":"note","kind":"note","x":120,"y":60,"w":100,"h":80},
+                    {"id":"draw","kind":"draw","x":250,"y":60,"w":42,"h":40,"points":[[0,0],[42,40]]}
+                ]
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let board = &board.id;
+        let author = format!("browser:{}", Uuid::new_v4());
+        let second_author = format!("browser:{}", Uuid::new_v4());
+        let guest = |author: &str| SendAuthority {
+            shared_role: Some(ArtifactRole::Commenter),
+            browser_author: Some(author.to_owned()),
+        };
+        let note_input = discussion_input(
+            &mut tx,
+            board,
+            &["note"],
+            None,
+            Some(Point { x: 22.0, y: 29.0 }),
+        )
+        .await;
+        let receipt = send(
+            &mut tx,
+            None,
+            guest(&author),
+            None,
+            board,
+            serde_json::from_value(note_input.clone()).unwrap(),
+        )
+        .await
+        .unwrap();
+        let note_thread = receipt.canvas_thread.as_deref().unwrap();
+        let note = show(&mut tx, None, board, &receipt.id).await.unwrap();
+        assert_eq!(
+            note.objects
+                .iter()
+                .map(|object| object.id.as_str())
+                .collect::<Vec<_>>(),
+            ["note"]
+        );
+        assert_eq!(note.receipt.canvas_thread.as_deref(), Some(note_thread));
+        assert_eq!(note.message.as_deref(), Some("Please check this"));
+        assert_eq!(note.receipt.selection, ["note"]);
+        assert_eq!(
+            list(&mut tx, None, board).await.unwrap()[0]
+                .canvas_thread
+                .as_deref(),
+            Some(note_thread)
+        );
+        let threads = objects(&mut tx, board).await.unwrap();
+        let thread = threads
+            .iter()
+            .find(|object| object.id == note_thread)
+            .unwrap();
+        assert_eq!(
+            (thread.x, thread.y, thread.anchor.as_deref()),
+            (22.0, 29.0, Some("note"))
+        );
+        assert_eq!(
+            thread.messages.as_ref().unwrap()[0].text,
+            "Please check this"
+        );
+
+        let retry_input = serde_json::from_value(note_input.clone()).unwrap();
+        let recovered = retry(&mut tx, None, true, board, &retry_input, Some(&author))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(&receipt).unwrap(),
+            serde_json::to_value(recovered).unwrap()
+        );
+        assert!(matches!(
+            retry(
+                &mut tx,
+                None,
+                true,
+                board,
+                &retry_input,
+                Some(&second_author)
+            )
+            .await,
+            Err(StoreError::NotFound)
+        ));
+        let mut changed = note_input.clone();
+        changed["message"] = json!("Changed message");
+        assert!(matches!(
+            retry(
+                &mut tx,
+                None,
+                true,
+                board,
+                &serde_json::from_value(changed).unwrap(),
+                Some(&author)
+            )
+            .await,
+            Err(StoreError::Conflict)
+        ));
+
+        let reply = discussion_input(&mut tx, board, &[note_thread], None, None).await;
+        let reply = send(
+            &mut tx,
+            None,
+            guest(&second_author),
+            None,
+            board,
+            serde_json::from_value(reply).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(reply.canvas_thread.as_deref(), Some(note_thread));
+        let reply_context = show(&mut tx, None, board, &reply.id).await.unwrap();
+        let old_thread = reply_context
+            .objects
+            .iter()
+            .find(|object| object.id == note_thread)
+            .unwrap();
+        assert_eq!(old_thread.messages.as_ref().unwrap().len(), 1);
+        let threads = objects(&mut tx, board).await.unwrap();
+        let thread = threads
+            .iter()
+            .find(|object| object.id == note_thread)
+            .unwrap();
+        assert_eq!(thread.messages.as_ref().unwrap().len(), 2);
+        for (key, position) in [(&author, 0), (&second_author, 1)] {
+            let rights =
+                super::super::discussions::permissions(&mut tx, board, &threads, Some(key), false)
+                    .await
+                    .unwrap();
+            assert_eq!(
+                serde_json::to_value(&rights[note_thread]).unwrap(),
+                json!({"messages":[position], "thread":false})
+            );
+        }
+
+        let region = Region {
+            x: -100.0,
+            y: -150.0,
+            w: 50.0,
+            h: 50.0,
+        };
+        for (selection, region, anchor, position) in [
+            (vec!["draw"], None, Some("draw"), (21.0, 20.0)),
+            (vec!["note", "draw"], None, None, (206.0, 100.0)),
+            (vec![], Some(region), None, (-75.0, -125.0)),
+        ] {
+            let payload = discussion_input(&mut tx, board, &selection, region, None).await;
+            let request = send(
+                &mut tx,
+                None,
+                guest(&author),
+                None,
+                board,
+                serde_json::from_value(payload).unwrap(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(request.region, region);
+            let thread = objects(&mut tx, board)
+                .await
+                .unwrap()
+                .into_iter()
+                .find(|object| Some(&object.id) == request.canvas_thread.as_ref())
+                .unwrap();
+            assert_eq!((thread.x, thread.y), position);
+            assert_eq!(thread.anchor.as_deref(), anchor);
+        }
+
+        // History pruning and object deletion must not permit another write.
+        sqlx::query("DELETE FROM board_requests WHERE board_id=? AND id=?")
+            .bind(board)
+            .bind(&receipt.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM board_objects WHERE board_id=? AND id=?")
+            .bind(board)
+            .bind(note_thread)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert!(matches!(
+            retry(&mut tx, None, true, board, &retry_input, Some(&author)).await,
+            Err(StoreError::Conflict)
+        ));
+        tx.commit().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn combined_board_requests_reject_invalid_stale_and_forbidden_submissions() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let board = super::super::create(
+            &mut tx,
+            None,
+            serde_json::from_value(json!({
+                "title":"Discussion",
+                "objects":[{"id":"note","kind":"note","x":10,"y":20,"w":30,"h":30}]
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let base = discussion_input(&mut tx, &board.id, &["note"], None, None).await;
+        for (field, value) in [
+            ("message", json!("  \n  ")),
+            ("message", json!(null)),
+            ("message", json!("a".repeat(1001))),
+            ("observed_context", json!(null)),
+            (
+                "review_thread",
+                json!({"review":Uuid::new_v4(),"thread":Uuid::new_v4()}),
+            ),
+            (
+                "discussion",
+                json!({"name":"Guest","point":{"x":31.0,"y":10.0}}),
+            ),
+        ] {
+            let mut payload = base.clone();
+            payload[field] = value;
+            assert!(matches!(
+                send(
+                    &mut tx,
+                    None,
+                    SendAuthority::default(),
+                    None,
+                    &board.id,
+                    serde_json::from_value(payload).unwrap()
+                )
+                .await,
+                Err(SendError::Store(StoreError::Invalid))
+            ));
+        }
+        let mut spoof = base.clone();
+        spoof["discussion"]["thread"] = json!("other");
+        assert!(serde_json::from_value::<Input>(spoof).is_err());
+        let mut spoof = base.clone();
+        spoof["canvas_thread"] = json!("other");
+        assert!(serde_json::from_value::<Input>(spoof).is_err());
+
+        let viewer = SendAuthority {
+            shared_role: Some(ArtifactRole::Viewer),
+            browser_author: Some("viewer".to_owned()),
+        };
+        assert!(matches!(
+            send(
+                &mut tx,
+                None,
+                viewer,
+                None,
+                &board.id,
+                serde_json::from_value(base.clone()).unwrap()
+            )
+            .await,
+            Err(SendError::Store(StoreError::Forbidden))
+        ));
+        let no_proof = SendAuthority {
+            shared_role: Some(ArtifactRole::Commenter),
+            ..Default::default()
+        };
+        assert!(matches!(
+            send(
+                &mut tx,
+                None,
+                no_proof,
+                None,
+                &board.id,
+                serde_json::from_value(base.clone()).unwrap()
+            )
+            .await,
+            Err(SendError::Store(StoreError::Forbidden))
+        ));
+        mutate(
+            &mut tx,
+            None,
+            &board.id,
+            serde_json::from_value(json!({
+                "version":board.version,
+                "put":[{"id":"note","kind":"note","x":30,"y":20,"w":30,"h":30}]
+            }))
+            .unwrap(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            send(
+                &mut tx,
+                None,
+                SendAuthority::default(),
+                None,
+                &board.id,
+                serde_json::from_value(base).unwrap()
+            )
+            .await,
+            Err(SendError::Store(StoreError::Stale))
+        ));
+        assert_eq!(objects(&mut tx, &board.id).await.unwrap().len(), 1);
+        assert!(list(&mut tx, None, &board.id).await.unwrap().is_empty());
+        let markers: i64 = sqlx::query_scalar("SELECT count(*) FROM board_request_discussions")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(markers, 0);
+    }
+
+    #[tokio::test]
+    async fn combined_board_requests_roll_back_the_comment_on_enqueue_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let board = super::super::create(
+            &mut tx,
+            None,
+            serde_json::from_value(json!({"title":"Rollback"})).unwrap(),
+        )
+        .await
+        .unwrap();
+        let region = Region {
+            x: 0.0,
+            y: 0.0,
+            w: 40.0,
+            h: 80.0,
+        };
+        let input = discussion_input(
+            &mut tx,
+            &board.id,
+            &[],
+            Some(region),
+            Some(Point { x: 17.0, y: 29.0 }),
+        )
+        .await;
+        tx.commit().await.unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        sqlx::query("CREATE TRIGGER reject_request BEFORE INSERT ON board_requests BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END")
+            .execute(&mut *tx)
+            .await.unwrap();
+        assert!(
+            send(
+                &mut tx,
+                None,
+                SendAuthority::default(),
+                None,
+                &board.id,
+                serde_json::from_value(input.clone()).unwrap()
+            )
+            .await
+            .is_err()
+        );
+        tx.rollback().await.unwrap();
+
+        let mut tx = store.access_tx().await.unwrap();
+        let snapshot = super::super::snapshot(&mut tx, None, &board.id)
+            .await
+            .unwrap();
+        assert_eq!(snapshot.summary.version, board.version);
+        assert!(snapshot.objects.is_empty());
+        assert!(list(&mut tx, None, &board.id).await.unwrap().is_empty());
+        let input = serde_json::from_value(input).unwrap();
+        assert!(
+            retry(&mut tx, None, false, &board.id, &input, None)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let receipt = send(
+            &mut tx,
+            None,
+            SendAuthority::default(),
+            None,
+            &board.id,
+            input,
+        )
+        .await
+        .unwrap();
+        let thread = objects(&mut tx, &board.id).await.unwrap().pop().unwrap();
+        assert_eq!(receipt.canvas_thread.as_deref(), Some(thread.id.as_str()));
+        assert_eq!((thread.x, thread.y), (17.0, 29.0));
+        tx.commit().await.unwrap();
     }
 
     #[test]

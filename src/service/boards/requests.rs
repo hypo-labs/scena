@@ -84,21 +84,17 @@ pub(super) async fn send(
     let sender = client.0.as_ref();
     queue::authorize_send(&mut tx, sender, &board, client.1).await?;
     let shared = client.1.is_some();
-    let shared_author = if shared && headers.contains_key("x-scena-author") {
-        let key = super::super::browser_author_key(&headers).ok_or(StoreError::Invalid)?;
-        Some(queue::shared_author_key(&board, key))
+    if shared && headers.contains_key("x-scena-author") {
+        super::super::browser_author_key(&headers).ok_or(StoreError::Invalid)?;
+    }
+    let (browser_author, _) = discussion_identity(&app, &client, &board, &headers);
+    let shared_author = if shared {
+        browser_author.as_deref()
     } else {
         None
     };
-    if let Some(receipt) = queue::retry(
-        &mut tx,
-        sender,
-        shared,
-        &board,
-        &input,
-        shared_author.as_deref(),
-    )
-    .await?
+    if let Some(receipt) =
+        queue::retry(&mut tx, sender, shared, &board, &input, shared_author).await?
     {
         return Ok((StatusCode::ACCEPTED, Json(receipt)).into_response());
     }
@@ -121,13 +117,14 @@ pub(super) async fn send(
         }
         None => sender,
     };
-    let receipt = match queue::send(&mut tx, sender, shared, recipient, &board, input).await {
+    let authority = queue::SendAuthority {
+        shared_role: client.1,
+        browser_author,
+    };
+    let receipt = match queue::send(&mut tx, sender, authority, recipient, &board, input).await {
         Ok(receipt) => receipt,
         Err(error) => return send_error(error),
     };
-    if let Some(author) = shared_author {
-        queue::record_shared_author(&mut tx, &board, &receipt.id, &author).await?;
-    }
     if let Some(agent) = target.map(|target| target.participant) {
         let name = [agent.agent_label, agent.name]
             .into_iter()
@@ -189,7 +186,8 @@ pub(super) async fn mine(
     let board = board.to_string();
     let mut tx = client.read(&app).await?;
     queue::authorize_send(&mut tx, None, &board, Some(role)).await?;
-    let author = queue::shared_author_key(&board, key);
+    let author = db::discussions::identity(&board, None, Some(&key.to_string()))
+        .ok_or(StoreError::Forbidden)?;
     let list = List {
         schema_version: 1,
         requests: queue::list_mine(&mut tx, &board, &author).await?,

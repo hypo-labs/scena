@@ -55,6 +55,17 @@ CREATE TABLE IF NOT EXISTS board_request_authors (
     FOREIGN KEY(board_id,id) REFERENCES board_requests(board_id,id) ON DELETE CASCADE
 );
 
+-- A combined submission writes one canvas message. Keep its attempt marker
+-- through queue pruning and thread deletion to prevent a duplicate write.
+CREATE TABLE IF NOT EXISTS board_request_discussions (
+    board_id TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    attempt_key TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    PRIMARY KEY(board_id,id),
+    UNIQUE(board_id,attempt_key)
+);
+
 CREATE TABLE IF NOT EXISTS board_request_progress (
     board_id TEXT NOT NULL,
     id TEXT NOT NULL,
