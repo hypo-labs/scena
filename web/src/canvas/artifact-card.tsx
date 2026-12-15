@@ -3,6 +3,7 @@ import { ExternalLink, Play, Square } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
 import { usePreviewBridge } from '../preview/use-preview-bridge'
 import type { Bounds, CanvasObject } from './model'
+import { shareHeaders, shared } from './share'
 
 const previewOrigin = document.querySelector('meta[name="scena-preview-origin"]')?.getAttribute('content') || location.origin
 const idleEvents = {
@@ -22,10 +23,11 @@ function reviewPreview(data: unknown, id: string): Preview | undefined {
   return { url: url.href, revision: data.revision, title: typeof data.title === 'string' ? data.title : undefined }
 }
 
-export function ArtifactCard({ object, bounds, capture, active, selected, onActivate, onPhase, children }: {
+export function ArtifactCard({ object, bounds, capture, liveEvents, active, selected, onActivate, onPhase, children }: {
   object: CanvasObject
   bounds: Bounds
   capture: boolean
+  liveEvents: boolean
   active: boolean
   selected: boolean
   onActivate: () => void
@@ -56,7 +58,7 @@ export function ArtifactCard({ object, bounds, capture, active, selected, onActi
         while (requested && !controller.signal.aborted) {
           requested = false
           const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
-          const response = await fetch(api, { cache: 'no-store', signal })
+          const response = await fetch(api, { cache: 'no-store', headers: shareHeaders(), signal })
           if ([401, 403, 404].includes(response.status)) {
             setPreview(undefined)
             setUnavailable(true)
@@ -76,21 +78,21 @@ export function ArtifactCard({ object, bounds, capture, active, selected, onActi
     }
     let source: EventSource | undefined
     let timer: number | undefined
-    if (!capture) {
+    if (!capture && liveEvents && !shared) {
       source = new EventSource(api + '/events')
       source.onmessage = refresh
       source.onopen = refresh
       source.addEventListener('access', refresh)
       source.addEventListener('revoked', refresh)
-      timer = window.setInterval(refresh, 5000)
     }
+    if (!capture) timer = window.setInterval(refresh, liveEvents && !shared ? 7500 : 2000)
     void refresh()
     return () => {
       controller.abort()
       source?.close()
       clearInterval(timer)
     }
-  }, [capture, object.review])
+  }, [capture, liveEvents, object.review])
 
   const title = preview?.title || object.text || 'HTML preview'
   const url = preview && new URL(preview.url)
@@ -104,10 +106,10 @@ export function ArtifactCard({ object, bounds, capture, active, selected, onActi
         disabled={!preview} aria-pressed={active} onClick={onActivate}>
         {active ? <Square /> : <Play />}
       </button>
-      {object.review && <a data-ui href={'/reviews/' + encodeURIComponent(object.review)} target="_blank"
+      {object.review && !shared && <a data-ui href={'/reviews/' + encodeURIComponent(object.review)} target="_blank"
         rel="noopener noreferrer" aria-label="Open artifact review" title="Open artifact review"><ExternalLink /></a>}
     </header>}
-    {url && !unavailable && <iframe key={bridge.generation} ref={bridge.frame} src={url.href} title={title} tabIndex={active ? 0 : -1}
+    {url && <iframe key={bridge.generation} ref={bridge.frame} src={url.href} title={title} tabIndex={active ? 0 : -1}
       inert={!active} sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={bridge.loaded} />}
     {phase !== 'ready' && <div className="canvas-artifact-placeholder" role="status">
       {phase === 'loading' ? 'Loading preview…' : 'Preview unavailable'}

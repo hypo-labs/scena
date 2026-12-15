@@ -38,6 +38,7 @@ export type Board = {
   title: string
   version: number
   role: Role
+  manage_access?: boolean
   objects: CanvasObject[]
   presence: Presence[]
 }
@@ -81,7 +82,7 @@ function validPresence(value: unknown): value is Presence {
 
 export function validBoard(value: unknown): value is Board {
   return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
-    finite(value.version) && validRole(value.role) && Array.isArray(value.objects) && value.objects.every(validObject) &&
+    finite(value.version) && validRole(value.role) && (value.manage_access === undefined || typeof value.manage_access === 'boolean') && Array.isArray(value.objects) && value.objects.every(validObject) &&
     Array.isArray(value.presence) && value.presence.every(validPresence)
 }
 

@@ -1,0 +1,479 @@
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import {
+  Bot, Check, Copy, Focus, Maximize, MessageSquare, Minus, MousePointer2,
+  Plus, Redo2, Trash2, Undo2, X,
+} from 'lucide-react'
+import type { Session } from '../access/hosted-api'
+import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
+import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
+import { useReviewTheme } from '../ui/review-theme'
+import { requestId } from '../request-id'
+import { ArtifactCard } from './artifact-card'
+import type { ArtifactStatus } from './artifact-card'
+import { ArtifactPicker, ThreadPanel } from './board-panels'
+import type { ReviewChoice, ThreadTarget } from './board-panels'
+import { clampZoom, dependentIds, fitCamera, intersects, origin, screenPoint, visibleBounds,
+  worldBounds, worldPoint, zoomAt } from './geometry'
+import { MarkLayer, personColor, personName, ResizeHandle, SelectionMarks, TextCard, ThreadPin } from './marks'
+import type { Camera, CanvasObject, Point, Presence } from './model'
+import { tools } from './tools'
+import type { Tool } from './tools'
+import { useBoard } from './use-board'
+import { useCanvasGestures } from './use-canvas-gestures'
+import { LiveContext } from './live-context'
+import { shared } from './share'
+import './canvas.css'
+
+const params = new URLSearchParams(location.search)
+const capture = params.get('capture') === '1'
+const clean = capture && params.get('clean') === '1'
+const empty: CanvasObject[] = []
+
+function numberParam(name: string, fallback: number) {
+  const value = params.get(name)
+  return value !== null && Number.isFinite(Number(value)) ? Number(value) : fallback
+}
+const captureCamera = { x: numberParam('x', 0), y: numberParam('y', 0), zoom: clampZoom(numberParam('zoom', 1)) }
+
+function participantInitials(person: Presence) {
+  return personName(person).trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
+}
+
+export function CanvasApp({ id, session, onSessionEnded }: {
+  id: string, session?: Session, onSessionEnded?: () => void
+}) {
+  const { theme } = useReviewTheme()
+  const sync = useBoard(id, capture, session, onSessionEnded)
+  const { board } = sync
+  const source = board?.objects ?? empty
+  const canEdit = !capture && board?.role === 'editor'
+  const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
+  const [tool, setTool] = useState<Tool>('select')
+  const [selection, setSelection] = useState<string[]>([])
+  const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  const [space, setSpace] = useState(false)
+  const [editing, setEditing] = useState<string>()
+  const [openPreview, setOpenPreview] = useState<string>()
+  const [picker, setPicker] = useState(false)
+  const [threads, setThreads] = useState(false)
+  const [threadId, setThreadId] = useState<string>()
+  const [threadTarget, setThreadTarget] = useState<ThreadTarget>()
+  const [follow, setFollow] = useState<string>()
+  const [artifactStatuses, setArtifactStatuses] = useState<Record<string, ArtifactStatus>>({})
+  const stage = useRef<HTMLElement>(null)
+  const pointer = useRef<Point>(undefined)
+  const fitsOnLoad = useRef(false)
+  const sourceMap = new Map(source.map(object => [object.id, object]))
+  const selected = selection.filter(id => sourceMap.has(id))
+  const collaborators = board?.presence.filter(person => person.session !== sync.presenceId) ?? []
+  const followed = collaborators.find(person => person.session === follow)
+  const view = followed?.camera ?? camera
+  const name = session?.user.name || session?.user.email || 'Reviewer'
+  const activeTool = tool === 'thread' && !canComment || tool !== 'select' && tool !== 'hand' && tool !== 'thread' && !canEdit
+    ? 'select' : tool
+
+  function announce() {
+    if (capture) return
+    sync.announce({ name, x: pointer.current?.x, y: pointer.current?.y,
+      selection: selected, camera: view, activity: openPreview && sourceMap.has(openPreview) ? 'Previewing an artifact' : undefined })
+  }
+
+  function setCursor(point?: Point) {
+    pointer.current = point
+    announce()
+  }
+
+  function interruptFollow() {
+    if (followed?.camera) setCamera(followed.camera)
+    setFollow(undefined)
+  }
+
+  function toolChoice(next: Tool) {
+    setTool(next)
+    setOpenPreview(undefined)
+    gestures.reset()
+  }
+
+  function addText(kind: 'note' | 'text', point: Point) {
+    const object: CanvasObject = { id: requestId(), kind, ...point, w: kind === 'note' ? 196 : 228, h: kind === 'note' ? 146 : 86, text: '' }
+    sync.update([object])
+    setSelection([object.id])
+    setEditing(object.id)
+    setTool('select')
+  }
+
+  function addThread(point: Point, object?: CanvasObject) {
+    const bounds = object && worldBounds(object, sourceMap)
+    const revision = object && artifactStatuses[object.id]?.revision
+    setThreadId(undefined)
+    setThreadTarget({ x: point.x - (bounds?.x ?? 0), y: point.y - (bounds?.y ?? 0),
+      anchor: object?.id, revision, label: object?.text ?? (object?.kind === 'artifact' ? 'HTML artifact' : undefined) })
+    setTool('select')
+  }
+
+  const gestures = useCanvasGestures({
+    camera: view, setCamera, objects: sourceMap, selection: selected, setSelection, tool: activeTool, canEdit, canComment, space,
+    addText, addThread, commit: sync.update, cursor: setCursor,
+    interrupt: () => { interruptFollow(); setOpenPreview(undefined) },
+  })
+  const overrides = new Map(gestures.objectDraft.map(object => [object.id, object]))
+  const objects = source.map(object => overrides.get(object.id) ?? object)
+  const byId = new Map(objects.map(object => [object.id, object]))
+  const artifacts = objects.filter(object => object.kind === 'artifact')
+  const displayed = clean ? artifacts : objects
+  const threadObjects = objects.filter(object => object.kind === 'thread')
+  const openThread = threadId && byId.get(threadId) || undefined
+
+  function fit() {
+    interruptFollow()
+    const bounds = source.map(object => visibleBounds(object, sourceMap))
+    setCamera(fitCamera(bounds, size.w, size.h))
+  }
+
+  useLayoutEffect(() => {
+    const element = stage.current
+    if (!element) return
+    const update = () => setSize({ w: element.clientWidth, h: element.clientHeight })
+    const resize = new ResizeObserver(update)
+    resize.observe(element)
+    update()
+    return () => resize.disconnect()
+  }, [])
+
+  const fitInitial = useEffectEvent(fit)
+  useLayoutEffect(() => {
+    if (capture || !board || !size.w || fitsOnLoad.current) return
+    fitsOnLoad.current = true
+    fitInitial()
+  }, [board, size.w])
+
+  const refreshPresence = useEffectEvent(announce)
+  useEffect(() => {
+    refreshPresence()
+  }, [camera, followed?.camera, openPreview, selection, session])
+
+  function onPhase(objectId: string, status: ArtifactStatus) {
+    setArtifactStatuses(previous => {
+      const current = previous[objectId]
+      return current?.phase === status.phase && current.revision === status.revision ? previous : { ...previous, [objectId]: status }
+    })
+  }
+
+  const captureBounds = { x: view.x, y: view.y, w: size.w / view.zoom, h: size.h / view.zoom }
+  const visibleArtifacts = capture ? artifacts.filter(object => intersects(worldBounds(object, byId), captureBounds)) : artifacts
+  const captureUnavailable = capture && visibleArtifacts.some(object => artifactStatuses[object.id]?.phase === 'unavailable')
+  const captureReady = capture && !!board && size.w > 0 && size.h > 0 &&
+    visibleArtifacts.every(object => artifactStatuses[object.id]?.phase === 'ready')
+  useEffect(() => {
+    if (!capture) return
+    let canceled = false
+    if (captureReady) void document.fonts.ready.then(() => {
+      if (canceled) return
+      document.body.dataset.version = String(board?.version)
+      document.body.dataset.ready = 'true'
+    })
+    else if (captureUnavailable || sync.access) document.body.dataset.captureError = 'true'
+    return () => {
+      canceled = true
+      delete document.body.dataset.ready
+      delete document.body.dataset.version
+      delete document.body.dataset.captureError
+    }
+  }, [captureReady, captureUnavailable, sync.access, board?.version])
+
+  function zoom(factor: number, point = { x: size.w / 2, y: size.h / 2 }) {
+    interruptFollow()
+    setCamera(zoomAt(view, factor, point))
+  }
+
+  const wheel = useEffectEvent((event: WheelEvent) => {
+    if (capture || !(event.target instanceof Element) || event.target.closest('[data-ui]')) return
+    const element = stage.current
+    if (!element) return
+    event.preventDefault()
+    const bounds = element.getBoundingClientRect()
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.ctrlKey && !event.metaKey) {
+      interruptFollow()
+      setCamera({ ...view, x: view.x + event.deltaX / view.zoom, y: view.y + event.deltaY / view.zoom })
+    } else {
+      const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.height : 1
+      zoom(Math.exp(-event.deltaY * multiplier * .0015), { x: event.clientX - bounds.left, y: event.clientY - bounds.top })
+    }
+  })
+  useEffect(() => {
+    const element = stage.current
+    if (!element) return
+    const handler = (event: WheelEvent) => wheel(event)
+    element.addEventListener('wheel', handler, { passive: false })
+    return () => element.removeEventListener('wheel', handler)
+  }, [])
+
+  function duplicate() {
+    if (!canEdit || !selected.length) return
+    const originals = selected.flatMap(id => {
+      const object = sourceMap.get(id)
+      return object && object.kind !== 'thread' ? [object] : []
+    })
+    const ids = new Map(originals.map(object => [object.id, requestId()]))
+    const cloned = originals.map(object => {
+      const anchor = object.anchor && ids.get(object.anchor)
+      const x = object.x + (anchor ? 0 : 28)
+      const y = object.y + (anchor ? 0 : 28)
+      return { ...object, id: ids.get(object.id)!, x, y,
+        anchor: anchor || object.anchor,
+        from: object.from && (ids.get(object.from) || object.from),
+        to: object.to && (ids.get(object.to) || object.to) }
+    })
+    sync.update(cloned)
+    setSelection(cloned.map(object => object.id))
+  }
+
+  function remove() {
+    if (!canEdit || !selected.length) return
+    sync.update([], dependentIds(source, selected))
+    setSelection([])
+  }
+
+  function closeThread() {
+    setThreadId(undefined)
+    setThreadTarget(undefined)
+  }
+
+  function showThread(thread: CanvasObject, reveal = false) {
+    setThreadTarget(undefined)
+    setThreadId(thread.id)
+    if (reveal) {
+      const bounds = worldBounds(thread, byId)
+      interruptFollow()
+      setCamera({ ...view, x: bounds.x - size.w / view.zoom / 2, y: bounds.y - size.h / view.zoom / 2 })
+    }
+  }
+
+  function editSelected() {
+    const object = selected.length === 1 && sourceMap.get(selected[0]!)
+    if (!object) return
+    if (canEdit && (object.kind === 'note' || object.kind === 'text')) setEditing(object.id)
+    if (object.kind === 'artifact') setOpenPreview(current => current === object.id ? undefined : object.id)
+    if (object.kind === 'thread') showThread(object)
+  }
+
+  const key = useEffectEvent((event: KeyboardEvent) => {
+    if (capture || event.defaultPrevented || event.target instanceof HTMLElement &&
+      (event.target.closest('dialog, [role="dialog"]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
+    const pressed = event.key.toUpperCase()
+    const command = event.ctrlKey || event.metaKey
+    if (pressed === 'ESCAPE') {
+      setEditing(undefined)
+      setOpenPreview(undefined)
+      closeThread()
+      setPicker(false)
+      setThreads(false)
+      setSelection([])
+      gestures.reset()
+      interruptFollow()
+    } else if (pressed === ' ' && !(event.target instanceof HTMLButtonElement)) {
+      setSpace(true)
+    } else if (command && pressed === 'Z') {
+      if (!canEdit) return
+      sync.travel(event.shiftKey ? 'redo' : 'undo')
+    } else if (command && pressed === 'Y') {
+      if (!canEdit) return
+      sync.travel('redo')
+    } else if (command && pressed === 'D') {
+      if (!canEdit) return
+      duplicate()
+    } else if (command && pressed === 'A') {
+      if (!board) return
+      setSelection(source.map(object => object.id))
+    } else if (command || event.altKey) return
+    else if (pressed === 'DELETE' || pressed === 'BACKSPACE') remove()
+    else if (pressed === 'ENTER' && event.target === stage.current) editSelected()
+    else if (pressed === '0') fit()
+    else if (pressed === '+' || pressed === '=') zoom(1.25)
+    else if (pressed === '-') zoom(.8)
+    else {
+      const choice = tools.find(tool => tool.key === pressed)
+      if (!choice || choice.id === 'thread' && !canComment || !['select', 'hand', 'thread'].includes(choice.id) && !canEdit) return
+      toolChoice(choice.id)
+    }
+    event.preventDefault()
+  })
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => key(event)
+    const up = (event: KeyboardEvent) => { if (event.key === ' ') setSpace(false) }
+    const reset = () => setSpace(false)
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', reset)
+    }
+  }, [])
+
+  function attach(review: ReviewChoice) {
+    const center = worldPoint({ x: size.w / 2, y: size.h / 2 }, view)
+    const w = 480
+    const h = 296
+    const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h }
+    for (const object of artifacts) {
+      const other = worldBounds(object, byId)
+      if (intersects(bounds, other)) bounds.x = other.x + other.w + 76
+    }
+    const object: CanvasObject = { id: requestId(), kind: 'artifact', ...bounds, review: review.review, text: review.title }
+    sync.update([object])
+    setSelection([object.id])
+    setPicker(false)
+    setCamera({ ...view, x: bounds.x + (w - size.w / view.zoom) / 2 })
+    setFollow(undefined)
+  }
+
+  function post(text: string) {
+    if (openThread) {
+      sync.update([{ ...openThread, messages: [...openThread.messages ?? [], { name, text }] }], [], false)
+    } else if (threadTarget) {
+      const { x, y, anchor, revision } = threadTarget
+      const thread: CanvasObject = { id: requestId(), kind: 'thread', x, y, w: 24, h: 24,
+        anchor, revision, messages: [{ name, text }] }
+      sync.update([thread], [], false)
+      showThread(thread)
+    }
+  }
+
+  const gridStep = 24 * view.zoom
+  const style = {
+    '--canvas-grid': Math.max(gridStep, 7),
+    backgroundPosition: `${-view.x * view.zoom % gridStep}px ${-view.y * view.zoom % gridStep}px`,
+    '--canvas-inverse-zoom': 1 / view.zoom,
+  } as CSSProperties
+  const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || (sync.pending ? 'Saving…' : '')
+  const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
+
+  return <div className="canvas-app" data-capture={capture || undefined}>
+    {!capture && <header className="canvas-header">
+      {shared ? <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="Scena" width={26} height={22} /> :
+        <a href="/" className="canvas-home" aria-label="Scena catalog">
+          <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="" width={26} height={22} />
+        </a>}
+      <h1 title={board?.title}>{board?.title ?? 'Canvas'}</h1>
+      {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
+      <div className="canvas-people" aria-label="Present on canvas">
+        {collaborators.map(person => <button type="button" key={person.session} className="canvas-person"
+          aria-pressed={follow === person.session} disabled={!person.camera}
+          style={{ '--collaborator': personColor(person) } as CSSProperties}
+          aria-label={(follow === person.session ? 'Stop following ' : 'Follow ') + personName(person)}
+          title={[personName(person), person.activity].filter(Boolean).join(' · ')}
+          onClick={() => follow === person.session ? interruptFollow() : setFollow(person.session)}>
+          {person.agent ? <Bot /> : participantInitials(person)}
+        </button>)}
+      </div>
+      <div className="canvas-header-actions">
+        {!!board && <LiveContext board={id} selection={selected} session={session}
+          manageAccess={board.manage_access ?? false} canEdit={canEdit} />}
+        {!shared && <button type="button" className="canvas-primary" disabled={!canEdit} aria-label="Add artifact"
+          aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
+      </div>
+    </header>}
+
+    <main ref={stage} className="canvas-stage" data-board-surface data-tool={space ? 'hand' : activeTool} data-dragging={gestures.dragging || undefined}
+      style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
+      onPointerDown={capture ? undefined : event => {
+        if (event.target instanceof Element && !event.target.closest('[data-ui]')) stage.current?.focus({ preventScroll: true })
+        gestures.start(event)
+      }}
+      onPointerMove={capture ? undefined : gestures.move} onPointerUp={capture ? undefined : gestures.finish}
+      onPointerCancel={gestures.cancel} onPointerLeave={() => setCursor()} onLostPointerCapture={gestures.cancel}>
+      <div className="canvas-world" style={{ transform: `scale(${view.zoom}) translate(${-view.x}px, ${-view.y}px)` }}>
+        {!clean && <MarkLayer objects={displayed} byId={byId} draft={gestures.markDraft} />}
+        {visibleArtifacts.map(object => <ArtifactCard key={object.id + (object.review ?? '')} object={object}
+          bounds={worldBounds(object, byId)} capture={capture} liveEvents={artifacts.length <= 3}
+          selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
+          onActivate={() => { setOpenPreview(openPreview === object.id ? undefined : object.id); setTool('select'); setSelection([object.id]) }}
+          onPhase={onPhase}>
+          {canEdit && selected.includes(object.id) && <ResizeHandle />}
+        </ArtifactCard>)}
+        {displayed.filter(object => object.kind === 'note' || object.kind === 'text').map(object =>
+          <TextCard key={object.id} object={object} bounds={worldBounds(object, byId)}
+            selected={selected.includes(object.id) || gestures.connectFrom === object.id} editing={editing === object.id}
+            canEdit={canEdit} onEdit={() => setEditing(object.id)} onCancel={() => setEditing(undefined)}
+            onSave={text => {
+              if (editing !== object.id) return
+              sync.update([{ ...object, text }])
+              setEditing(undefined)
+            }} />)}
+        {!clean && threadObjects.map((object, index) => <ThreadPin key={object.id} object={object}
+          bounds={worldBounds(object, byId)} number={index + 1} selected={threadId === object.id}
+          onOpen={() => showThread(object)} />)}
+        {!capture && <SelectionMarks selected={gestures.connectFrom ? [...new Set([...selected, gestures.connectFrom])] : selected}
+          collaborators={collaborators} objects={byId} canResize={canEdit} />}
+        {gestures.marquee && <div className="canvas-marquee" style={{ left: gestures.marquee.x, top: gestures.marquee.y,
+          width: gestures.marquee.w, height: gestures.marquee.h }} />}
+      </div>
+      {!capture && collaborators.map(person => {
+        if (person.x === undefined || person.y === undefined) return null
+        const point = screenPoint({ x: person.x, y: person.y }, view)
+        return <div key={person.session} className="canvas-cursor" aria-hidden="true"
+          style={{ left: point.x, top: point.y, '--collaborator': personColor(person) } as CSSProperties}>
+          <MousePointer2 fill="currentColor" /><span>{person.agent && <Bot size={12} />}{personName(person)}</span>
+        </div>
+      })}
+    </main>
+
+    {!capture && <>
+      {!board && <div className="canvas-empty" role={sync.access ? 'alert' : 'status'}>
+        <h2>{sync.access || (sync.online ? 'Loading board…' : 'Reconnecting…')}</h2>
+        {sync.access && !shared && <a href="/">Back to catalog</a>}
+      </div>}
+      {board && !source.length && <div className="canvas-empty">
+        <h2>Empty canvas</h2>
+        <p>{canEdit ? shared ? 'Choose a canvas tool to get started.' : 'Add an HTML artifact or choose a canvas tool.' : 'The board has no objects yet.'}</p>
+      </div>}
+      {board && status && <div className="canvas-status" role="status">{status}</div>}
+      {followed && <button type="button" className="canvas-follow" onClick={interruptFollow}>
+        <Focus />Following {personName(followed)} <X />
+      </button>}
+      {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
+      {board && <nav className="canvas-dock" aria-label="Canvas tools">
+        {tools.map(({ id, label, icon: Icon, key }) => {
+          const disabled = id === 'thread' ? !canComment : id !== 'select' && id !== 'hand' && !canEdit
+          return <button type="button" key={id} disabled={disabled} aria-label={label} title={`${label} (${key})`}
+            aria-pressed={activeTool === id} onClick={() => toolChoice(id)}><Icon /></button>
+        })}
+        <div className="canvas-divider" />
+        <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canEdit || !sync.history.undo}
+          onClick={() => sync.travel('undo')}><Undo2 /></button>
+        <button type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canEdit || !sync.history.redo}
+          onClick={() => sync.travel('redo')}><Redo2 /></button>
+        <button type="button" aria-label="Duplicate selection" title="Duplicate selection (Ctrl+D)" disabled={!canEdit || !nonThreadSelection}
+          onClick={duplicate}><Copy /></button>
+        <button type="button" aria-label="Delete selection" title="Delete selection" disabled={!canEdit || !selected.length}
+          onClick={remove}><Trash2 /></button>
+      </nav>}
+      {board && <div className="canvas-zoom" role="group" aria-label="View controls">
+        <button type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(.8)}><Minus /></button>
+        <span>{Math.round(view.zoom * 100)}%</span>
+        <button type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}><Plus /></button>
+        <button type="button" aria-label="Fit canvas" title="Fit canvas (0)" onClick={fit}><Maximize /></button>
+        <div className="canvas-divider" />
+        <button type="button" aria-label="Threads" title="Threads" aria-expanded={threads}
+          onClick={() => { setThreads(!threads); closeThread() }}><MessageSquare /></button>
+      </div>}
+      {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
+      {threads && !openThread && !threadTarget && <section className="canvas-panel canvas-thread" aria-label="Threads">
+        <header><h2>Threads</h2><button type="button" onClick={() => setThreads(false)} aria-label="Close threads"><X /></button></header>
+        {threadObjects.length ? <ul>{threadObjects.map((thread, index) => <li key={thread.id}>
+          <button type="button" onClick={() => showThread(thread, true)}>
+            {thread.resolved ? <Check /> : <MessageSquare />}<span>{index + 1}. {thread.messages?.[0]?.text || 'Thread'}</span>
+          </button>
+        </li>)}</ul> : <p>No threads yet.</p>}
+      </section>}
+      {(openThread || threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}
+        target={threadTarget} canComment={canComment} onClose={closeThread} onPost={post}
+        onResolve={() => openThread && sync.update([{ ...openThread, resolved: !openThread.resolved }], [], false)} />}
+    </>}
+  </div>
+}

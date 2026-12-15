@@ -1,0 +1,124 @@
+import { getStroke } from 'perfect-freehand'
+import { MessageCircle } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { line, lineEnds, visibleBounds, worldBounds } from './geometry'
+import type { Bounds, CanvasObject, Presence } from './model'
+
+const defaultColor = 'var(--margin-action)'
+
+function markColor(color?: string) {
+  return color && /^#[\da-f]{3,8}$/i.test(color) ? color : defaultColor
+}
+
+function Freehand({ object, bounds }: { object: CanvasObject, bounds: Bounds }) {
+  const points = (object.points ?? []).map(([x, y]) => [x + bounds.x, y + bounds.y])
+  const outline = getStroke(points, { size: 5, thinning: 0.55, smoothing: 0.6, streamline: 0.5, last: true })
+  const data = outline.length ? 'M' + outline.map(point => point.join(',')).join(' L') + ' Z' : ''
+  return <path fill={markColor(object.color)} d={data} />
+}
+
+function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, CanvasObject> }) {
+  const bounds = worldBounds(object, objects)
+  const { x, y, w, h } = bounds
+  const color = markColor(object.color)
+  if (line(object)) {
+    const [start, end] = lineEnds(object, bounds, objects)
+    const dx = end.x - start.x
+    const dy = end.y - start.y
+    const length = Math.hypot(dx, dy)
+    const ux = length ? dx / length : 0
+    const uy = length ? dy / length : 0
+    const cap = Math.min(13, length / 3)
+    const tail = { x: end.x - ux * cap, y: end.y - uy * cap }
+    return <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path className="canvas-line-hit" d={`M${start.x} ${start.y} L${end.x} ${end.y}`} />
+      <path stroke={color} strokeWidth={2.5}
+        d={`M${start.x} ${start.y} L${end.x} ${end.y} M${tail.x + uy * cap * .5} ${tail.y - ux * cap * .5} L${end.x} ${end.y} L${tail.x - uy * cap * .5} ${tail.y + ux * cap * .5}`} />
+    </g>
+  }
+  if (object.kind === 'draw') return <Freehand object={object} bounds={bounds} />
+  if (object.kind === 'rect') return <rect x={x} y={y} width={w} height={h} rx={4} fill="transparent" stroke={color} strokeWidth={2.5} />
+  return <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="transparent" stroke={color} strokeWidth={2.5} />
+}
+
+export function MarkLayer({ objects, byId, draft }: {
+  objects: CanvasObject[], byId: Map<string, CanvasObject>, draft?: CanvasObject
+}) {
+  const marks = objects.filter(object => line(object) || ['draw', 'rect', 'ellipse'].includes(object.kind))
+  return <svg className="canvas-marks">
+    {marks.map(object => <g key={object.id} role="graphics-symbol" aria-label={object.kind}
+      data-object={object.id}><Mark object={object} objects={byId} /></g>)}
+    {draft && <g className="canvas-draft"><Mark object={draft} objects={byId} /></g>}
+  </svg>
+}
+
+export function ResizeHandle() {
+  return <span className="canvas-resize" data-resize aria-hidden="true" />
+}
+
+export function TextCard({ object, bounds, selected, editing, canEdit, onEdit, onSave, onCancel }: {
+  object: CanvasObject
+  bounds: Bounds
+  selected: boolean
+  editing: boolean
+  canEdit: boolean
+  onEdit: () => void
+  onSave: (text: string) => void
+  onCancel: () => void
+}) {
+  const note = object.kind === 'note'
+  return <article className={'canvas-object ' + (note ? 'canvas-note' : 'canvas-text')}
+    data-kind={object.kind} data-object={object.id} data-selected={selected || undefined}
+    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h }}>
+    {editing ? <textarea data-ui aria-label={note ? 'Edit sticky note' : 'Edit text'} autoFocus maxLength={4000}
+      defaultValue={object.text} onBlur={event => onSave(event.currentTarget.value)}
+      onKeyDown={event => {
+        if (event.key === 'Escape') { event.preventDefault(); onCancel() }
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault()
+          onSave(event.currentTarget.value)
+        }
+      }} /> : <div className="canvas-text-content" title={canEdit ? 'Double-click to edit' : undefined}
+        onDoubleClick={canEdit ? onEdit : undefined}>{object.text || (note ? 'Sticky note' : 'Text')}</div>}
+    {selected && canEdit && !editing && <ResizeHandle />}
+  </article>
+}
+
+export function ThreadPin({ object, bounds, number, selected, onOpen }: {
+  object: CanvasObject, bounds: Bounds, number: number, selected: boolean, onOpen: () => void
+}) {
+  return <button type="button" data-ui data-object={object.id} className="canvas-pin" data-resolved={object.resolved || undefined}
+    style={{ left: bounds.x, top: bounds.y }} aria-label={`Thread ${number}${object.resolved ? ', resolved' : ''}`}
+    aria-pressed={selected} title={object.messages?.[0]?.text} onClick={onOpen}>
+    <MessageCircle size={14} />{number}
+  </button>
+}
+
+const participantColors = ['#285da7', '#8d3982', '#1d7666', '#79442d', '#6d5320']
+export function personColor(person: Presence) {
+  return participantColors[Array.from(person.session).reduce((sum, char) => sum + char.charCodeAt(0), 0) % participantColors.length]!
+}
+export function personName(person: Presence) {
+  return person.name || (person.agent ? 'Agent' : 'Collaborator')
+}
+
+export function SelectionMarks({ selected, collaborators, objects, canResize }: {
+  selected: string[], collaborators: Presence[], objects: Map<string, CanvasObject>, canResize: boolean
+}) {
+  function outlines(ids: string[], person?: Presence) {
+    return ids.flatMap(id => {
+      const object = objects.get(id)
+      if (!object || object.kind === 'thread' || !person && ['artifact', 'note', 'text'].includes(object.kind)) return []
+      const bounds = visibleBounds(object, objects)
+      const color = person && personColor(person)
+      const style = { left: bounds.x - 3, top: bounds.y - 3, width: bounds.w + 6, height: bounds.h + 6,
+        '--collaborator': color } as CSSProperties
+      return [<div key={id} data-object={id} className={person ? 'canvas-remote-selection' : 'canvas-selection'} style={style}>
+        {!person && canResize && (object.kind === 'rect' || object.kind === 'ellipse') && <ResizeHandle />}
+      </div>]
+    })
+  }
+  return <>{collaborators.map(person => <div key={person.session}>{outlines(person.selection ?? [], person)}</div>)}
+    {outlines(selected)}
+  </>
+}
