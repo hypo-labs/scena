@@ -62,3 +62,31 @@ test('sends a free pin on a phone without selecting an object', async ({ page, r
     expect(objects).toMatchObject([{ kind: 'thread', messages: [{ text: 'Leave room here' }] }])
   })
 })
+
+test('starts direct requests without publishing and allows an explicit public comment', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const note = { id: 'memo', kind: 'note', text: 'Margins', x: 0, y: 0, w: 180, h: 120 }
+    await request.post(api, { data: { version: board.version, put: [note] } })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('[data-kind="note"]').click()
+    const action = page.getByRole('group', { name: 'Selection tools' }).getByRole('button', { name: 'Send to agent' })
+    const publish = page.getByRole('checkbox', { name: 'Post as a comment on the canvas' })
+    const field = page.getByRole('textbox', { name: 'Request message' })
+    await action.click()
+    await expect(publish).not.toBeChecked()
+    await field.fill('Request only')
+    await page.getByRole('button', { name: 'Send request' }).click()
+    await expect(field).toBeHidden()
+    expect((await (await request.get(api)).json()).objects).toHaveLength(1)
+    await action.click()
+    await publish.check()
+    await field.fill('Discuss here')
+    await page.getByRole('button', { name: 'Post and send' }).click()
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toBeVisible()
+    const { objects } = await (await request.get(api)).json()
+    expect(objects.find((item: { kind: string }) => item.kind === 'thread')).toMatchObject({
+      anchor: 'memo', messages: [{ text: 'Discuss here' }],
+    })
+  })
+})
