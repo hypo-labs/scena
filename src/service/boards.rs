@@ -1,0 +1,396 @@
+use super::{App, hosted::HostedApp, hosted_auth::HostedAuth};
+use crate::store::{
+    Store, StoreError, boards as db,
+    hosted_access::{AccessResult, Tx},
+    hosted_auth::{CredentialKind, Principal},
+};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, FromRequestParts, Path, State},
+    http::{Method, StatusCode, request::Parts},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const PRESENCE_TTL: Duration = Duration::from_secs(15);
+const MAX_ACTIVE_SESSIONS: usize = 2048;
+const MAX_SESSIONS_PER_BOARD: usize = 64;
+
+#[derive(Clone)]
+enum Mode {
+    Local(App),
+    Trusted(HostedApp),
+    Authenticated(Arc<HostedAuth>),
+}
+
+pub(super) fn local<S: Clone + Send + Sync + 'static>(app: App) -> Router<S> {
+    router(Mode::Local(app))
+}
+
+pub(super) fn trusted<S: Clone + Send + Sync + 'static>(app: HostedApp) -> Router<S> {
+    router(Mode::Trusted(app))
+}
+
+pub(super) fn authenticated(app: Arc<HostedAuth>) -> Router {
+    router(Mode::Authenticated(app))
+}
+
+fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
+    let state = Arc::new(BoardServer {
+        mode,
+        presence: Mutex::default(),
+    });
+    Router::new()
+        .route("/api/boards", get(list).post(create))
+        .route("/api/boards/{id}", get(snapshot).post(mutate))
+        .route("/api/boards/{id}/presence", axum::routing::post(presence))
+        .route("/api/boards/{id}/access", get(management).post(grant))
+        .layer(DefaultBodyLimit::max(1024 * 1024))
+        .with_state(state)
+}
+
+pub(super) struct BoardServer {
+    mode: Mode,
+    presence: Mutex<HashMap<String, HashMap<String, Connection>>>,
+}
+
+impl BoardServer {
+    fn store(&self) -> &Store {
+        match &self.mode {
+            Mode::Local(app) => &app.store,
+            Mode::Trusted(app) => &app.store,
+            Mode::Authenticated(app) => &app.store,
+        }
+    }
+}
+
+pub(super) struct BoardClient(pub(super) Option<Principal>);
+
+impl BoardClient {
+    pub(super) async fn read(&self, app: &BoardServer) -> AccessResult<Tx> {
+        Ok(app.store().pool().begin().await?)
+    }
+
+    pub(super) async fn write(&self, app: &BoardServer) -> AccessResult<Tx> {
+        app.store().access_tx().await
+    }
+}
+
+impl FromRequestParts<Arc<BoardServer>> for BoardClient {
+    type Rejection = BoardError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<BoardServer>,
+    ) -> Result<Self, Self::Rejection> {
+        let Mode::Authenticated(app) = &state.mode else {
+            return Ok(Self(None));
+        };
+        let principal = app
+            .authenticate(&parts.headers)
+            .await
+            .map_err(StoreError::from)?
+            .ok_or(StoreError::Unauthorized)?;
+        match principal.kind {
+            CredentialKind::Automation => return Err(StoreError::Forbidden.into()),
+            CredentialKind::Browser
+                if !matches!(parts.method, Method::GET | Method::HEAD)
+                    && !app.verify_browser_write(&parts.headers, &principal) =>
+            {
+                return Err(StoreError::Forbidden.into());
+            }
+            _ => {}
+        }
+        Ok(Self(Some(principal)))
+    }
+}
+
+pub(super) struct BoardError(StoreError);
+
+type Result<T, E = BoardError> = std::result::Result<T, E>;
+
+impl From<StoreError> for BoardError {
+    fn from(error: StoreError) -> Self {
+        Self(error)
+    }
+}
+
+impl IntoResponse for BoardError {
+    fn into_response(self) -> Response {
+        match self.0 {
+            StoreError::NotFound => {
+                (StatusCode::NOT_FOUND, "Board or resource not found.").into_response()
+            }
+            StoreError::Invalid => (StatusCode::BAD_REQUEST, "Invalid board data.").into_response(),
+            StoreError::Stale => (StatusCode::CONFLICT, "Board version changed.").into_response(),
+            error => error.into_response(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Board {
+    #[serde(flatten)]
+    snapshot: db::Snapshot,
+    presence: Vec<Presence>,
+}
+
+async fn list(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+) -> Result<Json<Vec<db::Summary>>> {
+    let mut tx = client.read(&app).await?;
+    Ok(Json(db::list(&mut tx, client.0.as_ref()).await?))
+}
+
+async fn create(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Json(input): Json<db::Create>,
+) -> Result<(StatusCode, Json<db::Summary>)> {
+    let mut tx = client.write(&app).await?;
+    let board = db::create(&mut tx, client.0.as_ref(), input).await?;
+    tx.commit().await.map_err(StoreError::from)?;
+    Ok((StatusCode::CREATED, Json(board)))
+}
+
+async fn snapshot(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+) -> Result<Json<Board>> {
+    let mut tx = client.read(&app).await?;
+    let snapshot = db::snapshot(&mut tx, client.0.as_ref(), &id).await?;
+    let presence = app.visible_presence(&mut tx, &snapshot).await?;
+    Ok(Json(Board { snapshot, presence }))
+}
+
+async fn mutate(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+    Json(input): Json<db::Mutation>,
+) -> Result<Json<Board>> {
+    let mut tx = client.write(&app).await?;
+    let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input).await?;
+    let presence = app.visible_presence(&mut tx, &snapshot).await?;
+    tx.commit().await.map_err(StoreError::from)?;
+    Ok(Json(Board { snapshot, presence }))
+}
+
+async fn management(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+) -> Result<Json<db::Access>> {
+    let principal = client.0.as_ref().ok_or(StoreError::NotFound)?;
+    let mut tx = client.read(&app).await?;
+    Ok(Json(db::management(&mut tx, principal, &id).await?))
+}
+
+async fn grant(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+    Json(input): Json<db::Grant>,
+) -> Result<StatusCode> {
+    let principal = client.0.as_ref().ok_or(StoreError::NotFound)?;
+    let mut tx = client.write(&app).await?;
+    db::update_grant(&mut tx, principal, &id, input).await?;
+    tx.commit().await.map_err(StoreError::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Presence {
+    session: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    x: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    y: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selection: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    camera: Option<Camera>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activity: Option<String>,
+    #[serde(default, skip_serializing)]
+    leave: bool,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Camera {
+    x: f64,
+    y: f64,
+    zoom: f64,
+}
+
+impl Presence {
+    fn valid(&self) -> bool {
+        db::identifier(&self.session)
+            && self
+                .name
+                .as_ref()
+                .is_none_or(|name| name.len() <= 160 && !name.chars().any(char::is_control))
+            && self.x.is_none_or(db::coordinate)
+            && self.y.is_none_or(db::coordinate)
+            && self.selection.as_ref().is_none_or(|selection| {
+                selection.len() <= 64 && selection.iter().all(|id| db::identifier(id))
+            })
+            && self.camera.as_ref().is_none_or(|camera| {
+                db::coordinate(camera.x)
+                    && db::coordinate(camera.y)
+                    && (0.01..=100.0).contains(&camera.zoom)
+            })
+            && self.activity.as_ref().is_none_or(|activity| {
+                activity.len() <= 120 && !activity.chars().any(char::is_control)
+            })
+    }
+
+    fn update(&mut self, value: Self) {
+        self.name = value.name.or(self.name.take());
+        self.agent = value.agent.or(self.agent);
+        self.x = value.x.or(self.x);
+        self.y = value.y.or(self.y);
+        self.selection = value.selection.or(self.selection.take());
+        self.camera = value.camera.or(self.camera.take());
+        self.activity = value.activity.or(self.activity.take());
+    }
+}
+
+#[derive(Clone)]
+struct Connection {
+    principal: Option<Principal>,
+    participant: Presence,
+    updated: Instant,
+}
+
+impl BoardServer {
+    fn update_presence(
+        &self,
+        board: String,
+        principal: Option<Principal>,
+        update: Presence,
+    ) -> Result<()> {
+        let mut rooms = self.presence.lock().expect("board presence lock");
+        let timestamp = Instant::now();
+        rooms.retain(|_, entries| {
+            entries.retain(|_, entry| timestamp.duration_since(entry.updated) < PRESENCE_TTL);
+            !entries.is_empty()
+        });
+        let at_capacity = rooms.values().map(HashMap::len).sum::<usize>() >= MAX_ACTIVE_SESSIONS;
+        if update.leave && !rooms.contains_key(&board) {
+            return Ok(());
+        }
+        if at_capacity
+            && !rooms
+                .get(&board)
+                .is_some_and(|room| room.contains_key(&update.session))
+        {
+            return Err(StoreError::RateLimited.into());
+        }
+        let room = rooms.entry(board).or_default();
+        if let Some(connection) = room.get_mut(&update.session) {
+            let credential =
+                |principal: &Option<Principal>| principal.as_ref().map(|p| p.credential_id.clone());
+            if credential(&connection.principal) != credential(&principal) {
+                return Err(StoreError::Forbidden.into());
+            }
+            if update.leave {
+                room.remove(&update.session);
+            } else {
+                connection.participant.update(update);
+                connection.updated = timestamp;
+            }
+        } else if !update.leave {
+            if room.len() >= MAX_SESSIONS_PER_BOARD {
+                return Err(StoreError::RateLimited.into());
+            }
+            room.insert(
+                update.session.clone(),
+                Connection {
+                    principal,
+                    participant: update,
+                    updated: timestamp,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    async fn visible_presence(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        snapshot: &db::Snapshot,
+    ) -> Result<Vec<Presence>> {
+        let connections: Vec<_> = self
+            .presence
+            .lock()
+            .expect("board presence lock")
+            .get(&snapshot.summary.id)
+            .into_iter()
+            .flat_map(HashMap::values)
+            .filter(|entry| entry.updated.elapsed() < PRESENCE_TTL)
+            .cloned()
+            .collect();
+        let visible: HashSet<_> = snapshot
+            .objects
+            .iter()
+            .map(|object| object.id.as_str())
+            .collect();
+        let mut presence = Vec::new();
+        for mut entry in connections {
+            if entry.principal.is_some() {
+                match db::authorize(conn, entry.principal.as_ref(), &snapshot.summary.id).await {
+                    Ok(_) => {}
+                    Err(
+                        StoreError::NotFound | StoreError::Forbidden | StoreError::Unauthorized,
+                    ) => continue,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            if let Some(selection) = &mut entry.participant.selection {
+                selection.retain(|id| visible.contains(id.as_str()));
+            }
+            presence.push(entry.participant);
+        }
+        presence.sort_unstable_by(|left, right| left.session.cmp(&right.session));
+        Ok(presence)
+    }
+}
+
+async fn presence(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+    Json(mut update): Json<Presence>,
+) -> Result<StatusCode> {
+    if !update.valid() {
+        return Err(StoreError::Invalid.into());
+    }
+    let mut tx = client.read(&app).await?;
+    db::authorize(&mut tx, client.0.as_ref(), &id).await?;
+    if let Some(principal) = &client.0 {
+        let name: String = sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=?")
+            .bind(&principal.user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(StoreError::from)?;
+        update.name = Some(name);
+        update.agent = Some(principal.kind == CredentialKind::Cli);
+    }
+    app.update_presence(id, client.0, update)?;
+    Ok(StatusCode::OK)
+}

@@ -1,3 +1,4 @@
+mod boards;
 mod guest;
 mod hosted;
 pub(crate) mod hosted_access;
@@ -405,6 +406,45 @@ fn can_write(app: &Service, id: &str, headers: &HeaderMap) -> bool {
     headers.get(header::AUTHORIZATION).is_some_and(|h| {
         h.as_bytes() == format!("Bearer {}", app.owner.review_authority(id)).as_bytes()
     })
+}
+
+async fn list_reviews(
+    State(app): State<App>,
+) -> Result<Json<Vec<crate::store::ReviewSummary>>, StoreError> {
+    Ok(Json(app.store.list_reviews().await?))
+}
+
+async fn thumbnail(
+    State(app): State<App>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, Response> {
+    app.sources
+        .reconcile(&app.store, &id, false)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?;
+    let review = app
+        .store
+        .snapshot(&id)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let proof = app.owner.preview_proof(&review.artifact, &review.revision);
+    Ok(Json(
+        serde_json::json!({"url":format!("{}?reload={proof}", review.preview)}),
+    ))
+}
+
+async fn export_review(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if !authorized(&headers, &app) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    match app.store.export_html(&id).await {
+        Ok((title, html)) => hosted::artifact_download(&title, html),
+        Err(error) => error.into_response(),
+    }
 }
 
 async fn review(State(app): State<App>, Path(id): Path<String>) -> Response {
@@ -925,6 +965,15 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });
     let routes = review_routes()
         .merge(guest::owner_routes())
+        .merge(boards::local(app.clone()))
+        .route("/", get(async || hosted::shell_html("local", "")))
+        .route(
+            "/boards/{id}",
+            get(async || hosted::shell_html("local", "")),
+        )
+        .route("/api/reviews", get(list_reviews))
+        .route("/api/reviews/{id}/thumbnail", get(thumbnail))
+        .route("/api/reviews/{id}/export", get(export_review))
         .route(
             "/owner/identity/{nonce}",
             get(async |State(app): State<App>, Path(nonce): Path<String>| app.owner.proof(&nonce)),

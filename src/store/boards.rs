@@ -1,0 +1,687 @@
+use super::{
+    hosted_access::{self as access, ArtifactRole},
+    hosted_auth::Principal,
+    *,
+};
+use sqlx::FromRow;
+use std::collections::{HashMap, HashSet};
+
+pub(super) const SCHEMA: &str = include_str!("boards.sql");
+const MAX_OBJECTS: usize = 512;
+const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
+
+#[derive(Clone, FromRow, Serialize)]
+pub(crate) struct Summary {
+    pub(crate) id: String,
+    title: String,
+    version: i64,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Snapshot {
+    #[serde(flatten)]
+    pub(crate) summary: Summary,
+    pub(crate) role: ArtifactRole,
+    pub(crate) manage_access: bool,
+    pub(crate) objects: Vec<Object>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Create {
+    title: String,
+    organization_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Mutation {
+    version: i64,
+    #[serde(default)]
+    put: Vec<Object>,
+    #[serde(default)]
+    remove: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Object {
+    pub(crate) id: String,
+    pub(crate) kind: Kind,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) review: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    points: Option<Vec<[f64; 2]>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anchor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    messages: Option<Vec<Message>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolved: Option<bool>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Kind {
+    Artifact,
+    Note,
+    Text,
+    Draw,
+    Rect,
+    Ellipse,
+    Arrow,
+    Connection,
+    Thread,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Message {
+    name: String,
+    text: String,
+}
+
+pub(crate) fn identifier(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+pub(crate) fn coordinate(value: f64) -> bool {
+    value.is_finite() && value.abs() <= 10_000_000.0
+}
+
+impl Object {
+    fn references(&self) -> impl Iterator<Item = &str> {
+        [
+            self.anchor.as_deref(),
+            self.from.as_deref(),
+            self.to.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    fn valid(&self) -> bool {
+        if !identifier(&self.id)
+            || ![self.x, self.y, self.w, self.h].into_iter().all(coordinate)
+            || self.w < 0.0
+            || self.h < 0.0
+            || self.references().any(|id| !identifier(id) || id == self.id)
+            || self.text.as_ref().is_some_and(|text| text.len() > 16_384)
+            || self.color.as_ref().is_some_and(|color| !valid_color(color))
+            || self.revision.as_ref().is_some_and(|revision| {
+                revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            || self.points.as_ref().is_some_and(|points| {
+                points.len() > 2048 || !points.iter().flatten().copied().all(coordinate)
+            })
+        {
+            return false;
+        }
+        let valid_review = match &self.review {
+            Some(id) => self.kind == Kind::Artifact && Uuid::parse_str(id).is_ok(),
+            None => self.kind != Kind::Artifact,
+        };
+        let valid_endpoints = match self.kind {
+            Kind::Connection => self.from.is_some() && self.to.is_some() && self.from != self.to,
+            Kind::Arrow => true,
+            _ => self.from.is_none() && self.to.is_none(),
+        };
+        let valid_thread = match self.kind {
+            Kind::Thread => self.messages.as_ref().is_some_and(|messages| {
+                (1..=256).contains(&messages.len())
+                    && messages.iter().all(|message| {
+                        message.name.len() <= 160
+                            && !message.name.chars().any(char::is_control)
+                            && !message.text.trim().is_empty()
+                            && message.text.len() <= 4096
+                    })
+            }),
+            _ => self.messages.is_none() && self.resolved.is_none(),
+        };
+        valid_review && valid_endpoints && valid_thread
+    }
+}
+
+fn valid_color(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'#' | b' ' | b'(' | b')' | b',' | b'.' | b'%' | b'-')
+        })
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct BoardAccess {
+    pub(crate) role: ArtifactRole,
+    pub(crate) manage: bool,
+}
+
+pub(crate) async fn authorize(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    board: &str,
+) -> Result<BoardAccess> {
+    if let Some(principal) = principal {
+        access::human(conn, principal).await?;
+        let (role, manage): (String, bool) =
+            sqlx::query_as("SELECT role, manage FROM board_grants WHERE board_id=? AND user_id=?")
+                .bind(board)
+                .bind(&principal.user_id)
+                .fetch_one(conn)
+                .await?;
+        return Ok(BoardAccess {
+            role: ArtifactRole::parse(&role)?,
+            manage,
+        });
+    }
+    sqlx::query_scalar::<_, String>("SELECT id FROM boards WHERE id=?")
+        .bind(board)
+        .fetch_one(conn)
+        .await?;
+    Ok(BoardAccess {
+        role: ArtifactRole::Editor,
+        manage: false,
+    })
+}
+
+pub(crate) async fn list(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+) -> Result<Vec<Summary>> {
+    if let Some(principal) = principal {
+        access::human(conn, principal).await?;
+        Ok(sqlx::query_as(
+            "SELECT b.id,title,version,created_at,updated_at FROM boards b
+             JOIN board_grants g ON g.board_id=b.id WHERE g.user_id=? ORDER BY updated_at DESC, b.id",
+        )
+        .bind(&principal.user_id)
+        .fetch_all(conn)
+        .await?)
+    } else {
+        Ok(sqlx::query_as(
+            "SELECT id,title,version,created_at,updated_at FROM boards ORDER BY updated_at DESC,id",
+        )
+        .fetch_all(conn)
+        .await?)
+    }
+}
+
+pub(crate) async fn create(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    input: Create,
+) -> Result<Summary> {
+    let title = input.title.trim();
+    if title.is_empty() || title.len() > 200 || title.chars().any(char::is_control) {
+        return Err(StoreError::Invalid);
+    }
+    let organization = match principal {
+        Some(principal) => {
+            access::human(conn, principal).await?;
+            Some(
+                access::select_organization(conn, principal, input.organization_id.as_deref())
+                    .await?,
+            )
+        }
+        None if input.organization_id.is_some() => return Err(StoreError::Invalid),
+        None => None,
+    };
+    let board = Uuid::new_v4().to_string();
+    let summary = sqlx::query_as(
+        "INSERT INTO boards(id,title,org_id) VALUES(?,?,?) RETURNING id,title,version,created_at,updated_at",
+    )
+    .bind(&board)
+    .bind(title)
+    .bind(organization)
+    .fetch_one(&mut *conn)
+    .await?;
+    if let Some(principal) = principal {
+        grant(
+            conn,
+            &board,
+            &principal.user_id,
+            Some(ArtifactRole::Editor),
+            true,
+        )
+        .await?;
+        access::audit(conn, principal, &board, "board_create", &board).await?;
+    }
+    Ok(summary)
+}
+
+async fn objects(conn: &mut SqliteConnection, id: &str) -> Result<Vec<Object>> {
+    let rows: Vec<String> =
+        sqlx::query_scalar("SELECT object FROM board_objects WHERE board_id=? ORDER BY rowid")
+            .bind(id)
+            .fetch_all(conn)
+            .await?;
+    Ok(rows
+        .iter()
+        .map(|row| serde_json::from_str(row))
+        .collect::<serde_json::Result<_>>()?)
+}
+
+async fn visible_objects(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    objects: &[Object],
+) -> Result<HashSet<String>> {
+    let mut hidden = HashSet::new();
+    if let Some(principal) = principal {
+        let mut visible_reviews = HashMap::new();
+        for object in objects {
+            if let Some(review) = &object.review {
+                if !visible_reviews.contains_key(review) {
+                    let visible = match access::authorize(
+                        conn,
+                        principal,
+                        review,
+                        access::Action::View,
+                    )
+                    .await
+                    {
+                        Ok(_) => true,
+                        Err(StoreError::NotFound | StoreError::Forbidden) => false,
+                        Err(error) => return Err(error),
+                    };
+                    visible_reviews.insert(review, visible);
+                }
+                if !visible_reviews[review] {
+                    hidden.insert(object.id.as_str());
+                }
+            }
+        }
+    }
+    loop {
+        let previous = hidden.len();
+        for object in objects {
+            if object
+                .references()
+                .any(|reference| hidden.contains(reference))
+            {
+                hidden.insert(&object.id);
+            }
+        }
+        if previous == hidden.len() {
+            break;
+        }
+    }
+    Ok(objects
+        .iter()
+        .filter(|object| !hidden.contains(object.id.as_str()))
+        .map(|object| object.id.clone())
+        .collect())
+}
+
+pub(crate) async fn snapshot(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    id: &str,
+) -> Result<Snapshot> {
+    let access = authorize(conn, principal, id).await?;
+    let summary =
+        sqlx::query_as("SELECT id,title,version,created_at,updated_at FROM boards WHERE id=?")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?;
+    let objects = objects(conn, id).await?;
+    let visible = visible_objects(conn, principal, &objects).await?;
+    Ok(Snapshot {
+        summary,
+        role: access.role,
+        manage_access: access.manage,
+        objects: objects
+            .into_iter()
+            .filter(|object| visible.contains(&object.id))
+            .collect(),
+    })
+}
+
+fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
+    fn visit<'a>(
+        id: &'a str,
+        objects: &HashMap<&str, &'a Object>,
+        visiting: &mut HashSet<&'a str>,
+        finished: &mut HashSet<&'a str>,
+    ) -> Result<()> {
+        if finished.contains(id) {
+            return Ok(());
+        }
+        if !visiting.insert(id) {
+            return Err(StoreError::Invalid);
+        }
+        let object = objects.get(id).ok_or(StoreError::Invalid)?;
+        for reference in object.references() {
+            visit(reference, objects, visiting, finished)?;
+        }
+        visiting.remove(id);
+        finished.insert(id);
+        Ok(())
+    }
+    let mut visiting = HashSet::new();
+    let mut finished = HashSet::new();
+    for id in objects.keys() {
+        visit(id, objects, &mut visiting, &mut finished)?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn mutate(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    id: &str,
+    mut mutation: Mutation,
+) -> Result<Snapshot> {
+    let grant = authorize(conn, principal, id).await?;
+    if grant.role == ArtifactRole::Viewer
+        || (grant.role == ArtifactRole::Commenter
+            && (!mutation.remove.is_empty() || mutation.put.iter().any(|o| o.kind != Kind::Thread)))
+    {
+        return Err(StoreError::Forbidden);
+    }
+    let version: i64 = sqlx::query_scalar("SELECT version FROM boards WHERE id=?")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await?;
+    if version != mutation.version {
+        return Err(StoreError::Stale);
+    }
+    if mutation.put.len() + mutation.remove.len() > MAX_OBJECTS {
+        return Err(StoreError::Invalid);
+    }
+    let mut touched = HashSet::new();
+    for object in &mutation.put {
+        if !object.valid() || !touched.insert(object.id.clone()) {
+            return Err(StoreError::Invalid);
+        }
+    }
+    for id in &mutation.remove {
+        if !identifier(id) || !touched.insert(id.clone()) {
+            return Err(StoreError::Invalid);
+        }
+    }
+    let previous = objects(conn, id).await?;
+    let visible = visible_objects(conn, principal, &previous).await?;
+    if previous
+        .iter()
+        .any(|object| touched.contains(&object.id) && !visible.contains(&object.id))
+    {
+        return Err(StoreError::Forbidden);
+    }
+    let previous: HashMap<_, _> = previous
+        .iter()
+        .map(|object| (object.id.as_str(), object))
+        .collect();
+    let mut accessible = visible;
+    accessible.extend(mutation.put.iter().map(|object| object.id.clone()));
+    let name = if let Some(principal) = principal {
+        Some(
+            sqlx::query_scalar::<_, String>("SELECT display_name FROM hosted_users WHERE id=?")
+                .bind(&principal.user_id)
+                .fetch_one(&mut *conn)
+                .await?,
+        )
+    } else {
+        None
+    };
+    for object in &mut mutation.put {
+        let before = previous.get(object.id.as_str()).copied();
+        if before.is_some_and(|before| before.kind != object.kind) {
+            return Err(StoreError::Invalid);
+        }
+        if object
+            .references()
+            .any(|reference| !accessible.contains(reference))
+        {
+            return Err(StoreError::Invalid);
+        }
+        if let Some(review) = &object.review {
+            if let Some(principal) = principal {
+                access::authorize(conn, principal, review, access::Action::View).await?;
+            } else {
+                sqlx::query_scalar::<_, String>("SELECT review FROM registrations WHERE review=?")
+                    .bind(review)
+                    .fetch_one(&mut *conn)
+                    .await?;
+            }
+        }
+        if object.kind == Kind::Thread {
+            update_thread(object, before, grant.role, name.as_deref())?;
+        }
+    }
+    let mut after = previous.clone();
+    for removed in &mutation.remove {
+        after.remove(removed.as_str());
+    }
+    for object in &mutation.put {
+        after.insert(&object.id, object);
+    }
+    if after.len() > MAX_OBJECTS {
+        return Err(StoreError::Invalid);
+    }
+    validate_references(&after)?;
+    let mut content_bytes = 0;
+    for object in after.values() {
+        content_bytes += serde_json::to_vec(object)?.len();
+        if content_bytes > MAX_CONTENT_BYTES {
+            return Err(StoreError::Invalid);
+        }
+    }
+    let mut changed = false;
+    for removed in &mutation.remove {
+        changed |= sqlx::query("DELETE FROM board_objects WHERE board_id=? AND id=?")
+            .bind(id)
+            .bind(removed)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected()
+            > 0;
+    }
+    for object in &mutation.put {
+        if previous.get(object.id.as_str()).copied() == Some(object) {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO board_objects(board_id,id,object) VALUES(?,?,?)
+             ON CONFLICT(board_id,id) DO UPDATE SET object=excluded.object",
+        )
+        .bind(id)
+        .bind(&object.id)
+        .bind(serde_json::to_string(object)?)
+        .execute(&mut *conn)
+        .await?;
+        changed = true;
+    }
+    if changed {
+        sqlx::query("UPDATE boards SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+    }
+    snapshot(conn, principal, id).await
+}
+
+fn update_thread(
+    object: &mut Object,
+    before: Option<&Object>,
+    role: ArtifactRole,
+    name: Option<&str>,
+) -> Result<()> {
+    let old_messages = before
+        .and_then(|old| old.messages.as_deref())
+        .unwrap_or_default();
+    let messages = object.messages.as_mut().ok_or(StoreError::Invalid)?;
+    if !messages.starts_with(old_messages) {
+        return Err(StoreError::Forbidden);
+    }
+    if let Some(name) = name {
+        let name: String = name
+            .chars()
+            .filter(|char| !char.is_control())
+            .take(160)
+            .collect();
+        for message in &mut messages[old_messages.len()..] {
+            message.name.clone_from(&name);
+        }
+    } else {
+        for message in &mut messages[old_messages.len()..] {
+            if message.name.trim().is_empty() {
+                message.name = "Guest".into();
+            }
+        }
+    }
+    if let Some(before) = before.filter(|_| role == ArtifactRole::Commenter) {
+        let mut allowed = before.clone();
+        allowed.messages.clone_from(&object.messages);
+        allowed.resolved = object.resolved;
+        if &allowed != object {
+            return Err(StoreError::Forbidden);
+        }
+    }
+    Ok(())
+}
+
+#[derive(FromRow, Serialize)]
+struct Person {
+    id: String,
+    name: String,
+    role: Option<String>,
+    manage_access: bool,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Access {
+    organization_id: String,
+    manage_access: bool,
+    people: Vec<Person>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Grant {
+    user_id: String,
+    role: Option<ArtifactRole>,
+    #[serde(default)]
+    manage_access: bool,
+}
+
+async fn management_org(
+    conn: &mut SqliteConnection,
+    principal: &Principal,
+    id: &str,
+) -> Result<String> {
+    if !authorize(conn, Some(principal), id).await?.manage {
+        return Err(StoreError::Forbidden);
+    }
+    Ok(sqlx::query_scalar("SELECT org_id FROM boards WHERE id=?")
+        .bind(id)
+        .fetch_one(conn)
+        .await?)
+}
+
+pub(crate) async fn management(
+    conn: &mut SqliteConnection,
+    principal: &Principal,
+    id: &str,
+) -> Result<Access> {
+    let organization_id = management_org(conn, principal, id).await?;
+    let people = sqlx::query_as(
+        "SELECT u.id, u.display_name AS name, g.role, COALESCE(g.manage,0) AS manage_access
+         FROM hosted_users u LEFT JOIN board_grants g ON g.user_id=u.id AND g.board_id=?
+         WHERE g.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM hosted_memberships m WHERE m.org_id=? AND m.user_id=u.id)
+         ORDER BY u.display_name COLLATE NOCASE,u.id",
+    )
+    .bind(id)
+    .bind(&organization_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(Access {
+        organization_id,
+        manage_access: true,
+        people,
+    })
+}
+
+async fn grant(
+    conn: &mut SqliteConnection,
+    id: &str,
+    user: &str,
+    role: Option<ArtifactRole>,
+    manage: bool,
+) -> Result<()> {
+    if let Some(role) = role {
+        sqlx::query(
+            "INSERT INTO board_grants(board_id,user_id,role,manage) VALUES(?,?,?,?)
+             ON CONFLICT(board_id,user_id) DO UPDATE SET role=excluded.role,manage=excluded.manage",
+        )
+        .bind(id)
+        .bind(user)
+        .bind(role.name())
+        .bind(manage)
+        .execute(conn)
+        .await?;
+    } else {
+        sqlx::query("DELETE FROM board_grants WHERE board_id=? AND user_id=?")
+            .bind(id)
+            .bind(user)
+            .execute(conn)
+            .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn update_grant(
+    conn: &mut SqliteConnection,
+    principal: &Principal,
+    id: &str,
+    input: Grant,
+) -> Result<()> {
+    let org = management_org(conn, principal, id).await?;
+    if input.role.is_none() && input.manage_access {
+        return Err(StoreError::Invalid);
+    }
+    let in_directory: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM hosted_memberships WHERE org_id=? AND user_id=?)
+         OR EXISTS(SELECT 1 FROM board_grants WHERE board_id=? AND user_id=?)",
+    )
+    .bind(org)
+    .bind(&input.user_id)
+    .bind(id)
+    .bind(&input.user_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !in_directory {
+        return Err(StoreError::NotFound);
+    }
+    grant(conn, id, &input.user_id, input.role, input.manage_access).await?;
+    let has_manager: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM board_grants WHERE board_id=? AND manage=1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !has_manager {
+        return Err(StoreError::Invalid);
+    }
+    access::audit(conn, principal, id, "board_grant", &input.user_id).await
+}

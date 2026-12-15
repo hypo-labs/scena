@@ -1,3 +1,4 @@
+pub(crate) mod boards;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
@@ -647,6 +648,7 @@ impl Store {
             }
         }
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(boards::SCHEMA).execute(&mut *tx).await?;
         // Pre-Inspect databases keep their original attempt payload untouched.
         let upgraded: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('threads') WHERE name='attachment_revision')"

@@ -32,8 +32,8 @@ use uuid::Uuid;
 
 const PREVIEW_BASE_POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
 
-struct HostedService {
-    store: Store,
+pub(super) struct HostedService {
+    pub(super) store: Store,
     updates: broadcast::Sender<String>,
     observe: broadcast::Sender<ObservationRequest>,
     observations: broadcast::Sender<(String, String, Observation)>,
@@ -47,7 +47,7 @@ struct HostedService {
     preview_csp: String,
 }
 
-type HostedApp = Arc<HostedService>;
+pub(super) type HostedApp = Arc<HostedService>;
 
 impl HostedService {
     fn preview_proof(&self, artifact: &str, revision: &str) -> String {
@@ -264,6 +264,10 @@ fn hosted_router(app: HostedApp) -> Router {
             "/reviews/{id}",
             get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
         )
+        .route(
+            "/boards/{id}",
+            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
+        )
         .route("/assets/{name}", get(asset))
         .route("/preview/{artifact}/{revision}", get(preview))
         .route("/api/reviews", get(list_reviews))
@@ -289,6 +293,7 @@ fn hosted_router(app: HostedApp) -> Router {
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app.clone())
         .merge(publish_route)
+        .merge(super::boards::trusted(app.clone()))
         .layer(middleware::from_fn_with_state(app, hosted_admission))
 }
 
@@ -376,22 +381,24 @@ pub(super) fn sanitize_filename(title: &str) -> String {
 
 async fn export_review(State(app): State<HostedApp>, Path(id): Path<String>) -> Response {
     match app.store.export_html(&id).await {
-        Ok((title, html)) => {
-            let filename = sanitize_filename(&title);
-            (
-                [
-                    (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
-                    (
-                        header::CONTENT_DISPOSITION,
-                        format!("attachment; filename=\"{filename}.html\""),
-                    ),
-                ],
-                html,
-            )
-                .into_response()
-        }
+        Ok((title, html)) => artifact_download(&title, html),
         Err(e) => e.into_response(),
     }
+}
+
+pub(super) fn artifact_download(title: &str, html: String) -> Response {
+    let filename = sanitize_filename(title);
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{filename}.html\""),
+            ),
+        ],
+        html,
+    )
+        .into_response()
 }
 
 async fn preview(

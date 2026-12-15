@@ -254,6 +254,7 @@ pub async fn serve_authenticated(
 pub(crate) fn protected_router(app: Arc<HostedAuth>, private: Router) -> Router {
     auth_router(app.clone())
         .merge(private)
+        .merge(super::boards::authenticated(app.clone()))
         .layer(middleware::from_fn_with_state(app, admission))
 }
 
@@ -264,6 +265,7 @@ pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
         .route("/assets/{name}", get(super::asset))
         .route("/", get(shell))
         .route("/reviews/{id}", get(shell))
+        .route("/boards/{id}", get(shell))
         .route(
             "/auth/login/{provider}",
             get(browser_start).head(reject_head),
@@ -498,12 +500,15 @@ fn safe_return(value: Option<&str>) -> String {
         return "/".into();
     }
     if path == "/"
-        || path.strip_prefix("/reviews/").is_some_and(|id| {
-            !id.is_empty()
-                && id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        })
+        || path
+            .strip_prefix("/reviews/")
+            .or_else(|| path.strip_prefix("/boards/"))
+            .is_some_and(|id| {
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+            })
     {
         return value.to_owned();
     }

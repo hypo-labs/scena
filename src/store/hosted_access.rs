@@ -14,7 +14,7 @@ pub(crate) enum ArtifactRole {
     Editor,
 }
 impl ArtifactRole {
-    fn parse(role: &str) -> Result<Self> {
+    pub(super) fn parse(role: &str) -> Result<Self> {
         match role {
             "viewer" => Ok(Self::Viewer),
             "commenter" => Ok(Self::Commenter),
@@ -639,6 +639,25 @@ pub(crate) async fn recover(
     audit(conn, p, review, "recover_management", user).await
 }
 
+pub(super) async fn select_organization(
+    conn: &mut SqliteConnection,
+    p: &Principal,
+    org: Option<&str>,
+) -> Result<String> {
+    let memberships: Vec<String> =
+        sqlx::query_scalar("SELECT org_id FROM hosted_memberships WHERE user_id=? ORDER BY org_id")
+            .bind(&p.user_id)
+            .fetch_all(conn)
+            .await?;
+    match org {
+        Some(org) if memberships.iter().any(|member| member == org) => Ok(org.to_owned()),
+        Some(_) => Err(StoreError::Forbidden),
+        None if memberships.len() == 1 => Ok(memberships.into_iter().next().unwrap()),
+        None if memberships.is_empty() => Err(StoreError::Forbidden),
+        None => Err(StoreError::Invalid),
+    }
+}
+
 pub(crate) async fn publish(
     conn: &mut SqliteConnection,
     p: &Principal,
@@ -662,19 +681,7 @@ pub(crate) async fn publish(
         None
     } else {
         human(conn, p).await?;
-        let memberships: Vec<String> = sqlx::query_scalar(
-            "SELECT org_id FROM hosted_memberships WHERE user_id=? ORDER BY org_id",
-        )
-        .bind(&p.user_id)
-        .fetch_all(&mut *conn)
-        .await?;
-        Some(match org {
-            Some(org) if memberships.iter().any(|m| m == org) => org.to_owned(),
-            Some(_) => return Err(StoreError::Forbidden),
-            None if memberships.len() == 1 => memberships[0].clone(),
-            None if memberships.is_empty() => return Err(StoreError::Forbidden),
-            None => return Err(StoreError::Invalid),
-        })
+        Some(select_organization(conn, p, org).await?)
     };
     let result = Store::publish_in(conn, doc, review, title).await?;
     if let Some(org) = selected {
