@@ -164,3 +164,42 @@ for (const lost of [false, true]) test('closing a new pin during a send leaves n
     await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toHaveCount(0)
   })
 })
+
+test('retrying an HTML handoff after losing the receipt never reposts the comment', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Retry', html: '<!doctype html><button id="save" data-scena-anchor>Save</button>',
+    } })
+    const { review_id: review } = await published.json()
+    const placement = { id: 'sample', kind: 'artifact', review, x: 20, y: 20, w: 540, h: 380 }
+    expect((await request.post(api, { data: { version: board.version, put: [placement] } })).ok()).toBe(true)
+    const attempts: string[] = []
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      attempts.push(route.request().postDataJSON().attempt)
+      if (attempts.length > 1) return route.continue()
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort('failed')
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    const card = page.locator('[data-object="sample"]')
+    await card.getByRole('button', { name: 'Comment on artifact' }).click()
+    await expect(card.getByRole('button', { name: 'Comment', exact: true })).toHaveAttribute('aria-busy', 'false')
+    const save = card.locator('iframe').contentFrame().getByRole('button', { name: 'Save' })
+    await save.focus()
+    await save.press('Enter')
+    const dialog = page.locator('.canvas-review-overlay dialog')
+    await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Keep the change')
+    await dialog.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await dialog.getByRole('button', { name: 'Post and send' }).click()
+    await dialog.getByRole('button', { name: 'Retry request' }).click()
+    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    expect(attempts).toHaveLength(2)
+    expect(attempts[1]).toBe(attempts[0])
+    const { threads } = await (await request.get(origin + '/api/reviews/' + review)).json()
+    expect(threads).toMatchObject([{ body: 'Keep the change' }])
+    const { requests } = await (await request.get(api + '/requests')).json()
+    expect(requests).toMatchObject([{ review_thread: { review, thread: threads[0].thread } }])
+  })
+})
