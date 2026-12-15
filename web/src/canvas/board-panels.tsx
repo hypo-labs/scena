@@ -43,10 +43,11 @@ export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: Revie
 
 export type ThreadTarget = { x: number, y: number, anchor?: string, revision?: string, label?: string }
 
-export function ThreadPanel({ thread, target, canComment, onClose, onPost, onResolve }: {
+export function ThreadPanel({ thread, target, canComment, staleRevision, onClose, onPost, onResolve }: {
   thread?: CanvasObject
   target?: ThreadTarget
   canComment: boolean
+  staleRevision: boolean
   onClose: () => void
   onPost: (text: string) => void
   onResolve: () => void
@@ -62,10 +63,11 @@ export function ThreadPanel({ thread, target, canComment, onClose, onPost, onRes
       <button type="button" aria-label="Close thread" onClick={onClose}><X /></button>
     </header>
     {target?.label && <p className="canvas-thread-target">{target.label}</p>}
+    {staleRevision && <p className="canvas-thread-target">Started on an earlier artifact revision.</p>}
     {!!thread?.messages?.length && <ol>{thread.messages.map((message, i) => <li key={i}>
       <strong>{message.name}</strong><p>{message.text}</p>
     </li>)}</ol>}
-    {canComment && <form onSubmit={event => {
+    {canComment && (thread?.messages?.length ?? 0) < 256 && <form onSubmit={event => {
       event.preventDefault()
       const text = draft.trim()
       if (!text) return

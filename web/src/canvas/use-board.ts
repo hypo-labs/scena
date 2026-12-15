@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { hostedWrite } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
 import { requestId } from '../request-id'
-import { applyChanges, sameObject, validBoard } from './model'
+import { applyChanges, rebaseThread, sameObject, validBoard } from './model'
 import type { Board, CanvasObject, Change, Presence } from './model'
 
 const pollDelay = 650
@@ -96,9 +96,14 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         for (let patch = queue.current[0]; patch && base.current; patch = queue.current[0]) {
           const current = base.current
           const objects = new Map(current.objects.map(object => [object.id, object]))
-          const applicable = patch.filter(change => sameObject(objects.get(change.id), change.before))
-          const conflicted = patch.some(change => !sameObject(objects.get(change.id), change.before) &&
-            !sameObject(objects.get(change.id), change.after))
+          const rebased = patch.map(change => {
+            const latest = objects.get(change.id)
+            if (sameObject(latest, change.after)) return { ...change, before: latest, after: latest }
+            if (sameObject(latest, change.before)) return change
+            return rebaseThread(change, latest)
+          })
+          const applicable = rebased.flatMap(change => change && !sameObject(change.before, change.after) ? [change] : [])
+          const conflicted = rebased.some(change => !change)
           if (conflicted || !applicable.length) {
             queue.current.shift()
             if (conflicted) setNotice('Someone changed the same objects. Your overlapping edit was skipped.')
@@ -215,12 +220,26 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
   function update(put: CanvasObject[], remove: string[] = [], record = true) {
     const objects = new Map(visible.current?.objects.map(object => [object.id, object]))
-    const changes = [
-      ...put.map(after => ({ id: after.id, before: objects.get(after.id), after })),
+    const changes: Change[] = [
+      ...put.map(after => {
+        const before = objects.get(after.id)
+        const threadIntent = !record && before?.kind === 'thread' && after.kind === 'thread'
+          ? (after.messages?.length ?? 0) > (before.messages?.length ?? 0) ? 'append' as const : 'resolve' as const
+          : undefined
+        return { id: after.id, before, after, threadIntent }
+      }),
       ...remove.map(id => ({ id, before: objects.get(id), after: undefined })),
     ].filter(change => !sameObject(change.before, change.after))
     if (changes.length && record) {
-      undo.current = [...undo.current.slice(1 - historyLimit), changes]
+      const latest = changes.length === 1 ? changes[0] : undefined
+      const lastEntry = undo.current.at(-1)
+      const created = lastEntry?.length === 1 ? lastEntry[0] : undefined
+      const completingText = latest?.after && created?.after && !created.before &&
+        latest.id === created.id && (latest.after.kind === 'note' || latest.after.kind === 'text') &&
+        !created.after.text && sameObject(latest.before, created.after)
+      undo.current = completingText && latest
+        ? [...undo.current.slice(0, -1), [{ ...latest, before: undefined }]]
+        : [...undo.current.slice(1 - historyLimit), changes]
       redo.current = []
       setHistory({ undo: undo.current.length, redo: 0 })
     }
@@ -247,6 +266,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
   return {
     board, online, pending, access, notice, history, update, travel, presenceId,
+    reportConflict: () => setNotice('Someone changed these objects during your edit.'),
     announce: (data: Omit<Presence, 'session'>) => { presence.current = { ...data, session: presenceId } },
   }
 }

@@ -5,6 +5,8 @@ import { clampZoom, intersects, line, rectFrom, visibleBounds, worldBounds, worl
 import type { Bounds, Camera, CanvasObject, Point } from './model'
 import type { Tool } from './tools'
 
+export type Attachment = { id: string, point: Point, revision?: string }
+
 type Gesture = {
   pointer: number
   start: Point
@@ -12,10 +14,13 @@ type Gesture = {
   moved: boolean
 } & (
   | { kind: 'pan', camera: Camera }
-  | { kind: 'move', objects: CanvasObject[] }
+  | { kind: 'move', objects: CanvasObject[], target: string }
+  | { kind: 'pick', target: string }
   | { kind: 'resize', object: CanvasObject }
   | { kind: 'marquee', existing: string[] }
-  | { kind: 'ink', tool: 'draw' | 'rect' | 'ellipse' | 'arrow' | 'connection', id: string, points: Point[], from?: string }
+  | { kind: 'add-text', tool: 'note' | 'text', attachment?: Attachment }
+  | { kind: 'add-thread', object?: CanvasObject }
+  | { kind: 'ink', tool: 'draw' | 'rect' | 'ellipse' | 'arrow' | 'connection', id: string, points: Point[], from?: string, attachment?: Attachment }
 )
 
 type GestureOptions = {
@@ -28,11 +33,14 @@ type GestureOptions = {
   canEdit: boolean
   canComment: boolean
   space: boolean
-  addText: (kind: 'note' | 'text', point: Point) => void
+  addText: (kind: 'note' | 'text', point: Point, attachment?: Attachment) => void
   addThread: (point: Point, object?: CanvasObject) => void
   commit: (objects: CanvasObject[]) => void
   cursor: (point?: Point) => void
   interrupt: () => void
+  revision: (id: string) => string | undefined
+  conflict: () => void
+  activate: (object: CanvasObject) => void
 }
 
 function localPoint(event: ReactPointerEvent<HTMLElement>): Point {
@@ -40,20 +48,26 @@ function localPoint(event: ReactPointerEvent<HTMLElement>): Point {
   return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
 }
 
-function mark(gesture: Extract<Gesture, { kind: 'ink' }>, end: Point, to?: string): CanvasObject {
-  const { id, start, from, tool } = gesture
+function mark(gesture: Extract<Gesture, { kind: 'ink' }>, end: Point, to?: string, attach = false): CanvasObject {
+  const { id, start, from, tool, attachment } = gesture
+  const xOffset = attach && attachment && tool !== 'arrow' && tool !== 'connection' ? attachment.point.x : 0
+  const yOffset = attach && attachment && tool !== 'arrow' && tool !== 'connection' ? attachment.point.y : 0
+  const anchor = attach && tool !== 'arrow' && tool !== 'connection' ? attachment?.id : undefined
+  const revision = attach ? attachment?.revision : undefined
   if (tool === 'draw') {
     const points = gesture.points.length ? gesture.points : [start]
     const x = Math.min(...points.map(point => point.x)) - 3
     const y = Math.min(...points.map(point => point.y)) - 3
     const w = Math.max(...points.map(point => point.x)) - x + 3
     const h = Math.max(...points.map(point => point.y)) - y + 3
-    return { id, kind: tool, x, y, w, h, points: points.map(point => [point.x - x, point.y - y]) }
+    return { id, kind: tool, x: x - xOffset, y: y - yOffset, w, h, anchor, revision, points: points.map(point => [point.x - x, point.y - y]) }
   }
   const bounds = rectFrom(start, end)
-  if (tool === 'rect' || tool === 'ellipse') return { id, kind: tool, ...bounds }
+  if (tool === 'rect' || tool === 'ellipse') {
+    return { id, kind: tool, ...bounds, x: bounds.x - xOffset, y: bounds.y - yOffset, anchor, revision }
+  }
   return {
-    id, kind: tool, ...bounds, from, to,
+    id, kind: tool, ...bounds, from, to, revision,
     points: [[start.x - bounds.x, start.y - bounds.y], [end.x - bounds.x, end.y - bounds.y]],
   }
 }
@@ -92,8 +106,9 @@ function hasSelectedAnchor(object: CanvasObject, selected: string[], objects: Ma
 
 export function useCanvasGestures(options: GestureOptions) {
   const { camera, setCamera, objects, selection, setSelection, tool, canEdit, canComment,
-    space, addText, addThread, commit, cursor, interrupt } = options
+    space, addText, addThread, commit, cursor, interrupt, revision, conflict, activate } = options
   const gesture = useRef<Gesture>(undefined)
+  const lastClick = useRef<{ id: string, at: number, point: Point }>(undefined)
   const touches = useRef(new Map<number, Point>())
   const pinch = useRef<{ camera: Camera, center: Point, distance: number }>(undefined)
   const [connectFrom, setConnectFrom] = useState<string>()
@@ -125,6 +140,20 @@ export function useCanvasGestures(options: GestureOptions) {
     return object && !line(object) && object.kind !== 'thread' ? object : undefined
   }
 
+  function attachmentFor(target: CanvasObject | undefined, point: Point): Attachment | undefined {
+    const seen = new Set<string>()
+    let object = target
+    while (object && !seen.has(object.id)) {
+      seen.add(object.id)
+      if (object.kind === 'artifact') {
+        const bounds = worldBounds(object, objects)
+        if (intersects(bounds, { ...point, w: 0, h: 0 })) return { id: object.id, point: bounds, revision: revision(object.id) }
+        return
+      }
+      object = object.anchor ? objects.get(object.anchor) : undefined
+    }
+  }
+
   function start(event: ReactPointerEvent<HTMLElement>) {
     if (!(event.target instanceof Element) || event.target.closest('[data-ui]') ||
       (event.button !== 0 && event.button !== 1)) return
@@ -144,21 +173,21 @@ export function useCanvasGestures(options: GestureOptions) {
     }
     const base = { pointer: event.pointerId, start, screenStart, moved: false }
     const object = targetObject(event.target)
+    const attachment = attachmentFor(object, start)
     const pan = tool === 'hand' || space || event.button === 1
     if (pan) gesture.current = { ...base, kind: 'pan', camera }
     else if ((tool === 'note' || tool === 'text') && canEdit) {
-      addText(tool, start)
-      return
+      gesture.current = { ...base, kind: 'add-text', tool, attachment }
     } else if (tool === 'thread' && canComment) {
-      addThread(start, object && !line(object) && object.kind !== 'thread' ? object : undefined)
-      return
+      gesture.current = { ...base, kind: 'add-thread', object: object && !line(object) && object.kind !== 'thread' ? object : undefined }
     } else if (canEdit && (tool === 'draw' || tool === 'rect' || tool === 'ellipse' || tool === 'arrow' || tool === 'connection')) {
       const anchor = edgeTarget(event.target)
       if (tool === 'connection' && connectFrom && anchor && connectFrom !== anchor.id) {
         const previous = objects.get(connectFrom)
         if (previous) {
           const from = worldBounds(previous, objects)
-          commit([mark({ ...base, kind: 'ink', id: requestId(), points: [], tool, start: from, from: connectFrom }, start, anchor.id)])
+          commit([mark({ ...base, kind: 'ink', id: requestId(), points: [], tool, start: from, from: connectFrom,
+            attachment: attachmentFor(previous, from) }, start, anchor.id, true)])
         }
         reset()
         return
@@ -167,7 +196,7 @@ export function useCanvasGestures(options: GestureOptions) {
         reset()
         return
       }
-      gesture.current = { ...base, kind: 'ink', tool, id: requestId(), points: [start],
+      gesture.current = { ...base, kind: 'ink', tool, id: requestId(), points: [start], attachment,
         from: tool === 'arrow' || tool === 'connection' ? anchor?.id : undefined }
     } else if (object && event.target.closest('[data-resize]') && canEdit) {
       gesture.current = { ...base, kind: 'resize', object }
@@ -181,8 +210,8 @@ export function useCanvasGestures(options: GestureOptions) {
           const item = objects.get(id)
           return item && !hasSelectedAnchor(item, selected, objects) ? [item] : []
         })
-        gesture.current = { ...base, kind: 'move', objects: moving }
-      }
+        gesture.current = { ...base, kind: 'move', objects: moving, target: object.id }
+      } else gesture.current = { ...base, kind: 'pick', target: object.id }
     } else {
       if (!event.shiftKey) setSelection([])
       gesture.current = { ...base, kind: 'marquee', existing: event.shiftKey ? selection : [] }
@@ -211,6 +240,7 @@ export function useCanvasGestures(options: GestureOptions) {
     if (!active || active.pointer !== event.pointerId) return
     active.moved ||= distance(point, active.screenStart) > 3
     if (!active.moved && active.kind !== 'ink') return
+    if (active.kind === 'add-text' || active.kind === 'add-thread' || active.kind === 'pick') return
     setDragging(true)
     switch (active.kind) {
       case 'pan':
@@ -245,20 +275,57 @@ export function useCanvasGestures(options: GestureOptions) {
     }
     const active = gesture.current
     if (!active || active.pointer !== event.pointerId) return
-    const end = worldPoint(localPoint(event), camera)
+    const point = localPoint(event)
+    const end = worldPoint(point, camera)
+    if (active.moved) lastClick.current = undefined
+    if (!active.moved && (active.kind === 'move' || active.kind === 'pick') && !event.shiftKey) {
+      const previous = lastClick.current
+      const at = performance.now()
+      const object = objects.get(active.target)
+      if (object && previous?.id === active.target && at - previous.at < 475 && distance(point, previous.point) < 7) {
+        lastClick.current = undefined
+        activate(object)
+      } else lastClick.current = { id: active.target, at, point }
+    }
     if (active.kind === 'move' || active.kind === 'resize') {
-      if (active.moved) commit(draftMove(active, end))
+      if (active.moved) {
+        const original = active.kind === 'move' ? active.objects : [active.object]
+        const changes = draftMove(active, end)
+        const translated = original.flatMap((before, index) => {
+          const current = objects.get(before.id)
+          const next = changes[index]
+          if (!current || !next || current.anchor !== before.anchor) return []
+          if (active.kind === 'move' && current.x === before.x && current.y === before.y) {
+            return [{ ...current, x: next.x, y: next.y }]
+          }
+          if (active.kind === 'resize' && current.w === before.w && current.h === before.h) {
+            return [{ ...current, w: next.w, h: next.h }]
+          }
+          return []
+        })
+        if (translated.length === changes.length) commit(translated)
+        else conflict()
+      }
+    } else if (active.kind === 'add-text') {
+      if (!active.moved) addText(active.tool, active.start, active.attachment)
+    } else if (active.kind === 'add-thread') {
+      if (!active.moved) addThread(active.start, active.object)
     } else if (active.kind === 'marquee' && active.moved) {
       const area = rectFrom(active.start, end)
       const found = Array.from(objects.values()).filter(object => intersects(area, visibleBounds(object, objects))).map(object => object.id)
       setSelection([...new Set([...active.existing, ...found])])
     } else if (active.kind === 'ink') {
+      if (active.from && !objects.has(active.from) || active.attachment && !objects.has(active.attachment.id)) {
+        conflict()
+        clearGesture()
+        return
+      }
       const anchor = edgeTarget(document.elementFromPoint(event.clientX, event.clientY))
       const to = anchor && anchor.id !== active.from ? anchor.id : undefined
       if (active.tool === 'connection' && active.from && !to) {
         setConnectFrom(active.from)
       } else if (active.moved || active.tool === 'draw' || active.tool === 'connection' && to) {
-        const object = mark(active, end, active.tool === 'connection' || active.tool === 'arrow' ? to : undefined)
+        const object = mark(active, end, active.tool === 'connection' || active.tool === 'arrow' ? to : undefined, true)
         commit([object])
         setSelection([object.id])
         setConnectFrom(undefined)

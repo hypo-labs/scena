@@ -101,8 +101,9 @@
   transform-origin: 0 0;
 }
 .canvas-world { inset: 0 auto auto 0; width: 0; height: 0; }
-.canvas-marks { width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.canvas-marks { z-index: 1; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .canvas-marks [data-object] { pointer-events: auto; }
+.canvas-stage[data-preview] .canvas-marks [data-object] { pointer-events: none; }
 .canvas-marks .canvas-draft { pointer-events: none; opacity: .74; }
 .canvas-line-hit { stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; }
 
@@ -148,12 +149,13 @@
 .canvas-artifact-label :is(button, a) svg { width: 16px; height: 16px; }
 
 .canvas-note {
+  z-index: 1;
   border-radius: 5px;
   background: #ffe69e;
   color: #452b18;
   box-shadow: 0 4px 14px #44291521;
 }
-.canvas-text { color: var(--margin-heading); }
+.canvas-text { z-index: 1; color: var(--margin-heading); }
 .canvas-object[data-selected], .canvas-artifact[data-active] {
   outline: calc(2px * var(--canvas-inverse-zoom)) solid var(--canvas-mark);
 }
@@ -175,6 +177,7 @@
 .canvas-note textarea:focus-visible { outline-color: #824822; }
 
 .canvas-selection, .canvas-remote-selection {
+  z-index: 2;
   pointer-events: none;
   border: calc(1.5px * var(--canvas-inverse-zoom)) solid var(--canvas-mark);
   border-radius: 5px;

@@ -8,7 +8,7 @@ export type Camera = Point & { zoom: number }
 
 export const kinds = ['artifact', 'note', 'text', 'draw', 'rect', 'ellipse', 'arrow', 'connection', 'thread'] as const
 export type Kind = typeof kinds[number]
-export type Message = { name: string, text: string }
+export type Message = { id?: string, name: string, text: string }
 export type CanvasObject = Bounds & {
   id: string
   kind: Kind
@@ -44,7 +44,7 @@ export type Board = {
   objects: CanvasObject[]
   presence: Presence[]
 }
-export type Change = { id: string, before?: CanvasObject, after?: CanvasObject }
+export type Change = { id: string, before?: CanvasObject, after?: CanvasObject, threadIntent?: 'append' | 'resolve' }
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -59,7 +59,8 @@ function pair(value: unknown): value is [number, number] {
 }
 
 function message(value: unknown): value is Message {
-  return isRecord(value) && typeof value.name === 'string' && typeof value.text === 'string'
+  return isRecord(value) && typeof value.name === 'string' && typeof value.text === 'string' &&
+    (value.id === undefined || typeof value.id === 'string')
 }
 
 function validObject(value: unknown): value is CanvasObject {
@@ -106,4 +107,30 @@ export function sameObject(a?: CanvasObject, b?: CanvasObject) {
   if (a === b) return true
   if (!a || !b) return false
   return JSON.stringify(comparable(a)) === JSON.stringify(comparable(b))
+}
+
+function sameMessage(a: Message | undefined, b: Message) {
+  return b.id ? a?.id === b.id : !a?.id && a?.name === b.name && a.text === b.text
+}
+
+// Thread replies append to a durable prefix. Merge with replies received since the local edit.
+export function rebaseThread(change: Change, current?: CanvasObject): Change | undefined {
+  const { before, after, threadIntent } = change
+  if (!before || !after || current?.kind !== 'thread' || !threadIntent) return
+  if (threadIntent === 'resolve') return { ...change, before: current, after: { ...current, resolved: after.resolved } }
+  const existing = current.messages ?? []
+  const earlier = before.messages ?? []
+  const appended = (after.messages ?? []).slice(earlier.length)
+  let prefix = 0
+  let boundary = 0
+  while (boundary < existing.length && prefix < earlier.length) {
+    if (sameMessage(existing[boundary], earlier[prefix]!)) prefix++
+    boundary++
+  }
+  if (prefix !== earlier.length) return
+  const remaining = existing.slice(boundary)
+  const saved = appended.length > 0 && remaining.some((_, start) =>
+    appended.every((message, offset) => sameMessage(remaining[start + offset], message)))
+  return { ...change, before: current,
+    after: saved ? current : { ...current, messages: [...existing, ...appended] } }
 }

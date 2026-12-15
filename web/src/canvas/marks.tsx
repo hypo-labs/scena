@@ -7,7 +7,7 @@ import type { Bounds, CanvasObject, Presence } from './model'
 const defaultColor = 'var(--margin-action)'
 
 function markColor(color?: string) {
-  return color && /^#[\da-f]{3,8}$/i.test(color) ? color : defaultColor
+  return color && /^(?:#[\da-f]{3,8}|[a-z]+)$/i.test(color) ? color : defaultColor
 }
 
 function Freehand({ object, bounds }: { object: CanvasObject, bounds: Bounds }) {
@@ -41,13 +41,16 @@ function Mark({ object, objects }: { object: CanvasObject, objects: Map<string, 
   return <ellipse cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} fill="transparent" stroke={color} strokeWidth={2.5} />
 }
 
-export function MarkLayer({ objects, byId, draft }: {
-  objects: CanvasObject[], byId: Map<string, CanvasObject>, draft?: CanvasObject
+export function MarkLayer({ objects, byId, draft, staleRevision }: {
+  objects: CanvasObject[], byId: Map<string, CanvasObject>, draft?: CanvasObject, staleRevision: (object: CanvasObject) => boolean
 }) {
   const marks = objects.filter(object => line(object) || ['draw', 'rect', 'ellipse'].includes(object.kind))
   return <svg className="canvas-marks">
     {marks.map(object => <g key={object.id} role="graphics-symbol" aria-label={object.kind}
-      data-object={object.id}><Mark object={object} objects={byId} /></g>)}
+      data-object={object.id} data-kind={object.kind}>
+      {staleRevision(object) && <title>Created on an earlier artifact revision</title>}
+      <Mark object={object} objects={byId} />
+    </g>)}
     {draft && <g className="canvas-draft"><Mark object={draft} objects={byId} /></g>}
   </svg>
 }
@@ -56,13 +59,13 @@ export function ResizeHandle() {
   return <span className="canvas-resize" data-resize aria-hidden="true" />
 }
 
-export function TextCard({ object, bounds, selected, editing, canEdit, onEdit, onSave, onCancel }: {
+export function TextCard({ object, bounds, selected, editing, staleRevision, canEdit, onSave, onCancel }: {
   object: CanvasObject
   bounds: Bounds
   selected: boolean
   editing: boolean
+  staleRevision: boolean
   canEdit: boolean
-  onEdit: () => void
   onSave: (text: string) => void
   onCancel: () => void
 }) {
@@ -78,8 +81,7 @@ export function TextCard({ object, bounds, selected, editing, canEdit, onEdit, o
           event.preventDefault()
           onSave(event.currentTarget.value)
         }
-      }} /> : <div className="canvas-text-content" title={canEdit ? 'Double-click to edit' : undefined}
-        onDoubleClick={canEdit ? onEdit : undefined}>{object.text || (note ? 'Sticky note' : 'Text')}</div>}
+      }} /> : <div className="canvas-text-content" title={staleRevision ? 'Created on an earlier artifact revision' : canEdit ? 'Double-click to edit' : undefined}>{object.text || (note ? 'Sticky note' : 'Text')}</div>}
     {selected && canEdit && !editing && <ResizeHandle />}
   </article>
 }
