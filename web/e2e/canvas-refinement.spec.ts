@@ -69,3 +69,23 @@ test('keeps busy agents visible in a crowded header and exposes other participan
     await expect(page.getByText(/Following Agent 1/)).toBeVisible()
   })
 })
+
+test('selects a new two-click connection for immediate editing', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const note = { kind: 'note', y: 100, w: 160, h: 100 }
+    const api = origin + '/api/boards/' + board.id
+    const seed = await request.post(api, { data: { version: board.version, put: [
+      { ...note, id: 'left', text: 'Before', x: 100 }, { ...note, id: 'right', text: 'After', x: 650 },
+    ] } })
+    expect(seed.ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Connect objects' }).click()
+    await page.locator('[data-object="left"]').first().click()
+    await page.locator('[data-object="right"]').first().click()
+    const tools = page.getByRole('group', { name: 'Selection tools' })
+    await expect(tools.getByRole('button', { name: 'Send to agent' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Delete selection' })).toBeEnabled()
+    await expect.poll(async () => (await (await request.get(api)).json()).objects)
+      .toContainEqual(expect.objectContaining({ kind: 'connection', from: 'left', to: 'right' }))
+  })
+})

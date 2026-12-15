@@ -223,8 +223,10 @@ export function useCanvasGestures(options: GestureOptions) {
         const previous = objects.get(connectFrom)
         if (previous) {
           const from = worldBounds(previous, objects)
-          commit([mark({ ...base, kind: 'ink', id: requestId(), points: [], tool, start: from, from: connectFrom,
-            attachment: attachmentFor(previous, from) }, start, anchor.id, true)])
+          const connection = mark({ ...base, kind: 'ink', id: requestId(), points: [], tool, start: from, from: connectFrom,
+            attachment: attachmentFor(previous, from) }, start, anchor.id, true)
+          commit([connection])
+          setSelection([connection.id])
         }
         reset()
         return
