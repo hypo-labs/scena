@@ -495,3 +495,12 @@
 .canvas-cursor[data-above] span { margin-top: -22px; }
 .canvas-cursor span svg { display: inline; margin-right: 4px; }
 .canvas-stage:is([data-tool="line"],[data-tool="diamond"],[data-tool="frame"]) { cursor: crosshair; }
+
+.canvas-header .canvas-people { flex: none; overflow: visible; }
+.canvas-more-people { flex: none; min-width: 44px; min-height: 44px; border-radius: var(--radius-control); }
+.canvas-person[data-agent] { min-width: 0; }
+.canvas-person[data-agent] > svg { flex: none; }
+.canvas-person .agent-details { min-width: 0; }
+@media (max-width: 850px) {
+  .canvas-header .canvas-people { justify-content: flex-end; }
+}

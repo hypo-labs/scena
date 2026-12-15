@@ -593,7 +593,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         </a>}
       <h1 title={board?.title}>{board?.title ?? 'Canvas'}</h1>
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
-      <Participants people={collaborators} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
+      <Participants people={collaborators} width={size.w} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
         {canComment && !focused && <button type="button" title="Select area for agent" aria-label="Select area for agent" className={buttonClass + ' canvas-send'}
           aria-expanded={request?.source.type === 'area'} onClick={event => {

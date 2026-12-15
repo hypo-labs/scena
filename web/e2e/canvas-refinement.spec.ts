@@ -44,3 +44,26 @@ test('keeps a comment on its sticky and separates message removal from deleting 
     await expect.poll(async () => (await read()).objects.length).toBe(1)
   })
 })
+
+test('keeps busy agents visible in a crowded header and exposes other participants on a phone', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    for (let n = 0; n < 6; n++) {
+      await request.post(origin + '/api/boards/' + board.id + '/presence', { data: {
+        session: 'p' + n, name: n === 5 ? 'A long agent name for a small screen' : 'Agent ' + n,
+        agent: true, busy: n === 5, activity: 'Adjusting the checkout button and its focus ring',
+      } })
+    }
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto(origin + '/boards/' + board.id)
+    const busy = page.getByRole('button', { name: /Follow A long agent/ })
+    await expect(busy.locator('.agent-busy')).toBeInViewport()
+    await expect(busy.locator('.agent-details')).toBeInViewport()
+    for (const width of [320, 390, 851, 970, 1280, 390]) {
+      await page.setViewportSize({ width, height: 740 })
+      await expect.poll(() => page.locator('.canvas-header').evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+    }
+    await page.getByRole('button', { name: /more participants/ }).click()
+    await page.getByRole('menuitem', { name: 'Follow Agent 1' }).click()
+    await expect(page.getByText(/Following Agent 1/)).toBeVisible()
+  })
+})
