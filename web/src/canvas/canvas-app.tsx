@@ -3,9 +3,9 @@ import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState 
 import type { CSSProperties } from 'react'
 import {
   Bot, Copy, Focus, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus,
-  Plus, Redo2, Scan, Send, Trash2, Undo2, Ungroup, X,
+  Minimize2, Plus, Redo2, Send, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
-import { buttonClass, ReviewButton } from '../ui/review-controls'
+import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
@@ -685,13 +685,15 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
       <Participants people={collaborators} width={size.w} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
+        {focused && <button ref={exitFocusButton} type="button" className={buttonClass} data-ui
+          aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
         {canComment && !focused && <button type="button" title="Select area for agent" aria-label="Select area for agent" className={buttonClass + ' canvas-send'}
           aria-expanded={request?.source.type === 'area'} onClick={event => {
             interruptFollow()
             setOpenPreview(undefined)
             gestures.reset()
             startRequest({ type: 'area' }, [], event.currentTarget)
-          }}><Scan /><span>Send area</span></button>}
+          }}><Send /><span>Send area</span></button>}
         {canComment && !shared && !focused && <button type="button" ref={historyButton} className={buttonClass + ' canvas-send'}
           aria-label="Recent requests" title="Recent requests" aria-expanded={agentHistory} onClick={() => { setPicker(false); setAgentHistory(!agentHistory) }}>
           <Bot />
@@ -832,9 +834,6 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <textarea readOnly aria-label="Unsaved text" value={sync.drafts[0]} onFocus={event => event.target.select()} />
         <button className={buttonClass} type="button" onClick={sync.dismissDraft}>Discard draft</button>
       </section>}
-      {focused && <ReviewButton ref={exitFocusButton} data-ui className="canvas-exit-focus" title="Exit focus (Esc)" onClick={exitFocus}>
-        <X size={18} aria-hidden="true" /><span>Exit focus</span>
-      </ReviewButton>}
       {board && status && <div className="canvas-status" role="status">{status}</div>}
       {followed && <button type="button" className={buttonClass + ' canvas-follow'} onClick={interruptFollow}>
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />

@@ -1,5 +1,5 @@
 .canvas-app {
-  --canvas-bar-height: 60px;
+  --canvas-bar-height: 50px;
   --canvas-control: 44px;
   --canvas-bottom: max(20px, env(safe-area-inset-bottom));
   --canvas-panel: var(--margin-panel);
@@ -29,7 +29,7 @@
   overflow: hidden;
   margin: 0;
   color: var(--margin-heading);
-  font: 560 1.46rem/1.15 Fraunces, Georgia, serif;
+  font: 550 1.1rem/1.25 Fraunces, Georgia, serif;
   letter-spacing: -.025em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -313,25 +313,6 @@
   outline-offset: -2px;
 }
 .canvas-artifact { container-type: inline-size; }
-@container (max-width: 360px) {
-  .canvas-interact span { display: none; }
-}
-.review-button.canvas-exit-focus {
-  position: absolute;
-  z-index: 4;
-  top: calc(var(--canvas-bar-height) + 12px);
-  right: max(12px, env(safe-area-inset-right));
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding-inline: 12px;
-  border: 1px solid var(--canvas-hairline);
-  background: var(--canvas-panel);
-  box-shadow: var(--shadow-lift);
-  font-size: .875rem;
-  font-weight: 650;
-}
-.review-button.canvas-exit-focus:enabled:hover { background-color: var(--margin-hover); }
 .canvas-header-actions > .canvas-primary { padding-inline: 12px; font-weight: 650; }
 .canvas-primary[aria-expanded="true"] { background: var(--margin-primary-pressed); }
 :is(.canvas-dock, .canvas-artifact-label) > button:disabled { opacity: .56; }
@@ -402,14 +383,14 @@
   .canvas-connect-hint { bottom: calc(var(--canvas-bottom) + 130px); }
 }
 @media (max-width: 850px) {
-  .canvas-app { --canvas-bar-height: 54px; --canvas-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .canvas-app { --canvas-bar-height: 48px; --canvas-bottom: max(8px, env(safe-area-inset-bottom)); }
   .canvas-header { padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); gap: 4px; }
-  .canvas-header h1 { font-size: 1.2rem; min-width: 0; flex: 1; }
+  .canvas-header h1 { font-size: 1rem; min-width: 0; flex: 1; }
   .canvas-header-actions { gap: 0; }
   .canvas-header-actions .canvas-primary span, .canvas-role { display: none; }
   .canvas-zoom { right: max(12px, env(safe-area-inset-right)); }
   .canvas-status { left: 12px; }
-  .canvas-app:has(.canvas-person) { --canvas-bar-height: 104px; }
+  .canvas-app:has(.canvas-person) { --canvas-bar-height: 92px; }
   .canvas-header:has(.canvas-person) { flex-wrap: wrap; align-content: center; row-gap: 0; }
   .canvas-header .canvas-people:not(:empty) { order: 3; width: 100%; }
   .canvas-person .agent-details { max-width: 48vw; }

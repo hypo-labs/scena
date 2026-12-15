@@ -98,7 +98,7 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
       <button ref={interact} className={buttonClass + ' canvas-interact'} type="button" data-ui
         aria-label={active ? 'Exit preview' : 'Interact with preview'} title={active ? 'Exit preview' : 'Interact with preview'}
         disabled={phase !== 'ready'} aria-pressed={active} onClick={onActivate}>
-        <MousePointerClick aria-hidden="true" /><span>{active ? 'Exit preview' : 'Interact'}</span>
+        <MousePointerClick aria-hidden="true" />
       </button>
       <button className={buttonClass} type="button" data-ui aria-label="Focus artifact" title="Focus artifact" disabled={phase !== 'ready'} onClick={event => onFocus(event.currentTarget)}>
         <Maximize2 />
