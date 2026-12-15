@@ -1,9 +1,12 @@
 mod notifications;
 
-use super::{Client, agent_session, board_path, board_version, finite_number, inspect, print_json};
+use super::{
+    Client, RequestStatus, agent_session, board_path, board_version, finite_number, inspect,
+    print_json,
+};
 use crate::{dispatch, owner};
 use anyhow::{Context, Result, ensure};
-use axum::http::Method;
+use axum::http::{Method, StatusCode};
 use clap::Subcommand;
 use notifications::{Notifications, retry};
 use serde_json::{Value, json};
@@ -520,18 +523,35 @@ async fn deliver(
         }
         let status = format!("{base}/pending");
         let result = timeout(Duration::from_secs(900), async {
-            while retry(|| client.using(async |client| is_pending(client, &status).await)).await? {
-                notifications.wait(Some(request)).await?;
+            loop {
+                match retry(|| client.using(async |client| is_pending(client, &status).await)).await
+                {
+                    Ok(true) => notifications.wait(Some(request)).await?,
+                    Ok(false) => return Ok(true),
+                    Err(error)
+                        if error
+                            .downcast_ref::<RequestStatus>()
+                            .is_some_and(|status| status.status == StatusCode::NOT_FOUND) =>
+                    {
+                        // The request may have lost artifact access. The next queue read
+                        // rechecks the board and lists only requests still visible to us.
+                        return Ok(false);
+                    }
+                    Err(error) => return Err(error),
+                }
             }
-            Ok::<(), anyhow::Error>(())
         })
         .await;
-        if !matches!(result, Ok(Ok(()))) {
+        if !matches!(result, Ok(Ok(_))) {
             mark_unconfirmed(client, &progress).await;
         }
-        result.with_context(|| format!("{reference} is still pending; check the Codex session before restarting the dispatcher"))??;
+        let acknowledged = result.with_context(|| format!("{reference} is still pending; check the Codex session before restarting the dispatcher"))??;
         let _ = client.using(async |client| client.presence(board, json!({"session":session,"agent":true,"activity":"Waiting for requests","busy":false,"request_active":false,"request_id":request})).await).await;
-        eprintln!("Handled {reference}");
+        if acknowledged {
+            eprintln!("Handled {reference}");
+        } else {
+            eprintln!("Request {reference} is no longer available");
+        }
     }
 }
 

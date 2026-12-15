@@ -3143,8 +3143,10 @@ fn board_requests_preserve_selection_and_fifo_across_restart() {
     assert!(failed["acknowledged_at"].is_string());
 }
 
-#[test]
-fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
+#[tokio::test]
+async fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
     let profile = Profile::new();
     let output = profile
         .cmd()
@@ -3401,6 +3403,33 @@ fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() {
     );
     let queued = wait_for(third_ref);
     assert_eq!(queued.matches("queue\n--thread").count(), 3);
+
+    // Make the active request unreadable while the board remains available. This
+    // exercises the same per-request 404 as a revoked hosted artifact grant.
+    let third_id = third["id"].as_str().unwrap();
+    let options =
+        SqliteConnectOptions::new().filename(profile.dir.path().join("private/reviews.sqlite3"));
+    let mut db = SqliteConnection::connect_with(&options).await.unwrap();
+    let changed = sqlx::query("UPDATE board_requests SET recipient=? WHERE board_id=? AND id=?")
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(id)
+        .bind(third_id)
+        .execute(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    db.close().await.unwrap();
+    let hidden = profile
+        .cmd()
+        .args(["board", "requests", "show", third_ref])
+        .output()
+        .unwrap();
+    assert!(!hidden.status.success());
+    assert!(String::from_utf8_lossy(&hidden.stderr).contains("404 Not Found"));
+    let fourth = send("Deliver after the prior request becomes unavailable.", None);
+    let queued = wait_for(fourth["request"].as_str().unwrap());
+    assert_eq!(queued.matches("queue\n--thread").count(), 4);
+
     rustix::process::kill_process(
         rustix::process::Pid::from_raw(worker.0.id() as i32).unwrap(),
         rustix::process::Signal::TERM,
