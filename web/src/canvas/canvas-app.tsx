@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Bot, Copy, Focus, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
+  Bot, Copy, Focus, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus,
   Plus, Redo2, Scan, Send, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import { buttonClass, ReviewButton } from '../ui/review-controls'
@@ -15,9 +15,10 @@ import { ArtifactCard } from './artifact-card'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { ReviewChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, origin, screenPoint, visibleBounds,
+import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, origin, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
-import { MarkLayer, personColor, personName, ResizeHandle, SelectionMarks, TextCard, ThreadPin } from './marks'
+import { RemoteCursor } from './remote-cursor'
+import { MarkLayer, personName, ResizeHandle, SelectionMarks, TextCard, ThreadPin } from './marks'
 import type { Camera, CanvasObject, Point } from './model'
 import { tools } from './tools'
 import type { Tool } from './tools'
@@ -800,12 +801,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       </div>
       {!capture && collaborators.map(person => {
         if (person.x === undefined || person.y === undefined) return null
-        const point = screenPoint({ x: person.x, y: person.y }, view)
-        return <div key={person.session} className="canvas-cursor" data-left={point.x > size.w - 160 || undefined}
-          data-above={point.y > size.h - 48 || undefined} aria-hidden="true"
-          style={{ left: point.x, top: point.y, '--collaborator': personColor(person) } as CSSProperties}>
-          <MousePointer2 fill="currentColor" /><span>{person.agent && <Bot size={12} />}{personName(person)}</span>
-        </div>
+        return <RemoteCursor key={person.session} person={person} x={person.x} y={person.y} view={view} size={size} />
       })}
     </main>
     <div ref={setReviewOverlay} className="canvas-review-overlay" />
