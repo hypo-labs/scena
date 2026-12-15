@@ -49,7 +49,9 @@ pub(crate) struct Mutation {
     #[serde(skip)]
     imported: bool,
     #[serde(skip)]
-    pub(crate) author_key: Option<String>,
+    pub(crate) browser_author: Option<String>,
+    #[serde(skip)]
+    pub(crate) local_management: bool,
     #[serde(skip)]
     pub(crate) agent_allowed: bool,
     pub(crate) version: i64,
@@ -359,7 +361,8 @@ pub(crate) async fn create(
     let mutation = Mutation {
         version: 1,
         imported: true,
-        author_key: None,
+        browser_author: None,
+        local_management: false,
         agent_allowed: false,
         put: input.objects,
         remove: vec![],
@@ -668,8 +671,8 @@ pub(crate) async fn mutate(
     {
         return Err(StoreError::Forbidden);
     }
-    let author = discussions::identity(id, principal, mutation.author_key.as_deref());
-    let manager = shared_role.is_none() && (principal.is_none() || grant.manage);
+    let author = discussions::identity(id, principal, None).or(mutation.browser_author);
+    let manager = shared_role.is_none() && (mutation.local_management || grant.manage);
     let rights =
         if !mutation.remove.is_empty() || mutation.put.iter().any(|o| o.kind == Kind::Thread) {
             discussions::permissions(conn, id, &previous, author.as_deref(), manager).await?

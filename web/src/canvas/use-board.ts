@@ -1,5 +1,5 @@
 import { authorHeaders } from '../author-key'
-import { draftStorageKey, shared, shareHeaders } from './share'
+import { boardReviewHeaders, draftStorageKey, shared, shareHeaders } from './share'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { hostedWrite } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
@@ -19,7 +19,7 @@ function localWrite(path: string, payload: object, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(5000)
   return fetch(path, {
     method: 'POST',
-    headers: { ...shareHeaders(), ...authorHeaders(), 'Content-Type': 'application/json' },
+    headers: { ...boardReviewHeaders(), ...authorHeaders(), 'Content-Type': 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     body: JSON.stringify(payload),
   })
@@ -142,7 +142,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
 
     async function snapshot() {
-      const response = await fetch(api, { headers: { ...shareHeaders(), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
+      const response = await fetch(api, { headers: { ...boardReviewHeaders(), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
       if (signal.aborted) return
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         deny(response.status)

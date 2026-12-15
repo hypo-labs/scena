@@ -296,6 +296,26 @@ async fn snapshot(
     board_response(&app, &client, &mut tx, &headers, snapshot).await
 }
 
+fn discussion_identity(
+    app: &BoardServer,
+    client: &BoardClient,
+    id: &str,
+    headers: &HeaderMap,
+) -> (Option<String>, bool) {
+    if let Mode::Local(owner) = &app.mode
+        && client.1.is_none()
+        && (super::authorized(headers, owner)
+            || super::can_write(owner, &format!("board-author/{id}"), headers))
+    {
+        return (Some("local-owner".to_string()), true);
+    }
+    let key = headers.get("x-scena-author").and_then(|h| h.to_str().ok());
+    (
+        db::discussions::identity(id, client.0.as_ref(), key),
+        matches!(app.mode, Mode::Trusted(_)),
+    )
+}
+
 async fn board_response(
     app: &BoardServer,
     client: &BoardClient,
@@ -304,17 +324,13 @@ async fn board_response(
     snapshot: db::Snapshot,
 ) -> Result<Json<Board>> {
     let id = &snapshot.summary.id;
-    let author = db::discussions::identity(
-        id,
-        client.0.as_ref(),
-        headers.get("x-scena-author").and_then(|h| h.to_str().ok()),
-    );
+    let (author, manager) = discussion_identity(app, client, id, headers);
     let discussion_access = db::discussions::permissions(
         tx,
         id,
         &snapshot.objects,
         author.as_deref(),
-        client.1.is_none() && (client.0.is_none() || snapshot.manage_access),
+        manager || snapshot.manage_access,
     )
     .await?;
     let presence = app
@@ -343,10 +359,8 @@ async fn mutate(
         Mode::Local(owner) => client.1.is_none() && super::authorized(&headers, owner),
         Mode::Trusted(_) => true,
     };
-    input.author_key = headers
-        .get("x-scena-author")
-        .and_then(|h| h.to_str().ok())
-        .map(str::to_owned);
+    (input.browser_author, input.local_management) =
+        discussion_identity(&app, &client, &id, &headers);
     let version = input.version;
     let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input, client.1).await?;
     let changed = snapshot.summary.version != version;

@@ -3470,3 +3470,44 @@ fn board_agent_replies_to_the_same_thread_once() {
             .success()
     );
 }
+
+#[test]
+fn local_board_thread_management_requires_the_owner_launcher() {
+    let profile = Profile::new();
+    let (host, _) = url(profile.open(&profile.fixture()));
+    let run = |args: &[&str]| {
+        serde_json::from_slice::<Value>(&profile.cmd().args(args).output().unwrap().stdout).unwrap()
+    };
+    let id = run(&["board", "create", "Private"])["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let api = format!("/api/boards/{id}");
+    let opened = run(&["board", "open", &id, "--no-browser"]);
+    let launcher = url::Url::parse(opened["launcher_url"].as_str().unwrap()).unwrap();
+    let page = fs::read_to_string(launcher.to_file_path().unwrap()).unwrap();
+    let token = &page.split(&format!("/boards/{id}#")).nth(1).unwrap()[..64];
+    let plain = format!("Origin: http://{host}\r\nContent-Type: application/json\r\n");
+    let owner = format!("{plain}Authorization: Bearer {token}\r\n");
+    let post =
+        |headers: &str, v: Value| request_body(&host, "POST", &api, &host, headers, &v.to_string());
+    let root = json!({"id":"thread","kind":"thread","x":0,"y":0,"w":24,"h":24,"messages":[{"name":"Owner","text":"Here"}]});
+    let (head, body) = post(&owner, json!({"version":1,"put":[root]}));
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let data: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(data["discussion_access"]["thread"]["messages"], json!([0]));
+    let mut reply = root;
+    reply["messages"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"Owner","text":"Not the same author"}));
+    let (head, body) = post(&plain, json!({"version":2,"put":[reply]}));
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["discussion_access"]["thread"]["thread"],
+        false
+    );
+    let remove = json!({"version":3,"remove":["thread"]});
+    assert!(post(&plain, remove.clone()).0.starts_with("HTTP/1.1 403"));
+    assert!(post(&owner, remove).0.starts_with("HTTP/1.1 200"));
+}
