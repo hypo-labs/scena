@@ -46,6 +46,7 @@ pub(crate) struct HostedAuth {
     pub(crate) app_origin: String,
     pub(crate) preview_origin: String,
     pub(super) streams: StreamSlots,
+    pub(super) board_presence: super::boards::PresenceRooms,
     app_authority: String,
     preview_authority: String,
     shell_csp: HeaderValue,
@@ -97,6 +98,7 @@ impl HostedAuth {
             app_origin,
             preview_origin,
             streams: StreamSlots::default(),
+            board_presence: super::boards::PresenceRooms::default(),
             browser_starts: RateLimit::new(12, Duration::from_secs(1)),
             cli_starts: RateLimit::new(8, Duration::from_secs(1)),
             cli_authorizations: RateLimit::new(8, Duration::from_secs(1)),
@@ -734,6 +736,7 @@ async fn logout(
         .revoke_credential(&principal.credential_id)
         .await
         .map_err(internal)?;
+    app.board_presence.notify_access();
     let mut response = StatusCode::NO_CONTENT.into_response();
     if principal.kind == CredentialKind::Browser {
         set_cookie(&mut response, SESSION_COOKIE, "", 0);
@@ -763,6 +766,7 @@ async fn browser_logout(
         .revoke_credential(&principal.credential_id)
         .await
         .map_err(internal)?;
+    app.board_presence.notify_access();
     let mut response = Redirect::to("/").into_response();
     set_cookie(&mut response, SESSION_COOKIE, "", 0);
     Ok(response)

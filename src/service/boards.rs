@@ -9,15 +9,21 @@ use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, FromRequestParts, Path, State},
     http::{Method, StatusCode, request::Parts},
-    response::{IntoResponse, Response},
+    response::{
+        IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
     routing::get,
 };
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
+    convert::Infallible,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+
+use tokio::sync::{broadcast, watch};
 
 const PRESENCE_TTL: Duration = Duration::from_secs(15);
 const MAX_ACTIVE_SESSIONS: usize = 2048;
@@ -63,6 +69,7 @@ fn shared_routes() -> Router<Arc<BoardServer>> {
 fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
     shared_routes()
         .route("/api/boards", get(list).post(create))
+        .route("/api/boards/{id}/events", get(events))
         .route("/api/boards/{id}/access", get(management).post(grant))
         .layer(DefaultBodyLimit::max(1024 * 1024))
         .with_state(board_server(mode))
@@ -71,13 +78,53 @@ fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
 fn board_server(mode: Mode) -> Arc<BoardServer> {
     let presence = match &mode {
         Mode::Local(app) => app.board_presence.clone(),
-        _ => PresenceRooms::default(),
+        Mode::Authenticated(app) => app.board_presence.clone(),
+        Mode::Trusted(_) => PresenceRooms::default(),
     };
     Arc::new(BoardServer { mode, presence })
 }
 
-#[derive(Clone, Default)]
-pub(super) struct PresenceRooms(Arc<Mutex<HashMap<String, HashMap<String, Connection>>>>);
+#[derive(Clone)]
+pub(super) struct PresenceRooms {
+    rooms: Arc<Mutex<HashMap<String, HashMap<String, Connection>>>>,
+    events: broadcast::Sender<Signal>,
+    slots: super::hosted_access::StreamSlots,
+}
+
+#[derive(Clone)]
+enum Signal {
+    Changed(String),
+    Access,
+}
+
+impl Default for PresenceRooms {
+    fn default() -> Self {
+        Self {
+            rooms: Arc::default(),
+            events: broadcast::channel(128).0,
+            slots: super::hosted_access::StreamSlots::default(),
+        }
+    }
+}
+
+impl PresenceRooms {
+    pub(super) fn notify_access(&self) {
+        let _ = self.events.send(Signal::Access);
+    }
+
+    fn expire(&self) {
+        let mut rooms = self.rooms.lock().expect("board presence lock");
+        let now = Instant::now();
+        rooms.retain(|id, entries| {
+            let previous = entries.len();
+            entries.retain(|_, entry| now.duration_since(entry.updated) < PRESENCE_TTL);
+            if previous != entries.len() {
+                let _ = self.events.send(Signal::Changed(id.to_owned()));
+            }
+            !entries.is_empty()
+        });
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct SharedRole(pub(super) ArtifactRole);
@@ -94,6 +141,18 @@ impl BoardServer {
             Mode::Trusted(app) => &app.store,
             Mode::Authenticated(app) => &app.store,
         }
+    }
+
+    fn shutdown(&self) -> watch::Receiver<bool> {
+        match &self.mode {
+            Mode::Local(app) => app.shutdown.subscribe(),
+            Mode::Trusted(app) => app.shutdown.subscribe(),
+            Mode::Authenticated(app) => app.shutdown.subscribe(),
+        }
+    }
+
+    pub(super) fn notify(&self, id: &str) {
+        let _ = self.presence.events.send(Signal::Changed(id.to_owned()));
     }
 }
 
@@ -212,9 +271,13 @@ async fn mutate(
     Json(input): Json<db::Mutation>,
 ) -> Result<Json<Board>> {
     let mut tx = client.write(&app).await?;
+    let version = input.version;
     let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input, client.1).await?;
     let presence = app.visible_presence(&mut tx, &snapshot).await?;
     tx.commit().await.map_err(StoreError::from)?;
+    if snapshot.summary.version != version {
+        app.notify(&id);
+    }
     Ok(Json(Board { snapshot, presence }))
 }
 
@@ -238,10 +301,11 @@ async fn grant(
     let mut tx = client.write(&app).await?;
     db::update_grant(&mut tx, principal, &id, input).await?;
     tx.commit().await.map_err(StoreError::from)?;
+    app.presence.notify_access();
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Presence {
     session: String,
@@ -263,7 +327,7 @@ struct Presence {
     leave: bool,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Camera {
     x: f64,
@@ -317,16 +381,13 @@ impl BoardServer {
         board: String,
         principal: Option<Principal>,
         update: Presence,
-    ) -> Result<()> {
-        let mut rooms = self.presence.0.lock().expect("board presence lock");
+    ) -> Result<bool> {
+        self.presence.expire();
+        let mut rooms = self.presence.rooms.lock().expect("board presence lock");
         let timestamp = Instant::now();
-        rooms.retain(|_, entries| {
-            entries.retain(|_, entry| timestamp.duration_since(entry.updated) < PRESENCE_TTL);
-            !entries.is_empty()
-        });
         let at_capacity = rooms.values().map(HashMap::len).sum::<usize>() >= MAX_ACTIVE_SESSIONS;
         if update.leave && !rooms.contains_key(&board) {
-            return Ok(());
+            return Ok(false);
         }
         if at_capacity
             && !rooms
@@ -344,9 +405,12 @@ impl BoardServer {
             }
             if update.leave {
                 room.remove(&update.session);
+                return Ok(true);
             } else {
+                let previous = connection.participant.clone();
                 connection.participant.update(update);
                 connection.updated = timestamp;
+                return Ok(previous != connection.participant);
             }
         } else if !update.leave {
             if room.len() >= MAX_SESSIONS_PER_BOARD {
@@ -360,8 +424,9 @@ impl BoardServer {
                     updated: timestamp,
                 },
             );
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     async fn visible_presence(
@@ -371,7 +436,7 @@ impl BoardServer {
     ) -> Result<Vec<Presence>> {
         let connections: Vec<_> = self
             .presence
-            .0
+            .rooms
             .lock()
             .expect("board presence lock")
             .get(&snapshot.summary.id)
@@ -426,6 +491,109 @@ async fn presence(
         update.name = Some(name);
         update.agent = Some(principal.kind == CredentialKind::Cli);
     }
-    app.update_presence(id, client.0, update)?;
+    if app.update_presence(id.clone(), client.0, update)? {
+        app.notify(&id);
+    }
     Ok(StatusCode::OK)
+}
+
+struct Subscription {
+    app: Arc<BoardServer>,
+    client: BoardClient,
+    id: String,
+    access: db::BoardAccess,
+    events: broadcast::Receiver<Signal>,
+    shutdown: watch::Receiver<bool>,
+    periodic: tokio::time::Interval,
+    first: bool,
+    ended: bool,
+    _slot: super::hosted_access::StreamSlot,
+}
+
+async fn events(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+) -> Result<Response> {
+    let events = app.presence.events.subscribe();
+    let shutdown = app.shutdown();
+    let mut tx = client.read(&app).await?;
+    let access = db::authorize(&mut tx, client.0.as_ref(), &id).await?;
+    tx.commit().await.map_err(StoreError::from)?;
+    let slot = match (&app.mode, &client.0) {
+        (Mode::Authenticated(auth), Some(principal)) => {
+            auth.streams.acquire(&principal.credential_id)?
+        }
+        _ => app.presence.slots.acquire(&id)?,
+    };
+    let delay = Duration::from_secs(3);
+    let mut periodic = tokio::time::interval_at(tokio::time::Instant::now() + delay, delay);
+    periodic.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let subscription = Subscription {
+        app,
+        client,
+        id,
+        access,
+        events,
+        shutdown,
+        periodic,
+        first: true,
+        ended: false,
+        _slot: slot,
+    };
+    let stream = futures_util::stream::unfold(subscription, |mut sub| async move {
+        let event = sub.next().await?;
+        Some((Ok::<_, Infallible>(event), sub))
+    });
+    Ok((
+        [("x-accel-buffering", "no")],
+        Sse::new(stream).keep_alive(KeepAlive::default()),
+    )
+        .into_response())
+}
+
+impl Subscription {
+    async fn next(&mut self) -> Option<Event> {
+        if self.ended || *self.shutdown.borrow() {
+            return None;
+        }
+        let refresh = || Event::default().data("refresh");
+        if std::mem::take(&mut self.first) {
+            return Some(refresh());
+        }
+        loop {
+            let invalidate = tokio::select! {
+                _ = self.shutdown.changed() => return None,
+                _ = self.periodic.tick() => {
+                    self.app.presence.expire();
+                    false
+                }
+                message = self.events.recv() => match message {
+                    Ok(Signal::Changed(id)) if id == self.id => return Some(refresh()),
+                    Ok(Signal::Changed(_)) => continue,
+                    Ok(Signal::Access) | Err(broadcast::error::RecvError::Lagged(_)) => true,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                },
+            };
+            if self.client.0.is_none() {
+                if invalidate {
+                    return Some(refresh());
+                }
+                continue;
+            }
+            let mut tx = self.client.read(&self.app).await.ok()?;
+            match db::authorize(&mut tx, self.client.0.as_ref(), &self.id).await {
+                Ok(access) if invalidate || access != self.access => {
+                    self.access = access;
+                    return Some(refresh());
+                }
+                Ok(_) => continue,
+                Err(StoreError::NotFound | StoreError::Forbidden | StoreError::Unauthorized) => {
+                    self.ended = true;
+                    return Some(Event::default().event("revoked").data("refresh"));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
 }

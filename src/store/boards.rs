@@ -14,7 +14,7 @@ const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) struct Summary {
     pub(crate) id: String,
     title: String,
-    version: i64,
+    pub(crate) version: i64,
     created_at: String,
     updated_at: String,
 }
@@ -38,7 +38,7 @@ pub(crate) struct Create {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Mutation {
-    version: i64,
+    pub(crate) version: i64,
     #[serde(default)]
     put: Vec<Object>,
     #[serde(default)]
@@ -170,7 +170,7 @@ fn valid_color(value: &str) -> bool {
         })
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BoardAccess {
     pub(crate) role: ArtifactRole,
     pub(crate) manage: bool,

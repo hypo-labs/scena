@@ -2498,6 +2498,7 @@ fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
             .contains("scena-access")
     );
     let path = format!("/api/boards/{id}");
+    let mut events = connect_events(&host, &format!("/boards/{id}"));
     let baseline = json!({"version":1, "put":[{
         "id":"artifact","kind":"artifact","x":10,"y":11,"w":400,"h":300,
         "review":review_path.trim_start_matches("/reviews/")
@@ -2513,6 +2514,7 @@ fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
     assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
     let first: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(first["version"], 2);
+    read_refresh(&mut events);
     let results = thread::scope(|scope| {
         let host = &host;
         let path = &path;
@@ -2540,6 +2542,7 @@ fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
             .count(),
         1
     );
+    read_refresh(&mut events);
     let presence_path = format!("{path}/presence");
     for body in [
         r#"{"session":"alice","name":"Alice","selection":["artifact","unknown"]}"#,
@@ -2547,6 +2550,7 @@ fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
     ] {
         let (head, text) = request_body(&host, "POST", &presence_path, &host, json_headers, body);
         assert!(head.starts_with("HTTP/1.1 200"), "{head} {text}");
+        read_refresh(&mut events);
     }
     let live: Value = serde_json::from_str(&get(&host, &path).1).unwrap();
     assert_eq!(live["version"], 3);
@@ -2554,6 +2558,7 @@ fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
     assert_eq!(live["presence"][0]["name"], "Alice");
     assert_eq!(live["presence"][0]["selection"], json!(["artifact"]));
     assert_eq!(live["presence"][0]["x"], 12);
+    drop(events);
     assert!(profile.cmd().arg("stop").output().unwrap().status.success());
     let (host, _) = url(profile.open(&source));
     let reopened: Value = serde_json::from_str(&get(&host, &path).1).unwrap();

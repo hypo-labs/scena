@@ -37,7 +37,7 @@ pub(super) struct HostedService {
     updates: broadcast::Sender<String>,
     observe: broadcast::Sender<ObservationRequest>,
     observations: broadcast::Sender<(String, String, Observation)>,
-    shutdown: watch::Sender<bool>,
+    pub(super) shutdown: watch::Sender<bool>,
     preview_secret: String,
     app_origin: String,
     app_authority: String,

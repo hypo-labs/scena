@@ -400,7 +400,7 @@ struct StreamCounts {
 }
 
 impl StreamSlots {
-    fn acquire(&self, credential: &str) -> AccessResult<StreamSlot> {
+    pub(super) fn acquire(&self, credential: &str) -> AccessResult<StreamSlot> {
         let mut counts = self.0.lock().expect("stream slots lock");
         if counts.total >= MAX_STREAMS_PER_INSTANCE {
             return Err(StoreError::RateLimited);
@@ -421,7 +421,7 @@ impl StreamSlots {
     }
 }
 
-struct StreamSlot {
+pub(super) struct StreamSlot {
     slots: StreamSlots,
     credential: String,
 }
@@ -584,7 +584,9 @@ async fn audience(
 ) -> AccessResult<StatusCode> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
     db::set_audience(&mut tx, &p, &id, input).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 async fn grants(
     State(app): State<App>,
@@ -594,7 +596,9 @@ async fn grants(
 ) -> AccessResult<StatusCode> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
     db::add_people(&mut tx, &p, &id, input).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 async fn update_grant(
     State(app): State<App>,
@@ -604,7 +608,9 @@ async fn update_grant(
 ) -> AccessResult<StatusCode> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
     db::update_grant(&mut tx, &p, &id, &person, input).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 async fn decision(
     State(app): State<App>,
@@ -614,7 +620,9 @@ async fn decision(
 ) -> AccessResult<StatusCode> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Manage).await?;
     db::decide(&mut tx, &p, &id, &request, input).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 async fn invite(
     State(app): State<App>,
@@ -659,6 +667,7 @@ async fn redeem(
     let mut tx = human(&app, &p).await?;
     let value = db::redeem(&mut tx, &p, &id, &input.token).await?;
     tx.commit().await?;
+    app.board_presence.notify_access();
     Ok(Json(value))
 }
 async fn request_status(
@@ -759,7 +768,9 @@ async fn change_member(
 ) -> AccessResult<StatusCode> {
     let mut tx = human(&app, &p).await?;
     db::change_member(&mut tx, &p, &org, &user, input.role.as_deref()).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 #[derive(Deserialize)]
 struct Person {
@@ -773,5 +784,7 @@ async fn recover(
 ) -> AccessResult<StatusCode> {
     let mut tx = human(&app, &p).await?;
     db::recover(&mut tx, &p, &org, &review, &input.user_id).await?;
-    done(tx).await
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
