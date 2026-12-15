@@ -1,0 +1,107 @@
+import type { Bounds, Camera, CanvasObject, Point } from './model'
+
+export const origin: Camera = { x: 0, y: 0, zoom: 1 }
+
+export function clampZoom(zoom: number) {
+  return Math.max(0.05, Math.min(4, zoom))
+}
+
+export function worldPoint(point: Point, camera: Camera): Point {
+  return { x: camera.x + point.x / camera.zoom, y: camera.y + point.y / camera.zoom }
+}
+
+export function screenPoint(point: Point, camera: Camera): Point {
+  return { x: (point.x - camera.x) * camera.zoom, y: (point.y - camera.y) * camera.zoom }
+}
+
+export function zoomAt(camera: Camera, factor: number, point: Point): Camera {
+  const anchor = worldPoint(point, camera)
+  const zoom = clampZoom(camera.zoom * factor)
+  return { x: anchor.x - point.x / zoom, y: anchor.y - point.y / zoom, zoom }
+}
+
+export function rectFrom(a: Point, b: Point): Bounds {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }
+}
+
+export function worldBounds(object: CanvasObject, objects: Map<string, CanvasObject>): Bounds {
+  let { x, y } = object
+  let next = object.anchor
+  const seen = new Set([object.id])
+  while (next && !seen.has(next)) {
+    seen.add(next)
+    const anchor = objects.get(next)
+    if (!anchor) break
+    x += anchor.x
+    y += anchor.y
+    next = anchor.anchor
+  }
+  return { x, y, w: object.w, h: object.h }
+}
+
+function center(bounds: Bounds): Point {
+  return { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }
+}
+
+function port(bounds: Bounds, target: Point, ellipse: boolean): Point {
+  const mid = center(bounds)
+  const dx = target.x - mid.x
+  const dy = target.y - mid.y
+  const xRadius = Math.max(bounds.w / 2, 1)
+  const yRadius = Math.max(bounds.h / 2, 1)
+  const factor = ellipse ? Math.hypot(dx / xRadius, dy / yRadius) : Math.max(Math.abs(dx / xRadius), Math.abs(dy / yRadius))
+  return factor ? { x: mid.x + dx / factor, y: mid.y + dy / factor } : mid
+}
+
+export function lineEnds(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): [Point, Point] {
+  const start = object.from ? objects.get(object.from) : undefined
+  const end = object.to ? objects.get(object.to) : undefined
+  const from = start ? worldBounds(start, objects) : undefined
+  const to = end ? worldBounds(end, objects) : undefined
+  const [a, b] = object.points ?? []
+  const fixedA = { x: bounds.x + (a?.[0] ?? 0), y: bounds.y + (a?.[1] ?? 0) }
+  const fixedB = { x: bounds.x + (b?.[0] ?? bounds.w), y: bounds.y + (b?.[1] ?? bounds.h) }
+  const startPoint = from ? port(from, to ? center(to) : fixedB, start?.kind === 'ellipse') : fixedA
+  const endPoint = to ? port(to, from ? center(from) : fixedA, end?.kind === 'ellipse') : fixedB
+  return [startPoint, endPoint]
+}
+
+export function line(object: CanvasObject) {
+  return object.kind === 'arrow' || object.kind === 'connection'
+}
+
+export function visibleBounds(object: CanvasObject, objects: Map<string, CanvasObject>) {
+  const bounds = worldBounds(object, objects)
+  return line(object) ? rectFrom(...lineEnds(object, bounds, objects)) : bounds
+}
+
+export function intersects(a: Bounds, b: Bounds) {
+  return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y
+}
+
+export function fitCamera(bounds: Bounds[], width: number, height: number): Camera {
+  if (!bounds.length || width < 1 || height < 1) return origin
+  const left = Math.min(...bounds.map(item => item.x))
+  const top = Math.min(...bounds.map(item => item.y))
+  const right = Math.max(...bounds.map(item => item.x + item.w))
+  const bottom = Math.max(...bounds.map(item => item.y + item.h))
+  const pad = Math.min(176, width / 3, height / 3)
+  const zoom = clampZoom(Math.min(1, (width - pad) / Math.max(1, right - left), (height - pad) / Math.max(1, bottom - top)))
+  return { x: (left + right - width / zoom) / 2, y: (top + bottom - height / zoom) / 2, zoom }
+}
+
+export function dependentIds(objects: CanvasObject[], ids: string[]) {
+  const removed = new Set(ids)
+  let added = true
+  while (added) {
+    added = false
+    for (const object of objects) {
+      if (removed.has(object.id)) continue
+      if ([object.anchor, object.from, object.to].some(id => id && removed.has(id))) {
+        removed.add(object.id)
+        added = true
+      }
+    }
+  }
+  return [...removed]
+}
