@@ -357,6 +357,9 @@ struct Presence {
     activity: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     busy: Option<bool>,
+    // Short operations (inspect, edit) can end while a larger request is still active.
+    #[serde(skip_serializing)]
+    request_active: Option<bool>,
     #[serde(default, skip_serializing)]
     leave: bool,
 }
@@ -406,7 +409,12 @@ impl Presence {
         self.selection = value.selection.or(self.selection.take());
         self.camera = value.camera.or(self.camera.take());
         self.activity = value.activity.or(self.activity.take());
-        self.busy = value.busy.or(self.busy);
+        self.request_active = value.request_active.or(self.request_active);
+        self.busy = if self.request_active == Some(true) {
+            Some(true)
+        } else {
+            value.busy.or(self.busy)
+        };
     }
 }
 
@@ -481,6 +489,11 @@ impl BoardServer {
                 let started_listening = listening && connection.listener_updated.is_none();
                 if listening {
                     connection.listener_updated = Some(timestamp);
+                }
+                if connection.activity_at.elapsed() > Duration::from_secs(45) {
+                    connection.participant.request_active = None;
+                    connection.participant.busy = None;
+                    connection.participant.activity = None;
                 }
                 if update.activity.is_some() {
                     connection.activity_at = timestamp;

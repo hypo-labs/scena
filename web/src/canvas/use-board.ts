@@ -130,11 +130,13 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
             await snapshot()
             continue
           }
-          if (response.status === 401 || response.status === 404) {
+          if (response.status === 401) {
             deny(response.status)
             break
           }
-          if ([400, 403, 413, 422].includes(response.status)) {
+          // A missing artifact can reject one edit even when the board remains accessible.
+          // Only a failed board read establishes revocation in that case.
+          if ([400, 403, 404, 413, 422].includes(response.status)) {
             drafts.finish(patch, true)
             queue.current.shift()
             setNotice(response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')

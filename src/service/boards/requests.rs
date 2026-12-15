@@ -108,10 +108,15 @@ pub(super) async fn send(
         Ok(receipt) => receipt,
         Err(error) => return send_error(error),
     };
-    if let Some(agent) = target.map(|target| target.participant)
-        && let Some(name) = agent.agent_label.or(agent.name)
-    {
-        queue::save_agent_name(&mut tx, &board, &receipt.id, &name).await?;
+    if let Some(agent) = target.map(|target| target.participant) {
+        let name = [agent.agent_label, agent.name]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if !name.is_empty() {
+            queue::save_agent_name(&mut tx, &board, &receipt.id, &name).await?;
+        }
     }
     tx.commit().await.map_err(StoreError::from)?;
     app.notify(&board);

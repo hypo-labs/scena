@@ -21,8 +21,16 @@ const progress = {
   delivery_unconfirmed: ['Delivery unconfirmed', CircleAlert],
   acknowledged: ['Acknowledged', Check],
 } as const
+export type RequestStatus = keyof typeof progress
+
+export function RequestNotice({ status }: { status: RequestStatus }) {
+  const [label, Glyph] = progress[status]
+  return <><Glyph aria-hidden="true" />{status === 'acknowledged' ? 'Acknowledged by agent'
+    : status === 'delivery_unconfirmed' ? label : 'Request ' + label.toLowerCase()}</>
+}
+
 type Receipt = {
-  selection: string[], region: boolean, sender?: string, id: string, createdAt: string, acknowledged: boolean
+  selection: string[], region: boolean, sender?: string, id: string, createdAt: string
   status: keyof typeof progress, message?: string, destination?: string
 }
 type Selection = { selection: string[], region?: Bounds, version: number }
@@ -66,7 +74,7 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
   return {
     id: value.id, createdAt: value.created_at, selection: value.selection, region: isRecord(value.region),
     sender: value.sent_by_you === true ? 'You' : typeof value.sender_name === 'string' ? value.sender_name : undefined,
-    acknowledged, status,
+    status,
     message: typeof value.message_preview === 'string' ? value.message_preview : undefined,
     destination: typeof value.agent_session === 'string'
       ? (typeof value.agent_name === 'string' && value.agent_name || 'Agent') + ' · ' + value.agent_session.slice(0, 6)
@@ -252,7 +260,7 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
   board: Board, session?: Session, draft: AgentDraft, update: (draft: DraftUpdate) => void, objects: Map<string, CanvasObject>,
   previews: Record<string, ArtifactStatus>,
   view: Camera, size: { w: number, h: number }, pending: boolean, people: Presence[], threadLabel?: string, prefix?: string,
-  onClose: () => void, onSent: (acknowledged: boolean) => void, onPick: () => void, onWorking: (working: boolean) => void,
+  onClose: () => void, onSent: (status: RequestStatus) => void, onPick: () => void, onWorking: (working: boolean) => void,
   onConflict: () => void,
 }) {
   const title = useId()
@@ -378,7 +386,7 @@ export function AgentRequest({ board, session, draft, update, objects, previews,
       if (response.ok) {
         const receipt = parseReceipt(await response.json(), board.id)
         if (!receipt) throw Error()
-        onSent(receipt.acknowledged)
+        onSent(receipt.status)
         return
       }
       let problem: Feedback

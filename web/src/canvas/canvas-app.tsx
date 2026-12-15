@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Bot, Check, Clock3, Copy, Focus, Frame, Group, History, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
+  Bot, Copy, Focus, Frame, Group, History, Pencil, Maximize, MessagesSquare, Minus, MousePointer2,
   Plus, Redo2, Scan, Send, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
@@ -30,8 +30,8 @@ import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
-import { AgentHistory, AgentRequest, observeRequest } from './send-to-agent'
-import type { AgentDraft } from './send-to-agent'
+import { AgentHistory, AgentRequest, RequestNotice, observeRequest } from './send-to-agent'
+import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionTools } from './selection-tools'
 import { useCanvasClipboard } from './use-canvas-clipboard'
 import './canvas.css'
@@ -61,7 +61,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
   const [request, setRequest] = useState<CanvasRequest>()
   const [agentHistory, setAgentHistory] = useState(false)
-  const [agentStatus, setAgentStatus] = useState<{ acknowledged: boolean, modal?: Element | null }>()
+  const [agentStatus, setAgentStatus] = useState<{ status: RequestStatus, modal?: Element | null }>()
   const requestDrafts = useRef(new Map<string, AgentDraft>())
   const requestSending = useRef(false)
   const historyButton = useRef<HTMLButtonElement>(null)
@@ -140,13 +140,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     })
   }
 
-  function closeRequest(current = request, acknowledged?: boolean) {
-    if (!current || (acknowledged === undefined && requestSending.current)) return
+  function closeRequest(current = request, outcome?: RequestStatus) {
+    if (!current || (outcome === undefined && requestSending.current)) return
     const drawer = current.source.type === 'review-thread'
       ? document.querySelector('.review-embedded dialog:has([data-agent-panel])') : null
-    if (acknowledged !== undefined) {
+    if (outcome !== undefined) {
       requestDrafts.current.delete(current.key)
-      setAgentStatus({ acknowledged, modal: drawer?.closest(':modal') })
+      setAgentStatus({ status: outcome, modal: drawer?.closest(':modal') })
     }
     setRequest(active => active?.key === current.key ? undefined : active)
     restoreRequestFocus(current.opener ?? drawer?.querySelector<HTMLElement>('[data-agent-opener]') ?? undefined)
@@ -556,15 +556,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice || (sync.pending ? 'Saving…' : '')
   const selectedNote = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
-  const receipt = agentStatus && <>
-    {agentStatus.acknowledged ? <Check aria-hidden="true" /> : <Clock3 aria-hidden="true" />}
-    {agentStatus.acknowledged ? 'Acknowledged by agent' : 'Request queued'}
-  </>
+  const receipt = agentStatus && <RequestNotice status={agentStatus.status} />
   const requestEditor = board && canComment && request && <AgentRequest key={request.key} board={board} session={session}
     draft={request.draft} update={draft => updateRequest(request.key, typeof draft === 'function'
       ? draft(requestDrafts.current.get(request.key) ?? request.draft) : draft)} objects={byId} previews={artifactStatuses} view={view} size={size}
     pending={sync.pending || !!gestures.objectDraft.length} people={collaborators}
-    onClose={() => closeRequest(request)} onSent={acknowledged => closeRequest(request, acknowledged)} onConflict={sync.refresh}
+    onClose={() => closeRequest(request)} onSent={outcome => closeRequest(request, outcome)} onConflict={sync.refresh}
     onWorking={working => { requestSending.current = working }}
     onPick={() => { interruptFollow(); setOpenPreview(undefined); gestures.reset() }}
     prefix={request.source.type === 'review-thread' ? request.source.reference : undefined}

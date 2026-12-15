@@ -2962,7 +2962,23 @@ fn board_requests_preserve_selection_and_fifo_across_restart() {
     assert_eq!(frozen["objects"][0]["text"], "Original text");
     assert_eq!(frozen["message"], "Please verify the note.");
     assert_eq!(frozen["status"], "queued");
-    run(&["board", "requests", "start", first_ref]);
+    let session = uuid::Uuid::new_v4().to_string();
+    for args in [
+        &["board", "requests", "start", first_ref][..],
+        &["board", "note", id, "During work", "--x", "0", "--y", "1"][..],
+    ] {
+        assert!(
+            profile
+                .cmd()
+                .env("SCENA_BOARD_SESSION", &session)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    assert_eq!(run(&["board", "read", id])["presence"][0]["busy"], true);
     let active = run(&["board", "requests", "list", id]);
     assert_eq!(active["requests"][0]["status"], "working");
     assert_eq!(
@@ -2970,7 +2986,17 @@ fn board_requests_preserve_selection_and_fifo_across_restart() {
         "Please verify the note."
     );
     assert_eq!(run(&watch), event);
-    run(&["board", "requests", "complete", first_ref]);
+    assert!(
+        profile
+            .cmd()
+            .env("SCENA_BOARD_SESSION", &session)
+            .args(["board", "requests", "complete", first_ref])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(run(&["board", "read", id])["presence"][0]["busy"], false);
     run(&["board", "requests", "complete", first_ref]);
     run(&["board", "requests", "ack", first_ref]);
     assert!(

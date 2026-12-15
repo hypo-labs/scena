@@ -232,3 +232,27 @@ test('restores unsent replies across reload and recovers their text if the threa
     await expect(page.getByLabel('Unsaved text')).toHaveValue('Still typing')
   })
 })
+
+test('an unavailable object does not erase unrelated queued comments', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    let reject!: () => void
+    const response = new Promise<void>(resolve => { reject = resolve })
+    let first = true
+    await page.route(api, async route => {
+      if (!first || route.request().method() !== 'POST') return route.continue()
+      first = false
+      await response
+      await route.fulfill({ status: 404 })
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await (await newComment(page)).fill('Rejected edit')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await (await newComment(page, 530)).fill('Independent comment')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    reject()
+    await expect(page.getByLabel('Unsaved text')).toHaveValue('Rejected edit')
+    await expect.poll(async () => (await (await request.get(api)).json()).objects)
+      .toMatchObject([{ messages: [{ text: 'Independent comment' }] }])
+  })
+})

@@ -282,6 +282,11 @@ test('keeps an inline draft after a lost response and retries the same request o
       if (attempts.length === 1) {
         const saved = await route.fetch()
         expect(saved.status()).toBe(202)
+        const receipt = await saved.json()
+        const failed = await request.post(api + '/requests/' + receipt.id + '/progress', {
+          data: JSON.stringify('failed'), headers: { 'Content-Type': 'application/json' },
+        })
+        expect(failed.ok()).toBe(true)
         return route.abort('failed')
       }
       return route.continue()
@@ -300,6 +305,7 @@ test('keeps an inline draft after a lost response and retries the same request o
     await expect(field).toHaveValue('Check this\nbefore release')
     await field.press('Enter')
     await expect(field).toBeHidden()
+    await expect(page.getByText('Request failed', { exact: true })).toBeVisible()
     expect(attempts).toHaveLength(2)
     expect(attempts[0]).toBeTruthy()
     expect(attempts[1]).toBe(attempts[0])

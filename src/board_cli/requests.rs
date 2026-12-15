@@ -180,6 +180,9 @@ impl RequestCommand {
                 client
                     .request(Method::POST, &format!("{}/{id}/ack", path(board)), None)
                     .await?;
+                if let Ok(Some(session)) = agent_session() {
+                    let _ = client.presence(board, json!({"session":session,"agent":true,"busy":false,"request_active":false,"activity":"Request acknowledged"})).await;
+                }
                 Ok(())
             }
             Self::Dispatch {
@@ -299,7 +302,7 @@ async fn report(client: &Client, request: &str, state: &str) -> Result<()> {
             "completed" => "Request completed",
             _ => "Request failed",
         };
-        let _ = client.presence(board, json!({"session":session,"agent":true,"activity":activity,"busy":state == "working"})).await;
+        let _ = client.presence(board, json!({"session":session,"agent":true,"activity":activity,"busy":state == "working", "request_active":state == "working"})).await;
     }
     Ok(())
 }
@@ -342,7 +345,7 @@ async fn dispatch(client: &Client, profile: &Path, board: Uuid, codex: Uuid) -> 
         shell_path(&executable)?
     );
     let mut terminate = signal(SignalKind::terminate())?;
-    client.presence(board, json!({"session":session,"agent":true,"name":"Codex","activity":"Waiting for requests","busy":false})).await?;
+    client.presence(board, json!({"session":session,"agent":true,"name":"Codex","activity":"Waiting for requests","busy":false,"request_active":false})).await?;
     let listener = format!("{}/listener", path(board));
     client.post(&listener, json!({"session":session})).await?;
     println!("Ready");
@@ -417,7 +420,7 @@ async fn deliver(
             let _ = client.post(&progress, json!("delivery_unconfirmed")).await;
         }
         result.with_context(|| format!("{reference} is still pending; check the Codex session before restarting the dispatcher"))??;
-        let _ = client.presence(board, json!({"session":session,"agent":true,"activity":"Waiting for requests","busy":false})).await;
+        let _ = client.presence(board, json!({"session":session,"agent":true,"activity":"Waiting for requests","busy":false,"request_active":false})).await;
         eprintln!("Handled {reference}");
     }
 }
