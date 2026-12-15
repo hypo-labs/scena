@@ -435,7 +435,7 @@ impl DevTools<'_> {
                 .evaluate(Some(&session), ELEMENTS, Some(context))
                 .await?;
             let viewport = &owner["bounds"];
-            let elements = visible_elements(elements, viewport, width, height)?;
+            let elements = visible_elements(elements, viewport, &owner["clip"], width, height)?;
             artifacts.push(
                 json!({"object_id": owner["id"], "review": owner["review"], "revision": owner["revision"], "viewport": viewport, "elements": elements}),
             );
@@ -454,10 +454,22 @@ impl DevTools<'_> {
                 json!({"backendNodeId": owner["backendNodeId"]}),
             )
             .await?;
-        let result = self.command(Some(page), "Runtime.callFunctionOn", json!({
-            "objectId": node["object"]["objectId"], "returnByValue": true,
-            "functionDeclaration": "function () { const item = this.closest('[data-kind=artifact][data-object]'); const { x, y, width, height } = this.getBoundingClientRect(); return item && {id: item.dataset.object, review: item.dataset.review, revision: item.dataset.revision, bounds: {x,y,width,height}} }",
-        })).await?;
+        let result = self
+            .command(
+                Some(page),
+                "Runtime.callFunctionOn",
+                json!({
+                    "objectId": node["object"]["objectId"], "returnByValue": true,
+                    "functionDeclaration": r#"function () {
+                const item = this.closest('[data-kind=artifact][data-object]');
+                const clip = this.closest('.canvas-artifact-clip');
+                return item && clip && {id: item.dataset.object, review: item.dataset.review,
+                    revision: item.dataset.revision, bounds: this.getBoundingClientRect().toJSON(),
+                    clip: clip.getBoundingClientRect().toJSON()};
+            }"#,
+                }),
+            )
+            .await?;
         Ok(result["result"]["value"].clone())
     }
 }
@@ -488,6 +500,7 @@ fn authorized_path(method: Option<&str>, path: &str) -> bool {
 fn visible_elements(
     snapshot: Value,
     viewport: &Value,
+    clip: &Value,
     width: u32,
     height: u32,
 ) -> Result<Vec<Value>> {
@@ -496,6 +509,12 @@ fn visible_elements(
     let origin_y = number(viewport, "y");
     let scale_x = number(viewport, "width") / number(&snapshot, "width").max(1.0);
     let scale_y = number(viewport, "height") / number(&snapshot, "height").max(1.0);
+    let clip_x = number(clip, "x");
+    let clip_y = number(clip, "y");
+    let left = clip_x.max(0.0);
+    let top = clip_y.max(0.0);
+    let right = (clip_x + number(clip, "width")).min(f64::from(width));
+    let bottom = (clip_y + number(clip, "height")).min(f64::from(height));
     let elements = snapshot["elements"]
         .as_array()
         .context("Chromium frame returned no element list")?;
@@ -507,14 +526,41 @@ fn visible_elements(
             let y = origin_y + number(bounds, "y") * scale_y;
             let w = number(bounds, "width") * scale_x;
             let h = number(bounds, "height") * scale_y;
-            if x >= f64::from(width) || y >= f64::from(height) || x + w <= 0.0 || y + h <= 0.0 {
+            let visible_x = x.max(left);
+            let visible_y = y.max(top);
+            let visible_w = (x + w).min(right) - visible_x;
+            let visible_h = (y + h).min(bottom) - visible_y;
+            if visible_w <= 0.0 || visible_h <= 0.0 {
                 return None;
             }
             let mut element = element.clone();
-            element["image_bounds"] = json!({"x":x,"y":y,"width":w,"height":h});
+            element["image_bounds"] =
+                json!({"x":visible_x,"y":visible_y,"width":visible_w,"height":visible_h});
             Some(element)
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn element_image_bounds_respect_frame_clipping() {
+        let viewport = json!({"x": 0, "y": 0, "width": 100, "height": 100});
+        let clip = json!({"x": 10, "y": 10, "width": 50, "height": 50});
+        let snapshot = json!({"width": 200, "height": 200, "elements": [
+            {"text": "Fully clipped", "bounds": {"x": 62, "y": 122, "width": 30, "height": 20}},
+            {"text": "Partly visible", "bounds": {"x": 0, "y": 98, "width": 30, "height": 28}}
+        ]});
+        let elements = visible_elements(snapshot, &viewport, &clip, 80, 80).unwrap();
+        assert_eq!(elements.len(), 1);
+        assert_eq!(elements[0]["text"], "Partly visible");
+        assert_eq!(
+            elements[0]["image_bounds"],
+            json!({"x": 10.0, "y": 49.0, "width": 5.0, "height": 11.0})
+        );
+    }
 }
 
 const ELEMENTS: &str = r#"(() => {

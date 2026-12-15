@@ -229,9 +229,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   const captureBounds = { x: view.x, y: view.y, w: size.w / view.zoom, h: size.h / view.zoom }
-  function clipFor(object: CanvasObject) {
+  function frameFor(object: CanvasObject) {
     if (!capture && (openPreview === object.id || editing?.id === object.id || overrides.has(object.id))) return
-    return frameClipPath(worldBounds(object, byId), clippingFrame(object, byId))
+    return clippingFrame(object, byId)
+  }
+  function clipFor(object: CanvasObject) {
+    return frameClipPath(worldBounds(object, byId), frameFor(object))
   }
   function inView(object: CanvasObject) {
     if (!capture) return true
@@ -515,7 +518,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
         {!clean && <MarkLayer objects={displayed} byId={byId} moving={new Set(overrides.keys())} draft={gestures.markDraft} staleRevision={staleRevision} />}
-        {visibleArtifacts.map(object => <ArtifactCard clipPath={clipFor(object)} key={object.id + (object.review ?? '')} object={object}
+        {visibleArtifacts.map(object => <ArtifactCard clipped={clipFor(object) ? clippedBounds(object, byId) ?? null : undefined}
+          key={object.id + (object.review ?? '')} object={object}
           bounds={worldBounds(object, byId)} capture={capture} boardId={id} boardRole={board?.role}
           session={session} scale={view.zoom} commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
           onSendReview={canComment ? (threadId, text) => {

@@ -107,7 +107,10 @@
 .canvas-marks .canvas-draft { pointer-events: none; opacity: .74; }
 .canvas-line-hit { stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; }
 
-.canvas-artifact {
+.canvas-artifact { pointer-events: none; }
+.canvas-artifact-clip, .canvas-artifact-viewport { position: absolute; inset: 0; }
+.canvas-artifact-viewport {
+  pointer-events: auto;
   border-radius: 8px;
   outline: 1px solid color-mix(in srgb, var(--margin-field-border) 54%, transparent);
   background: var(--canvas-panel);
@@ -126,6 +129,7 @@
 }
 .canvas-artifact-label {
   position: absolute;
+  pointer-events: auto;
   z-index: 1;
   bottom: 100%;
   display: flex;
@@ -156,7 +160,8 @@
   box-shadow: 0 4px 14px #44291521;
 }
 .canvas-text { z-index: 1; color: var(--margin-heading); }
-.canvas-object[data-selected], .canvas-artifact[data-active] {
+.canvas-object[data-selected]:not(.canvas-artifact),
+.canvas-artifact:is([data-selected], [data-active]) .canvas-artifact-viewport {
   outline: calc(2px * var(--canvas-inverse-zoom)) solid var(--canvas-mark);
 }
 .canvas-text-content, .canvas-object textarea {

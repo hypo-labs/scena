@@ -10,7 +10,7 @@ import './review-embed.css'
 const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable', revision?: string }
 
-export function ArtifactCard({ object, bounds, capture, active, selected, boardId, boardRole, scale, session, clipPath,
+export function ArtifactCard({ object, bounds, capture, active, selected, boardId, boardRole, scale, session, clipped,
   commentRequest, onActivate, onFocus, onComment, onPhase, onSendReview, children }: {
   object: CanvasObject
   bounds: Bounds
@@ -21,7 +21,7 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
   boardRole?: Role
   scale: number
   session?: Session
-  clipPath?: string
+  clipped?: Bounds | null
   commentRequest?: string
   onActivate: () => void
   onFocus: () => void
@@ -42,10 +42,13 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
   const allowed = hosted && session ? review?.capabilities?.comment === true : boardRole === 'editor' || boardRole === 'commenter'
   const canComment = !capture && allowed && !!review && authorized
   const canManageThreads = hosted && session ? review?.capabilities?.edit === true : authorized && boardRole === 'editor'
+  const left = (clipped?.x ?? bounds.x) - bounds.x
+  const top = (clipped?.y ?? bounds.y) - bounds.y
   return <article className="canvas-object canvas-artifact" data-object={object.id} data-kind="artifact" data-review={object.review} data-revision={review?.revision}
     data-selected={selected || undefined} data-active={active || undefined}
-    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
-    {!capture && <header className="canvas-artifact-label">
+    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, visibility: clipped === null ? 'hidden' : undefined }}>
+    {!capture && clipped !== null && <header className="canvas-artifact-label"
+      style={clipped && { left, bottom: bounds.h - top, width: clipped.w }}>
       <span title={title}>{title}</span>
       {onComment && <button type="button" data-ui aria-label="Comment on artifact" title="Comment on artifact"
         disabled={!allowed || phase !== 'ready'} onClick={onComment}><MessageSquarePlus /></button>}
@@ -59,16 +62,20 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
       {object.review && !shared && <a data-ui href={'/reviews/' + encodeURIComponent(object.review)} target="_blank"
         rel="noopener noreferrer" aria-label={reviewLabel} title={reviewLabel}><ExternalLink /></a>}
     </header>}
-    <ReviewSurface state={state} onObserve={observations} embedded={{
-      id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
-      commentRequest, scale, onSendReview, onPhase: next => {
-        setPhase(next)
-        onPhase(object.id, { phase: next, revision: review?.revision })
-      },
-    }} />
-    {!active && phase !== 'ready' && <div className="canvas-artifact-placeholder" role="status">
-      {phase === 'loading' ? 'Loading preview…' : 'Preview unavailable'}
-    </div>}
-    {children}
+    <div className="canvas-artifact-clip" style={clipped ? { left, top, width: clipped.w, height: clipped.h, overflow: 'hidden' } : undefined}>
+      <div className="canvas-artifact-viewport" style={clipped ? { left: -left, top: -top, width: bounds.w, height: bounds.h } : undefined}>
+        <ReviewSurface state={state} onObserve={observations} embedded={{
+          id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
+          commentRequest, scale, onSendReview, onPhase: next => {
+            setPhase(next)
+            onPhase(object.id, { phase: next, revision: review?.revision })
+          },
+        }} />
+        {!active && phase !== 'ready' && <div className="canvas-artifact-placeholder" role="status">
+          {phase === 'loading' ? 'Loading preview…' : 'Preview unavailable'}
+        </div>}
+        {children}
+      </div>
+    </div>
   </article>
 }

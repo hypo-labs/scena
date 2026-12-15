@@ -3,6 +3,37 @@ import type { CanvasObject } from '../src/canvas/model'
 import type { Snapshot } from '../src/review/use-review'
 import { withBoard } from './canvas-fixture'
 
+test('keeps comment and focus controls clickable on a clipped artifact card', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Framed HTML', html: '<!doctype html><button data-scena-anchor>Review me</button>',
+    } })
+    expect(published.ok()).toBe(true)
+    const { review_id: review } = await published.json() as { review_id: string }
+    const frame: CanvasObject = { id: 'frame', kind: 'frame', text: 'Review frame', x: 0, y: 0, w: 600, h: 340 }
+    const card: CanvasObject = { id: 'card', kind: 'artifact', review, frame: frame.id, x: 24, y: -20, w: 700, h: 440 }
+    expect((await request.post(origin + '/api/boards/' + board.id, {
+      data: { version: board.version, put: [frame, card] },
+    })).ok()).toBe(true)
+    await page.setViewportSize({ width: 1280, height: 850 })
+    await page.goto(origin + '/boards/' + board.id)
+
+    const artifact = page.locator('article[data-object="card"]')
+    const preview = artifact.locator('iframe')
+    expect(await preview.evaluate(node => node.clientWidth)).toBe(card.w)
+    const box = await artifact.boundingBox()
+    if (!box) throw Error('Artifact card is hidden')
+    expect(await page.evaluate(({ x, y, width, height }) =>
+      document.elementFromPoint(x + width - 10, y + height / 2)?.closest<HTMLElement>('article[data-object]')?.dataset.object,
+    box)).toBeUndefined()
+    await artifact.getByRole('button', { name: 'Comment on artifact' }).click()
+    await expect(artifact.getByRole('button', { name: 'Comment', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await artifact.getByRole('button', { name: 'Exit preview' }).click()
+    await artifact.getByRole('button', { name: 'Focus artifact' }).click()
+    await expect(page.getByRole('button', { name: 'Exit focus' })).toBeVisible()
+  })
+})
+
 test('posts to the artifact review from a canvas card and restores the thread after reload', async ({ page, context, request }) => {
   await withBoard(request, async (origin, board) => {
     const published = await request.post(origin + '/api/publish', { data: {
