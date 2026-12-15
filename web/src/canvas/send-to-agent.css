@@ -1,0 +1,35 @@
+.agent-request {
+  margin: auto;
+  width: min(390px, calc(100vw - 24px));
+  border-radius: 14px;
+  border: 1px solid var(--canvas-hairline);
+  color: var(--margin-text);
+  background: var(--canvas-panel);
+  padding: 18px;
+}
+.agent-request::backdrop { background: rgb(20 14 8 / .34); }
+.agent-request form, .agent-request label { display: grid; gap: 14px; }
+.agent-request label { gap: 6px; font-weight: 600; font-size: .875rem; }
+.agent-request :is(header, footer, .agent-context, details div) { display: flex; gap: 8px; align-items: center; }
+.agent-request :is(footer, .agent-context) { justify-content: space-between; font-size: .83rem; color: var(--margin-muted); }
+.agent-request h2 { flex: 1; font: 550 1.35rem Fraunces, Georgia, serif; color: var(--margin-heading); }
+.agent-request :is(textarea, select) {
+  width: 100%;
+  font: 400 .95rem/1.4 "Instrument Sans", sans-serif;
+  background: var(--margin-paper);
+  padding: 10px;
+  border: 1px solid var(--margin-field-border);
+  border-radius: 8px;
+  resize: vertical;
+}
+.agent-request details { font-size: .82rem; padding-top: 12px; border-top: 1px solid var(--canvas-hairline); }
+.agent-request details div { padding-top: 8px; }
+.agent-request time { margin-left: auto; }
+.agent-request summary { cursor: pointer; }
+.agent-request [role=alert] { color: var(--margin-rust); }
+.agent-region { position: absolute; inset: var(--canvas-bar-height) 0 0; z-index: 8; cursor: crosshair; touch-action: none; }
+.agent-region .canvas-follow { top: 10px; }
+.canvas-app:has(.agent-region) :is(.canvas-zoom,.canvas-dock,.canvas-panel) { visibility: hidden; }
+.canvas-header-actions .canvas-send { width: auto; gap: 6px; padding-inline: 10px; font-size: .87rem; font-weight: 600; }
+.canvas-send[data-selected] { background: var(--margin-hover); color: var(--margin-rust); }
+@media (max-width: 900px) { .canvas-send span { display: none; } }

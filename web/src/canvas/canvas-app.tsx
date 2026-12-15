@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Bot, Check, Copy, Focus, Maximize, MessageSquare, Minus, MousePointer2,
+  Bot, Send, Copy, Focus, Frame, Group, Ungroup, Pencil, Maximize, MessageSquare, Minus, MousePointer2,
   Plus, Redo2, Trash2, Undo2, X,
 } from 'lucide-react'
 import type { Session } from '../access/hosted-api'
@@ -11,12 +11,12 @@ import { useReviewTheme } from '../ui/review-theme'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
 import type { ArtifactStatus } from './artifact-card'
-import { ArtifactPicker, ThreadPanel } from './board-panels'
+import { ArtifactPicker, ThreadPanel, CanvasInbox } from './board-panels'
 import type { ReviewChoice, ThreadTarget } from './board-panels'
-import { dependentIds, fitCamera, intersects, origin, screenPoint, visibleBounds,
+import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, origin, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { MarkLayer, personColor, personName, ResizeHandle, SelectionMarks, TextCard, ThreadPin } from './marks'
-import type { Camera, CanvasObject, Point, Presence } from './model'
+import type { Camera, CanvasObject, Point } from './model'
 import { tools } from './tools'
 import type { Tool } from './tools'
 import { useBoard } from './use-board'
@@ -24,6 +24,11 @@ import { useCanvasGestures } from './use-canvas-gestures'
 import type { Attachment } from './use-canvas-gestures'
 import { LiveContext } from './live-context'
 import { shared } from './share'
+import { Participants, viewFor } from './participants'
+import { canGroupSelection, deletionChanges, duplicateSelection, frameSelection, groupSelection, placeInFrame, ungroupSelection } from './structure'
+import { FrameCard } from './frame-card'
+import { ImageCard, useImages } from './images'
+import { AgentRequest } from './send-to-agent'
 import './canvas.css'
 
 const params = new URLSearchParams(location.search)
@@ -37,10 +42,6 @@ function numberParam(name: string, fallback: number) {
 }
 const captureCamera = { x: numberParam('x', 0), y: numberParam('y', 0), zoom: numberParam('zoom', 1) > 0 ? numberParam('zoom', 1) : 1 }
 
-function participantInitials(person: Presence) {
-  return personName(person).trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()
-}
-
 export function CanvasApp({ id, session, onSessionEnded }: {
   id: string, session?: Session, onSessionEnded?: () => void
 }) {
@@ -50,12 +51,14 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const source = board?.objects ?? empty
   const canEdit = !capture && board?.role === 'editor'
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
+  const [request, setRequest] = useState<{ selection: string[] }>()
   const [tool, setTool] = useState<Tool>('select')
   const [selection, setSelection] = useState<string[]>([])
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [space, setSpace] = useState(false)
   const [editing, setEditing] = useState<{ id: string, initial?: string }>()
+  const [commentRequest, setCommentRequest] = useState<{ id: string, nonce: string }>()
   const [focus, setFocus] = useState<string>()
   const [openPreview, setOpenPreview] = useState<string>()
   const [picker, setPicker] = useState(false)
@@ -72,7 +75,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const selected = selection.filter(id => sourceMap.has(id))
   const collaborators = board?.presence.filter(person => person.session !== sync.presenceId) ?? []
   const followed = collaborators.find(person => person.session === follow)
-  const view = followed?.camera ?? camera
+  const followingView = followed && viewFor(followed, sourceMap, size.w, size.h)
+  const view = followingView ?? camera
   const name = session?.user.name || session?.user.email || 'Reviewer ' + sync.presenceId.slice(0, 4)
   const activeTool = tool === 'thread' && !canComment || tool !== 'select' && tool !== 'hand' && tool !== 'thread' && !canEdit
     ? 'select' : tool
@@ -89,7 +93,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function interruptFollow() {
-    if (followed?.camera) setCamera(followed.camera)
+    if (followingView) setCamera(followingView)
     setFollow(undefined)
   }
 
@@ -106,25 +110,44 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       w: kind === 'note' ? 196 : 228, h: kind === 'note' ? 146 : 86, text: '',
       anchor: attachment?.id, revision: attachment?.revision,
     }
-    sync.update([object])
+    sync.update([placeInFrame(object, sourceMap, point)])
     setSelection([object.id])
     setEditing({ id: object.id, initial: object.text })
     setTool('select')
   }
 
+  function inspectComment(id: string) {
+    interruptFollow()
+    closeThread()
+    setSelection([id])
+    setOpenPreview(id)
+    setCommentRequest({ id, nonce: requestId() })
+    setTool('select')
+  }
+
   function addThread(point: Point, object?: CanvasObject) {
     if (object && !sourceMap.has(object.id)) return sync.reportConflict()
+    if (object?.kind === 'artifact') return inspectComment(object.id)
     const bounds = object && worldBounds(object, sourceMap)
     const revision = object && (artifactStatuses[object.id]?.revision ?? object.revision)
     setThreadId(undefined)
     setThreadTarget({ x: point.x - (bounds?.x ?? 0), y: point.y - (bounds?.y ?? 0),
-      anchor: object?.id, revision, label: object?.text ?? (object?.kind === 'artifact' ? 'HTML artifact' : undefined) })
+      anchor: object?.id, revision, label: object?.text })
     setTool('select')
   }
 
+  const images = useImages(id, session, canEdit && !focused, point => {
+    const rect = stage.current?.getBoundingClientRect()
+    return worldPoint(point && rect ? { x: point.x - rect.left, y: point.y - rect.top } : { x: size.w / 2, y: size.h / 2 }, view)
+  }, items => {
+    sync.update(items.map(item => placeInFrame(item, sourceMap)))
+    setSelection(items.map(item => item.id))
+    toolChoice('select')
+  })
+
   const gestures = useCanvasGestures({
     camera: view, setCamera, objects: sourceMap, selection: selected, setSelection, tool: activeTool, canEdit, canComment, space,
-    addText, addThread, commit: sync.update, cursor: setCursor,
+    addText, addThread, erase: remove, commit: sync.update, cursor: setCursor,
     interrupt: () => { interruptFollow(); setOpenPreview(undefined) },
     revision: object => artifactStatuses[object]?.revision, conflict: sync.reportConflict,
     activate: object => activateObject(object),
@@ -137,7 +160,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   })
   const byId = new Map(objects.map(object => [object.id, object]))
   const artifacts = objects.filter(object => object.kind === 'artifact')
-  const displayed = clean ? artifacts : objects
+  const displayed = clean ? objects.filter(object => object.kind === 'artifact' || object.kind === 'image') : objects
   const threadObjects = objects.filter(object => object.kind === 'thread')
   const openThread = threadId && byId.get(threadId) || undefined
 
@@ -178,9 +201,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }, [board, size.w])
 
   useEffect(() => {
-    if (followed?.camera) setCamera(previous => previous.x === followed.camera?.x &&
-      previous.y === followed.camera?.y && previous.zoom === followed.camera?.zoom ? previous : followed.camera!)
-  }, [followed?.camera])
+    if (!followed && follow) setFollow(undefined)
+    if (followingView) setCamera(previous => previous.x === followingView.x && previous.y === followingView.y &&
+      previous.zoom === followingView.zoom ? previous : followingView)
+  }, [follow, followed, followingView?.x, followingView?.y, followingView?.zoom])
   const refreshPresence = useEffectEvent(announce)
   useEffect(() => {
     refreshPresence()
@@ -194,10 +218,21 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   const captureBounds = { x: view.x, y: view.y, w: size.w / view.zoom, h: size.h / view.zoom }
-  const visibleArtifacts = capture ? artifacts.filter(object => intersects(worldBounds(object, byId), captureBounds)) : artifacts
-  const captureUnavailable = capture && visibleArtifacts.some(object => artifactStatuses[object.id]?.phase === 'unavailable')
+  function clipFor(object: CanvasObject) {
+    if (!capture && (openPreview === object.id || editing?.id === object.id || overrides.has(object.id))) return
+    return frameClipPath(worldBounds(object, byId), clippingFrame(object, byId))
+  }
+  function inView(object: CanvasObject) {
+    if (!capture) return true
+    const bounds = clippedBounds(object, byId)
+    return bounds && intersects(bounds, captureBounds)
+  }
+  const visibleArtifacts = artifacts.filter(inView)
+  const visibleImages = objects.filter(object => object.kind === 'image' && inView(object))
+  const rendered = [...visibleArtifacts, ...visibleImages]
+  const captureUnavailable = capture && rendered.some(object => artifactStatuses[object.id]?.phase === 'unavailable')
   const captureReady = capture && !!board && size.w > 0 && size.h > 0 &&
-    visibleArtifacts.every(object => artifactStatuses[object.id]?.phase === 'ready')
+    rendered.every(object => artifactStatuses[object.id]?.phase === 'ready')
   useEffect(() => {
     if (!capture) return
     let canceled = false
@@ -244,36 +279,40 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   function duplicate() {
     if (!canEdit || !selected.length) return
-    const originals = selected.flatMap(id => {
-      const object = sourceMap.get(id)
-      return object && object.kind !== 'thread' ? [object] : []
-    })
-    const ids = new Map(originals.map(object => [object.id, requestId()]))
-    const cloned = originals.map(object => {
-      const anchor = object.anchor && ids.get(object.anchor)
-      const x = object.x + (anchor ? 0 : 28)
-      const y = object.y + (anchor ? 0 : 28)
-      return { ...object, id: ids.get(object.id)!, x, y,
-        anchor: anchor || object.anchor,
-        from: object.from && (ids.get(object.from) || object.from),
-        to: object.to && (ids.get(object.to) || object.to) }
-    })
-    sync.update(cloned)
-    setSelection(cloned.map(object => object.id))
+    const copy = duplicateSelection(selected, sourceMap)
+    sync.update(copy.objects)
+    setSelection(copy.selection)
   }
 
-  function remove() {
-    const items = source.filter(object => object.kind !== 'thread')
-    const removable = selected.filter(id => sourceMap.get(id)?.kind !== 'thread')
-    if (!canEdit || !removable.length) return
-    const removed = dependentIds(items, removable)
-    const detached = source.flatMap(object => {
-      if (object.kind !== 'thread' || !object.anchor || !removed.includes(object.anchor)) return []
-      const { x, y } = worldBounds(object, sourceMap)
-      return [{ ...object, anchor: undefined, x, y }]
-    })
-    sync.update(detached, removed)
+  function remove(ids = selected) {
+    if (!canEdit) return
+    const patch = deletionChanges(ids, sourceMap)
+    if (patch.remove.length) sync.update(patch.put, patch.remove)
     setSelection([])
+  }
+
+  function wrap() {
+    if (!canEdit) return
+    const next = frameSelection(selected, sourceMap)
+    if (!next) return
+    sync.update([next.frame, ...next.children])
+    setSelection([next.frame.id])
+    setEditing({ id: next.frame.id, initial: next.frame.text })
+  }
+
+  function group(ungroup = false) {
+    if (!canEdit) return
+    const changes = (ungroup ? ungroupSelection : groupSelection)(selected, sourceMap)
+    if (!changes.length) return
+    sync.update(changes)
+    setSelection(changes.map(object => object.id))
+  }
+
+  function saveText(object: CanvasObject, text: string) {
+    if (editing?.id !== object.id) return
+    setEditing(undefined)
+    if (object.text === editing.initial || text === object.text) sync.update([{ ...object, text }])
+    else { sync.reportConflict(); sync.recover(text) }
   }
 
   function closeThread() {
@@ -292,7 +331,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function activateObject(object: CanvasObject) {
-    if (canEdit && (object.kind === 'note' || object.kind === 'text')) setEditing({ id: object.id, initial: object.text })
+    if (canEdit && (object.kind === 'note' || object.kind === 'text' || object.kind === 'frame')) setEditing({ id: object.id, initial: object.text })
     if (object.kind === 'artifact') setOpenPreview(current => current === object.id ? undefined : object.id)
     if (object.kind === 'thread') showThread(object)
   }
@@ -303,6 +342,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   const key = useEffectEvent((event: KeyboardEvent) => {
+    if (request) {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setRequest(undefined)
+      return
+    }
     if (capture || event.defaultPrevented || event.target instanceof HTMLElement &&
       (event.target.closest('dialog, [role="dialog"]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
     if (focused && event.key !== 'Escape') return
@@ -326,6 +369,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     } else if (command && pressed === 'Y') {
       if (!canEdit) return
       sync.travel('redo')
+    } else if (command && pressed === 'G' && canEdit && selected.length) {
+      group(event.shiftKey)
+    } else if (command && event.altKey && pressed === 'F' && canEdit) {
+      wrap()
     } else if (command && pressed === 'D') {
       if (!canEdit) return
       duplicate()
@@ -370,7 +417,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       if (intersects(bounds, other)) bounds.x = other.x + other.w + 76
     }
     const object: CanvasObject = { id: requestId(), kind: 'artifact', ...bounds, review: review.review, text: review.title }
-    sync.update([object])
+    sync.update([placeInFrame(object, sourceMap)])
     setSelection([object.id])
     setPicker(false)
     setCamera({ ...view, x: bounds.x + (w - size.w / view.zoom) / 2 })
@@ -408,17 +455,14 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         </a>}
       <h1 title={board?.title}>{board?.title ?? 'Canvas'}</h1>
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
-      <div className="canvas-people" aria-label="Present on canvas">
-        {collaborators.map(person => <button type="button" key={person.session} className="canvas-person"
-          aria-pressed={follow === person.session} disabled={!person.camera}
-          style={{ '--collaborator': personColor(person) } as CSSProperties}
-          aria-label={(follow === person.session ? 'Stop following ' : 'Follow ') + personName(person)}
-          title={[personName(person), person.activity].filter(Boolean).join(' · ')}
-          onClick={() => follow === person.session ? interruptFollow() : setFollow(person.session)}>
-          {person.agent ? <Bot /> : participantInitials(person)}
-        </button>)}
-      </div>
+      <Participants people={collaborators} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
+        {canComment && !focused && <button type="button" title="Send to agent" aria-label="Send to agent" className="canvas-send"
+          data-selected={selected.length || undefined} onClick={() => {
+            interruptFollow()
+            setOpenPreview(undefined)
+            setRequest({ selection: selected })
+          }}><Send /><span>Send to agent</span></button>}
         {canEdit && selectedNote?.kind === 'note' && <input type="color" aria-label="Sticky note color" title="Sticky note color"
           className="size-8 cursor-pointer border-0 bg-transparent" value={selectedNote.color ?? '#ffcf4a'}
           onChange={event => sync.update([{ ...selectedNote, color: event.target.value }])} />}
@@ -432,7 +476,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     </header>}
 
     <main ref={stage} className="canvas-stage" data-board-surface data-tool={space ? 'hand' : activeTool} data-preview={!!openPreview || undefined} data-dragging={gestures.dragging || undefined}
-      style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
+      {...images.drop} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
       onPointerDown={capture ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('[data-ui]')) stage.current?.focus({ preventScroll: true })
         gestures.start(event)
@@ -440,9 +484,19 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       onPointerMove={capture ? undefined : gestures.move} onPointerUp={capture ? undefined : gestures.finish}
       onPointerCancel={gestures.cancel} onPointerLeave={() => setCursor()} onLostPointerCapture={gestures.cancel}>
       <div className="canvas-world" style={{ transform: `scale(${view.zoom}) translate(${-view.x}px, ${-view.y}px)` }}>
-        {!clean && <MarkLayer objects={displayed} byId={byId} draft={gestures.markDraft} staleRevision={staleRevision} />}
-        {visibleArtifacts.map(object => <ArtifactCard key={object.id + (object.review ?? '')} object={object}
-          bounds={worldBounds(object, byId)} capture={capture}
+        {displayed.filter(object => object.kind === 'frame').map(object =>
+          <FrameCard key={object.id} object={object} bounds={worldBounds(object, byId)} canEdit={canEdit}
+            selected={selected.includes(object.id)} editing={editing?.id === object.id}
+            onEdit={() => activateObject(object)} onCancel={() => setEditing(undefined)} onSave={text => saveText(object, text)} />)}
+        {gestures.markDraft?.kind === 'frame' && <FrameCard draft object={gestures.markDraft} bounds={gestures.markDraft} />}
+        {visibleImages.map(object => <ImageCard clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
+          bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
+          onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
+        {!clean && <MarkLayer objects={displayed} byId={byId} moving={new Set(overrides.keys())} draft={gestures.markDraft} staleRevision={staleRevision} />}
+        {visibleArtifacts.map(object => <ArtifactCard clipPath={clipFor(object)} key={object.id + (object.review ?? '')} object={object}
+          bounds={worldBounds(object, byId)} capture={capture} boardId={id} boardRole={board?.role}
+          session={session} scale={view.zoom} commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
+          onComment={canComment ? () => inspectComment(object.id) : undefined}
           selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
           onFocus={() => {
             setFocus(object.id)
@@ -459,20 +513,21 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           {canEdit && selected.includes(object.id) && <ResizeHandle />}
         </ArtifactCard>)}
         {displayed.filter(object => object.kind === 'note' || object.kind === 'text').map(object =>
-          <TextCard key={object.id} object={object} bounds={worldBounds(object, byId)}
+          <TextCard clipPath={clipFor(object)} key={object.id} object={object} bounds={worldBounds(object, byId)}
             selected={selected.includes(object.id) || gestures.connectFrom === object.id} editing={canEdit && editing?.id === object.id}
             staleRevision={staleRevision(object)} canEdit={canEdit} onCancel={() => setEditing(undefined)}
-            onSave={text => {
-              if (editing?.id !== object.id) return
-              setEditing(undefined)
-              if (object.text === editing.initial || text === object.text) sync.update([{ ...object, text }])
-              else { sync.reportConflict(); sync.recover(text) }
-            }} />)}
+            onSave={text => saveText(object, text)} />)}
         {!clean && threadObjects.map((object, index) => <ThreadPin key={object.id} object={object}
           bounds={worldBounds(object, byId)} number={index + 1} selected={threadId === object.id}
           onOpen={() => showThread(object)} />)}
         {!capture && <SelectionMarks selected={gestures.connectFrom ? [...new Set([...selected, gestures.connectFrom])] : selected}
           collaborators={collaborators} objects={byId} canResize={canEdit} />}
+        {gestures.eraseDraft.map(id => {
+          const object = byId.get(id)
+          if (!object) return null
+          const b = visibleBounds(object, byId)
+          return <div key={id} className="canvas-marquee" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
+        })}
         {gestures.marquee && <div className="canvas-marquee" style={{ left: gestures.marquee.x, top: gestures.marquee.y,
           width: gestures.marquee.w, height: gestures.marquee.h }} />}
       </div>
@@ -487,6 +542,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     </main>
 
     {!capture && <>
+      {images.feedback}
+      {board && canComment && request && <AgentRequest board={board} session={session} context={request} view={view}
+        pending={sync.pending} people={collaborators} onClose={() => setRequest(undefined)} />}
       {!board && <div className="canvas-empty" role={sync.access ? 'alert' : 'status'}>
         <h2>{sync.access || (sync.online ? 'Loading board…' : 'Reconnecting…')}</h2>
         {sync.access && !shared && <a href="/">Back to catalog</a>}
@@ -503,15 +561,23 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       </section>}
       {board && status && <div className="canvas-status" role="status">{status}</div>}
       {followed && <button type="button" className="canvas-follow" onClick={interruptFollow}>
-        <Focus />Following {personName(followed)} <X />
+        <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
+      {canEdit && !focused && !editing && nonThreadSelection && <div className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">
+        {canGroupSelection(selected, byId) && <button type="button" aria-label="Group" title="Group (Ctrl+G)" onClick={() => group()}><Group /></button>}
+        {selected.some(id => byId.get(id)?.group) && <button type="button" aria-label="Ungroup" title="Ungroup (Ctrl+Shift+G)" onClick={() => group(true)}><Ungroup /></button>}
+        {selectedNote?.kind === 'frame' ? <button type="button" aria-label="Rename frame" title="Rename frame" onClick={editSelected}><Pencil /></button> :
+          selected.every(id => !byId.get(id)?.frame && byId.get(id)?.kind !== 'frame') &&
+          <button type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
+      </div>}
       {board && <nav className="canvas-dock" aria-label="Canvas tools">
         {tools.map(({ id, label, icon: Icon, key }) => {
           const disabled = id === 'thread' ? !canComment : id !== 'select' && id !== 'hand' && !canEdit
           return <button type="button" key={id} disabled={disabled} aria-label={label} title={`${label} (${key})`}
             aria-pressed={activeTool === id} onClick={() => toolChoice(id)}><Icon /></button>
         })}
+        {canEdit && images.button}
         <div className="canvas-divider" />
         <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canEdit || !sync.history.undo}
           onClick={() => sync.travel('undo')}><Undo2 /></button>
@@ -520,7 +586,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <button type="button" aria-label="Duplicate selection" title="Duplicate selection (Ctrl+D)" disabled={!canEdit || !nonThreadSelection}
           onClick={duplicate}><Copy /></button>
         <button type="button" aria-label="Delete selection" title="Delete selection" disabled={!canEdit || !nonThreadSelection}
-          onClick={remove}><Trash2 /></button>
+          onClick={() => remove()}><Trash2 /></button>
       </nav>}
       {board && <div className="canvas-zoom" role="group" aria-label="View controls">
         <button type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(.8)}><Minus /></button>
@@ -532,15 +598,11 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           onClick={() => { setThreads(!threads); closeThread() }}><MessageSquare /></button>
       </div>}
       {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
-      {threads && !openThread && !threadTarget && <section className="canvas-panel canvas-thread" aria-label="Threads">
-        <header><h2>Threads</h2><button type="button" onClick={() => setThreads(false)} aria-label="Close threads"><X /></button></header>
-        {threadObjects.length ? <ul>{threadObjects.map((thread, index) => <li key={thread.id}>
-          <button type="button" onClick={() => showThread(thread, true)}>
-            {thread.resolved ? <Check /> : <MessageSquare />}<span>{index + 1}. {thread.messages?.[0]?.text || 'Thread'}</span>
-          </button>
-        </li>)}</ul> : <p>No threads yet.</p>}
-      </section>}
+      {threads && !openThread && !threadTarget && <CanvasInbox threads={threadObjects}
+        onOpen={thread => showThread(thread, true)} onClose={() => setThreads(false)} />}
       {(openThread || threadTarget) && <ThreadPanel key={openThread?.id ?? 'new'} thread={openThread}
+        onSend={canComment ? thread => setRequest({ selection: [thread.id] }) : undefined}
+        number={openThread ? threadObjects.indexOf(openThread) + 1 : undefined} onBack={threads ? closeThread : undefined}
         target={threadTarget} canComment={canComment} staleRevision={!!openThread && staleRevision(openThread)} onClose={closeThread} onPost={post}
         onResolve={() => openThread && sync.update([{ ...openThread, resolved: !openThread.resolved }], [], false)} />}
     </>}

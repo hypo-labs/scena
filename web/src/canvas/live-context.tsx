@@ -1,5 +1,5 @@
 import { shareHeaders } from './share'
-import { Camera, Users, X } from 'lucide-react'
+import { Camera, ImagePlus, Users, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { hostedWrite, roleLabels } from '../access/hosted-api'
 import type { Role, Session } from '../access/hosted-api'
@@ -40,6 +40,7 @@ export function LiveContext({ board, contextKey, selection, session, manageAcces
   const api = '/api/boards/' + encodeURIComponent(board)
   const dialog = useRef<HTMLDialogElement>(null)
   const captured = useRef('')
+  const upload = useRef<HTMLInputElement>(null)
   const preview = useRef<HTMLCanvasElement>(null)
   const [object, setObject] = useState('')
   const [grants, setGrants] = useState<Grant[]>()
@@ -136,13 +137,18 @@ export function LiveContext({ board, contextKey, selection, session, manageAcces
         <p className="text-sm">Anyone with access to this canvas and object can read the image. Attaching replaces its previous screenshot.</p>
         <div className="flex flex-wrap items-center gap-3">
           <ReviewButton disabled={pending} onClick={() => void choose()}>Capture this tab</ReviewButton>
-          <label className="text-sm">Or choose a PNG
-            <input type="file" accept="image/png" className="mt-2 block max-w-full" disabled={pending} onChange={event => {
-              const file = event.target.files?.[0]
-              if (file) void choose(file)
-              event.target.value = ''
-            }} />
-          </label>
+          <input type="file" accept="image/png" hidden ref={upload} aria-label="Choose a PNG" disabled={pending} onChange={event => {
+            const file = event.target.files?.[0]
+            if (file) void choose(file)
+            event.target.value = ''
+          }} />
+          <ReviewButton className="w-full border border-dashed border-border py-5" disabled={pending}
+            onClick={() => upload.current?.click()} onDragOver={event => event.preventDefault()}
+            onDrop={event => {
+              event.preventDefault()
+              const file = event.dataTransfer.files[0]
+              if (file && !pending) void choose(file)
+            }}><ImagePlus size={17} />Drop a PNG or choose a file</ReviewButton>
         </div>
         <canvas ref={preview} aria-label="Screenshot preview" hidden={!png} className="my-3 max-h-[45dvh] max-w-full object-contain" />
         <ReviewButton primary className="mt-3" disabled={!png || pending} onClick={() => void share()}>Attach to selection</ReviewButton>
