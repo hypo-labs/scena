@@ -7,7 +7,7 @@ import { ReviewButton } from '../ui/review-controls'
 import { rectFrom, worldPoint } from './geometry'
 import { personName } from './marks'
 import type { Board, Bounds, Camera, Point, Presence } from './model'
-import { shareHeaders, shared } from './share'
+import { boardReviewHeaders, local, shared } from './share'
 import './send-to-agent.css'
 
 type Context = { selection: string[], region?: Bounds }
@@ -59,6 +59,7 @@ export function AgentRequest({ board, session, context, view, pending, people, i
   const [receipts, setReceipts] = useState<Receipt[]>()
   const [version, setVersion] = useState(board.version)
   const attempt = useRef<{ key: string, id: string } | undefined>(undefined)
+  const needsLauncher = local && !boardReviewHeaders().Authorization
   const agents = people.filter(person => person.can_receive)
   const listener = session ? undefined : agents.find(agent => agent.listening)
   const destination = session ? 'My account queue' : shared ? "Owner’s board queue" : 'Board queue'
@@ -77,11 +78,11 @@ export function AgentRequest({ board, session, context, view, pending, people, i
   }, [picking])
 
   useEffect(() => {
-    if (shared || picking) return
+    if (shared || picking || needsLauncher) return
     const controller = new AbortController()
     async function refresh() {
       try {
-        const response = await fetch(api, { cache: 'no-store', signal: controller.signal })
+        const response = await fetch(api, { headers: boardReviewHeaders(), cache: 'no-store', signal: controller.signal })
         if (!response.ok) throw Error()
         const result = await response.json()
         if (!controller.signal.aborted) setReceipts(result.requests)
@@ -90,10 +91,10 @@ export function AgentRequest({ board, session, context, view, pending, people, i
     void refresh()
     const timer = setInterval(refresh, 4000)
     return () => { controller.abort(); clearInterval(timer) }
-  }, [api, sent, picking])
+  }, [api, sent, picking, needsLauncher])
 
   async function send() {
-    if (working || pending || missing || (!count && !area.region)) return
+    if (working || pending || needsLauncher || missing || (!count && !area.region)) return
     setWorking(true)
     setError('')
     const data = { ...area, version, message: message.trim() || undefined, agent_session: target || undefined }
@@ -101,7 +102,7 @@ export function AgentRequest({ board, session, context, view, pending, people, i
     if (attempt.current?.key !== key) attempt.current = { key, id: requestId() }
     try {
       const response = await fetch(api, {
-        method: 'POST', headers: { ...shareHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+        method: 'POST', headers: { ...boardReviewHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
         signal: AbortSignal.timeout(12000), body: JSON.stringify({ attempt: attempt.current.id, ...data }),
       })
       if (response.status === 409) {
@@ -149,10 +150,11 @@ export function AgentRequest({ board, session, context, view, pending, people, i
             maxLength={2000} rows={3} placeholder="Add a message (optional)"
             onKeyDown={event => { if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') event.currentTarget.form?.requestSubmit() }} />
         </label>
+        {needsLauncher && <p role="status">To send requests, open this canvas with <code>scena board open {board.id}</code>.</p>}
         {error && <p role="alert">{error}</p>}
         {missing && <p role="alert">Part of this selection was removed. Choose a new area.</p>}
         <footer><span>{pending ? 'Saving changes…' : 'Queues one request'}</span>
-          <ReviewButton primary type="submit" disabled={working || pending || !!unavailable || missing || (!count && !area.region)}>
+          <ReviewButton primary type="submit" disabled={working || pending || needsLauncher || !!unavailable || missing || (!count && !area.region)}>
             <Send size={15} />{working ? 'Sending…' : 'Send request'}</ReviewButton></footer>
       </>}
       {!!receipts?.length && <details><summary>Recent requests · {receipts.filter(item => !item.acknowledged_at).length} pending</summary>

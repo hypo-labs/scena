@@ -20,9 +20,9 @@ export function shareHeaders(): Record<string, string> {
   return token ? { 'X-Scena-Board': token } : {}
 }
 
-export function boardReviewHeaders(review: string): Record<string, string> {
+export function boardReviewHeaders(review?: string): Record<string, string> {
   if (!local) return shareHeaders()
-  const token = sessionStorage.getItem(key) || sessionStorage.getItem('/api/reviews/' + encodeURIComponent(review))
+  const token = sessionStorage.getItem(key) || (review && sessionStorage.getItem('/api/reviews/' + encodeURIComponent(review)))
   return token ? { Authorization: 'Bearer ' + token } : {}
 }
 

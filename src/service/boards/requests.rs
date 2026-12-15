@@ -28,12 +28,32 @@ fn recipient(app: &BoardServer, board: &str, session: Uuid) -> Option<Connection
         .cloned()
 }
 
+// A loopback reader can arrange the board. Sending work to a running
+// conversation or reading the receipts requires the private board launcher.
+fn authorize_inbox(
+    app: &BoardServer,
+    client: &BoardClient,
+    board: Uuid,
+    headers: &HeaderMap,
+) -> Result<()> {
+    if let Mode::Local(owner) = &app.mode
+        && client.1.is_none()
+        && !super::super::authorized(headers, owner)
+        && !super::super::can_write(owner, &format!("board-author/{board}"), headers)
+    {
+        return Err(StoreError::Forbidden.into());
+    }
+    Ok(())
+}
+
 pub(super) async fn send(
     State(app): State<Arc<BoardServer>>,
     client: BoardClient,
     Path(board): Path<Uuid>,
+    headers: HeaderMap,
     Json(input): Json<queue::Input>,
 ) -> Result<Response> {
+    authorize_inbox(&app, &client, board, &headers)?;
     let board = board.to_string();
     let mut tx = client.write(&app).await?;
     let sender = client.0.as_ref();
@@ -94,7 +114,9 @@ async fn list(
     State(app): State<Arc<BoardServer>>,
     client: BoardClient,
     Path(board): Path<Uuid>,
+    headers: HeaderMap,
 ) -> Result<Json<List>> {
+    authorize_inbox(&app, &client, board, &headers)?;
     let mut tx = client.read(&app).await?;
     Ok(Json(List {
         schema_version: 1,

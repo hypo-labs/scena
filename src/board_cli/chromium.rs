@@ -541,6 +541,24 @@ fn visible_elements(
         .collect())
 }
 
+const ELEMENTS: &str = r#"(() => {
+  const visible = [], doc = document.documentElement;
+  const selectors = '[data-scena-anchor],h1,h2,h3,h4,p,li,button,a,input,select,textarea,dialog,[role]';
+  for (const element of document.querySelectorAll(selectors)) {
+    const style = getComputedStyle(element);
+    if (style.visibility !== 'visible' || !element.checkVisibility({opacityProperty: true})) continue;
+    const { x, y, width, height } = element.getBoundingClientRect();
+    if (width <= 0 || height <= 0 || x >= doc.clientWidth || y >= doc.clientHeight || x + width <= 0 || y + height <= 0) continue;
+    const text = (element.getAttribute('aria-label') || element.innerText || element.getAttribute('title') || '').trim().slice(0, 500);
+    const authored = element.hasAttribute('data-scena-anchor');
+    if (!text && !authored) continue;
+    visible.push({ tag: element.localName, anchor: authored ? (element.getAttribute('data-scena-anchor') || element.id).slice(0, 256) : null,
+      text, bounds: {x,y,width,height} });
+    if (visible.length === 200) break;
+  }
+  return { width: innerWidth, height: innerHeight, elements: visible };
+})()"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -562,21 +580,3 @@ mod tests {
         );
     }
 }
-
-const ELEMENTS: &str = r#"(() => {
-  const visible = [], doc = document.documentElement;
-  const selectors = '[data-scena-anchor],h1,h2,h3,h4,p,li,button,a,input,select,textarea,dialog,[role]';
-  for (const element of document.querySelectorAll(selectors)) {
-    const style = getComputedStyle(element);
-    if (style.visibility !== 'visible' || !element.checkVisibility({opacityProperty: true})) continue;
-    const { x, y, width, height } = element.getBoundingClientRect();
-    if (width <= 0 || height <= 0 || x >= doc.clientWidth || y >= doc.clientHeight || x + width <= 0 || y + height <= 0) continue;
-    const text = (element.getAttribute('aria-label') || element.innerText || element.getAttribute('title') || '').trim().slice(0, 500);
-    const authored = element.hasAttribute('data-scena-anchor');
-    if (!text && !authored) continue;
-    visible.push({ tag: element.localName, anchor: authored ? (element.getAttribute('data-scena-anchor') || element.id).slice(0, 256) : null,
-      text, bounds: {x,y,width,height} });
-    if (visible.length === 200) break;
-  }
-  return { width: innerWidth, height: innerHeight, elements: visible };
-})()"#;

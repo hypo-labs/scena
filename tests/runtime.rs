@@ -2920,6 +2920,20 @@ fn board_requests_preserve_selection_and_fifo_across_restart() {
     let host = format!("127.0.0.1:{}", owner["port"].as_u64().unwrap());
     let path = format!("/api/boards/{id}/requests");
     let detail = first["id"].as_str().unwrap();
+    let payload =
+        json!({"attempt":uuid::Uuid::new_v4(),"version":3,"region":{"x":1,"y":2,"w":3,"h":4}})
+            .to_string();
+    let headers = format!("Origin: http://{host}\r\nContent-Type: application/json\r\n");
+    assert!(
+        request_body(&host, "POST", &path, &host, &headers, &payload)
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(&host, "GET", &path, &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
     assert!(
         request(&host, "GET", &format!("{path}/{detail}"), &host, "")
             .0
