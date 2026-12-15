@@ -43,6 +43,23 @@ Replies stay with the conversation across reloads and artifact revisions. Postin
 
 On desktop, the Inbox and comment draft open over the lower-right corner of the artifact. The artifact keeps its size, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. The backdrop keeps the target sharp when a conversation is open. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
 
+## Delete a message or thread
+
+Open the menu beside your comment or reply and choose **Delete message**.
+Scena replaces its text with **Message deleted** and keeps the replies in place.
+The same controls are available when you open the review inside a canvas.
+
+Choose **Delete thread** in the thread menu to remove the conversation.
+The confirmation shows how many messages the action removes. The person who
+started the thread can delete it until someone else replies. A review manager
+can delete the whole thread at any time. On an authenticated server, this
+requires **Manage access**. Use **Resolve** to close a thread and keep its
+conversation in the Inbox.
+
+A display name can change without changing who owns a message. Scena uses the
+account, named invite, or write credential for ownership. Private hosted reviews
+and shared canvas links recognize anonymous authors in the browser that posted.
+
 ## Selection coverage
 
 | Target | Behavior |

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { authenticated, hostedWrite, validCapabilities, validRole } from '../access/hosted-api'
+import { authorHeaders } from '../author-key'
 import type { Capabilities, Role, Session } from '../access/hosted-api'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import { discardGuestSession, guest, guestHeaders } from './guest-access'
@@ -21,10 +22,14 @@ export type Thread = {
   updated_at: string
   replies: Reply[]
   actor?: Actor
+  deleted?: boolean
+  can_delete?: boolean
+  can_delete_thread?: boolean
   status_actor?: Actor
   status_version?: number
 }
-export type Reply = { id: string, body: string, created_at: string, actor?: Actor }
+export type Reply = { id: string, body: string, created_at: string, actor?: Actor, deleted?: boolean, can_delete?: boolean }
+export type ReviewDeletion = { kind: 'comment' } | { kind: 'reply', id: string } | { kind: 'thread', message_count: number }
 
 export type Snapshot = {
   review: string
@@ -46,7 +51,9 @@ function validActor(value: unknown): value is Actor | undefined {
 
 export function validReply(value: unknown): value is Reply {
   return isRecord(value) && typeof value.id === 'string' && typeof value.body === 'string' &&
-    typeof value.created_at === 'string' && validActor(value.actor)
+    typeof value.created_at === 'string' && validActor(value.actor) &&
+    (value.deleted === undefined || typeof value.deleted === 'boolean') &&
+    (value.can_delete === undefined || typeof value.can_delete === 'boolean')
 }
 
 type SnapshotThread = Omit<Thread, 'replies'> & { replies?: Reply[] }
@@ -59,6 +66,9 @@ function validThread(value: unknown): value is SnapshotThread {
     (value.replies === undefined || (Array.isArray(value.replies) && value.replies.every(validReply))) &&
     validTarget(value.original_target) && validTarget(value.current_target) &&
     validActor(value.actor) && validActor(value.status_actor) &&
+    (value.deleted === undefined || typeof value.deleted === 'boolean') &&
+    (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
+    (value.can_delete_thread === undefined || typeof value.can_delete_thread === 'boolean') &&
     (value.status_version === undefined || (Number.isSafeInteger(value.status_version) &&
       typeof value.status_version === 'number' && value.status_version >= 0))
 }
@@ -113,11 +123,15 @@ type BoardReview = {
   capture: boolean
 }
 
+function reviewHeaders() {
+  if (guest) return guestHeaders()
+  if (authority) return { Authorization: 'Bearer ' + authority }
+  if (hosted && !authenticated) return authorHeaders()
+}
+
 export function writeReview(path: string, payload?: object) {
-  const headers = new Headers({ 'Content-Type': 'application/json' })
-  const invite = guestHeaders()
-  if (guest && invite) headers.set('Authorization', invite.Authorization)
-  if (!guest && authority) headers.set('Authorization', 'Bearer ' + authority)
+  const headers = new Headers(reviewHeaders())
+  headers.set('Content-Type', 'application/json')
   return fetch(api + path, {
     method: 'POST',
     signal: AbortSignal.timeout(5000),
@@ -130,6 +144,8 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
   const reviewId = board?.review
   const snapshotApi = reviewId ? '/api/reviews/' + encodeURIComponent(reviewId) : api
   const localBoardId = !hosted ? board?.id : undefined
+  const boardSnapshotApi = localBoardId && !board?.shared
+    ? snapshotApi + '?board=' + encodeURIComponent(localBoardId) : snapshotApi
   const writeApi = localBoardId ? '/api/boards/' + encodeURIComponent(localBoardId) +
     '/reviews/' + encodeURIComponent(reviewId!) : snapshotApi
   const boardHeaders = board?.headers
@@ -139,6 +155,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
   const watch = useRef<ReviewWatch>(undefined)
   const initialPriority = useEffectEvent(() => boardPriority ?? 'offscreen')
   const sharedBoard = board?.shared
+  const boardAuthor = !!sharedBoard || (hosted && !authenticated)
   const activeBoard = board?.active
   const capturingBoard = board?.capture
   const [review, setReview] = useState<Snapshot>()
@@ -164,7 +181,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     if (!session) {
       if (!boardHeaders) return writeReview(path, payload)
       return fetch(writeApi + path, {
-        method: 'POST', headers: { ...boardHeaders(), 'Content-Type': 'application/json' },
+        method: 'POST', headers: { ...boardHeaders(), ...(boardAuthor ? authorHeaders() : {}), 'Content-Type': 'application/json' },
         signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]), body: JSON.stringify(payload ?? {}),
       })
     }
@@ -174,14 +191,14 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       if (boardReadKey) void boardReads?.refresh(boardReadKey, true)
     }
     return response
-  }, [session, clearAccess, boardHeaders, writeApi, boardReads, boardReadKey])
+  }, [session, clearAccess, boardHeaders, boardAuthor, writeApi, boardReads, boardReadKey])
 
   const refresh = useCallback(async (poll = false) => {
     if (boardReads && boardReadKey) return boardReads.refresh(boardReadKey, true)
     const read = ++lastRead.current
     const signal = AbortSignal.any([inFlight.current.signal, AbortSignal.timeout(5000)])
     const target = guest && poll && version.current !== undefined ? snapshotApi + '?since=' + version.current : snapshotApi
-    const request = () => fetch(target, { signal, headers: boardHeaders?.() ?? guestHeaders(), cache: 'no-store' })
+    const request = () => fetch(target, { signal, headers: reviewHeaders(), cache: 'no-store' })
     let response = await request()
     if (guest && response.status === 401 && discardGuestSession()) response = await request()
     if (guest && (response.status === 401 || response.status === 403 || response.status === 428)) {
@@ -219,11 +236,11 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     if (!boardReads || !boardReadKey || !boardHeaders) return
     // Authenticated editing requests a separate single-use preview ticket for each iframe.
     // CLI capture still uses the snapshot ticket with its injected read credential.
-    const target = session ? snapshotApi + '?defer_preview=true' : snapshotApi
+    const target = session ? snapshotApi + '?defer_preview=true' : boardSnapshotApi
     async function load(signal: AbortSignal): Promise<ReviewRead<Snapshot>> {
       const response = await fetch(target, {
         signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-        headers: boardHeaders?.(), cache: 'no-store',
+        headers: { ...boardHeaders?.(), ...(boardAuthor ? authorHeaders() : {}) }, cache: 'no-store',
       })
       if (response.status === 401) return { status: 'signed-out' }
       if (response.status === 403 || response.status === 404) return { status: 'denied' }
@@ -249,7 +266,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       subscription.stop()
       watch.current = undefined
     }
-  }, [boardHeaders, boardReads, boardReadKey, clearAccess, reviewId, session, snapshotApi])
+  }, [boardAuthor, boardHeaders, boardReads, boardReadKey, boardSnapshotApi, clearAccess, reviewId, session, snapshotApi])
 
   useEffect(() => {
     if (boardPriority) watch.current?.prioritize(boardPriority)

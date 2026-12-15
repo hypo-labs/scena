@@ -1083,3 +1083,45 @@ test('a Tailnet commenter sends the visible preview to the owner without access 
     review.dispose()
   }
 })
+
+for (const layout of ['desktop', 'phone'] as const) {
+  test(`deletes review messages and confirms the whole thread on ${layout}`, async ({ page }) => {
+    if (layout === 'phone') await page.setViewportSize({ width: 390, height: 844 })
+    const review = openReview(fixture)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      await page.getByRole('button', { name: 'Comment', exact: true }).click()
+      await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
+      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+      await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+      await openOnlyThread(page)
+
+      await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('Keep this reply.')
+      await page.getByRole('button', { name: 'Post reply', exact: true }).click()
+      const conversation = page.getByRole('article', { name: 'Conversation' })
+      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+      await conversation.getByRole('button', { name: 'Comment actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete message' }).click()
+      await expect(conversation.getByText(comment)).toHaveCount(0)
+      await expect(conversation.getByText('Message deleted')).toBeVisible()
+      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible()
+
+      await page.getByRole('button', { name: 'Thread actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete thread' }).click()
+      await expect(page.getByRole('heading', { name: 'Delete thread?' })).toBeFocused()
+      await expect(page.getByText('This permanently deletes 2 messages.')).toBeVisible()
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+      await page.getByRole('button', { name: 'Thread actions' }).click()
+      await page.getByRole('menuitem', { name: 'Delete thread' }).click()
+      await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
+      await expect(page.getByText('No open threads.')).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Inbox' })).toBeFocused()
+    } finally {
+      review.dispose()
+    }
+  })
+}

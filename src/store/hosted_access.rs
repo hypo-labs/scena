@@ -167,6 +167,7 @@ impl Store {
     pub(crate) async fn init_access(&self) -> Result<()> {
         let mut tx = self.access_tx().await?;
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        thread_deletion::initialize(&mut tx).await?;
         sqlx::raw_sql(super::boards::SCHEMA)
             .execute(&mut *tx)
             .await?;
@@ -853,6 +854,10 @@ pub(crate) async fn snapshot(
     defer_preview: bool,
 ) -> Result<Value> {
     let mut review = snapshot_in(conn, id).await?;
+    if p.kind != super::hosted_auth::CredentialKind::Automation {
+        thread_deletion::ThreadDeletion::account(&p.user_id, c.comment, c.manage_access)
+            .annotate(&mut review);
+    }
     review.preview = if defer_preview {
         format!("{origin}{}", review.preview)
     } else {

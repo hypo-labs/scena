@@ -74,3 +74,7 @@ CREATE TRIGGER IF NOT EXISTS membership_remove_tickets AFTER DELETE ON hosted_me
  DELETE FROM access_preview_tickets WHERE credential IN (SELECT id FROM hosted_credentials WHERE user_id=OLD.user_id)
   AND review IN (SELECT review FROM artifact_access WHERE org_id=OLD.org_id);
 END;
+
+CREATE TRIGGER IF NOT EXISTS thread_remove_observations BEFORE DELETE ON threads BEGIN
+ DELETE FROM access_observations WHERE review=OLD.review AND thread=OLD.thread;
+END;

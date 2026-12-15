@@ -604,6 +604,128 @@ async fn hosted_agent_routes_attribute_cli_comments_and_replies_to_the_accounts_
 }
 
 #[tokio::test]
+async fn hosted_thread_deletion_respects_account_ownership_and_management() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Editor, false)
+        .await
+        .unwrap();
+    grant(&mut tx, &f.id, "outsider", ArtifactRole::Commenter, false)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE hosted_users SET display_name='Same name' WHERE id IN ('member','outsider')",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    // Exercise startup on a protected volume created before deletion support.
+    sqlx::raw_sql(
+        "ALTER TABLE threads DROP COLUMN deleted;
+         ALTER TABLE replies DROP COLUMN deleted;
+         DROP TABLE deleted_thread_attempts;",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    f.store.init_access().await.unwrap();
+
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let member = cli(&f.store, "member").await;
+    let outsider = cli(&f.store, "outsider").await;
+    let review = format!("/api/reviews/{}", f.id);
+    let input = json!({
+        "attempt":Uuid::new_v4(),"revision":f.rev,"body":"First comment",
+        "target":{"anchor":"intro","label":"Introduction","quote":"","before":"","after":"","truncated":false}
+    });
+    let root: Value = h
+        .post(&format!("{review}/threads"))
+        .bearer_auth(&member)
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = root["thread"].as_str().unwrap();
+    let reply_body = json!({"attempt":Uuid::new_v4(),"body":"Response from a different account"});
+    let reply: Value = h
+        .post(&format!("{review}/threads/{id}/replies"))
+        .bearer_auth(&outsider)
+        .json(&reply_body)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let post = |token: &str, body: Value| {
+        let req = h
+            .post(&format!("{review}/threads/{id}/delete"))
+            .bearer_auth(token)
+            .json(&body);
+        async move { req.send().await.unwrap().status().as_u16() }
+    };
+
+    let reply_delete = json!({"kind":"reply","id":reply["id"]});
+    let thread_delete = json!({"kind":"thread","message_count":2});
+    assert_eq!(post(&outsider, json!({"kind":"comment"})).await, 403);
+    assert_eq!(post(&owner, reply_delete.clone()).await, 403);
+    assert_eq!(post(&member, thread_delete.clone()).await, 403);
+    assert_eq!(post(&member, json!({"kind":"comment"})).await, 204);
+    let current: Value = h
+        .get(&review)
+        .bearer_auth(&outsider)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let thread = &current["threads"][0];
+    assert_eq!(thread["body"], "");
+    assert_eq!(thread["deleted"], true);
+    assert_eq!(thread["replies"][0]["body"], reply_body["body"]);
+    assert_eq!(thread["replies"][0]["can_delete"], true);
+    assert_eq!(post(&outsider, reply_delete.clone()).await, 204);
+    assert_eq!(post(&outsider, reply_delete).await, 204);
+    assert_eq!(post(&member, thread_delete.clone()).await, 403);
+
+    let mut tx = f.store.access_tx().await.unwrap();
+    observe_start(&mut tx, &f.owner, &f.id, id).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        post(&owner, json!({"kind":"thread","message_count":1})).await,
+        409
+    );
+    assert_eq!(post(&owner, thread_delete).await, 204);
+    assert!(matches!(
+        f.store.lookup(&f.id, id).await,
+        Err(StoreError::NotFound)
+    ));
+    assert_eq!(
+        h.post(&format!("{review}/threads"))
+            .bearer_auth(&member)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        422
+    );
+}
+
+#[tokio::test]
 async fn private_http_routes_conceal_other_organizations_and_scope_service_actions() {
     let f = Fixture::new().await;
     let h = Http::start(&f).await;

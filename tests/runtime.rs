@@ -2298,6 +2298,34 @@ exec sleep 120
     ))
     .unwrap();
     assert_eq!(reply["actor"], actor);
+    let delete = format!("{api}/threads/{thread}/delete");
+    let same_name = share("External reviewer", false, 7 * 86400);
+    check(
+        post(
+            &delete,
+            &auth(&token(&same_name)),
+            json!({"kind":"comment"}),
+        ),
+        403,
+    );
+    check(post(&delete, &headers, json!({"kind":"comment"})), 204);
+    let after: Value = serde_json::from_str(&check(get(&api, &headers), 200)).unwrap();
+    let conversation = &after["threads"][0];
+    assert_eq!(conversation["deleted"], true);
+    assert_eq!(conversation["body"], "");
+    assert_eq!(conversation["replies"][0]["body"], "Guest reply");
+    assert_eq!(conversation["replies"][0]["can_delete"], true);
+    check(
+        post(
+            &delete,
+            &headers,
+            json!({"kind":"thread","message_count":2}),
+        ),
+        204,
+    );
+    let after: Value = serde_json::from_str(&check(get(&api, &headers), 200)).unwrap();
+    assert_eq!(after["threads"], json!([]));
+
     let usage = cli(&["share", "list", id]);
     assert!(!String::from_utf8_lossy(&usage).contains(&credential));
     assert!(String::from_utf8_lossy(&usage).contains("External reviewer"));
@@ -2797,7 +2825,6 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
         snapshot(&host, &review)["threads"][0]["body"],
         "Comment from a fresh canvas"
     );
-    let reply = json!({"attempt":uuid::Uuid::new_v4().to_string(),"body":"Reply from the board","name":"Tester"});
     for (role, can_comment, can_edit) in [
         ("viewer", false, false),
         ("commenter", true, false),
@@ -2817,10 +2844,12 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
         .unwrap();
         let link = url::Url::parse(links["url"].as_str().unwrap()).unwrap();
         let peer = link.authority();
-        let headers = format!(
+        let base_headers = format!(
             "X-Scena-Board: {}\r\nOrigin: http://{peer}\r\nContent-Type: application/json\r\n",
             link.fragment().unwrap()
         );
+        let key = uuid::Uuid::new_v4();
+        let headers = format!("{base_headers}X-Scena-Author: {key}\r\n");
         let send = |path: &str, body: &Value| {
             request_body(peer, "POST", path, peer, &headers, &body.to_string())
         };
@@ -2834,13 +2863,50 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
         if can_comment {
             let comment: Value = serde_json::from_str(&body).unwrap();
             assert_eq!(comment["actor"]["role"], "reviewer");
-            assert_not_queued(comment["thread"].as_str().unwrap());
+            let own = comment["thread"].as_str().unwrap();
+            assert_not_queued(own);
+            let review_api = format!("/api{review}");
+            let (_, body) = request(peer, "GET", &review_api, peer, &headers);
+            let snapshot: Value = serde_json::from_str(&body).unwrap();
+            let own_state = &snapshot["threads"][1];
+            assert_eq!(own_state["thread"], own);
+            assert_eq!(own_state["can_delete"], true);
+            assert_eq!(own_state["can_delete_thread"], true);
+            assert!(snapshot["threads"][0]["can_delete_thread"].is_null());
+
+            let delete = format!("{route}/{own}/delete");
+            let different_browser =
+                format!("{base_headers}X-Scena-Author: {}\r\n", uuid::Uuid::new_v4());
+            let (status, _) = request_body(
+                peer,
+                "POST",
+                &delete,
+                peer,
+                &different_browser,
+                r#"{"kind":"comment"}"#,
+            );
+            assert!(status.starts_with("HTTP/1.1 403"));
+            assert!(
+                send(&delete, &json!({"kind":"thread","message_count":1}))
+                    .0
+                    .starts_with("HTTP/1.1 204")
+            );
+            assert!(send(&route, &attempt).0.starts_with("HTTP/1.1 422"));
         }
+
+        let reply = json!({"attempt":uuid::Uuid::new_v4().to_string(),"body":"Reply from the board","name":"Tester"});
         assert_eq!(
             send(&format!("{route}/{thread}/replies"), &reply)
                 .0
                 .starts_with("HTTP/1.1 200"),
             can_comment
+        );
+        let delete = format!("{route}/{thread}/delete");
+        assert!(
+            send(&delete, &json!({"kind":"thread","message_count":3}))
+                .0
+                .starts_with("HTTP/1.1 403"),
+            "{role} must have review management authority"
         );
         let attach = json!({"target":input("unused")["target"], "revision":revision});
         assert_eq!(
@@ -2873,6 +2939,19 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
             .starts_with("HTTP/1.1 404")
         );
     }
+    let delete = format!("{route}/{thread}/delete");
+    assert!(
+        put(&delete, &author, r#"{"kind":"thread","message_count":2}"#)
+            .0
+            .starts_with("HTTP/1.1 409")
+    );
+    assert!(
+        put(&delete, &author, r#"{"kind":"thread","message_count":3}"#)
+            .0
+            .starts_with("HTTP/1.1 204")
+    );
+    assert_eq!(snapshot(&host, &review)["threads"], json!([]));
+
     let path = format!("/api/boards/{id}");
     let board: Value = serde_json::from_str(&get(&host, &path).1).unwrap();
     let remove = json!({"version":board["version"],"remove":[board["objects"][0]["id"]]});

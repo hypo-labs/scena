@@ -1,6 +1,6 @@
 use super::{
-    AgentComment, AgentReply, BRIDGE, LifecycleInput, LifecycleResult, Observation,
-    hosted_auth::HostedAuth,
+    AgentComment, AgentReply, BRIDGE, DeleteThreadContent, LifecycleInput, LifecycleResult,
+    Observation, ThreadDeletion, hosted_auth::HostedAuth,
 };
 use crate::{
     portable,
@@ -86,6 +86,10 @@ pub(crate) fn router(app: App) -> Router {
         .route("/api/reviews/{id}/threads", post(create_thread))
         .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
         .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
+        .route(
+            "/api/reviews/{id}/threads/{thread}/delete",
+            post(delete_thread_content),
+        )
         .route(
             "/api/reviews/{id}/threads/{thread}/{action}",
             post(lifecycle),
@@ -347,6 +351,22 @@ async fn save_reply(
     tx.commit().await?;
     Ok(Json(r))
 }
+async fn delete_thread_content(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path((id, thread)): Path<(String, String)>,
+    Json(input): Json<DeleteThreadContent>,
+) -> AccessResult<StatusCode> {
+    let (mut tx, caps) = guarded(&app, &p, &id, Action::View).await?;
+    db::human(&mut tx, &p).await?;
+    if !caps.comment && !caps.manage_access {
+        return Err(StoreError::Forbidden);
+    }
+    let access = ThreadDeletion::account(&p.user_id, caps.comment, caps.manage_access);
+    Store::delete_thread_content_in(&mut tx, &id, &thread, input, access).await?;
+    done(tx).await
+}
+
 async fn lifecycle(
     State(app): State<App>,
     Signed(p): Signed,

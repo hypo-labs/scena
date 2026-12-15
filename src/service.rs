@@ -13,7 +13,10 @@ pub use hosted::serve_hosted;
 use crate::{
     owner::{Owner, lock_file},
     sources::Sources,
-    store::{Actor, Attachment, Attempt, ReplyAttempt, Store, StoreError, Thread},
+    store::{
+        Actor, Attachment, Attempt, ReplyAttempt, Store, StoreError, Thread,
+        thread_deletion::{DeleteThreadContent, ThreadDeletion},
+    },
     tailnet::{self, Node},
 };
 use anyhow::{Context, Result};
@@ -450,7 +453,18 @@ async fn export_review(
     }
 }
 
-async fn review(State(app): State<App>, Path(id): Path<String>) -> Response {
+#[derive(Deserialize)]
+struct ReviewQuery {
+    board: Option<Uuid>,
+}
+
+async fn review(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Query(query): Query<ReviewQuery>,
+    shared: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
+) -> Response {
     if app.sources.reconcile(&app.store, &id, false).await.is_err() {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
@@ -458,6 +472,18 @@ async fn review(State(app): State<App>, Path(id): Path<String>) -> Response {
         Ok(mut review) => {
             let proof = app.owner.preview_proof(&review.artifact, &review.revision);
             review.preview.push_str(&format!("?reload={proof}"));
+            let access = if let Some(Extension(role)) = shared {
+                board_reviews::shared_deletion(role, &headers, &id)
+            } else if can_write(&app, &id, &headers)
+                || query.board.is_some_and(|board| {
+                    can_write(&app, &format!("board-author/{board}"), &headers)
+                })
+            {
+                ThreadDeletion::local_author()
+            } else {
+                ThreadDeletion::default()
+            };
+            access.annotate(&mut review);
             Json(review).into_response()
         }
         Err(e) => e.into_response(),
@@ -513,7 +539,7 @@ async fn create(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    guest: Option<Extension<guest::WriteGranted>>,
+    guest: Option<Extension<guest::GuestActor>>,
     input: Result<Json<Attempt>, JsonRejection>,
 ) -> Response {
     if guest.is_none() && !can_write(&app, &id, &headers) {
@@ -672,11 +698,44 @@ async fn attach(
     }
 }
 
+fn browser_author_key(headers: &HeaderMap) -> Option<Uuid> {
+    let mut values = headers.get_all("x-scena-author").iter();
+    let key = Uuid::parse_str(values.next()?.to_str().ok()?).ok()?;
+    (values.next().is_none()
+        && key.get_version_num() == 4
+        && key.get_variant() == uuid::Variant::RFC4122)
+        .then_some(key)
+}
+
+async fn delete_thread_content(
+    State(app): State<App>,
+    Path((id, thread)): Path<(String, String)>,
+    guest: Option<Extension<guest::GuestActor>>,
+    headers: HeaderMap,
+    Json(input): Json<DeleteThreadContent>,
+) -> Result<StatusCode, StoreError> {
+    let access = if let Some(Extension(grant)) = guest {
+        ThreadDeletion::for_actor(&grant.0)
+    } else if can_write(&app, &id, &headers) {
+        ThreadDeletion::local_author()
+    } else {
+        return Err(StoreError::Unauthorized);
+    };
+    if app
+        .store
+        .delete_thread_content(&id, &thread, input, access)
+        .await?
+    {
+        let _ = app.updates.send(id);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn reply(
     State(app): State<App>,
     Path((id, thread)): Path<(String, String)>,
     headers: HeaderMap,
-    guest: Option<Extension<guest::WriteGranted>>,
+    guest: Option<Extension<guest::GuestActor>>,
     input: Result<Json<ReplyAttempt>, JsonRejection>,
 ) -> Response {
     if guest.is_none() && !can_write(&app, &id, &headers) {
@@ -920,6 +979,10 @@ fn review_routes() -> Router<App> {
         .route("/api/reviews/{id}/threads", post(create))
         .route("/api/reviews/{id}/threads/{thread}/attach", post(attach))
         .route("/api/reviews/{id}/threads/{thread}/replies", post(reply))
+        .route(
+            "/api/reviews/{id}/threads/{thread}/delete",
+            post(delete_thread_content),
+        )
         .route(
             "/api/reviews/{id}/threads/{thread}/{action}",
             post(lifecycle),

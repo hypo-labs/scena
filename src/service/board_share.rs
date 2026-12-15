@@ -191,7 +191,10 @@ async fn admit(
         .iter()
         .filter_map(|object| object.review.as_deref())
     {
-        if path == format!("/api/reviews/{review_id}") && has_token {
+        if path == format!("/api/reviews/{review_id}")
+            && let Some(role) = credential_role
+        {
+            req.extensions_mut().insert(boards::SharedRole(role));
             return protect(next.run(req).await);
         }
         if path.starts_with("/preview/")

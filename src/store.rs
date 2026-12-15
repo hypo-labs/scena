@@ -3,6 +3,7 @@ pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
 pub mod invites;
+pub(crate) mod thread_deletion;
 
 use crate::portable::Document;
 use anyhow::ensure;
@@ -40,6 +41,7 @@ pub enum StoreError {
     RateLimited,
     Stale,
     LifecycleChanged,
+    ThreadChanged,
     Conflict,
     Invalid,
     Storage(sqlx::Error),
@@ -54,6 +56,7 @@ impl fmt::Display for StoreError {
             Self::NotFound => f.write_str("review or thread not found"),
             Self::Stale => f.write_str("revision changed; select a target again"),
             Self::LifecycleChanged => f.write_str("thread status changed"),
+            Self::ThreadChanged => f.write_str("thread message count changed"),
             Self::Conflict => f.write_str("attempt already accepted with different content"),
             Self::Invalid => f.write_str("invalid thread content"),
             Self::Storage(err) => write!(f, "database error: {err}"),
@@ -89,7 +92,7 @@ impl IntoResponse for StoreError {
                 )
                     .into_response();
             }
-            Self::Stale | Self::LifecycleChanged => StatusCode::CONFLICT,
+            Self::Stale | Self::LifecycleChanged | Self::ThreadChanged => StatusCode::CONFLICT,
             Self::Conflict => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Invalid => StatusCode::BAD_REQUEST,
             Self::Storage(_) | Self::Data(_) => {
@@ -137,9 +140,9 @@ macro_rules! review_summary_query {
                     (SELECT COUNT(*) FROM threads t WHERE t.review = r.review) AS total_threads,
                     (SELECT COUNT(*) FROM threads t WHERE t.review = r.review AND t.lifecycle = 'open') AS open_threads,
                     (SELECT body FROM (
-                         SELECT body, created_at, 0 AS is_reply, rowid AS message_order FROM threads WHERE review = r.review
+                         SELECT body, created_at, 0 AS is_reply, rowid AS message_order FROM threads WHERE review = r.review AND deleted=0
                          UNION ALL
-                         SELECT body, created_at, 1 AS is_reply, sequence AS message_order FROM replies WHERE review = r.review
+                         SELECT body, created_at, 1 AS is_reply, sequence AS message_order FROM replies WHERE review = r.review AND deleted=0
                      ) ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message
              FROM registrations r ",
             $($access_filter,)?
@@ -403,6 +406,10 @@ pub struct Reply {
     pub id: String,
     pub body: String,
     pub created_at: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_delete: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor: Option<Actor>,
 }
@@ -412,6 +419,8 @@ fn reply_from(row: &SqliteRow) -> Result<Reply> {
         id: row.try_get("id")?,
         body: row.try_get("body")?,
         created_at: row.try_get("created_at")?,
+        deleted: row.try_get("deleted")?,
+        can_delete: false,
         actor: stored_actor(row, "actor")?,
     })
 }
@@ -428,6 +437,10 @@ pub struct Thread {
     pub body: String,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_delete: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub actor: Option<Actor>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -440,6 +453,8 @@ pub struct SnapshotThread {
     #[serde(flatten)]
     thread: Thread,
     replies: Vec<Reply>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    can_delete_thread: bool,
 }
 
 fn thread_from(row: &SqliteRow) -> Result<Thread> {
@@ -462,6 +477,8 @@ fn thread_from(row: &SqliteRow) -> Result<Thread> {
         body: row.try_get("body")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
+        deleted: row.try_get("deleted")?,
+        can_delete: false,
         actor: stored_actor(row, "actor")?,
         status_actor: stored_actor(row, "status_actor")?,
         status_version: row.try_get("status_version")?,
@@ -721,6 +738,7 @@ impl Store {
                 sqlx::query(migration).execute(&mut *tx).await?;
             }
         }
+        thread_deletion::initialize(&mut tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1046,6 +1064,16 @@ impl Store {
             }
             return Ok(previous);
         }
+        let deleted: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM deleted_thread_attempts WHERE review=? AND attempt=?)",
+        )
+        .bind(review)
+        .bind(attempt)
+        .fetch_one(&mut *tx)
+        .await?;
+        if deleted {
+            return Err(StoreError::Conflict);
+        }
         let revision: String =
             sqlx::query_scalar("SELECT revision FROM registrations WHERE review=?")
                 .bind(review)
@@ -1142,7 +1170,7 @@ impl Store {
         let inserted = sqlx::query(
             "INSERT INTO replies(review,thread,id,attempt,body,actor)
             SELECT review,thread,?,?,?,? FROM threads WHERE review=? AND thread=?
-            ON CONFLICT(review,thread,attempt) DO NOTHING RETURNING id,body,created_at,actor",
+            ON CONFLICT(review,thread,attempt) DO NOTHING RETURNING id,body,created_at,actor,deleted",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(&attempt)
@@ -1157,7 +1185,7 @@ impl Store {
             (reply_from(&row)?, true)
         } else {
             let row = sqlx::query(
-                "SELECT id,body,created_at,actor FROM replies WHERE review=? AND thread=? AND attempt=?",
+                "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=? AND thread=? AND attempt=?",
             )
             .bind(review)
             .bind(id)
@@ -1307,7 +1335,7 @@ impl Store {
         .await?;
         let thread = thread_from(&row)?;
         let rows = sqlx::query(
-            "SELECT id,body,created_at,actor FROM replies WHERE review=? AND thread=? ORDER BY sequence",
+            "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=? AND thread=? ORDER BY sequence",
         )
         .bind(review)
         .bind(id)
@@ -1325,6 +1353,9 @@ impl Store {
             "source_status":row.try_get::<String,_>("source_status")?,
             "source_path":String::from_utf8_lossy(&path),"source_path_bytes":path
         });
+        if thread.deleted {
+            value["quoted_content"]["deleted"] = json!(true);
+        }
         if let Some(actor) = thread.actor {
             value["actor"] = json!(actor);
         }
@@ -1365,7 +1396,7 @@ async fn snapshot_in(conn: &mut SqliteConnection, id: &str) -> Result<Review> {
         .fetch_all(&mut *conn)
         .await?;
     let reply_rows = sqlx::query(
-        "SELECT thread,id,body,created_at,actor FROM replies WHERE review=? ORDER BY thread,sequence",
+        "SELECT thread,id,body,created_at,actor,deleted FROM replies WHERE review=? ORDER BY thread,sequence",
     )
     .bind(id)
     .fetch_all(conn)
@@ -1384,6 +1415,7 @@ async fn snapshot_in(conn: &mut SqliteConnection, id: &str) -> Result<Review> {
             Ok(SnapshotThread {
                 replies: replies.remove(&thread.thread).unwrap_or_default(),
                 thread,
+                can_delete_thread: false,
             })
         })
         .collect::<Result<_>>()?;

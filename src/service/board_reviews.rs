@@ -14,6 +14,10 @@ pub(super) fn routes() -> Router<App> {
             post(attach),
         )
         .route(
+            "/api/boards/{board}/reviews/{id}/threads/{thread}/delete",
+            post(delete_thread_content),
+        )
+        .route(
             "/api/boards/{board}/reviews/{id}/threads/{thread}/{action}",
             post(lifecycle),
         )
@@ -47,9 +51,14 @@ async fn check_origin(req: Request, next: Next) -> Response {
 struct Access(Option<Extension<boards::SharedRole>>);
 
 impl Access {
-    fn actor(self, name: Option<String>) -> Result<Actor, StoreError> {
+    fn actor(
+        self,
+        name: Option<String>,
+        headers: &HeaderMap,
+        review: &str,
+    ) -> Result<Actor, StoreError> {
         if self.0.is_some() {
-            Actor::reviewer(name)
+            Ok(Actor::reviewer(name)?.with_browser_key(browser_author_key(headers), review))
         } else {
             Actor::author(name)
         }
@@ -103,7 +112,9 @@ async fn create(
 ) -> Result<Json<Thread>, StoreError> {
     let access = Access(role);
     let mut tx = access.write(&app, &board, &id, &headers, false).await?;
-    let peer = role.map(|_| access.actor(input.name.clone())).transpose()?;
+    let peer = role
+        .map(|_| access.actor(input.name.clone(), &headers, &id))
+        .transpose()?;
     // The canvas handoff has its own confirmation and queue.
     input.send_to_agent = false;
     let thread = Store::create_in(&mut tx, &id, input, peer).await?;
@@ -121,7 +132,7 @@ async fn reply(
 ) -> Result<Json<Reply>, StoreError> {
     let access = Access(role);
     let mut tx = access.write(&app, &board, &id, &headers, false).await?;
-    let actor = access.actor(input.name)?;
+    let actor = access.actor(input.name, &headers, &id)?;
     let (reply, changed) = Store::reply_in(
         &mut tx,
         &id,
@@ -155,6 +166,39 @@ async fn attach(
     Ok(Json(thread))
 }
 
+pub(super) fn shared_deletion(
+    role: boards::SharedRole,
+    headers: &HeaderMap,
+    review: &str,
+) -> ThreadDeletion {
+    if role.0 == ArtifactRole::Viewer {
+        ThreadDeletion::default()
+    } else {
+        ThreadDeletion::browser(browser_author_key(headers), review, false)
+    }
+}
+
+async fn delete_thread_content(
+    State(app): State<App>,
+    Path((board, id, thread)): Path<(String, String, String)>,
+    role: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
+    Json(input): Json<DeleteThreadContent>,
+) -> Result<StatusCode, StoreError> {
+    let mut tx = Access(role)
+        .write(&app, &board, &id, &headers, false)
+        .await?;
+    let access = role.map_or_else(ThreadDeletion::local_author, |Extension(role)| {
+        shared_deletion(role, &headers, &id)
+    });
+    let changed = Store::delete_thread_content_in(&mut tx, &id, &thread, input, access).await?;
+    tx.commit().await?;
+    if changed {
+        let _ = app.updates.send(id);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn lifecycle(
     State(app): State<App>,
     Path((board, id, thread, action)): Path<(String, String, String, String)>,
@@ -169,7 +213,7 @@ async fn lifecycle(
     };
     let access = Access(role);
     let mut tx = access.write(&app, &board, &id, &headers, true).await?;
-    let actor = access.actor(input.name)?;
+    let actor = access.actor(input.name, &headers, &id)?;
     let (thread, changed) =
         Store::lifecycle_in(&mut tx, &id, &thread, state, actor, input.if_status_version).await?;
     tx.commit().await?;

@@ -19,10 +19,10 @@ import { ReviewToolbar, statusText } from './review-toolbar'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
 import { canWrite as localCanWrite, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
-import type { Thread } from './use-review'
+import type { ReviewDeletion, Thread } from './use-review'
 
 type View = { page: 'closed' | 'list' | 'compose' } |
-  { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement', thread: string }
+  { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement' | 'delete', thread: string }
 type Undo = { thread: string, previous: Filter, current: Filter, version: number }
 const emptySpace: PreviewSpace = { width: 0, height: 0, covers: [] }
 const phoneLayout = '(max-width: 850px), (pointer: coarse) and (max-height: 500px)'
@@ -176,7 +176,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }, [onObserve, preview, review])
   const ready = !preview.closed && preview.phase.state === 'ready'
   const drawer = enabled && ((view.page === 'list' && !!review) || view.page === 'compose' ||
-    !!thread && (view.page === 'conversation' || view.page === 'replace'))
+    !!thread && (view.page === 'conversation' || view.page === 'replace' || view.page === 'delete'))
   const inspecting = preview.mode !== 'browse'
   const showIdentity = enabled && !session && !guest && !readOnly && !embedded?.shared &&
     !!review && identity.editing && view.page === 'closed' && !inspecting
@@ -350,6 +350,17 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     }
   }, [account, embedded, enabled, canWrite, canManageThreads, canManageAccess, inspecting, managingAccess, preview, view])
 
+  useLayoutEffect(() => {
+    if (!enabled || !review || !selected) return
+    if (!thread) {
+      if (view.page === 'pick-replacement') preview.changeMode('browse', false)
+      setView({ page: 'list' })
+      setNotice('Thread was deleted.')
+    } else if (view.page === 'delete' && !thread.can_delete_thread) {
+      setView({ page: 'conversation', thread: selected })
+    }
+  }, [enabled, review, selected, thread, view.page, preview])
+
   function focusToolbar(preferThreads: boolean) {
     const control = !controlsOpen ? expandButton.current :
       preferThreads || !canPick ? threadsButton.current : inspectButton.current
@@ -485,6 +496,42 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     }
   }
 
+  async function deleteContent(thread: Thread, input: ReviewDeletion) {
+    if (mutation.current || (input.kind === 'thread' ? !thread.can_delete_thread : !canWrite)) return
+    mutation.current = true
+    setPending(true)
+    setNotice('')
+    try {
+      const response = await write('/threads/' + encodeURIComponent(thread.thread) + '/delete', input)
+      if (response.status === 409) {
+        setNotice('The conversation changed. Check the message count and try again.')
+        await refresh().catch(reportUnavailable)
+        return
+      }
+      if (response.status === 403 || response.status === 404) {
+        setNotice(response.status === 403 ? 'You no longer have permission to delete this.' : 'This message or thread was deleted.')
+        await refresh().catch(reportUnavailable)
+        return
+      }
+      if (!response.ok) throw Error()
+      if (input.kind === 'thread') {
+        setUndo(current => current?.thread === thread.thread ? undefined : current)
+        setView(current => current.page === 'delete' && current.thread === thread.thread ? { page: 'list' } : current)
+      }
+      setNotice(input.kind === 'thread' ? 'Thread deleted.' : 'Message deleted.')
+      await refresh().catch(reportUnavailable)
+      if (input.kind !== 'thread' && priorView.current.page === 'conversation' &&
+          priorView.current.thread === thread.thread && !document.activeElement?.closest('[data-ui]')) {
+        heading.current?.focus({ preventScroll: true })
+      }
+    } catch {
+      setNotice('Could not confirm deletion. Try again.')
+    } finally {
+      mutation.current = false
+      setPending(false)
+    }
+  }
+
   function copyReference(reference: string) {
     void (async () => {
       try {
@@ -498,7 +545,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }
 
   function goBack() {
-    if (view.page === 'replace' && thread) {
+    if ((view.page === 'replace' || view.page === 'delete') && thread) {
       setReplacement(null)
       setNotice('')
       setView({ page: 'conversation', thread: thread.thread })
@@ -522,6 +569,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   } : view.page === 'replace' && thread ? {
     page: 'replace' as const, thread, pick: validReplacement, pending, canPick,
     onPick: () => startReplacement(thread), onConfirm: () => void confirmAttachment(thread),
+  } : view.page === 'delete' && thread ? {
+    page: 'delete' as const, count: thread.replies.length + 1, pending,
+    onCancel: goBack,
+    onConfirm: () => void deleteContent(thread, { kind: 'thread', message_count: thread.replies.length + 1 }),
   } : view.page === 'conversation' && review && thread ? {
     page: 'conversation' as const, thread, review, replies, pending, canReplace: canPick && canManageThreads,
     manualReference: manualReference === thread.thread, onCopy: copyReference,
@@ -531,6 +582,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     },
     onReplace: () => startReplacement(thread),
     onLifecycle: () => void lifecycle(thread, thread.lifecycle === 'open' ? 'resolved' : 'open'),
+    onDeleteThread: thread.can_delete_thread ? () => {
+      setNotice('')
+      setView({ page: 'delete', thread: thread.thread })
+    } : undefined,
+    onDeleteMessage: canWrite ? (id?: string) => void deleteContent(thread, id ? { kind: 'reply', id } : { kind: 'comment' }) : undefined,
   } : null
 
   function onEscape(event: React.KeyboardEvent) {
