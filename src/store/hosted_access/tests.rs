@@ -1087,7 +1087,11 @@ async fn board_event_stream_requires_current_access() {
     let board: Value = http
         .post("/api/boards")
         .bearer_auth(&owner)
-        .json(&json!({"title":"Live canvas"}))
+        .json(&json!({"title":"Live canvas","objects":[
+            {"id":"preview","kind":"artifact","x":0,"y":0,"w":300,"h":200,"review":f.id},
+            {"id":"mark","kind":"rect","x":10,"y":20,"w":30,"h":40,"anchor":"preview"},
+            {"id":"note","kind":"note","x":500,"y":20,"w":100,"h":80,"text":"Shared"}
+        ]}))
         .send()
         .await
         .unwrap()
@@ -1098,6 +1102,7 @@ async fn board_event_stream_requires_current_access() {
         .unwrap();
     let path = format!("/api/boards/{}", board["id"].as_str().unwrap());
     let events = format!("{path}/events");
+    let presence = format!("{path}/presence");
     assert_eq!(
         http.get(&events)
             .bearer_auth(&member)
@@ -1129,18 +1134,30 @@ async fn board_event_stream_requires_current_access() {
         String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("data: refresh")
     );
     assert_eq!(
-        http.post(&format!("{path}/presence"))
+        http.post(&presence)
             .bearer_auth(&member)
-            .json(&json!({"session":"viewer","name":"spoofed","agent":false}))
+            .json(&json!({"session":"viewer","name":"spoofed","agent":false,
+                "selection":["preview","mark","note","unknown"]}))
             .send()
             .await
             .unwrap()
             .status(),
         200
     );
-    assert!(
-        String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap()).contains("data: refresh")
-    );
+    let update = stream.chunk().await.unwrap().unwrap();
+    assert!(String::from_utf8_lossy(&update).contains("event: presence"));
+    let participants: Value = http
+        .get(&presence)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(participants[0]["selection"], json!(["note"]));
     let snapshot: Value = http
         .get(&path)
         .bearer_auth(&owner)
@@ -1152,6 +1169,10 @@ async fn board_event_stream_requires_current_access() {
         .unwrap();
     assert_eq!(snapshot["presence"][0]["name"], "member");
     assert_eq!(snapshot["presence"][0]["agent"], true);
+    assert_eq!(
+        snapshot["presence"][0]["selection"],
+        json!(["preview", "mark", "note"])
+    );
     assert_eq!(
         http.post(&format!("{path}/access"))
             .bearer_auth(&owner)
@@ -1175,6 +1196,85 @@ async fn board_event_stream_requires_current_access() {
         .await
         .unwrap();
     assert_eq!(snapshot["presence"], json!([]));
+    assert_eq!(
+        http.get(&presence)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let participants: Value = http
+        .get(&presence)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(participants, json!([]));
+}
+
+#[tokio::test]
+async fn board_deferred_previews_use_independent_tickets_and_check_access() {
+    let f = Fixture::new().await;
+    let http = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let outsider = cli(&f.store, "outsider").await;
+    let review = format!("/api/reviews/{}", f.id);
+    let deferred = format!("{review}?defer_preview=true");
+    let state: Value = http
+        .get(&deferred)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let path = format!("/preview/{}/{}", f.artifact, f.rev);
+    assert_eq!(
+        state["preview"],
+        format!("https://preview.example.org{path}")
+    );
+    assert_eq!(
+        http.get(&deferred)
+            .bearer_auth(&outsider)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let mut urls = Vec::new();
+    for _ in 0..2 {
+        let ticket: Value = http
+            .post(&format!("{review}/preview-ticket"))
+            .bearer_auth(&owner)
+            .json(&json!({ "revision": f.rev }))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        urls.push(url::Url::parse(ticket["url"].as_str().unwrap()).unwrap());
+    }
+    assert_ne!(urls[0], urls[1]);
+    let mut tx = f.store.access_tx().await.unwrap();
+    for url in urls {
+        assert_eq!(url.path(), path);
+        let proof = url.query().unwrap().strip_prefix("ticket=").unwrap();
+        consume_ticket(&mut tx, &f.artifact, &f.rev, proof)
+            .await
+            .unwrap();
+    }
 }
 
 #[tokio::test]

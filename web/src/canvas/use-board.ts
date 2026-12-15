@@ -4,10 +4,13 @@ import { hostedWrite } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
 import { requestId } from '../request-id'
 import { confirmedCreation, useBoardDrafts } from './board-drafts'
-import { applyChanges, rebaseThread, sameObject, validBoard } from './model'
+import { applyChanges, rebaseThread, sameObject, validBoard, validPresence } from './model'
 import type { Board, CanvasObject, Change, Presence } from './model'
 
-const pollDelay = 650
+const pollDelay = 2000
+const presencePollDelay = 650
+const presenceInterval = 160
+const connectedPollDelay = 8000
 const retryDelay = 2200
 const historyLimit = 60
 
@@ -21,9 +24,11 @@ function localWrite(path: string, payload: object, signal?: AbortSignal) {
   })
 }
 
-export function useBoard(id: string, capture: boolean, session?: Session, onSessionEnded?: () => void) {
+export function useBoard(id: string, capture: boolean, session?: Session, onSessionEnded?: () => void,
+  onAccessChanged?: () => void) {
   const api = '/api/boards/' + encodeURIComponent(id)
   const [{ board, savedImages }, setSnapshot] = useState<{ board?: Board, savedImages: Set<string> }>(() => ({ savedImages: new Set() }))
+  const [participants, setParticipants] = useState<Presence[]>([])
   const [online, setOnline] = useState(true)
   const drafts = useBoardDrafts(draftStorageKey(session?.user.id))
   const [notice, setNotice] = useState('')
@@ -39,6 +44,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   const [presenceId] = useState(requestId)
   const presence = useRef<Presence>({ session: presenceId })
   const sessionEnded = useEffectEvent(() => onSessionEnded?.())
+  const accessChanged = useEffectEvent(() => onAccessChanged?.())
 
   function publish() {
     const current = base.current
@@ -62,11 +68,73 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     let source: EventSource | undefined
     let running = false
     let repeated = false
+    let checkAccess = false
+    let presenceTimer = 0
+    let presenceReading = false
+    let presencePending = false
+    let presenceStarted = -Infinity
+    let presenceKey = ''
+
+    function publishParticipants(next: Presence[]) {
+      const others = next.filter(person => person.session !== presenceId)
+      const key = JSON.stringify(others)
+      if (key !== presenceKey) {
+        presenceKey = key
+        setParticipants(others)
+      }
+    }
+
+    function connected() {
+      return source?.readyState === EventSource.OPEN
+    }
+
+    function schedulePresence() {
+      if (capture || signal.aborted || !base.current) return
+      if (presenceReading) {
+        presencePending = true
+        return
+      }
+      clearTimeout(presenceTimer)
+      presenceTimer = window.setTimeout(syncPresence, Math.max(0, presenceStarted + presenceInterval - performance.now()))
+    }
+
+    async function syncPresence() {
+      if (signal.aborted || !base.current) return
+      presenceReading = true
+      presenceStarted = performance.now()
+      try {
+        const response = await fetch(api + '/presence', {
+          headers: shareHeaders(), cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+        })
+        if ([401, 403, 404].includes(response.status)) {
+          if (!signal.aborted) {
+            publishParticipants([])
+            revalidate()
+          }
+          return
+        }
+        if (!response.ok) return
+        const next: unknown = await response.json()
+        if (!signal.aborted && base.current && Array.isArray(next) && next.every(validPresence)) {
+          publishParticipants(next)
+        }
+      } catch {
+        // Keep the last presence on a transport failure and retry independently.
+      } finally {
+        presenceReading = false
+        if (!signal.aborted && base.current) {
+          if (presencePending) schedulePresence()
+          else presenceTimer = window.setTimeout(syncPresence, connected() ? connectedPollDelay : presencePollDelay)
+        }
+        presencePending = false
+      }
+    }
 
     function deny(status: number) {
       drafts.clear()
       queue.current = []
       base.current = undefined
+      publishParticipants([])
       publish()
       setAccess(status === 401 ? 'Sign in to open this board.' : 'This board is unavailable.')
       if (status === 401) sessionEnded()
@@ -74,6 +142,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
     async function snapshot() {
       const response = await fetch(api, { headers: shareHeaders(), cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
+      if (signal.aborted) return
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         deny(response.status)
         return
@@ -81,6 +150,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       if (!response.ok) throw Error('Board unavailable')
       const next: unknown = await response.json()
       if (!validBoard(next) || next.id !== id) throw Error('Board unavailable')
+      if (signal.aborted) return
+      const initial = !base.current
       if (!capture && next.role === 'viewer') {
         drafts.clear()
         queue.current = []
@@ -88,6 +159,10 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         drafts.restore(next)
       }
       base.current = next
+      if (initial) {
+        publishParticipants(next.presence)
+        schedulePresence()
+      }
       publish()
       setAccess('')
     }
@@ -100,9 +175,12 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       }
       running = true
       clearTimeout(timer)
-      let delay = source?.readyState === EventSource.OPEN ? 8000 : pollDelay
+      let delay = connected() ? connectedPollDelay : pollDelay
       try {
-        if (!base.current || !queue.current.length) await snapshot()
+        if (!base.current || !queue.current.length || checkAccess) {
+          checkAccess = false
+          await snapshot()
+        }
         for (let patch = queue.current[0]; patch && base.current; patch = queue.current[0]) {
           const current = base.current
           const objects = new Map(current.objects.map(object => [object.id, object]))
@@ -163,22 +241,38 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
 
     wake.current = () => void sync()
+    function reconnect() {
+      void sync()
+      schedulePresence()
+    }
+    function revalidate() {
+      checkAccess = true
+      accessChanged()
+      void sync()
+    }
     if (!capture && !shared) {
       source = new EventSource(api + '/events')
+      source.onopen = schedulePresence
       source.onmessage = wake.current
-      source.addEventListener('revoked', wake.current)
-      source.onerror = wake.current
+      source.addEventListener('presence', schedulePresence)
+      source.addEventListener('access', () => {
+        revalidate()
+        schedulePresence()
+      })
+      source.addEventListener('revoked', revalidate)
+      source.onerror = reconnect
     }
-    window.addEventListener('online', wake.current)
+    window.addEventListener('online', reconnect)
     void sync()
     return () => {
       source?.close()
-      window.removeEventListener('online', wake.current)
+      window.removeEventListener('online', reconnect)
       wake.current = () => {}
       controller.abort()
       clearTimeout(timer)
+      clearTimeout(presenceTimer)
     }
-  }, [api, capture, id, session])
+  }, [api, capture, id, presenceId, session])
 
   useEffect(() => {
     if (capture || !board?.role) return
@@ -203,7 +297,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         busy = false
       }
     }
-    const timer = window.setInterval(sync, 160)
+    const timer = window.setInterval(sync, presenceInterval)
     void sync()
     function leave() {
       void fetch(path, {
@@ -281,7 +375,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   }
 
   return {
-    board, savedImages, online, pending, access, notice, history, update, travel, presenceId, refresh: () => wake.current(),
+    board, savedImages, online, pending, access, notice, history, update, travel, presenceId, participants, refresh: () => wake.current(),
     editDraft: drafts.edit, readDraft: drafts.readEdit,
     drafts: drafts.recovered, dismissDraft: drafts.dismiss, recover: drafts.recover,
     setNotice, reportConflict: () => setNotice('Someone changed these objects during your edit.'),

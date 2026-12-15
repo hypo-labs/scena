@@ -88,7 +88,7 @@ function validObject(value: unknown): value is CanvasObject {
     (value.resolved === undefined || typeof value.resolved === 'boolean')
 }
 
-function validPresence(value: unknown): value is Presence {
+export function validPresence(value: unknown): value is Presence {
   return isRecord(value) && typeof value.session === 'string' &&
     (value.name === undefined || typeof value.name === 'string') &&
     (value.agent === undefined || typeof value.agent === 'boolean') &&

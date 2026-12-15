@@ -64,7 +64,10 @@ fn shared_routes() -> Router<Arc<BoardServer>> {
         )
         .route("/api/boards/{id}/images/{digest}", get(images::load))
         .route("/api/boards/{id}", get(snapshot).post(mutate))
-        .route("/api/boards/{id}/presence", axum::routing::post(presence))
+        .route(
+            "/api/boards/{id}/presence",
+            get(read_presence).post(presence),
+        )
         .route(
             "/api/boards/{id}/requests",
             axum::routing::post(requests::send).layer(DefaultBodyLimit::max(24 * 1024)),
@@ -104,6 +107,7 @@ fn board_server(mode: Mode) -> Arc<BoardServer> {
 pub(super) struct PresenceRooms {
     rooms: Arc<Mutex<HashMap<String, HashMap<String, Connection>>>>,
     events: broadcast::Sender<Signal>,
+    updates: broadcast::Sender<String>,
     slots: super::hosted_access::StreamSlots,
 }
 
@@ -118,6 +122,7 @@ impl Default for PresenceRooms {
         Self {
             rooms: Arc::default(),
             events: broadcast::channel(128).0,
+            updates: broadcast::channel(128).0,
             slots: super::hosted_access::StreamSlots::default(),
         }
     }
@@ -145,7 +150,7 @@ impl PresenceRooms {
                 }
             }
             if previous != entries.len() || listener_expired {
-                let _ = self.events.send(Signal::Changed(id.to_owned()));
+                let _ = self.updates.send(id.to_owned());
             }
             !entries.is_empty()
         });
@@ -286,7 +291,9 @@ async fn snapshot(
     if let Some(role) = client.1 {
         snapshot.role = role;
     }
-    let presence = app.visible_presence(&mut tx, &snapshot).await?;
+    let presence = app
+        .visible_presence(&mut tx, &id, client.0.as_ref(), Some(&snapshot.objects))
+        .await?;
     Ok(Json(Board { snapshot, presence }))
 }
 
@@ -299,7 +306,9 @@ async fn mutate(
     let mut tx = client.write(&app).await?;
     let version = input.version;
     let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input, client.1).await?;
-    let presence = app.visible_presence(&mut tx, &snapshot).await?;
+    let presence = app
+        .visible_presence(&mut tx, &id, client.0.as_ref(), Some(&snapshot.objects))
+        .await?;
     tx.commit().await.map_err(StoreError::from)?;
     if snapshot.summary.version != version {
         app.notify(&id);
@@ -525,37 +534,31 @@ impl BoardServer {
     async fn visible_presence(
         &self,
         conn: &mut sqlx::SqliteConnection,
-        snapshot: &db::Snapshot,
+        board: &str,
+        principal: Option<&Principal>,
+        objects: Option<&[db::Object]>,
     ) -> Result<Vec<Presence>> {
         let connections: Vec<_> = self
             .presence
             .rooms
             .lock()
             .expect("board presence lock")
-            .get(&snapshot.summary.id)
+            .get(board)
             .into_iter()
             .flat_map(HashMap::values)
             .filter(|entry| entry.updated.elapsed() < PRESENCE_TTL)
             .cloned()
             .collect();
-        let visible: HashSet<_> = snapshot
-            .objects
-            .iter()
-            .map(|object| object.id.as_str())
-            .collect();
         let mut presence = Vec::new();
         for mut entry in connections {
             if entry.principal.is_some() {
-                match db::authorize(conn, entry.principal.as_ref(), &snapshot.summary.id).await {
+                match db::authorize(conn, entry.principal.as_ref(), board).await {
                     Ok(_) => {}
                     Err(
                         StoreError::NotFound | StoreError::Forbidden | StoreError::Unauthorized,
                     ) => continue,
                     Err(error) => return Err(error.into()),
                 }
-            }
-            if let Some(selection) = &mut entry.participant.selection {
-                selection.retain(|id| visible.contains(id.as_str()));
             }
             // A heartbeat is not evidence that the agent is still doing work.
             if entry.participant.agent == Some(true)
@@ -568,9 +571,36 @@ impl BoardServer {
             entry.participant.listening = entry.listening().then_some(true);
             presence.push(entry.participant);
         }
+        if presence
+            .iter()
+            .any(|person| person.selection.as_ref().is_some_and(|ids| !ids.is_empty()))
+        {
+            let visible: HashSet<_> = match objects {
+                Some(objects) => objects.iter().map(|object| object.id.clone()).collect(),
+                None => db::visible_object_ids(conn, principal, board).await?,
+            };
+            for person in &mut presence {
+                if let Some(selection) = &mut person.selection {
+                    selection.retain(|id| visible.contains(id));
+                }
+            }
+        }
         presence.sort_unstable_by(|left, right| left.session.cmp(&right.session));
         Ok(presence)
     }
+}
+
+async fn read_presence(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<Presence>>> {
+    let mut tx = client.read(&app).await?;
+    db::authorize(&mut tx, client.0.as_ref(), &id).await?;
+    Ok(Json(
+        app.visible_presence(&mut tx, &id, client.0.as_ref(), None)
+            .await?,
+    ))
 }
 
 async fn presence(
@@ -614,7 +644,7 @@ async fn apply_presence(
         Mode::Authenticated(_) => false,
     };
     if app.update_presence(id.clone(), client.0, local_owner, listening, update)? {
-        app.notify(&id);
+        let _ = app.presence.updates.send(id);
     }
     Ok(StatusCode::OK)
 }
@@ -625,6 +655,7 @@ struct Subscription {
     id: String,
     access: db::BoardAccess,
     events: broadcast::Receiver<Signal>,
+    presence: broadcast::Receiver<String>,
     shutdown: watch::Receiver<bool>,
     periodic: tokio::time::Interval,
     first: bool,
@@ -638,6 +669,7 @@ async fn events(
     Path(id): Path<String>,
 ) -> Result<Response> {
     let events = app.presence.events.subscribe();
+    let presence = app.presence.updates.subscribe();
     let shutdown = app.shutdown();
     let mut tx = client.read(&app).await?;
     let access = db::authorize(&mut tx, client.0.as_ref(), &id).await?;
@@ -657,6 +689,7 @@ async fn events(
         id,
         access,
         events,
+        presence,
         shutdown,
         periodic,
         first: true,
@@ -690,6 +723,11 @@ impl Subscription {
                     self.app.presence.expire();
                     false
                 }
+                presence = self.presence.recv() => match presence {
+                    Ok(id) if id != self.id => continue,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                    _ => return Some(Event::default().event("presence").data("refresh")),
+                },
                 message = self.events.recv() => match message {
                     Ok(Signal::Changed(id)) if id == self.id => return Some(refresh()),
                     Ok(Signal::Changed(_)) => continue,
@@ -707,7 +745,7 @@ impl Subscription {
             match db::authorize(&mut tx, self.client.0.as_ref(), &self.id).await {
                 Ok(access) if invalidate || access != self.access => {
                     self.access = access;
-                    return Some(refresh());
+                    return Some(refresh().event("access"));
                 }
                 Ok(_) => continue,
                 Err(StoreError::NotFound | StoreError::Forbidden | StoreError::Unauthorized) => {

@@ -2639,6 +2639,31 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         let (_, body) = request(peer, "GET", &api, peer, &headers);
         let state: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["role"], role);
+        let presence = format!("{api}/presence");
+        let (status, _) = request(peer, "GET", &presence, peer, "");
+        assert!(status.starts_with("HTTP/1.1 403"));
+        let (status, _) = request(
+            peer,
+            "GET",
+            "/api/boards/another-board/presence",
+            peer,
+            &headers,
+        );
+        assert!(status.starts_with("HTTP/1.1 404"));
+        let (status, _) = request_body(
+            peer,
+            "POST",
+            &presence,
+            peer,
+            &headers,
+            &json!({"session":role,"selection":[state["objects"][0]["id"]]}).to_string(),
+        );
+        assert!(status.starts_with("HTTP/1.1 200"));
+        let (status, body) = request(peer, "GET", &presence, peer, &headers);
+        assert!(status.starts_with("HTTP/1.1 200"));
+        let participants: Vec<Value> = serde_json::from_str(&body).unwrap();
+        let sender = participants.iter().find(|p| p["session"] == role).unwrap();
+        assert_eq!(sender["selection"], json!([state["objects"][0]["id"]]));
         let requests = format!("{api}/requests");
         let (status, _) = request_body(
             peer,

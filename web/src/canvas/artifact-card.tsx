@@ -1,9 +1,13 @@
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, useEffect, useEffectEvent } from 'react'
 import { ExternalLink, Maximize2, MessageSquarePlus, Play, Square } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
+import { authenticated } from '../access/hosted-api'
 import type { Role, Session } from '../access/hosted-api'
+import type { BoardReviewSync } from '../review/board-review-sync'
 import { ReviewSurface } from '../review/review-app'
 import { hosted, useReview } from '../review/use-review'
+import type { Snapshot } from '../review/use-review'
+import { intersects } from './geometry'
 import type { Bounds, CanvasObject } from './model'
 import { boardReviewHeaders, local, shared } from './share'
 import './review-embed.css'
@@ -11,10 +15,13 @@ import './review-embed.css'
 const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable' | 'deferred', revision?: string, displayedRevision?: string }
 
-export function ArtifactCard({ object, bounds, capture, active, selected, boardId, boardRole, scale, session, clipped,
+export function ArtifactCard({ object, bounds, viewport, focusMode, capture, active, selected, boardId, boardRole, scale, session, clipped, reads,
   commentRequest, onActivate, onFocus, onComment, onPhase, onSendReview, agentRequest, children }: {
   object: CanvasObject
   bounds: Bounds
+  viewport: Bounds
+  focusMode: boolean
+  reads: BoardReviewSync<Snapshot>
   capture: boolean
   active: boolean
   selected: boolean
@@ -32,14 +39,20 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
   onPhase: (id: string, status: ArtifactStatus) => void
   children?: React.ReactNode
 }) {
-  const [phase, setPhase] = useState<ArtifactStatus['phase']>('loading')
+  const [status, setStatus] = useState<ArtifactStatus>({ phase: 'loading' })
   const observations = useRef<((data: unknown) => void) | null>(null)
   const headers = useCallback(() => boardReviewHeaders(object.review ?? ''), [object.review])
   const authorized = !local || !!headers().Authorization
+  const inView = !focusMode && clipped !== null && intersects(clipped ?? bounds, viewport)
+  const priority = capture ? 'capture' : active ? 'active' : inView ? 'visible' : 'offscreen'
   const state = useReview(data => observations.current?.(data), session, {
-    id: boardId, review: object.review ?? '', headers, shared, capture, active,
+    id: boardId, review: object.review ?? '', headers, shared, capture, active, priority, reads,
+    readKey: capture && authenticated ? 'capture:' + object.id : object.review ?? '',
   })
   const review = state.review
+  const phase = priority === 'offscreen' && !review && status.phase === 'loading' ? 'deferred' : status.phase
+  const reportPhase = useEffectEvent(() => onPhase(object.id, { phase, revision: status.revision }))
+  useEffect(() => { reportPhase() }, [phase, status.revision])
   const title = review?.title || object.text || 'HTML preview'
   const allowed = hosted && session ? review?.capabilities?.comment === true : boardRole === 'editor' || boardRole === 'commenter'
   const canComment = !capture && allowed && !!review && authorized
@@ -69,12 +82,12 @@ export function ArtifactCard({ object, bounds, capture, active, selected, boardI
         <ReviewSurface state={state} onObserve={observations} embedded={{
           id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
           commentRequest, scale, onSendReview, agentRequest, onPhase: next => {
-            setPhase(next)
-            onPhase(object.id, { phase: next, revision: review?.revision })
+            setStatus(previous => previous.phase === next && previous.revision === review?.revision
+              ? previous : { phase: next, revision: review?.revision })
           },
         }} />
         {!active && phase !== 'ready' && <div className="canvas-artifact-placeholder" role="status">
-          {phase === 'loading' ? 'Loading preview…' : 'Preview unavailable'}
+          {phase === 'unavailable' ? 'Preview unavailable' : 'Loading preview…'}
         </div>}
         {children}
       </div>

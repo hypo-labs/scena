@@ -22,6 +22,8 @@ import type { Camera, CanvasObject, Point } from './model'
 import { tools } from './tools'
 import type { Tool } from './tools'
 import { useBoard } from './use-board'
+import { BoardReviewSync } from '../review/board-review-sync'
+import type { Snapshot } from '../review/use-review'
 import { useCanvasGestures } from './use-canvas-gestures'
 import type { Attachment } from './use-canvas-gestures'
 import { LiveContext } from './live-context'
@@ -54,7 +56,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   id: string, session?: Session, onSessionEnded?: () => void
 }) {
   const { theme } = useReviewTheme()
-  const sync = useBoard(id, capture, session, onSessionEnded)
+  const [reviewReads] = useState(() => new BoardReviewSync<Snapshot>())
+  const sync = useBoard(id, capture, session, onSessionEnded, () => reviewReads.revalidate())
   const { board } = sync
   const source = board?.objects ?? empty
   const canEdit = !capture && board?.role === 'editor'
@@ -86,11 +89,24 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const sourceMap = new Map(source.map(object => [object.id, object]))
   const focused = focus && focus === openPreview && sourceMap.has(focus)
   const selected = selection.filter(id => sourceMap.has(id))
-  const collaborators = board?.presence.filter(person => person.session !== sync.presenceId) ?? []
+  const collaborators = board ? sync.participants : []
   const followed = collaborators.find(person => person.session === follow)
   const followingView = followed && viewFor(followed, sourceMap, size.w, size.h)
   const view = followingView ?? camera
   const name = session?.user.name || session?.user.email || 'Reviewer ' + sync.presenceId.slice(0, 4)
+  useEffect(() => {
+    if (capture) return
+    function revalidate() {
+      if (!document.hidden) reviewReads.revalidate()
+    }
+    document.addEventListener('visibilitychange', revalidate)
+    window.addEventListener('online', revalidate)
+    return () => {
+      document.removeEventListener('visibilitychange', revalidate)
+      window.removeEventListener('online', revalidate)
+    }
+  }, [reviewReads])
+
   const activeTool = tool === 'thread' && !canComment || tool !== 'select' && tool !== 'hand' && tool !== 'thread' && !canEdit
     ? 'select' : tool
 
@@ -619,7 +635,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         {!clean && <MarkLayer objects={displayed} byId={byId} moving={new Set(overrides.keys())} draft={gestures.markDraft} staleRevision={staleRevision} />}
         {visibleArtifacts.map(object => <ArtifactCard clipped={clipFor(object) ? clippedBounds(object, byId) ?? null : undefined}
           key={object.id + (object.review ?? '')} object={object}
-          bounds={worldBounds(object, byId)} capture={capture} boardId={id} boardRole={board?.role}
+          bounds={worldBounds(object, byId)} viewport={captureBounds} reads={reviewReads} focusMode={!!focused}
+          capture={capture} boardId={id} boardRole={board?.role}
           session={session} scale={view.zoom} commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
           onSendReview={canComment ? (threadId, text, opener) => {
             const reference = 'Review thread ' + object.review + '/' + threadId + '\n'

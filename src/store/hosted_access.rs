@@ -850,9 +850,14 @@ pub(crate) async fn snapshot(
     id: &str,
     c: &Capabilities,
     origin: &str,
+    defer_preview: bool,
 ) -> Result<Value> {
     let mut review = snapshot_in(conn, id).await?;
-    review.preview = ticket(conn, p, id, Some(&review.revision), origin).await?;
+    review.preview = if defer_preview {
+        format!("{origin}{}", review.preview)
+    } else {
+        ticket(conn, p, id, Some(&review.revision), origin).await?
+    };
     let title: String = sqlx::query_scalar(
         "SELECT COALESCE(title,'Untitled artifact') FROM registrations WHERE review=?",
     )

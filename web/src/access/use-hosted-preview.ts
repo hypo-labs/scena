@@ -18,16 +18,22 @@ export function useHostedPreview(review: string | undefined, session: Session | 
       setTicket({ generation, url: initialTicket })
       return
     }
-    void (async () => {
+    let retry = 0
+    const requestTicket = async () => {
       try {
         const url = await loadPreviewTicket('/api/reviews/' + encodeURIComponent(review), session, revision, path, controller.signal)
         if (!controller.signal.aborted) setTicket({ generation, url })
       } catch (error) {
         if (controller.signal.aborted) return
         if (error instanceof HostedError && [401, 403, 404].includes(error.status)) accessChanged()
+        else retry = window.setTimeout(requestTicket, 2000)
       }
-    })()
-    return () => controller.abort()
+    }
+    void requestTicket()
+    return () => {
+      controller.abort()
+      clearTimeout(retry)
+    }
   }, [review, session, revision, path, generation])
   return path && ticket?.generation === generation ? ticket.url : undefined
 }

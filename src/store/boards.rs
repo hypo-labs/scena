@@ -138,15 +138,17 @@ pub(crate) fn coordinate(value: f64) -> bool {
 }
 
 impl Object {
-    fn references(&self) -> impl Iterator<Item = &str> {
+    fn links(&self) -> [Option<&str>; 4] {
         [
             self.anchor.as_deref(),
             self.frame.as_deref(),
             self.from.as_deref(),
             self.to.as_deref(),
         ]
-        .into_iter()
-        .flatten()
+    }
+
+    fn references(&self) -> impl Iterator<Item = &str> {
+        self.links().into_iter().flatten()
     }
 
     fn valid(&self) -> bool {
@@ -364,16 +366,96 @@ async fn objects(conn: &mut SqliteConnection, id: &str) -> Result<Vec<Object>> {
         .collect::<serde_json::Result<_>>()?)
 }
 
+struct ObjectAccess<'a> {
+    id: &'a str,
+    review: Option<&'a str>,
+    links: [Option<&'a str>; 4],
+}
+
 async fn visible_objects(
     conn: &mut SqliteConnection,
     principal: Option<&Principal>,
     objects: &[Object],
 ) -> Result<HashSet<String>> {
+    visible_ids(
+        conn,
+        principal,
+        objects
+            .iter()
+            .map(|object| ObjectAccess {
+                id: &object.id,
+                review: object.review.as_deref(),
+                links: object.links(),
+            })
+            .collect(),
+    )
+    .await
+}
+
+pub(crate) async fn visible_object_ids(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    board: &str,
+) -> Result<HashSet<String>> {
+    if principal.is_none() {
+        return Ok(
+            sqlx::query_scalar("SELECT id FROM board_objects WHERE board_id=?")
+                .bind(board)
+                .fetch_all(conn)
+                .await?
+                .into_iter()
+                .collect(),
+        );
+    }
+    // Presence needs visibility metadata only, including transitive dependencies.
+    // Skip deserializing geometry, images and discussion messages on this path.
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: String,
+        review: Option<String>,
+        anchor: Option<String>,
+        frame: Option<String>,
+        from_id: Option<String>,
+        to_id: Option<String>,
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, json_extract(object, '$.review') AS review,
+            json_extract(object, '$.anchor') AS anchor, json_extract(object, '$.frame') AS frame,
+            json_extract(object, '$.from') AS from_id, json_extract(object, '$.to') AS to_id
+         FROM board_objects WHERE board_id=?",
+    )
+    .bind(board)
+    .fetch_all(&mut *conn)
+    .await?;
+    visible_ids(
+        conn,
+        principal,
+        rows.iter()
+            .map(|row| ObjectAccess {
+                id: &row.id,
+                review: row.review.as_deref(),
+                links: [
+                    row.anchor.as_deref(),
+                    row.frame.as_deref(),
+                    row.from_id.as_deref(),
+                    row.to_id.as_deref(),
+                ],
+            })
+            .collect(),
+    )
+    .await
+}
+
+async fn visible_ids(
+    conn: &mut SqliteConnection,
+    principal: Option<&Principal>,
+    objects: Vec<ObjectAccess<'_>>,
+) -> Result<HashSet<String>> {
     let mut hidden = HashSet::new();
     if let Some(principal) = principal {
         let mut visible_reviews = HashMap::new();
-        for object in objects {
-            if let Some(review) = &object.review {
+        for object in &objects {
+            if let Some(review) = object.review {
                 if !visible_reviews.contains_key(review) {
                     let visible = match access::authorize(
                         conn,
@@ -390,19 +472,21 @@ async fn visible_objects(
                     visible_reviews.insert(review, visible);
                 }
                 if !visible_reviews[review] {
-                    hidden.insert(object.id.as_str());
+                    hidden.insert(object.id);
                 }
             }
         }
     }
     loop {
         let previous = hidden.len();
-        for object in objects {
+        for object in &objects {
             if object
-                .references()
+                .links
+                .into_iter()
+                .flatten()
                 .any(|reference| hidden.contains(reference))
             {
-                hidden.insert(&object.id);
+                hidden.insert(object.id);
             }
         }
         if previous == hidden.len() {
@@ -411,8 +495,8 @@ async fn visible_objects(
     }
     Ok(objects
         .iter()
-        .filter(|object| !hidden.contains(object.id.as_str()))
-        .map(|object| object.id.clone())
+        .filter(|object| !hidden.contains(object.id))
+        .map(|object| object.id.to_owned())
         .collect())
 }
 

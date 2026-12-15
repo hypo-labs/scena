@@ -175,13 +175,32 @@ async fn list(
     let mut tx = app.store.pool().begin().await?;
     Ok(Json(db::list(&mut tx, &p).await?))
 }
+#[derive(Deserialize)]
+struct SnapshotQuery {
+    #[serde(default)]
+    defer_preview: bool,
+}
+
 async fn snapshot(
     State(app): State<App>,
     Signed(p): Signed,
     Path(id): Path<String>,
+    Query(query): Query<SnapshotQuery>,
 ) -> AccessResult<Json<Value>> {
-    let (mut tx, c) = guarded(&app, &p, &id, Action::View).await?;
-    let result = db::snapshot(&mut tx, &p, &id, &c, &app.preview_origin).await?;
+    let (mut tx, c) = if query.defer_preview {
+        guarded_read(&app, &p, &id, Action::View).await?
+    } else {
+        guarded(&app, &p, &id, Action::View).await?
+    };
+    let result = db::snapshot(
+        &mut tx,
+        &p,
+        &id,
+        &c,
+        &app.preview_origin,
+        query.defer_preview,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(result))
 }

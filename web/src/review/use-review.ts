@@ -4,6 +4,7 @@ import type { Capabilities, Role, Session } from '../access/hosted-api'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import { discardGuestSession, guest, guestHeaders } from './guest-access'
 import type { Target } from '../preview/preview-protocol'
+import type { BoardReviewSync, PreviewPriority, ReviewRead, ReviewWatch } from './board-review-sync'
 
 export type Actor = { role: 'author' | 'agent' | 'reviewer', name?: string, invite_id?: string }
 export const actorRoles: Record<Actor['role'], string> = { author: 'Author', agent: 'Agent', reviewer: 'Reviewer' }
@@ -74,6 +75,19 @@ function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { t
     Array.isArray(value.threads) && value.threads.every(validThread)
 }
 
+function parseSnapshot(value: unknown, reviewId?: string): Snapshot {
+  if (!validSnapshot(value) || (reviewId && value.review !== reviewId)) throw Error('Review unavailable')
+  return { ...value, threads: value.threads.map(thread => ({ ...thread, replies: thread.replies ?? [] })) }
+}
+
+function sameSnapshot(left: Snapshot, right: Snapshot) {
+  return left.version === right.version && left.source_status === right.source_status &&
+    left.revision === right.revision && left.preview === right.preview && left.title === right.title &&
+    left.role === right.role && left.capabilities?.comment === right.capabilities?.comment &&
+    left.capabilities?.edit === right.capabilities?.edit &&
+    left.capabilities?.manage_access === right.capabilities?.manage_access
+}
+
 const api = '/api' + location.pathname
 // The owner supplies a review-scoped capability in the launch URL fragment.
 if (location.pathname.startsWith('/reviews/') && !guest && !authenticated && /^#[0-9a-f]{64}$/.test(location.hash)) {
@@ -90,6 +104,9 @@ export type ReviewWriter = (path: string, payload?: object) => Promise<Response>
 type BoardReview = {
   id: string
   review: string
+  readKey: string
+  reads: BoardReviewSync<Snapshot>
+  priority: PreviewPriority
   shared: boolean
   headers: () => Record<string, string>
   active: boolean
@@ -116,6 +133,11 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
   const writeApi = localBoardId ? '/api/boards/' + encodeURIComponent(localBoardId) +
     '/reviews/' + encodeURIComponent(reviewId!) : snapshotApi
   const boardHeaders = board?.headers
+  const boardReads = board?.reads
+  const boardReadKey = board?.readKey
+  const boardPriority = board?.priority
+  const watch = useRef<ReviewWatch>(undefined)
+  const initialPriority = useEffectEvent(() => boardPriority ?? 'offscreen')
   const sharedBoard = board?.shared
   const activeBoard = board?.active
   const capturingBoard = board?.capture
@@ -147,11 +169,15 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       })
     }
     const response = await hostedWrite(writeApi + path, session, payload ?? {}, 'POST', signal)
-    if (response.status === 401 && !signal.aborted) clearAccess('signed-out')
+    if (response.status === 401 && !signal.aborted) {
+      clearAccess('signed-out')
+      if (boardReadKey) void boardReads?.refresh(boardReadKey, true)
+    }
     return response
-  }, [session, clearAccess, boardHeaders, writeApi])
+  }, [session, clearAccess, boardHeaders, writeApi, boardReads, boardReadKey])
 
   const refresh = useCallback(async (poll = false) => {
+    if (boardReads && boardReadKey) return boardReads.refresh(boardReadKey, true)
     const read = ++lastRead.current
     const signal = AbortSignal.any([inFlight.current.signal, AbortSignal.timeout(5000)])
     const target = guest && poll && version.current !== undefined ? snapshotApi + '?since=' + version.current : snapshotApi
@@ -174,9 +200,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       setConnection('')
       return
     }
-    const next: unknown = await response.json()
-    if (!validSnapshot(next) || (reviewId && next.review !== reviewId)) throw Error()
-    const snapshot: Snapshot = { ...next, threads: next.threads.map(thread => ({ ...thread, replies: thread.replies ?? [] })) }
+    const snapshot = parseSnapshot(await response.json(), reviewId)
     if (session || boardHeaders) {
       if (read < appliedRead.current) return
       appliedRead.current = read
@@ -187,25 +211,52 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     setReview(previous => previous && previous.version > snapshot.version ? previous : snapshot)
     setConnection('')
     return snapshot
-  }, [session, clearAccess, snapshotApi, reviewId, boardHeaders])
+  }, [session, clearAccess, snapshotApi, reviewId, boardHeaders, boardReads, boardReadKey])
 
   useEffect(() => () => { inFlight.current.abort() }, [])
 
   useEffect(() => {
-    if (boardHeaders) {
-      let stopped = false
-      let timer = 0
-      async function refreshBoardReview() {
-        try {
-          await refresh()
-        } catch {
-          if (!stopped) setConnection('Review unavailable')
-        }
-        if (!stopped && !capturingBoard) timer = window.setTimeout(refreshBoardReview, activeBoard ? 1000 : 2000)
-      }
-      void refreshBoardReview()
-      return () => { stopped = true; clearTimeout(timer) }
+    if (!boardReads || !boardReadKey || !boardHeaders) return
+    // Authenticated editing requests a separate single-use preview ticket for each iframe.
+    // CLI capture still uses the snapshot ticket with its injected read credential.
+    const target = session ? snapshotApi + '?defer_preview=true' : snapshotApi
+    async function load(signal: AbortSignal): Promise<ReviewRead<Snapshot>> {
+      const response = await fetch(target, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+        headers: boardHeaders?.(), cache: 'no-store',
+      })
+      if (response.status === 401) return { status: 'signed-out' }
+      if (response.status === 403 || response.status === 404) return { status: 'denied' }
+      if (!response.ok) throw Error('Review unavailable')
+      return { status: 'ready', snapshot: parseSnapshot(await response.json(), reviewId) }
     }
+    const subscription = boardReads.watch(boardReadKey, load, result => {
+      if (result.status === 'ready') {
+        const { snapshot } = result
+        heldAccess.current = true
+        setAccess(undefined)
+        setConnection('')
+        setReview(previous => previous &&
+          (previous.version > snapshot.version || sameSnapshot(previous, snapshot)) ? previous : snapshot)
+      } else if (result.status === 'unavailable') {
+        setConnection('Review unavailable')
+      } else {
+        clearAccess(result.status === 'signed-out' ? 'signed-out' : heldAccess.current ? 'revoked' : 'denied')
+      }
+    }, initialPriority())
+    watch.current = subscription
+    return () => {
+      subscription.stop()
+      watch.current = undefined
+    }
+  }, [boardHeaders, boardReads, boardReadKey, clearAccess, reviewId, session, snapshotApi])
+
+  useEffect(() => {
+    if (boardPriority) watch.current?.prioritize(boardPriority)
+  }, [boardPriority])
+
+  useEffect(() => {
+    if (boardHeaders) return
     if (session && access) return
     if (guest) {
       if (access) return
@@ -282,16 +333,23 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       events.close()
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [refresh, access, session, boardHeaders, activeBoard, capturingBoard])
+  }, [refresh, access, session, boardHeaders])
 
   useEffect(() => {
     if (!activeBoard || capturingBoard || sharedBoard || access) return
-    // Only the active review needs observations. Other cards use polling.
+    // Only the active review needs observations.
     const events = new EventSource(snapshotApi + '/events')
-    const onObservation = (event: MessageEvent<unknown>) => observe(event.data)
-    events.addEventListener('observe', onObservation)
+    const revalidate = () => {
+      if (boardReadKey) void boardReads?.refresh(boardReadKey, true)
+    }
+    events.onmessage = () => {
+      if (boardReadKey) void boardReads?.refresh(boardReadKey)
+    }
+    events.addEventListener('access', revalidate)
+    events.addEventListener('revoked', revalidate)
+    events.addEventListener('observe', (event: MessageEvent<unknown>) => observe(event.data))
     return () => events.close()
-  }, [activeBoard, capturingBoard, sharedBoard, access, snapshotApi])
+  }, [activeBoard, capturingBoard, sharedBoard, access, snapshotApi, boardReads, boardReadKey])
 
   function reportUnavailable() {
     setConnection('Review unavailable')
