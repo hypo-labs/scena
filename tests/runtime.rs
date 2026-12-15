@@ -3038,7 +3038,27 @@ fn board_requests_preserve_selection_and_fifo_across_restart() {
     assert_eq!(listed["requests"][0]["request"], second_ref);
     assert!(listed["requests"][1]["acknowledged_at"].is_string());
     assert_eq!(listed["requests"][1]["status"], "completed");
-    run(&["board", "requests", "fail", second_ref]);
+    for (action, reference) in [
+        ("start", second_ref),
+        ("complete", first_ref),
+        ("ack", first_ref),
+        ("fail", second_ref),
+    ] {
+        assert!(
+            profile
+                .cmd()
+                .env("SCENA_BOARD_SESSION", &session)
+                .args(["board", "requests", action, reference])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        assert_eq!(
+            run(&["board", "read", id])["presence"][0]["busy"],
+            action != "fail"
+        );
+    }
     let failed = run(&["board", "requests", "show", second_ref]);
     assert_eq!(failed["status"], "failed");
     assert!(failed["acknowledged_at"].is_string());

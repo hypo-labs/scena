@@ -369,6 +369,8 @@ struct Presence {
     // Short operations (inspect, edit) can end while a larger request is still active.
     #[serde(skip_serializing)]
     request_active: Option<bool>,
+    #[serde(skip_serializing)]
+    request_id: Option<uuid::Uuid>,
     #[serde(default, skip_serializing)]
     leave: bool,
 }
@@ -418,7 +420,10 @@ impl Presence {
         self.selection = value.selection.or(self.selection.take());
         self.camera = value.camera.or(self.camera.take());
         self.activity = value.activity.or(self.activity.take());
-        self.request_active = value.request_active.or(self.request_active);
+        if value.request_active.is_some() {
+            self.request_id = value.request_id;
+            self.request_active = value.request_active;
+        }
         self.busy = if self.request_active == Some(true) {
             Some(true)
         } else {
@@ -503,6 +508,13 @@ impl BoardServer {
                     connection.participant.request_active = None;
                     connection.participant.busy = None;
                     connection.participant.activity = None;
+                }
+                // A retried completion for a previous request must not clear newer work.
+                if update.request_active == Some(false)
+                    && connection.participant.request_active == Some(true)
+                    && connection.participant.request_id != update.request_id
+                {
+                    return Ok(false);
                 }
                 if update.activity.is_some() {
                     connection.activity_at = timestamp;
