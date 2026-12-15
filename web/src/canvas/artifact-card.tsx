@@ -16,7 +16,8 @@ const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact 
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable' | 'deferred', revision?: string, displayedRevision?: string }
 
 export function ArtifactCard({ object, bounds, viewport, focusMode, capture, active, selected, boardId, boardRole, scale, session, clipped, reads,
-  commentRequest, reviewPanel, onActivate, onFocus, onExitFocus, onFallbackFocus, onComment, onPhase, onSnapshot, onSendReview, agentRequest, children }: {
+  commentRequest, reviewPanel, onActivate, onFocus, onExitFocus, onFallbackFocus, onComment, onPhase, onSnapshot,
+  onSendReview, agentRequest, reviewRequestStatus, children }: {
   object: CanvasObject
   bounds: Bounds
   viewport: Bounds
@@ -48,6 +49,7 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
   onComment?: () => void
   onSendReview?: (thread: string, body: string, opener?: HTMLButtonElement) => void
   agentRequest?: { thread: string, editor: React.ReactNode }
+  reviewRequestStatus?: (thread: string) => React.ReactNode
   onPhase: (id: string, status: ArtifactStatus) => void
   onSnapshot: (id: string, snapshot?: Snapshot) => void
   children?: React.ReactNode
@@ -110,7 +112,7 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
       <div className="canvas-artifact-viewport" style={clipped ? { left: -left, top: -top, width: bounds.w, height: bounds.h } : undefined}>
         {showPreview && <ReviewSurface state={state} onObserve={observations} embedded={{
           id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
-          commentRequest, scale, onSendReview, agentRequest,
+          commentRequest, scale, onSendReview, agentRequest, reviewRequestStatus,
           showPins: !capture && (!focusMode || active), panelOpen: reviewPanel.open, threadRequest: reviewPanel.request,
           overlay: reviewPanel.overlay, panelRight, onOpenPanel: reviewPanel.onOpen, onClosePanel: reviewPanel.onClose, onReveal: reviewPanel.onReveal,
           onReturn: reviewPanel.onReturn, onExitFocus, fallbackFocus: () => interact.current?.focus({ preventScroll: true }),

@@ -36,7 +36,7 @@ type Receipt = {
   canvasThread?: string
   source?: ReviewSource
   selection: string[], region: boolean, sender?: string, id: string, createdAt: string
-  status: keyof typeof progress, message?: string, destination?: string
+  status: RequestStatus, destination: string
 }
 type Selection = { selection: string[], region?: Bounds, version: number }
 type Context = Selection & { context_key?: string, previews: Record<string, ArtifactStatus> }
@@ -84,19 +84,24 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
     id: value.id, createdAt: value.created_at, selection: value.selection, region: isRecord(value.region),
     sender: value.sent_by_you === true ? 'You' : typeof value.sender_name === 'string' ? value.sender_name : undefined,
     status,
-    message: typeof value.message_preview === 'string' ? value.message_preview : undefined,
     destination: typeof value.agent_session === 'string'
       ? (typeof value.agent_name === 'string' && value.agent_name || 'Agent') + ' · ' + value.agent_session.slice(0, 6)
-      : undefined,
+      : 'Board queue',
   }
 }
 
 const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
 const requestUnavailable = () => local && !boardReviewHeaders().Authorization
 
-function RequestRow({ board, item, open }: { board: string, item: Receipt, open?: () => void }) {
+export function RequestProgress({ receipt }: { receipt: Receipt }) {
+  const [label, Symbol] = progress[receipt.status]
+  return <span className="agent-progress" data-status={receipt.status}>
+    <Symbol aria-hidden="true" /><span>{label}</span>
+  </span>
+}
+
+function RequestRow({ board, item, showTarget }: { board: string, item: Receipt, showTarget?: boolean }) {
   const [copy, setCopy] = useState<'copied' | 'manual'>()
-  const [label, Symbol] = progress[item.status]
   const reference = board + '/' + item.id
   const date = new Date(item.createdAt)
   async function copyReference() {
@@ -105,16 +110,13 @@ function RequestRow({ board, item, open }: { board: string, item: Receipt, open?
       setCopy('copied')
     } catch { setCopy('manual') }
   }
-  return <li data-status={item.status}>
-    <Symbol aria-hidden="true" />
+  return <li>
     <div>
-      <strong>{label}</strong>
+      <RequestProgress receipt={item} />
       <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-      <small>{item.sender && item.sender + ' → '}{item.destination ?? 'Board queue'}</small>
-      {item.message && <p className="line-clamp-2" title={item.message}>{item.message}</p>}
-      {open && <ReviewButton className="flex items-center gap-1" onClick={open}>Open conversation</ReviewButton>}
-      <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
-        {' · '}{item.id.slice(0, 8)}</small>
+      <small>{item.sender && item.sender + ' → '}{item.destination}</small>
+      {showTarget && <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
+        {' · '}{item.id.slice(0, 8)}</small>}
     </div>
     <ReviewButton aria-label="Copy request reference" title="Copy request reference" onClick={() => void copyReference()}>
       {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
@@ -125,84 +127,82 @@ function RequestRow({ board, item, open }: { board: string, item: Receipt, open?
   </li>
 }
 
-export function useAgentReceipts(board: Board, enabled: boolean) {
-  const [receipts, setReceipts] = useState<Receipt[]>()
-  const [error, setError] = useState(false)
-  const boardId = board.id
-  const canRead = !shared || board.role !== 'viewer'
+export function useAgentReceipts(board: Board | undefined, enabled: boolean, refreshKey?: unknown) {
+  const [state, setState] = useState<{ board: string, receipts?: Receipt[], error: boolean }>()
+  const boardId = board?.id
+  const canRead = !!board && (!shared || board.role !== 'viewer')
   const needsLauncher = requestUnavailable()
   useEffect(() => {
-    if (!enabled || !canRead || needsLauncher) return
+    if (!boardId || !enabled || !canRead || needsLauncher) return
+    const id = boardId
     const controller = new AbortController()
     let timer = 0
     async function refresh() {
       try {
-        const response = await fetch(requestApi(boardId) + (shared ? '/mine' : ''), {
+        const response = await fetch(requestApi(id) + (shared ? '/mine' : ''), {
           headers: { ...boardReviewHeaders(), ...(shared && authorHeaders()) }, cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         })
         if (!response.ok) {
-          if ([401, 403, 404].includes(response.status) && !controller.signal.aborted) setReceipts(undefined)
+          if (!controller.signal.aborted && [401, 403, 404].includes(response.status)) {
+            setState({ board: id, error: true })
+            return
+          }
           throw Error()
         }
         const result: unknown = await response.json()
         if (!isRecord(result) || !Array.isArray(result.requests)) throw Error()
         if (controller.signal.aborted) return
-        setReceipts(result.requests.flatMap(request => parseReceipt(request, boardId) ?? [])
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
-        setError(false)
-      } catch { if (!controller.signal.aborted) setError(true) }
+        const receipts = result.requests.flatMap(request => parseReceipt(request, id) ?? [])
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        setState({ board: id, receipts, error: false })
+      } catch {
+        if (!controller.signal.aborted) setState(current => ({
+          board: id, error: true, receipts: current?.board === id ? current.receipts : undefined,
+        }))
+      }
       finally { if (!controller.signal.aborted) timer = window.setTimeout(refresh, 4000) }
     }
     void refresh()
     return () => { controller.abort(); window.clearTimeout(timer) }
-  }, [boardId, canRead, needsLauncher, enabled])
+  }, [boardId, canRead, needsLauncher, enabled, refreshKey])
 
-  return { receipts: canRead ? receipts : undefined, needsLauncher, error: canRead && error }
+  const result = canRead && !needsLauncher && state?.board === boardId ? state : undefined
+  return { receipts: result?.receipts, needsLauncher, canRead, error: !!result?.error }
 }
 
-export function linkedConversation(item: Receipt, objects: CanvasObject[]) {
-  if (item.canvasThread) {
-    const object = objects.find(obj => obj.id === item.canvasThread && obj.kind === 'thread')
-    return object ? { object, thread: undefined } : undefined
-  }
-  if (item.selection.length !== 1 || item.region) return
-  const object = objects.find(obj => obj.id === item.selection[0])
-  if (object?.kind === 'thread') return { object, thread: undefined }
-  // Restrict navigation to the review actually placed in this visible card.
-  if (object?.kind === 'artifact' && item.source && object.review === item.source.review) {
-    return { object, thread: item.source.thread }
-  }
+export function receiptsForThread(receipts: Receipt[] | undefined, target: { canvasThread: string } | ReviewSource) {
+  return receipts?.filter(item => {
+    if ('canvasThread' in target) {
+      const selectedThread = !item.source && !item.region && item.selection.length === 1 ? item.selection[0] : undefined
+      return target.canvasThread === (item.canvasThread ?? selectedThread)
+    }
+    return !item.canvasThread && item.source?.review === target.review && item.source.thread === target.thread
+  }) ?? []
 }
 
-export function AgentHistory({ board, onClose, onThread, onReview, hasThread }: {
-  hasThread: (artifact: string, thread: string) => boolean
-  board: Board, onClose: () => void, onThread: (thread: CanvasObject) => void,
-  onReview?: (artifact: string, id: string) => void,
-}) {
-  function conversation(item: Receipt) {
-    const source = linkedConversation(item, board.objects)
-    if (!source) return
-    const { object, thread } = source
-    if (!thread) return () => onThread(object)
-    if (onReview && hasThread(object.id, thread)) return () => onReview(object.id, thread)
-  }
-  const close = useRef<HTMLButtonElement>(null)
-  const { receipts, needsLauncher, error } = useAgentReceipts(board, true)
-  useLayoutEffect(() => { close.current?.focus({ preventScroll: true }) }, [])
-  return <section data-agent-panel className="agent-request agent-history" aria-label="Recent requests"
-    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); onClose() } }}>
-    <header className="agent-request-header"><h2 className="inbox-heading">Recent requests</h2>
-      <IconButton ref={close} icon="close" label="Close recent requests" onClick={onClose} />
-    </header>
-    {shared && <p>Shows only requests sent from this browser.</p>}
-    {needsLauncher ? <p>Open with <code>scena board open {board.id}</code> to view your requests.</p> :
-      error && !receipts ? <p role="status">Could not load requests. Retrying…</p> :
-      !receipts ? <p role="status">Loading requests…</p> :
-      !receipts.length ? <p>No requests yet.</p> : <>
-        {error && <p role="status">Could not refresh requests. Retrying…</p>}
-        <ul>{receipts.map(item => <RequestRow key={item.id} item={item} board={board.id} open={conversation(item)} />)}</ul>
-      </>}
+export function ThreadRequestStatus({ board, receipts }: { board: string, receipts: Receipt[] }) {
+  const latest = receipts[0]
+  if (!latest) return null
+  return <details className="agent-thread-status min-w-0 flex-1 text-right text-xs">
+    <summary className="cursor-pointer" aria-label={'Agent request: ' + progress[latest.status][0] + ', ' + latest.destination}>
+      <span role="status" className="agent-thread-progress">
+        <RequestProgress receipt={latest} /><span className="truncate" title={latest.destination}>{latest.destination}</span>
+      </span>
+    </summary>
+    <ul className="agent-receipts mt-1 text-left" aria-label="Agent requests">
+      {receipts.map(item => <RequestRow key={item.id} item={item} board={board} />)}
+    </ul>
+  </details>
+}
+
+export function UnlinkedRequests({ board, receipts }: { board: string, receipts: Receipt[] }) {
+  if (!receipts.length) return null
+  return <section aria-label="Requests without a thread" className="mt-4">
+    <h3 className="m-0 mb-1 text-xs font-semibold text-ink">Requests without a thread</h3>
+    <ul className="agent-receipts">
+      {receipts.map(item => <RequestRow key={item.id} item={item} board={board} showTarget />)}
+    </ul>
   </section>
 }
 

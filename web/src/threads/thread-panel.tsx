@@ -55,13 +55,14 @@ type ThreadPanelProps = {
   canWrite: boolean
   canManageThreads: boolean
   agentRequest?: ReactNode
+  requestStatus?: ReactNode
   onSend?: (thread: string, body: string, opener: HTMLButtonElement) => void
   onBack: () => void
   onClose: () => void
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
@@ -121,7 +122,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
     {!conversation && feedback}
     {pane.page === 'list' && <InboxList {...pane} />}
     {pane.page === 'conversation' && <Conversation key={pane.thread.thread} {...pane} canWrite={canWrite}
-      attachment={attachment} agentRequest={agentRequest} feedback={feedback}
+      attachment={attachment} agentRequest={agentRequest} requestStatus={requestStatus} feedback={feedback}
       container={modal ? drawerRef : undefined} />}
     {pane.page === 'compose' && <CommentComposer composer={pane.composer} scrollClass={drawerScroll}
       onPick={pane.onPick} />}
@@ -138,9 +139,9 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
         targetName(thread.current_target), thread.current_target.quote, ...thread.replies.map(reply => reply.body)] }))} />
 }
 
-type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[], source?: string }
+type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[], source?: string, detail?: ReactNode }
 
-export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuery, onOpen }: {
+export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuery, onOpen, children }: {
   filter: Filter
   query: string
   rows: InboxRow<T>[]
@@ -148,6 +149,7 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
   onFilter: (filter: Filter) => void
   onQuery: (query: string) => void
   onOpen: (item: T, opener: HTMLButtonElement) => void
+  children?: ReactNode
 }) {
   const search = query.trim().toLocaleLowerCase()
   const matches = rows.filter(row => {
@@ -171,11 +173,13 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
             <span className="min-w-0">
               {row.source && <span className="block truncate text-xs text-muted">{row.source}</span>}
               <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{row.body}</span>
+              {row.detail}
             </span>
             <span className="text-muted"><Icon name="right" /></span>
           </ReviewButton>
         </li>)}
     </ul> : <p className="my-2 text-muted">{search ? 'No matching conversations.' : `No ${filter} threads.`}</p>}
+    {children}
   </div>
 }
 
@@ -244,10 +248,12 @@ export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extr
   </>
 }
 
-function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest, feedback, onDeleteMessage, pending, container }:
+function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest, requestStatus, feedback, onDeleteMessage, pending, container }:
   Extract<Pane, { page: 'conversation' }> & {
-    canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode, feedback: ReactNode, container?: RefObject<HTMLDialogElement | null>,
+    canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode, requestStatus?: ReactNode, feedback: ReactNode,
+    container?: RefObject<HTMLDialogElement | null>,
   }) {
+  const resolution = <ResolutionStatus resolved={thread.lifecycle === 'resolved'} actor={thread.status_actor} />
   return <>
     <div className={drawerScroll}>
       {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
@@ -257,7 +263,10 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
           <UnconfirmedLocation approximate={!!attachment.box} />
         </div>}
       </div>
-      <ResolutionStatus resolved={thread.lifecycle === 'resolved'} actor={thread.status_actor} />
+      {requestStatus ? <div className="flex min-h-6 items-start gap-2">
+        <div className="min-w-0 pt-1">{resolution}</div>
+        {requestStatus}
+      </div> : resolution}
       {manualReference && <label className="mb-2 grid gap-1 text-xs">Thread reference
         <input className="review-field min-h-11 w-full rounded-control p-2 text-sm phone:text-base touch:text-base"
           readOnly value={review.review + '/' + thread.thread} onFocus={event => event.currentTarget.select()} />

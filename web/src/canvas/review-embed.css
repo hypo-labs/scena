@@ -38,10 +38,10 @@
 
 
 /* Keep the conversation mounted so switching panels preserves the reply draft. */
-.canvas-app:has(> :is(.canvas-picker, .agent-history)) > :is(.canvas-discussion, .agent-request:not(.agent-history)) {
+.canvas-app:has(> .canvas-picker) > :is(.canvas-discussion, .agent-request) {
   display: none;
 }
-.canvas-app .canvas-picker, .canvas-app .agent-history {
+.canvas-app .canvas-picker {
   inset: calc(var(--canvas-bar-height) + 12px) max(16px, env(safe-area-inset-right)) auto auto;
   max-height: calc(100dvh - var(--canvas-bar-height) - 108px);
   user-select: text;
@@ -55,13 +55,13 @@
   .canvas-discussion.inbox-drawer {
     bottom: calc(var(--canvas-bottom) + 132px);
   }
-  .canvas-discussion.inbox-drawer, .canvas-app .canvas-picker, .canvas-app .agent-history {
+  .canvas-discussion.inbox-drawer, .canvas-app .canvas-picker {
     max-height: calc(100dvh - var(--canvas-bar-height) - var(--canvas-bottom) - 144px);
   }
 }
 
 @media (max-width: 850px), (max-height: 500px) {
-  .canvas-app .canvas-picker, .canvas-app .agent-history {
+  .canvas-app .canvas-picker {
     right: max(12px, env(safe-area-inset-right));
     max-width: calc(100% - 24px);
     max-height: calc(100dvh - var(--canvas-bar-height) - 24px);
@@ -74,7 +74,7 @@
     padding-bottom: env(safe-area-inset-bottom);
     border-radius: var(--radius-surface) var(--radius-surface) 0 0;
   }
-  .canvas-app:has(> :is(.canvas-picker, .canvas-discussion, .agent-history)) > :is(.canvas-dock, .canvas-zoom) {
+  .canvas-app:has(> :is(.canvas-picker, .canvas-discussion)) > :is(.canvas-dock, .canvas-zoom) {
     visibility: hidden;
   }
 }

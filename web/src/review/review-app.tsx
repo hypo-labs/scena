@@ -57,6 +57,7 @@ type EmbeddedReview = {
   onPhase: (phase: 'loading' | 'ready' | 'unavailable') => void
   onSendReview?: (thread: string, body: string, opener?: HTMLButtonElement) => void
   agentRequest?: { thread: string, editor: ReactNode }
+  reviewRequestStatus?: (thread: string) => ReactNode
 }
 
 export function ReviewApp({ account, renderStatus }: ReviewProps) {
@@ -760,6 +761,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       {drawer && pane && panel(<ThreadPanel pane={pane} size={size} modal={phone} id={inboxId} style={panelStyle}
         number={numbered.find(({ thread }) => thread.thread === selected)?.number}
         agentRequest={canWrite && selected === embedded?.agentRequest?.thread ? embedded?.agentRequest?.editor : undefined}
+        requestStatus={pane.page === 'conversation' ? embedded?.reviewRequestStatus?.(pane.thread.thread) : undefined}
         onSend={canWrite ? embedded?.onSendReview : undefined}
         feedback={phone && feedback} drawerRef={drawerElement} headingRef={heading} geometry={preview.geometry}
         canWrite={canWrite} canManageThreads={canManageThreads} onBack={goBack} onClose={closeDrawer} onSize={setSize} />)}

@@ -6,7 +6,8 @@ import { ConversationMessage, DeleteConfirmation, MessageActions, ResolutionStat
 import type { Filter } from '../threads/thread-panel'
 import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
 import type { Board, CanvasObject } from './model'
-import { linkedConversation, useAgentReceipts } from './send-to-agent'
+import { receiptsForThread, RequestProgress, UnlinkedRequests } from './send-to-agent'
+import type { useAgentReceipts } from './send-to-agent'
 import type { Thread } from '../review/use-review'
 
 export type ReviewChoice = { review: string, title: string }
@@ -73,21 +74,20 @@ export function useInboxFilters() {
   return { filter, setFilter, query, setQuery, agentsOnly, setAgentsOnly }
 }
 
-export function CanvasInbox({ filters, board, threads, reviewThreads, onOpen, onOpenReview, onClose }: {
+export function CanvasInbox({ filters, board, threads, reviewThreads, agentReceipts, onOpen, onOpenReview, onClose }: {
   filters: ReturnType<typeof useInboxFilters>
   board: Board
   threads: CanvasObject[]
   reviewThreads: ReviewInboxThread[]
+  agentReceipts: ReturnType<typeof useAgentReceipts>
   onOpen: (thread: CanvasObject) => void
   onOpenReview: (artifact: string, thread: string) => void
   onClose: () => void
 }) {
   const { filter, setFilter, query, setQuery, agentsOnly, setAgentsOnly } = filters
-  const { receipts, error } = useAgentReceipts(board, agentsOnly)
-  const requested = new Set(receipts?.flatMap(receipt => {
-    const link = linkedConversation(receipt, board.objects)
-    return link ? [link.thread ? 'review:' + link.thread : link.object.id] : []
-  }))
+  const { receipts, canRead, needsLauncher, error } = agentReceipts
+  const reviewIds = new Map(board.objects.map(object => [object.id, object.review]))
+  const linked = new Set<string>()
   const rows = [
     ...threads.map(thread => ({ item: { kind: 'canvas' as const, thread }, id: thread.id,
       filter: thread.resolved ? 'resolved' as const : 'open' as const, body: thread.messages?.[0]?.deleted ? 'Message deleted' : thread.messages?.[0]?.text ?? 'Thread',
@@ -97,34 +97,48 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, onOpen, on
       id: 'review:' + thread.thread, filter: thread.lifecycle, body: thread.deleted ? 'Message deleted' : thread.body, source: title,
       context: [title, thread.original_target.label, thread.original_target.quote, ...thread.replies.map(reply => reply.body)],
     })),
-  ].filter(row => {
-    if (!agentsOnly || requested.has(row.id)) return true
+  ].flatMap(row => {
+    if (!agentsOnly) return [row]
     const { item } = row
-    return item.kind === 'canvas' ? item.thread.messages?.some(message => message.agent)
+    const review = item.kind === 'review' ? reviewIds.get(item.artifact) : undefined
+    const requests = item.kind === 'canvas' ? receiptsForThread(receipts, { canvasThread: item.thread.id })
+      : review ? receiptsForThread(receipts, { review, thread: item.thread.thread }) : []
+    for (const request of requests) linked.add(request.id)
+    const latest = requests[0]
+    const agentMessage = item.kind === 'canvas' ? item.thread.messages?.some(message => message.agent)
       : item.thread.actor?.role === 'agent' || item.thread.replies.some(reply => reply.actor?.role === 'agent')
+    if (!latest && !agentMessage) return []
+    return [{ ...row, detail: <span className="mt-1 flex h-4 items-center gap-2 text-xs text-muted">
+      {latest && <><RequestProgress receipt={latest} /><span className="truncate" title={latest.destination}>{latest.destination}</span></>}
+    </span> }]
   })
   type InboxItem = typeof rows[number]['item']
+  const unlinked = agentsOnly ? receipts?.filter(receipt => !linked.has(receipt.id)) ?? [] : []
   return <dialog open role="complementary" aria-label="Canvas inbox" className={drawerClass + ' canvas-discussion'}
     onKeyDown={event => closeOnEscape(event, onClose)}>
     <header className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1">
       <h2 className="inbox-heading m-0 flex-1">Canvas inbox</h2>
-      <IconButton icon="agent" label="Filter by agent" title="Threads sent to or answered by an agent"
+      <IconButton icon="agent" label="Filter by agent" title="Agent threads and requests"
         aria-pressed={agentsOnly} className={agentsOnly ? 'bg-active' : ''} onClick={() => setAgentsOnly(value => !value)}>
         Agent
       </IconButton>
       <IconButton icon="close" label="Close threads" onClick={onClose} />
     </header>
-    {agentsOnly && error && <small role="status" className="px-[var(--drawer-gutter)] text-muted">Could not refresh agent requests.</small>}
     <InboxItems<InboxItem> filter={filter} query={query} onFilter={setFilter} onQuery={setQuery} rows={rows}
       onOpen={item => {
         if (item.kind === 'review') onOpenReview(item.artifact, item.thread.thread)
         else onOpen(item.thread)
-      }} />
+      }}>
+      {agentsOnly && canRead && (needsLauncher ? <p className="my-2 text-muted">Open with <code>scena board open {board.id}</code> to view your requests.</p>
+        : error ? <p role="status" className="my-2 text-muted">Could not refresh agent requests. Retrying…</p>
+          : !receipts && <p role="status" className="my-2 text-muted">Loading agent requests…</p>)}
+      <UnlinkedRequests board={board.id} receipts={unlinked} />
+    </InboxItems>
   </dialog>
 }
 
 export function ThreadPanel({ thread, target, canComment, staleRevision, draft, onDraft, onClose, onPost, onResolve,
-  onCombine, onSend, agentRequest, onBack, number, rights, onDelete }: {
+  onCombine, onSend, agentRequest, requestStatus, onBack, number, rights, onDelete }: {
   rights?: { thread: boolean, messages: number[] }
   onDelete: (index: number | null) => void
   thread?: CanvasObject
@@ -139,6 +153,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
   onCombine?: () => void
   onSend?: (thread: CanvasObject, opener: HTMLButtonElement) => void
   agentRequest?: ReactNode
+  requestStatus?: ReactNode
   onBack?: () => void
   number?: number
 }) {
@@ -176,7 +191,10 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, draft, 
         <span className="text-muted"><Icon name="file" /></span><span>{target.label}</span>
       </div>}
       {staleRevision && <p className="my-1 text-xs text-muted">Started on an earlier artifact revision.</p>}
-      {thread && <ResolutionStatus resolved={!!thread.resolved} />}
+      {thread && <div className="flex min-h-6 items-start gap-2">
+        <div className="min-w-0 pt-1"><ResolutionStatus resolved={!!thread.resolved} /></div>
+        {requestStatus}
+      </div>}
       {!!thread?.messages?.length && <article aria-label="Conversation" className="mb-2 grid gap-3">
         {thread.messages.map((message, index) => <ConversationMessage key={message.id ?? index}
           body={message.text} deleted={message.deleted} reply={index > 0}
