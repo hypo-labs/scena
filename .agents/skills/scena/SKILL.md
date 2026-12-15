@@ -120,8 +120,13 @@ Keep a private Tailnet link in `SCENA_BOARD_LINK` and out of transcripts.
 
 ## Receive requests sent from a canvas
 
-Use the same `SCENA_PROFILE` or `--remote <url>` as the board. The user can
-select objects or an area and choose **Send to agent**. Run
+Use the same `SCENA_PROFILE` or `--remote <url>` as the board. For selected
+objects, choose **Send to agent** in the selection toolbar. For a region,
+choose **Send area** in the header and drag. To send a discussion, use
+**Send to agent** inside the thread. The user can edit the inline message
+and press Enter to send. Escape keeps the draft in the current tab.
+
+Run
 `scena board requests list "$board"` to check for pending requests without
 waiting. Use `scena board requests watch "$board"` for a one-shot wait. Pass
 `--agent-session "$session"` for requests addressed to a named presence
