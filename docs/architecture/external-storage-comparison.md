@@ -97,3 +97,40 @@ An accepted revision must reference immutable bytes. A restore must recover
 every object version the database references, including revisions held by
 threads or agent requests. Test missing objects and partial uploads before
 claiming the split deployment can recover.
+
+## Measured Scena workload
+
+We ran the same Linux release binary with both backends on December 16, 2026.
+One loopback HTTP client ran five warmups and 200 measured iterations per
+backend. Each iteration published a small HTML document, commented, replied,
+republished, created and edited a canvas, then read both snapshots. The
+script checked the responses and exported bytes outside the timed sections.
+
+| Operation | SQLite median / p95 (ms) | PostgreSQL 17.12 median / p95 (ms) |
+| --- | ---: | ---: |
+| Publish | 0.416 / 0.782 | 0.865 / 1.555 |
+| Comment | 0.451 / 0.811 | 1.210 / 2.027 |
+| Reply | 0.415 / 0.700 | 0.858 / 1.488 |
+| Republish | 0.403 / 0.652 | 0.917 / 1.669 |
+| Create canvas | 0.336 / 0.514 | 0.683 / 1.391 |
+| Edit canvas | 0.578 / 1.229 | 1.924 / 3.267 |
+| Read review | 0.355 / 0.650 | 0.773 / 1.518 |
+| Read canvas | 0.269 / 0.435 | 0.737 / 1.281 |
+
+The largest median difference was 1.346 ms for a canvas edit. PostgreSQL
+added a Docker network hop. Both databases used memory-backed storage.
+The measured workload allocated 638,976 additional bytes of SQLite pages
+and 983,040 additional bytes in the PostgreSQL database including catalogs.
+Those counts exclude journals, cluster-wide WAL and filesystem overhead.
+
+These results describe one sequential client with small artifacts. They
+cannot predict RDS latency, sustained disk I/O, or contention on the single
+serving connection. Run the [benchmark](../../scripts/benchmark-storage)
+on Linux with Docker and a release build to repeat the comparison.
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+cargo build --release --locked
+scripts/benchmark-storage --binary target/release/scena --repeats 200
+```

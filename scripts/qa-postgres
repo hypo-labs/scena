@@ -135,11 +135,20 @@ def seed(http):
              "messages": [{"name": "Reviewer", "text": DISCUSSION}]},
         ],
     })
-    return first, current, thread_id, reply["id"], patched, image
+    requests = f"{canvas_path}/requests"
+    receipts = []
+    for name in ("completed", "pending"):
+        payload = {"attempt": str(uuid4()), "version": patched["version"],
+                   "selection": ["review", "reference"], "message": name}
+        receipt = http.json(requests, payload)
+        require(receipt["id"] == http.json(requests, payload)["id"], "Retry duplicated a request")
+        receipts.append(receipt["id"])
+    http.request(f"{requests}/{receipts[0]}/ack", b"{}")
+    return first, current, thread_id, reply["id"], patched, image, receipts
 
 
 def verify(http, fixture):
-    first, current, thread_id, reply_id, canvas, image = fixture
+    first, current, thread_id, reply_id, canvas, image, receipts = fixture
     review_path = f"/api/reviews/{first['review_id']}"
     review = http.json(review_path)
     require(review["review"] == first["review_id"], "Review ID changed")
@@ -171,6 +180,9 @@ def verify(http, fixture):
     require(objects["discussion"]["messages"][0]["text"] == DISCUSSION, "Discussion changed")
     require(objects["reference"]["image"] == image, "Canvas lost the image reference")
     require(http.request(f"{canvas_path}/images/{image}") == PNG, "Canvas image bytes changed")
+    for index, request_id in enumerate(receipts):
+        pending = http.json(f"{canvas_path}/requests/{request_id}/pending")
+        require(pending is bool(index), "Agent request acknowledgement changed")
     return review["artifact"]
 
 
@@ -278,6 +290,25 @@ def run(image):
             with timed("Publish two revisions, a comment, a reply, and a canvas"):
                 fixture = seed(http)
                 check_revisions(ORIGINAL_DB, verify(http, fixture), fixture)
+
+            with timed("Refuse a different hosting mode after losing the serving connection"):
+                # Change the disposable marker to model a database endpoint cutover.
+                sql(ORIGINAL_DB, "UPDATE storage_mode SET mode='authenticated'")
+                killed = sql(ORIGINAL_DB, """
+                    SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                    WHERE datname=current_database() AND pid<>pg_backend_pid()
+                      AND backend_type='client backend';
+                """)
+                require(killed == "t", "Expected one serving connection")
+                try:
+                    http.request(f"/api/reviews/{fixture[0]['review_id']}")
+                except subprocess.CalledProcessError as error:
+                    require(error.returncode in (22, 28), "Unexpected failure during cutover")
+                else:
+                    raise RuntimeError("Private server exposed an authenticated review")
+                sql(ORIGINAL_DB, "UPDATE storage_mode SET mode='hosted'")
+                wait_for("PostgreSQL reconnect", lambda: http.request("/readyz"))
+                verify(http, fixture)
 
             with timed("Reject a second server and a conflicting storage mode"):
                 operator(ORIGINAL_DB, "serve", expect_error="another Scena server")

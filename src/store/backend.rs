@@ -6,7 +6,13 @@ use sqlx::{
     error::BoxDynError,
     sqlite::SqliteConnectOptions,
 };
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 // SQLite returns integers for predicates. PostgreSQL returns native booleans.
 pub(crate) struct Flag(pub bool);
@@ -70,6 +76,37 @@ pub(crate) enum Open {
     Serve { init_if_empty: bool },
 }
 
+async fn configure_postgres(
+    conn: &mut sqlx::AnyConnection,
+    purpose: Open,
+    mode: &str,
+    validate: bool,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SET search_path TO public")
+        .execute(&mut *conn)
+        .await?;
+    if matches!(purpose, Open::Serve { .. }) {
+        sqlx::query("SELECT 1 FROM pg_advisory_lock(736236241774)")
+            .execute(&mut *conn)
+            .await?;
+    }
+    if validate {
+        let compatible: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM scena_schema s JOIN storage_mode m USING(id)
+             WHERE s.id=1 AND s.version=1 AND m.mode=$1)",
+        )
+        .bind(mode)
+        .fetch_one(conn)
+        .await?;
+        if !compatible {
+            return Err(sqlx::Error::Protocol(
+                "incompatible Scena storage on reconnect".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl Store {
     pub(crate) async fn open_postgres(
         dsn: &str,
@@ -88,6 +125,10 @@ impl Store {
             "expected a PostgreSQL URL"
         );
         sqlx::any::install_default_drivers();
+        // A replacement connection may reach a different database after
+        // failover. Only the initial connection may run initialization.
+        let initialized = Arc::new(AtomicBool::new(false));
+        let reconnect = initialized.clone();
         let pool = AnyPoolOptions::new()
             .max_connections(1)
             .idle_timeout(None)
@@ -96,14 +137,10 @@ impl Store {
             // Board presence, private preview keys and SSE are process-local.
             // Acquire ownership on the actual serving connection, including
             // every reconnect. A separate lease could outlive a lost session.
-            .after_connect(move |conn, _| Box::pin(async move {
-                sqlx::query("SET search_path TO public").execute(&mut *conn).await?;
-                if matches!(purpose, Open::Serve { .. }) {
-                    sqlx::query("SELECT 1 FROM pg_advisory_lock(736236241774)")
-                        .execute(conn).await?;
-                }
-                Ok(())
-            }))
+            .after_connect(move |conn, _| {
+                let validate = reconnect.load(Ordering::Acquire);
+                Box::pin(configure_postgres(conn, purpose, mode, validate))
+            })
             .connect(dsn).await
             .map_err(|_| anyhow::anyhow!("cannot connect to PostgreSQL; check the database URL, network, TLS configuration and whether another Scena server owns this database"))?;
         let mut tx = pool.begin().await?;
@@ -167,6 +204,7 @@ impl Store {
                 .await?;
         }
         tx.commit().await?;
+        initialized.store(true, Ordering::Release);
         Ok(Self(pool))
     }
 }

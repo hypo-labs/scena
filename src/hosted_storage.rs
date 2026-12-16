@@ -147,7 +147,7 @@ mod tests {
         assert!(matches!(configured, Ok(HostedStorage::Sqlite(path)) if path == directory));
         let configured = HostedStorage::from_config(None, Some("default".into()), None, None);
         assert!(
-            matches!(configured, Ok(HostedStorage::Sqlite(path)) if path == PathBuf::from("default"))
+            matches!(configured, Ok(HostedStorage::Sqlite(path)) if path == std::path::Path::new("default"))
         );
         assert!(HostedStorage::from_config(None, None, None, None).is_err());
     }
