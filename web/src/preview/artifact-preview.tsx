@@ -78,6 +78,8 @@ export function ArtifactPreview({ src, title = 'Artifact preview', inactive, bri
       className={'artifact-frame block size-full border-0 bg-[Canvas]' + (switching ? ' pointer-events-none' : '')}
       title={title} src={src + (src.includes('?') ? '&' : '?') + 'generation=' + generation}
       referrerPolicy="no-referrer" onLoad={loaded} />}
+    {/* WebKit can route touches into an inert frame before the board sees pointerdown. */}
+    {inactive && !closed && src && <div aria-hidden="true" className="absolute inset-0 touch-none" />}
     {!closed && phase.state === 'ready' && !highlight && !!attachmentOutline?.length &&
       <div aria-hidden="true" className="inspect-overlay pointer-events-none absolute inset-0 z-[1]">
         {attachmentOutline.map(([left, top, width, height], index) =>
