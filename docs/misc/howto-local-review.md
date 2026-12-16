@@ -162,15 +162,70 @@ A local review can queue a form response while an agent is offline. For
 example, a reviewer can rank two rollout priorities and include a budget.
 The queue keeps the order of the choices and the revision the reviewer saw.
 
-This is an API for the local review shell. The artifact runs in a sandbox
-and has no access to the queue or the review credential. Scena has no
-form UI, authoring SDK, or manifest validation yet. Canvas, guest, Tailnet,
-and hosted routes do not accept submissions.
+Scena v0.10.0 includes the queue, HTTP endpoint, and CLI. The artifact
+button below needs a checkout build with the unreleased browser integration.
+Only the local author can send responses from a standalone review. Readers,
+canvases, guest links, Tailnet links, and hosted reviews keep the offline behavior.
 
-Run `scena submissions --help` to check your binary. If the command is missing,
-use a source build that includes the queue. The v0.9.0 release predates it.
+### Try the rollout form
 
-### Submit a response
+From the repository root, follow the [build steps](howto-develop-and-test.md#browser-smoke-test).
+Open the example with the checkout binary. Use the same profile for each command.
+
+```sh
+./target/debug/scena open tests/fixtures/priorities.html
+```
+
+1. Wait for **Ready**. Change the priority or budget and select **Review response**.
+2. Check the review ID, form ID, and values in Scena. **Cancel** keeps the inputs and sends nothing.
+3. Select **Review response** again, then **Queue response**. Scena shows a reference.
+4. Pass that reference to `./target/debug/scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
+   Check `detail.input.values`. An agent can claim the response when it comes online.
+
+### Connect your own button
+
+Use a button with `type="button"`. The sandbox blocks native form submission.
+Check for the bridge in the click handler. Scena installs it when the preview
+connects. Keep the button focusable while you wait. Use `aria-disabled`
+and ignore repeat activations so keyboard users can return to the button
+after confirmation or cancellation. Open the same file outside Scena to
+test the copyable fallback.
+
+```html
+<button type="button" id="send">Review response</button>
+<pre id="response"></pre>
+<p role="status"></p>
+<script>
+  const button = document.querySelector('#send')
+  button.addEventListener('click', async () => {
+    if (button.ariaDisabled === 'true') return
+    const form = { formId: 'priorities', values: { items: ['safety', 'recovery'], budget: 15.5, enabled: true } }
+    document.querySelector('#response').textContent = JSON.stringify(form, null, 2)
+    button.ariaDisabled = 'true'
+    const result = typeof window.scena?.submit === 'function'
+      ? await window.scena.submit(form)
+      : { status: 'unavailable' }
+    document.querySelector('[role="status"]').textContent = result.status === 'queued'
+      ? 'Queued response ' + result.submissionId
+      : result.status === 'unavailable' ? 'Copy the response above.' : result.status
+    button.ariaDisabled = 'false'
+  })
+</script>
+```
+
+The promise resolves to `{ status: 'queued', submissionId: '<uuid>' }`
+after Scena verifies the receipt. The shell displays the full CLI reference.
+Other results contain only `status`. Keep the values visible for `cancelled`,
+`busy`, `invalid`, `unavailable`, and `unknown`.
+
+Scena saves the approved request in the tab's session storage before sending.
+If storage fails, free space and try again or cancel. If the receipt gets
+lost, choose **Retry response**. Reloading the tab restores the prompt.
+A failed retry keeps the same attempt. **Discard retry** clears it and
+returns `{ status: 'unknown' }` to the original preview if it's still open.
+Check the queue before starting a new attempt if you discard the retry or close the tab.
+
+### Submission API
 
 The shell sends a JSON object to `POST /api/reviews/{review}/submissions`.
 Use the review's bearer credential and the exact loopback origin. Keep the
@@ -232,6 +287,10 @@ If an agent stops mid-task, check `show` and any work it already did before
 finishing the item manually. Scena keeps the status and input in the profile
 across restarts. Repeating the same terminal command is safe. To page through
 history, pass the last `sequence` from each 100-item page to `list` with `--after`.
+
+Run the browser checks with
+`npm --prefix web run test:e2e -- review.spec.ts --grep 'form submission'`.
+They open the example and verify the approved values through the CLI.
 
 To exercise the HTTP and CLI workflow from a checkout, follow the
 [build steps](howto-develop-and-test.md#rust-tests), then run

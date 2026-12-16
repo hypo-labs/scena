@@ -25,9 +25,19 @@ export type PreviewCommand =
   | ({ type: 'reveal', request: string, boundaries: RevealBoundary[], scrollOnly: boolean } & GeometryTarget)
   | { type: 'measure', targets: GeometryMeasurement[], request: string }
 
+export type SubmissionResult =
+  | { status: 'queued', submissionId: string }
+  | { status: 'cancelled' | 'busy' | 'unavailable' | 'invalid' | 'unknown' }
+export type SubmissionProposal = {
+  form: unknown
+  respond: (result: SubmissionResult) => void
+  finalFocus: () => HTMLIFrameElement | false
+}
+
 type PreviewMessage = { generation: string, document: string } & (
   | { type: 'ready' | 'browse' | 'escape' | 'geometry-dirty' }
   | { type: 'blocked', resource: string }
+  | { type: 'submit', request: number, form: unknown }
   | ({ type: 'highlight', hint: string } & ({ box: Box | null, animate?: true } | { boxes: Box[] }))
   | { type: 'selection', target: RangeTarget | null }
   | { type: 'pick', target: Target }
@@ -107,6 +117,8 @@ function validMessage(msg: unknown, generation: string, documentId: string, size
     case 'escape':
     case 'geometry-dirty':
       return fields === 3 && size <= 200
+    case 'submit':
+      return fields === 5 && 'form' in msg && typeof msg.request === 'number' && Number.isSafeInteger(msg.request) && msg.request > 0
     case 'blocked':
       return fields === 4 && bounded(msg.resource, 180) && !!msg.resource
     case 'highlight':
