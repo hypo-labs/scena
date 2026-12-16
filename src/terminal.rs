@@ -46,7 +46,7 @@ impl Terminal {
         self.color
     }
 
-    fn style(self, code: &str, value: &str) -> String {
+    pub(super) fn style(self, code: &str, value: &str) -> String {
         if self.color {
             format!("\x1b[{code}m{value}\x1b[0m")
         } else {
@@ -85,10 +85,6 @@ impl Terminal {
 
     fn line(self, text: &str) -> String {
         format!("  {}  {text}", self.accent("│"))
-    }
-
-    pub fn finish(self, text: &str) -> String {
-        format!("  {}  {} {text}", self.accent("╰─"), self.style("32", "✓"))
     }
 
     pub fn close(self) -> String {
@@ -166,18 +162,18 @@ impl Terminal {
         match (self.color, self.indexed_color) {
             (false, _) => "",
             (true, false) => [
-                "\x1b[33m",
-                "\x1b[33m",
-                "\x1b[33m",
-                "\x1b[1;33m",
+                "\x1b[36m",
+                "\x1b[36m",
+                "\x1b[36m",
+                "\x1b[1;36m",
                 "\x1b[1;37m",
             ][light as usize],
             (true, true) => [
-                "\x1b[38;5;94m",
-                "\x1b[38;5;130m",
-                "\x1b[38;5;173m",
-                "\x1b[38;5;215m",
-                "\x1b[38;5;223m",
+                "\x1b[38;5;24m",
+                "\x1b[38;5;31m",
+                "\x1b[38;5;117m",
+                "\x1b[38;5;153m",
+                "\x1b[38;5;195m",
             ][light as usize],
         }
     }

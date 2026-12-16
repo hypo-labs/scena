@@ -17,6 +17,7 @@ mod store;
 mod submission_cli;
 mod tailnet;
 mod terminal;
+mod update;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
@@ -30,7 +31,6 @@ use std::{
 };
 use store::hosted_auth::HostedMode;
 use terminal::Terminal;
-use tokio::io::{AsyncBufReadExt, BufReader};
 use uuid::Uuid;
 
 #[derive(Parser)]
@@ -192,7 +192,7 @@ enum Operation {
     },
     /// Stop the local review service for the current profile.
     Stop,
-    /// Update the binary and restart the current profile, interrupting running previews.
+    /// Update the CLI and existing Scena skill. Restart the current profile if running.
     Update,
 }
 
@@ -362,98 +362,6 @@ fn thread_reference(reference: &str) -> Result<(Uuid, Uuid)> {
     let review = Uuid::parse_str(review).context("invalid review ID")?;
     let thread = Uuid::parse_str(thread).context("invalid thread ID")?;
     Ok((review, thread))
-}
-
-async fn update(profile: &Path) -> Result<()> {
-    let executable = std::env::current_exe()?;
-    let installed_directory = executable
-        .parent()
-        .context("missing Scena binary directory")?;
-    let directory = std::env::var_os("SCENA_BIN_DIR")
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| installed_directory.to_owned());
-    let terminal = Terminal::stderr();
-    let interactive = terminal.interactive() && Terminal::stdout().interactive();
-    let warning =
-        "Updating Scena will interrupt running previews and shared links for this profile.";
-    if interactive {
-        let _ = terminal::ribbon::play(terminal).await;
-        eprintln!("{}", terminal.heading("Update Scena"));
-        eprintln!(
-            "{}",
-            terminal.field("Current", concat!("v", env!("CARGO_PKG_VERSION")))
-        );
-        eprintln!(
-            "{}",
-            terminal.warning("Open previews and shared links will disconnect.")
-        );
-        eprintln!("{}", terminal.stage("Fetch installer"));
-    } else {
-        eprintln!("{warning}");
-    }
-
-    let installer = tempfile::NamedTempFile::new()?;
-    let status = tokio::process::Command::new("curl")
-        .args(["-fsSL", "--output"])
-        .arg(installer.path())
-        .arg("https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh")
-        .status()
-        .await
-        .context("could not run curl to download the Scena installer")?;
-    anyhow::ensure!(
-        status.success(),
-        "Scena installer download failed ({status})"
-    );
-    let mut install = tokio::process::Command::new("bash");
-    install
-        .arg(installer.path())
-        .env("SCENA_BIN_DIR", &directory);
-    let start_context = "could not run the Scena installer with Bash";
-    let status = if interactive {
-        eprintln!("{}", terminal.stage("Install release"));
-        let mut child = install
-            .stdout(Stdio::piped())
-            .spawn()
-            .context(start_context)?;
-        let output = child.stdout.take().context("missing installer output")?;
-        let mut reader = BufReader::new(output);
-        let mut line = Vec::new();
-        while reader.read_until(b'\n', &mut line).await? != 0 {
-            let output = String::from_utf8_lossy(&line);
-            let output = output.trim_end();
-            if !output.is_empty() {
-                eprintln!(
-                    "{}",
-                    terminal.detail(output.strip_prefix("  ").unwrap_or(output))
-                );
-            }
-            line.clear();
-        }
-        child.wait().await?
-    } else {
-        install.status().await.context(start_context)?
-    };
-    anyhow::ensure!(status.success(), "Scena installer failed ({status})");
-
-    if interactive {
-        eprintln!("{}", terminal.stage("Check current profile"));
-    }
-    let restarted = owner::restart_if_running(profile, &directory.join("scena"))
-        .await
-        .context("could not restart Scena after installation")?;
-    if interactive {
-        if restarted {
-            eprintln!(
-                "{}",
-                terminal.detail("Scena restarted. Reopen your reviews to reconnect.")
-            );
-        }
-        eprintln!("{}", terminal.finish("Update complete"));
-    } else if restarted {
-        println!("Scena restarted. Reopen your reviews to reconnect.");
-    }
-    Ok(())
 }
 
 fn resolve_remote(cli_remote: Option<String>, profile: &Path) -> Result<Option<remote::Remote>> {
@@ -922,7 +830,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 println!("{}", terminal.notice("Local review service stopped"));
             }
         }
-        Operation::Update => update(&profile).await?,
+        Operation::Update => update::run(&profile).await?,
         Operation::Share {
             command,
             review,

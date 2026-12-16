@@ -1,8 +1,8 @@
 # Update Scena
 
-Update the CLI in place. The Scena skill follows the update path you used to install it.
+Update the CLI and an existing Scena skill in one command.
 
-## Update the binary
+## Update the CLI
 
 ```sh
 scena update
@@ -25,7 +25,25 @@ scena open --review "$review_id"
 
 ## Update the skill
 
-If you use the Skills CLI, run `npx skills update`. If you installed the skill with the Scena installer, run the installer again with `--with-skill`. That option replaces the installed skill directory, including its two HTML starters and any local edits. Restart your agent afterward.
+`scena update` looks for the first eligible copy of the Scena skill in
+`~/.agents/skills`, `~/.claude/skills`, then `~/.codex/skills`.
+To check a single directory, set the absolute path to its skills folder.
+
+```sh
+SCENA_SKILLS_DIR="$HOME/.agents/skills" scena update
+```
+
+The CLI replaces the existing `scena` directory and both HTML starters.
+It saves the previous directory, including local edits, as `previous-skill.tar.gz`
+in the current Scena profile (default `~/.local/state/scena`). Each update replaces that backup. Restart your agent to load the new skill.
+
+If the skill is absent, the CLI leaves it absent. It skips symlinked skills,
+linked skills folders, unrecognized copies, and skills listed in the parent's
+`.skill-lock.json`. Use your skill manager for those installations.
+For a binary-only update, run the installer without `--with-skill`.
+
+If the CLI succeeds and the skill fails, check the reported path and write
+permissions. Fix the error and run `scena update` again.
 
 ## Update a hosted server
 

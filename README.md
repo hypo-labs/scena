@@ -42,6 +42,9 @@ Scena is experimental. Commands and storage formats may change. See the
 The CLI runs on Linux and macOS on x86-64 and ARM64. Start with the
 [installation guide](https://scena.marcos.id/docs/install/), then
 [open the built-in sample](https://scena.marcos.id/docs/start/).
+
+Run `scena update` to update the CLI and an existing Scena skill.
+[See which skill gets updated](https://scena.marcos.id/docs/update/).
 You can run a local review without an account.
 
 ## Contributing
