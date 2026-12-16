@@ -17,6 +17,7 @@ import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { ReviewButton } from '../ui/review-controls'
 import { ReviewToolbar, statusText } from './review-toolbar'
+import { FormSubmissionDialog, useFormSubmission } from './form-submission'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
 import { canWrite as localCanWrite, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
@@ -174,8 +175,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     refresh, reportUnavailable,
   })
   const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist, scope })
+  const author = !embedded && !account && canWrite && review?.localSubmissions === true
+  const submission = useFormSubmission(author ? review : undefined, !connection && !state.access &&
+    !(identity.editing && view.page === 'closed'), write, setNotice)
   const preview = usePreviewBridge(revision, geometryTargets, {
-    onReset: () => { setPick(null); setReplacement(null) },
+    onSubmit: author ? submission.propose : undefined,
+    onReset: () => { setPick(null); setReplacement(null); submission.reset() },
     onBrowse: finishInspect,
     onEscape: embedded?.onExitFocus,
     onPick: openComment,
@@ -648,7 +653,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     if (embedded && event.key !== 'Escape' && event.target instanceof Element && event.target.closest('[data-ui]')) {
       event.stopPropagation()
     }
-    if (event.key !== 'Escape' || event.defaultPrevented || showIdentity || managingAccess) return
+    if (event.key !== 'Escape' || event.defaultPrevented || showIdentity || submission.attempt || managingAccess) return
     if (inspecting) {
       event.preventDefault()
       preview.changeMode('browse', false)
@@ -670,7 +675,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     className={'review-feedback flex max-w-full items-center gap-1 border border-solid border-border bg-panel px-2.5 text-[.8125rem] ' +
       (phone && drawer ? 'shrink-0 border-x-0 ' + (view.page === 'conversation' ? 'border-b-0' : 'border-t-0') :
         'absolute top-2 left-1/2 z-[6] w-max max-w-[calc(100%-16px)] -translate-x-1/2 rounded-surface shadow-lift')}>
-    <span role="status" className="py-2">{account?.signOutError ? 'Could not sign out. Try again.' : notice || (undo?.current === 'resolved' ? 'Thread resolved.' : 'Thread reopened.')}</span>
+    <span role="status" className="py-2 [overflow-wrap:anywhere]">{account?.signOutError ? 'Could not sign out. Try again.' : notice || (undo?.current === 'resolved' ? 'Thread resolved.' : 'Thread reopened.')}</span>
     {canUndo && <ReviewButton disabled={pending} onClick={() => void lifecycle(undoThread, undo.previous, undo.version)}>Undo</ReviewButton>}
   </div>
 
@@ -704,6 +709,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           focusToolbar(true)
         }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
       </div>}
+      {author && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} />}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
           const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : expandButton.current)

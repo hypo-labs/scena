@@ -36,6 +36,7 @@ export type Snapshot = {
   revision: string
   preview: string
   version: number
+  localSubmissions?: boolean
   source_status: 'available' | 'invalid' | 'unavailable'
   threads: Thread[]
   title?: string
@@ -218,6 +219,8 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       return
     }
     const snapshot = parseSnapshot(await response.json(), reviewId)
+    snapshot.localSubmissions = !boardHeaders && !guest && !hosted && !!authority &&
+      location.pathname === '/reviews/' + snapshot.review && response.headers.get('scena-submissions') === '1'
     if (session || boardHeaders) {
       if (read < appliedRead.current) return
       appliedRead.current = read

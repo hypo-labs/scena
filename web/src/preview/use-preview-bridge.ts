@@ -2,7 +2,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import type { Snapshot } from '../review/use-review'
 import { geometryBatchSize, observationQuery, previewMessage } from './preview-protocol'
-import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, RevealBoundary, Target, TargetGeometry } from './preview-protocol'
+import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, RevealBoundary, SubmissionProposal, SubmissionStatus, Target, TargetGeometry } from './preview-protocol'
 
 export type PreviewMode = 'browse' | 'element' | 'text'
 type Phase = { state: 'loading' | 'ready' | 'timeout' } | { state: 'blocked', resource: string }
@@ -35,6 +35,7 @@ export const targetStates: Record<AttachmentStatus, string> = {
 }
 
 type PreviewEvents = {
+  onSubmit?: (proposal: SubmissionProposal) => void
   onReset: () => void
   onBrowse: () => void
   onEscape?: () => void
@@ -220,7 +221,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     }
     channel.port1.addEventListener('close', departed)
     frame.current.contentWindow?.postMessage(JSON.stringify({
-      type: 'hello', generation, document: active.document,
+      type: 'hello', generation, document: active.document, submissions: !!events.onSubmit,
     }), '*', [channel.port2])
   }
 
@@ -246,7 +247,18 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   const receive = useEffectEvent((event: MessageEvent<unknown>) => {
     const active = session.current
     const msg = previewMessage(event, frame.current?.contentWindow ?? null, generation, active.document)
-    if (!msg || !revision || active.phase.state === 'timeout' || active.phase.state === 'blocked') return
+    if (!msg || !revision) return
+    if (msg.type === 'submit') {
+      // Capture this document's port. The WindowProxy survives navigation.
+      const port = lifetime.current
+      const respond = (status: SubmissionStatus) =>
+        port?.postMessage({ type: 'submission-result', request: msg.request, status })
+      if (!events.onSubmit || active.phase.state !== 'ready' || closed || mode !== 'browse' ||
+          active.modeRequest || !navigator.userActivation.isActive) respond('unavailable')
+      else events.onSubmit({ form: msg.form, respond })
+      return
+    }
+    if (active.phase.state === 'timeout' || active.phase.state === 'blocked') return
 
     if (msg.type === 'blocked') {
       clearTimeout(timer.current)

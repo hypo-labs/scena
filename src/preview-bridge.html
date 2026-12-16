@@ -5,6 +5,37 @@
   function send(message) {
     if (documentId) parent.postMessage(JSON.stringify({ generation, document: documentId, ...message }), '*')
   }
+  // Offer a proposal only. The parent owns confirmation, credentials and retries.
+  function installSubmissions(port) {
+    if ('scena' in window) return
+    let pending, sequence = 0
+    port.onmessage = ({ data }) => {
+      if (!pending || data?.type !== 'submission-result' || data.request !== pending.request) return
+      pending.resolve(data.status)
+      pending = undefined
+    }
+    window.scena = {
+      async submit(form) {
+        if (pending) return 'busy'
+        if (blocked || inspect) return 'unavailable'
+        const request = ++sequence
+        let message
+        try {
+          message = JSON.stringify({ generation, document: documentId, type: 'submit', request, form },
+            (_, value) => {
+              if (['undefined', 'symbol', 'function'].includes(typeof value)) throw Error()
+              return value
+            })
+        } catch { return 'invalid' }
+        if (message.length > 32768) return 'invalid'
+        return new Promise(resolve => {
+          pending = { request, resolve }
+          parent.postMessage(message, '*')
+        })
+      },
+    }
+  }
+
   let lifetimePort
   addEventListener('pagehide', () => lifetimePort?.postMessage('departed'), true)
   addEventListener('securitypolicyviolation', event => {
@@ -1597,6 +1628,7 @@
       lifetimePort = event.ports[0]
       documentId = msg.document
       send(blocked ? { type: 'blocked', resource: blocked } : { type: 'ready' })
+      if (!blocked && lifetimePort && msg.submissions === true) installSubmissions(lifetimePort)
       return
     }
     if (msg.document !== documentId) return

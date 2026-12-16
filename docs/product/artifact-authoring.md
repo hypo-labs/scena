@@ -41,6 +41,13 @@ An authored anchor is an optional promise about one target. Keep its ID when the
 
 If you generate HTML, inline the styles and scripts and embed the assets. Copy the exported HTML to another folder and open it offline. Check the styling and the main interaction there. [Portable HTML decision](../architecture/adr/0001-portable-html.md)
 
+## Optional local responses
+
+The [rollout form](../../tests/fixtures/priorities.html) shows a copyable
+summary offline. In a local author review, the unreleased
+`window.scena.submit` bridge also lets the author confirm and queue those
+values. See the [button example and field limits](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+
 ## What the skill teaches
 
 The skill’s main instructions should fit on a short read. They should help an agent make the following decisions.

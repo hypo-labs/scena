@@ -486,7 +486,21 @@ async fn review(
                 ThreadDeletion::default()
             };
             access.annotate(&mut review);
-            Json(review).into_response()
+            let mut response = Json(review).into_response();
+            // A writable peer link can also carry the review bearer. Only the
+            // local owner listener serves the private submission route.
+            if shared.is_none()
+                && query.board.is_none()
+                && headers
+                    .get(header::HOST)
+                    .is_some_and(|host| host == app.owner.host().as_str())
+                && can_write(&app, &id, &headers)
+            {
+                response
+                    .headers_mut()
+                    .insert("scena-submissions", "1".parse().unwrap());
+            }
+            response
         }
         Err(e) => e.into_response(),
     }
