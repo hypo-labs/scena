@@ -71,7 +71,8 @@ def exercise_faults(http, fixture, remove_object, put_object, outage):
     export = f"{review}/export"
     preview = http.json(review)["preview"]
     board = f"/api/boards/{canvas['id']}"
-    image_url = f"{board}/images/{image}"
+    images_url = f"{board}/images"
+    image_url = f"{images_url}/{image}"
     screenshot_url = f"{board}/context/discussion"
     screenshot_digest = sha256(SCREENSHOT).hexdigest()
     html = qa.HTML_V2.encode()
@@ -87,11 +88,18 @@ def exercise_faults(http, fixture, remove_object, put_object, outage):
                 http.request(url, expected_status=500)
             put_object(digest, payload)
 
-    with qa.timed("Reject corrupt HTML with the expected length"):
+    with qa.timed("Reject same-length corruption and preserve immutable objects"):
         put_object(current["revision"], html.replace(b"Updated", b"Damaged"))
         http.request(export, expected_status=500)
         http.request(preview, expected_status=500)
         put_object(current["revision"], html)
+        retry = json.loads(http.request(images_url, qa.PNG, "image/png"))
+        qa.require(retry["image"] == image, "Retry changed the canvas image digest")
+        put_object(image, qa.PNG[:-1] + b"\0")
+        http.request(image_url, expected_status=500)
+        http.request(images_url, qa.PNG, "image/png", expected_status=500)
+        http.request(image_url, expected_status=500)
+        put_object(image, qa.PNG)
 
     with qa.timed("Fail reads and publication while the artifact backend is unavailable"):
         attempted = json.dumps({"html": qa.HTML_TEMPLATE.format("Unstored revision"),
@@ -236,7 +244,7 @@ def run(image):
             exercise_faults(
                 http, fixture,
                 lambda digest: fs("rm", f"{ARTIFACT_DIR}/sha256/{digest}"),
-                lambda digest, data: fs("sh", "-c", 'cat > "$1"', "sh",
+                lambda digest, data: fs("sh", "-c", 'umask 077 && cat > "$1"', "sh",
                                         f"{ARTIFACT_DIR}/sha256/{digest}", data=data),
                 fs_outage,
             )
