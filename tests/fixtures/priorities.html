@@ -51,7 +51,6 @@
       busy: 'Finish the pending response first.',
       invalid: 'Check the response fields.',
       cancelled: 'Cancelled. No response sent.',
-      queued: 'Response queued for your local agent.',
       unknown: 'Check the queue before sending again.',
     }
     const form = document.querySelector('form')
@@ -71,8 +70,12 @@
       output.hidden = false
       output.textContent = JSON.stringify(response, null, 2)
       statusLine.textContent = 'Review the values in Scena.'
-      const result = typeof window.scena?.submit === 'function' ? await window.scena.submit(response) : 'unavailable'
-      statusLine.textContent = messages[result]
+      const result = typeof window.scena?.submit === 'function'
+        ? await window.scena.submit(response)
+        : { status: 'unavailable' }
+      statusLine.textContent = result.status === 'queued'
+        ? 'Response queued for your local agent. ' + result.submissionId
+        : messages[result.status]
       button.disabled = false
     })
   </script>

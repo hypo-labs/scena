@@ -50,10 +50,11 @@ Keep the ID across revisions while it refers to the same target.
 When the user wants an artifact to collect structured responses, add a
 `type="button"` control. In its click handler, show a copyable JSON summary
 and check `typeof window.scena?.submit === 'function'`. If available, call
-`await window.scena.submit({ formId: 'priorities', values: { budget: 15.5, enabled: true } })`
-with the actual fields. Disable the button while waiting. Only `queued`
-confirms delivery. Keep the values visible on cancellation or failure.
-For `unknown`, check the queue before sending again.
+`const result = await window.scena.submit({ formId: 'priorities', values: { budget: 15.5, enabled: true } })`
+with the actual fields. Disable the button while waiting. Check
+`result.status === 'queued'` and show `result.submissionId` on success.
+Keep the values visible on cancellation or failure. If `result.status`
+is `'unknown'`, check the queue before sending again.
 
 This bridge requires a local author review with the browser integration
 (unreleased in v0.10.0). The standalone file and shared views must work

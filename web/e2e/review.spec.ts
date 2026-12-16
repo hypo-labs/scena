@@ -1316,6 +1316,7 @@ test('form submission requires confirmation and the owner CLI sees exactly the a
     const queued = list()
     expect(queued).toHaveLength(1)
     const reference = queued[0].submission
+    await expect(frame.getByRole('status')).toHaveText('Response queued for your local agent. ' + reference.split('/')[1])
     await expect(page.getByRole('status').filter({ hasText: reference })).toBeVisible()
     const { detail } = JSON.parse(review.cli('submissions', 'show', reference, '--json'))
     expect(detail.status).toBe('queued')
@@ -1332,7 +1333,10 @@ test('form submission retries the approved attempt after a lost receipt and a ne
   try {
     await page.route('**/submissions', async route => {
       posts.push(route.request().postData()!)
-      if (posts.length > 1) return route.continue()
+      if (posts.length === 2) {
+        return route.continue({ headers: { ...route.request().headers(), authorization: 'Bearer expired' } })
+      }
+      if (posts.length > 2) return route.continue()
       const response = await route.fetch()
       expect(response.status()).toBe(200)
       await route.abort()
@@ -1352,8 +1356,12 @@ test('form submission retries the approved attempt after a lost receipt and a ne
     await expect(dialog.getByRole('alert')).toContainText('could not confirm')
     expect(posts).toHaveLength(1)
     await dialog.getByRole('button', { name: 'Retry response' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Restore author access')
+    await page.reload()
+    await expect(dialog.getByRole('alert')).toContainText('could not confirm')
+    await dialog.getByRole('button', { name: 'Retry response' }).click()
     await expect(page.getByRole('status').filter({ hasText: queued[0].submission })).toBeVisible()
-    expect(posts).toEqual([posts[0], posts[0]])
+    expect(posts).toEqual([posts[0], posts[0], posts[0]])
     expect(list()).toEqual(queued)
     await expect(frame.getByRole('status')).toHaveText('')
     await page.reload()
@@ -1440,7 +1448,7 @@ test('form submission rejects invalid fields and ignores forged documents and ge
         { ...form, values: { a: Array(5).fill('界'.repeat(2500)) } },
         { ...form, values: { a: 1e20 } }, { ...form, values: { a: null } },
       ]
-      for (const proposal of invalid) if (await window.scena.submit(proposal) !== 'invalid') return
+      for (const proposal of invalid) if ((await window.scena.submit(proposal)).status !== 'invalid') return
       statusLine.textContent = 'Invalid fields rejected'
     })
   </script><script>`))
@@ -1454,11 +1462,20 @@ test('form submission rejects invalid fields and ignores forged documents and ge
   } finally { review.dispose() }
 })
 
-test('form submission freezes the proposal and ignores double clicks until the write finishes', async ({ page }) => {
+test('form submission rejects reentrant calls and freezes values through double clicks', async ({ page }) => {
   const review = openReview(priorities.replace('await window.scena.submit(response)', `await (async () => {
-        const first = window.scena.submit(response)
+        const invalid = await window.scena.submit({ get values() { throw Error() } })
+        if (invalid.status !== 'invalid') throw Error()
+        let nested
+        const first = window.scena.submit({
+          formId: response.formId,
+          get values() {
+            nested = window.scena.submit({ formId: 'other', values: { note: 'nested' } })
+            return response.values
+          },
+        })
         response.values.note = 'changed'
-        if (await window.scena.submit(response) !== 'busy') throw Error()
+        if ((await nested).status !== 'busy' || (await window.scena.submit(response)).status !== 'busy') throw Error()
         return first
       })()`))
   let release!: () => void
@@ -1504,5 +1521,40 @@ test('form submission discards an uncertain attempt only on explicit request', a
     await page.reload()
     await prepareControls(page)
     await expect(dialog).toHaveCount(0)
+  } finally { review.dispose() }
+})
+
+test('form submission blocks the write when the tab cannot save the pending attempt', async ({ page }) => {
+  const review = openReview(priorities)
+  const posts: string[] = []
+  page.on('request', request => { if (request.url().endsWith('/submissions')) posts.push(request.url()) })
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    // Only fail the first two pending saves. Leave credentials and other storage alone.
+    await page.evaluate(() => {
+      const save = Storage.prototype.setItem
+      let failures = 2
+      Storage.prototype.setItem = function (key, value) {
+        if (key.endsWith('/submission') && failures-- > 0) throw new DOMException('Full', 'QuotaExceededError')
+        save.call(this, key, value)
+      }
+    })
+    const frame = page.frameLocator('iframe')
+    const dialog = formDialog(page)
+    const confirm = dialog.getByRole('button', { name: 'Queue response' })
+    for (let i = 0; i < 2; i++) {
+      await frame.getByRole('button').click()
+      await confirm.click()
+      await expect(dialog.getByRole('alert')).toContainText('This request was not sent')
+      expect(posts).toHaveLength(0)
+      if (!i) {
+        await dialog.getByRole('button', { name: 'Cancel' }).click()
+        await expect(frame.getByRole('status')).toContainText('Cancelled')
+      }
+    }
+    await confirm.click()
+    await expect(frame.getByRole('status')).toContainText('Response queued')
+    expect(posts).toHaveLength(1)
   } finally { review.dispose() }
 })

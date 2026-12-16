@@ -200,20 +200,26 @@ connects. Open the same file outside Scena to test the copyable fallback.
     button.disabled = true
     const result = typeof window.scena?.submit === 'function'
       ? await window.scena.submit(form)
-      : 'Copy the response above.'
-    document.querySelector('[role="status"]').textContent = result
+      : { status: 'unavailable' }
+    document.querySelector('[role="status"]').textContent = result.status === 'queued'
+      ? 'Queued response ' + result.submissionId
+      : result.status === 'unavailable' ? 'Copy the response above.' : result.status
     button.disabled = false
   })
 </script>
 ```
 
-The promise returns `queued` after Scena saves the response, or `cancelled` if
-the author cancels. Handle `busy`, `invalid`, and `unavailable` by keeping the
-values visible. If the receipt gets lost, choose **Retry response** in Scena.
-Scena keeps the pending request in the tab's session storage. Reloading
-the tab restores the prompt. **Discard retry** clears the saved request
-and returns `unknown` if the original preview is still open. Check the queue
-before starting a new attempt if you discard the retry or close the tab.
+The promise resolves to `{ status: 'queued', submissionId: '<uuid>' }`
+after Scena verifies the receipt. The shell displays the full CLI reference.
+Other results contain only `status`. Keep the values visible for `cancelled`,
+`busy`, `invalid`, `unavailable`, and `unknown`.
+
+Scena saves the approved request in the tab's session storage before sending.
+If storage fails, free space and try again or cancel. If the receipt gets
+lost, choose **Retry response**. Reloading the tab restores the prompt.
+A failed retry keeps the same attempt. **Discard retry** clears it and
+returns `{ status: 'unknown' }` to the original preview if it's still open.
+Check the queue before starting a new attempt if you discard the retry or close the tab.
 
 ### Submission API
 

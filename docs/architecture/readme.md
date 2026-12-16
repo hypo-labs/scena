@@ -66,9 +66,11 @@ read. The shell enables `window.scena.submit` in that preview's handshake.
 The artifact can propose a form ID and values. The shell checks the active
 document, Browse mode, user activation, source, and input limits. It shows
 the destination and values before the author confirms. A new document
-discards an unconfirmed proposal. After confirmation, a retry reuses the
-approved revision, values, and attempt UUID. Only the originating document's
-message port receives the outcome. The shell keeps the receipt.
+discards an unconfirmed proposal. The shell saves the confirmed request in
+session storage before posting. A retry reuses the approved revision,
+values, and attempt UUID, even after the tab reloads. Only the originating
+document's message port receives the status and, on success, the submission
+UUID. The shell keeps the full reference and review credential.
 
 The local review shell can submit structured values with the review credential
 and its exact origin. The profile owner alone can read or claim them. SQLite

@@ -2,7 +2,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import { isRecord } from '../preview/preview-protocol'
-import type { SubmissionProposal, SubmissionStatus } from '../preview/preview-protocol'
+import type { SubmissionProposal, SubmissionResult } from '../preview/preview-protocol'
 import { requestId } from '../request-id'
 import { ReviewButton } from '../ui/review-controls'
 import type { ReviewWriter, Snapshot } from './use-review'
@@ -32,6 +32,7 @@ type Attempt = {
   review: string
   respond?: SubmissionProposal['respond']
   phase: 'confirm' | 'sending' | 'retry'
+  error?: string
 }
 
 // Scope uncertain deliveries to this tab and review, like comment drafts.
@@ -58,17 +59,17 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
     current.current = next
     setAttempt(next)
   }
-  function finish(active: Attempt, status: SubmissionStatus) {
+  function finish(active: Attempt, result: SubmissionResult) {
     if (current.current !== active) return
     update()
     if (active.phase !== 'confirm') {
       try { sessionStorage.removeItem(pendingKey) } catch {}
     }
-    active.respond?.(status)
+    active.respond?.(result)
   }
   function reset() {
     const active = current.current
-    if (active?.phase === 'confirm') finish(active, 'unavailable')
+    if (active?.phase === 'confirm') finish(active, { status: 'unavailable' })
   }
   useLayoutEffect(() => {
     if (!available || review?.source_status !== 'available') reset()
@@ -82,10 +83,10 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
   }, [id, available])
 
   function propose({ form, respond }: SubmissionProposal) {
-    if (current.current) return respond('busy')
-    if (!review || !available || review.source_status !== 'available') return respond('unavailable')
+    if (current.current) return respond({ status: 'busy' })
+    if (!review || !available || review.source_status !== 'available') return respond({ status: 'unavailable' })
     const input = prepare(form, review.revision)
-    if (!input) return respond('invalid')
+    if (!input) return respond({ status: 'invalid' })
     update({ input, review: review.review, respond, phase: 'confirm' })
   }
 
@@ -94,16 +95,25 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
     if (!review || review.review !== active.review || !review.localSubmissions ||
         (active.phase === 'confirm' && (!available || review.source_status !== 'available' ||
           active.input.revision !== review.revision))) return reset()
-    const sending: Attempt = { ...active, phase: 'sending' }
+    // Without a durable attempt a lost receipt and reload can cause a second write.
+    try {
+      sessionStorage.setItem(pendingKey, JSON.stringify(active.input))
+    } catch {
+      return update({ ...active, error: 'Scena could not save the pending response in this tab. Free browser storage and try again. This request was not sent.' })
+    }
+    const sending: Attempt = { ...active, phase: 'sending', error: undefined }
     update(sending)
-    try { sessionStorage.setItem(pendingKey, JSON.stringify(active.input)) } catch {}
     try {
       const response = await write('/submissions', active.input)
       if ([400, 401, 403, 409, 413, 429].includes(response.status)) {
-        notice(response.status === 409 ? 'Review changed. Check the latest preview before submitting.' :
+        const error = response.status === 409 ? 'Review changed. Check the latest preview before submitting.' :
           response.status === 429 ? 'Local queue full. Finish a response before submitting.' :
-          'Scena rejected the response. Check your local review and form values.')
-        return finish(sending, 'unavailable')
+          response.status === 401 || response.status === 403 ? 'Restore author access to this local review.' :
+          'Scena rejected the response. Check your local review and form values.'
+        // A rejected retry says nothing about whether the first request committed.
+        if (active.phase === 'retry') return update({ ...active, error })
+        notice(error)
+        return finish(sending, { status: 'unavailable' })
       }
       if (!response.ok) throw Error()
       const receipt: unknown = await response.json()
@@ -111,15 +121,15 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
       if (!isRecord(receipt) || receipt.schema_version !== 1 || typeof receipt.submission !== 'string' ||
           !receipt.submission.startsWith(prefix) || !uuid.test(receipt.submission.slice(prefix.length))) throw Error()
       notice('Queued for your local agent. ' + receipt.submission)
-      finish(sending, 'queued')
+      finish(sending, { status: 'queued', submissionId: receipt.submission.slice(prefix.length) })
     } catch {
       // The owner may have committed before the connection failed. Keep the
       // approved bytes and attempt even if the iframe has since reloaded.
-      update({ ...active, phase: 'retry' })
+      update({ ...sending, phase: 'retry' })
     }
   }
   function dismiss(active: Attempt) {
-    if (active.phase !== 'sending') finish(active, active.phase === 'retry' ? 'unknown' : 'cancelled')
+    if (active.phase !== 'sending') finish(active, { status: active.phase === 'retry' ? 'unknown' : 'cancelled' })
   }
   return { attempt, propose, reset, confirm, dismiss }
 }
@@ -148,8 +158,11 @@ export function FormSubmissionDialog({ submission, container, frame }: {
           </Dialog.Description>
           <strong>Form · {attempt.input.form_id}</strong>
           <pre dir="ltr" tabIndex={0} className="my-2 max-h-[40dvh] overflow-auto rounded-control bg-field p-3 text-xs whitespace-pre-wrap">{values}</pre>
-          {retry && <p role="alert">Scena could not confirm delivery for revision <code>{attempt.input.revision.slice(0, 12)}</code>.
-            {' '}Retry the same response or check the queue before submitting again.</p>}
+          {(retry || attempt.error) && <p role="alert">
+            {attempt.error}
+            {retry && <> Scena could not confirm delivery for revision <code>{attempt.input.revision.slice(0, 12)}</code>.
+              {' '}Retry the same response or check the queue before submitting again.</>}
+          </p>}
           <div className="mt-3 flex justify-end gap-2">
             <ReviewButton disabled={sending} onClick={() => dismiss(attempt)}>{retry ? 'Discard retry' : 'Cancel'}</ReviewButton>
             <ReviewButton primary disabled={sending} onClick={() => void confirm(attempt)}>
