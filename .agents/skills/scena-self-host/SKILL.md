@@ -47,11 +47,19 @@ It works with either database and in both access modes.
 Set these variables on the server container or service before starting it.
 On an ephemeral host, use PostgreSQL with database or S3 artifact storage.
 Filesystem storage needs its own persistent mount. Keep bucket credentials
-private and scope them to the configured location.
+private and scope `GetObject` and `PutObject` to the configured location.
+Prefer a workload role on AWS. For static keys, mount `AWS_ACCESS_KEY_ID_FILE`
+and `AWS_SECRET_ACCESS_KEY_FILE` as read-only secrets. Use
+`AWS_SESSION_TOKEN_FILE` for temporary credentials. R2 uses
+`https://ACCOUNT_ID.r2.cloudflarestorage.com` as the endpoint.
+Agents keep editing the local HTML and publishing through Scena.
+Only the server needs access to the store.
 
 External storage holds new HTML revisions, canvas images, and screenshot
 context. Existing inline bytes stay readable. Scena pins the external
-location on the first committed external write. Preserve it on restart. Keep the server stopped during recovery. Configure the restored
+location on the first committed external write. Preserve it on restart.
+
+Keep the server stopped during recovery. Configure the restored
 database and artifact store, then run `scena hosted verify-artifacts`. Add
 `--data-dir` for SQLite. If the restored location differs, copy the objects
 first and pass `--adopt-location` to verify them and update the pin.

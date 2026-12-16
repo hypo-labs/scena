@@ -30,6 +30,8 @@ put them under the Scena service's `environment` section.
 | `SCENA_S3_PREFIX` | Optional object prefix dedicated to this instance. |
 | `SCENA_S3_ALLOW_HTTP` | Set to `true` for an HTTP endpoint on an isolated test network. Use HTTPS in production. |
 
+Choose a service that supports conditional `PutObject` with `If-None-Match: *`.
+Scena checks the size and SHA-256 digest when reading an existing key.
 For S3, grant `GetObject` and `PutObject` to the configured key namespace.
 Use an instance or workload role on AWS where available. Scena supports
 EC2, ECS task roles, EKS Pod Identity, and a web identity token file with
@@ -131,6 +133,11 @@ and location with the backup, and keep secrets in separate protected storage.
    scena hosted verify-artifacts --data-dir "$RESTORED_DATA_DIR"
    scena hosted verify-artifacts
    ```
+
+   Before the first external write, the command reports zero objects and
+   leaves the location unpinned. Snapshots from versions without artifact
+   storage support contain only inline data. Skip this step for those
+   snapshots. Scena upgrades the schema on first start.
 
    When the destination has a different storage location, configure it and
    add `--adopt-location` to the appropriate command. Scena updates the pin

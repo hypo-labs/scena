@@ -57,13 +57,14 @@ pub(super) async fn save(
             .filter_map(|o| o.review.clone())
             .collect();
         let used: i64 = sqlx::query_scalar(
-        "SELECT CAST(coalesce(sum(coalesce(external_size,length(png))),0) AS BIGINT) FROM board_context WHERE board_id=$1 AND object_id<>$2",
-    )
-    .bind(&id)
-    .bind(&object)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(StoreError::from)?;
+            "SELECT CAST(coalesce(sum(coalesce(external_size,length(png))),0) AS BIGINT)
+             FROM board_context WHERE board_id=$1 AND object_id<>$2",
+        )
+        .bind(&id)
+        .bind(&object)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(StoreError::from)?;
         if used + body.len() as i64 > 64 * 1024 * 1024 {
             return Ok(StatusCode::PAYLOAD_TOO_LARGE);
         }
@@ -76,7 +77,7 @@ pub(super) async fn save(
         }
         break (tx, reviews);
     };
-    let (inline, size) = artifacts.bind_payload(&mut tx, &body).await?;
+    let (inline, size) = artifacts.bind_payload(&mut tx, &body, false).await?;
     sqlx::query(
         "INSERT INTO board_context(board_id,object_id,reviews,png,external_size,external_digest) VALUES($1,$2,$3,$4,$5,$6)
         ON CONFLICT(board_id,object_id) DO UPDATE SET reviews=excluded.reviews,png=excluded.png, external_size=excluded.external_size,external_digest=excluded.external_digest",

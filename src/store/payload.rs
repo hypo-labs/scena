@@ -87,6 +87,7 @@ impl ArtifactStore {
         &self,
         conn: &mut AnyConnection,
         bytes: &'a [u8],
+        keep_inline: bool,
     ) -> Result<(&'a [u8], Option<i64>)> {
         // Two SQLite servers may have opened the same unpinned volume.
         // Recheck the binding under the write transaction before committing any reference.
@@ -97,6 +98,9 @@ impl ArtifactStore {
         let location = self.location();
         if pinned.is_some() && pinned != location {
             return Err(StoreError::Artifact);
+        }
+        if keep_inline {
+            return Ok((bytes, None));
         }
         let Some(location) = location else {
             return Ok((bytes, None));
@@ -134,9 +138,17 @@ impl ArtifactStore {
 
 impl crate::hosted_storage::HostedStorage {
     pub(crate) async fn verify_artifacts(&self, adopt: bool) -> anyhow::Result<usize> {
+        self.verify_location(ArtifactStore::from_env().await?, adopt)
+            .await
+    }
+
+    async fn verify_location(
+        &self,
+        artifacts: ArtifactStore,
+        adopt: bool,
+    ) -> anyhow::Result<usize> {
         use anyhow::Context;
         use futures_util::TryStreamExt;
-        let artifacts = ArtifactStore::from_env().await?;
         let location = artifacts
             .location()
             .context("configure filesystem or s3 to verify external artifacts")?;
@@ -174,25 +186,36 @@ impl crate::hosted_storage::HostedStorage {
                 .await?;
             ensure!(version == 2, "expected PostgreSQL schema version 2");
         }
-        let pinned:String=sqlx::query_scalar("SELECT location FROM artifact_storage JOIN storage_mode USING(id) WHERE id=1 AND mode IN ('hosted','authenticated')")
-            .fetch_optional(&mut *tx).await?.context("no external artifact store recorded for this database")?;
+        let pinned: Option<String> = sqlx::query_scalar(
+            "SELECT a.location FROM storage_mode m LEFT JOIN artifact_storage a USING(id)
+             WHERE m.id=1 AND m.mode IN ('hosted','authenticated')",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .context("expected a hosted database with artifact storage support")?;
         ensure!(
-            pinned == location || adopt,
+            pinned.as_ref().is_none_or(|original| original == &location) || adopt,
             "storage location changed. Use --adopt-location to verify and adopt a restored copy"
         );
-        let mut rows=sqlx::query_as::<_,(String,i64)>(
+        let mut rows = sqlx::query_as::<_, (String, i64)>(
             "SELECT digest, external_size FROM revisions WHERE external_size IS NOT NULL
              UNION SELECT digest, external_size FROM board_images WHERE external_size IS NOT NULL
              UNION SELECT external_digest, external_size FROM board_context WHERE external_size IS NOT NULL"
         ).fetch(&mut *tx);
         let mut count = 0;
         while let Some((digest, size)) = rows.try_next().await? {
-            artifacts.resolve(&digest,Vec::new(),Some(size)).await
-                .with_context(||format!("cannot verify artifact {digest}. Check the configured location, object bytes and read access"))?;
+            ensure!(pinned.is_some(), "missing location for external artifacts");
+            artifacts.resolve(&digest,Vec::new(),Some(size)).await.with_context(|| {
+                format!("cannot verify artifact {digest}. Check the configured location, object bytes and read access")
+            })?;
             count += 1;
         }
         drop(rows);
-        if adopt && location != pinned {
+        if adopt
+            && pinned
+                .as_ref()
+                .is_some_and(|original| original != &location)
+        {
             sqlx::query("UPDATE artifact_storage SET location=$1 WHERE id=1")
                 .bind(location)
                 .execute(&mut *tx)
@@ -223,6 +246,7 @@ mod tests {
         };
         let (id, _, _, _, _) = first.publish(doc("inline"), None, None).await.unwrap();
         let mut second = Store::open_hosted(&db).await.unwrap();
+        let database_only = Store::open_hosted(&db).await.unwrap();
         first.1 = ArtifactStore::filesystem(&root.join("first"))
             .await
             .unwrap();
@@ -230,16 +254,55 @@ mod tests {
             .await
             .unwrap();
         first.publish(doc("inline"), Some(&id), None).await.unwrap();
+        let storage = crate::hosted_storage::HostedStorage::Sqlite(db.clone());
+        assert_eq!(
+            storage
+                .verify_location(first.artifacts().clone(), true)
+                .await
+                .unwrap(),
+            0
+        );
         second.check_artifacts().await.unwrap();
         first
             .publish(doc("external"), Some(&id), None)
             .await
             .unwrap();
+        assert!(
+            database_only
+                .publish(doc("other"), Some(&id), None)
+                .await
+                .is_err()
+        );
         assert!(second.publish(doc("other"), Some(&id), None).await.is_err());
         assert_eq!(
             first.export_html(&id).await.unwrap().1,
             doc("external").html
         );
         assert!(second.check_artifacts().await.is_err());
+        assert!(
+            storage
+                .verify_location(second.artifacts().clone(), true)
+                .await
+                .is_err()
+        );
+        first.check_artifacts().await.unwrap();
+        std::fs::rename(root.join("first"), root.join("restored")).unwrap();
+        let restored = ArtifactStore::filesystem(&root.join("restored"))
+            .await
+            .unwrap();
+        assert_eq!(
+            storage
+                .verify_location(restored.clone(), true)
+                .await
+                .unwrap(),
+            1
+        );
+        assert!(first.check_artifacts().await.is_err());
+        second.1 = restored;
+        second.check_artifacts().await.unwrap();
+        assert_eq!(
+            second.export_html(&id).await.unwrap().1,
+            doc("external").html
+        );
     }
 }

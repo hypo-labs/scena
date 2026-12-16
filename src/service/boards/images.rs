@@ -34,14 +34,28 @@ pub(super) async fn upload(
 
         db::prune_images(&mut tx, &id).await?;
         let (used, count): (i64, i64) = sqlx::query_as(
-        "SELECT CAST(coalesce(sum(coalesce(external_size,length(png))),0) AS BIGINT),count(*) FROM board_images WHERE board_id=$1 AND digest<>$2")
-        .bind(&id).bind(&digest).fetch_one(&mut *tx).await.map_err(StoreError::from)?;
+            "SELECT CAST(coalesce(sum(coalesce(external_size,length(png))),0) AS BIGINT),
+                        count(*)
+                 FROM board_images WHERE board_id=$1 AND digest<>$2",
+        )
+        .bind(&id)
+        .bind(&digest)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(StoreError::from)?;
         if used + body.len() as i64 > 64 * 1024 * 1024 || count >= 1024 {
             return Ok(StatusCode::PAYLOAD_TOO_LARGE.into_response());
         }
         if artifacts.is_external() && !uploaded {
-            let touched=sqlx::query("UPDATE board_images SET touched=unixepoch() WHERE board_id=$1 AND digest=$2 AND external_size IS NULL")
-            .bind(&id).bind(&digest).execute(&mut *tx).await.map_err(StoreError::from)?;
+            let touched = sqlx::query(
+                "UPDATE board_images SET touched=unixepoch()
+                 WHERE board_id=$1 AND digest=$2 AND external_size IS NULL",
+            )
+            .bind(&id)
+            .bind(&digest)
+            .execute(&mut *tx)
+            .await
+            .map_err(StoreError::from)?;
             if touched.rows_affected() != 0 {
                 tx.commit().await.map_err(StoreError::from)?;
                 return Ok(Json(serde_json::json!({"image":digest})).into_response());
@@ -53,7 +67,7 @@ pub(super) async fn upload(
         }
         break tx;
     };
-    let (inline, size) = artifacts.bind_payload(&mut tx, &body).await?;
+    let (inline, size) = artifacts.bind_payload(&mut tx, &body, false).await?;
     sqlx::query(
         "INSERT INTO board_images(board_id,digest,png,external_size) VALUES($1,$2,$3,$4)
         ON CONFLICT(board_id,digest) DO UPDATE SET touched=unixepoch()",

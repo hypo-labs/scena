@@ -887,13 +887,10 @@ impl Store {
             .await?;
             (artifact, review, 1, resolved_title, true)
         };
-        let (html, size) = if inline {
-            (doc.html.as_bytes(), None)
-        } else {
-            self.artifacts()
-                .bind_payload(tx, doc.html.as_bytes())
-                .await?
-        };
+        let (html, size) = self
+            .artifacts()
+            .bind_payload(tx, doc.html.as_bytes(), inline)
+            .await?;
         sqlx::query(
             "INSERT INTO revisions(artifact,digest,html,bridge_offset,external_size) VALUES($1,$2,$3,$4,$5) ON CONFLICT(artifact,digest) DO NOTHING",
         )
