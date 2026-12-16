@@ -307,7 +307,8 @@ fn submissions_limit_the_wire_body_before_number_normalization() {
         serde_json::from_str::<Value>(&receipt).unwrap()
     };
     let first = submit(&body);
-    assert_eq!(submit(&body.replace("1e15", "1E+15")), first);
+    let equivalent_fields = fields.replace("1e15", "1E+15");
+    assert_eq!(submit(&body.replace(&fields, &equivalent_fields)), first);
     let reference = first["submission"].as_str().unwrap();
     let shown = parse(
         p.cmd()
