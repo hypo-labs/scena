@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.11.0
 
-- Review an artifact's form values before sending them to the local agent queue. [Try the rollout form](https://scena.marcos.id/docs/delivery/#try-the-rollout-form)
+- Send a response from a form inside an HTML artifact in a local author review. Scena shows the values before you confirm. The artifact displays the receipt after the response enters the agent queue. [Try the rollout form](https://scena.marcos.id/docs/delivery/#try-the-rollout-form)
+- Recover the same receipt if the browser loses the connection after sending. If you reload the tab, Scena restores the retry prompt with the original values.
+
+Run `scena update` to upgrade the CLI and an eligible copy of the Scena skill. Restart your agent so it loads the updated skill. For a hosted instance, back up your data and update the image to `ghcr.io/hypo-labs/scena:v0.11.0`.
 
 ## v0.10.0
 

@@ -162,24 +162,28 @@ A local review can queue a form response while an agent is offline. For
 example, a reviewer can rank two rollout priorities and include a budget.
 The queue keeps the order of the choices and the revision the reviewer saw.
 
-Scena v0.10.0 includes the queue, HTTP endpoint, and CLI. The artifact
-button below needs a checkout build with the unreleased browser integration.
-Only the local author can send responses from a standalone review. Readers,
-canvases, guest links, Tailnet links, and hosted reviews keep the offline behavior.
+Scena v0.10.0 includes the queue, HTTP endpoint, and CLI. Use v0.11.0 or later
+to send responses from an artifact button in a standalone local author review.
+Readers, canvases, guest links, Tailnet links, and hosted reviews keep the
+copyable fallback.
 
 ### Try the rollout form
 
-From the repository root, follow the [build steps](howto-develop-and-test.md#browser-smoke-test).
-Open the example with the checkout binary. Use the same profile for each command.
+Download the example and open it with Scena v0.11.0 or later. Use the same
+profile to open the review and read the response.
 
 ```sh
-./target/debug/scena open tests/fixtures/priorities.html
+curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/v0.11.0/tests/fixtures/priorities.html -o priorities.html
+scena open priorities.html
 ```
+
+From a checkout, use `./target/debug/scena open tests/fixtures/priorities.html`
+after following the [build steps](howto-develop-and-test.md#browser-smoke-test).
 
 1. Wait for **Ready**. Change the priority or budget and select **Review response**.
 2. Check the review ID, form ID, and values in Scena. **Cancel** keeps the inputs and sends nothing.
 3. Select **Review response** again, then **Queue response**. Scena shows a reference.
-4. Pass that reference to `./target/debug/scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
+4. Pass that reference to `scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
    Check `detail.input.values`. An agent can claim the response when it comes online.
 
 ### Connect your own button

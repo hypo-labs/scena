@@ -44,9 +44,8 @@ If you generate HTML, inline the styles and scripts and embed the assets. Copy t
 ## Optional local responses
 
 The [rollout form](../../tests/fixtures/priorities.html) shows a copyable
-summary offline. In a local author review, the unreleased
-`window.scena.submit` bridge also lets the author confirm and queue those
-values. See the [button example and field limits](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+summary offline. In a local author review on Scena v0.11.0 or later,
+`window.scena.submit` lets the author confirm and queue those values. See the [button example and field limits](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
 
 ## What the skill teaches
 
