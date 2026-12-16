@@ -11,8 +11,16 @@
     let pending, sequence = 0
     port.onmessage = ({ data }) => {
       if (!pending || data?.type !== 'submission-result' || data.request !== pending.request) return
-      pending.resolve(data.result)
+      const { resolve, opener } = pending
       pending = undefined
+      resolve(data.result)
+      // The shell can focus the iframe, but only this document knows its trigger.
+      if (opener && ['cancelled', 'queued', 'unknown'].includes(data.result.status)) {
+        requestAnimationFrame(() => {
+          if (!pending && !blocked && !inspect && opener.isConnected && document.hasFocus() &&
+              document.activeElement === document.body) opener.focus({ preventScroll: true })
+        })
+      }
     }
     window.scena = {
       async submit(form) {
@@ -21,7 +29,7 @@
         const request = ++sequence
         return new Promise(resolve => {
           // A getter or toJSON can call submit again during serialization.
-          pending = { request, resolve }
+          pending = { request, resolve, opener: document.hasFocus() ? document.activeElement : null }
           try {
             const message = JSON.stringify({ generation, document: documentId, type: 'submit', request, form },
               (_, value) => {

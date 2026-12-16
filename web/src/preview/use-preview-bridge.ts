@@ -251,11 +251,19 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     if (msg.type === 'submit') {
       // Capture this document's port. The WindowProxy survives navigation.
       const port = lifetime.current
-      const respond = (result: SubmissionResult) =>
+      const opener = document.activeElement === frame.current ? frame.current : null
+      let restore = false
+      const respond = (result: SubmissionResult) => {
+        restore = result.status === 'queued' || result.status === 'cancelled' || result.status === 'unknown'
         port?.postMessage({ type: 'submission-result', request: msg.request, result })
+      }
+      const finalFocus: SubmissionProposal['finalFocus'] = () =>
+        restore && document.hasFocus() && opener?.isConnected && opener === frame.current &&
+        session.current === active && active.document === msg.document && active.phase.state === 'ready'
+          ? opener : false
       if (!events.onSubmit || active.phase.state !== 'ready' || closed || mode !== 'browse' ||
           active.modeRequest || !navigator.userActivation.isActive) respond({ status: 'unavailable' })
-      else events.onSubmit({ form: msg.form, respond })
+      else events.onSubmit({ form: msg.form, respond, finalFocus })
       return
     }
     if (active.phase.state === 'timeout' || active.phase.state === 'blocked') return

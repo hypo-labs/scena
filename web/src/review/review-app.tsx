@@ -709,7 +709,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           focusToolbar(true)
         }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
       </div>}
-      {author && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} />}
+      {author && <FormSubmissionDialog submission={submission} container={shell} />}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
           const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : expandButton.current)

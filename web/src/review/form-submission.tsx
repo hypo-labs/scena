@@ -31,6 +31,7 @@ type Attempt = {
   input: NonNullable<ReturnType<typeof prepare>>
   review: string
   respond?: SubmissionProposal['respond']
+  finalFocus?: SubmissionProposal['finalFocus']
   phase: 'confirm' | 'sending' | 'retry'
   error?: string
 }
@@ -82,12 +83,12 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
     if (input) update({ review: id, input, phase: 'retry' })
   }, [id, available])
 
-  function propose({ form, respond }: SubmissionProposal) {
+  function propose({ form, respond, finalFocus }: SubmissionProposal) {
     if (current.current) return respond({ status: 'busy' })
     if (!review || !available || review.source_status !== 'available') return respond({ status: 'unavailable' })
     const input = prepare(form, review.revision)
     if (!input) return respond({ status: 'invalid' })
-    update({ input, review: review.review, respond, phase: 'confirm' })
+    update({ input, review: review.review, respond, finalFocus, phase: 'confirm' })
   }
 
   async function confirm(active: Attempt) {
@@ -134,12 +135,12 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
   return { attempt, propose, reset, confirm, dismiss }
 }
 
-export function FormSubmissionDialog({ submission, container, frame }: {
+export function FormSubmissionDialog({ submission, container }: {
   submission: ReturnType<typeof useFormSubmission>
   container: RefObject<HTMLDivElement | null>
-  frame: RefObject<HTMLIFrameElement | null>
 }) {
   const { attempt, confirm, dismiss } = submission
+  const popup = useRef<HTMLDivElement>(null)
   if (!attempt) return null
   const sending = attempt.phase === 'sending'
   const retry = attempt.phase === 'retry'
@@ -150,7 +151,10 @@ export function FormSubmissionDialog({ submission, container, frame }: {
     <Dialog.Portal container={container} className="contents">
       <Dialog.Backdrop data-ui className="identity-backdrop fixed inset-0 z-30" />
       <Dialog.Viewport data-ui className="absolute inset-0 z-30 grid place-items-center overflow-auto p-4">
-        <Dialog.Popup finalFocus={frame}
+        <Dialog.Popup ref={popup} finalFocus={() => {
+          if (document.activeElement !== document.body && !popup.current?.contains(document.activeElement)) return false
+          return attempt.finalFocus?.() ?? false
+        }}
           className="identity-popup w-full min-w-0 max-w-lg rounded-surface border border-solid border-border bg-panel p-4 text-sm shadow-lift outline-none [overflow-wrap:anywhere]">
           <Dialog.Title className="review-heading m-0">Queue response for your local agent?</Dialog.Title>
           <Dialog.Description className="my-2 text-muted">

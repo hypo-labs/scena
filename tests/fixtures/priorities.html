@@ -15,7 +15,7 @@
     input[type=checkbox] { accent-color: #235a4a; }
     label:has([type=checkbox]) { display: flex; }
     button { background: #235a4a; color: white; border: none; font-weight: 650; cursor: pointer; }
-    button:disabled { opacity: .6; }
+    button[aria-disabled="true"] { opacity: .6; }
     pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .875rem/1.4 monospace; }
   </style>
 </head>
@@ -55,7 +55,7 @@
     }
     const form = document.querySelector('form')
     button.addEventListener('click', async () => {
-      if (button.disabled || !form.reportValidity()) return
+      if (button.ariaDisabled === 'true' || !form.reportValidity()) return
       const data = new FormData(form)
       const response = {
         formId: 'priorities',
@@ -66,7 +66,7 @@
           enabled: data.has('enabled'),
         },
       }
-      button.disabled = true
+      button.ariaDisabled = 'true'
       output.hidden = false
       output.textContent = JSON.stringify(response, null, 2)
       statusLine.textContent = 'Review the values in Scena.'
@@ -76,7 +76,7 @@
       statusLine.textContent = result.status === 'queued'
         ? 'Response queued for your local agent. ' + result.submissionId
         : messages[result.status]
-      button.disabled = false
+      button.ariaDisabled = 'false'
     })
   </script>
 </body>

@@ -51,7 +51,8 @@ When the user wants an artifact to collect structured responses, add a
 `type="button"` control. In its click handler, show a copyable JSON summary
 and check `typeof window.scena?.submit === 'function'`. If available, call
 `const result = await window.scena.submit({ formId: 'priorities', values: { budget: 15.5, enabled: true } })`
-with the actual fields. Disable the button while waiting. Check
+with the actual fields. While waiting, set `aria-disabled="true"` and ignore
+repeat clicks. Keep the button focusable for keyboard users. Check
 `result.status === 'queued'` and show `result.submissionId` on success.
 Keep the values visible on cancellation or failure. If `result.status`
 is `'unknown'`, check the queue before sending again.

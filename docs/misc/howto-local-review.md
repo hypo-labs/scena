@@ -186,7 +186,10 @@ Open the example with the checkout binary. Use the same profile for each command
 
 Use a button with `type="button"`. The sandbox blocks native form submission.
 Check for the bridge in the click handler. Scena installs it when the preview
-connects. Open the same file outside Scena to test the copyable fallback.
+connects. Keep the button focusable while you wait. Use `aria-disabled`
+and ignore repeat activations so keyboard users can return to the button
+after confirmation or cancellation. Open the same file outside Scena to
+test the copyable fallback.
 
 ```html
 <button type="button" id="send">Review response</button>
@@ -195,16 +198,17 @@ connects. Open the same file outside Scena to test the copyable fallback.
 <script>
   const button = document.querySelector('#send')
   button.addEventListener('click', async () => {
+    if (button.ariaDisabled === 'true') return
     const form = { formId: 'priorities', values: { items: ['safety', 'recovery'], budget: 15.5, enabled: true } }
     document.querySelector('#response').textContent = JSON.stringify(form, null, 2)
-    button.disabled = true
+    button.ariaDisabled = 'true'
     const result = typeof window.scena?.submit === 'function'
       ? await window.scena.submit(form)
       : { status: 'unavailable' }
     document.querySelector('[role="status"]').textContent = result.status === 'queued'
       ? 'Queued response ' + result.submissionId
       : result.status === 'unavailable' ? 'Copy the response above.' : result.status
-    button.disabled = false
+    button.ariaDisabled = 'false'
   })
 </script>
 ```

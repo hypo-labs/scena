@@ -28,7 +28,11 @@ export type PreviewCommand =
 export type SubmissionResult =
   | { status: 'queued', submissionId: string }
   | { status: 'cancelled' | 'busy' | 'unavailable' | 'invalid' | 'unknown' }
-export type SubmissionProposal = { form: unknown, respond: (result: SubmissionResult) => void }
+export type SubmissionProposal = {
+  form: unknown
+  respond: (result: SubmissionResult) => void
+  finalFocus: () => HTMLIFrameElement | false
+}
 
 type PreviewMessage = { generation: string, document: string } & (
   | { type: 'ready' | 'browse' | 'escape' | 'geometry-dirty' }
