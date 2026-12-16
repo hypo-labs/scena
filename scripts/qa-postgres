@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""Run with scripts/qa-postgres from a checkout with PostgreSQL hosting support.
+
+Requires Python 3, a running Docker daemon, and access to build the Dockerfile
+and pull postgres:17-alpine. For a checkout image you already built, run
+scripts/qa-postgres --image IMAGE. The test uses no published ports or app
+volumes. It removes its containers, network, dump, and temporary image on exit.
+"""
+
+import argparse
+import base64
+from contextlib import contextmanager, ExitStack
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+from time import monotonic, sleep
+from uuid import UUID, uuid4
+
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = "http://scena.qa.test:8787"
+PREVIEW = "http://preview.qa.test:8787"
+PG_IMAGE = "postgres:17-alpine"
+ORIGINAL_DB = "scena"
+RESTORED_DB = "scena_restored"
+HTML_TEMPLATE = (
+    '<!doctype html><html><head><title>Recovery fixture</title></head>'
+    '<body><h1 data-scena-anchor="hero">{}</h1></body></html>'
+)
+HTML_V1 = HTML_TEMPLATE.format("Original café")
+HTML_V2 = HTML_TEMPLATE.format("Updated café")
+COMMENT = "Keep the original headline in view."
+REPLY = "The next revision updates it."
+DISCUSSION = "Compare the headline with this reference."
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"
+)
+
+
+def docker(*args, **kwargs):
+    return subprocess.run(["docker", *args], check=True, cwd=ROOT, **kwargs)
+
+
+def cleanup(*args):
+    subprocess.run(
+        ["docker", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False
+    )
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+@contextmanager
+def timed(label):
+    start = monotonic()
+    print(label, flush=True)
+    yield
+    print(f"  {monotonic() - start:.1f}s", flush=True)
+
+
+def wait_for(label, attempt, seconds=60):
+    deadline = monotonic() + seconds
+    while True:
+        try:
+            return attempt()
+        except subprocess.CalledProcessError as error:
+            if monotonic() >= deadline:
+                detail = (error.stderr or error.stdout or b"").decode(errors="replace").strip()
+                raise RuntimeError(f"{label} did not become ready in {seconds}s. {detail}") from error
+        sleep(0.5)
+
+
+class ScenaHTTP:
+    def __init__(self, app_container):
+        self.app_container = app_container
+
+    def request(self, path, data=None, content_type="application/json"):
+        url = f"{APP}{path}" if path.startswith("/") else path
+        args = [
+            "exec", "-i", self.app_container, "curl", "--silent", "--show-error",
+            "--fail-with-body", "--max-time", "5", "--noproxy", "*",
+            "--resolve", "scena.qa.test:8787:127.0.0.1",
+            "--resolve", "preview.qa.test:8787:127.0.0.1",
+        ]
+        if data is not None:
+            args.extend(["--header", f"Origin: {APP}", "--header", f"Content-Type: {content_type}"])
+            args.extend(["--data-binary", "@-"])
+        return docker(*args, url, input=data, capture_output=True).stdout
+
+    def json(self, path, data=None):
+        body = None if data is None else json.dumps(data).encode()
+        return json.loads(self.request(path, body))
+
+
+def seed(http):
+    first = http.json("/api/publish", {"html": HTML_V1})
+    review_id = first["review_id"]
+    review_path = f"/api/reviews/{review_id}"
+    target = {
+        "anchor": "hero", "label": "Hero", "quote": "Original café",
+        "before": "", "after": "", "truncated": False,
+    }
+    thread = http.json(f"{review_path}/threads", {
+        "attempt": str(uuid4()), "revision": first["revision"],
+        "body": COMMENT, "target": target, "name": "Reviewer",
+    })
+    thread_id = thread["thread"]
+    reply = http.json(f"{review_path}/threads/{thread_id}/replies", {
+        "attempt": str(uuid4()), "body": REPLY, "name": "Author",
+    })
+    current = http.json("/api/publish", {"html": HTML_V2, "review": review_id})
+    require(current["review_id"] == review_id, "Publishing changed the review ID")
+    require(first["revision"] == sha256(HTML_V1.encode()).hexdigest(), "Incorrect first digest")
+    require(current["revision"] == sha256(HTML_V2.encode()).hexdigest(), "Incorrect current digest")
+
+    canvas = http.json("/api/boards", {"title": "Recovery canvas"})
+    canvas_path = f"/api/boards/{canvas['id']}"
+    image = json.loads(http.request(f"{canvas_path}/images", PNG, "image/png"))["image"]
+    require(image == sha256(PNG).hexdigest(), "Incorrect canvas image digest")
+    patched = http.json(canvas_path, {
+        "version": canvas["version"],
+        "put": [
+            {"id": "review", "kind": "artifact", "x": 0, "y": 0, "w": 400, "h": 300,
+             "review": review_id},
+            {"id": "reference", "kind": "image", "x": 425, "y": 0, "w": 80, "h": 80,
+             "image": image},
+            {"id": "discussion", "kind": "thread", "x": 420, "y": 90, "w": 24, "h": 24,
+             "messages": [{"name": "Reviewer", "text": DISCUSSION}]},
+        ],
+    })
+    return first, current, thread_id, reply["id"], patched, image
+
+
+def verify(http, fixture):
+    first, current, thread_id, reply_id, canvas, image = fixture
+    review_path = f"/api/reviews/{first['review_id']}"
+    review = http.json(review_path)
+    require(review["review"] == first["review_id"], "Review ID changed")
+    require(review["revision"] == current["revision"], "Current revision changed")
+    require(http.request(f"{review_path}/export") == HTML_V2.encode(), "Export changed HTML bytes")
+    require(review["preview"].startswith(f"{PREVIEW}/preview/"), "Preview origin changed")
+    preview = http.request(review["preview"])
+    require("Updated café".encode() in preview, "Preview lost the current HTML")
+
+    threads = review["threads"]
+    require(len(threads) == 1, "Expected one review thread")
+    thread = threads[0]
+    require(thread["thread"] == thread_id and thread["body"] == COMMENT, "Comment changed")
+    require(thread["original_revision"] == first["revision"], "Original revision reference changed")
+    target = thread["original_target"]
+    require(target["anchor"] == "hero" and target["quote"] == "Original café", "Anchor changed")
+    replies = thread["replies"]
+    require(len(replies) == 1, "Expected one reply")
+    require(replies[0]["id"] == reply_id and replies[0]["body"] == REPLY, "Reply changed")
+
+    canvas_path = f"/api/boards/{canvas['id']}"
+    saved = http.json(canvas_path)
+    require(saved["version"] == canvas["version"], "Canvas version changed")
+    require(saved["title"] == "Recovery canvas", "Canvas title changed")
+    objects = {item["id"]: item for item in saved["objects"]}
+    expected = {item["id"]: item for item in canvas["objects"]}
+    require(objects == expected, "Canvas objects or messages changed")
+    require(objects["review"]["review"] == review["review"], "Canvas lost the linked review")
+    require(objects["discussion"]["messages"][0]["text"] == DISCUSSION, "Discussion changed")
+    require(objects["reference"]["image"] == image, "Canvas lost the image reference")
+    require(http.request(f"{canvas_path}/images/{image}") == PNG, "Canvas image bytes changed")
+    return review["artifact"]
+
+
+def run(image):
+    run_id = f"scena-qa-pg-{uuid4().hex[:12]}"
+    app_container = f"{run_id}-app"
+    pg_container = f"{run_id}-db"
+    password = uuid4().hex
+    http = ScenaHTTP(app_container)
+
+    with tempfile.TemporaryDirectory(prefix=f"{run_id}-") as directory, ExitStack() as resources:
+        if image is None:
+            image = f"{run_id}:checkout"
+            resources.callback(cleanup, "image", "rm", image)
+            with timed("Build the checkout image"):
+                docker("build", "--tag", image, ".")
+
+        docker("network", "create", "--internal", run_id, stdout=subprocess.DEVNULL)
+        resources.callback(cleanup, "network", "rm", run_id)
+        resources.callback(cleanup, "rm", "-fv", pg_container)
+        resources.callback(cleanup, "rm", "-fv", app_container)
+
+        def pg(program, *args, **kwargs):
+            return docker(
+                "exec", "-i", "-e", "PGPASSWORD", pg_container,
+                program, "-h", "127.0.0.1", "-U", "scena", *args,
+                env={**os.environ, "PGPASSWORD": password}, **kwargs,
+            )
+
+        def start_app(database):
+            database_url = f"postgresql://scena:{password}@db:5432/{database}?sslmode=disable"
+            docker(
+                "run", "-d", "--name", app_container, "--network", run_id,
+                "--tmpfs", "/data:uid=568,gid=568,mode=0700",
+                "-e", f"SCENA_PUBLIC_URL={APP}", "-e", f"SCENA_PREVIEW_ORIGIN={PREVIEW}",
+                "-e", "SCENA_DATABASE_URL", image, stdout=subprocess.DEVNULL,
+                env={**os.environ, "SCENA_DATABASE_URL": database_url},
+            )
+            wait_for("Scena", lambda: http.request("/readyz"))
+
+        def check_revisions(database, artifact, fixture):
+            # Private HTTP exports the current revision. Read the archived bytes from PostgreSQL.
+            artifact = str(UUID(artifact))
+            query = (
+                "SELECT digest || ':' || encode(html, 'hex') FROM revisions"
+                f" WHERE artifact = '{artifact}'"
+            )
+            result = pg("psql", "-XAt", "--set", "ON_ERROR_STOP=1", "-d", database,
+                        "-c", query, capture_output=True, text=True)
+            rows = result.stdout.splitlines()
+            expected = {
+                f"{published['revision']}:{html.encode().hex()}"
+                for published, html in zip(fixture[:2], (HTML_V1, HTML_V2), strict=True)
+            }
+            require(set(rows) == expected, "PostgreSQL revision bytes differ from the published HTML")
+
+        try:
+            with timed("Start PostgreSQL and Scena"):
+                docker(
+                    "run", "-d", "--name", pg_container, "--network", run_id,
+                    "--network-alias", "db", "-e", "POSTGRES_USER=scena",
+                    "-e", "POSTGRES_PASSWORD", "-e", f"POSTGRES_DB={ORIGINAL_DB}",
+                    PG_IMAGE, stdout=subprocess.DEVNULL,
+                    env={**os.environ, "POSTGRES_PASSWORD": password},
+                )
+                wait_for("PostgreSQL", lambda: pg("psql", "-XAt", "-d", ORIGINAL_DB, "-c", "SELECT 1",
+                                                  capture_output=True))
+                start_app(ORIGINAL_DB)
+
+            with timed("Publish two revisions, a comment, a reply, and a canvas"):
+                fixture = seed(http)
+                check_revisions(ORIGINAL_DB, verify(http, fixture), fixture)
+
+            with timed("Destroy and replace the Scena container, then verify the data"):
+                docker("rm", "-fv", app_container, stdout=subprocess.DEVNULL)
+                start_app(ORIGINAL_DB)
+                check_revisions(ORIGINAL_DB, verify(http, fixture), fixture)
+
+            with timed("Dump PostgreSQL and restore into a fresh database"):
+                dump = Path(directory) / "scena.dump"
+                with dump.open("wb") as output:
+                    pg("pg_dump", "-Fc", "-d", ORIGINAL_DB, stdout=output)
+                pg("createdb", "-T", "template0", RESTORED_DB)
+                with dump.open("rb") as source:
+                    pg("pg_restore", "--exit-on-error", "--no-owner", "--no-privileges",
+                       "-d", RESTORED_DB, stdin=source)
+
+            with timed("Start Scena on the restored database and verify the data"):
+                docker("rm", "-fv", app_container, stdout=subprocess.DEVNULL)
+                start_app(RESTORED_DB)
+                check_revisions(RESTORED_DB, verify(http, fixture), fixture)
+        except Exception:
+            for container in (app_container, pg_container):
+                subprocess.run(["docker", "logs", "--tail", "30", container], check=False)
+            raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--image", help="Use a local image built from the checkout")
+    args = parser.parse_args()
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    start = monotonic()
+    try:
+        run(args.image)
+    except KeyboardInterrupt:
+        return 130
+    except subprocess.CalledProcessError as error:
+        for output in (error.stderr, error.stdout):
+            if output:
+                print(output.decode(errors="replace") if isinstance(output, bytes) else output,
+                      file=sys.stderr)
+        print(f"Docker command failed with exit code {error.returncode}", file=sys.stderr)
+        return 1
+    except (OSError, RuntimeError, KeyError, ValueError) as error:
+        print(f"PostgreSQL QA failed: {error}", file=sys.stderr)
+        return 1
+    print(f"PostgreSQL QA passed in {monotonic() - start:.1f}s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
