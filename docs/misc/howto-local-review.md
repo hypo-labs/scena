@@ -167,6 +167,9 @@ and has no access to the queue or the review credential. Scena has no
 form UI, authoring SDK, or manifest validation yet. Canvas, guest, Tailnet,
 and hosted routes do not accept submissions.
 
+Run `scena submissions --help` to check your binary. If the command is missing,
+use a source build that includes the queue. The v0.9.0 release predates it.
+
 ### Submit a response
 
 The shell sends a JSON object to `POST /api/reviews/{review}/submissions`.

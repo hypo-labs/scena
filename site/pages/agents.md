@@ -28,6 +28,17 @@ scena threads watch "$review_id" --follow
 
 The watcher emits a JSON line containing the thread reference and waits for acknowledgment before delivering the next one. The agent host must route that output to the intended session. A plain terminal displays the reference for you to handle. Use `watch` without `--follow` for a host that only receives command output on exit.
 
+## Read form submissions
+
+A local review shell can queue structured form responses while an agent is
+offline. Give the agent a submission reference and your request. It can read
+the stored values with `scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
+
+Use a build from source that includes `scena submissions`. The v0.9.0 release
+predates the queue. Sending responses from an artifact's browser controls
+requires a shell integration. See the
+[submission workflow and API](/docs/delivery/#receive-form-submissions-from-a-local-review).
+
 ## Run an unattended dispatcher
 
 Start the following on the machine that owns the review. Use an installed, signed-in agent CLI.

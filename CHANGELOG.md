@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Store structured form responses for local artifact reviews. The review shell can submit values through the local API, and the owner can read and process the queue with `scena submissions`. [Local submission guide](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review)
+
 ## v0.9.0
 
 - Keep reviews, comments and canvases in PostgreSQL so you can replace the Scena container without copying its local disk. The Kubernetes example uses one Scena replica. [PostgreSQL hosting guide](https://github.com/hypo-labs/scena/blob/v0.9.0/docs/misc/howto-postgres.md)
