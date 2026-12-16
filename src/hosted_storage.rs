@@ -1,5 +1,6 @@
 use crate::store::{
     Store,
+    backend::Open,
     hosted_auth::{self, HostedMode},
     hosted_publication,
 };
@@ -75,7 +76,11 @@ impl HostedStorage {
         Ok(Self::Postgres(url))
     }
 
-    pub(crate) async fn open(&self, mode: HostedMode) -> Result<(Store, Option<File>)> {
+    pub(crate) async fn open(
+        &self,
+        mode: HostedMode,
+        purpose: Open,
+    ) -> Result<(Store, Option<File>)> {
         match self {
             Self::Sqlite(directory) => {
                 let lock = hosted_auth::lock_volume(directory, false)?;
@@ -90,20 +95,9 @@ impl HostedStorage {
                     HostedMode::Private => "hosted",
                     HostedMode::Authenticated => "authenticated",
                 };
-                Ok((Store::open_postgres(url, mode).await?, None))
+                Ok((Store::open_postgres(url, mode, purpose).await?, None))
             }
         }
-    }
-
-    pub(crate) async fn open_for_serve(&self, mode: HostedMode) -> Result<(Store, Option<File>)> {
-        if let Self::Postgres(url) = self {
-            let mode = match mode {
-                HostedMode::Private => "hosted",
-                HostedMode::Authenticated => "authenticated",
-            };
-            return Ok((Store::postgres_server(url, mode).await?, None));
-        }
-        self.open(mode).await
     }
 
     pub(crate) async fn open_authenticated_for_serve(
@@ -115,7 +109,9 @@ impl HostedStorage {
         {
             hosted_auth::init_if_empty(directory).await?;
         }
-        let (store, lock) = self.open_for_serve(HostedMode::Authenticated).await?;
+        let (store, lock) = self
+            .open(HostedMode::Authenticated, Open::Serve { init_if_empty })
+            .await?;
         if matches!(self, Self::Sqlite(_)) {
             store.init_access().await?;
             hosted_publication::install(store.pool()).await?;
@@ -130,7 +126,8 @@ impl HostedStorage {
                 Ok("Authenticated volume ready.")
             }
             Self::Postgres(_) => {
-                self.open(HostedMode::Authenticated).await?;
+                self.open(HostedMode::Authenticated, Open::Initialize)
+                    .await?;
                 Ok("Authenticated PostgreSQL database ready.")
             }
         }

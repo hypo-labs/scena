@@ -63,16 +63,19 @@ pub(crate) async fn write(pool: &AnyPool) -> Result<super::hosted_access::Tx, sq
     Ok(tx)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Open {
+    Existing,
+    Initialize,
+    Serve { init_if_empty: bool },
+}
+
 impl Store {
-    pub(crate) async fn open_postgres(dsn: &str, mode: &str) -> anyhow::Result<Self> {
-        Self::postgres(dsn, mode, false).await
-    }
-
-    pub(crate) async fn postgres_server(dsn: &str, mode: &str) -> anyhow::Result<Self> {
-        Self::postgres(dsn, mode, true).await
-    }
-
-    async fn postgres(dsn: &str, mode: &str, serve: bool) -> anyhow::Result<Self> {
+    pub(crate) async fn open_postgres(
+        dsn: &str,
+        mode: &'static str,
+        purpose: Open,
+    ) -> anyhow::Result<Self> {
         ensure!(
             matches!(mode, "hosted" | "authenticated"),
             "invalid PostgreSQL storage mode"
@@ -94,7 +97,8 @@ impl Store {
             // Acquire ownership on the actual serving connection, including
             // every reconnect. A separate lease could outlive a lost session.
             .after_connect(move |conn, _| Box::pin(async move {
-                if serve {
+                sqlx::query("SET search_path TO public").execute(&mut *conn).await?;
+                if matches!(purpose, Open::Serve { .. }) {
                     sqlx::query("SELECT 1 FROM pg_advisory_lock(736236241774)")
                         .execute(conn).await?;
                 }
@@ -106,14 +110,33 @@ impl Store {
         sqlx::query("SELECT 1 FROM pg_advisory_xact_lock(736236241772)")
             .execute(&mut *tx)
             .await?;
-        sqlx::query("CREATE TABLE IF NOT EXISTS scena_schema (id integer PRIMARY KEY CHECK (id=1), version integer NOT NULL)")
+        let installed: bool =
+            sqlx::query_scalar("SELECT to_regclass('public.scena_schema') IS NOT NULL")
+                .fetch_one(&mut *tx)
+                .await?;
+        if !installed {
+            ensure!(
+                matches!(
+                    purpose,
+                    Open::Initialize
+                        | Open::Serve {
+                            init_if_empty: true
+                        }
+                ),
+                "PostgreSQL database is not initialized; run scena hosted init or use --init-if-empty"
+            );
+            let empty: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r','p','v','m','f'))")
+                .fetch_one(&mut *tx).await?;
+            ensure!(empty, "refusing to initialize a nonempty PostgreSQL schema");
+            sqlx::query("CREATE TABLE scena_schema (id integer PRIMARY KEY CHECK (id=1), version integer NOT NULL)")
             .execute(&mut *tx).await?;
+        }
         let version: Option<i32> =
             sqlx::query_scalar("SELECT version FROM scena_schema WHERE id=1")
                 .fetch_optional(&mut *tx)
                 .await?;
         match version {
-            None => {
+            None if !installed => {
                 sqlx::raw_sql(include_str!("postgres/001.sql"))
                     .execute(&mut *tx)
                     .await
@@ -126,6 +149,7 @@ impl Store {
                     .execute(&mut *tx)
                     .await?;
             }
+            None => anyhow::bail!("missing PostgreSQL schema version"),
             Some(1) => (),
             Some(v) => anyhow::bail!("unsupported Scena PostgreSQL schema version {v}"),
         }
@@ -136,6 +160,12 @@ impl Store {
             stored == mode,
             "refusing to open {stored} storage in {mode} mode"
         );
+        if matches!(purpose, Open::Serve { .. }) {
+            // Public tickets expire with the serving process on both backends.
+            sqlx::query("DELETE FROM hosted_public_tickets")
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(Self(pool))
     }

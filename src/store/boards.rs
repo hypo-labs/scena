@@ -168,7 +168,10 @@ impl Object {
             || self.w < 0.0
             || self.h < 0.0
             || self.references().any(|id| !identifier(id) || id == self.id)
-            || self.text.as_ref().is_some_and(|text| text.len() > 16_384)
+            || self
+                .text
+                .as_ref()
+                .is_some_and(|text| text.len() > 16_384 || text.contains('\0'))
             || self
                 .stroke
                 .is_some_and(|stroke| !(0.5..=12.).contains(&stroke))
@@ -241,6 +244,7 @@ impl Object {
                                 !message.text.trim().is_empty()
                             }
                             && message.text.len() <= 4096
+                            && !message.text.contains('\0')
                     })
             }),
             _ => self.messages.is_none() && self.resolved.is_none(),
@@ -333,7 +337,11 @@ pub(crate) async fn create(
     input: Create,
 ) -> Result<Summary> {
     let title = input.title.trim();
-    if title.is_empty() || title.len() > 200 || title.chars().any(char::is_control) {
+    if title.is_empty()
+        || title.contains('\0')
+        || title.len() > 200
+        || title.chars().any(char::is_control)
+    {
         return Err(StoreError::Invalid);
     }
     let organization = match principal {
@@ -1055,6 +1063,17 @@ mod tests {
 
     fn object(id: &str, kind: &str) -> Object {
         serde_json::from_value(json!({"id":id,"kind":kind,"x":0,"y":0,"w":10,"h":10})).unwrap()
+    }
+
+    #[test]
+    fn canvas_content_must_be_readable_by_both_json_engines() {
+        let mut item = object("a", "line");
+        item.text = Some("before\0after".into());
+        assert!(!item.valid());
+        let mut thread = object("b", "thread");
+        thread.messages =
+            Some(serde_json::from_value(json!([{"name":"A","text":"before\0after"}])).unwrap());
+        assert!(!thread.valid());
     }
 
     #[test]

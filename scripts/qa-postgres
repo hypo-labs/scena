@@ -200,11 +200,46 @@ def run(image):
                 env={**os.environ, "PGPASSWORD": password}, **kwargs,
             )
 
+        def operator(database, *args, expect_error=None):
+            dsn = f"postgresql://scena:{password}@db:5432/{database}?sslmode=disable"
+            name = f"{run_id}-operator"
+            try:
+                result = subprocess.run(
+                    ["docker", "run", "--rm", "--name", name, "--network", run_id,
+                     "--read-only", "-e", "SCENA_DATABASE_URL",
+                     "-e", f"SCENA_PUBLIC_URL={APP}", "-e", f"SCENA_PREVIEW_ORIGIN={PREVIEW}",
+                     "--entrypoint", "scena", image, *args],
+                    capture_output=True, timeout=20, env={**os.environ, "SCENA_DATABASE_URL": dsn},
+                )
+                output = result.stdout + result.stderr
+                require(password.encode() not in output, "Scena printed the database password")
+                if expect_error:
+                    require(result.returncode != 0 and expect_error.encode() in output,
+                            f"Expected Scena to refuse {args} with {expect_error}")
+                else:
+                    require(result.returncode == 0, f"Scena failed to run {args}")
+            finally:
+                cleanup("rm", "-fv", name)
+
+        def sql(database, query):
+            return pg("psql", "-XAt", "--set", "ON_ERROR_STOP=1", "-d", database,
+                      input=query, capture_output=True, text=True).stdout.strip()
+
+        def restore(source, target):
+            dump = Path(directory) / f"{source}.dump"
+            with dump.open("wb") as output:
+                pg("pg_dump", "-Fc", "-d", source, stdout=output)
+            pg("createdb", "-T", "template0", target)
+            with dump.open("rb") as stream:
+                pg("pg_restore", "--single-transaction", "--no-owner", "--no-privileges",
+                   "-d", target, stdin=stream)
+            sql(target, (ROOT / "deploy/postgres/after-restore.sql").read_text())
+
         def start_app(database):
             database_url = f"postgresql://scena:{password}@db:5432/{database}?sslmode=disable"
             docker(
                 "run", "-d", "--name", app_container, "--network", run_id,
-                "--tmpfs", "/data:uid=568,gid=568,mode=0700",
+                "--read-only",
                 "-e", f"SCENA_PUBLIC_URL={APP}", "-e", f"SCENA_PREVIEW_ORIGIN={PREVIEW}",
                 "-e", "SCENA_DATABASE_URL", image, stdout=subprocess.DEVNULL,
                 env={**os.environ, "SCENA_DATABASE_URL": database_url},
@@ -244,24 +279,42 @@ def run(image):
                 fixture = seed(http)
                 check_revisions(ORIGINAL_DB, verify(http, fixture), fixture)
 
+            with timed("Reject a second server and a conflicting storage mode"):
+                operator(ORIGINAL_DB, "serve", expect_error="another Scena server")
+                operator(ORIGINAL_DB, "hosted", "init", expect_error="refusing to open hosted")
+                verify(http, fixture)
+
             with timed("Destroy and replace the Scena container, then verify the data"):
                 docker("rm", "-fv", app_container, stdout=subprocess.DEVNULL)
                 start_app(ORIGINAL_DB)
                 check_revisions(ORIGINAL_DB, verify(http, fixture), fixture)
 
             with timed("Dump PostgreSQL and restore into a fresh database"):
-                dump = Path(directory) / "scena.dump"
-                with dump.open("wb") as output:
-                    pg("pg_dump", "-Fc", "-d", ORIGINAL_DB, stdout=output)
-                pg("createdb", "-T", "template0", RESTORED_DB)
-                with dump.open("rb") as source:
-                    pg("pg_restore", "--exit-on-error", "--no-owner", "--no-privileges",
-                       "-d", RESTORED_DB, stdin=source)
+                restore(ORIGINAL_DB, RESTORED_DB)
 
             with timed("Start Scena on the restored database and verify the data"):
                 docker("rm", "-fv", app_container, stdout=subprocess.DEVNULL)
                 start_app(RESTORED_DB)
                 check_revisions(RESTORED_DB, verify(http, fixture), fixture)
+            with timed("Invalidate credentials from an authenticated backup"):
+                pg("createdb", "-T", "template0", "protected")
+                operator("protected", "hosted", "bootstrap", expect_error="not initialized")
+                operator("protected", "hosted", "init")
+                operator("protected", "hosted", "bootstrap")
+                sql("protected", """
+                    INSERT INTO hosted_users(id, issuer, subject, display_name)
+                    VALUES ('user','issuer','sub','Reviewer');
+                    INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at)
+                    SELECT kind,'user',kind,kind,unixepoch()+3600
+                    FROM (VALUES ('browser'), ('cli'), ('automation')) AS kinds(kind);
+                """)
+                restore("protected", "protected_restored")
+                require(sql("protected_restored", """
+                    SELECT count(*) FROM hosted_credentials WHERE revoked_at IS NOT NULL;
+                    SELECT count(*) FROM hosted_bootstrap;
+                    SELECT display_name FROM hosted_users;
+                """).splitlines() == ["3", "0", "Reviewer"], "Unsafe authenticated restore")
+                operator("protected_restored", "hosted", "bootstrap")
         except Exception:
             for container in (app_container, pg_container):
                 subprocess.run(["docker", "logs", "--tail", "30", container], check=False)

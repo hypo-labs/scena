@@ -8,7 +8,7 @@ Local reviews, peer links, and the default hosted setup continue to use SQLite.
 
 Provision a dedicated PostgreSQL database for each Scena instance. Give Scena a login role that owns the database and can create objects in its `public` schema. Use a direct database endpoint. Scena holds a session advisory lock on its single application connection. If you use PgBouncer, use session pooling. [PgBouncer pooling modes](https://www.pgbouncer.org/features)
 
-Set one of these variables in the hosted process:
+The hosted process accepts one of these settings.
 
 | Variable | Value |
 | --- | --- |
@@ -20,6 +20,23 @@ Use a secret manager for the URL. Percent-encode special characters in the usern
 Use an empty database for a new instance. Start with `--authenticated --init-if-empty` for the first OIDC deployment, or run `scena hosted init` before starting it. On a trusted private network, omit both flags and keep both origins on the private network. Scena records the hosting mode at initialization and checks it on later starts. The PostgreSQL URL takes precedence over `SCENA_DATA_DIR`. An explicit `--data-dir` selects SQLite and conflicts with the PostgreSQL variables.
 
 For authenticated hosts, `scena hosted init`, `scena hosted bootstrap`, and `scena hosted revoke --credential ID` use the same PostgreSQL configuration. Use PostgreSQL tooling for database maintenance and backups. This setup starts a fresh PostgreSQL instance. SQLite data needs a separate migration.
+
+## Try a private server with Docker
+
+For an isolated development machine, put the URL of a dedicated PostgreSQL 17 database in a file readable by container UID 568. The database must be reachable from the container. Use a build of this checkout.
+
+```sh
+docker build -t scena:postgres .
+docker run --rm --read-only --name scena \
+  -p 127.0.0.1:8787:8787 \
+  -e SCENA_PUBLIC_URL=http://127.0.0.1:8787 \
+  -e SCENA_PREVIEW_ORIGIN=http://localhost:8787 \
+  -e SCENA_DATABASE_URL_FILE=/run/secrets/database-url \
+  --mount "type=bind,src=$HOME/.config/scena/database-url,dst=/run/secrets/database-url,readonly" \
+  scena:postgres
+```
+
+Open `http://127.0.0.1:8787`. This private mode grants full access to anyone who can connect. Keep the published port on loopback. The secret file is the only mount. For a disposable database and automated recovery checks, run `scripts/qa-postgres --image scena:postgres`.
 
 ## Run on Kubernetes or EKS
 

@@ -592,8 +592,10 @@ impl Store {
     }
 
     pub(crate) async fn revoke_credential(&self, id: &str) -> Result<bool, sqlx::Error> {
+        let mut tx = super::backend::write(&self.0).await?;
         let result = sqlx::query("UPDATE hosted_credentials SET revoked_at = unixepoch() WHERE id = $1 AND revoked_at IS NULL")
-            .bind(id).execute(&self.0).await?;
+            .bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(result.rows_affected() == 1)
     }
 

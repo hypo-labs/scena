@@ -284,7 +284,7 @@ fn valid_revision(value: &str) -> bool {
 }
 
 fn valid_body(value: &str) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= 8192
+    !value.trim().is_empty() && !value.contains('\0') && value.chars().count() <= 8192
 }
 
 #[derive(Deserialize)]

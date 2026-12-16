@@ -2176,3 +2176,102 @@ async fn board_authorship_survives_redaction_and_foreign_replies_require_managem
         .await
         .unwrap();
 }
+
+#[tokio::test]
+async fn bootstrap_and_login_survive_reopening_the_store() {
+    use hosted_auth::{Identity, Login, PendingLogin};
+    let (db, store) = Database::new().await;
+    let token = store.issue_bootstrap().await.unwrap();
+    let login = Login {
+        nonce: "nonce".into(),
+        verifier: "verifier".into(),
+        return_to: "/reviews".into(),
+        cli_flow: None,
+    };
+    assert!(matches!(
+        store
+            .create_oidc_login("state", "browser", "provider", &login)
+            .await
+            .unwrap(),
+        PendingLogin::Created(())
+    ));
+    store.pool().close().await;
+    let store = db.open().await;
+    let pending = store
+        .take_oidc_login("state", "browser", "provider")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.verifier, login.verifier);
+    let identity = Identity {
+        issuer: "https://id.example.test".into(),
+        subject: "first".into(),
+        email: None,
+        display_name: "First admin".into(),
+    };
+    let browser = store
+        .complete_oidc_login(identity, None, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    let principal = store
+        .hosted_principal(&browser, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(store.redeem_bootstrap(&principal, &token).await.unwrap());
+    assert!(
+        store
+            .hosted_user(&principal.user_id)
+            .await
+            .unwrap()
+            .instance_admin
+    );
+    assert!(store.issue_bootstrap().await.is_err());
+    let verifier = "verifier";
+    let PendingLogin::Created(flow) = store
+        .create_cli_login("http://localhost", &hosted_auth::cli_challenge(verifier))
+        .await
+        .unwrap()
+    else {
+        panic!("no pending logins")
+    };
+    assert!(store.cli_login_pending(&flow).await.unwrap());
+    assert!(
+        store
+            .revoke_credential(&principal.credential_id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        store
+            .hosted_principal(&browser, true)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn revocation_waits_for_an_authorized_write() {
+    let f = Fixture::new().await;
+    let admin = f.database.open().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    live(&mut tx, &f.owner).await.unwrap();
+    let revoke = admin.revoke_credential(&f.owner.credential_id);
+    tokio::pin!(revoke);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(100), &mut revoke)
+            .await
+            .is_err()
+    );
+    tx.commit().await.unwrap();
+    assert!(revoke.await.unwrap());
+    let mut tx = f.store.access_tx().await.unwrap();
+    assert!(matches!(
+        live(&mut tx, &f.owner).await,
+        Err(StoreError::Unauthorized)
+    ));
+}

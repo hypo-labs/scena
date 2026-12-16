@@ -340,7 +340,7 @@ pub(crate) async fn management(conn: &mut AnyConnection, id: &str) -> Result<Val
             .fetch_one(&mut *conn)
             .await?;
     let rows=sqlx::query("SELECT u.id,u.display_name,u.email,g.role,COALESCE(g.manage,0) manage,CASE WHEN m.role IS NOT NULL THEN a.org_role END inherited
-      FROM artifact_access a JOIN hosted_users u LEFT JOIN artifact_grants g ON g.review=a.review AND g.user_id=u.id
+      FROM artifact_access a CROSS JOIN hosted_users u LEFT JOIN artifact_grants g ON g.review=a.review AND g.user_id=u.id
       LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=u.id WHERE a.review=$1 AND (g.role IS NOT NULL OR (m.role IS NOT NULL AND a.org_role IS NOT NULL))
       ORDER BY u.display_name,u.id").bind(id).fetch_all(&mut *conn).await?;
     let people = rows
@@ -444,10 +444,10 @@ pub(crate) async fn invite(
             return Err(StoreError::NotFound);
         }
         let matches: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
-            "SELECT EXISTS(SELECT 1 FROM hosted_users WHERE id=$1 AND lower(email)=lower($2))",
+            "SELECT EXISTS(SELECT 1 FROM hosted_users WHERE id=$1 AND lower(email)=$2)",
         )
         .bind(person)
-        .bind(email)
+        .bind(email.to_ascii_lowercase())
         .fetch_one(&mut *conn)
         .await?
         .0;

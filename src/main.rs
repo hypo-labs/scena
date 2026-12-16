@@ -164,7 +164,7 @@ enum Operation {
         /// Require OIDC identities and protected hosted storage.
         #[arg(long)]
         authenticated: bool,
-        /// Initialize new authenticated SQLite storage before serving.
+        /// Initialize new authenticated storage before serving.
         #[arg(long, requires = "authenticated")]
         init_if_empty: bool,
         /// JSON file with hosted OIDC provider settings (or set SCENA_AUTH_CONFIG).
@@ -534,7 +534,14 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 )
                 .await?;
             } else {
-                let (store, _volume_lock) = storage.open_for_serve(HostedMode::Private).await?;
+                let (store, _volume_lock) = storage
+                    .open(
+                        HostedMode::Private,
+                        store::backend::Open::Serve {
+                            init_if_empty: true,
+                        },
+                    )
+                    .await?;
                 service::serve_hosted(&listen, store, &public_url, &preview_origin).await?;
             }
             return Ok(());
@@ -589,7 +596,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
             HostedCommand::Bootstrap { data_dir } => {
                 let storage = HostedStorage::from_env(data_dir)?;
-                let (store, _volume_lock) = storage.open(HostedMode::Authenticated).await?;
+                let (store, _volume_lock) = storage
+                    .open(HostedMode::Authenticated, store::backend::Open::Existing)
+                    .await?;
                 println!("{}", store.issue_bootstrap().await?);
             }
             HostedCommand::Revoke {
@@ -597,7 +606,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 credential,
             } => {
                 let storage = HostedStorage::from_env(data_dir)?;
-                let (store, _volume_lock) = storage.open(HostedMode::Authenticated).await?;
+                let (store, _volume_lock) = storage
+                    .open(HostedMode::Authenticated, store::backend::Open::Existing)
+                    .await?;
                 anyhow::ensure!(
                     store.revoke_credential(&credential.to_string()).await?,
                     "credential is missing or already revoked"
