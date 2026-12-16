@@ -186,7 +186,7 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
   const gate = requesting
     ? { heading: 'Request', emphasis: 'access', description: 'The review owner will see your name, email, and message.' }
     : pending
-      ? { heading: 'Request', emphasis: 'sent', description: 'Open this link again to check whether the owner approved your request.' }
+      ? { heading: 'Request', emphasis: 'sent', description: 'If the owner approves your request, the review will open here. You can also return to this link later.' }
       : declined
         ? { heading: 'Request', emphasis: 'declined', description: 'The review owner declined this request.' }
         : removed
