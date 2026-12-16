@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
+import { withBoard } from './canvas-fixture'
 
 const binary = fileURLToPath(new URL('../../target/debug/scena', import.meta.url))
 const html = readFileSync(new URL('../../tests/fixtures/proposal.html', import.meta.url), 'utf8')
@@ -90,3 +91,121 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     rmSync(data, { recursive: true, force: true })
   }
 })
+
+test('waits for canvases and preserves the filtered list through temporary failures', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.clock.install()
+    let releaseBoards: () => void = () => {}
+    const firstResponse = new Promise<void>(resolve => { releaseBoards = resolve })
+    let outcome: 'success' | 'network' | 'unavailable' | 'denied' = 'success'
+    let title = board.title
+    await page.route('**/api/boards', async route => {
+      await firstResponse
+      if (outcome === 'network') return route.abort('failed')
+      if (outcome === 'unavailable') return route.fulfill({ status: 503 })
+      if (outcome === 'denied') return route.fulfill({ status: 403 })
+      return route.fulfill({ json: [{ ...board, title }] })
+    })
+
+    const reviews = page.waitForResponse('**/api/reviews')
+    await page.goto(origin)
+    await reviews
+    await expect(page.getByText('Loading artifacts…')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /No artifacts/ })).toHaveCount(0)
+    releaseBoards()
+
+    const canvas = page.getByRole('link', { name: board.title, exact: true })
+    await expect(canvas).toBeVisible()
+    const search = page.getByRole('searchbox', { name: 'Search by title' })
+    await search.fill(board.title)
+    await page.getByLabel('Sort by').selectOption('Title')
+    await page.getByRole('button', { name: 'Compact list' }).click()
+
+    outcome = 'unavailable'
+    await page.clock.runFor(5000)
+    const failure = page.getByText('Could not load canvases.')
+    await expect(failure).toBeVisible()
+    await expect(canvas).toBeVisible()
+
+    outcome = 'network'
+    const retry = page.getByRole('button', { name: 'Try again' })
+    const networkFailure = page.waitForEvent('requestfailed', {
+      predicate: req => req.url() === origin + '/api/boards',
+    })
+    await retry.click()
+    await networkFailure
+    await expect(canvas).toBeVisible()
+
+    outcome = 'success'
+    title = board.title + ' updated'
+    await retry.click()
+    const updatedCanvas = page.getByRole('link', { name: title, exact: true })
+    await expect(updatedCanvas).toBeVisible()
+    await expect(failure).toHaveCount(0)
+    await expect(search).toHaveValue(board.title)
+    await expect(page.getByLabel('Sort by')).toHaveValue('Title')
+    await expect(page.getByRole('button', { name: 'Show gallery' })).toBeVisible()
+
+    outcome = 'denied'
+    await page.clock.runFor(5000)
+    await expect(page.getByText('You don’t have access to canvases.')).toBeVisible()
+    await expect(updatedCanvas).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: /No artifacts/ })).toHaveCount(0)
+  })
+})
+
+test('cancels a pending catalog request when a retry starts', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    let retrying = false
+    await page.route('**/api/reviews', route => retrying ? route.fulfill({ json: [] }) : route.fulfill({ status: 503 }))
+    await page.route('**/api/boards', async route => {
+      if (retrying) await route.fulfill({ json: [board] })
+    })
+
+    const firstBoards = page.waitForRequest('**/api/boards')
+    await page.goto(origin)
+    const pending = await firstBoards
+    const canceled = page.waitForEvent('requestfailed', { predicate: req => req === pending })
+    await expect(page.getByText('Could not load HTML artifacts.')).toBeVisible()
+
+    retrying = true
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await canceled
+    await expect(page.getByRole('link', { name: board.title, exact: true })).toBeVisible()
+    await expect(page.getByText('Could not load HTML artifacts.')).toHaveCount(0)
+  })
+})
+
+for (const endpoint of ['boards', 'reviews']) {
+  test(`expires the hosted session when the ${endpoint} catalog request returns 401`, async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      await page.clock.install()
+      const published = await request.post(origin + '/api/publish', { data: { title: 'Artifact QA', html } })
+      expect(published.ok()).toBe(true)
+      await page.route(origin + '/', async route => {
+        const response = await route.fetch()
+        const body = (await response.text()).replace('content="hosted"', 'content="authenticated"')
+        await route.fulfill({ response, body })
+      })
+      let expired = false
+      await page.route('**/api/auth/session', route => route.fulfill({ json: {
+        providers: [{ id: 'test', label: 'Test', login_url: '/login' }],
+        authenticated: !expired,
+        user: { id: 'owner', name: 'Owner', email: null },
+        csrf_token: 'test-token',
+      } }))
+      await page.route('**/api/' + endpoint, route => expired ? route.fulfill({ status: 401 }) : route.continue())
+
+      await page.goto(origin)
+      const canvas = page.getByRole('link', { name: board.title, exact: true })
+      const artifact = page.getByRole('link', { name: 'Artifact QA', exact: true })
+      await expect(canvas).toBeVisible()
+      await expect(artifact).toBeVisible()
+      expired = true
+      await page.clock.runFor(5000)
+      await expect(page.getByRole('heading', { name: 'Sign in to Scena' })).toBeVisible()
+      await expect(canvas).toHaveCount(0)
+      await expect(artifact).toHaveCount(0)
+    })
+  })
+}
