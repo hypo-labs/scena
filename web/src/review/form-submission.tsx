@@ -169,7 +169,7 @@ export function FormSubmissionDialog({ submission, container }: {
           </p>}
           <div className="mt-3 flex justify-end gap-2">
             <ReviewButton disabled={sending} onClick={() => dismiss(attempt)}>{retry ? 'Discard retry' : 'Cancel'}</ReviewButton>
-            <ReviewButton primary disabled={sending} onClick={() => void confirm(attempt)}>
+            <ReviewButton primary focusableWhenDisabled disabled={sending} onClick={() => void confirm(attempt)}>
               {sending ? 'Sending…' : retry ? 'Retry response' : 'Queue response'}
             </ReviewButton>
           </div>

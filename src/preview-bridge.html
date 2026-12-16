@@ -9,22 +9,41 @@
   function installSubmissions(port) {
     if ('scena' in window) return
     let pending, sequence = 0
+    // The receipt and the shell returning focus can arrive in either order.
+    // Only restore while this document is focused and no control took focus.
+    let restore, expiry
+    function clearRestore() {
+      clearTimeout(expiry)
+      restore = undefined
+    }
+    function restoreFocus() {
+      const opener = restore
+      if (!opener || !document.hasFocus()) return
+      requestAnimationFrame(() => {
+        if (opener !== restore) return
+        clearRestore()
+        if (!blocked && !inspect && opener.isConnected && document.hasFocus() &&
+            document.activeElement === document.body) opener.focus({ preventScroll: true })
+      })
+    }
+    addEventListener('focus', restoreFocus)
+    addEventListener('focusin', clearRestore)
+    addEventListener('pagehide', clearRestore)
     port.onmessage = ({ data }) => {
       if (!pending || data?.type !== 'submission-result' || data.request !== pending.request) return
       const { resolve, opener } = pending
       pending = undefined
       resolve(data.result)
-      // The shell can focus the iframe, but only this document knows its trigger.
       if (opener && ['cancelled', 'queued', 'unknown'].includes(data.result.status)) {
-        requestAnimationFrame(() => {
-          if (!pending && !blocked && !inspect && opener.isConnected && document.hasFocus() &&
-              document.activeElement === document.body) opener.focus({ preventScroll: true })
-        })
+        restore = opener
+        expiry = setTimeout(clearRestore, 500)
+        restoreFocus()
       }
     }
     window.scena = {
       async submit(form) {
         if (pending) return { status: 'busy' }
+        clearRestore()
         if (blocked || inspect) return { status: 'unavailable' }
         const request = ++sequence
         return new Promise(resolve => {
