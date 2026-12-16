@@ -347,15 +347,14 @@
       let boxHost = el
       while (boxHost && getComputedStyle(boxHost).display === 'contents') boxHost = boxHost.parentElement
       if (!boxHost?.checkVisibility({ opacityProperty: true })) continue
-      if (details.fontSelection && (!boundedFilter(hostStyle) || hostStyle.outlineStyle !== 'none' ||
-          hostStyle.textShadow !== 'none' || hostStyle.webkitTextStrokeWidth !== '0px' ||
-          !/^0(?:px)?(?: 0(?:px)?){0,3}$/.test(hostStyle.borderImageOutset))) return null
+      if (details.fontSelection && !boundedFontPaint(hostStyle)) return null
       const bounds = () => projectedRect(el.getBoundingClientRect(), el, projection)
       const clip = clipBounds(el, false, true, projection)
       if (hostStyle.display.includes('list-item')) {
         const marker = getComputedStyle(el, '::marker')
         if (marker.visibility === 'visible' && marker.content !== 'none' &&
             (marker.content !== 'normal' || hostStyle.listStyleType !== 'none' || hostStyle.listStyleImage !== 'none')) {
+          if (details.fontSelection && !boundedFontPaint(marker)) return null
           // Plain outside markers end at the item's inline start. For other
           // compositions the browser exposes no marker rectangle.
           const plain = hostStyle.listStylePosition === 'outside' && hostStyle.direction === 'ltr' &&
@@ -371,7 +370,7 @@
         const css = getComputedStyle(el, side)
         if (['none', 'normal'].includes(css.content) || css.display === 'none' ||
             css.visibility !== 'visible' || css.opacity === '0') continue
-        if (details.fontSelection && !boundedFilter(css)) return null
+        if (details.fontSelection && !boundedFontPaint(css)) return null
         if (projection && ['fixed', 'sticky'].includes(css.position)) return null
         if (css.display.includes('list-item') || css.boxShadow !== 'none') return null
         if (css.content !== '""' && clip.transformed) return null
@@ -952,6 +951,11 @@
   function boundedFilter(css) {
     // Opacity affects its subtree but cannot extend paint beyond its bounds.
     return css.filter === 'none' || /^opacity\([\d.]+%?\)$/.test(css.filter)
+  }
+  function boundedFontPaint(css) {
+    return boundedFilter(css) && css.outlineStyle === 'none' && css.textShadow === 'none' &&
+      css.webkitTextStrokeWidth === '0px' && css.webkitBoxReflect === 'none' &&
+      /^0(?:px)?(?: 0(?:px)?){0,3}$/.test(css.borderImageOutset)
   }
   function supportedScene() {
     if (uncertainComposition || document.getAnimations().length) return false

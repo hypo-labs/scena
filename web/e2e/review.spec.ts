@@ -1239,6 +1239,40 @@ test('rejects an embedded-font selection that a thin cover partially obscures', 
   }
 })
 
+test('rejects an embedded-font selection that a generated outline partially covers', async ({ page }) => {
+  const html = readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8')
+    .replace('</style>', '#generated-cover { margin-inline-start: 4px; }' +
+      '#generated-cover::before { content: ""; padding-inline: 1px; outline: 12px solid black; }</style>')
+    .replace('closed stretch', 'closed<span id="generated-cover"></span> stretch')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const preview = page.frameLocator('iframe[title="Artifact preview"]')
+    const { gap, coverWidth } = await preview.locator('#intro-summary').evaluate(async node => {
+      await document.fonts.ready
+      const range = document.createRange()
+      range.setStart(node.firstChild!, 7)
+      range.setEnd(node.firstChild!, 13)
+      window.getSelection()?.addRange(range)
+      const cover = node.querySelector('#generated-cover')!.getBoundingClientRect()
+      return { gap: cover.left - range.getBoundingClientRect().right, coverWidth: cover.width }
+    })
+    expect(coverWidth).toBeGreaterThan(0)
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThan(12)
+    const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
+    await action.click()
+    await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+    await preview.locator('#generated-cover').evaluate(node => node.remove())
+    await action.click()
+    await expect(page.getByText('closed', { exact: true })).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
 test('collapses after posting and reopens a focused conversation in a short drawer', async ({ page }) => {
   const review = openReview(fixture)
   try {
