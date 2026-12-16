@@ -1185,3 +1185,24 @@ for (const layout of ['desktop', 'phone'] as const) {
     }
   })
 }
+
+test('recovers a closed or timed-out preview directly from its status', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await page.getByRole('button', { name: 'Preview options' }).click()
+    await page.getByRole('menuitem', { name: 'Close preview' }).click()
+    await expect(page.locator('iframe')).toHaveCount(0)
+    await page.route(/generation=/, route => route.fulfill({ contentType: 'text/html', body: '<p>Offline</p>' }), { times: 1 })
+    await page.getByRole('button', { name: 'Open preview' }).press('Enter')
+    const retry = page.getByRole('button', { name: 'Retry preview' })
+    await expect(retry).toBeVisible({ timeout: 10000 })
+    await retry.click()
+    await expect(page.getByRole('status').filter({ hasText: /^Ready$/ })).toBeAttached()
+    await expect(retry).toHaveCount(0)
+    await expect(page.frameLocator('iframe').getByRole('heading', { name: 'Service migration' })).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
