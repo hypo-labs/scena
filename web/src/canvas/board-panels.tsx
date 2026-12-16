@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { isRecord } from '../preview/preview-protocol'
 import { ConversationMessage, DeleteConfirmation, MessageActions, ResolutionStatus, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
@@ -14,6 +14,8 @@ export type ReviewChoice = { review: string, title: string }
 export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: ReviewChoice) => void, onClose: () => void }) {
   const [reviews, setReviews] = useState<ReviewChoice[]>()
   const [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
+  const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
@@ -31,7 +33,7 @@ export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: Revie
       }
     })()
     return () => controller.abort()
-  }, [])
+  }, [attempt])
   const matches = reviews?.filter(review => review.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   return <section className={drawerClass + ' canvas-picker'} aria-label="Add an artifact"
     onKeyDown={event => closeOnEscape(event, onClose)}>
@@ -40,10 +42,17 @@ export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: Revie
       <IconButton icon="close" label="Close artifact picker" onClick={onClose} />
     </header>
     <div className="px-[var(--drawer-gutter)]">
-      <PanelSearch autoFocus label="Search artifacts" value={query} onChange={setQuery} />
+      <PanelSearch ref={search} autoFocus label="Search artifacts" value={query} onChange={setQuery} />
     </div>
     <div className={drawerScroll + ' text-muted'}>
-      {error ? <p role="alert" className="text-[var(--margin-rust)]">Could not load artifacts. Reopen this panel to try again.</p> :
+      {error ? <>
+        <p role="alert" className="text-[var(--margin-rust)]">Could not load artifacts.</p>
+        <ReviewButton onClick={() => {
+          search.current?.focus()
+          setError(false)
+          setAttempt(value => value + 1)
+        }}>Try again</ReviewButton>
+      </> :
         !reviews ? <p role="status">Loading artifacts…</p> :
           !reviews.length ? <p>Open or publish an HTML artifact in Scena first.</p> :
             !matches?.length ? <p>No matching artifacts.</p> :
