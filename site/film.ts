@@ -12,12 +12,14 @@ export function prepareFilm() {
   const parts: { url: string; size: number }[] = [];
   const segments: number[] = [];
   let index = 0;
+  let trailer = film.length;
   for (let offset = 0; offset < film.length;) {
     const size = film.readUInt32BE(offset);
     const type = film.toString("ascii", offset + 4, offset + 8);
     if (size < 8 || offset + size > film.length) throw new Error("Invalid MP4 box");
     if (type === "sidx" && !index) index = offset;
     if (type === "moof") segments.push(offset);
+    if (type === "mfra") trailer = offset;
     offset += size;
   }
   if (!index || !segments.length || index >= segments[0]) {
@@ -39,9 +41,11 @@ export function prepareFilm() {
   add("index.bin", segments[0] - index);
   segments.forEach((start, i) => {
     const name = i + ".m4s";
-    add(name, (segments[i + 1] ?? film.length) - start);
+    add(name, (segments[i + 1] ?? trailer) - start);
     playlist.push("#EXTINF:" + seconds[i].toFixed(6) + ",", name);
   });
+  // Keep the random-access index on the MP4, outside the last HLS segment.
+  if (trailer < film.length) add("seek.bin", film.length - trailer);
   playlist.push("#EXT-X-ENDLIST", "");
   const metadata = { etag: '"' + digest + '"', parts, playlist: "/" + folder + "/index.m3u8" };
   mkdirSync(new URL("./.astro/", import.meta.url), { recursive: true });

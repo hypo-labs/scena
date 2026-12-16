@@ -11,7 +11,7 @@ export async function verifyVideo() {
   assert.match(playlist, /#EXT-X-MAP:URI="init.mp4"/);
   assert(playlist.endsWith("#EXT-X-ENDLIST\n"));
   const segments = playlist.split("\n").filter(line => line.endsWith(".m4s"));
-  assert.deepEqual(segments, parts.slice(2).map(p => p.url.split("/").pop()));
+  assert.deepEqual(segments, parts.filter(p => p.url.endsWith(".m4s")).map(p => p.url.split("/").pop()));
   const duration = [...playlist.matchAll(/#EXTINF:([\d.]+),/g)]
     .reduce((total, match) => total + Number(match[1]), 0);
   const captions = readFileSync("dist/assets/scena-film.vtt", "utf8");

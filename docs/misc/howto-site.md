@@ -46,7 +46,7 @@ Use H.264 video with four-second closed GOPs and AAC audio. For a 60 fps source 
 ```sh
 ffmpeg -i master.mov -c:v libx264 -pix_fmt yuv420p -crf 16 -g 240 -sc_threshold 0 \
   -c:a aac -ar 48000 -b:a 192k \
-  -movflags +frag_keyframe+delay_moov+default_base_moof+global_sidx+skip_trailer \
+  -movflags +frag_keyframe+delay_moov+default_base_moof+global_sidx \
   site/public/assets/scena-film.mp4
 ```
 
