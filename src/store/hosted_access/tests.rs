@@ -1,9 +1,12 @@
+mod database;
+
 use super::*;
 use crate::{portable, store::hosted_auth};
+use database::Database;
 
 struct Fixture {
     store: Store,
-    _dir: tempfile::TempDir,
+    database: Database,
     owner: Principal,
     member: Principal,
     outsider: Principal,
@@ -15,10 +18,10 @@ struct Fixture {
 
 async fn account(store: &Store, name: &str, admin: bool) -> Principal {
     let mut tx = store.access_tx().await.unwrap();
-    sqlx::query("INSERT INTO hosted_users(id,issuer,subject,email,display_name,instance_admin) VALUES(?,'local',?,?,?,?)")
-        .bind(name).bind(name).bind(format!("{name}@example.org")).bind(name).bind(admin).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO hosted_users(id,issuer,subject,email,display_name,instance_admin) VALUES($1,'local',$2,$3,$4,$5)")
+        .bind(name).bind(name).bind(format!("{name}@example.org")).bind(name).bind(i64::from(admin)).execute(&mut *tx).await.unwrap();
     let id = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES(?,?,'browser',?,unixepoch()+3600)")
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'browser',$3,unixepoch()+3600)")
         .bind(&id).bind(name).bind(digest(&id)).execute(&mut *tx).await.unwrap();
     let p = credential(&mut tx, &id).await.unwrap();
     tx.commit().await.unwrap();
@@ -33,19 +36,7 @@ fn doc(text: &str) -> Document {
 }
 impl Fixture {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let volume = dir.path().join("volume");
-        Store::open_hosted(&volume)
-            .await
-            .unwrap()
-            .pool()
-            .close()
-            .await;
-        hosted_auth::migrate(&volume, "Imported", &dir.path().join("backup.sqlite3"))
-            .await
-            .unwrap();
-        let store = Store::open_protected(&volume).await.unwrap();
-        store.init_access().await.unwrap();
+        let (database, store) = Database::new().await;
         let owner = account(&store, "owner", true).await;
         let member = account(&store, "member", false).await;
         let outsider = account(&store, "outsider", false).await;
@@ -66,7 +57,7 @@ impl Fixture {
         let (id, rev, _, _, _) = publish(&mut tx, &owner, doc("private"), None, None, None)
             .await
             .unwrap();
-        let artifact = sqlx::query_scalar("SELECT artifact FROM registrations WHERE review=?")
+        let artifact = sqlx::query_scalar("SELECT artifact FROM registrations WHERE review=$1")
             .bind(&id)
             .fetch_one(&mut *tx)
             .await
@@ -74,7 +65,7 @@ impl Fixture {
         tx.commit().await.unwrap();
         Self {
             store,
-            _dir: dir,
+            database,
             owner,
             member,
             outsider,
@@ -441,9 +432,7 @@ impl Http {
             hosted_access,
             hosted_auth::{HostedAuth, protected_router},
         };
-        let store = Store::open_protected(&f._dir.path().join("volume"))
-            .await
-            .unwrap();
+        let store = f.database.open().await;
         let app = HostedAuth::test_app(
             store,
             "https://app.example.org",
@@ -480,8 +469,8 @@ impl Http {
 }
 async fn cli(store: &Store, user: &str) -> String {
     let token = secret();
-    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES(?,?,'cli',?,unixepoch()+600)")
-        .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(&store.0).await.unwrap();
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'cli',$3,unixepoch()+600)")
+        .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(store.pool()).await.unwrap();
     token
 }
 #[tokio::test]
@@ -620,17 +609,21 @@ async fn hosted_thread_deletion_respects_account_ownership_and_management() {
     .await
     .unwrap();
 
-    // Exercise startup on a protected volume created before deletion support.
-    sqlx::raw_sql(
-        "ALTER TABLE threads DROP COLUMN deleted;
-         ALTER TABLE replies DROP COLUMN deleted;
-         DROP TABLE deleted_thread_attempts;",
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    if matches!(f.database, Database::Sqlite(_)) {
+        // Exercise startup on a protected volume created before deletion support.
+        sqlx::raw_sql(
+            "ALTER TABLE threads DROP COLUMN deleted;
+             ALTER TABLE replies DROP COLUMN deleted;
+             DROP TABLE deleted_thread_attempts;",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
     tx.commit().await.unwrap();
-    f.store.init_access().await.unwrap();
+    if matches!(f.database, Database::Sqlite(_)) {
+        f.store.init_access().await.unwrap();
+    }
 
     let h = Http::start(&f).await;
     let owner = cli(&f.store, "owner").await;
@@ -1010,7 +1003,7 @@ async fn live_browser_downgrade_then_logout_closes_stream_and_outstanding_previe
         .await
         .unwrap();
     let token = secret();
-    sqlx::query("UPDATE hosted_credentials SET digest=? WHERE id=?")
+    sqlx::query("UPDATE hosted_credentials SET digest=$1 WHERE id=$2")
         .bind(hosted_auth::credential_digest(&token))
         .bind(&f.member.credential_id)
         .execute(&mut *tx)
@@ -1590,7 +1583,7 @@ async fn hosted_board_requests_check_recipient_access_at_send_and_read() {
     );
 
     let mut tx = fixture.store.access_tx().await.unwrap();
-    sqlx::query("DELETE FROM artifact_grants WHERE review=? AND user_id='member'")
+    sqlx::query("DELETE FROM artifact_grants WHERE review=$1 AND user_id='member'")
         .bind(&fixture.id)
         .execute(&mut *tx)
         .await
@@ -1883,7 +1876,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         .await
         .unwrap();
     // This recipient can view the review through organization membership.
-    sqlx::query("UPDATE artifact_access SET org_role='viewer' WHERE review=?")
+    sqlx::query("UPDATE artifact_access SET org_role='viewer' WHERE review=$1")
         .bind(&f.id)
         .execute(&mut *tx)
         .await
@@ -1920,7 +1913,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         .await
         .unwrap();
     }
-    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=?")
+    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=$1")
         .bind(&f.member.credential_id)
         .execute(&mut *tx)
         .await
@@ -1937,7 +1930,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         .await,
         Err(requests::SendError::Full)
     ));
-    sqlx::query("UPDATE artifact_access SET org_role=NULL WHERE review=?")
+    sqlx::query("UPDATE artifact_access SET org_role=NULL WHERE review=$1")
         .bind(&f.id)
         .execute(&mut *tx)
         .await
@@ -1952,12 +1945,13 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     )
     .await
     .unwrap();
-    let retained: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM board_requests WHERE board_id=? AND recipient='member'")
-            .bind(&board.id)
-            .fetch_all(&mut *tx)
-            .await
-            .unwrap();
+    let retained: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM board_requests WHERE board_id=$1 AND recipient='member'",
+    )
+    .bind(&board.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
     assert_eq!(retained, &member_requests[..1]);
     boards::update_grant(&mut tx, &f.owner, &board.id, member_grant(None))
         .await
@@ -1973,7 +1967,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     .await
     .unwrap();
     let owner_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM board_requests WHERE board_id=? AND recipient='owner'",
+        "SELECT count(*) FROM board_requests WHERE board_id=$1 AND recipient='owner'",
     )
     .bind(&board.id)
     .fetch_one(&mut *tx)
@@ -2099,7 +2093,7 @@ async fn combined_hosted_board_requests_keep_account_ownership_and_review_permis
         json!({"messages":[0],"thread":true})
     );
 
-    sqlx::query("DELETE FROM artifact_grants WHERE review=? AND user_id='member'")
+    sqlx::query("DELETE FROM artifact_grants WHERE review=$1 AND user_id='member'")
         .bind(&f.id)
         .execute(&mut *tx)
         .await
