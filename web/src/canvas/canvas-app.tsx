@@ -92,6 +92,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [openPreview, setOpenPreview] = useState<string>()
   const [openReview, setOpenReview] = useState<{ artifact: string, request?: { thread: string, nonce: string }, fromInbox?: boolean }>()
   const [reviewSnapshots, setReviewSnapshots] = useState<Record<string, Snapshot>>({})
+  const [actionSlot, setActionSlot] = useState<HTMLDivElement | null>(null)
   const [reviewOverlay, setReviewOverlay] = useState<HTMLDivElement | null>(null)
   const exitFocusButton = useRef<HTMLButtonElement>(null)
   const focusOpener = useRef<() => boolean>(null)
@@ -815,6 +816,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
       <Participants people={collaborators} width={size.w} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
+        <div ref={setActionSlot} className="contents" />
         {focused && <button ref={exitFocusButton} type="button" className={buttonClass} data-ui
           aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
         {canComment && !focused && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
@@ -852,7 +854,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
         {!clean && <MarkLayer objects={displayed} byId={byId} moving={new Set(overrides.keys())} draft={gestures.markDraft} staleRevision={staleRevision} />}
         {artifactLayouts.map(({ object, bounds, clipped, frame }) => <ArtifactCard clipped={clipped}
-          frame={frame} neighbors={artifactSurfaces}
+          frame={frame} neighbors={artifactSurfaces} actionSlot={actionSlot}
           key={object.id + (object.review ?? '')} object={object}
           bounds={bounds} viewport={captureBounds} reads={reviewReads} focusMode={!!focused}
           capture={capture} boardId={id} boardRole={board?.role}

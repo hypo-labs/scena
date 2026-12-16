@@ -48,10 +48,12 @@ test.describe('canvas controls on a phone', () => {
       await expect(rightActions).toBeFocused()
       await rightActions.tap()
       await menu.getByRole('menuitem', { name: 'Interact with preview' }).tap()
-      await expect(right.locator('.canvas-artifact-label')).toHaveAttribute('data-placement', 'inside-bottom')
+      const activeMenu = page.locator('.canvas-header').getByRole('button', { name: 'Artifact actions for Prototype' })
+      await expect(activeMenu).toBeVisible()
+      await expect(right.locator('.canvas-artifact-label')).toHaveCount(0)
       await right.frameLocator('iframe').getByRole('button', { name: 'Run' }).tap()
       await expect(right.frameLocator('iframe').getByRole('button', { name: 'Updated' })).toBeVisible()
-      await rightActions.tap()
+      await activeMenu.tap()
       await menu.getByRole('menuitem', { name: 'Exit preview' }).tap()
       await rightActions.tap()
       await menu.getByRole('menuitem', { name: 'Focus artifact' }).tap()
@@ -119,5 +121,30 @@ test.describe('canvas controls on a phone', () => {
       await expect(right).toHaveCount(0)
       await expect(dock.getByRole('button', { name: 'Select', exact: true })).toBeInViewport({ ratio: 1 })
     })
+  })
+})
+
+test('keeps keyboard focus when interacting releases a clipped card from its frame', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Clipped', html: '<!doctype html><button>Example</button>',
+    } })
+    const { review_id: review } = await published.json()
+    const frame: CanvasObject = { id: 'frame', kind: 'frame', text: 'Frame', x: 0, y: 0, w: 170, h: 400 }
+    const card: CanvasObject = { id: 'card', kind: 'artifact', review, frame: frame.id, x: 5, y: 60, w: 750, h: 300 }
+    const seed = await request.post(origin + '/api/boards/' + board.id, {
+      data: { version: board.version, put: [frame, card] },
+    })
+    expect(seed.ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    const trigger = page.getByRole('button', { name: 'Artifact actions for Clipped' })
+    await trigger.press('Enter')
+    const enter = page.getByRole('menuitem', { name: 'Interact with preview' })
+    await expect(enter).toBeEnabled()
+    await enter.press('Enter')
+    const exit = page.getByRole('button', { name: 'Exit preview' })
+    await expect(exit).toBeFocused()
+    await exit.press('Enter')
+    await expect(trigger).toBeFocused()
   })
 })

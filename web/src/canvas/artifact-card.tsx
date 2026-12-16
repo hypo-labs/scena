@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useEffectEvent, useLayoutEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { Menu } from '@base-ui/react/menu'
 import { Ellipsis, ExternalLink, Maximize2, MessageSquarePlus, MousePointerClick } from 'lucide-react'
 import { menuItem, menuPopup } from '../ui/menu'
@@ -18,7 +19,7 @@ const actionSize = 44
 const labelHeight = 46
 const tinyActionOffset = 19
 
-function labelPlacement(visible: Bounds, viewport: Bounds, scale: number, x: number, width: number, neighbors: Bounds[], active: boolean, frame?: Bounds) {
+function labelPlacement(visible: Bounds, viewport: Bounds, scale: number, x: number, width: number, neighbors: Bounds[], frame?: Bounds) {
   const tiny = width < actionSize
   const offset = tiny ? tinyActionOffset / scale : 0
   const height = labelHeight / scale + offset
@@ -36,18 +37,16 @@ function labelPlacement(visible: Bounds, viewport: Bounds, scale: number, x: num
   if (!blocked(above)) return { placement: 'above', top: above + offset }
   // Keep room above the next card for its header as well.
   if (!blocked(below, (labelHeight + tinyActionOffset) / scale)) return { placement: 'below', top: below }
-  if (active && !tiny) {
-    return { placement: 'inside-bottom', top: Math.min(below, viewport.y + viewport.h) - height }
-  }
   return { placement: 'inside', top: Math.max(visible.y, viewport.y) }
 }
 
 const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable' | 'deferred', revision?: string, displayedRevision?: string }
 
-export function ArtifactCard({ object, bounds, viewport, focusMode, capture, active, selected, boardId, boardRole, scale, session, clipped, frame, neighbors, reads,
+export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, capture, active, selected, boardId, boardRole, scale, session, clipped, frame, neighbors, reads,
   commentRequest, reviewPanel, showTinyActions, onActivate, onFocus, onExitFocus, onFallbackFocus, onComment, onPhase, onSnapshot,
   onSendReview, agentRequest, reviewRequestStatus, children }: {
+  actionSlot: HTMLDivElement | null
   object: CanvasObject
   bounds: Bounds
   viewport: Bounds
@@ -129,7 +128,7 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
   const labelRight = Math.min(visible.x + visible.w, viewport.x + viewport.w)
   const labelWidth = (labelRight - labelLeft) * scale
   const tiny = labelWidth < actionSize
-  const label = inView && labelWidth > 0 ? labelPlacement(visible, viewport, scale, labelLeft, labelWidth, neighbors, active, frame) : undefined
+  const label = inView && labelWidth > 0 ? labelPlacement(visible, viewport, scale, labelLeft, labelWidth, neighbors, frame) : undefined
   const compact = labelWidth < 248
   const previewLabel = active ? 'Exit preview' : 'Interact with preview'
   const reviewHref = object.review && !shared ? '/reviews/' + encodeURIComponent(object.review) : undefined
@@ -143,43 +142,56 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
   function focusArtifact() {
     onFocus(() => restoreCardFocus(focusButton.current))
   }
+  const restoreAfterToggle = useRef(false)
+  function togglePreview() {
+    restoreAfterToggle.current = true
+    onActivate()
+  }
+  useLayoutEffect(() => {
+    if (!restoreAfterToggle.current) return
+    restoreAfterToggle.current = false
+    if (!restoreCardFocus(interact.current)) onFallbackFocus()
+  }, [active])
   const actions = [
     ...(onComment ? [{ id: 'comment', label: 'Comment on artifact', Icon: MessageSquarePlus, disabled: !allowed || !ready, run: onComment }] : []),
-    { id: 'interact', label: previewLabel, Icon: MousePointerClick, disabled: !ready, run: onActivate, pressed: active, ref: interact },
+    { id: 'interact', label: previewLabel, Icon: MousePointerClick, disabled: !ready, run: togglePreview, pressed: active, ref: interact },
     { id: 'focus', label: 'Focus artifact', Icon: Maximize2, disabled: !ready, run: focusArtifact, ref: focusButton },
   ]
+  // Keep the entire interactive iframe reachable if neither edge has room.
+  const inHeader = active && label?.placement === 'inside' && actionSlot
+  const menu = (compact || inHeader) && <Menu.Root>
+    <Menu.Trigger ref={actionMenu} className={buttonClass + ' canvas-artifact-menu'} data-ui
+      style={tiny && !inHeader ? { left: Math.min(0, (viewport.x + viewport.w - labelLeft) * scale - actionSize) } : undefined}
+      aria-label={'Artifact actions for ' + title} title={'Artifact actions for ' + title}>
+      <Ellipsis aria-hidden="true" />
+    </Menu.Trigger>
+    <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
+      <Menu.Popup className={menuPopup}>
+        <Menu.Group>
+          <Menu.GroupLabel className="px-2.5 pt-1 pb-1.5 font-semibold text-muted">{title}</Menu.GroupLabel>
+          {actions.map(({ id, label, Icon, disabled, run }) => <Menu.Item key={id} className={menuItem + ' gap-2'}
+            disabled={disabled} onClick={run}><Icon aria-hidden="true" size={16} />{label}</Menu.Item>)}
+          {reviewHref && <Menu.LinkItem className={menuItem + ' gap-2 no-underline text-ink'} href={reviewHref}
+            target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" size={16} />{reviewLabel}</Menu.LinkItem>}
+        </Menu.Group>
+      </Menu.Popup>
+    </Menu.Positioner></Menu.Portal>
+  </Menu.Root>
   return <article className="canvas-object canvas-artifact" data-object={object.id} data-kind="artifact" data-review={object.review} data-revision={review?.revision}
     data-selected={selected || undefined} data-active={active || undefined}
     style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, visibility: clipped === null ? 'hidden' : undefined }}>
-    {!capture && label && <header className="canvas-artifact-label" data-tiny={tiny || undefined} data-placement={label.placement}
+    {!capture && label && (inHeader ? createPortal(menu, inHeader) : <header className="canvas-artifact-label" data-tiny={tiny || undefined} data-placement={label.placement}
       data-show-actions={active || showTinyActions || undefined}
       style={{ left: labelLeft - bounds.x, top: label.top - bounds.y, width: labelWidth, height: labelHeight }}>
       <span title={title}>{title}</span>
-      {compact ? <Menu.Root>
-        <Menu.Trigger ref={actionMenu} className={buttonClass + ' canvas-artifact-menu'} data-ui
-          style={tiny ? { left: Math.min(0, (viewport.x + viewport.w - labelLeft) * scale - actionSize) } : undefined}
-          aria-label={'Artifact actions for ' + title} title={'Artifact actions for ' + title}>
-          <Ellipsis aria-hidden="true" />
-        </Menu.Trigger>
-        <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
-          <Menu.Popup className={menuPopup}>
-            <Menu.Group>
-              <Menu.GroupLabel className="px-2.5 pt-1 pb-1.5 font-semibold text-muted">{title}</Menu.GroupLabel>
-              {actions.map(({ id, label, Icon, disabled, run }) => <Menu.Item key={id} className={menuItem + ' gap-2'}
-                disabled={disabled} onClick={run}><Icon aria-hidden="true" size={16} />{label}</Menu.Item>)}
-              {reviewHref && <Menu.LinkItem className={menuItem + ' gap-2 no-underline text-ink'} href={reviewHref}
-                target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" size={16} />{reviewLabel}</Menu.LinkItem>}
-            </Menu.Group>
-          </Menu.Popup>
-        </Menu.Positioner></Menu.Portal>
-      </Menu.Root> : <>
+      {compact ? menu : <>
         {actions.map(({ id, label, Icon, disabled, run, pressed, ref }) => <button key={id}
           ref={ref} className={buttonClass} type="button" data-ui aria-label={label} title={label}
           disabled={disabled} aria-pressed={pressed} onClick={run}><Icon aria-hidden="true" /></button>)}
         {reviewHref && <a className={buttonClass} data-ui href={reviewHref} target="_blank"
           rel="noopener noreferrer" aria-label={reviewLabel} title={reviewLabel}><ExternalLink aria-hidden="true" /></a>}
       </>}
-    </header>}
+    </header>)}
     <div className="canvas-artifact-clip" style={clipped ? { left, top, width: clipped.w, height: clipped.h, overflow: 'hidden' } : undefined}>
       <div className="canvas-artifact-viewport" style={clipped ? { left: -left, top: -top, width: bounds.w, height: bounds.h } : undefined}>
         {showPreview && <ReviewSurface state={state} onObserve={observations} embedded={{
