@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::hosted_auth;
 
 #[test]
 fn return_paths_and_loopback_urls_allow_only_expected_destinations() {

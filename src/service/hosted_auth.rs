@@ -6,8 +6,8 @@ use super::{hosted_access::StreamSlots, rate_limit::RateLimit};
 use crate::store::{
     Store,
     hosted_auth::{
-        self, BROWSER_TTL, CredentialKind, HostedUser, LOGIN_TTL, PendingLogin, Principal,
-        random_token, valid_token,
+        BROWSER_TTL, CredentialKind, HostedUser, LOGIN_TTL, PendingLogin, Principal, random_token,
+        valid_token,
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -224,15 +224,11 @@ fn constant_eq(expected: &str, actual: &str) -> bool {
 
 pub async fn serve_authenticated(
     listen: &str,
-    directory: &std::path::Path,
+    store: Store,
     public_url: &str,
     preview_origin: &str,
     config: &std::path::Path,
 ) -> Result<()> {
-    let _lock = hosted_auth::lock_volume(directory, false)?;
-    let store = Store::open_protected(directory).await?;
-    store.init_access().await?;
-    crate::store::hosted_publication::install(store.pool()).await?;
     let app = Arc::new(HostedAuth::new(store, public_url, preview_origin, config).await?);
     let listener = TcpListener::bind(listen)
         .await
