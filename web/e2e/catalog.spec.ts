@@ -97,12 +97,12 @@ test('waits for canvases and preserves the filtered list through temporary failu
     await page.clock.install()
     let releaseBoards: () => void = () => {}
     const firstResponse = new Promise<void>(resolve => { releaseBoards = resolve })
-    let outcome: 'success' | 'network' | 'unavailable' | 'denied' = 'success'
+    let outcome: 'success' | 'network' | 408 | 429 | 503 | 'denied' = 'success'
     let title = board.title
     await page.route('**/api/boards', async route => {
       await firstResponse
       if (outcome === 'network') return route.abort('failed')
-      if (outcome === 'unavailable') return route.fulfill({ status: 503 })
+      if (typeof outcome === 'number') return route.fulfill({ status: outcome })
       if (outcome === 'denied') return route.fulfill({ status: 403 })
       return route.fulfill({ json: [{ ...board, title }] })
     })
@@ -121,7 +121,7 @@ test('waits for canvases and preserves the filtered list through temporary failu
     await page.getByLabel('Sort by').selectOption('Title')
     await page.getByRole('button', { name: 'Compact list' }).click()
 
-    outcome = 'unavailable'
+    outcome = 503
     await page.clock.runFor(5000)
     const failure = page.getByText('Could not load canvases.')
     await expect(failure).toBeVisible()
@@ -138,8 +138,17 @@ test('waits for canvases and preserves the filtered list through temporary failu
     await networkFailure
     await expect(canvas).toBeVisible()
 
-    outcome = 'success'
     title = board.title + ' updated'
+    for (const status of [408, 429] as const) {
+      outcome = status
+      const response = page.waitForResponse(r => r.url() === origin + '/api/boards' && r.status() === status)
+      await retry.click()
+      await response
+      await expect(retry).toBeEnabled()
+      await expect(canvas).toBeVisible()
+      await expect(stale).toBeVisible()
+    }
+    outcome = 'success'
     await retry.click()
     const updatedCanvas = page.getByRole('link', { name: title, exact: true })
     await expect(updatedCanvas).toBeVisible()

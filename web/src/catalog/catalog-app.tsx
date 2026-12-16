@@ -81,7 +81,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           setList(() => ({ status: 'denied' }))
           return
         }
-        if (response.status >= 500) throw Error()
+        if (response.status === 408 || response.status === 429 || response.status >= 500) throw Error()
         if (!response.ok) {
           setList(() => ({ status: 'failed' }))
           return
