@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.9.0
+
+- Keep reviews, comments and canvases in PostgreSQL so you can replace the Scena container without copying its local disk. The Kubernetes example uses one Scena replica. [PostgreSQL hosting guide](https://github.com/hypo-labs/scena/blob/v0.9.0/docs/misc/howto-postgres.md)
+- Store new HTML revisions, canvas images and context screenshots on a persistent filesystem or in an S3-compatible bucket. You can enable either store with SQLite or PostgreSQL. Scena can still read artifacts already stored in the database. [Artifact storage guide](https://github.com/hypo-labs/scena/blob/v0.9.0/docs/misc/howto-artifact-storage.md)
+- Fit a canvas to the window and keep its card controls usable at low zoom. Narrow cards put their actions in a menu. The tool strip brings the active tool into view when you use a shortcut.
+- See where a thread points after someone changes its attachment. You can expand the original excerpt and jump to the current target. The composer also makes it clear when a comment will go to an agent.
+- Keep browsing the last loaded catalog results if a refresh fails temporarily. Retry an artifact search on the canvas without retyping it.
+
+Run `scena update` for the CLI. For a hosted instance, back up your data and update the image to `ghcr.io/hypo-labs/scena:v0.9.0`. Keep your existing volume and both origins. SQLite remains the default. Moving an existing SQLite instance to PostgreSQL requires a separate data migration.
+
 ## v0.8.0
 
 - Open **Artifacts → New canvas** to compare HTML previews on a shared board. Connect them with arrows, group them in frames, or add sticky notes, drawings and images. You can still open each artifact on its own.
