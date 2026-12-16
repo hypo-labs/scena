@@ -7,6 +7,7 @@ pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 mod hosted_publication;
 mod rate_limit;
+mod submissions;
 
 pub use hosted::serve_hosted;
 
@@ -76,6 +77,7 @@ struct Service {
     store: Store,
     sources: Sources,
     updates: broadcast::Sender<String>,
+    submission_updates: broadcast::Sender<String>,
     observe: broadcast::Sender<ObservationRequest>,
     observations: broadcast::Sender<(String, String, Observation)>,
     shutdown: watch::Sender<bool>,
@@ -576,8 +578,31 @@ async fn watch_agent_requests(
     if !authorized(&headers, &app) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    // Subscribe before reading storage so a commit cannot race with subscription.
-    let mut updates = app.updates.subscribe();
+    wait_for_reference(&app, &id, app.updates.subscribe(), || async {
+        // Keep the current head pending until ack, without printing it again.
+        Ok(app
+            .store
+            .next_agent_request(&id)
+            .await?
+            .filter(|thread| query.waiting_for_ack.as_ref() != Some(thread))
+            .map(|thread| {
+                serde_json::json!({
+                    "schema_version": 1, "thread": format!("{id}/{thread}"),
+                })
+            }))
+    })
+    .await
+}
+
+// Subscribe before reading storage so a commit cannot race with subscription.
+async fn wait_for_reference<
+    F: Future<Output = Result<Option<serde_json::Value>, StoreError>> + Send,
+>(
+    app: &App,
+    id: &str,
+    mut updates: broadcast::Receiver<String>,
+    next: impl Fn() -> F,
+) -> Response {
     let mut stopped = app.shutdown.subscribe();
     if *stopped.borrow_and_update() {
         return (StatusCode::SERVICE_UNAVAILABLE, "owner is stopping").into_response();
@@ -585,11 +610,8 @@ async fn watch_agent_requests(
     // Leave time for identity verification and the response within the CLI HTTP timeout.
     let wait = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            // Keep the current head pending until ack, without printing it again.
-            if let Some(thread) = app.store.next_agent_request(&id).await?
-                && query.waiting_for_ack.as_ref() != Some(&thread)
-            {
-                return Ok::<_, StoreError>(Some(thread));
+            if let Some(event) = next().await? {
+                return Ok::<_, StoreError>(Some(event));
             }
             loop {
                 match updates.recv().await {
@@ -603,9 +625,7 @@ async fn watch_agent_requests(
     tokio::select! {
         _ = stopped.changed() => (StatusCode::SERVICE_UNAVAILABLE, "owner is stopping").into_response(),
         result = wait => match result {
-            Ok(Ok(Some(thread))) => Json(serde_json::json!({
-                "schema_version": 1, "thread": format!("{id}/{thread}"),
-            })).into_response(),
+            Ok(Ok(Some(event))) => Json(event).into_response(),
             Ok(Err(error)) => error.into_response(),
             _ => StatusCode::NO_CONTENT.into_response(),
         }
@@ -1021,6 +1041,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         sources,
         directory,
         updates,
+        submission_updates: broadcast::channel(64).0,
         observe: broadcast::channel(32).0,
         observations: broadcast::channel(32).0,
         shutdown,
@@ -1031,6 +1052,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     let watcher = app.clone();
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });
     let routes = review_routes()
+        .merge(submissions::local(app.clone()))
         .merge(board_reviews::routes())
         .merge(guest::owner_routes())
         .merge(boards::local(app.clone()))

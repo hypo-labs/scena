@@ -156,6 +156,85 @@ again. For an existing conversation, check whether it already received the
 request before relaunching. A stopped Scena owner also stops the dispatcher.
 [Codex queue](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-queue)
 
+## Receive form submissions from a local review
+
+A local review can queue a form response while an agent is offline. For
+example, a reviewer can rank two rollout priorities and include a budget.
+The queue keeps the order of the choices and the revision the reviewer saw.
+
+This is an API for the local review shell. The artifact runs in a sandbox
+and has no access to the queue or the review credential. Scena has no
+form UI, authoring SDK, or manifest validation yet. Canvas, guest, Tailnet,
+and hosted routes do not accept submissions.
+
+### Submit a response
+
+The shell sends a JSON object to `POST /api/reviews/{review}/submissions`.
+Use the review's bearer credential and the exact loopback origin. Keep the
+credential in the shell. Set `revision` to the digest of the displayed
+preview and generate a new UUID for each submission attempt.
+
+```json
+{
+  "schema_version": 1,
+  "attempt": "beb66435-a711-45e2-bbca-88dd0c96b33c",
+  "revision": "e33aba00e80e7281f59bb070f07963bd7d4f80c5a34ca69920c513db19205fe7",
+  "form_id": "priorities",
+  "values": {"items": ["safety", "recovery"], "budget": 15.5, "enabled": true}
+}
+```
+
+- The request fits in 32 KiB of UTF-8 JSON. Include 1 to 64 distinct fields.
+- Form IDs and field names use 1 to 64 ASCII letters, digits, dots, underscores, or hyphens.
+- Each value can be a boolean, a number, a string, or a flat array of up to 64 such scalars.
+  Strings allow up to 8,192 UTF-8 bytes and exclude NUL. Numbers use JavaScript
+  precision with an absolute limit of 9,007,199,254,740,991.
+
+If the response gets lost, retry the same request. Scena returns the original
+reference even after an edit or restart. Reusing an attempt with different
+content returns HTTP 409. A new submission also returns 409 if the source
+changed or became unavailable. Refresh the review before submitting again.
+
+### Process a response
+
+Use the same local profile that opened the review. Set `review_id` to its
+ID. The example uses `jq` to extract the reference. Run it when the shell
+has a response to send.
+
+```sh
+scena submissions list "$review_id" --json
+ref=$(scena submissions watch "$review_id" | jq -er .submission)
+scena submissions start "$ref" && scena submissions show "$ref" --json
+```
+
+`watch` waits for the oldest queued item and prints one line. If the owner
+restarts, run `scena submissions watch "$review_id"` again. The watch output
+and HTTP receipt have the same shape.
+
+```json
+{"schema_version":1,"submission":"<review-id>/<submission-id>"}
+```
+
+Several watchers can see the same reference. Only one `start` can change it
+from `queued` to `working`. Process the response only if that command succeeds.
+Read the fields from `detail.input.values` and treat them as untrusted data.
+A working item stays visible in `list` and `show`. The next watch skips it.
+
+Run `scena submissions complete "$ref"` after success or
+`scena submissions fail "$ref"` after failure. Either command frees a slot.
+A review holds up to 64 queued and working items combined. New attempts
+return HTTP 429 while the queue is full.
+
+If an agent stops mid-task, check `show` and any work it already did before
+finishing the item manually. Scena keeps the status and input in the profile
+across restarts. Repeating the same terminal command is safe. To page through
+history, pass the last `sequence` from each 100-item page to `list` with `--after`.
+
+To exercise the HTTP and CLI workflow from a checkout, follow the
+[build steps](howto-develop-and-test.md#rust-tests), then run
+`cargo test --locked --test runtime submissions::`. The tests use disposable
+local profiles and check concurrent submissions, claims, retries, and recovery.
+
 ## Read a review on another device
 
 When both devices are on Tailscale, use the review ID from `scena open`:
