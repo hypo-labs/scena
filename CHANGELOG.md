@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.10.0
 
-- Store structured form responses for local artifact reviews. The review shell can submit values through the local API, and the owner can read and process the queue with `scena submissions`. [Local submission guide](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review)
+- Collect structured form responses in a local artifact review. Run `scena submissions list` to see queued responses or `scena submissions watch` to wait for the next one. Responses stay on disk across restarts. [Local submission guide](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review)
+- `scena update` reports the CLI and skill results separately. It updates an eligible copy of the Scena skill and backs up the previous copy, including local edits, in your profile. Use your skill manager for installations it manages. [Update guide](https://scena.marcos.id/docs/update/)
+
+Run `scena update` to upgrade the CLI. Run it again with v0.10.0 to update an eligible copy of the skill, then restart your agent to load it. For a hosted instance, back up your data and update the image to `ghcr.io/hypo-labs/scena:v0.10.0`.
 
 ## v0.9.0
 
