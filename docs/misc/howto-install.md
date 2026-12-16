@@ -63,7 +63,7 @@ SCENA_BIN_DIR="$HOME/.local/bin" SCENA_SKILLS_DIR="$HOME/.agents/skills" bash in
 | Variable | Purpose | Default |
 | --- | --- | --- |
 | `SCENA_BIN_DIR` | Absolute binary destination | `~/.local/bin` |
-| `SCENA_SKILLS_DIR` | Absolute skills parent, used only with `--with-skill` | `~/.agents/skills` |
+| `SCENA_SKILLS_DIR` | Absolute skills parent, for `--with-skill` and `scena update` | `~/.agents/skills` |
 | `SCENA_REF` | A release tag such as `v0.1.0`. Both `latest` and `main` select the latest stable release. | `latest` |
 | `NO_COLOR` | Disable terminal colors when nonempty | Unset |
 
@@ -113,7 +113,26 @@ Open previews and shared links disconnect when Scena restarts. Review state stay
 Reopen a review with `scena open --review REVIEW_ID` and recreate any shared links you need.
 
 If your installed version predates `scena update`, run `scena stop` and repeat your original installation command.
-To update the skill, rerun `install.sh` with `--with-skill` or use `npx skills update`.
+
+`scena update` looks for the first eligible copy of the Scena skill in
+`~/.agents/skills`, `~/.claude/skills`, then `~/.codex/skills`.
+To check a single directory, set the absolute path to its skills folder.
+
+```sh
+SCENA_SKILLS_DIR="$HOME/.agents/skills" scena update
+```
+
+The CLI replaces the existing `scena` directory and both HTML starters.
+It saves the previous directory, including local edits, as `previous-skill.tar.gz`
+in the current Scena profile (default `~/.local/state/scena`). Each update replaces that backup. Restart your agent to load the new skill.
+
+If the skill is absent, the CLI leaves it absent. It skips symlinked skills,
+linked skills folders, unrecognized copies, and skills listed in the parent's
+`.skill-lock.json`. Use your skill manager for those installations.
+For a binary-only update, run the installer without `--with-skill`.
+
+If the CLI succeeds and the skill fails, check the reported path and write
+permissions. Fix the error and run `scena update` again.
 
 ## Build from a checkout
 

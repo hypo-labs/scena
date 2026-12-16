@@ -26,7 +26,7 @@ another device can reach it.
 | `scena share revoke INVITE_ID` | Revoke one invite and its sessions. |
 | `scena share stop REVIEW_ID` | Stop the review's tunnel. |
 | `scena stop` | Stop the service for the current profile. |
-| `scena update` | Replace the binary and restart the current profile if it is running. |
+| `scena update` | Update the CLI and an existing Scena skill. Restart the current profile if it is running. |
 
 Use `open --no-browser` to suppress the desktop launch. Use `open --json` to get the review ID, review URL, private launcher URL, and source path in one object.
 

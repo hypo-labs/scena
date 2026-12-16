@@ -204,6 +204,8 @@ INSTALLER
             .arg("update")
             .env("PATH", &path)
             .env_remove("SCENA_BIN_DIR")
+            .env("HOME", directory)
+            .env_remove("SCENA_SKILLS_DIR")
             .env("SCENA_TEST_INSTALL", result)
             .output()
             .unwrap()
@@ -3753,4 +3755,13 @@ fn local_board_thread_management_requires_the_owner_launcher() {
     let remove = json!({"version":3,"remove":["thread"]});
     assert!(post(&plain, remove.clone()).0.starts_with("HTTP/1.1 403"));
     assert!(post(&owner, remove).0.starts_with("HTTP/1.1 200"));
+}
+
+#[test]
+fn update_installs_only_the_existing_scena_skill() {
+    let status = Command::new("bash")
+        .args(["tests/update.sh", env!("CARGO_BIN_EXE_scena")])
+        .status()
+        .unwrap();
+    assert!(status.success());
 }

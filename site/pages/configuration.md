@@ -57,7 +57,7 @@ Apply the change with `docker compose up -d --wait` in the project directory.
 | Variable | Effect |
 | --- | --- |
 | `SCENA_BIN_DIR` | Overrides the binary destination. The installer defaults to `$HOME/.local/bin`. |
-| `SCENA_SKILLS_DIR` | Overrides the skills parent directory when using `--with-skill`. The default is `$HOME/.agents/skills`. |
+| `SCENA_SKILLS_DIR` | Selects the only skills folder to check for `scena update`. The installer uses it with `--with-skill` and defaults to `$HOME/.agents/skills`. |
 | `SCENA_REF` | Selects a release tag. The default, `latest`, selects the latest stable release. |
 
 Use absolute destination paths. See [installation](/docs/install/) and [updates](/docs/update/) for how the installer handles the binary and skill.
