@@ -1,6 +1,6 @@
 import { getStroke } from 'perfect-freehand'
 import { MessageCircle } from 'lucide-react'
-import { cloneElement, useId, type CSSProperties, type ReactElement, type SVGProps } from 'react'
+import { cloneElement, useId, useLayoutEffect, useRef, type CSSProperties, type ReactElement, type SVGProps } from 'react'
 import { clippedBounds, clippingFrame, line, lineEnds, worldBounds } from './geometry'
 import type { Bounds, CanvasObject, Presence } from './model'
 
@@ -84,7 +84,61 @@ export function ResizeHandle() {
   return <span className="canvas-resize" data-resize aria-hidden="true" />
 }
 
-export function TextCard({ object, bounds, selected, editing, staleRevision, canEdit, clipPath, onSave, onCancel }: {
+const shapeInsets: Partial<Record<CanvasObject['kind'], number>> = { rect: .9, ellipse: .7, diamond: .5 }
+
+function contentHeight(element: HTMLTextAreaElement) {
+  const previous = element.style.height
+  element.style.height = '0px'
+  const height = element.scrollHeight
+  element.style.height = previous
+  return height
+}
+
+// One editor for notes, text and shape labels. It reports the height its
+// content needs so the object can grow while the person types.
+function TextEditor({ label, initial, fit, onSave, onCancel, onHeight }: {
+  label: string
+  initial?: string
+  fit?: boolean
+  onSave: (text: string) => void
+  onCancel: () => void
+  onHeight?: (height: number) => void
+}) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  const done = useRef(false)
+  function measure() {
+    const element = field.current
+    if (!element) return
+    const height = contentHeight(element)
+    if (fit) element.style.height = height + 'px'
+    onHeight?.(height)
+  }
+  useLayoutEffect(measure, [])
+  function save(element: HTMLTextAreaElement) {
+    if (done.current) return
+    done.current = true
+    onSave(element.value)
+  }
+  return <textarea ref={field} data-ui aria-label={label} autoFocus maxLength={4000} spellCheck={false}
+    defaultValue={initial} onInput={measure}
+    onFocus={event => {
+      const end = event.currentTarget.value.length
+      event.currentTarget.setSelectionRange(end, end)
+    }}
+    onBlur={event => save(event.currentTarget)}
+    onKeyDown={event => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        if (event.shiftKey) { done.current = true; onCancel() } else save(event.currentTarget)
+      }
+      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault()
+        save(event.currentTarget)
+      }
+    }} />
+}
+
+export function TextCard({ object, bounds, selected, editing, staleRevision, canEdit, clipPath, onSave, onCancel, onHeight }: {
   object: CanvasObject
   bounds: Bounds
   selected: boolean
@@ -94,25 +148,48 @@ export function TextCard({ object, bounds, selected, editing, staleRevision, can
   clipPath?: string
   onSave: (text: string) => void
   onCancel: () => void
+  onHeight?: (height: number) => void
 }) {
   const note = object.kind === 'note'
   return <article className={'canvas-object ' + (note ? 'canvas-note' : 'canvas-text')}
-    data-kind={object.kind} data-object={object.id} data-selected={selected || undefined}
+    data-kind={object.kind} data-object={object.id} data-selected={selected || undefined} data-editing={editing || undefined}
     style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath,
       ...object.font_size && { '--object-font-size': object.font_size + 'px' },
       color: !note && object.color ? markColor(object.color) : undefined,
       backgroundColor: note && object.color ? `color-mix(in srgb, ${object.color} 45%, #fff9e9)` : undefined }}>
-    {editing ? <textarea data-ui aria-label={note ? 'Edit sticky note' : 'Edit text'} autoFocus maxLength={4000}
-      defaultValue={object.text} onBlur={event => onSave(event.currentTarget.value)}
-      onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); onCancel() }
-        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-          event.preventDefault()
-          onSave(event.currentTarget.value)
-        }
-      }} /> : <div className="canvas-text-content" title={staleRevision ? 'Created on an earlier artifact revision' : canEdit ? 'Double-click to edit' : undefined}>{object.text || (note ? 'Sticky note' : 'Text')}</div>}
+    {editing ? <TextEditor label={note ? 'Edit sticky note' : 'Edit text'} initial={object.text}
+      onSave={onSave} onCancel={onCancel} onHeight={onHeight} /> :
+      <div className="canvas-text-content" title={staleRevision ? 'Created on an earlier artifact revision' : canEdit ? 'Double-click to edit' : undefined}>{object.text || (note ? 'Sticky note' : 'Text')}</div>}
     {selected && canEdit && !editing && <ResizeHandle />}
   </article>
+}
+
+export function shapeLabel(object: CanvasObject) {
+  return object.kind in shapeInsets
+}
+
+// The height a shape needs so its label fits inside the visible outline.
+export function shapeHeight(object: CanvasObject, content: number) {
+  return (content + 16) / (shapeInsets[object.kind] ?? 1)
+}
+
+export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel, onHeight }: {
+  object: CanvasObject
+  bounds: Bounds
+  editing: boolean
+  clipPath?: string
+  onSave: (text: string) => void
+  onCancel: () => void
+  onHeight?: (height: number) => void
+}) {
+  if (!editing && !object.text) return null
+  return <div className="canvas-shape-label" data-kind={object.kind} data-editing={editing || undefined}
+    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath,
+      ...object.font_size && { '--object-font-size': object.font_size + 'px' },
+      color: object.color ? markColor(object.color) : undefined }}>
+    {editing ? <TextEditor fit label="Edit shape label" initial={object.text}
+      onSave={onSave} onCancel={onCancel} onHeight={onHeight} /> : <div>{object.text}</div>}
+  </div>
 }
 
 export function ThreadPin({ object, bounds, number, selected, movable, onOpen }: {
