@@ -99,6 +99,12 @@ for (const context of [null, { before: '', after: '' }, { before: 'x'.repeat(257
 assert.equal(receive({ ...pick, target: { ...element, context: enclosed.target.context } }), null)
 assert.equal(receive({ ...captured, target: element }), null)
 assert.equal(receive({ ...captured, target: { ...range, quote: '  ' } }), null)
+const draftOutline = { ...ready, type: 'draft-outline', request, boxes: [[0, 0, 8, 12]] }
+assert.deepEqual(receive(draftOutline), draftOutline)
+for (const change of [{ request: 'invalid' }, { document: 'previous' }, { boxes: [[0, -5, 8, 12]] },
+  { boxes: Array(65).fill([0, 0, 8, 12]) }, { target: range }]) {
+  assert.equal(receive({ ...draftOutline, ...change }), null)
+}
 const fragments = { ...ready, type: 'highlight', boxes: [[0, 0, 32, 12], [0, 12, 16, 12]], hint: '' }
 assert.deepEqual(receive(fragments), fragments)
 assert.equal(receive({ ...fragments, animate: true }), null)

@@ -9,7 +9,7 @@ import { ArtifactPreview } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
 import { targetStates, usePreviewBridge } from '../preview/use-preview-bridge'
 import { isRecord } from '../preview/preview-protocol'
-import type { RevealBoundary, Target } from '../preview/preview-protocol'
+import type { DraftCapture, RevealBoundary, Target } from '../preview/preview-protocol'
 import { pickPrompt, useCommentComposer } from '../threads/comment-composer'
 import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
@@ -25,6 +25,7 @@ import type { ReviewDeletion, Thread } from './use-review'
 type View = { page: 'closed' | 'list' | 'compose' | 'pick-draft' } |
   { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement' | 'delete', thread: string }
 type Undo = { thread: string, previous: Filter, current: Filter, version: number }
+type DraftPick = Pick & { capture?: DraftCapture }
 const emptySpace: PreviewSpace = { width: 0, height: 0, covers: [] }
 export const phoneReviewLayout = '(max-width: 850px), (pointer: coarse) and (max-height: 500px)'
 
@@ -109,7 +110,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const [size, setSize] = useState<DrawerSize>('medium')
   const [filter, setFilter] = useState<Filter>(linkedFilter ?? 'open')
   const [query, setQuery] = useState('')
-  const [pick, setPick] = useState<Pick | null>(null)
+  const [pick, setPick] = useState<DraftPick | null>(null)
   const [replacement, setReplacement] = useState<Pick | null>(null)
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState('')
@@ -161,7 +162,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       embedded.onSendReview?.(thread, undefined, true)
     }),
     pick: validPick,
-    clearPick: () => setPick(null),
+    clearPick: () => {
+      setPick(null)
+      if (priorView.current.page === 'compose') preview.changeMode('browse', false)
+    },
     onPosted: sentToAgent => {
       setNotice(sentToAgent ? 'Comment posted and queued for an agent.' : 'Comment posted.')
       if (priorView.current.page !== 'compose') return
@@ -182,9 +186,9 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       else embedded?.onExitFocus?.()
     },
     onPick: openComment,
-    onCapture: target => {
+    onCapture: (target, capture) => {
       if (!canSelect) return
-      if (target) openComment(target)
+      if (target) openComment(target, capture)
       else setNotice('Select visible text and try again.')
     },
     onObservation: ({ request, revision, status }) => {
@@ -230,6 +234,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     preview.phase.state === 'blocked' || preview.phase.state === 'timeout' ? 'unavailable' : ready ? 'ready' : 'loading'
   const reportPhase = useEffectEvent(() => embedded?.onPhase(phase))
   useLayoutEffect(() => { reportPhase() }, [phase, revision])
+
+  const stopHiddenOutline = useEffectEvent(() => preview.clearDraftOutline())
+  useLayoutEffect(() => {
+    if (!drawer || (view.page !== 'compose' && view.page !== 'replace')) stopHiddenOutline()
+  }, [drawer, view.page])
 
   const requestComment = useEffectEvent(() => {
     const request = embedded?.commentRequest
@@ -462,7 +471,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   function finishInspect() {
     if (view.page === 'pick-replacement') setView({ page: 'replace', thread: view.thread })
     else if (view.page === 'pick-draft') {
-      preview.changeMode('browse', false, isRangePick)
+      preview.changeMode('browse', false, validPick?.capture)
       setNotice('')
       setView({ page: 'compose' })
     } else inspectButton.current?.focus({ preventScroll: true })
@@ -496,23 +505,25 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     } else startInspect()
   }
 
-  function openComment(target: Target | null) {
+  function openComment(target: Target | null, captureId?: string) {
     if (!canPick || !target || !revision) return
-    const range = 'kind' in target && target.kind === 'range'
+    const capture: DraftCapture | undefined = captureId ? {
+      id: captureId, kind: view.page === 'pick-replacement' ? 'replacement' : 'comment',
+    } : undefined
     setNotice('')
     if (view.page === 'pick-replacement') {
       if (!canManageThreads) return
       setReplacement({ target, revision })
       setView({ page: 'replace', thread: view.thread })
     } else {
-      setPick({ target, revision })
+      setPick({ target, revision, capture })
       composer.resetTarget()
       opener.current = inspectButton.current
       focusComment.current = true
       embedded?.onOpenPanel()
       setView({ page: 'compose' })
     }
-    preview.changeMode('browse', false, range)
+    preview.changeMode('browse', false, capture)
   }
 
   function startReplacement(thread: Thread) {
@@ -530,6 +541,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     try {
       const response = await write('/threads/' + encodeURIComponent(thread.thread) + '/attach', validReplacement)
       if (response.status === 409) {
+        if (priorView.current.page === 'replace') preview.changeMode('browse', false)
         setReplacement(null)
         setNotice(pickPrompt)
       } else if (response.ok) {
@@ -806,7 +818,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           onText={() => preview.changeMode(preview.mode === 'text' ? 'element' : 'text')}
           onResume={() => {
             rememberList()
-            preview.changeMode('browse', false)
+            preview.changeMode('browse', false, validPick?.capture)
             embedded?.onOpenPanel()
             setView({ page: 'compose' })
           }} />

@@ -2,7 +2,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import type { Snapshot } from '../review/use-review'
 import { geometryBatchSize, observationQuery, previewMessage } from './preview-protocol'
-import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, PreviewSelection, RevealBoundary, Target, TargetGeometry } from './preview-protocol'
+import type { AttachmentStatus, Box, DraftCapture, GeometryMeasurement, PreviewCommand, PreviewSelection, RevealBoundary, Target, TargetGeometry } from './preview-protocol'
 
 export type PreviewMode = 'browse' | 'element' | 'text'
 type Phase = { state: 'loading' | 'ready' | 'timeout' } | { state: 'blocked', resource: string }
@@ -11,7 +11,7 @@ type Session = {
   modeRequest?: { request: string, focus: boolean },
   selection?: PreviewSelection | null,
   captureRequest?: { request: string, id: number },
-  draftOutline?: boolean,
+  draftOutline?: string,
 }
 type Highlight = { boxes: Box[], hint: string, glide: boolean }
 type Observation = { request: string, revision: string, status: AttachmentStatus | 'unavailable' }
@@ -42,7 +42,7 @@ type PreviewEvents = {
   onBrowse: () => void
   onEscape?: () => void
   onPick: (target: Target) => void
-  onCapture: (target: Target | null) => void
+  onCapture: (target: Target | null, capture: string) => void
   onObservation: (observation: Observation) => void
 }
 
@@ -77,11 +77,12 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
       JSON.stringify({ generation, document: session.current.document, ...message }), '*')
   }
 
-  function applyMode(next: PreviewMode, focus: boolean, keepRange = false) {
+  function applyMode(next: PreviewMode, focus: boolean, capture: DraftCapture | null = null) {
     const active = session.current
     if (!active.document || active.phase.state !== 'ready') return
     const request = requestId()
     active.modeRequest = { request, focus }
+    active.draftOutline = capture ? request : undefined
     setModeTransition({ pending: true, focus: false })
     clearTimeout(modeTimer.current)
     modeTimer.current = window.setTimeout(() => {
@@ -89,21 +90,21 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
       active.modeRequest = undefined
       showPhase({ state: 'timeout' })
     }, 5000)
-    send({ type: 'mode', inspect: next !== 'browse', text: next === 'text', keepRange, request })
+    send({ type: 'mode', inspect: next !== 'browse', text: next === 'text', capture, request })
   }
 
-  function changeMode(next: PreviewMode, focusPreview = next !== 'browse', keepRange = false) {
+  function changeMode(next: PreviewMode, focusPreview = next !== 'browse', capture: DraftCapture | null = null) {
     clearTimeout(revealTimer.current)
     const active = session.current
     active.revealRequest = ''
     active.captureRequest = undefined
     active.selection = null
-    active.draftOutline = keepRange
+    active.draftOutline = undefined
     setSelection(null)
     setHighlight(null)
     setAttachment('')
     setMode(next)
-    applyMode(next, focusPreview, keepRange)
+    applyMode(next, focusPreview, capture)
   }
 
   function captureSelection(selectionId: number) {
@@ -112,6 +113,10 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     const request = requestId()
     active.captureRequest = { request, id: selectionId }
     send({ type: 'capture-selection', id: selectionId, request })
+  }
+
+  function clearDraftOutline() {
+    if (session.current.draftOutline) changeMode('browse', false)
   }
 
   useLayoutEffect(() => {
@@ -161,7 +166,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     session.current.modeRequest = undefined
     session.current.captureRequest = undefined
     session.current.selection = null
-    session.current.draftOutline = false
+    session.current.draftOutline = undefined
     setModeTransition({ pending: false, focus: false })
     setAttachment('')
     setSelection(null)
@@ -303,11 +308,16 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
         if (mode === 'browse' && document.activeElement === frame.current) events.onEscape?.()
         break
       case 'highlight': {
-        if (mode === 'browse' && !active.revealRequest && !active.draftOutline) break
+        if (mode === 'browse' && !active.revealRequest) break
         const boxes = 'boxes' in msg ? msg.boxes : msg.box ? [msg.box] : []
         setHighlight(boxes.length ? { boxes, hint: msg.hint, glide: 'animate' in msg && !active.modeRequest } : null)
         break
       }
+      case 'draft-outline':
+        if (msg.request === active.draftOutline) {
+          setHighlight(msg.boxes.length ? { boxes: msg.boxes, hint: '', glide: false } : null)
+        }
+        break
       case 'selection':
         if (!active.modeRequest) {
           active.selection = msg.selection
@@ -318,7 +328,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
         const expected = active.captureRequest
         if (!expected || expected.request !== msg.request) break
         active.captureRequest = undefined
-        if (expected.id === active.selection?.id && !active.modeRequest) events.onCapture(msg.target)
+        if (expected.id === active.selection?.id && !active.modeRequest) events.onCapture(msg.target, msg.request)
         break
       }
       case 'pick':
@@ -368,7 +378,12 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   function reveal(target: Target, boundaries: RevealBoundary[], sameRevision: boolean, scrollOnly: boolean) {
     clearTimeout(revealTimer.current)
     const request = requestId()
-    session.current.revealRequest = request
+    const active = session.current
+    active.revealRequest = request
+    if (active.draftOutline) {
+      active.draftOutline = undefined
+      setHighlight(null)
+    }
     if (phase.state !== 'ready' || closed) {
       setAttachment('Target unavailable')
       return
@@ -387,7 +402,8 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
 
   const currentGeometry = !closed && phase.state === 'ready' && geometry?.key === geometryKey ? geometry : undefined
   return {
-    attachment, attachmentOutline: currentGeometry?.outline, captureSelection, changeMode, closed, close: () => setClosed(true),
+    attachment, attachmentOutline: currentGeometry?.outline, captureSelection, changeMode, clearDraftOutline,
+    closed, close: () => setClosed(true),
     frame, generation, highlight, geometry: currentGeometry?.results ?? noGeometry,
     loaded, mode, modePending: modeTransition.pending, observe, phase, reload: reloadPreview, reveal, selection, sessionId,
   }

@@ -15,13 +15,14 @@ export type Target =
 export type RevealBoundary = [left: number, right: number, top: number]
 export type Box = [left: number, top: number, width: number, height: number]
 export type PreviewSelection = { id: number, boxes: Box[] }
+export type DraftCapture = { id: string, kind: 'comment' | 'replacement' }
 export type AttachmentStatus = 'attached' | 'removed' | 'hidden' | 'ambiguous'
 export type TargetGeometry = { status: AttachmentStatus, box: Box | null, outline?: Box[] }
 export type GeometryTarget = { target: Target, sameRevision: boolean }
 export type GeometryMeasurement = GeometryTarget & { outline?: boolean }
 export const geometryBatchSize = 4
 export type PreviewCommand =
-  | { type: 'mode', inspect: boolean, text: boolean, keepRange: boolean, request: string }
+  | { type: 'mode', inspect: boolean, text: boolean, capture: DraftCapture | null, request: string }
   | { type: 'capture-selection', id: number, request: string }
   | { type: 'observe', target: Target, request: string }
   | ({ type: 'reveal', request: string, boundaries: RevealBoundary[], scrollOnly: boolean } & GeometryTarget)
@@ -31,6 +32,7 @@ type PreviewMessage = { generation: string, document: string } & (
   | { type: 'ready' | 'browse' | 'escape' | 'geometry-dirty' }
   | { type: 'blocked', resource: string }
   | ({ type: 'highlight', hint: string } & ({ box: Box | null, animate?: true } | { boxes: Box[] }))
+  | { type: 'draft-outline', request: string, boxes: Box[] }
   | { type: 'selection', selection: PreviewSelection | null }
   | { type: 'selection-captured', request: string, target: RangeTarget | null }
   | { type: 'pick', target: Target }
@@ -132,6 +134,9 @@ function validMessage(msg: unknown, generation: string, documentId: string, size
     case 'selection-captured':
       return fields === 5 && typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
         (msg.target === null || validRangeTarget(msg.target))
+    case 'draft-outline':
+      return fields === 5 && typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
+        Array.isArray(msg.boxes) && msg.boxes.length <= 64 && msg.boxes.every(validVisibleBox)
     case 'pick':
       return fields === 4 && validPreviewTarget(msg.target)
     case 'attachment':

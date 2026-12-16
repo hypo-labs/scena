@@ -347,6 +347,9 @@
       let boxHost = el
       while (boxHost && getComputedStyle(boxHost).display === 'contents') boxHost = boxHost.parentElement
       if (!boxHost?.checkVisibility({ opacityProperty: true })) continue
+      if (details.fontSelection && (!boundedFilter(hostStyle) || hostStyle.outlineStyle !== 'none' ||
+          hostStyle.textShadow !== 'none' || hostStyle.webkitTextStrokeWidth !== '0px' ||
+          !/^0(?:px)?(?: 0(?:px)?){0,3}$/.test(hostStyle.borderImageOutset))) return null
       const bounds = () => projectedRect(el.getBoundingClientRect(), el, projection)
       const clip = clipBounds(el, false, true, projection)
       if (hostStyle.display.includes('list-item')) {
@@ -368,6 +371,7 @@
         const css = getComputedStyle(el, side)
         if (['none', 'normal'].includes(css.content) || css.display === 'none' ||
             css.visibility !== 'visible' || css.opacity === '0') continue
+        if (details.fontSelection && !boundedFilter(css)) return null
         if (projection && ['fixed', 'sticky'].includes(css.position)) return null
         if (css.display.includes('list-item') || css.boxShadow !== 'none') return null
         if (css.content !== '""' && clip.transformed) return null
@@ -468,8 +472,11 @@
         const range = document.createRange()
         range.selectNodeContents(child)
         const fragments = range.getClientRects()
-        // Slanted ink can extend beyond the measured advance on either side.
-        if (fragments.length > 4096 || (fragments.length && hostStyle.fontStyle !== 'normal')) return null
+        // In the explicit font fallback, a short slanted word can be measured
+        // as one run. Its ink bounds still serve only as possible cover.
+        const slantedWord = details.fontSelection && fragments.length === 1 && hostStyle.font &&
+          child.length <= 128 && /^\S+$/u.test(child.data)
+        if (fragments.length > 4096 || (fragments.length && hostStyle.fontStyle !== 'normal' && !slantedWord)) return null
         if (!fragments.length || hiddenBack) continue
         // Directional controls can reorder adjacent text across inline nodes.
         if (/\p{Bidi_Control}/u.test(child.data)) return null
@@ -1171,44 +1178,43 @@
     let usesFont = false, raw = '', fragments = 0
     const checkedHosts = new Set()
     readCanvasColors()
-    const rule = measurementSheet.insertRule('*, *::before, *::after {pointer-events:auto!important}')
-    try {
-      for (const fragment of selectedText(range)) {
-        if (!fragment) return null
-        const parent = fragment.startContainer.parentElement
-        if (!parent || parent.closest(nonPublicText + ',svg,math,[inert]')) return null
-        const css = getComputedStyle(parent)
-        const chunk = fragment.toString()
-        raw += chunk
-        if (raw.length > 8192) return null
-        if (!chunk.trim()) continue
-        if (!textRendered(parent) || css.webkitTextSecurity !== 'none' || css.textTransform !== 'none' ||
-            css.userSelect === 'none' || /\p{Bidi_Control}/u.test(chunk)) return null
-        // Hit testing returns the host for its own generated paint.
-        for (let host = parent; host && !checkedHosts.has(host); host = host.parentElement) {
-          for (const side of ['::before', '::after']) {
-            const style = getComputedStyle(host, side)
-            if (!['none', 'normal'].includes(style.content) && style.display !== 'none' &&
-                style.visibility === 'visible' && style.opacity !== '0') return null
-          }
-          checkedHosts.add(host)
+    const covers = paintBoxes({ fontSelection: true })
+    if (!covers) return null
+    for (const fragment of selectedText(range)) {
+      if (!fragment) return null
+      const parent = fragment.startContainer.parentElement
+      if (!parent || parent.closest(nonPublicText + ',svg,math,[inert]')) return null
+      const css = getComputedStyle(parent)
+      const chunk = fragment.toString()
+      raw += chunk
+      if (raw.length > 8192) return null
+      if (!chunk.trim()) continue
+      if (!textRendered(parent) || css.webkitTextSecurity !== 'none' || css.textTransform !== 'none' ||
+          css.userSelect === 'none' || /\p{Bidi_Control}/u.test(chunk)) return null
+      // Hit testing returns the host for its own generated paint.
+      for (let host = parent; host && !checkedHosts.has(host); host = host.parentElement) {
+        for (const side of ['::before', '::after']) {
+          const style = getComputedStyle(host, side)
+          if (!['none', 'normal'].includes(style.content) && style.display !== 'none' &&
+              style.visibility === 'visible' && style.opacity !== '0') return null
         }
-        const clip = clipBounds(parent, false, false, undefined, true)
-        const backdrop = contrastBounds(parent)
-        if (clip.uncertain || clip.hitTest) return null
-        const rects = Array.from(fragment.getClientRects()).filter(rect => rect.width && rect.height)
-        if (!rects.length || (fragments += rects.length) > 128) return null
-        for (const rect of rects) {
-          const contains = box => rect.left >= box.left && rect.right <= box.right &&
-            rect.top >= box.top && rect.bottom <= box.bottom
-          if (!bounded(rect) || !contains(clip) || (backdrop && !backdrop.some(contains))) return null
-          for (const x of [.1, .5, .9]) {
-            if (document.elementFromPoint(rect.left + x * rect.width, rect.top + rect.height / 2) !== parent) return null
-          }
-        }
-        usesFont ||= loaded.has(familyName(css.fontFamily.split(',')[0]))
+        checkedHosts.add(host)
       }
-    } finally { measurementSheet.deleteRule(rule) }
+      const clip = clipBounds(parent, false, false, undefined, true)
+      const backdrop = contrastBounds(parent)
+      if (clip.uncertain || clip.hitTest) return null
+      const rects = Array.from(fragment.getClientRects()).filter(rect => rect.width && rect.height)
+      if (!rects.length || (fragments += rects.length) > 128) return null
+      for (const rect of rects) {
+        const contains = box => rect.left >= box.left && rect.right <= box.right &&
+          rect.top >= box.top && rect.bottom <= box.bottom
+        if (!bounded(rect) || !contains(clip) || (backdrop && !backdrop.some(contains))) return null
+        if (covers.some(cover => !cover.el?.contains(fragment.startContainer) &&
+            cover.left < rect.right && cover.right > rect.left &&
+            cover.top < rect.bottom && cover.bottom > rect.top)) return null
+      }
+      usesFont ||= loaded.has(familyName(css.fontFamily.split(',')[0]))
+    }
     // Native selection may insert paragraph separators or collapse whitespace.
     // Compare the characters before letting the literal leave the preview.
     if (!usesFont || literal.replace(/\s/gu, '') !== raw.replace(/\s/gu, '')) return null
@@ -1508,7 +1514,7 @@
     if (command.scrollOnly !== true) highlight(el, 'revealed', range)
     return true
   }
-  let highlightState, highlightedRange, highlightHint
+  let highlightState, highlightedRange, highlightHint, highlightedCapture
   let highlightFrame, previousHighlight
   let highlightViewport
   function hoverLabel(el) {
@@ -1540,6 +1546,10 @@
   }
   function positionHighlight(animate = false) {
     if (!highlighted?.isConnected) highlighted = highlightedRange = null
+    if (highlightedCapture && !validCapturedRange(highlightedCapture.capture)) {
+      retainedCaptures.delete(highlightedCapture.kind)
+      highlighted = highlightedRange = null
+    }
     const width = innerWidth, height = innerHeight
     if (highlighted && highlightViewport?.visible && highlightState === 'revealed' &&
         (highlightViewport.width !== width || highlightViewport.height !== height)) {
@@ -1562,19 +1572,21 @@
     }
     highlightViewport = { width, height, visible }
     const hint = geometry.box ? highlightHint : ''
-    const key = JSON.stringify([geometry, hint])
+    const key = JSON.stringify([geometry, hint, highlightedCapture?.request])
     if (key !== previousHighlight) {
       previousHighlight = key
-      send({ type: 'highlight', ...geometry, hint, ...(animate && geometry.box ? { animate: true } : {}) })
+      if (highlightedCapture) send({ type: 'draft-outline', request: highlightedCapture.request, boxes: geometry.boxes ?? [] })
+      else send({ type: 'highlight', ...geometry, hint, ...(animate && geometry.box ? { animate: true } : {}) })
     }
     if (highlighted) highlightFrame = requestAnimationFrame(() => positionHighlight())
   }
-  function highlight(el, state, range = null) {
+  function highlight(el, state, range = null, capture = null) {
     if (highlighted === el && highlightState === state && !range) return
     const animate = el && state === 'hover' && highlightState === 'hover' && highlightViewport?.visible
     cancelAnimationFrame(highlightFrame)
     highlighted = el
     highlightedRange = range
+    highlightedCapture = capture
     highlightState = state
     highlightHint = el && state === 'hover' ? hoverLabel(el) : ''
     highlightViewport = null
@@ -1711,15 +1723,21 @@
     if (msg.document !== documentId) return
     if (msg.type === 'mode' && typeof msg.inspect === 'boolean' &&
         typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
-        typeof msg.text === 'boolean' && typeof msg.keepRange === 'boolean') {
+        typeof msg.text === 'boolean' &&
+        (msg.capture === null || (typeof msg.capture?.id === 'string' && /^[a-f0-9-]{36}$/.test(msg.capture.id) &&
+          ['comment', 'replacement'].includes(msg.capture.kind)))) {
       inspect = msg.inspect
       textMode = inspect && msg.text === true
       tap = pointer = null
       clearSelection()
-      if (inspect || msg.keepRange) getSelection()?.removeAllRanges()
-      const range = !inspect && msg.keepRange ? capturedRange : null
-      if (range) highlight(rangeContainer(range), 'locked', range)
-      else highlight(null)
+      if (inspect || msg.capture) getSelection()?.removeAllRanges()
+      const requested = !inspect && msg.capture
+      const capture = requested && (pendingCapture?.id === requested.id ? pendingCapture : retainedCaptures.get(requested.kind))
+      if (capture && capture.id === requested.id && validCapturedRange(capture)) {
+        pendingCapture = null
+        retainedCaptures.set(requested.kind, capture)
+        highlight(rangeContainer(capture.range), 'draft', capture.range, { kind: requested.kind, request: msg.request, capture })
+      } else highlight(null)
       if (inspect && !textMode && document.activeElement?.matches(':focus-visible'))
         highlight(candidate(document.activeElement), 'hover')
       send({ type: 'mode-applied', request: msg.request })
@@ -1730,7 +1748,7 @@
       const current = currentSelection()
       const target = selectedRange?.id === msg.id && current && matchesSelection(current)
         ? rangeEvidence(current, selectedRange.literal) : null
-      if (target) capturedRange = current.cloneRange()
+      if (target) pendingCapture = { id: msg.request, points: selectedRange, range: current.cloneRange(), text: current.toString() }
       send({ type: 'selection-captured', request: msg.request, target })
     }
     if (msg.type === 'measure' && typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
@@ -1798,7 +1816,6 @@
     if (!el || !isVisible(el)) return
     const target = evidence(el)
     if (!target) return
-    capturedRange = null
     if (target.kind === 'element') {
       const key = locatorKey(target)
       if (pickedElements.size >= 64) pickedElements.delete(pickedElements.keys().next().value)
@@ -1808,7 +1825,8 @@
     send({ type: 'pick', target })
   }
   let pointer, tap, textMode = false, selectionFrame, selectionPointer
-  let selectedRange, capturedRange, selectionId = 0
+  const retainedCaptures = new Map()
+  let pendingCapture, selectedRange, selectionId = 0
   const editingControl = 'input,textarea,select,video,audio,[contenteditable]:not([contenteditable="false"])'
   function moved(gesture, point) {
     return Math.hypot(gesture.x - point.clientX, gesture.y - point.clientY) > 8
@@ -1870,10 +1888,15 @@
     return range && range.startContainer.getRootNode() === document && range.endContainer.getRootNode() === document
       ? range : null
   }
+  function sameRangePoints(range, points) {
+    return range.startContainer === points.startContainer && range.startOffset === points.startOffset &&
+      range.endContainer === points.endContainer && range.endOffset === points.endOffset
+  }
+  function validCapturedRange({ points, range, text }) {
+    return sameRangePoints(range, points) && range.commonAncestorContainer.isConnected && range.toString() === text
+  }
   function matchesSelection(range, literal = getSelection()?.toString()) {
-    return selectedRange && literal === selectedRange.literal &&
-      range.startContainer === selectedRange.startContainer && range.startOffset === selectedRange.startOffset &&
-      range.endContainer === selectedRange.endContainer && range.endOffset === selectedRange.endOffset
+    return selectedRange && literal === selectedRange.literal && sameRangePoints(range, selectedRange)
   }
   function clearSelection() {
     if (selectedRange) send({ type: 'selection', selection: null })

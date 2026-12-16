@@ -932,6 +932,7 @@ test('captures a native desktop drag across inline elements', async ({ page }) =
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Clarify this passage.')
     const scrollBefore = await passage.evaluate(() => window.scrollY)
     await page.getByRole('button', { name: 'Post comment' }).click()
+    await expect(page.locator('[data-scena-outline]')).toHaveCount(0)
     await page.getByRole('button', { name: 'Threads, 1 open' }).click()
     const row = page.locator('[data-thread-row]')
     await expect(row).toHaveText('Clarify this passage.')
@@ -1019,6 +1020,13 @@ test('comments on partial selections and changes the target without losing the d
     const preview = frame.contentFrame()
     const first = preview.locator('#first')
     const second = preview.locator('#second')
+    const cutover = preview.getByRole('button', { name: '2. Cut over' })
+    const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await cutover.click()
+    await field.fill('An existing thread.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    await expect(field).toHaveCount(0)
     const frameBox = await frame.boundingBox()
     if (!frameBox) throw new Error('Preview has no layout box')
     const point = async (passage: typeof first, offset: number) => {
@@ -1045,14 +1053,38 @@ test('comments on partial selections and changes the target without losing the d
     await expect.poll(() => first.evaluate(() => window.getSelection()?.toString())).toBe('lató')
     await page.keyboard.press('Control+c')
     await expect(first).toHaveAttribute('data-copied', 'lató')
-    const field = page.getByRole('textbox', { name: 'Comment', exact: true })
     await expect(field).toHaveCount(0)
     const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
     await action.focus()
     await page.keyboard.press('Control+Alt+m')
     await expect(page.getByText('lató', { exact: true })).toBeVisible()
-    await expect(page.locator('[data-scena-outline]')).toHaveCount(1)
+    const outline = page.locator('[data-scena-outline]')
+    await expect(outline).toHaveCount(1)
+    const draftBox = await outline.boundingBox()
     await field.fill('Keep this draft.')
+
+    const resume = page.getByRole('button', { name: 'Resume comment' })
+    const close = page.getByRole('button', { name: 'Close comment draft' })
+    await close.click()
+    await expect(outline).toHaveCount(0)
+    await resume.click()
+    await expect(outline).toHaveCount(1)
+    expect(await outline.boundingBox()).toEqual(draftBox)
+    await expect(field).toHaveValue('Keep this draft.')
+    await close.click()
+    await openOnlyThread(page)
+    await page.getByRole('button', { name: 'Thread actions' }).click()
+    await page.getByRole('menuitem', { name: 'Replace attachment' }).click()
+    await expect(frame).toBeFocused()
+    await drag(await point(second, 0), await point(second, 4))
+    await page.getByRole('button', { name: 'Use selected text', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Confirm replacement' })).toBeVisible()
+    await expect(outline).toHaveCount(1)
+    expect(await outline.boundingBox()).not.toEqual(draftBox)
+    await page.getByRole('button', { name: 'Back to conversation' }).click()
+    await resume.click()
+    await expect(outline).toHaveCount(1)
+    expect(await outline.boundingBox()).toEqual(draftBox)
 
     const change = page.getByRole('button', { name: 'Change target', exact: true })
     await change.click()
@@ -1061,6 +1093,16 @@ test('comments on partial selections and changes the target without losing the d
     await page.keyboard.press('Escape')
     await expect(field).toHaveValue('Keep this draft.')
     await expect(page.getByText('lató', { exact: true })).toBeVisible()
+    await expect(outline).toHaveCount(1)
+    expect(await outline.boundingBox()).toEqual(draftBox)
+    await first.evaluate(node => (node.firstChild as Text).replaceData(2, 4, 'xxxx'))
+    await expect(outline).toHaveCount(0)
+    await expect(page.getByText('lató', { exact: true })).toBeVisible()
+    await close.click()
+    await resume.click()
+    await expect(outline).toHaveCount(0)
+    await expect(field).toHaveValue('Keep this draft.')
+    await first.evaluate(node => (node.firstChild as Text).replaceData(2, 4, 'lató'))
 
     await change.click()
     await expect(frame).toBeFocused()
@@ -1074,7 +1116,6 @@ test('comments on partial selections and changes the target without losing the d
 
     await change.click()
     await page.getByRole('button', { name: 'Pick element', exact: true }).click()
-    const cutover = preview.getByRole('button', { name: '2. Cut over' })
     await cutover.click()
     await expect(cutover).toHaveAttribute('aria-pressed', 'false')
     await expect(page.getByText('Selected element', { exact: true })).toBeVisible()
@@ -1158,6 +1199,41 @@ test('keeps an explicit Paper quote as incomplete evidence through a source revi
     await expect(page.getByRole('heading', { name: 'Thread #1: closed' })).toBeVisible()
     await expect(page.getByRole('status').filter({ hasText: 'Location unconfirmed' })).toBeVisible()
     await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('rejects an embedded-font selection that a thin cover partially obscures', async ({ page }) => {
+  const review = openReview(readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8'))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const preview = page.frameLocator('iframe[title="Artifact preview"]')
+    await preview.locator('#intro-summary').evaluate(async node => {
+      await document.fonts.ready
+      const range = document.createRange()
+      range.setStart(node.firstChild!, 7)
+      range.setEnd(node.firstChild!, 13)
+      window.getSelection()?.addRange(range)
+      const rect = range.getBoundingClientRect()
+      const cover = document.createElement('div')
+      cover.id = 'partial-cover'
+      // Overlap the word above the centerline used by point sampling.
+      Object.assign(cover.style, {
+        position: 'fixed', left: rect.left + rect.width * .2 + 'px',
+        top: rect.top + rect.height * .25 + 'px', width: '5px', height: '3px',
+        backgroundColor: '#000', pointerEvents: 'none',
+      })
+      document.body.append(cover)
+    })
+    const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
+    await action.click()
+    await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+    await preview.locator('#partial-cover').evaluate(node => node.remove())
+    await action.click()
+    await expect(page.getByText('closed', { exact: true })).toBeVisible()
   } finally {
     review.dispose()
   }
