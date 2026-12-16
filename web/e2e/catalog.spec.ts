@@ -125,6 +125,8 @@ test('waits for canvases and preserves the filtered list through temporary failu
     await page.clock.runFor(5000)
     const failure = page.getByText('Could not load canvases.')
     await expect(failure).toBeVisible()
+    const stale = page.getByText('Some results may be out of date.')
+    await expect(stale).toBeVisible()
     await expect(canvas).toBeVisible()
 
     outcome = 'network'
@@ -142,6 +144,7 @@ test('waits for canvases and preserves the filtered list through temporary failu
     const updatedCanvas = page.getByRole('link', { name: title, exact: true })
     await expect(updatedCanvas).toBeVisible()
     await expect(failure).toHaveCount(0)
+    await expect(stale).toHaveCount(0)
     await expect(search).toHaveValue(board.title)
     await expect(page.getByLabel('Sort by')).toHaveValue('Title')
     await expect(page.getByRole('button', { name: 'Show gallery' })).toBeVisible()

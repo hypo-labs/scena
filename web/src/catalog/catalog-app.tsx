@@ -44,6 +44,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const [reviewList, setReviewList] = useState<CatalogList<ReviewSummary>>({ status: 'loading' })
   const [publishError, setPublishError] = useState('')
   const [publishing, setPublishing] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const [conversations, setConversations] = useState(false)
   const [compact, setCompact] = useState(false)
   const [openOnly, setOpenOnly] = useState(false)
@@ -183,6 +184,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const loading = reviewList.status === 'loading' || !conversations && boardList.status === 'loading'
   const complete = reviewList.status === 'ready' && (conversations || boardList.status === 'ready')
   const failed = reviewList.status === 'failed' || boardList.status === 'failed'
+  const stale = (reviewList.status === 'failed' && reviews.length > 0) ||
+    (boardList.status === 'failed' && boards.length > 0)
   const discussions = reviews.filter(item => item.total_threads > 0)
   const search = query.trim().toLocaleLowerCase()
   const count = reviews.length + boards.length
@@ -251,8 +254,12 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
               {boardList.status === 'denied' && <p>You don’t have access to canvases.</p>}
               {reviewList.status === 'failed' && <p>Could not load HTML artifacts.</p>}
               {boardList.status === 'failed' && <p>Could not load canvases.</p>}
+              {stale && <p className="text-muted">Some results may be out of date.</p>}
             </div>
-            {failed && <ReviewButton onClick={() => void load()}>Try again</ReviewButton>}
+            {failed && <ReviewButton disabled={retrying} onClick={() => {
+              setRetrying(true)
+              void load().finally(() => setRetrying(false))
+            }}>{retrying ? 'Retrying…' : 'Try again'}</ReviewButton>}
           </div>}
         {loading && <p role="status" className="text-muted">{conversations ? 'Loading reviews…' : 'Loading artifacts…'}</p>}
         {complete && !count && !creating && <section className="py-16 text-center">
