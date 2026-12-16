@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rollout priorities</title>
+  <style>
+    body { margin: 0; background: #f5f4ef; color: #203932; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 32rem; margin: auto; padding: clamp(1rem, 5vh, 4rem) 1.25rem 6rem; }
+    small { color: #536b61; font-weight: 650; letter-spacing: .1em; }
+    h1 { font: normal clamp(2rem, 7vw, 3rem)/1.1 Georgia, serif; margin: .5rem 0 1.5rem; }
+    form, label { display: grid; gap: .35rem; }
+    form { gap: 1rem; }
+    select, input, button, pre { background: white; border: 1px solid #a7b5aa; border-radius: .5rem; padding: .6rem .8rem; font: inherit; color: inherit; }
+    input[type=checkbox] { accent-color: #235a4a; }
+    label:has([type=checkbox]) { display: flex; }
+    button { background: #235a4a; color: white; border: none; font-weight: 650; cursor: pointer; }
+    button[aria-disabled="true"] { opacity: .6; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; font: .875rem/1.4 monospace; }
+  </style>
+</head>
+<body>
+  <main>
+    <small>RELEASE PLAN</small>
+    <h1>Rollout priorities</h1>
+    <form>
+      <label>First priority
+        <select name="priority">
+          <option value="safety">Safety before recovery</option>
+          <option value="recovery">Recovery before safety</option>
+        </select>
+      </label>
+      <label>Time budget (hours)
+        <input type="number" name="budget" min="0" max="100" step="0.5" value="15.5" required>
+      </label>
+      <label>Note
+        <input name="note" maxlength="120" placeholder="What should the agent check?">
+      </label>
+      <label><input type="checkbox" name="enabled" checked> Include a rollback drill</label>
+      <button type="button">Review response</button>
+    </form>
+    <p role="status"></p>
+    <pre hidden></pre>
+  </main>
+  <script>
+    const button = document.querySelector('button')
+    const output = document.querySelector('pre')
+    const statusLine = document.querySelector('[role="status"]')
+    const messages = {
+      unavailable: 'Copy the response below. Sending requires a local Scena author review.',
+      busy: 'Finish the pending response first.',
+      invalid: 'Check the response fields.',
+      cancelled: 'Cancelled. No response sent.',
+      unknown: 'Check the queue before sending again.',
+    }
+    const form = document.querySelector('form')
+    button.addEventListener('click', async () => {
+      if (button.ariaDisabled === 'true' || !form.reportValidity()) return
+      const data = new FormData(form)
+      const response = {
+        formId: 'priorities',
+        values: {
+          items: data.get('priority') === 'safety' ? ['safety', 'recovery'] : ['recovery', 'safety'],
+          budget: Number(data.get('budget')),
+          note: data.get('note'),
+          enabled: data.has('enabled'),
+        },
+      }
+      button.ariaDisabled = 'true'
+      output.hidden = false
+      output.textContent = JSON.stringify(response, null, 2)
+      statusLine.textContent = 'Review the values in Scena.'
+      const result = typeof window.scena?.submit === 'function'
+        ? await window.scena.submit(response)
+        : { status: 'unavailable' }
+      statusLine.textContent = result.status === 'queued'
+        ? 'Response queued for your local agent. ' + result.submissionId
+        : messages[result.status]
+      button.ariaDisabled = 'false'
+    })
+  </script>
+</body>
+</html>

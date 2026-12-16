@@ -59,8 +59,7 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 
 ## Form submission commands
 
-Use the profile that owns the local review. These commands require a source
-build that includes the submission queue. The v0.9.0 release predates it.
+Use the profile that owns the local review. Scena v0.10.0 added these commands.
 
 | Command | Purpose |
 | --- | --- |

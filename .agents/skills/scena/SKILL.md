@@ -45,6 +45,25 @@ Use native controls and test the main interaction from a copied file with the br
 For an optional review anchor, give the target a unique `id` and `data-scena-anchor`.
 Keep the ID across revisions while it refers to the same target.
 
+## Send form values to a local agent
+
+When the user wants an artifact to collect structured responses, add a
+`type="button"` control. In its click handler, show a copyable JSON summary
+and check `typeof window.scena?.submit === 'function'`. If available, call
+`const result = await window.scena.submit({ formId: 'priorities', values: { budget: 15.5, enabled: true } })`
+with the actual fields. While waiting, set `aria-disabled="true"` and ignore
+repeat clicks. Keep the button focusable for keyboard users. Check
+`result.status === 'queued'` and show `result.submissionId` on success.
+Keep the values visible on cancellation or failure. If `result.status`
+is `'unknown'`, check the queue before sending again.
+
+This bridge requires a local author review with the browser integration
+(unreleased in v0.10.0). The standalone file and shared views must work
+without it. Keep credentials out of the HTML. Scena shows the destination
+and values and asks the user to confirm. Verify the values with
+`scena submissions show <review>/<submission> --json`. See the
+[example and field limits](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+
 ## Choose how to open the review
 
 - **Same desktop:** Run `scena start <path> --local --headless --no-browser --json`.
@@ -231,10 +250,8 @@ releases the next request. Use `ack` only to close a request without an outcome.
 
 ## Receive a form submission from a local review
 
-Use this path when the user gives you a submission reference or asks you to
-check the submission queue. Run `scena submissions --help` first. If the
-command is missing, use a source build that includes it. The v0.9.0 binary
-predates this API.
+The queue and CLI require Scena v0.10.0 or later. Run `scena submissions --help`
+to check the installed commands.
 
 Use the owner's local profile. Run `scena submissions list <review> --json`
 to check the queue on demand. If the user asks you to wait, run
@@ -249,11 +266,6 @@ work is authorized. Before processing a queued item, run
 item is already working, check its status and any ongoing work before acting.
 Run `scena submissions complete <review>/<submission>` or
 `scena submissions fail <review>/<submission>` after handling it.
-
-The queue accepts submissions from a trusted local review shell through its
-API. Keep form controls functional in standalone HTML. They cannot send to
-this queue on their own. See the
-[local submission API](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
 
 ## Read all comments in a review
 

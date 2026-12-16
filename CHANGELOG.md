@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Review an artifact's form values before sending them to the local agent queue. [Try the rollout form](https://scena.marcos.id/docs/delivery/#try-the-rollout-form)
+
 ## v0.10.0
 
 - Collect structured form responses in a local artifact review. Run `scena submissions list` to see queued responses or `scena submissions watch` to wait for the next one. Responses stay on disk across restarts. [Local submission guide](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review)

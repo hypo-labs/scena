@@ -1551,3 +1551,328 @@ test('recovers a closed or timed-out preview directly from its status', async ({
     review.dispose()
   }
 })
+
+const priorities = readFileSync(new URL('../../tests/fixtures/priorities.html', import.meta.url), 'utf8')
+const formDialog = (page: Page) => page.getByRole('dialog', { name: 'Queue response for your local agent?' })
+
+test('form submission requires confirmation and the owner CLI sees exactly the approved values', async ({ page }) => {
+  const review = openReview(priorities)
+  const frame = page.frameLocator('iframe[title="Artifact preview"]')
+  const dialog = formDialog(page)
+  const posts: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('/submissions')) posts.push(request.postData()!)
+  })
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const id = new URL(page.url()).pathname.split('/').pop()!
+    const list = () => JSON.parse(review.cli('submissions', 'list', id, '--json')).submissions
+    const values = { items: ['recovery', 'safety'], budget: 2.5, note: '<b>check Ω</b>', enabled: false }
+    await frame.getByLabel('First priority').selectOption('recovery')
+    await frame.getByLabel('Time budget').fill('2.5')
+    await frame.getByLabel('Note').fill(values.note)
+    await frame.getByRole('checkbox').uncheck()
+    const submit = frame.getByRole('button', { name: 'Review response' })
+    await submit.click()
+    await expect(dialog).toContainText(id)
+    await expect(dialog).toContainText('Form · priorities')
+    await expect(dialog.locator('pre')).toHaveText(JSON.stringify(values, null, 2))
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(frame.getByRole('status')).toContainText('Cancelled')
+    expect(posts).toHaveLength(0)
+    expect(list()).toEqual([])
+    await submit.click()
+    await dialog.getByRole('button', { name: 'Queue response' }).click()
+    await expect(frame.getByRole('status')).toContainText('Response queued')
+    expect(posts).toHaveLength(1)
+    const queued = list()
+    expect(queued).toHaveLength(1)
+    const reference = queued[0].submission
+    await expect(frame.getByRole('status')).toHaveText('Response queued for your local agent. ' + reference.split('/')[1])
+    await expect(page.getByRole('status').filter({ hasText: reference })).toBeVisible()
+    const { detail } = JSON.parse(review.cli('submissions', 'show', reference, '--json'))
+    expect(detail.status).toBe('queued')
+    expect(detail.input).toEqual(JSON.parse(posts[0]!))
+    expect(detail.input).toMatchObject({ form_id: 'priorities', values })
+  } finally { review.dispose() }
+})
+
+test('form submission retries the approved attempt after a lost receipt and a new revision', async ({ page }) => {
+  const review = openReview(priorities)
+  const frame = page.frameLocator('iframe')
+  const dialog = formDialog(page)
+  const posts: string[] = []
+  try {
+    await page.route('**/submissions', async route => {
+      posts.push(route.request().postData()!)
+      if (posts.length === 2) {
+        return route.continue({ headers: { ...route.request().headers(), authorization: 'Bearer expired' } })
+      }
+      if (posts.length > 2) return route.continue()
+      const response = await route.fetch()
+      expect(response.status()).toBe(200)
+      await route.abort()
+    })
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const id = new URL(page.url()).pathname.split('/').pop()!
+    await frame.getByRole('button').click()
+    await dialog.getByRole('button', { name: 'Queue response' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('could not confirm')
+    const list = () => JSON.parse(review.cli('submissions', 'list', id, '--json')).submissions
+    const queued = list()
+    expect(queued).toHaveLength(1)
+    writeFileSync(review.source, priorities.replace('RELEASE PLAN', 'UPDATED PLAN'))
+    await expect(frame.getByText('UPDATED PLAN')).toBeVisible()
+    await page.reload()
+    await expect(dialog.getByRole('alert')).toContainText('could not confirm')
+    expect(posts).toHaveLength(1)
+    await dialog.getByRole('button', { name: 'Retry response' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('Restore author access')
+    await page.reload()
+    await expect(dialog.getByRole('alert')).toContainText('could not confirm')
+    await dialog.getByRole('button', { name: 'Retry response' }).click()
+    await expect(page.getByRole('status').filter({ hasText: queued[0].submission })).toBeVisible()
+    expect(posts).toEqual([posts[0], posts[0], posts[0]])
+    expect(list()).toEqual(queued)
+    await expect(frame.getByRole('status')).toHaveText('')
+    await expect(page.locator('iframe')).not.toBeFocused()
+    await page.reload()
+    await prepareControls(page)
+    await expect(dialog).toHaveCount(0)
+  } finally { review.dispose() }
+})
+
+test('form submission drops unconfirmed proposals on navigation and revision change', async ({ page }) => {
+  const review = openReview(priorities)
+  const frame = page.frameLocator('iframe')
+  const dialog = formDialog(page)
+  const posts: string[] = []
+  page.on('request', request => { if (request.url().endsWith('/submissions')) posts.push(request.url()) })
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await frame.getByRole('button').click()
+    await expect(dialog).toBeVisible()
+    await frame.locator('body').evaluate(() => location.reload())
+    await expect(dialog).toHaveCount(0)
+    await prepareControls(page)
+    await frame.getByRole('button').click()
+    await expect(dialog).toBeVisible()
+    writeFileSync(review.source, priorities.replace('RELEASE PLAN', 'UPDATED PLAN'))
+    await expect(frame.getByText('UPDATED PLAN')).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    expect(posts).toHaveLength(0)
+  } finally { review.dispose() }
+})
+
+test('form submission keeps a copyable response in standalone HTML and a reader session', async ({ page }) => {
+  const review = openReview(priorities)
+  try {
+    await page.goto('file://' + review.source)
+    await page.getByRole('button').click()
+    await expect(page.getByRole('status')).toContainText('Copy the response')
+    await expect(page.locator('pre')).toContainText('"budget": 15.5')
+    const { review_url } = JSON.parse(review.cli('open', '--no-browser', '--json', review.source))
+    await page.goto(review_url)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe')
+    await frame.getByRole('button').click()
+    await expect(frame.getByRole('status')).toContainText('Copy the response')
+    await expect(formDialog(page)).toHaveCount(0)
+  } finally { review.dispose() }
+})
+
+test('form submission stays unavailable on a writable peer link and an invalid local credential', async ({ page }) => {
+  const review = openReview(priorities)
+  try {
+    const { review_id, review_url } = JSON.parse(review.cli('open', '--no-browser', '--json', review.source))
+    const { ip_url } = JSON.parse(review.cli('tailnet', review_id, '--ip', '127.0.0.1', '--write'))
+    for (const url of [ip_url, review_url + '#' + '0'.repeat(64)]) {
+      await page.goto(url)
+      await prepareControls(page)
+      const frame = page.frameLocator('iframe')
+      await frame.getByRole('button').click()
+      await expect(frame.getByRole('status')).toContainText('Copy the response')
+      await expect(formDialog(page)).toHaveCount(0)
+    }
+  } finally { review.dispose() }
+})
+
+test('form submission rejects invalid fields and ignores forged documents and generations', async ({ page }) => {
+  // Even authored code that knows the current handshake cannot choose a
+  // destination, replay stale messages or skip field validation.
+  const review = openReview(priorities.replace('<script>', `<script>
+    let hello
+    addEventListener('message', event => {
+      const msg = JSON.parse(event.data)
+      if (msg.type === 'hello') hello = msg
+    })
+    document.querySelector('button').addEventListener('click', async event => {
+      event.stopImmediatePropagation()
+      const form = { formId: 'test', values: { safe: true } }
+      const message = { type: 'submit', request: 90, generation: hello.generation, document: hello.document, form }
+      parent.postMessage(JSON.stringify({ ...message, generation: 'stale' }), '*')
+      parent.postMessage(JSON.stringify({ ...message, document: 'stale' }), '*')
+      parent.postMessage(JSON.stringify({ ...message, review: 'other' }), '*')
+      const invalid = [
+        { ...form, attempt: 'forged' }, { ...form, formId: 'bad name' }, { ...form, values: {} },
+        { ...form, values: { a: ['界'.repeat(3000)] } }, { ...form, values: { a: [{}] } },
+        { ...form, values: { a: Array(5).fill('界'.repeat(2500)) } },
+        { ...form, values: { a: 1e20 } }, { ...form, values: { a: null } },
+      ]
+      for (const proposal of invalid) if ((await window.scena.submit(proposal)).status !== 'invalid') return
+      statusLine.textContent = 'Invalid fields rejected'
+    })
+  </script><script>`))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe')
+    await frame.getByRole('button').click()
+    await expect(frame.getByRole('status')).toHaveText('Invalid fields rejected')
+    await expect(formDialog(page)).toHaveCount(0)
+  } finally { review.dispose() }
+})
+
+test('form submission rejects reentrant calls and freezes values through double clicks', async ({ page }) => {
+  const review = openReview(priorities.replace('await window.scena.submit(response)', `await (async () => {
+        const invalid = await window.scena.submit({ get values() { throw Error() } })
+        if (invalid.status !== 'invalid') throw Error()
+        let nested
+        const first = window.scena.submit({
+          formId: response.formId,
+          get values() {
+            nested = window.scena.submit({ formId: 'other', values: { note: 'nested' } })
+            return response.values
+          },
+        })
+        response.values.note = 'changed'
+        if ((await nested).status !== 'busy' || (await window.scena.submit(response)).status !== 'busy') throw Error()
+        return first
+      })()`))
+  let release!: () => void
+  const hold = new Promise<void>(resolve => { release = resolve })
+  const posts: string[] = []
+  try {
+    await page.route('**/submissions', async route => {
+      posts.push(route.request().postData()!)
+      await hold
+      await route.continue()
+    })
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe')
+    await frame.getByLabel('Note').fill('original')
+    await frame.getByRole('button').click()
+    const dialog = formDialog(page)
+    await expect(dialog.locator('pre')).toContainText('"note": "original"')
+    await dialog.getByRole('button', { name: 'Queue response' }).dblclick()
+    await page.keyboard.press('Escape')
+    await expect(dialog.getByRole('button', { name: 'Sending…' })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Sending…' })).toBeFocused()
+    release()
+    await expect(frame.getByRole('status')).toContainText('Response queued')
+    expect(posts).toHaveLength(1)
+    expect(JSON.parse(posts[0]!).values.note).toBe('original')
+  } finally { release(); review.dispose() }
+})
+
+test('form submission discards an uncertain attempt only on explicit request', async ({ page }) => {
+  const review = openReview(priorities)
+  try {
+    await page.route('**/submissions', route => route.abort())
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe')
+    await frame.getByRole('button').click()
+    const dialog = formDialog(page)
+    await dialog.getByRole('button', { name: 'Queue response' }).click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await dialog.getByRole('button', { name: 'Discard retry' }).click()
+    await expect(frame.getByRole('status')).toContainText('Check the queue')
+    await page.reload()
+    await prepareControls(page)
+    await expect(dialog).toHaveCount(0)
+  } finally { review.dispose() }
+})
+
+test('form submission blocks the write when the tab cannot save the pending attempt', async ({ page }) => {
+  const review = openReview(priorities)
+  const posts: string[] = []
+  page.on('request', request => { if (request.url().endsWith('/submissions')) posts.push(request.url()) })
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    // Only fail the first two pending saves. Leave credentials and other storage alone.
+    await page.evaluate(() => {
+      const save = Storage.prototype.setItem
+      let failures = 2
+      Storage.prototype.setItem = function (key, value) {
+        if (key.endsWith('/submission') && failures-- > 0) throw new DOMException('Full', 'QuotaExceededError')
+        save.call(this, key, value)
+      }
+    })
+    const frame = page.frameLocator('iframe')
+    const dialog = formDialog(page)
+    const confirm = dialog.getByRole('button', { name: 'Queue response' })
+    for (let i = 0; i < 2; i++) {
+      await frame.getByRole('button').click()
+      await confirm.click()
+      await expect(dialog.getByRole('alert')).toContainText('This request was not sent')
+      expect(posts).toHaveLength(0)
+      if (!i) {
+        await dialog.getByRole('button', { name: 'Cancel' }).click()
+        await expect(frame.getByRole('status')).toContainText('Cancelled')
+      }
+    }
+    await confirm.click()
+    await expect(frame.getByRole('status')).toContainText('Response queued')
+    expect(posts).toHaveLength(1)
+  } finally { review.dispose() }
+})
+
+test('form submission restores keyboard focus after Escape and confirmation', async ({ page }) => {
+  const review = openReview(priorities)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe')
+    const submit = frame.getByRole('button', { name: 'Review response' })
+    const dialog = formDialog(page)
+    const confirm = dialog.getByRole('button', { name: 'Queue response' })
+    const commentAction = page.locator('button[aria-label="Comment on selected text"]')
+    for (const action of ['cancel', 'confirm'] as const) {
+      await frame.getByRole('checkbox').focus()
+      await page.keyboard.press('Tab')
+      await expect(submit).toBeFocused()
+      await frame.getByRole('heading', { name: 'Rollout priorities' }).evaluate(node => {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+      })
+      await expect(commentAction).toBeVisible()
+      await page.keyboard.press('Enter')
+      await expect(dialog.locator('pre')).toBeFocused()
+      await expect(commentAction).toHaveCount(0)
+      if (action === 'cancel') {
+        await page.keyboard.press('Escape')
+        await expect(frame.getByRole('status')).toContainText('Cancelled')
+      } else {
+        await page.keyboard.press('Tab')
+        await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+        await page.keyboard.press('Tab')
+        await expect(confirm).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect(frame.getByRole('status')).toContainText('Response queued')
+      }
+      await expect(submit).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(frame.getByRole('checkbox')).toBeFocused()
+    }
+  } finally { review.dispose() }
+})
