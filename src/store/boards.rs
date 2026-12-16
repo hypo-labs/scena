@@ -265,24 +265,25 @@ pub(crate) struct BoardAccess {
 }
 
 pub(crate) async fn authorize(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
 ) -> Result<BoardAccess> {
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
-        let (role, manage): (String, bool) =
-            sqlx::query_as("SELECT role, manage FROM board_grants WHERE board_id=? AND user_id=?")
-                .bind(board)
-                .bind(&principal.user_id)
-                .fetch_one(conn)
-                .await?;
+        let (role, manage): (String, i64) = sqlx::query_as(
+            "SELECT role, manage FROM board_grants WHERE board_id=$1 AND user_id=$2",
+        )
+        .bind(board)
+        .bind(&principal.user_id)
+        .fetch_one(conn)
+        .await?;
         return Ok(BoardAccess {
             role: ArtifactRole::parse(&role)?,
-            manage,
+            manage: manage != 0,
         });
     }
-    sqlx::query_scalar::<_, String>("SELECT id FROM boards WHERE id=?")
+    sqlx::query_scalar::<_, String>("SELECT id FROM boards WHERE id=$1")
         .bind(board)
         .fetch_one(conn)
         .await?;
@@ -293,14 +294,14 @@ pub(crate) async fn authorize(
 }
 
 pub(crate) async fn list(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
 ) -> Result<Vec<Summary>> {
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
         Ok(sqlx::query_as(
             "SELECT b.id,title,version,created_at,updated_at FROM boards b
-             JOIN board_grants g ON g.board_id=b.id WHERE g.user_id=? ORDER BY updated_at DESC, b.id",
+             JOIN board_grants g ON g.board_id=b.id WHERE g.user_id=$1 ORDER BY updated_at DESC, b.id",
         )
         .bind(&principal.user_id)
         .fetch_all(conn)
@@ -316,9 +317,9 @@ pub(crate) async fn list(
 
 // Keep removed placements available for undo. A retained request, including
 // an acknowledged one, still owns its original image until history pruning.
-pub(crate) async fn prune_images(conn: &mut SqliteConnection, board: &str) -> Result<u64> {
+pub(crate) async fn prune_images(conn: &mut AnyConnection, board: &str) -> Result<u64> {
     Ok(sqlx::query(
-        "DELETE FROM board_images WHERE board_id=? AND touched < unixepoch()-86400
+        "DELETE FROM board_images WHERE board_id=$1 AND touched < unixepoch()-86400
          AND NOT EXISTS (SELECT 1 FROM board_objects WHERE board_id=board_images.board_id
              AND json_extract(object, '$.image')=board_images.digest)
          AND NOT EXISTS (SELECT 1 FROM board_requests AS r, json_each(r.objects) AS o
@@ -327,7 +328,7 @@ pub(crate) async fn prune_images(conn: &mut SqliteConnection, board: &str) -> Re
 }
 
 pub(crate) async fn create(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     input: Create,
 ) -> Result<Summary> {
@@ -348,7 +349,7 @@ pub(crate) async fn create(
     };
     let board = Uuid::new_v4().to_string();
     let summary = sqlx::query_as(
-        "INSERT INTO boards(id,title,org_id) VALUES(?,?,?) RETURNING id,title,version,created_at,updated_at",
+        "INSERT INTO boards(id,title,org_id) VALUES($1,$2,$3) RETURNING id,title,version,created_at,updated_at",
     )
     .bind(&board)
     .bind(title)
@@ -384,9 +385,9 @@ pub(crate) async fn create(
         .summary)
 }
 
-async fn objects(conn: &mut SqliteConnection, id: &str) -> Result<Vec<Object>> {
+async fn objects(conn: &mut AnyConnection, id: &str) -> Result<Vec<Object>> {
     let rows: Vec<String> =
-        sqlx::query_scalar("SELECT object FROM board_objects WHERE board_id=? ORDER BY rowid")
+        sqlx::query_scalar("SELECT object FROM board_objects WHERE board_id=$1 ORDER BY rowid")
             .bind(id)
             .fetch_all(conn)
             .await?;
@@ -403,7 +404,7 @@ struct ObjectAccess<'a> {
 }
 
 async fn visible_objects(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     objects: &[Object],
 ) -> Result<HashSet<String>> {
@@ -423,13 +424,13 @@ async fn visible_objects(
 }
 
 pub(crate) async fn visible_object_ids(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
 ) -> Result<HashSet<String>> {
     if principal.is_none() {
         return Ok(
-            sqlx::query_scalar("SELECT id FROM board_objects WHERE board_id=?")
+            sqlx::query_scalar("SELECT id FROM board_objects WHERE board_id=$1")
                 .bind(board)
                 .fetch_all(conn)
                 .await?
@@ -452,7 +453,7 @@ pub(crate) async fn visible_object_ids(
         "SELECT id, json_extract(object, '$.review') AS review,
             json_extract(object, '$.anchor') AS anchor, json_extract(object, '$.frame') AS frame,
             json_extract(object, '$.from') AS from_id, json_extract(object, '$.to') AS to_id
-         FROM board_objects WHERE board_id=?",
+         FROM board_objects WHERE board_id=$1",
     )
     .bind(board)
     .fetch_all(&mut *conn)
@@ -477,7 +478,7 @@ pub(crate) async fn visible_object_ids(
 }
 
 async fn visible_ids(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     objects: Vec<ObjectAccess<'_>>,
 ) -> Result<HashSet<String>> {
@@ -531,13 +532,13 @@ async fn visible_ids(
 }
 
 pub(crate) async fn snapshot(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     id: &str,
 ) -> Result<Snapshot> {
     let access = authorize(conn, principal, id).await?;
     let summary: Summary =
-        sqlx::query_as("SELECT id,title,version,created_at,updated_at FROM boards WHERE id=?")
+        sqlx::query_as("SELECT id,title,version,created_at,updated_at FROM boards WHERE id=$1")
             .bind(id)
             .fetch_one(&mut *conn)
             .await?;
@@ -557,7 +558,7 @@ pub(crate) async fn snapshot(
     );
     let mut screenshots = Vec::new();
     for (object, source) in sqlx::query_as::<_, (String, String)>(
-        "SELECT object_id,reviews FROM board_context WHERE board_id=?",
+        "SELECT object_id,reviews FROM board_context WHERE board_id=$1",
     )
     .bind(id)
     .fetch_all(&mut *conn)
@@ -569,7 +570,7 @@ pub(crate) async fn snapshot(
         }
     }
     let organization_id = if principal.is_some() {
-        sqlx::query_scalar("SELECT org_id FROM boards WHERE id=?")
+        sqlx::query_scalar("SELECT org_id FROM boards WHERE id=$1")
             .bind(id)
             .fetch_one(&mut *conn)
             .await?
@@ -624,7 +625,7 @@ fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
 }
 
 pub(crate) async fn mutate(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     id: &str,
     mut mutation: Mutation,
@@ -640,7 +641,7 @@ pub(crate) async fn mutate(
     {
         return Err(StoreError::Forbidden);
     }
-    let version: i64 = sqlx::query_scalar("SELECT version FROM boards WHERE id=?")
+    let version: i64 = sqlx::query_scalar("SELECT version FROM boards WHERE id=$1")
         .bind(id)
         .fetch_one(&mut *conn)
         .await?;
@@ -655,13 +656,14 @@ pub(crate) async fn mutate(
         if !mutation.imported
             && let Some(digest) = &object.image
         {
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM board_images WHERE board_id=? AND digest=?)",
+            let exists: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+                "SELECT EXISTS(SELECT 1 FROM board_images WHERE board_id=$1 AND digest=$2)",
             )
             .bind(id)
             .bind(digest)
             .fetch_one(&mut *conn)
-            .await?;
+            .await?
+            .0;
             if !exists {
                 return Err(StoreError::Invalid);
             }
@@ -710,7 +712,7 @@ pub(crate) async fn mutate(
     accessible.extend(mutation.put.iter().map(|object| object.id.clone()));
     let name = if let Some(principal) = principal {
         Some(
-            sqlx::query_scalar::<_, String>("SELECT display_name FROM hosted_users WHERE id=?")
+            sqlx::query_scalar::<_, String>("SELECT display_name FROM hosted_users WHERE id=$1")
                 .bind(&principal.user_id)
                 .fetch_one(&mut *conn)
                 .await?,
@@ -736,7 +738,7 @@ pub(crate) async fn mutate(
             if let Some(principal) = principal {
                 access::authorize(conn, principal, review, access::Action::View).await?;
             } else {
-                sqlx::query_scalar::<_, String>("SELECT review FROM registrations WHERE review=?")
+                sqlx::query_scalar::<_, String>("SELECT review FROM registrations WHERE review=$1")
                     .bind(review)
                     .fetch_one(&mut *conn)
                     .await?;
@@ -810,7 +812,7 @@ pub(crate) async fn mutate(
     }
     let mut changed = false;
     for removed in &mutation.remove {
-        changed |= sqlx::query("DELETE FROM board_objects WHERE board_id=? AND id=?")
+        changed |= sqlx::query("DELETE FROM board_objects WHERE board_id=$1 AND id=$2")
             .bind(id)
             .bind(removed)
             .execute(&mut *conn)
@@ -823,7 +825,7 @@ pub(crate) async fn mutate(
             continue;
         }
         sqlx::query(
-            "INSERT INTO board_objects(board_id,id,object) VALUES(?,?,?)
+            "INSERT INTO board_objects(board_id,id,object) VALUES($1,$2,$3)
              ON CONFLICT(board_id,id) DO UPDATE SET object=excluded.object",
         )
         .bind(id)
@@ -843,7 +845,7 @@ pub(crate) async fn mutate(
         changed = true;
     }
     if changed {
-        sqlx::query("UPDATE boards SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+        sqlx::query("UPDATE boards SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=$1")
             .bind(id)
             .execute(&mut *conn)
             .await?;
@@ -897,6 +899,7 @@ struct Person {
     id: String,
     name: String,
     role: Option<String>,
+    #[sqlx(try_from = "super::backend::Flag")]
     manage_access: bool,
 }
 
@@ -917,30 +920,30 @@ pub(crate) struct Grant {
 }
 
 async fn management_org(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: &Principal,
     id: &str,
 ) -> Result<String> {
     if !authorize(conn, Some(principal), id).await?.manage {
         return Err(StoreError::Forbidden);
     }
-    Ok(sqlx::query_scalar("SELECT org_id FROM boards WHERE id=?")
+    Ok(sqlx::query_scalar("SELECT org_id FROM boards WHERE id=$1")
         .bind(id)
         .fetch_one(conn)
         .await?)
 }
 
 pub(crate) async fn management(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: &Principal,
     id: &str,
 ) -> Result<Access> {
     let organization_id = management_org(conn, principal, id).await?;
     let people = sqlx::query_as(
         "SELECT u.id, u.display_name AS name, g.role, COALESCE(g.manage,0) AS manage_access
-         FROM hosted_users u LEFT JOIN board_grants g ON g.user_id=u.id AND g.board_id=?
-         WHERE g.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM hosted_memberships m WHERE m.org_id=? AND m.user_id=u.id)
-         ORDER BY u.display_name COLLATE NOCASE,u.id",
+         FROM hosted_users u LEFT JOIN board_grants g ON g.user_id=u.id AND g.board_id=$1
+         WHERE g.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM hosted_memberships m WHERE m.org_id=$2 AND m.user_id=u.id)
+         ORDER BY lower(u.display_name),u.id",
     )
     .bind(id)
     .bind(&organization_id)
@@ -954,7 +957,7 @@ pub(crate) async fn management(
 }
 
 async fn grant(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     id: &str,
     user: &str,
     role: Option<ArtifactRole>,
@@ -962,17 +965,17 @@ async fn grant(
 ) -> Result<()> {
     if let Some(role) = role {
         sqlx::query(
-            "INSERT INTO board_grants(board_id,user_id,role,manage) VALUES(?,?,?,?)
+            "INSERT INTO board_grants(board_id,user_id,role,manage) VALUES($1,$2,$3,$4)
              ON CONFLICT(board_id,user_id) DO UPDATE SET role=excluded.role,manage=excluded.manage",
         )
         .bind(id)
         .bind(user)
         .bind(role.name())
-        .bind(manage)
+        .bind(i64::from(manage))
         .execute(conn)
         .await?;
     } else {
-        sqlx::query("DELETE FROM board_grants WHERE board_id=? AND user_id=?")
+        sqlx::query("DELETE FROM board_grants WHERE board_id=$1 AND user_id=$2")
             .bind(id)
             .bind(user)
             .execute(conn)
@@ -982,7 +985,7 @@ async fn grant(
 }
 
 pub(crate) async fn update_grant(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: &Principal,
     id: &str,
     input: Grant,
@@ -991,26 +994,28 @@ pub(crate) async fn update_grant(
     if input.role.is_none() && input.manage_access {
         return Err(StoreError::Invalid);
     }
-    let in_directory: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM hosted_memberships WHERE org_id=? AND user_id=?)
-         OR EXISTS(SELECT 1 FROM board_grants WHERE board_id=? AND user_id=?)",
+    let in_directory: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+        "SELECT EXISTS(SELECT 1 FROM hosted_memberships WHERE org_id=$1 AND user_id=$2)
+         OR EXISTS(SELECT 1 FROM board_grants WHERE board_id=$3 AND user_id=$4)",
     )
     .bind(org)
     .bind(&input.user_id)
     .bind(id)
     .bind(&input.user_id)
     .fetch_one(&mut *conn)
-    .await?;
+    .await?
+    .0;
     if !in_directory {
         return Err(StoreError::NotFound);
     }
     grant(conn, id, &input.user_id, input.role, input.manage_access).await?;
-    let has_manager: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM board_grants WHERE board_id=? AND manage=1)",
+    let has_manager: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+        "SELECT EXISTS(SELECT 1 FROM board_grants WHERE board_id=$1 AND manage=1)",
     )
     .bind(id)
     .fetch_one(&mut *conn)
-    .await?;
+    .await?
+    .0;
     if !has_manager {
         return Err(StoreError::Invalid);
     }
@@ -1019,7 +1024,7 @@ pub(crate) async fn update_grant(
 
 // The organization recovery endpoint checks roster-manager authority before calling this.
 pub(super) async fn recover(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: &Principal,
     organization: &str,
     board: &str,
@@ -1028,7 +1033,7 @@ pub(super) async fn recover(
     let count = sqlx::query(
         "INSERT INTO board_grants(board_id,user_id,role,manage)
          SELECT b.id,m.user_id,'viewer',1 FROM boards b JOIN hosted_memberships m ON m.org_id=b.org_id
-         WHERE b.id=? AND b.org_id=? AND m.user_id=?
+         WHERE b.id=$1 AND b.org_id=$2 AND m.user_id=$3
          ON CONFLICT(board_id,user_id) DO UPDATE SET manage=1",
     )
     .bind(board)
@@ -1140,7 +1145,7 @@ mod tests {
         let new = "cd".repeat(32);
         for digest in [&old, &new] {
             sqlx::query(
-                "INSERT INTO board_images(board_id,digest,png,touched) VALUES(?,?,X'00',0)",
+                "INSERT INTO board_images(board_id,digest,png,touched) VALUES($1,$2,X'00',0)",
             )
             .bind(&board.id)
             .bind(digest)
@@ -1173,32 +1178,32 @@ mod tests {
         )
         .await
         .unwrap();
-        let retained: bool = sqlx::query_scalar(
-            "SELECT touched >= unixepoch()-86400 FROM board_images WHERE board_id=? AND digest=?",
+        let retained = sqlx::query_scalar::<_, backend::Flag>(
+            "SELECT touched >= unixepoch()-86400 FROM board_images WHERE board_id=$1 AND digest=$2",
         )
         .bind(&board.id)
         .bind(&old)
         .fetch_one(&mut *tx)
         .await
         .unwrap();
-        assert!(retained);
-        sqlx::query("UPDATE board_images SET touched=0 WHERE board_id=?")
+        assert!(retained.0);
+        sqlx::query("UPDATE board_images SET touched=0 WHERE board_id=$1")
             .bind(&board.id)
             .execute(&mut *tx)
             .await
             .unwrap();
         sqlx::query("INSERT INTO board_requests(board_id,id,attempt,sender,recipient,input,objects,reviews,acknowledged_at)
-            VALUES(?, 'saved','attempt','','','{}',?,'[]','2026-01-01')")
+            VALUES($1, 'saved','attempt','','','{}',$2,'[]','2026-01-01')")
             .bind(&board.id).bind(json!([{"image": old}]).to_string()).execute(&mut *tx).await.unwrap();
         assert_eq!(prune_images(&mut tx, &board.id).await.unwrap(), 0);
-        sqlx::query("DELETE FROM board_requests WHERE board_id=?")
+        sqlx::query("DELETE FROM board_requests WHERE board_id=$1")
             .bind(&board.id)
             .execute(&mut *tx)
             .await
             .unwrap();
         assert_eq!(prune_images(&mut tx, &board.id).await.unwrap(), 1);
         let remaining: String =
-            sqlx::query_scalar("SELECT digest FROM board_images WHERE board_id=?")
+            sqlx::query_scalar("SELECT digest FROM board_images WHERE board_id=$1")
                 .bind(&board.id)
                 .fetch_one(&mut *tx)
                 .await

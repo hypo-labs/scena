@@ -51,7 +51,7 @@ pub(super) async fn save(
         .filter_map(|o| o.review.as_ref())
         .collect();
     let used: i64 = sqlx::query_scalar(
-        "SELECT coalesce(sum(length(png)),0) FROM board_context WHERE board_id=? AND object_id<>?",
+        "SELECT coalesce(sum(length(png)),0) FROM board_context WHERE board_id=$1 AND object_id<>$2",
     )
     .bind(&id)
     .bind(&object)
@@ -62,7 +62,7 @@ pub(super) async fn save(
         return Ok(StatusCode::PAYLOAD_TOO_LARGE);
     }
     sqlx::query(
-        "INSERT INTO board_context(board_id,object_id,reviews,png) VALUES(?,?,?,?)
+        "INSERT INTO board_context(board_id,object_id,reviews,png) VALUES($1,$2,$3,$4)
         ON CONFLICT(board_id,object_id) DO UPDATE SET reviews=excluded.reviews,png=excluded.png",
     )
     .bind(&id)
@@ -72,7 +72,7 @@ pub(super) async fn save(
     .execute(&mut *tx)
     .await
     .map_err(StoreError::from)?;
-    sqlx::query("UPDATE boards SET version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+    sqlx::query("UPDATE boards SET version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=$1")
         .bind(&id).execute(&mut *tx).await.map_err(StoreError::from)?;
     tx.commit().await.map_err(StoreError::from)?;
     app.notify(&id);
@@ -90,7 +90,7 @@ pub(super) async fn load(
         return Err(StoreError::NotFound.into());
     }
     let bytes: Vec<u8> =
-        sqlx::query_scalar("SELECT png FROM board_context WHERE board_id=? AND object_id=?")
+        sqlx::query_scalar("SELECT png FROM board_context WHERE board_id=$1 AND object_id=$2")
             .bind(&id)
             .bind(&object)
             .fetch_one(&mut *tx)

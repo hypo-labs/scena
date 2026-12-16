@@ -4,7 +4,7 @@ use super::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{FromRow, SqliteConnection};
+use sqlx::{AnyConnection, FromRow};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
@@ -221,7 +221,7 @@ struct Row {
 impl Row {
     async fn receipt(
         self,
-        conn: &mut SqliteConnection,
+        conn: &mut AnyConnection,
         board: &str,
         input: Input,
         viewer: &str,
@@ -230,7 +230,7 @@ impl Row {
             "" => None,
             TAILNET_SENDER => Some("Tailnet guest".to_owned()),
             user => {
-                sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=?")
+                sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=$1")
                     .bind(user)
                     .fetch_optional(&mut *conn)
                     .await?
@@ -239,7 +239,7 @@ impl Row {
         let canvas_thread = if input.discussion.is_some() {
             Some(
                 sqlx::query_scalar(
-                    "SELECT thread_id FROM board_request_discussions WHERE board_id=? AND id=?",
+                    "SELECT thread_id FROM board_request_discussions WHERE board_id=$1 AND id=$2",
                 )
                 .bind(board)
                 .bind(&self.id)
@@ -318,12 +318,12 @@ fn sender_account(principal: Option<&Principal>, shared: bool) -> &str {
 }
 
 async fn record_shared_author(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     board: &str,
     id: &str,
     author: &str,
 ) -> Result<()> {
-    sqlx::query("INSERT INTO board_request_authors(board_id,id,browser_key_hash) VALUES(?,?,?)")
+    sqlx::query("INSERT INTO board_request_authors(board_id,id,browser_key_hash) VALUES($1,$2,$3)")
         .bind(board)
         .bind(id)
         .bind(author)
@@ -335,7 +335,7 @@ async fn record_shared_author(
 type Visibility = HashMap<String, bool>;
 
 async fn can_read(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     reviews: &str,
     cache: &mut Visibility,
@@ -364,7 +364,7 @@ async fn can_read(
 }
 
 pub(crate) async fn authorize_send(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     sender: Option<&Principal>,
     board: &str,
     shared_role: Option<ArtifactRole>,
@@ -404,7 +404,7 @@ pub(crate) enum Retry {
 }
 
 pub(crate) async fn retry(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     sender: Option<&Principal>,
     shared: bool,
     board: &str,
@@ -414,7 +414,7 @@ pub(crate) async fn retry(
     let row: Option<Row> = sqlx::query_as(
         "SELECT id,sender,input,reviews,created_at,acknowledged_at,state FROM board_requests
          LEFT JOIN board_request_progress USING(board_id,id)
-         WHERE board_id=? AND sender=? AND attempt=?",
+         WHERE board_id=$1 AND sender=$2 AND attempt=$3",
     )
     .bind(board)
     .bind(sender_account(sender, shared))
@@ -423,7 +423,7 @@ pub(crate) async fn retry(
     .await?;
     let attempt_key = discussion_attempt_key(sender, shared, shared_author, input.attempt);
     let discussion: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM board_request_discussions WHERE board_id=? AND attempt_key=?",
+        "SELECT id FROM board_request_discussions WHERE board_id=$1 AND attempt_key=$2",
     )
     .bind(board)
     .bind(attempt_key)
@@ -438,7 +438,7 @@ pub(crate) async fn retry(
     };
     if shared {
         let author: Option<String> = sqlx::query_scalar(
-            "SELECT browser_key_hash FROM board_request_authors WHERE board_id=? AND id=?",
+            "SELECT browser_key_hash FROM board_request_authors WHERE board_id=$1 AND id=$2",
         )
         .bind(board)
         .bind(&row.id)
@@ -464,7 +464,7 @@ pub(crate) async fn retry(
     ))))
 }
 
-async fn attach_revisions(conn: &mut SqliteConnection, captured: &mut [Object]) -> Result<()> {
+async fn attach_revisions(conn: &mut AnyConnection, captured: &mut [Object]) -> Result<()> {
     let mut revisions = HashMap::<&str, String>::new();
     for item in captured {
         if let Some(review) = item.review.as_deref() {
@@ -472,7 +472,7 @@ async fn attach_revisions(conn: &mut SqliteConnection, captured: &mut [Object]) 
                 Some(revision) => revision.clone(),
                 None => {
                     let revision: String =
-                        sqlx::query_scalar("SELECT revision FROM registrations WHERE review=?")
+                        sqlx::query_scalar("SELECT revision FROM registrations WHERE review=$1")
                             .bind(review)
                             .fetch_one(&mut *conn)
                             .await?;
@@ -499,7 +499,7 @@ fn context_key(
 }
 
 pub(crate) async fn context(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     sender: Option<&Principal>,
     board: &str,
     input: ContextInput,
@@ -528,7 +528,7 @@ pub(crate) async fn context(
 }
 
 pub(crate) async fn send(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     sender: Option<&Principal>,
     authority: SendAuthority,
     recipient: Option<&Principal>,
@@ -542,7 +542,7 @@ pub(crate) async fn send(
     if input.discussion.is_some() && shared && authority.browser_author.is_none() {
         return Err(StoreError::Forbidden.into());
     }
-    let version: i64 = sqlx::query_scalar("SELECT version FROM boards WHERE id=?")
+    let version: i64 = sqlx::query_scalar("SELECT version FROM boards WHERE id=$1")
         .bind(board)
         .fetch_one(&mut *conn)
         .await?;
@@ -566,12 +566,14 @@ pub(crate) async fn send(
         {
             return Err(StoreError::Invalid.into());
         }
-        let exists: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM threads WHERE review=? AND thread=?)")
-                .bind(&review)
-                .bind(source.thread.to_string())
-                .fetch_one(&mut *conn)
-                .await?;
+        let exists: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+            "SELECT EXISTS(SELECT 1 FROM threads WHERE review=$1 AND thread=$2)",
+        )
+        .bind(&review)
+        .bind(source.thread.to_string())
+        .fetch_one(&mut *conn)
+        .await?
+        .0;
         if !exists {
             return Err(StoreError::Stale.into());
         }
@@ -598,7 +600,7 @@ pub(crate) async fn send(
         return Err(SendError::ContextTooLarge);
     }
     let pending: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM board_requests WHERE board_id=? AND acknowledged_at IS NULL",
+        "SELECT count(*) FROM board_requests WHERE board_id=$1 AND acknowledged_at IS NULL",
     )
     .bind(board)
     .fetch_one(&mut *conn)
@@ -644,7 +646,7 @@ pub(crate) async fn send(
         )
         .await?;
         sqlx::query(
-            "INSERT INTO board_request_discussions(board_id,id,attempt_key,thread_id) VALUES(?,?,?,?)",
+            "INSERT INTO board_request_discussions(board_id,id,attempt_key,thread_id) VALUES($1,$2,$3,$4)",
         )
         .bind(board)
         .bind(&id)
@@ -655,7 +657,7 @@ pub(crate) async fn send(
     }
     let row: Row = sqlx::query_as(
         "INSERT INTO board_requests(board_id,id,attempt,sender,recipient,agent_session,input,objects,reviews)
-         VALUES(?,?,?,?,?,?,?,?,?) RETURNING id,sender,input,reviews,created_at,acknowledged_at",
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,sender,input,reviews,created_at,acknowledged_at",
     )
     .bind(board)
     .bind(id)
@@ -765,11 +767,11 @@ fn discussion_thread(
 
 // Keep offline recipients' work through credential rotation. Reclaim one slot
 // only under queue pressure and only after the recipient loses an account grant.
-async fn evict_revoked_request(conn: &mut SqliteConnection, board: &str) -> Result<bool> {
+async fn evict_revoked_request(conn: &mut AnyConnection, board: &str) -> Result<bool> {
     let deleted = sqlx::query(
         "DELETE FROM board_requests WHERE sequence=(
              SELECT r.sequence FROM board_requests r
-             WHERE r.board_id=? AND r.acknowledged_at IS NULL AND r.recipient<>''
+             WHERE r.board_id=$1 AND r.acknowledged_at IS NULL AND r.recipient<>''
              AND (NOT EXISTS (
                     SELECT 1 FROM board_grants WHERE board_id=r.board_id AND user_id=r.recipient
                   ) OR EXISTS (
@@ -938,7 +940,7 @@ fn containers<'a>(
 }
 
 pub(crate) async fn list(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
 ) -> Result<Vec<Receipt>> {
@@ -946,7 +948,7 @@ pub(crate) async fn list(
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id,sender,input,reviews,created_at,acknowledged_at,state,agent_name FROM board_requests
          LEFT JOIN board_request_progress USING(board_id,id)
-         WHERE board_id=? AND (sender=? OR recipient=?)
+         WHERE board_id=$1 AND (sender=$2 OR recipient=$3)
          ORDER BY acknowledged_at IS NOT NULL, acknowledged_at DESC, sequence",
     )
     .bind(board)
@@ -958,7 +960,7 @@ pub(crate) async fn list(
 }
 
 pub(crate) async fn list_mine(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     board: &str,
     author: &str,
 ) -> Result<Vec<Receipt>> {
@@ -966,7 +968,7 @@ pub(crate) async fn list_mine(
         "SELECT id,sender,input,reviews,created_at,acknowledged_at,state,agent_name FROM board_requests
          JOIN board_request_authors USING(board_id,id)
          LEFT JOIN board_request_progress USING(board_id,id)
-         WHERE board_id=? AND sender=? AND browser_key_hash=?
+         WHERE board_id=$1 AND sender=$2 AND browser_key_hash=$3
          ORDER BY acknowledged_at IS NOT NULL, acknowledged_at DESC, sequence",
     )
     .bind(board)
@@ -978,7 +980,7 @@ pub(crate) async fn list_mine(
 }
 
 async fn receipts(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
     viewer: &str,
@@ -1002,7 +1004,7 @@ async fn receipts(
 }
 
 pub(crate) async fn next(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
     agent_session: Option<Uuid>,
@@ -1011,8 +1013,8 @@ pub(crate) async fn next(
     authorize(conn, principal, board).await?;
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id,sender,input,reviews,created_at,acknowledged_at FROM board_requests
-         WHERE board_id=? AND recipient=? AND acknowledged_at IS NULL
-         AND (agent_session IS ? OR (? AND agent_session IS NULL)) ORDER BY sequence",
+         WHERE board_id=$1 AND recipient=$2 AND acknowledged_at IS NULL
+         AND (agent_session IS NOT DISTINCT FROM $3 OR ($4 AND agent_session IS NULL)) ORDER BY sequence",
     )
     .bind(board)
     .bind(account(principal))
@@ -1036,7 +1038,7 @@ pub(crate) async fn next(
 }
 
 async fn recipient_row(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
     id: &str,
@@ -1045,7 +1047,7 @@ async fn recipient_row(
     let row: Row = sqlx::query_as(
         "SELECT id,sender,input,reviews,created_at,acknowledged_at,state,agent_name FROM board_requests
          LEFT JOIN board_request_progress USING(board_id,id)
-         WHERE board_id=? AND id=? AND recipient=?",
+         WHERE board_id=$1 AND id=$2 AND recipient=$3",
     )
     .bind(board)
     .bind(id)
@@ -1059,14 +1061,14 @@ async fn recipient_row(
 }
 
 pub(crate) async fn show(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
     id: &str,
 ) -> Result<Details> {
     let row = recipient_row(conn, principal, board, id).await?;
     let captured: String =
-        sqlx::query_scalar("SELECT objects FROM board_requests WHERE board_id=? AND id=?")
+        sqlx::query_scalar("SELECT objects FROM board_requests WHERE board_id=$1 AND id=$2")
             .bind(board)
             .bind(id)
             .fetch_one(&mut *conn)
@@ -1081,12 +1083,12 @@ pub(crate) async fn show(
 }
 
 pub(crate) async fn save_agent_name(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     board: &str,
     id: &str,
     name: &str,
 ) -> Result<()> {
-    sqlx::query("INSERT INTO board_request_progress(board_id,id,agent_name) VALUES(?,?,?)")
+    sqlx::query("INSERT INTO board_request_progress(board_id,id,agent_name) VALUES($1,$2,$3)")
         .bind(board)
         .bind(id)
         .bind(name)
@@ -1114,7 +1116,7 @@ pub(crate) enum Delivery {
 }
 
 pub(crate) async fn claim_delivery(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
     id: &str,
@@ -1130,12 +1132,13 @@ pub(crate) async fn claim_delivery(
     }
     // Commit before invoking Codex. A crash or lost reply after this write leaves
     // the request recoverable without submitting the same work twice.
-    let marker =
-        sqlx::query("INSERT OR IGNORE INTO board_request_delivery(board_id,id) VALUES(?,?)")
-            .bind(board)
-            .bind(id)
-            .execute(&mut *conn)
-            .await?;
+    let marker = sqlx::query(
+        "INSERT INTO board_request_delivery(board_id,id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+    )
+    .bind(board)
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
     if marker.rows_affected() == 1 {
         Ok(Delivery::Claimed)
     } else {
@@ -1145,7 +1148,7 @@ pub(crate) async fn claim_delivery(
 }
 
 pub(crate) async fn update_progress(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
     id: &str,
@@ -1174,7 +1177,7 @@ pub(crate) async fn update_progress(
     }
     // A legacy ack closes the receipt without claiming the work succeeded.
     sqlx::query(
-        "INSERT INTO board_request_progress(board_id,id,state) VALUES(?,?,?)
+        "INSERT INTO board_request_progress(board_id,id,state) VALUES($1,$2,$3)
                  ON CONFLICT(board_id,id) DO UPDATE SET state=excluded.state",
     )
     .bind(board)
@@ -1187,7 +1190,7 @@ pub(crate) async fn update_progress(
     }
     sqlx::query(
         "UPDATE board_requests SET acknowledged_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE board_id=? AND id=?",
+         WHERE board_id=$1 AND id=$2",
     )
     .bind(board)
     .bind(id)
@@ -1195,8 +1198,8 @@ pub(crate) async fn update_progress(
     .await?;
     sqlx::query(
         "DELETE FROM board_requests WHERE sequence IN (
-            SELECT sequence FROM board_requests WHERE board_id=? AND acknowledged_at IS NOT NULL
-            ORDER BY acknowledged_at DESC, sequence DESC LIMIT -1 OFFSET ?
+            SELECT sequence FROM board_requests WHERE board_id=$1 AND acknowledged_at IS NOT NULL
+            ORDER BY acknowledged_at DESC, sequence DESC LIMIT 9223372036854775807 OFFSET $2
          )",
     )
     .bind(board)
@@ -1207,7 +1210,7 @@ pub(crate) async fn update_progress(
 }
 
 pub(crate) async fn pending(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     principal: Option<&Principal>,
     board: &str,
     id: &str,
@@ -1380,7 +1383,7 @@ mod tests {
     }
 
     async fn discussion_input(
-        conn: &mut SqliteConnection,
+        conn: &mut AnyConnection,
         board: &str,
         selection: &[&str],
         region: Option<Region>,
@@ -1594,13 +1597,13 @@ mod tests {
         }
 
         // History pruning and object deletion must not permit another write.
-        sqlx::query("DELETE FROM board_requests WHERE board_id=? AND id=?")
+        sqlx::query("DELETE FROM board_requests WHERE board_id=$1 AND id=$2")
             .bind(board)
             .bind(&receipt.id)
             .execute(&mut *tx)
             .await
             .unwrap();
-        sqlx::query("DELETE FROM board_objects WHERE board_id=? AND id=?")
+        sqlx::query("DELETE FROM board_objects WHERE board_id=$1 AND id=$2")
             .bind(board)
             .bind(note_thread)
             .execute(&mut *tx)

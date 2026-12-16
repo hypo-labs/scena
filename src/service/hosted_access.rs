@@ -554,7 +554,7 @@ async fn events(
 }
 async fn stream_event(s: &mut Subscription) -> AccessResult<Option<Event>> {
     let (mut tx, caps) = guarded_read(&s.app, &s.p, &s.id, Action::View).await?;
-    let version: i64 = sqlx::query_scalar("SELECT version FROM registrations WHERE review=?")
+    let version: i64 = sqlx::query_scalar("SELECT version FROM registrations WHERE review=$1")
         .bind(&s.id)
         .fetch_one(&mut *tx)
         .await

@@ -95,6 +95,17 @@ impl HostedStorage {
         }
     }
 
+    pub(crate) async fn open_for_serve(&self, mode: HostedMode) -> Result<(Store, Option<File>)> {
+        if let Self::Postgres(url) = self {
+            let mode = match mode {
+                HostedMode::Private => "hosted",
+                HostedMode::Authenticated => "authenticated",
+            };
+            return Ok((Store::postgres_server(url, mode).await?, None));
+        }
+        self.open(mode).await
+    }
+
     pub(crate) async fn open_authenticated_for_serve(
         &self,
         init_if_empty: bool,
@@ -104,7 +115,7 @@ impl HostedStorage {
         {
             hosted_auth::init_if_empty(directory).await?;
         }
-        let (store, lock) = self.open(HostedMode::Authenticated).await?;
+        let (store, lock) = self.open_for_serve(HostedMode::Authenticated).await?;
         if matches!(self, Self::Sqlite(_)) {
             store.init_access().await?;
             hosted_publication::install(store.pool()).await?;

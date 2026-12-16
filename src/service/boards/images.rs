@@ -29,13 +29,13 @@ pub(super) async fn upload(
     let digest = format!("{:x}", Sha256::digest(&body));
     db::prune_images(&mut tx, &id).await?;
     let (used, count): (i64, i64) = sqlx::query_as(
-        "SELECT coalesce(sum(length(png)),0),count(*) FROM board_images WHERE board_id=? AND digest<>?")
+        "SELECT coalesce(sum(length(png)),0),count(*) FROM board_images WHERE board_id=$1 AND digest<>$2")
         .bind(&id).bind(&digest).fetch_one(&mut *tx).await.map_err(StoreError::from)?;
     if used + body.len() as i64 > 64 * 1024 * 1024 || count >= 1024 {
         return Ok(StatusCode::PAYLOAD_TOO_LARGE.into_response());
     }
     sqlx::query(
-        "INSERT INTO board_images(board_id,digest,png) VALUES(?,?,?)
+        "INSERT INTO board_images(board_id,digest,png) VALUES($1,$2,$3)
         ON CONFLICT(board_id,digest) DO UPDATE SET touched=unixepoch()",
     )
     .bind(&id)
@@ -85,9 +85,9 @@ pub(super) async fn requested(
     respond(&mut tx, &id, &digest).await
 }
 
-async fn respond(conn: &mut sqlx::SqliteConnection, id: &str, digest: &str) -> Result<Response> {
+async fn respond(conn: &mut sqlx::AnyConnection, id: &str, digest: &str) -> Result<Response> {
     let bytes: Vec<u8> =
-        sqlx::query_scalar("SELECT png FROM board_images WHERE board_id=? AND digest=?")
+        sqlx::query_scalar("SELECT png FROM board_images WHERE board_id=$1 AND digest=$2")
             .bind(id)
             .bind(digest)
             .fetch_optional(&mut *conn)

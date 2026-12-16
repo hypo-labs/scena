@@ -25,7 +25,7 @@ pub(crate) struct Permissions {
 }
 
 pub(crate) async fn permissions(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     board: &str,
     objects: &[Object],
     author: Option<&str>,
@@ -44,7 +44,7 @@ pub(crate) async fn permissions(
     if result.is_empty() || author.is_none() {
         return Ok(result);
     }
-    let rows:Vec<(String,i64)>=sqlx::query_as("SELECT thread_id,position FROM board_message_authors WHERE board_id=? AND author=? ORDER BY thread_id, position")
+    let rows:Vec<(String,i64)>=sqlx::query_as("SELECT thread_id,position FROM board_message_authors WHERE board_id=$1 AND author=$2 ORDER BY thread_id, position")
         .bind(board).bind(author).fetch_all(conn).await?;
     for (thread, position) in rows {
         if let Some(rights) = result.get_mut(&thread) {
@@ -64,7 +64,7 @@ pub(crate) async fn permissions(
 }
 
 pub(super) async fn record(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     board: &str,
     thread: &str,
     author: &str,
@@ -72,7 +72,7 @@ pub(super) async fn record(
 ) -> Result<()> {
     for index in range {
         sqlx::query(
-            "INSERT INTO board_message_authors(board_id,thread_id,position,author) VALUES(?,?,?,?)",
+            "INSERT INTO board_message_authors(board_id,thread_id,position,author) VALUES($1,$2,$3,$4)",
         )
         .bind(board)
         .bind(thread)

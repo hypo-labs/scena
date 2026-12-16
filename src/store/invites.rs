@@ -44,7 +44,7 @@ impl Store {
     ) -> Result<()> {
         sqlx::query(
             "INSERT INTO invites (id,review,label,token_hash,pin_hash,created_at,expires_at)
-            VALUES(?,?,?,?,?,unixepoch(),unixepoch()+?)",
+            VALUES($1,$2,$3,$4,$5,unixepoch(),unixepoch()+$6)",
         )
         .bind(id)
         .bind(review)
@@ -60,7 +60,7 @@ impl Store {
     pub async fn invite(&self, review: &str, id: &str) -> Result<Option<Invite>> {
         Ok(sqlx::query_as(
             "SELECT id,label,token_hash,pin_hash,session_hash FROM invites
-            WHERE review=? AND id=? AND revoked_at IS NULL AND expires_at>unixepoch()
+            WHERE review=$1 AND id=$2 AND revoked_at IS NULL AND expires_at>unixepoch()
             AND failed_pin_attempts<5",
         )
         .bind(review)
@@ -72,7 +72,7 @@ impl Store {
     pub async fn invite_seen(&self, id: &str) -> Result<()> {
         sqlx::query(
             "UPDATE invites SET last_seen_at=unixepoch()
-            WHERE id=? AND (last_seen_at IS NULL OR last_seen_at<unixepoch()-30)",
+            WHERE id=$1 AND (last_seen_at IS NULL OR last_seen_at<unixepoch()-30)",
         )
         .bind(id)
         .execute(&self.0)
@@ -82,9 +82,9 @@ impl Store {
 
     pub async fn pin_result(&self, id: &str, session_hash: Option<&[u8]>) -> Result<bool> {
         let result = sqlx::query("UPDATE invites
-            SET failed_pin_attempts=failed_pin_attempts+CASE WHEN ?1 IS NULL THEN 1 ELSE 0 END,
-                session_hash=coalesce(?1, session_hash)
-            WHERE id=?2 AND revoked_at IS NULL AND expires_at>unixepoch() AND failed_pin_attempts<5")
+            SET failed_pin_attempts=failed_pin_attempts+CASE WHEN $1 IS NULL THEN 1 ELSE 0 END,
+                session_hash=coalesce($1, session_hash)
+            WHERE id=$2 AND revoked_at IS NULL AND expires_at>unixepoch() AND failed_pin_attempts<5")
             .bind(session_hash).bind(id).execute(&self.0).await?;
         Ok(result.rows_affected() == 1)
     }
@@ -93,14 +93,14 @@ impl Store {
         Ok(sqlx::query_as("SELECT id,review,label,created_at,expires_at,revoked_at,last_seen_at,
             CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN expires_at<=unixepoch() THEN 'expired'
             WHEN failed_pin_attempts>=5 THEN 'locked' ELSE 'active' END AS state FROM invites
-            WHERE ?1 IS NULL OR review=?1 ORDER BY created_at,id")
+            WHERE $1 IS NULL OR review=$1 ORDER BY created_at,id")
             .bind(review).fetch_all(&self.0).await?)
     }
 
     pub async fn revoke_invite(&self, id: &str) -> Result<bool> {
         let result = sqlx::query(
             "UPDATE invites SET revoked_at=coalesce(revoked_at,unixepoch()),
-            session_hash=NULL WHERE id=?",
+            session_hash=NULL WHERE id=$1",
         )
         .bind(id)
         .execute(&self.0)
@@ -110,7 +110,7 @@ impl Store {
 
     pub async fn share_version(&self, review: &str) -> Result<i64> {
         Ok(
-            sqlx::query_scalar("SELECT version FROM registrations WHERE review=?")
+            sqlx::query_scalar("SELECT version FROM registrations WHERE review=$1")
                 .bind(review)
                 .fetch_one(&self.0)
                 .await?,
@@ -119,7 +119,7 @@ impl Store {
 
     pub async fn current_preview(&self, review: &str) -> Result<String> {
         let (artifact, revision): (String, String) =
-            sqlx::query_as("SELECT artifact,revision FROM registrations WHERE review=?")
+            sqlx::query_as("SELECT artifact,revision FROM registrations WHERE review=$1")
                 .bind(review)
                 .fetch_one(&self.0)
                 .await?;

@@ -85,17 +85,18 @@ impl Access {
             return Err(StoreError::Forbidden);
         }
         let mut tx = app.store.access_tx().await?;
-        let placed: bool = sqlx::query_scalar(
+        let placed: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
             "SELECT EXISTS(
-                 SELECT 1 FROM board_objects WHERE board_id=?
+                 SELECT 1 FROM board_objects WHERE board_id=$1
                  AND json_extract(object, '$.kind')='artifact'
-                 AND json_extract(object, '$.review')=?
+                 AND json_extract(object, '$.review')=$2
              )",
         )
         .bind(board)
         .bind(review)
         .fetch_one(&mut *tx)
-        .await?;
+        .await?
+        .0;
         if !placed {
             return Err(StoreError::NotFound);
         }

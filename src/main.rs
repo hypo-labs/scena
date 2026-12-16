@@ -534,7 +534,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 )
                 .await?;
             } else {
-                let (store, _volume_lock) = storage.open(HostedMode::Private).await?;
+                let (store, _volume_lock) = storage.open_for_serve(HostedMode::Private).await?;
                 service::serve_hosted(&listen, store, &public_url, &preview_origin).await?;
             }
             return Ok(());
