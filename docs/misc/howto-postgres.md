@@ -1,7 +1,9 @@
 # Host Scena with PostgreSQL
 
 Run Scena on an ephemeral host and keep its data in a separate PostgreSQL database.
-The database holds published HTML and revisions, comments, canvas objects and images, and hosted access records.
+The database holds review and canvas state, comments, and hosted access
+records. By default it also holds published HTML and PNGs. To store new
+artifact bytes elsewhere, see [artifact storage](howto-artifact-storage.md).
 Local reviews, peer links, and the default hosted setup continue to use SQLite.
 
 ## Set up the database
@@ -42,7 +44,9 @@ Open `http://127.0.0.1:8787`. This private mode grants full access to anyone who
 
 Use the [PostgreSQL Deployment and Service template](../../deploy/kubernetes/postgres.yaml) with an image that includes PostgreSQL support. The template runs authenticated Scena as UID 568. It uses a ClusterIP Service and mounts only the OIDC configuration and secret. Set the image reference, app origin, preview origin, and readiness probe `Host` header before applying it.
 
-The template assumes an existing cluster, database, OIDC provider, and HTTPS ingress. Route both names to the `scena` Service on port 8787. Preserve the request `Host` header and let server-sent events stream without buffering. Use `/healthz` for a load balancer probe that sends the target address as its `Host`. The pod readiness probe uses `/readyz` with the app hostname and checks the database. [Kubernetes HTTP probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) · [Amazon EKS network security](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
+The template assumes an existing cluster, database, OIDC provider, and HTTPS ingress. Route both names to the `scena` Service on port 8787. Preserve the request `Host` header and let server-sent events stream without buffering. Use `/healthz` for a load balancer probe that sends the target address as its `Host`. The pod readiness probe uses `/readyz` with the app hostname and checks the database.
+If you choose [S3 artifact storage](howto-artifact-storage.md#use-s3-from-a-kubernetes-pod),
+verify object access by publishing and opening a review. [Kubernetes HTTP probes](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/) · [Amazon EKS network security](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
 
 Use one replica with the `Recreate` strategy. Expect a short outage during a rollout. Keep the PostgreSQL database outside the pod and on a separate lifecycle from any disposable namespace. Keep the app and preview hostnames stable when you replace a pod. [Kubernetes Deployment strategies](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy)
 
@@ -76,7 +80,9 @@ Live EKS and managed database failover still need verification. Run the pod repl
 
 ## Back up and restore
 
-Use the PostgreSQL provider's backup and point-in-time recovery for routine recovery. A custom-format `pg_dump` gives you a portable backup of one Scena database. Store it in protected storage because it contains artifact content, comments, and credential records. Use PostgreSQL client tools that match the source server's major version. [PostgreSQL backup and restore](https://www.postgresql.org/docs/18/backup.html) · [`pg_dump`](https://www.postgresql.org/docs/18/app-pgdump.html)
+Use the PostgreSQL provider's backup and point-in-time recovery for routine recovery.
+For filesystem or S3 artifact storage, [back up both stores](howto-artifact-storage.md#back-up-and-restore)
+and restore the corresponding artifact bytes before starting Scena. A custom-format `pg_dump` gives you a portable backup of one Scena database. Store it in protected storage because it contains artifact content, comments, and credential records. Use PostgreSQL client tools that match the source server's major version. [PostgreSQL backup and restore](https://www.postgresql.org/docs/18/backup.html) · [`pg_dump`](https://www.postgresql.org/docs/18/app-pgdump.html)
 
 Create `scena-source` and `scena-restore` entries in `~/.pg_service.conf` with `host`, `port`, `dbname`, `user`, and the TLS settings. Store any passwords in `~/.pgpass` with mode 0600. The restore entry must point to a fresh database owned by the target Scena role. Keep Scena pointed away from that database until cleanup succeeds. [PostgreSQL service file](https://www.postgresql.org/docs/18/libpq-pgservice.html) · [PostgreSQL password file](https://www.postgresql.org/docs/18/libpq-pgpass.html)
 

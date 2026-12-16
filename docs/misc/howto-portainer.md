@@ -123,6 +123,10 @@ and stay open in the browser's Network panel.
 
 ## Upgrade and recover
 
+These examples use the default SQLite volume. If your instance uses
+[PostgreSQL](howto-postgres.md#back-up-and-restore), follow its recovery
+procedure. For external artifact bytes, [back up both stores](howto-artifact-storage.md#back-up-and-restore).
+
 Take a SQLite snapshot before updating `SCENA_IMAGE` in the stack. Run these
 commands on the Docker host with the current release archive. Use a fresh
 filename for each snapshot and a fresh directory for each restore.

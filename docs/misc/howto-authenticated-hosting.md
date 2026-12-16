@@ -215,6 +215,11 @@ and run `scena auth logout` when you finish.
 
 ### Back up the Compose volume
 
+This procedure covers SQLite. Use [PostgreSQL recovery](howto-postgres.md#back-up-and-restore)
+for an external database. If you configure a filesystem or S3 artifact
+store, follow [paired recovery](howto-artifact-storage.md#back-up-and-restore)
+before starting the restored instance.
+
 In the original project directory, record the image digest and volume name.
 Run this with a matching CLI on the host. It exports a snapshot from the
 running container and restores a copy under a private temporary directory.

@@ -18,3 +18,4 @@ These decisions record the choices behind the [Scena architecture](../readme.md)
 | [0012](0012-hosted-preview-and-publication.md) | Hosted preview and public revisions |
 | [0013](0013-collaborative-canvas.md) | Collaborative boards, scoped access and visual context for agents |
 | [0014](0014-hosted-postgresql.md) | Hosted PostgreSQL storage and single-server ownership |
+| [0015](0015-hosted-artifact-storage.md) | Hosted artifact storage independent of the database |

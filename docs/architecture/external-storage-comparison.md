@@ -1,5 +1,9 @@
 # External storage for hosted Scena
 
+This comparison informed the original PostgreSQL deployment. See
+[ADR 0014](adr/0014-hosted-postgresql.md) for database ownership and
+[ADR 0015](adr/0015-hosted-artifact-storage.md) for independent artifact storage.
+
 A reviewer opens a canvas on Monday, marks up an HTML revision, and leaves
 a comment for an agent. EKS replaces the Scena pod that night. On Tuesday,
 the same URL should open the same canvas, the same preview bytes, and the

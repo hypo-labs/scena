@@ -11,6 +11,9 @@ Choose [authenticated hosting](howto-authenticated-hosting.md) for accounts
 and access controls. Reviewers sign in on one HTTPS hostname. Their browsers
 load the artifact from a second hostname. Both modes use SQLite by default.
 Use [PostgreSQL](howto-postgres.md) when the server runs on an ephemeral host.
+Choose [artifact storage](howto-artifact-storage.md) separately. Both databases
+store artifact bytes by default. A hosted instance can keep new HTML and
+PNG bytes on a persistent filesystem or in S3-compatible storage.
 
 | Where do you want to run it? | Start here | Validation |
 | --- | --- | --- |

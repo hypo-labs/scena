@@ -1,6 +1,6 @@
 ---
 name: scena-self-host
-description: Set up, diagnose, upgrade, or recover a private or authenticated Scena server with Compose, Portainer, or Fly.io and a separate preview origin.
+description: Set up, diagnose, upgrade, or recover a private or authenticated Scena server, including ephemeral hosts and external artifact storage.
 ---
 
 # Run a Scena instance
@@ -21,6 +21,45 @@ local or temporary shares, use the Scena skill’s first-review guide.
   A successful doctor check only describes this client's route.
 - Check service ownership and data permissions before upgrading.
   Keep credentials out of chat and logs.
+
+## Choose hosted storage
+
+Choose the database and artifact storage separately. Use SQLite on a durable
+volume for a single Docker host. Use a dedicated PostgreSQL database for a
+replaceable Docker container or Kubernetes pod. Set one of
+`SCENA_DATABASE_URL` or `SCENA_DATABASE_URL_FILE` in the server environment.
+An explicit `--data-dir` selects SQLite and conflicts with either variable.
+Use a direct PostgreSQL connection or a session pool. Run one serving
+instance. Use a Kubernetes Deployment with one replica and `Recreate`.
+Keep its database outside the disposable namespace. The
+[PostgreSQL guide](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-postgres.md)
+includes Docker and Kubernetes examples.
+
+Set `SCENA_ARTIFACT_STORAGE` to one of these values on hosted servers.
+It works with either database and in both access modes.
+
+| Value | Settings and durable storage |
+| --- | --- |
+| `database` (default) | Store HTML and PNG bytes in SQLite or PostgreSQL. |
+| `filesystem` | Set `SCENA_ARTIFACT_DIR` to a persistent directory writable by Scena. Mount it for UID/GID 568 in Docker or Kubernetes. |
+| `s3` | Set `SCENA_S3_BUCKET`. Use `SCENA_S3_ENDPOINT` for an S3-compatible service. Set `SCENA_S3_REGION` to the bucket's region or `auto` for R2. Use `SCENA_S3_PREFIX` to dedicate a namespace to the instance. Keep HTTPS enabled. `SCENA_S3_ALLOW_HTTP` permits a plain HTTP endpoint for isolated tests. |
+
+Set these variables on the server container or service before starting it.
+On an ephemeral host, use PostgreSQL with database or S3 artifact storage.
+Filesystem storage needs its own persistent mount. Keep bucket credentials
+private and scope them to the configured location.
+
+External storage holds new HTML revisions, canvas images, and screenshot
+context. Existing inline bytes stay readable. Scena pins the external
+location on the first committed external write. Preserve it on restart. Keep the server stopped during recovery. Configure the restored
+database and artifact store, then run `scena hosted verify-artifacts`. Add
+`--data-dir` for SQLite. If the restored location differs, copy the objects
+first and pass `--adopt-location` to verify them and update the pin.
+The [artifact storage guide](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-artifact-storage.md)
+covers deployment, limits, and recovery. Keep the database and artifact
+store from the same backup point. Restore both before opening the recovered
+instance. Verify an older revision, a new revision, a canvas PNG, and an
+attached screenshot. Keep the editable source in its original workspace.
 
 ## Set up a server on a trusted network
 
@@ -85,7 +124,10 @@ Run server checks as the service user. For Compose, use
 `docker compose exec -T scena scena hosted doctor --data-dir /data --json`.
 For Portainer, run `scena hosted doctor --data-dir /data --json` in the
 container console. For Fly.io, run it over SSH with `--data-dir /mnt/scena/data`.
-Use the same console and data directory for bootstrap, backup and restore.
+Use the same console and data directory for SQLite bootstrap, backup and
+restore. On PostgreSQL, omit `--data-dir` and use the server's database
+environment for doctor and bootstrap. Use PostgreSQL tools for database
+backup and restore.
 The Compose examples below apply only to Compose projects.
 
 From the client network run `scena hosted doctor --public-url "https://$APP_HOST" --preview-origin "https://$PREVIEW_HOST" --json`.
@@ -126,8 +168,8 @@ the version that made the backup. Verify the recovered service before routing
 traffic to it.
 
 1. **Identify the running instance.** Record both URLs, access mode, running
-   version, current image digest or build ID, and the data mount. Find the
-   configuration used to deploy it. For Compose, recover the project name,
+   version, current image digest or build ID, database, and artifact location.
+   Find the configuration used to deploy it. For Compose, recover the project name,
    working directory and ordered file list from the running container's labels
    or deployment records. For other platforms, identify the stack, app or
    service that owns the data. If several instances match, use their URLs and
@@ -136,7 +178,9 @@ traffic to it.
 2. **Choose the upgrade and backup path.** Read the release notes for the target
    version. For published images, use the digest in the matching hosting archive.
    For custom deployments, use the build or image the operator approved.
-   Use the guide for the existing deployment. [Private or manual Docker](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-harden.md#back-up-before-an-upgrade) ·
+   For PostgreSQL, use [database backup and credential cleanup](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-postgres.md#back-up-and-restore).
+   For filesystem or S3, use [paired database and artifact recovery](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-artifact-storage.md#back-up-and-restore).
+   For SQLite, use the guide for the existing deployment. [Private or manual Docker](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-harden.md#back-up-before-an-upgrade) ·
    [Authenticated Compose](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-authenticated-hosting.md#upgrade-back-up-or-restore) ·
    [Portainer](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-portainer.md#upgrade-and-recover) ·
    [Fly.io](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-fly.md#upgrade-and-recover).
@@ -152,14 +196,16 @@ traffic to it.
    present. Test sign-in when the isolated instance has its own provider
    configuration. An authenticated restore revokes sessions and credentials.
 4. **Update the existing deployment.** Use its original definition and platform
-   controls to change the image or build. Keep the data mount, access mode and
-   both URLs. Prepare the image before the interruption if the platform allows
-   it. Schedule the restart within the authorized maintenance window. Use
+   controls to change the image or build. Preserve the database, artifact
+   location, access mode, and both URLs. Prepare the image before the
+   interruption if the platform allows it. Schedule the restart within the
+   authorized maintenance window. Use
    `scena update` for the local CLI.
 5. **Verify the live instance or recover it.** Confirm the new version and
-   original data mount. From the client network, use a matching CLI to check
-   both origins with `scena hosted doctor` where supported. If you selected a
-   review, load its preview and check the discussion. For authenticated
+   original storage configuration. From the client network, use a matching
+   CLI to check both origins with `scena hosted doctor` where supported. If you selected a
+   review, load its preview and check the discussion. Open a canvas image
+   and screenshot when external artifact storage is enabled. For authenticated
    hosting, confirm access and test the review event stream with `--review`
    when a CLI login is available. If recovery is needed, stop the failed
    deployment and bring up the previous build from a fresh restore on separate
