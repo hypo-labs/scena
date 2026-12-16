@@ -195,8 +195,21 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
     await expect(content).toHaveCSS('animation-duration', '0.16s')
     await expect(page.getByRole('heading', { name: 'Thread #1: 2. Cut over' })).toBeFocused()
+    const revealStates = page.evaluate(() => new Promise<string[]>(resolve => {
+      const states: string[] = []
+      const observer = new MutationObserver(() => {
+        const state = document.querySelector('[data-reveal-boundary] [role="status"]')?.textContent
+        if (state) states.push(state)
+        if (state === 'Attached') {
+          observer.disconnect()
+          resolve(states)
+        }
+      })
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+    }))
     await page.getByRole('button', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
+    expect(await revealStates).not.toContain('Target unavailable')
     await expect(replicate).toHaveAttribute('aria-pressed', 'true')
     await page.getByRole('button', { name: 'Back to thread' }).click()
     await page.getByRole('button', { name: 'Back to inbox' }).click()
