@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scena
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: scena
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: scena
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 568
+        runAsGroup: 568
+        fsGroup: 568
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: scena
+          image: registry.example.org/scena:postgres-build
+          args: ["--authenticated", "--init-if-empty"]
+          env:
+            - name: SCENA_LISTEN
+              value: 0.0.0.0:8787
+            - name: SCENA_PUBLIC_URL
+              value: https://reviews.example.org
+            - name: SCENA_PREVIEW_ORIGIN
+              value: https://previews.example.org
+            - name: SCENA_AUTH_CONFIG
+              value: /etc/scena/oidc/auth.json
+            - name: SCENA_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: scena-database
+                  key: database-url
+          ports:
+            - name: http
+              containerPort: 8787
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: reviews.example.org
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: oidc
+              mountPath: /etc/scena/oidc
+              readOnly: true
+      volumes:
+        - name: oidc
+          secret:
+            secretName: scena-oidc
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scena
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: scena
+  ports:
+    - name: http
+      port: 8787
+      targetPort: http

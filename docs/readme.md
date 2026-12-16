@@ -11,6 +11,7 @@ Visit the [public documentation](https://scena.marcos.id/docs/) for installation
 | [Deploy Scena](misc/howto-self-host.md) | Choose a host, generate configuration, and check the deployment. |
 | [Hosted review guide](misc/howto-hosted-review.md) | Private-IP setup, two ports, persistent storage, and remote publishing. |
 | [Authenticated hosting](misc/howto-authenticated-hosting.md) | Compose, HTTPS, Google and generic OIDC, bootstrap, access, and recovery. |
+| [Host Scena with PostgreSQL](misc/howto-postgres.md) | External storage, an ephemeral Kubernetes deployment, and database recovery. |
 | [Server security and recovery](misc/howto-harden.md) | Check access, protect secrets, back up and restore a private or authenticated server. |
 | [Hosted login QA](misc/howto-test-hosted-login.md) | Test OIDC, access, and migration in a disposable instance. |
 | [Development and QA](misc/howto-develop-and-test.md) | Checkout skills, browser smoke tests, Rust tests, and QA cleanup. |
