@@ -177,16 +177,11 @@ async fn hosted_admission(State(app): State<HostedApp>, req: Request, next: Next
 
 pub async fn serve_hosted(
     listen: &str,
-    data_dir: &std::path::Path,
+    store: Store,
     public_url: &str,
     preview_origin: &str,
 ) -> Result<()> {
-    let _lock = crate::store::hosted_auth::lock_volume(data_dir, false)?;
-    let app = build_hosted_app(
-        Store::open_hosted(data_dir).await?,
-        public_url,
-        preview_origin,
-    )?;
+    let app = build_hosted_app(store, public_url, preview_origin)?;
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("binding hosted listener on {listen}"))?;

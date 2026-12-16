@@ -551,3 +551,52 @@ async fn private_maintenance_preserves_source_and_refuses_unsafe_destinations() 
     assert!(!local.join("hosted.lock").exists());
     assert!(inspect(&local).await.is_err());
 }
+
+#[tokio::test]
+async fn restored_snapshot_withdraws_public_artifact_links() {
+    use crate::store::hosted_publication;
+    let dir = tempfile::tempdir().unwrap();
+    let active = dir.path().join("active");
+    let copy = dir.path().join("copy");
+    let snapshot = dir.path().join("snapshot");
+    init(&active).await.unwrap();
+    let store = Store::open_protected(&active).await.unwrap();
+    store.init_access().await.unwrap();
+    hosted_publication::install(store.pool()).await.unwrap();
+    let doc = portable::validate_html(
+        b"<!doctype html><html><body>Snapshot</body></html>".to_vec(),
+        "sample.html".into(),
+    )
+    .unwrap();
+    let (id, digest, _, title, _) = store.publish(doc, None, None).await.unwrap();
+    let mut tx = store.access_tx().await.unwrap();
+    let pinned = hosted_publication::pin(&mut tx, &id, &digest, &title)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    let link = pinned.publication.id.parse().unwrap();
+    assert!(
+        hosted_publication::issue_ticket(store.pool(), link)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    backup(&active, &snapshot).await.unwrap();
+    restore(&copy, &snapshot).await.unwrap();
+    let restored = Store::open_protected(&copy).await.unwrap();
+    assert!(
+        hosted_publication::issue_ticket(restored.pool(), link)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        restored
+            .export_html(&id)
+            .await
+            .unwrap()
+            .1
+            .contains("Snapshot")
+    );
+}

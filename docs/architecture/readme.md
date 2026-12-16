@@ -6,7 +6,7 @@ Scena is a Rust application that serves a browser review UI and previews ordinar
 Author and agent
   | edits index.html      | opens review or reads a thread
   v                       v
-Workspace ------------> Rust review service <----> SQLite
+Workspace ------------> Rust review service <----> SQLite or hosted PostgreSQL
             file watch       |                       threads and replies
                              |
                    +---------+----------+
@@ -23,7 +23,7 @@ Workspace ------------> Rust review service <----> SQLite
 | CLI | Clap and Serde | One binary can expose commands such as `scena open` and `scena threads show --json`. The skill can use stable JSON responses. |
 | HTTP server | Axum and Tokio | Serve the SPA, preview, JSON API, and revision events in one process. The CLI and browser use the same review operations. |
 | Review UI | React, TypeScript, Vite, and CSS | The SPA owns navigation, the composer, and review state. Vite builds static assets for the Rust release to serve. |
-| Persistence | SQLite and SQLx | SQLite stores threads, replies, and review metadata in both local and hosted modes. SQLx applies schema migrations. |
+| Persistence | SQLx | SQLite serves local profiles and hosted volumes. A hosted instance can use [PostgreSQL](adr/0014-hosted-postgresql.md) for durable review state. Hosted HTML and PNG bytes can also live in an [external artifact store](adr/0015-hosted-artifact-storage.md). |
 | Changes | Notify, a short debounce, and SSE | Watch the directory to catch file replacement on save. Tell open reviews about the new revision and let them fetch the current state. |
 | Preview response | HTML rewriting with `lol_html` | Add the browser bridge to the response while preserving the original artifact bytes on disk. |
 
@@ -31,7 +31,7 @@ The local artifact is one self-contained `index.html` with CSS and optional Java
 
 ## Collaborative canvases
 
-A board places multiple reviews on the same surface. SQLite holds the layout, annotations and canvas discussions. Each preview retains its own revision and isolation boundary. The CLI can capture the composed region, including freehand marks. See [ADR 0013](adr/0013-collaborative-canvas.md) and the [canvas guide](../misc/howto-canvas.md).
+A board places multiple reviews on the same surface. The database holds the layout, annotations and canvas discussions. Each preview retains its own revision and isolation boundary. The CLI can capture the composed region, including freehand marks. See [ADR 0013](adr/0013-collaborative-canvas.md) and the [canvas guide](../misc/howto-canvas.md).
 
 ## Preview and revision
 
@@ -65,7 +65,7 @@ The service assigns message attribution from the write channel and credential. L
 | --- | --- | --- |
 | **Local** | The author starts Scena on their computer and opens the review in a browser. File saves drive preview updates. | Editable files in the workspace. Threads and review metadata in local app data. |
 | **Peer link** | The same process adds a guest listener for a specific review. A tunnel forwards that listener. A revocable invite grants view and comment access while the author’s instance runs. The owner session and CLI stay on the private interface. | The author’s machine remains responsible for the review and its comments. |
-| **Team instance** | One server keeps published reviews available when the author is offline. Trusted-network hosting grants access through network reachability. Authenticated hosting adds OIDC and roles. | The author keeps the editable source. The server stores published revisions and shared threads on a persistent volume. |
+| **Team instance** | One server keeps published reviews available when the author is offline. Trusted-network hosting grants access through network reachability. Authenticated hosting adds OIDC and roles. | The author keeps the editable source. The server stores shared review state on a SQLite volume or in [external PostgreSQL](../misc/howto-postgres.md). Published bytes use the [configured artifact store](../misc/howto-artifact-storage.md). |
 
 One server owns the state of each review. The same preview, revision, and thread operations carry across modes. Hosted mode serves executable HTML from a dedicated preview origin.
 

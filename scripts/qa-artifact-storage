@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""Exercise hosted artifact storage with PostgreSQL, a filesystem volume, and MinIO.
+
+Requires Python 3.10 and Docker. Run with --image IMAGE to reuse a checkout
+image. The drill creates disposable containers and volumes on an internal
+network, with no published ports.
+"""
+
+import argparse
+import base64
+from contextlib import contextmanager, ExitStack
+from hashlib import sha256
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+from time import monotonic
+from uuid import uuid4
+
+
+# Reuse the same HTTP client and hosted recovery fixture as the PostgreSQL drill.
+loader = SourceFileLoader("qa_postgres", str(Path(__file__).with_name("qa-postgres")))
+qa = module_from_spec(spec_from_loader(loader.name, loader))
+sys.dont_write_bytecode = True
+loader.exec_module(qa)
+
+MINIO_IMAGE = "cgr.dev/chainguard/minio@sha256:28f164c066f5ed71e8735361910308da83c38782dd239e9a1218f515063a4f9c"
+BUCKET = "scena"
+PREFIX = "qa/objects"
+ARTIFACT_DIR = "/data/artifacts"
+SCREENSHOT = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4"
+    "AAAAGXRFWHRDb21tZW50AENhbnZhcyBzY3JlZW5zaG90rCQDhgAAAABJRU5ErkJggg=="
+)
+
+
+def check_payload_rows(query, fixture, external):
+    expected = {
+        ("revision", revision["revision"], *payload_row(html.encode(), external))
+        for revision, html in zip(fixture[:2], (qa.HTML_V1, qa.HTML_V2), strict=True)
+    }
+    expected.add(("image", fixture[5], *payload_row(qa.PNG, external)))
+    context_digest = sha256(SCREENSHOT).hexdigest() if external else ""
+    expected.add(("context", context_digest, *payload_row(SCREENSHOT, external)))
+    rows = query("""
+        SELECT 'revision', digest, encode(html,'hex'), external_size FROM revisions
+        UNION ALL
+        SELECT 'image', digest, encode(png,'hex'), external_size FROM board_images
+        UNION ALL
+        SELECT 'context', external_digest, encode(png,'hex'), external_size FROM board_context;
+    """).splitlines()
+    qa.require(len(rows) == len(expected) and {tuple(row.split("|")) for row in rows} == expected,
+               "PostgreSQL payload rows do not match the configured storage backend")
+    pins = query("SELECT count(*) FROM artifact_storage;")
+    qa.require(pins == str(int(external)), "Wrong number of storage location pins")
+
+
+def payload_row(payload, external):
+    if external:
+        return "", str(len(payload))
+    return payload.hex(), ""
+
+
+def exercise_faults(http, fixture, remove_object, put_object, outage):
+    first, current, _, _, canvas, image, _ = fixture
+    review = f"/api/reviews/{first['review_id']}"
+    export = f"{review}/export"
+    preview = http.json(review)["preview"]
+    board = f"/api/boards/{canvas['id']}"
+    images_url = f"{board}/images"
+    image_url = f"{images_url}/{image}"
+    screenshot_url = f"{board}/context/discussion"
+    screenshot_digest = sha256(SCREENSHOT).hexdigest()
+    html = qa.HTML_V2.encode()
+
+    with qa.timed("Reject missing HTML, canvas images, and context screenshots"):
+        for digest, payload, urls in (
+            (current["revision"], html, (export, preview)),
+            (image, qa.PNG, (image_url,)),
+            (screenshot_digest, SCREENSHOT, (screenshot_url,)),
+        ):
+            remove_object(digest)
+            for url in urls:
+                http.request(url, expected_status=500)
+            put_object(digest, payload)
+
+    with qa.timed("Reject same-length corruption and preserve immutable objects"):
+        put_object(current["revision"], html.replace(b"Updated", b"Damaged"))
+        http.request(export, expected_status=500)
+        http.request(preview, expected_status=500)
+        put_object(current["revision"], html)
+        retry = json.loads(http.request(images_url, qa.PNG, "image/png"))
+        qa.require(retry["image"] == image, "Retry changed the canvas image digest")
+        put_object(image, qa.PNG[:-1] + b"\0")
+        http.request(image_url, expected_status=500)
+        http.request(images_url, qa.PNG, "image/png", expected_status=500)
+        http.request(image_url, expected_status=500)
+        put_object(image, qa.PNG)
+
+    with qa.timed("Fail reads and publication while the artifact backend is unavailable"):
+        attempted = json.dumps({"html": qa.HTML_TEMPLATE.format("Unstored revision"),
+                                "review": first["review_id"]}).encode()
+        with outage():
+            for url in (export, preview, image_url, screenshot_url):
+                http.request(url, expected_status=500)
+            http.request("/api/publish", attempted, expected_status=500)
+
+
+def run(image):
+    run_id = f"scena-qa-artifacts-{uuid4().hex[:12]}"
+    app = f"{run_id}-app"
+    db = f"{run_id}-db"
+    minio = f"{run_id}-minio"
+    fs_volume = f"{run_id}-fs"
+    s3_volume = f"{run_id}-s3"
+    pg_secret = uuid4().hex
+    s3_secret = uuid4().hex
+    http = qa.ScenaHTTP(app)
+
+    def sql(database, statement):
+        return qa.docker(
+            "exec", "-i", "-e", "PGPASSWORD", db, "psql", "-h", "127.0.0.1", "-U", "scena",
+            "-XAt", "--set", "ON_ERROR_STOP=1", "-d", database, input=statement.encode(),
+            env={**os.environ, "PGPASSWORD": pg_secret}, capture_output=True,
+        ).stdout.decode().strip()
+
+    def mc(*args, data=None):
+        return qa.docker(
+            "exec", "-i", "-e", "MC_HOST_qa", "-e", "MC_CONFIG_DIR=/tmp/mc", minio,
+            "/usr/bin/mc", *args, input=data, capture_output=True, timeout=15,
+            env={**os.environ, "MC_HOST_qa": f"http://scena:{s3_secret}@127.0.0.1:9000"},
+        )
+
+    def fs(*args, data=None):
+        return qa.docker("exec", "-i", app, *args, input=data, capture_output=True)
+
+    @contextmanager
+    def fs_outage():
+        fs("chmod", "000", f"{ARTIFACT_DIR}/sha256")
+        try:
+            yield
+        finally:
+            fs("chmod", "700", f"{ARTIFACT_DIR}/sha256")
+
+    @contextmanager
+    def s3_outage():
+        qa.docker("stop", "--time", "5", minio, stdout=subprocess.DEVNULL)
+        try:
+            yield
+        finally:
+            qa.docker("start", minio, stdout=subprocess.DEVNULL)
+            qa.wait_for("MinIO", lambda: mc("ls", f"qa/{BUCKET}"))
+
+    def app_options(database, configuration, mount):
+        env = {
+            "SCENA_DATABASE_URL": f"postgresql://scena:{pg_secret}@db:5432/{database}?sslmode=disable",
+            "SCENA_PUBLIC_URL": qa.APP,
+            "SCENA_PREVIEW_ORIGIN": qa.PREVIEW,
+            **configuration,
+        }
+        args = ["--name", app, "--network", run_id, "--read-only", *mount]
+        for name in env:
+            args.extend(["-e", name])
+        return args, {**os.environ, **env}
+
+    def start_app(database, configuration, mount=(), refuse=False):
+        args, env = app_options(database, configuration, mount)
+        qa.docker("run", "-d", *args, image, env=env, stdout=subprocess.DEVNULL)
+        if refuse:
+            status = qa.docker("wait", app, capture_output=True, timeout=20).stdout.strip()
+            logs = qa.docker("logs", app, capture_output=True)
+            qa.require(status != b"0" and b"artifact storage differs" in logs.stdout + logs.stderr,
+                       "Scena did not refuse the changed artifact storage configuration")
+            qa.docker("rm", "-fv", app, stdout=subprocess.DEVNULL)
+        else:
+            qa.wait_for("Scena", lambda: http.request("/readyz"))
+
+    def verify_offline(database, configuration, mount, wrong_location):
+        previous = sql(database, "SELECT location FROM artifact_storage WHERE id=1;")
+        args, env = app_options(database, configuration | wrong_location, mount)
+        command = ["docker", "run", "--rm", *args, "--entrypoint", "scena", image,
+                   "hosted", "verify-artifacts"]
+        failed = subprocess.run([*command, "--adopt-location"], env=env, capture_output=True, timeout=30)
+        qa.require(failed.returncode != 0 and b"cannot verify artifact" in failed.stderr,
+                   "Offline verification did not reject a location with missing objects")
+        qa.require(sql(database, "SELECT location FROM artifact_storage WHERE id=1;") == previous,
+                   "Failed adoption changed the recorded location")
+        args, env = app_options(database, configuration, mount)
+        verified = qa.docker("run", "--rm", *args, "--entrypoint", "scena", image,
+                             "hosted", "verify-artifacts", env=env, capture_output=True, timeout=30)
+        qa.require(b"Verified 4 external artifact objects." in verified.stdout,
+                   "Offline verification did not check all four objects")
+
+    def verify(database, fixture, external):
+        qa.verify(http, fixture)
+        board = f"/api/boards/{fixture[4]['id']}"
+        qa.require(http.json(board)["screenshots"] == ["discussion"], "Screenshot link changed")
+        qa.require(http.request(f"{board}/context/discussion") == SCREENSHOT, "Screenshot bytes changed")
+        check_payload_rows(lambda statement: sql(database, statement), fixture, external)
+
+    def run_mode(mode):
+        database = f"artifacts_{mode}"
+        sql("postgres", f"CREATE DATABASE {database} TEMPLATE template0;")
+        # Unset SCENA_ARTIFACT_STORAGE to exercise the shipped database default.
+        configuration = {}
+        mount = ()
+        if mode == "filesystem":
+            mount = ("-v", f"{fs_volume}:/data")
+            configuration = {"SCENA_ARTIFACT_STORAGE": "filesystem", "SCENA_ARTIFACT_DIR": ARTIFACT_DIR}
+        elif mode == "s3":
+            configuration = {
+                "SCENA_ARTIFACT_STORAGE": "s3",
+                "SCENA_S3_BUCKET": BUCKET,
+                "SCENA_S3_ENDPOINT": "http://minio:9000",
+                "SCENA_S3_REGION": "auto",
+                "SCENA_S3_PREFIX": PREFIX,
+                "SCENA_S3_ALLOW_HTTP": "true",
+                "AWS_ACCESS_KEY_ID": "scena",
+                "AWS_SECRET_ACCESS_KEY": s3_secret,
+            }
+        external = mode != "database"
+
+        with qa.timed(f"Publish and verify data using {mode} storage"):
+            start_app(database, configuration, mount)
+            fixture = qa.seed(http, screenshot=SCREENSHOT)
+            verify(database, fixture, external)
+
+        with qa.timed(f"Replace the Scena container using {mode} storage"):
+            qa.docker("rm", "-fv", app, stdout=subprocess.DEVNULL)
+            if external:
+                start_app(database, {"SCENA_ARTIFACT_STORAGE": "database"}, refuse=True)
+                wrong_location = ({"SCENA_ARTIFACT_DIR": f"{ARTIFACT_DIR}-other"} if mode == "filesystem"
+                                  else {"SCENA_S3_PREFIX": f"{PREFIX}-other"})
+                start_app(database, configuration | wrong_location, mount, refuse=True)
+                verify_offline(database, configuration, mount, wrong_location)
+            start_app(database, configuration, mount)
+            verify(database, fixture, external)
+
+        if mode == "filesystem":
+            exercise_faults(
+                http, fixture,
+                lambda digest: fs("rm", f"{ARTIFACT_DIR}/sha256/{digest}"),
+                lambda digest, data: fs("sh", "-c", 'umask 077 && cat > "$1"', "sh",
+                                        f"{ARTIFACT_DIR}/sha256/{digest}", data=data),
+                fs_outage,
+            )
+        elif mode == "s3":
+            exercise_faults(
+                http, fixture,
+                lambda digest: mc("rm", f"qa/{BUCKET}/{PREFIX}/sha256/{digest}"),
+                lambda digest, data: mc("pipe", f"qa/{BUCKET}/{PREFIX}/sha256/{digest}", data=data),
+                s3_outage,
+            )
+        verify(database, fixture, external)
+        qa.docker("rm", "-fv", app, stdout=subprocess.DEVNULL)
+
+    with ExitStack() as resources:
+        if image is None:
+            image = f"{run_id}:checkout"
+            resources.callback(qa.cleanup, "image", "rm", image)
+            with qa.timed("Build the checkout image"):
+                qa.docker("build", "--tag", image, ".")
+        qa.docker("network", "create", "--internal", run_id, stdout=subprocess.DEVNULL)
+        resources.callback(qa.cleanup, "network", "rm", run_id)
+        for volume in (fs_volume, s3_volume):
+            qa.docker("volume", "create", volume, stdout=subprocess.DEVNULL)
+            resources.callback(qa.cleanup, "volume", "rm", volume)
+        for container in (db, minio, app):
+            resources.callback(qa.cleanup, "rm", "-fv", container)
+        try:
+            with qa.timed("Start disposable PostgreSQL and MinIO"):
+                qa.docker("run", "-d", "--name", db, "--network", run_id, "--network-alias", "db",
+                          "-e", "POSTGRES_USER=scena", "-e", "POSTGRES_PASSWORD", qa.PG_IMAGE,
+                          env={**os.environ, "POSTGRES_PASSWORD": pg_secret}, stdout=subprocess.DEVNULL)
+                qa.docker("run", "-d", "--name", minio, "--network", run_id, "--network-alias", "minio",
+                          "-v", f"{s3_volume}:/data", "-e", "MINIO_ROOT_USER=scena",
+                          "-e", "MINIO_ROOT_PASSWORD", MINIO_IMAGE, "server", "/data",
+                          env={**os.environ, "MINIO_ROOT_PASSWORD": s3_secret}, stdout=subprocess.DEVNULL)
+                qa.wait_for("PostgreSQL", lambda: sql("postgres", "SELECT 1;"))
+                qa.wait_for("MinIO", lambda: mc("ls", "qa"))
+                mc("mb", f"qa/{BUCKET}")
+            for mode in ("database", "filesystem", "s3"):
+                run_mode(mode)
+        except Exception:
+            for container in (app, db, minio):
+                subprocess.run(["docker", "logs", "--tail", "30", container], check=False)
+            raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--image", help="Use a local image built from the checkout")
+    args = parser.parse_args()
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    start = monotonic()
+    try:
+        run(args.image)
+    except KeyboardInterrupt:
+        return 130
+    except subprocess.CalledProcessError as error:
+        for output in (error.stderr, error.stdout):
+            if output:
+                print(output.decode(errors="replace") if isinstance(output, bytes) else output,
+                      file=sys.stderr)
+        print(f"Docker command failed with exit code {error.returncode}", file=sys.stderr)
+        return 1
+    except (OSError, RuntimeError, KeyError, ValueError, subprocess.TimeoutExpired) as error:
+        print(f"Artifact storage QA failed: {error}", file=sys.stderr)
+        return 1
+    print(f"Artifact storage QA passed in {monotonic() - start:.1f}s")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

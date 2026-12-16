@@ -1,7 +1,7 @@
 use super::StoreError;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{AnyConnection, AnyPool};
 use uuid::Uuid;
 
 const SCHEMA: &str = "
@@ -26,8 +26,8 @@ ON hosted_public_tickets(expires_at);
 CREATE INDEX IF NOT EXISTS hosted_public_ticket_owner
 ON hosted_public_tickets(publication);";
 
-pub(crate) async fn install(pool: &SqlitePool) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin().await?;
+pub(crate) async fn install(pool: &AnyPool) -> Result<(), sqlx::Error> {
+    let mut tx = super::backend::write(pool).await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM hosted_public_tickets")
         .execute(&mut *tx)
@@ -60,12 +60,12 @@ impl Publication {
 }
 
 pub(crate) async fn current(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     review: &str,
 ) -> Result<Option<Publication>, sqlx::Error> {
     sqlx::query_as(
         "SELECT id, revision, title FROM hosted_publications
-         WHERE review = ? AND withdrawn_at IS NULL",
+         WHERE review = $1 AND withdrawn_at IS NULL",
     )
     .bind(review)
     .fetch_optional(conn)
@@ -81,7 +81,7 @@ pub(crate) struct Pinned {
 }
 
 pub(crate) async fn pin(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     review: &str,
     revision: &str,
     approved_title: &str,
@@ -101,8 +101,8 @@ pub(crate) async fn pin(
     // an editor publishes another revision or changes the title.
     let record: Option<(String, String)> = sqlx::query_as(
         "SELECT artifact, COALESCE(title, 'Untitled artifact')
-         FROM registrations WHERE review = ? AND revision = ?
-         AND COALESCE(title, 'Untitled artifact') = ?",
+         FROM registrations WHERE review = $1 AND revision = $2
+         AND COALESCE(title, 'Untitled artifact') = $3",
     )
     .bind(review)
     .bind(revision)
@@ -117,7 +117,7 @@ pub(crate) async fn pin(
     let id = Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO hosted_publications(id, review, artifact, revision, title)
-         VALUES (?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(&id)
     .bind(review)
@@ -138,18 +138,18 @@ pub(crate) async fn pin(
 }
 
 pub(crate) async fn withdraw(
-    conn: &mut SqliteConnection,
+    conn: &mut AnyConnection,
     review: &str,
 ) -> Result<Option<String>, sqlx::Error> {
     let id: Option<String> = sqlx::query_scalar(
         "UPDATE hosted_publications SET withdrawn_at = unixepoch()
-         WHERE review = ? AND withdrawn_at IS NULL RETURNING id",
+         WHERE review = $1 AND withdrawn_at IS NULL RETURNING id",
     )
     .bind(review)
     .fetch_optional(&mut *conn)
     .await?;
     if let Some(id) = &id {
-        sqlx::query("DELETE FROM hosted_public_tickets WHERE publication = ?")
+        sqlx::query("DELETE FROM hosted_public_tickets WHERE publication = $1")
             .bind(id)
             .execute(conn)
             .await?;
@@ -162,13 +162,13 @@ fn digest(ticket: &str) -> String {
 }
 
 pub(crate) async fn issue_ticket(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     publication: Uuid,
 ) -> Result<Option<(String, String)>, StoreError> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = super::backend::write(pool).await?;
     let publication = publication.to_string();
     let title: Option<String> = sqlx::query_scalar(
-        "SELECT title FROM hosted_publications WHERE id = ? AND withdrawn_at IS NULL",
+        "SELECT title FROM hosted_publications WHERE id = $1 AND withdrawn_at IS NULL",
     )
     .bind(&publication)
     .fetch_optional(&mut *tx)
@@ -182,7 +182,7 @@ pub(crate) async fn issue_ticket(
     let ticket = Uuid::new_v4().simple().to_string();
     let issued = sqlx::query(
         "INSERT INTO hosted_public_tickets(digest, publication, expires_at)
-         SELECT ?, ?, unixepoch() + 30
+         SELECT $1, $2, unixepoch() + 30
          WHERE (SELECT count(*) FROM hosted_public_tickets) < 2048",
     )
     .bind(digest(&ticket))
@@ -197,15 +197,15 @@ pub(crate) async fn issue_ticket(
 }
 
 pub(crate) async fn redeem_ticket(
-    pool: &SqlitePool,
+    pool: &AnyPool,
     publication: Uuid,
     ticket: Uuid,
-) -> Result<Option<Vec<u8>>, sqlx::Error> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+) -> Result<Option<(Vec<u8>, String, Option<i64>)>, sqlx::Error> {
+    let mut tx = super::backend::write(pool).await?;
     let publication = publication.to_string();
     let consumed = sqlx::query(
         "DELETE FROM hosted_public_tickets
-         WHERE digest = ? AND publication = ? AND expires_at > unixepoch()",
+         WHERE digest = $1 AND publication = $2 AND expires_at > unixepoch()",
     )
     .bind(digest(&ticket.simple().to_string()))
     .bind(&publication)
@@ -214,10 +214,10 @@ pub(crate) async fn redeem_ticket(
     if consumed.rows_affected() != 1 {
         return Ok(None);
     }
-    let html = sqlx::query_scalar(
-        "SELECT r.html FROM hosted_publications p
+    let html = sqlx::query_as(
+        "SELECT r.html,r.digest,r.external_size FROM hosted_publications p
          JOIN revisions r ON r.artifact = p.artifact AND r.digest = p.revision
-         WHERE p.id = ? AND p.withdrawn_at IS NULL",
+         WHERE p.id = $1 AND p.withdrawn_at IS NULL",
     )
     .bind(publication)
     .fetch_optional(&mut *tx)
@@ -232,7 +232,8 @@ mod tests {
 
     #[tokio::test]
     async fn pin_survives_new_revision_and_withdrawal_blocks_outstanding_ticket() {
-        let db = sqlx::sqlite::SqlitePoolOptions::new()
+        sqlx::any::install_default_drivers();
+        let db = sqlx::any::AnyPoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
             .await
@@ -242,10 +243,10 @@ mod tests {
                  artifact TEXT PRIMARY KEY, review TEXT UNIQUE, revision TEXT, title TEXT
              );
              CREATE TABLE revisions(
-                 artifact TEXT, digest TEXT, html BLOB, PRIMARY KEY (artifact, digest)
+                 artifact TEXT, digest TEXT, html BLOB, external_size BIGINT, PRIMARY KEY (artifact, digest)
              );
              INSERT INTO registrations VALUES ('artifact', 'review', 'a', 'Approved title');
-             INSERT INTO revisions VALUES ('artifact', 'a', X'41'), ('artifact', 'b', X'42'),
+             INSERT INTO revisions(artifact,digest,html) VALUES ('artifact', 'a', X'41'), ('artifact', 'b', X'42'),
                                           ('artifact', 'c', X'43');",
         )
         .execute(&db)
@@ -253,7 +254,7 @@ mod tests {
         .unwrap();
         install(&db).await.unwrap();
 
-        let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let mut tx = db.begin().await.unwrap();
         assert!(
             pin(&mut tx, "review", "a", "Stale title")
                 .await
@@ -275,14 +276,14 @@ mod tests {
         tx.commit().await.unwrap();
 
         for (revision, title) in [("b", "Reviewed title"), ("c", "Internal title")] {
-            sqlx::query("UPDATE registrations SET revision = ?, title = ?")
+            sqlx::query("UPDATE registrations SET revision = $1, title = $2")
                 .bind(revision)
                 .bind(title)
                 .execute(&db)
                 .await
                 .unwrap();
         }
-        let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let mut tx = db.begin().await.unwrap();
         assert!(
             pin(&mut tx, "review", "b", "Reviewed title")
                 .await
@@ -303,12 +304,12 @@ mod tests {
             redeem_ticket(&db, id, ticket)
         );
         let results = [first.unwrap(), second.unwrap()];
-        assert!(results.contains(&Some(b"A".to_vec())));
+        assert!(results.contains(&Some((b"A".to_vec(), "a".into(), None))));
         assert!(results.contains(&None));
 
         let (_, pending) = issue_ticket(&db, id).await.unwrap().unwrap();
         let pending = Uuid::parse_str(&pending).unwrap();
-        let mut tx = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let mut tx = db.begin().await.unwrap();
         assert_eq!(withdraw(&mut tx, "review").await.unwrap(), Some(public.id));
         tx.commit().await.unwrap();
         assert!(issue_ticket(&db, id).await.unwrap().is_none());

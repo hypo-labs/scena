@@ -56,7 +56,10 @@ that the reader can open the intended review and post a comment if allowed.
 
 ## Record the running configuration
 
-Plan a maintenance window before changing the server. Reviews live in the data directory. The image and the author's local files are separate.
+Plan a maintenance window before changing the server. Record the database
+and artifact backend. For filesystem or S3, also record the pinned location
+and use the [paired recovery procedure](howto-artifact-storage.md#back-up-and-restore).
+Keep the image reference, OIDC configuration, and author source files separately.
 
 For a [private-IP Compose deployment](howto-hosted-review.md), keep a copy of
 `compose.yaml`. It contains the image reference, project name, and both
@@ -73,6 +76,10 @@ For the manual Docker example, the container is `scena-hosted` and the
 volume is `scena-data`. Save any reverse proxy configuration separately.
 
 ## Back up before an upgrade
+
+The commands below back up SQLite. For PostgreSQL, see
+[PostgreSQL backup and restore](howto-postgres.md#back-up-and-restore).
+For external artifact storage, back up the artifact location as well.
 
 Keep the Compose project, original image digest and volume name. A restart
 test checks persistence. A recovery test needs a separate copy of the data.

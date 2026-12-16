@@ -3,10 +3,7 @@ use anyhow::{Context, Result, ensure};
 use rustix::fs::{FlockOperation, OFlags, flock};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{
-    FromRow, Sqlite, SqlitePool, Transaction,
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
-};
+use sqlx::{Any, AnyPool, FromRow, SqlitePool, Transaction, sqlite::SqliteConnectOptions};
 use std::{
     fs::{File, OpenOptions},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
@@ -59,18 +56,36 @@ pub(crate) enum PendingLogin<T> {
     AtCapacity { retry_after: i64 },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
-#[sqlx(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CredentialKind {
     Browser,
     Cli,
     Automation,
 }
 
+impl CredentialKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Browser => "browser",
+            Self::Cli => "cli",
+            Self::Automation => "automation",
+        }
+    }
+}
+impl TryFrom<String> for CredentialKind {
+    type Error = std::io::Error;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        [Self::Browser, Self::Cli, Self::Automation]
+            .into_iter()
+            .find(|kind| kind.name() == value)
+            .ok_or_else(|| std::io::Error::other("unknown credential kind"))
+    }
+}
 #[derive(Clone, FromRow)]
 pub(crate) struct Principal {
     pub user_id: String,
     pub credential_id: String,
+    #[sqlx(try_from = "String")]
     pub kind: CredentialKind,
     pub expires_at: i64,
     #[sqlx(skip)]
@@ -89,6 +104,7 @@ pub(crate) struct HostedUser {
     #[serde(rename = "name")]
     pub display_name: String,
     pub email: Option<String>,
+    #[sqlx(try_from = "super::backend::Flag")]
     pub instance_admin: bool,
 }
 
@@ -175,15 +191,15 @@ fn require_protected_directory(directory: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn database_mode(pool: &SqlitePool) -> Result<String> {
+async fn database_mode(pool: &AnyPool) -> Result<String> {
     sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id = 1")
         .fetch_one(pool)
         .await
         .context("database has no Scena hosted storage marker")
 }
 
-async fn snapshot(pool: &SqlitePool, destination: &Path) -> Result<()> {
-    sqlx::query("VACUUM INTO ?")
+async fn snapshot(pool: &AnyPool, destination: &Path) -> Result<()> {
+    sqlx::query("VACUUM INTO $1")
         .bind(
             destination
                 .to_str()
@@ -200,7 +216,7 @@ fn backup_parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-async fn write_backup(pool: &SqlitePool, destination: &Path) -> Result<()> {
+async fn write_backup(pool: &AnyPool, destination: &Path) -> Result<()> {
     // SQLite sidecar names also collide on case-insensitive volumes.
     let name = destination
         .as_os_str()
@@ -274,12 +290,7 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
         .context("migrate requires an existing trusted hosted database; use scena hosted init for a new volume")?;
     let _lock = lock_volume(directory, true)?;
     require_protected_directory(directory)?;
-    let store = Store(
-        SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await?,
-    );
+    let store = Store(super::backend::sqlite(options).await?, Default::default());
     let mode = database_mode(&store.0).await?;
     ensure!(
         mode == "hosted",
@@ -302,14 +313,14 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
     .await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
     let organization_id = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO hosted_organizations(id, name) VALUES (?, ?)")
+    sqlx::query("INSERT INTO hosted_organizations(id, name) VALUES ($1, $2)")
         .bind(&organization_id)
         .bind(organization)
         .execute(&mut *tx)
         .await?;
     sqlx::query(
         "INSERT INTO hosted_migrated_artifacts(artifact, organization_id)
-        SELECT artifact, ? FROM registrations",
+        SELECT artifact, $1 FROM registrations",
     )
     .bind(&organization_id)
     .execute(&mut *tx)
@@ -322,7 +333,7 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
     )
     .execute(&mut *tx)
     .await?;
-    sqlx::query("UPDATE boards SET org_id=? WHERE org_id IS NULL")
+    sqlx::query("UPDATE boards SET org_id=$1 WHERE org_id IS NULL")
         .bind(&organization_id)
         .execute(&mut *tx)
         .await?;
@@ -350,7 +361,7 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
     let temp = NamedTempFile::new_in(directory)?;
     snapshot(&source, temp.path()).await?;
     source.close().await;
-    if mode == HostedMode::Authenticated {
+    {
         let staged = SqlitePool::connect_with(
             SqliteConnectOptions::new()
                 .filename(temp.path())
@@ -358,14 +369,47 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
         )
         .await?;
         let mut tx = staged.begin_with("BEGIN IMMEDIATE").await?;
-        sqlx::raw_sql(
-            "UPDATE hosted_credentials SET revoked_at = coalesce(revoked_at, unixepoch());
+        if mode == HostedMode::Authenticated {
+            sqlx::raw_sql(
+                "UPDATE hosted_credentials SET revoked_at = coalesce(revoked_at, unixepoch());
             DELETE FROM hosted_cli_login;
             DELETE FROM hosted_oidc_login;
             DELETE FROM hosted_bootstrap;",
-        )
-        .execute(&mut *tx)
-        .await?;
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        // Older snapshots can predate one or more link and access tables.
+        for (table, cleanup) in [
+            (
+                "invites",
+                "UPDATE invites SET revoked_at=coalesce(revoked_at,unixepoch()), session_hash=NULL",
+            ),
+            (
+                "access_invitations",
+                "UPDATE access_invitations SET revoked=1 WHERE revoked=0",
+            ),
+            (
+                "access_preview_tickets",
+                "DELETE FROM access_preview_tickets",
+            ),
+            ("access_observations", "DELETE FROM access_observations"),
+            ("hosted_public_tickets", "DELETE FROM hosted_public_tickets"),
+            (
+                "hosted_publications",
+                "UPDATE hosted_publications SET withdrawn_at=unixepoch() WHERE withdrawn_at IS NULL",
+            ),
+        ] {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)",
+            )
+            .bind(table)
+            .fetch_one(&mut *tx)
+            .await?;
+            if exists {
+                sqlx::query(cleanup).execute(&mut *tx).await?;
+            }
+        }
         tx.commit().await?;
         staged.close().await;
     }
@@ -390,38 +434,36 @@ fn require_empty_restore_directory(directory: &Path) -> Result<()> {
 }
 
 impl Store {
-    pub(crate) fn pool(&self) -> &SqlitePool {
+    pub(crate) fn pool(&self) -> &AnyPool {
         &self.0
     }
 
     pub(crate) async fn open_protected(directory: &Path) -> Result<Self> {
         Self::hosted_directory(directory)?;
         require_protected_directory(directory)?;
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                Self::database_options(directory, false)
-                    .context("initialize the volume with scena hosted init or convert it with scena hosted migrate")?,
-            )
-            .await?;
+        let pool = super::backend::sqlite(Self::database_options(directory, false).context(
+            "initialize the volume with scena hosted init or convert it with scena hosted migrate",
+        )?)
+        .await?;
         let stored_mode = database_mode(&pool).await?;
         ensure!(
             stored_mode == AUTHENTICATED,
             "refusing to open {stored_mode} storage in authenticated mode; run scena hosted migrate first"
         );
-        Ok(Self(pool))
+        Ok(Self(pool, Default::default()))
     }
 
     pub(crate) async fn issue_bootstrap(&self) -> Result<String> {
         let token = random_token()?;
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
-        let bootstrapped: bool = sqlx::query_scalar(
+        let mut tx = super::backend::write(&self.0).await?;
+        let bootstrapped: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
             "SELECT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)",
         )
         .fetch_one(&mut *tx)
-        .await?;
+        .await?
+        .0;
         ensure!(!bootstrapped, "instance administrator is already assigned");
-        sqlx::query("INSERT INTO hosted_bootstrap(id, digest, expires_at) VALUES (1, ?, unixepoch() + ?)
+        sqlx::query("INSERT INTO hosted_bootstrap(id, digest, expires_at) VALUES (1, $1, unixepoch() + $2)
             ON CONFLICT(id) DO UPDATE SET digest = excluded.digest, expires_at = excluded.expires_at")
             .bind(digest("bootstrap", &token)).bind(LOGIN_TTL).execute(&mut *tx).await?;
         tx.commit().await?;
@@ -433,17 +475,17 @@ impl Store {
         principal: &Principal,
         token: &str,
     ) -> Result<bool, sqlx::Error> {
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
-        let deleted = sqlx::query("DELETE FROM hosted_bootstrap WHERE id = 1 AND digest = ? AND expires_at > unixepoch()
+        let mut tx = super::backend::write(&self.0).await?;
+        let deleted = sqlx::query("DELETE FROM hosted_bootstrap WHERE id = 1 AND digest = $1 AND expires_at > unixepoch()
             AND NOT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)
-            AND EXISTS(SELECT 1 FROM hosted_credentials WHERE id = ? AND user_id = ? AND kind = 'browser'
+            AND EXISTS(SELECT 1 FROM hosted_credentials WHERE id = $2 AND user_id = $3 AND kind = 'browser'
                 AND revoked_at IS NULL AND expires_at > unixepoch())")
             .bind(digest("bootstrap", token)).bind(&principal.credential_id).bind(&principal.user_id)
             .execute(&mut *tx).await?;
         if deleted.rows_affected() == 0 {
             return Ok(false);
         }
-        sqlx::query("UPDATE hosted_users SET instance_admin = 1 WHERE id = ?")
+        sqlx::query("UPDATE hosted_users SET instance_admin = 1 WHERE id = $1")
             .bind(&principal.user_id)
             .execute(&mut *tx)
             .await?;
@@ -458,19 +500,24 @@ impl Store {
         provider: &str,
         login: &Login,
     ) -> Result<PendingLogin<()>, sqlx::Error> {
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = super::backend::write(&self.0).await?;
         sqlx::query("DELETE FROM hosted_oidc_login WHERE expires_at <= unixepoch()")
             .execute(&mut *tx)
             .await?;
         let retry_after: Option<i64> = sqlx::query_scalar(
-            "SELECT max(1, min(expires_at) - unixepoch()) FROM hosted_oidc_login HAVING count(*) >= ?",
-        ).bind(MAX_PENDING_OIDC).fetch_optional(&mut *tx).await?;
+            "SELECT min(expires_at) - unixepoch() FROM hosted_oidc_login HAVING count(*) >= $1",
+        )
+        .bind(MAX_PENDING_OIDC)
+        .fetch_optional(&mut *tx)
+        .await?;
         if let Some(retry_after) = retry_after {
             tx.commit().await?;
-            return Ok(PendingLogin::AtCapacity { retry_after });
+            return Ok(PendingLogin::AtCapacity {
+                retry_after: retry_after.max(1),
+            });
         }
         sqlx::query("INSERT INTO hosted_oidc_login(state_digest, browser_digest, provider, nonce, verifier, return_to, cli_flow, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch() + ?)")
+            VALUES ($1, $2, $3, $4, $5, $6, $7, unixepoch() + $8)")
             .bind(digest("state", state)).bind(digest("browser-flow", browser)).bind(provider)
             .bind(&login.nonce).bind(&login.verifier).bind(&login.return_to).bind(&login.cli_flow)
             .bind(LOGIN_TTL).execute(&mut *tx).await?;
@@ -484,7 +531,7 @@ impl Store {
         browser: &str,
         provider: &str,
     ) -> Result<Option<Login>, sqlx::Error> {
-        sqlx::query_as("DELETE FROM hosted_oidc_login WHERE state_digest = ? AND browser_digest = ? AND provider = ?
+        sqlx::query_as("DELETE FROM hosted_oidc_login WHERE state_digest = $1 AND browser_digest = $2 AND provider = $3
             AND expires_at > unixepoch() RETURNING nonce, verifier, return_to, cli_flow")
             .bind(digest("state", state)).bind(digest("browser-flow", browser)).bind(provider)
             .fetch_optional(&self.0).await
@@ -497,9 +544,9 @@ impl Store {
         old_browser_token: Option<&str>,
     ) -> Result<Option<CompletedLogin>> {
         let token = random_token()?;
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = super::backend::write(&self.0).await?;
         let user_id: String = sqlx::query_scalar("INSERT INTO hosted_users(id, issuer, subject, email, display_name)
-            VALUES (?, ?, ?, ?, ?) ON CONFLICT(issuer, subject) DO UPDATE SET email = excluded.email, display_name = excluded.display_name
+            VALUES ($1, $2, $3, $4, $5) ON CONFLICT(issuer, subject) DO UPDATE SET email = excluded.email, display_name = excluded.display_name
             RETURNING id")
             .bind(Uuid::new_v4().to_string()).bind(identity.issuer).bind(identity.subject)
             .bind(identity.email).bind(identity.display_name).fetch_one(&mut *tx).await?;
@@ -509,8 +556,8 @@ impl Store {
         };
         if let Some(flow) = cli_flow {
             let callback: Option<String> = sqlx::query_scalar(
-                "UPDATE hosted_cli_login SET user_id = ?, code_digest = ?
-                WHERE id = ? AND expires_at > unixepoch() AND user_id IS NULL RETURNING callback",
+                "UPDATE hosted_cli_login SET user_id = $1, code_digest = $2
+                WHERE id = $3 AND expires_at > unixepoch() AND user_id IS NULL RETURNING callback",
             )
             .bind(user_id)
             .bind(digest("cli-code", &token))
@@ -533,7 +580,7 @@ impl Store {
             if let Some(old) = old_browser_token {
                 sqlx::query(
                     "UPDATE hosted_credentials SET revoked_at = unixepoch()
-                    WHERE digest = ? AND kind = 'browser' AND revoked_at IS NULL",
+                    WHERE digest = $1 AND kind = 'browser' AND revoked_at IS NULL",
                 )
                 .bind(credential_digest(old))
                 .execute(&mut *tx)
@@ -555,7 +602,7 @@ impl Store {
         }
         let mut principal: Option<Principal> = sqlx::query_as(
             "SELECT id AS credential_id, user_id, kind, expires_at
-            FROM hosted_credentials WHERE digest = ? AND (kind = 'browser') = ?
+            FROM hosted_credentials WHERE digest = $1 AND (kind = 'browser') = $2
             AND expires_at > unixepoch() AND revoked_at IS NULL",
         )
         .bind(credential_digest(token))
@@ -570,7 +617,7 @@ impl Store {
 
     pub(crate) async fn hosted_user(&self, id: &str) -> Result<HostedUser, sqlx::Error> {
         sqlx::query_as(
-            "SELECT id, email, display_name, instance_admin FROM hosted_users WHERE id = ?",
+            "SELECT id, email, display_name, instance_admin FROM hosted_users WHERE id = $1",
         )
         .bind(id)
         .fetch_one(&self.0)
@@ -578,8 +625,10 @@ impl Store {
     }
 
     pub(crate) async fn revoke_credential(&self, id: &str) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query("UPDATE hosted_credentials SET revoked_at = unixepoch() WHERE id = ? AND revoked_at IS NULL")
-            .bind(id).execute(&self.0).await?;
+        let mut tx = super::backend::write(&self.0).await?;
+        let result = sqlx::query("UPDATE hosted_credentials SET revoked_at = unixepoch() WHERE id = $1 AND revoked_at IS NULL")
+            .bind(id).execute(&mut *tx).await?;
+        tx.commit().await?;
         Ok(result.rows_affected() == 1)
     }
 
@@ -589,26 +638,31 @@ impl Store {
         challenge: &str,
     ) -> Result<PendingLogin<String>> {
         let flow = random_token()?;
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = super::backend::write(&self.0).await?;
         sqlx::query("DELETE FROM hosted_cli_login WHERE expires_at <= unixepoch()")
             .execute(&mut *tx)
             .await?;
         let retry_after: Option<i64> = sqlx::query_scalar(
-            "SELECT max(1, min(expires_at) - unixepoch()) FROM hosted_cli_login HAVING count(*) >= ?",
-        ).bind(MAX_PENDING_CLI).fetch_optional(&mut *tx).await?;
+            "SELECT min(expires_at) - unixepoch() FROM hosted_cli_login HAVING count(*) >= $1",
+        )
+        .bind(MAX_PENDING_CLI)
+        .fetch_optional(&mut *tx)
+        .await?;
         if let Some(retry_after) = retry_after {
             tx.commit().await?;
-            return Ok(PendingLogin::AtCapacity { retry_after });
+            return Ok(PendingLogin::AtCapacity {
+                retry_after: retry_after.max(1),
+            });
         }
-        sqlx::query("INSERT INTO hosted_cli_login(id, callback, challenge, expires_at) VALUES (?, ?, ?, unixepoch() + ?)")
+        sqlx::query("INSERT INTO hosted_cli_login(id, callback, challenge, expires_at) VALUES ($1, $2, $3, unixepoch() + $4)")
             .bind(&flow).bind(callback).bind(challenge).bind(LOGIN_TTL).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(PendingLogin::Created(flow))
     }
 
     pub(crate) async fn cli_login_pending(&self, flow: &str) -> Result<bool, sqlx::Error> {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hosted_cli_login WHERE id = ? AND expires_at > unixepoch() AND user_id IS NULL)")
-            .bind(flow).fetch_one(&self.0).await
+        sqlx::query_scalar::<_,super::backend::Flag>("SELECT EXISTS(SELECT 1 FROM hosted_cli_login WHERE id = $1 AND expires_at > unixepoch() AND user_id IS NULL)")
+            .bind(flow).fetch_one(&self.0).await.map(|v|v.0)
     }
 
     pub(crate) async fn exchange_cli_login(
@@ -618,10 +672,10 @@ impl Store {
         verifier: &str,
     ) -> Result<Option<String>> {
         let token = random_token()?;
-        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let mut tx = super::backend::write(&self.0).await?;
         let user: Option<String> = sqlx::query_scalar(
             "DELETE FROM hosted_cli_login
-            WHERE id = ? AND code_digest = ? AND challenge = ? AND expires_at > unixepoch()
+            WHERE id = $1 AND code_digest = $2 AND challenge = $3 AND expires_at > unixepoch()
             AND user_id IS NOT NULL RETURNING user_id",
         )
         .bind(flow)
@@ -637,14 +691,14 @@ impl Store {
 }
 
 async fn insert_credential(
-    tx: &mut Transaction<'_, Sqlite>,
+    tx: &mut Transaction<'_, Any>,
     user: &str,
     kind: CredentialKind,
     token: &str,
     ttl: i64,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO hosted_credentials(id, user_id, kind, digest, expires_at) VALUES (?, ?, ?, ?, unixepoch() + ?)")
-        .bind(Uuid::new_v4().to_string()).bind(user).bind(kind).bind(credential_digest(token)).bind(ttl)
+    sqlx::query("INSERT INTO hosted_credentials(id, user_id, kind, digest, expires_at) VALUES ($1, $2, $3, $4, unixepoch() + $5)")
+        .bind(Uuid::new_v4().to_string()).bind(user).bind(kind.name()).bind(credential_digest(token)).bind(ttl)
         .execute(&mut **tx).await?;
     Ok(())
 }
@@ -667,7 +721,7 @@ impl HostedMode {
     }
 }
 
-async fn hosted_mode(pool: &SqlitePool) -> Result<HostedMode> {
+async fn hosted_mode(pool: &AnyPool) -> Result<HostedMode> {
     match database_mode(pool).await?.as_str() {
         "hosted" => Ok(HostedMode::Private),
         AUTHENTICATED => Ok(HostedMode::Authenticated),
@@ -716,10 +770,13 @@ pub(crate) async fn inspect(directory: &Path) -> Result<StorageInspection> {
     let integrity = sqlite_integrity(&pool, "PRAGMA quick_check").await;
     let foreign_keys = sqlite_foreign_keys(&pool).await;
     let administrator = if mode == HostedMode::Authenticated {
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)")
-            .fetch_one(&pool)
-            .await
-            .ok()
+        sqlx::query_scalar::<_, super::backend::Flag>(
+            "SELECT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)",
+        )
+        .fetch_one(&pool)
+        .await
+        .ok()
+        .map(|f| f.0)
     } else {
         None
     };
@@ -731,7 +788,7 @@ pub(crate) async fn inspect(directory: &Path) -> Result<StorageInspection> {
     })
 }
 
-async fn backup_pool(path: &Path) -> Result<SqlitePool> {
+async fn backup_pool(path: &Path) -> Result<AnyPool> {
     let metadata = path
         .symlink_metadata()
         .context("Provide a readable Scena SQLite snapshot.")?;
@@ -760,7 +817,7 @@ fn standalone(path: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn check_review_schema(pool: &SqlitePool) -> Result<()> {
+async fn check_review_schema(pool: &AnyPool) -> Result<()> {
     sqlx::query(
         "SELECT registrations.review, revisions.html, threads.body, replies.body
                  FROM registrations, revisions, threads, replies LIMIT 0",
@@ -776,7 +833,7 @@ pub(crate) async fn inspect_backup(path: &Path) -> Result<HostedMode> {
     validate_snapshot(&pool).await
 }
 
-async fn validate_snapshot(pool: &SqlitePool) -> Result<HostedMode> {
+async fn validate_snapshot(pool: &AnyPool) -> Result<HostedMode> {
     let mode = hosted_mode(pool).await?;
     check_review_schema(pool).await?;
     if mode == HostedMode::Authenticated {
@@ -796,24 +853,22 @@ async fn validate_snapshot(pool: &SqlitePool) -> Result<HostedMode> {
     Ok(mode)
 }
 
-async fn inspect_pool(path: &Path, immutable: bool) -> Result<SqlitePool, sqlx::Error> {
-    SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(
-            SqliteConnectOptions::new()
-                .filename(path)
-                .read_only(true)
-                .immutable(immutable),
-        )
-        .await
+async fn inspect_pool(path: &Path, immutable: bool) -> Result<AnyPool, sqlx::Error> {
+    super::backend::sqlite(
+        SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true)
+            .immutable(immutable),
+    )
+    .await
 }
 
-async fn sqlite_integrity(pool: &SqlitePool, statement: &'static str) -> bool {
+async fn sqlite_integrity(pool: &AnyPool, statement: &'static str) -> bool {
     let result: Result<String, _> = sqlx::query_scalar(statement).fetch_one(pool).await;
     matches!(result.as_deref(), Ok("ok"))
 }
 
-async fn sqlite_foreign_keys(pool: &SqlitePool) -> bool {
+async fn sqlite_foreign_keys(pool: &AnyPool) -> bool {
     matches!(
         sqlx::query("PRAGMA foreign_key_check")
             .fetch_optional(pool)

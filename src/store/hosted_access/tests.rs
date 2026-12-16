@@ -1,9 +1,12 @@
+mod database;
+
 use super::*;
 use crate::{portable, store::hosted_auth};
+use database::Database;
 
 struct Fixture {
     store: Store,
-    _dir: tempfile::TempDir,
+    database: Database,
     owner: Principal,
     member: Principal,
     outsider: Principal,
@@ -15,10 +18,10 @@ struct Fixture {
 
 async fn account(store: &Store, name: &str, admin: bool) -> Principal {
     let mut tx = store.access_tx().await.unwrap();
-    sqlx::query("INSERT INTO hosted_users(id,issuer,subject,email,display_name,instance_admin) VALUES(?,'local',?,?,?,?)")
-        .bind(name).bind(name).bind(format!("{name}@example.org")).bind(name).bind(admin).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO hosted_users(id,issuer,subject,email,display_name,instance_admin) VALUES($1,'local',$2,$3,$4,$5)")
+        .bind(name).bind(name).bind(format!("{name}@example.org")).bind(name).bind(i64::from(admin)).execute(&mut *tx).await.unwrap();
     let id = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES(?,?,'browser',?,unixepoch()+3600)")
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'browser',$3,unixepoch()+3600)")
         .bind(&id).bind(name).bind(digest(&id)).execute(&mut *tx).await.unwrap();
     let p = credential(&mut tx, &id).await.unwrap();
     tx.commit().await.unwrap();
@@ -33,19 +36,7 @@ fn doc(text: &str) -> Document {
 }
 impl Fixture {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let volume = dir.path().join("volume");
-        Store::open_hosted(&volume)
-            .await
-            .unwrap()
-            .pool()
-            .close()
-            .await;
-        hosted_auth::migrate(&volume, "Imported", &dir.path().join("backup.sqlite3"))
-            .await
-            .unwrap();
-        let store = Store::open_protected(&volume).await.unwrap();
-        store.init_access().await.unwrap();
+        let (database, store) = Database::new().await;
         let owner = account(&store, "owner", true).await;
         let member = account(&store, "member", false).await;
         let outsider = account(&store, "outsider", false).await;
@@ -63,10 +54,21 @@ impl Fixture {
         create_org(&mut tx, &owner, "Other", "outsider", false)
             .await
             .unwrap();
-        let (id, rev, _, _, _) = publish(&mut tx, &owner, doc("private"), None, None, None)
-            .await
-            .unwrap();
-        let artifact = sqlx::query_scalar("SELECT artifact FROM registrations WHERE review=?")
+        let (id, rev, _, _, _) = publish(
+            &store,
+            &mut tx,
+            &owner,
+            store
+                .prepare_revision(doc("private"), None, None)
+                .await
+                .unwrap(),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        let artifact = sqlx::query_scalar("SELECT artifact FROM registrations WHERE review=$1")
             .bind(&id)
             .fetch_one(&mut *tx)
             .await
@@ -74,7 +76,7 @@ impl Fixture {
         tx.commit().await.unwrap();
         Self {
             store,
-            _dir: dir,
+            database,
             owner,
             member,
             outsider,
@@ -112,13 +114,29 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
         Err(StoreError::Invalid)
     ));
     assert!(matches!(
-        publish(&mut tx, &f.owner, doc("choose"), None, None, None).await,
+        publish(
+            &f.store,
+            &mut tx,
+            &f.owner,
+            f.store
+                .prepare_revision(doc("choose"), None, None)
+                .await
+                .unwrap(),
+            None,
+            None,
+            None
+        )
+        .await,
         Err(StoreError::Invalid)
     ));
     publish(
+        &f.store,
         &mut tx,
         &f.owner,
-        doc("choose"),
+        f.store
+            .prepare_revision(doc("choose"), None, None)
+            .await
+            .unwrap(),
         None,
         None,
         second["id"].as_str(),
@@ -379,7 +397,8 @@ async fn preview_tickets_and_service_credentials_recheck_current_access() {
             .await
             .unwrap()
             .0
-            .contains("private")
+            .windows(7)
+            .any(|w| w == b"private")
     );
     assert!(
         consume_ticket(&mut tx, &f.artifact, &f.rev, token)
@@ -441,9 +460,9 @@ impl Http {
             hosted_access,
             hosted_auth::{HostedAuth, protected_router},
         };
-        let store = Store::open_protected(&f._dir.path().join("volume"))
-            .await
-            .unwrap();
+        let mut store = f.database.open().await;
+        store.1 = f.store.artifacts().clone();
+        store.check_artifacts().await.unwrap();
         let app = HostedAuth::test_app(
             store,
             "https://app.example.org",
@@ -480,8 +499,8 @@ impl Http {
 }
 async fn cli(store: &Store, user: &str) -> String {
     let token = secret();
-    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES(?,?,'cli',?,unixepoch()+600)")
-        .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(&store.0).await.unwrap();
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'cli',$3,unixepoch()+600)")
+        .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(store.pool()).await.unwrap();
     token
 }
 #[tokio::test]
@@ -620,17 +639,21 @@ async fn hosted_thread_deletion_respects_account_ownership_and_management() {
     .await
     .unwrap();
 
-    // Exercise startup on a protected volume created before deletion support.
-    sqlx::raw_sql(
-        "ALTER TABLE threads DROP COLUMN deleted;
-         ALTER TABLE replies DROP COLUMN deleted;
-         DROP TABLE deleted_thread_attempts;",
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    if matches!(f.database, Database::Sqlite(_)) {
+        // Exercise startup on a protected volume created before deletion support.
+        sqlx::raw_sql(
+            "ALTER TABLE threads DROP COLUMN deleted;
+             ALTER TABLE replies DROP COLUMN deleted;
+             DROP TABLE deleted_thread_attempts;",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
     tx.commit().await.unwrap();
-    f.store.init_access().await.unwrap();
+    if matches!(f.database, Database::Sqlite(_)) {
+        f.store.init_access().await.unwrap();
+    }
 
     let h = Http::start(&f).await;
     let owner = cli(&f.store, "owner").await;
@@ -1010,7 +1033,7 @@ async fn live_browser_downgrade_then_logout_closes_stream_and_outstanding_previe
         .await
         .unwrap();
     let token = secret();
-    sqlx::query("UPDATE hosted_credentials SET digest=? WHERE id=?")
+    sqlx::query("UPDATE hosted_credentials SET digest=$1 WHERE id=$2")
         .bind(hosted_auth::credential_digest(&token))
         .bind(&f.member.credential_id)
         .execute(&mut *tx)
@@ -1590,7 +1613,7 @@ async fn hosted_board_requests_check_recipient_access_at_send_and_read() {
     );
 
     let mut tx = fixture.store.access_tx().await.unwrap();
-    sqlx::query("DELETE FROM artifact_grants WHERE review=? AND user_id='member'")
+    sqlx::query("DELETE FROM artifact_grants WHERE review=$1 AND user_id='member'")
         .bind(&fixture.id)
         .execute(&mut *tx)
         .await
@@ -1883,7 +1906,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         .await
         .unwrap();
     // This recipient can view the review through organization membership.
-    sqlx::query("UPDATE artifact_access SET org_role='viewer' WHERE review=?")
+    sqlx::query("UPDATE artifact_access SET org_role='viewer' WHERE review=$1")
         .bind(&f.id)
         .execute(&mut *tx)
         .await
@@ -1920,7 +1943,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         .await
         .unwrap();
     }
-    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=?")
+    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=$1")
         .bind(&f.member.credential_id)
         .execute(&mut *tx)
         .await
@@ -1937,7 +1960,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
         .await,
         Err(requests::SendError::Full)
     ));
-    sqlx::query("UPDATE artifact_access SET org_role=NULL WHERE review=?")
+    sqlx::query("UPDATE artifact_access SET org_role=NULL WHERE review=$1")
         .bind(&f.id)
         .execute(&mut *tx)
         .await
@@ -1952,12 +1975,13 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     )
     .await
     .unwrap();
-    let retained: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM board_requests WHERE board_id=? AND recipient='member'")
-            .bind(&board.id)
-            .fetch_all(&mut *tx)
-            .await
-            .unwrap();
+    let retained: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM board_requests WHERE board_id=$1 AND recipient='member'",
+    )
+    .bind(&board.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
     assert_eq!(retained, &member_requests[..1]);
     boards::update_grant(&mut tx, &f.owner, &board.id, member_grant(None))
         .await
@@ -1973,7 +1997,7 @@ async fn full_board_queue_reclaims_only_requests_with_revoked_grants() {
     .await
     .unwrap();
     let owner_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM board_requests WHERE board_id=? AND recipient='owner'",
+        "SELECT count(*) FROM board_requests WHERE board_id=$1 AND recipient='owner'",
     )
     .bind(&board.id)
     .fetch_one(&mut *tx)
@@ -2099,7 +2123,7 @@ async fn combined_hosted_board_requests_keep_account_ownership_and_review_permis
         json!({"messages":[0],"thread":true})
     );
 
-    sqlx::query("DELETE FROM artifact_grants WHERE review=? AND user_id='member'")
+    sqlx::query("DELETE FROM artifact_grants WHERE review=$1 AND user_id='member'")
         .bind(&f.id)
         .execute(&mut *tx)
         .await
@@ -2181,4 +2205,175 @@ async fn board_authorship_survives_redaction_and_foreign_replies_require_managem
     boards::mutate(&mut tx, Some(&f.member), id, remove(6), None)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn bootstrap_and_login_survive_reopening_the_store() {
+    use hosted_auth::{Identity, Login, PendingLogin};
+    let (db, store) = Database::new().await;
+    let token = store.issue_bootstrap().await.unwrap();
+    let login = Login {
+        nonce: "nonce".into(),
+        verifier: "verifier".into(),
+        return_to: "/reviews".into(),
+        cli_flow: None,
+    };
+    assert!(matches!(
+        store
+            .create_oidc_login("state", "browser", "provider", &login)
+            .await
+            .unwrap(),
+        PendingLogin::Created(())
+    ));
+    store.pool().close().await;
+    let store = db.open().await;
+    let pending = store
+        .take_oidc_login("state", "browser", "provider")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.verifier, login.verifier);
+    let identity = Identity {
+        issuer: "https://id.example.test".into(),
+        subject: "first".into(),
+        email: None,
+        display_name: "First admin".into(),
+    };
+    let browser = store
+        .complete_oidc_login(identity, None, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    let principal = store
+        .hosted_principal(&browser, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(store.redeem_bootstrap(&principal, &token).await.unwrap());
+    assert!(
+        store
+            .hosted_user(&principal.user_id)
+            .await
+            .unwrap()
+            .instance_admin
+    );
+    assert!(store.issue_bootstrap().await.is_err());
+    let verifier = "verifier";
+    let PendingLogin::Created(flow) = store
+        .create_cli_login("http://localhost", &hosted_auth::cli_challenge(verifier))
+        .await
+        .unwrap()
+    else {
+        panic!("no pending logins")
+    };
+    assert!(store.cli_login_pending(&flow).await.unwrap());
+    assert!(
+        store
+            .revoke_credential(&principal.credential_id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        store
+            .hosted_principal(&browser, true)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn revocation_waits_for_an_authorized_write() {
+    let f = Fixture::new().await;
+    let admin = f.database.open().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    live(&mut tx, &f.owner).await.unwrap();
+    let revoke = admin.revoke_credential(&f.owner.credential_id);
+    tokio::pin!(revoke);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(100), &mut revoke)
+            .await
+            .is_err()
+    );
+    tx.commit().await.unwrap();
+    assert!(revoke.await.unwrap());
+    let mut tx = f.store.access_tx().await.unwrap();
+    assert!(matches!(
+        live(&mut tx, &f.owner).await,
+        Err(StoreError::Unauthorized)
+    ));
+}
+
+#[tokio::test]
+async fn external_revision_preserves_inline_history_and_checks_grants_before_reads() {
+    let mut f = Fixture::new().await;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    f.store.1 = artifacts::ArtifactStore::filesystem(&root).await.unwrap();
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let outsider = cli(&f.store, "outsider").await;
+    let html = doc("external").html;
+    let published = h
+        .post("/api/publish")
+        .bearer_auth(&owner)
+        .json(&json!({"review":f.id,"html":html}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let key = root
+        .join("sha256")
+        .join(published["revision"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(&key).unwrap(), html);
+    let export = format!("/api/reviews/{}/export", f.id);
+    let read = |path: &str| h.get(path).bearer_auth(&owner).send();
+    assert_eq!(read(&export).await.unwrap().text().await.unwrap(), html);
+    assert_eq!(
+        read(&format!("{export}?revision={}", f.rev))
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+        doc("private").html
+    );
+    let ticket = read(&format!("/api/reviews/{}/thumbnail", f.id))
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let path = ticket["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("https://preview.example.org")
+        .unwrap();
+    let preview = h
+        .client
+        .get(format!("{}{path}", h.base))
+        .header("host", "preview.example.org")
+        .header("sec-fetch-dest", "iframe")
+        .send()
+        .await
+        .unwrap();
+    assert!(preview.text().await.unwrap().contains("<p>external</p>"));
+    std::fs::write(key, vec![b'x'; html.len()]).unwrap();
+    assert_eq!(
+        h.get(&export)
+            .bearer_auth(&outsider)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(read(&export).await.unwrap().status(), 500);
+    assert!(f.database.open().await.check_artifacts().await.is_err());
 }

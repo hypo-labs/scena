@@ -1,8 +1,12 @@
+pub(crate) mod artifacts;
+pub(crate) mod backend;
 pub(crate) mod boards;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
 pub mod invites;
+mod payload;
+use payload::PreparedRevision;
 pub(crate) mod thread_deletion;
 
 use crate::portable::Document;
@@ -14,10 +18,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{
-    Row, SqliteConnection, SqlitePool,
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions, SqliteRow},
-};
+use sqlx::{AnyConnection, AnyPool, Row, any::AnyRow, sqlite::SqliteConnectOptions};
 use std::{
     collections::HashMap,
     ffi::OsString,
@@ -31,7 +32,7 @@ use std::{
 };
 use uuid::Uuid;
 
-pub struct Store(SqlitePool);
+pub struct Store(AnyPool, pub(crate) artifacts::ArtifactStore);
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -44,6 +45,7 @@ pub enum StoreError {
     ThreadChanged,
     Conflict,
     Invalid,
+    Artifact,
     Storage(sqlx::Error),
     Data(serde_json::Error),
 }
@@ -59,6 +61,7 @@ impl fmt::Display for StoreError {
             Self::ThreadChanged => f.write_str("thread message count changed"),
             Self::Conflict => f.write_str("attempt already accepted with different content"),
             Self::Invalid => f.write_str("invalid thread content"),
+            Self::Artifact => f.write_str("artifact storage unavailable or invalid"),
             Self::Storage(err) => write!(f, "database error: {err}"),
             Self::Data(err) => write!(f, "invalid stored evidence: {err}"),
         }
@@ -95,7 +98,7 @@ impl IntoResponse for StoreError {
             Self::Stale | Self::LifecycleChanged | Self::ThreadChanged => StatusCode::CONFLICT,
             Self::Conflict => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Invalid => StatusCode::BAD_REQUEST,
-            Self::Storage(_) | Self::Data(_) => {
+            Self::Artifact | Self::Storage(_) | Self::Data(_) => {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
         };
@@ -143,7 +146,7 @@ macro_rules! review_summary_query {
                          SELECT body, created_at, 0 AS is_reply, rowid AS message_order FROM threads WHERE review = r.review AND deleted=0
                          UNION ALL
                          SELECT body, created_at, 1 AS is_reply, sequence AS message_order FROM replies WHERE review = r.review AND deleted=0
-                     ) ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message
+                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message
              FROM registrations r ",
             $($access_filter,)?
             " ORDER BY COALESCE(r.updated_at, '') DESC, r.rowid DESC",
@@ -153,7 +156,7 @@ macro_rules! review_summary_query {
 use review_summary_query;
 
 impl ReviewSummary {
-    fn from_row(row: &SqliteRow) -> Result<Self> {
+    fn from_row(row: &AnyRow) -> Result<Self> {
         let latest_message: Option<String> = row.try_get("latest_message")?;
         Ok(Self {
             review: row.try_get("review")?,
@@ -286,7 +289,7 @@ fn valid_revision(value: &str) -> bool {
 }
 
 fn valid_body(value: &str) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= 8192
+    !value.trim().is_empty() && !value.contains('\0') && value.chars().count() <= 8192
 }
 
 #[derive(Deserialize)]
@@ -394,7 +397,7 @@ impl Actor {
     }
 }
 
-fn stored_actor(row: &SqliteRow, column: &str) -> Result<Option<Actor>> {
+fn stored_actor(row: &AnyRow, column: &str) -> Result<Option<Actor>> {
     row.try_get::<Option<&str>, _>(column)?
         .map(serde_json::from_str)
         .transpose()
@@ -414,12 +417,12 @@ pub struct Reply {
     pub actor: Option<Actor>,
 }
 
-fn reply_from(row: &SqliteRow) -> Result<Reply> {
+fn reply_from(row: &AnyRow) -> Result<Reply> {
     Ok(Reply {
         id: row.try_get("id")?,
         body: row.try_get("body")?,
         created_at: row.try_get("created_at")?,
-        deleted: row.try_get("deleted")?,
+        deleted: row.try_get::<i64, _>("deleted")? != 0,
         can_delete: false,
         actor: stored_actor(row, "actor")?,
     })
@@ -457,7 +460,7 @@ pub struct SnapshotThread {
     can_delete_thread: bool,
 }
 
-fn thread_from(row: &SqliteRow) -> Result<Thread> {
+fn thread_from(row: &AnyRow) -> Result<Thread> {
     let original: Target = serde_json::from_str(row.try_get("target")?)?;
     let revision: String = row.try_get("revision")?;
     let replacement: Option<&str> = row.try_get("attachment_target")?;
@@ -477,7 +480,7 @@ fn thread_from(row: &SqliteRow) -> Result<Thread> {
         body: row.try_get("body")?,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
-        deleted: row.try_get("deleted")?,
+        deleted: row.try_get::<i64, _>("deleted")? != 0,
         can_delete: false,
         actor: stored_actor(row, "actor")?,
         status_actor: stored_actor(row, "status_actor")?,
@@ -604,12 +607,7 @@ impl Store {
     async fn init_database(directory: &Path, mode: &str) -> anyhow::Result<Self> {
         let options = Self::database_options(directory, true)?;
         // A single owner connection serializes read/modify/write transactions.
-        let store = Self(
-            SqlitePoolOptions::new()
-                .max_connections(1)
-                .connect_with(options)
-                .await?,
-        );
+        let store = Self(backend::sqlite(options).await?, Default::default());
         store.initialize_schema(directory, mode).await?;
         Ok(store)
     }
@@ -648,17 +646,17 @@ impl Store {
         }
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
         if stored_mode.is_none() {
-            let has_other_registrations: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM registrations WHERE (CAST(path AS TEXT) LIKE 'published/%') != ?)",
+            let has_other_registrations: bool = sqlx::query_scalar::<_,crate::store::backend::Flag>(
+                "SELECT EXISTS(SELECT 1 FROM registrations WHERE (CAST(path AS TEXT) LIKE 'published/%') != $1)",
             )
             .bind(hosted)
             .fetch_one(&mut *tx)
-            .await?;
+            .await?.0;
             ensure!(
                 !has_other_registrations,
                 "database contains registrations from a different Scena mode; use a dedicated directory"
             );
-            sqlx::query("INSERT INTO storage_mode(id, mode) VALUES (1, ?)")
+            sqlx::query("INSERT INTO storage_mode(id, mode) VALUES (1, $1)")
                 .bind(mode)
                 .execute(&mut *tx)
                 .await?;
@@ -668,10 +666,11 @@ impl Store {
         }
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(boards::SCHEMA).execute(&mut *tx).await?;
+        payload::migrate_sqlite(&mut tx).await?;
         // Pre-Inspect databases keep their original attempt payload untouched.
-        let upgraded: bool = sqlx::query_scalar(
+        let upgraded: bool = sqlx::query_scalar::<_,crate::store::backend::Flag>(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('threads') WHERE name='attachment_revision')"
-        ).fetch_one(&mut *tx).await?;
+        ).fetch_one(&mut *tx).await?.0;
         if !upgraded {
             sqlx::raw_sql(
                 "ALTER TABLE threads ADD COLUMN attachment_target TEXT;
@@ -727,13 +726,14 @@ impl Store {
                 "ALTER TABLE registrations ADD COLUMN updated_at TEXT",
             ),
         ] {
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)",
+            let exists: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info($1) WHERE name=$2)",
             )
             .bind(table)
             .bind(column)
             .fetch_one(&mut *tx)
-            .await?;
+            .await?
+            .0;
             if !exists {
                 sqlx::query(migration).execute(&mut *tx).await?;
             }
@@ -760,7 +760,7 @@ impl Store {
         let title = crate::portable::extract_title(&doc.html);
         let changed = sqlx::query(
             "INSERT INTO registrations(artifact,review,path,revision,title,created_at,updated_at)
-            VALUES(?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+            VALUES($1,$2,$3,$4,$5,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))
             ON CONFLICT(path) DO UPDATE SET revision=excluded.revision,source_status='available',
             title=excluded.title,updated_at=excluded.updated_at,version=version+1
             WHERE revision!=excluded.revision OR source_status!='available'",
@@ -773,12 +773,12 @@ impl Store {
         .execute(&mut *tx)
         .await?;
         let (artifact, id): (String, String) =
-            sqlx::query_as("SELECT artifact,review FROM registrations WHERE path=?")
+            sqlx::query_as("SELECT artifact,review FROM registrations WHERE path=$1")
                 .bind(path)
                 .fetch_one(&mut *tx)
                 .await?;
         sqlx::query(
-            "INSERT INTO revisions VALUES(?,?,?,?) ON CONFLICT(artifact,digest) DO NOTHING",
+            "INSERT INTO revisions(artifact,digest,html,bridge_offset) VALUES($1,$2,$3,$4) ON CONFLICT(artifact,digest) DO NOTHING",
         )
         .bind(artifact)
         .bind(revision)
@@ -789,8 +789,8 @@ impl Store {
         // Older local profiles left catalog metadata empty. Backfill on
         // the next registration without publishing a spurious revision.
         if changed.rows_affected() == 0 {
-            sqlx::query("UPDATE registrations SET title=?, created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=? AND created_at IS NULL")
+            sqlx::query("UPDATE registrations SET title=$1, created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=$2 AND created_at IS NULL")
                 .bind(crate::portable::extract_title(&doc.html))
                 .bind(&id).execute(&mut *tx).await?;
         }
@@ -799,7 +799,7 @@ impl Store {
     }
 
     pub async fn status(&self, review: &str, status: &str) -> Result<bool> {
-        let changed = sqlx::query("UPDATE registrations SET source_status=?,version=version+1 WHERE review=? AND source_status!=?")
+        let changed = sqlx::query("UPDATE registrations SET source_status=$1,version=version+1 WHERE review=$2 AND source_status!=$3")
             .bind(status).bind(review).bind(status).execute(&self.0).await?;
         Ok(changed.rows_affected() != 0)
     }
@@ -810,33 +810,33 @@ impl Store {
         review_id: Option<&str>,
         title: Option<&str>,
     ) -> Result<(String, String, i64, String, bool)> {
-        let mut tx = self.0.begin().await?;
-        let result = Self::publish_in(&mut tx, doc, review_id, title).await?;
+        let doc = self.prepare_revision(doc, review_id, title).await?;
+        let mut tx = self.access_tx().await?;
+        let result = self.publish_in(&mut tx, doc, review_id, title).await?;
         tx.commit().await?;
         Ok(result)
     }
 
-    pub async fn publish_in(
-        tx: &mut SqliteConnection,
-        doc: Document,
+    async fn publish_in(
+        &self,
+        tx: &mut AnyConnection,
+        prepared: PreparedRevision,
         review_id: Option<&str>,
         title: Option<&str>,
     ) -> Result<(String, String, i64, String, bool)> {
-        let explicit_title = match title {
-            Some(raw) => {
-                let trimmed = raw.trim();
-                if raw.chars().any(char::is_control) || trimmed.chars().count() > 160 {
-                    return Err(StoreError::Invalid);
-                }
-                (!trimmed.is_empty()).then(|| trimmed.to_owned())
-            }
-            None => None,
-        };
-        let revision = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
+        let PreparedRevision {
+            doc,
+            digest: revision,
+            inline,
+        } = prepared;
+        let explicit_title = title
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         let extracted_title = crate::portable::extract_title(&doc.html);
         let (artifact, review, version, resolved_title, changed) = if let Some(id) = review_id {
             let row = sqlx::query(
-                "SELECT artifact, title, revision, version FROM registrations WHERE review=?",
+                "SELECT artifact, title, revision, version FROM registrations WHERE review=$1",
             )
             .bind(id)
             .fetch_one(&mut *tx)
@@ -853,9 +853,9 @@ impl Store {
                 || existing_title.as_deref() != Some(resolved_title.as_str());
             let version = if changed {
                 sqlx::query(
-                    "UPDATE registrations SET revision=?, title=?, source_status='available',
+                    "UPDATE registrations SET revision=$1, title=$2, source_status='available',
                      version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                     WHERE review=?",
+                     WHERE review=$3",
                 )
                 .bind(&revision)
                 .bind(&resolved_title)
@@ -876,7 +876,7 @@ impl Store {
             let path = format!("published/{review}").into_bytes();
             sqlx::query(
                 "INSERT INTO registrations(artifact,review,path,revision,title,created_at,updated_at)
-                 VALUES(?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                 VALUES($1,$2,$3,$4,$5,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             )
             .bind(&artifact)
             .bind(&review)
@@ -887,13 +887,17 @@ impl Store {
             .await?;
             (artifact, review, 1, resolved_title, true)
         };
+        let (html, size) = self
+            .artifacts()
+            .bind_payload(tx, doc.html.as_bytes(), inline)
+            .await?;
         sqlx::query(
-            "INSERT INTO revisions VALUES(?,?,?,?) ON CONFLICT(artifact,digest) DO NOTHING",
+            "INSERT INTO revisions(artifact,digest,html,bridge_offset,external_size) VALUES($1,$2,$3,$4,$5) ON CONFLICT(artifact,digest) DO NOTHING",
         )
         .bind(&artifact)
         .bind(&revision)
-        .bind(doc.html.as_bytes())
-        .bind(doc.bridge_offset as i64)
+        .bind(html)
+        .bind(doc.bridge_offset as i64).bind(size)
         .execute(&mut *tx)
         .await?;
         Ok((review, revision, version, resolved_title, changed))
@@ -907,16 +911,19 @@ impl Store {
     }
 
     pub async fn export_html(&self, review: &str) -> Result<(String, String)> {
-        let (title, html): (String, String) = sqlx::query_as(
-            "SELECT COALESCE(r.title, r.review), CAST(rev.html AS TEXT)
+        let (title, html, digest, size): (String, Vec<u8>, String, Option<i64>) = sqlx::query_as(
+            "SELECT COALESCE(r.title, r.review), rev.html,rev.digest,rev.external_size
              FROM registrations r
              JOIN revisions rev ON rev.artifact = r.artifact AND rev.digest = r.revision
-             WHERE r.review = ?",
+             WHERE r.review = $1",
         )
         .bind(review)
         .fetch_one(&self.0)
         .await?;
-        Ok((title, html))
+        Ok((
+            title,
+            decode_html(self.artifacts().resolve(&digest, html, size).await?)?,
+        ))
     }
 
     pub async fn snapshot(&self, id: &str) -> Result<Review> {
@@ -928,7 +935,7 @@ impl Store {
 
     pub async fn preview_revision(&self, review: &str) -> Result<(String, String)> {
         Ok(
-            sqlx::query_as("SELECT artifact, revision FROM registrations WHERE review=?")
+            sqlx::query_as("SELECT artifact, revision FROM registrations WHERE review=$1")
                 .bind(review)
                 .fetch_one(&self.0)
                 .await?,
@@ -936,14 +943,17 @@ impl Store {
     }
 
     pub async fn preview(&self, artifact: &str, revision: &str) -> Result<(String, usize)> {
-        let (html, offset): (String, i64) = sqlx::query_as(
-            "SELECT CAST(html AS TEXT),bridge_offset FROM revisions WHERE artifact=? AND digest=?",
+        let (html, offset,size): (Vec<u8>, i64,Option<i64>) = sqlx::query_as(
+            "SELECT html,bridge_offset,external_size FROM revisions WHERE artifact=$1 AND digest=$2",
         )
         .bind(artifact)
         .bind(revision)
         .fetch_one(&self.0)
         .await?;
-        Ok((html, offset as usize))
+        Ok((
+            decode_html(self.artifacts().resolve(revision, html, size).await?)?,
+            offset as usize,
+        ))
     }
 
     pub async fn create(
@@ -959,7 +969,7 @@ impl Store {
     }
 
     pub async fn create_in(
-        tx: &mut SqliteConnection,
+        tx: &mut AnyConnection,
         review: &str,
         mut input: Attempt,
         guest: Option<Actor>,
@@ -1027,7 +1037,7 @@ impl Store {
     }
 
     async fn create_thread_in(
-        tx: &mut SqliteConnection,
+        tx: &mut AnyConnection,
         review: &str,
         input: NewThread<'_>,
     ) -> Result<Thread> {
@@ -1047,7 +1057,7 @@ impl Store {
             return Err(StoreError::Invalid);
         }
         target.validate()?;
-        if let Some(row) = sqlx::query("SELECT * FROM threads WHERE review=? AND attempt=?")
+        if let Some(row) = sqlx::query("SELECT * FROM threads WHERE review=$1 AND attempt=$2")
             .bind(review)
             .bind(attempt)
             .fetch_optional(&mut *tx)
@@ -1058,24 +1068,25 @@ impl Store {
                 || previous.body != body
                 || previous.original_target != target
                 || !actor.matches_retry(previous.actor.as_ref())
-                || row.try_get::<bool, _>("send_to_agent")? != send_to_agent
+                || (row.try_get::<i64, _>("send_to_agent")? != 0) != send_to_agent
             {
                 return Err(StoreError::Conflict);
             }
             return Ok(previous);
         }
-        let deleted: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM deleted_thread_attempts WHERE review=? AND attempt=?)",
+        let deleted: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+            "SELECT EXISTS(SELECT 1 FROM deleted_thread_attempts WHERE review=$1 AND attempt=$2)",
         )
         .bind(review)
         .bind(attempt)
         .fetch_one(&mut *tx)
-        .await?;
+        .await?
+        .0;
         if deleted {
             return Err(StoreError::Conflict);
         }
         let revision: String =
-            sqlx::query_scalar("SELECT revision FROM registrations WHERE review=?")
+            sqlx::query_scalar("SELECT revision FROM registrations WHERE review=$1")
                 .bind(review)
                 .fetch_one(&mut *tx)
                 .await?;
@@ -1084,7 +1095,7 @@ impl Store {
         }
         let row = sqlx::query(
             "INSERT INTO threads(review,thread,attempt,revision,target,body,actor,send_to_agent)
-            VALUES(?,?,?,?,?,?,?,?) RETURNING *",
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
         )
         .bind(review)
         .bind(Uuid::new_v4().to_string())
@@ -1093,7 +1104,7 @@ impl Store {
         .bind(serde_json::to_string(&target)?)
         .bind(body)
         .bind(serde_json::to_string(&actor)?)
-        .bind(send_to_agent)
+        .bind(i64::from(send_to_agent))
         .fetch_one(&mut *tx)
         .await?;
         let thread = thread_from(&row)?;
@@ -1106,7 +1117,7 @@ impl Store {
             "SELECT (SELECT thread FROM threads
              WHERE threads.review=registrations.review AND send_to_agent=1 AND agent_acknowledged=0
              ORDER BY rowid LIMIT 1)
-             FROM registrations WHERE review=?",
+             FROM registrations WHERE review=$1",
         )
         .bind(review)
         .fetch_one(&self.0)
@@ -1115,19 +1126,19 @@ impl Store {
     }
 
     pub async fn agent_request_pending(&self, review: &str, thread: &str) -> Result<bool> {
-        Ok(sqlx::query_scalar(
-            "SELECT send_to_agent=1 AND agent_acknowledged=0 FROM threads WHERE review=? AND thread=?",
+        Ok(sqlx::query_scalar::<_,backend::Flag>(
+            "SELECT send_to_agent=1 AND agent_acknowledged=0 FROM threads WHERE review=$1 AND thread=$2",
         )
         .bind(review)
         .bind(thread)
         .fetch_one(&self.0)
-        .await?)
+        .await?.0)
     }
 
     pub async fn acknowledge_agent_request(&self, review: &str, thread: &str) -> Result<()> {
         // Keep send_to_agent as part of the original attempt after acknowledgement.
         let result = sqlx::query(
-            "UPDATE threads SET agent_acknowledged=1 WHERE review=? AND thread=? AND send_to_agent=1",
+            "UPDATE threads SET agent_acknowledged=1 WHERE review=$1 AND thread=$2 AND send_to_agent=1",
         )
         .bind(review)
         .bind(thread)
@@ -1155,7 +1166,7 @@ impl Store {
     }
 
     pub async fn reply_in(
-        tx: &mut SqliteConnection,
+        tx: &mut AnyConnection,
         review: &str,
         id: &str,
         attempt: &str,
@@ -1169,7 +1180,7 @@ impl Store {
         }
         let inserted = sqlx::query(
             "INSERT INTO replies(review,thread,id,attempt,body,actor)
-            SELECT review,thread,?,?,?,? FROM threads WHERE review=? AND thread=?
+            SELECT review,thread,$1,$2,$3,$4 FROM threads WHERE review=$5 AND thread=$6
             ON CONFLICT(review,thread,attempt) DO NOTHING RETURNING id,body,created_at,actor,deleted",
         )
         .bind(Uuid::new_v4().to_string())
@@ -1185,7 +1196,7 @@ impl Store {
             (reply_from(&row)?, true)
         } else {
             let row = sqlx::query(
-                "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=? AND thread=? AND attempt=?",
+                "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=$1 AND thread=$2 AND attempt=$3",
             )
             .bind(review)
             .bind(id)
@@ -1201,7 +1212,7 @@ impl Store {
         if acknowledge {
             let completed = sqlx::query(
                 "UPDATE threads SET agent_acknowledged=1
-                 WHERE review=? AND thread=? AND send_to_agent=1 AND (agent_acknowledged=0 OR ?)",
+                 WHERE review=$1 AND thread=$2 AND send_to_agent=1 AND (agent_acknowledged=0 OR $3)",
             )
             .bind(review)
             .bind(id)
@@ -1223,7 +1234,7 @@ impl Store {
     }
 
     pub async fn attach_in(
-        tx: &mut SqliteConnection,
+        tx: &mut AnyConnection,
         review: &str,
         id: &str,
         input: Attachment,
@@ -1234,7 +1245,7 @@ impl Store {
         }
         let revision: String = sqlx::query_scalar(
             "SELECT r.revision FROM registrations r JOIN threads t USING (review)
-             WHERE r.review=? AND t.thread=?",
+             WHERE r.review=$1 AND t.thread=$2",
         )
         .bind(review)
         .bind(id)
@@ -1244,9 +1255,9 @@ impl Store {
             return Err(StoreError::Stale);
         }
         let row = sqlx::query(
-            "UPDATE threads SET attachment_target=?,attachment_revision=?,
+            "UPDATE threads SET attachment_target=$1,attachment_revision=$2,
              updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-             WHERE review=? AND thread=? RETURNING *",
+             WHERE review=$3 AND thread=$4 RETURNING *",
         )
         .bind(serde_json::to_string(&input.target)?)
         .bind(revision)
@@ -1275,7 +1286,7 @@ impl Store {
     }
 
     pub async fn lifecycle_in(
-        tx: &mut SqliteConnection,
+        tx: &mut AnyConnection,
         review: &str,
         id: &str,
         state: &str,
@@ -1288,10 +1299,10 @@ impl Store {
             return Err(StoreError::Invalid);
         }
         let updated = sqlx::query(
-            "UPDATE threads SET lifecycle=?,status_actor=?,status_version=status_version+1,
+            "UPDATE threads SET lifecycle=$1,status_actor=$2,status_version=status_version+1,
              updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-             WHERE review=? AND thread=? AND lifecycle!=?
-             AND (? IS NULL OR status_version=?)",
+             WHERE review=$3 AND thread=$4 AND lifecycle!=$5
+             AND (CAST($6 AS BIGINT) IS NULL OR status_version=$6)",
         )
         .bind(state)
         .bind(serde_json::to_string(&actor)?)
@@ -1299,11 +1310,10 @@ impl Store {
         .bind(id)
         .bind(state)
         .bind(if_status_version)
-        .bind(if_status_version)
         .execute(&mut *tx)
         .await?;
         let changed = updated.rows_affected() != 0;
-        let row = sqlx::query("SELECT * FROM threads WHERE review=? AND thread=?")
+        let row = sqlx::query("SELECT * FROM threads WHERE review=$1 AND thread=$2")
             .bind(review)
             .bind(id)
             .fetch_one(&mut *tx)
@@ -1324,10 +1334,10 @@ impl Store {
         Ok(result)
     }
 
-    pub async fn lookup_in(tx: &mut SqliteConnection, review: &str, id: &str) -> Result<Value> {
+    pub async fn lookup_in(tx: &mut AnyConnection, review: &str, id: &str) -> Result<Value> {
         let row = sqlx::query(
             "SELECT t.*,r.path,r.source_status,r.version AS review_version,r.revision AS current_revision
-            FROM threads t JOIN registrations r USING (review) WHERE t.review=? AND thread=?",
+            FROM threads t JOIN registrations r USING (review) WHERE t.review=$1 AND thread=$2",
         )
         .bind(review)
         .bind(id)
@@ -1335,7 +1345,7 @@ impl Store {
         .await?;
         let thread = thread_from(&row)?;
         let rows = sqlx::query(
-            "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=? AND thread=? ORDER BY sequence",
+            "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=$1 AND thread=$2 ORDER BY sequence",
         )
         .bind(review)
         .bind(id)
@@ -1372,9 +1382,13 @@ fn canonical_attempt(attempt: &str) -> Result<String> {
         .map_err(|_| StoreError::Invalid)
 }
 
-async fn bump_version(conn: &mut SqliteConnection, review: &str) -> Result<()> {
+pub(crate) fn decode_html(bytes: Vec<u8>) -> Result<String> {
+    String::from_utf8(bytes).map_err(|err| StoreError::Storage(sqlx::Error::Decode(Box::new(err))))
+}
+
+async fn bump_version(conn: &mut AnyConnection, review: &str) -> Result<()> {
     sqlx::query(
-        "UPDATE registrations SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=?",
+        "UPDATE registrations SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=$1",
     )
     .bind(review)
     .execute(conn)
@@ -1382,21 +1396,21 @@ async fn bump_version(conn: &mut SqliteConnection, review: &str) -> Result<()> {
     Ok(())
 }
 
-async fn snapshot_in(conn: &mut SqliteConnection, id: &str) -> Result<Review> {
+async fn snapshot_in(conn: &mut AnyConnection, id: &str) -> Result<Review> {
     let row = sqlx::query(
-        "SELECT artifact,revision,source_status,version,title FROM registrations WHERE review=?",
+        "SELECT artifact,revision,source_status,version,title FROM registrations WHERE review=$1",
     )
     .bind(id)
     .fetch_one(&mut *conn)
     .await?;
     let artifact: String = row.try_get("artifact")?;
     let revision: String = row.try_get("revision")?;
-    let rows = sqlx::query("SELECT * FROM threads WHERE review=? ORDER BY rowid")
+    let rows = sqlx::query("SELECT * FROM threads WHERE review=$1 ORDER BY rowid")
         .bind(id)
         .fetch_all(&mut *conn)
         .await?;
     let reply_rows = sqlx::query(
-        "SELECT thread,id,body,created_at,actor,deleted FROM replies WHERE review=? ORDER BY thread,sequence",
+        "SELECT thread,id,body,created_at,actor,deleted FROM replies WHERE review=$1 ORDER BY thread,sequence",
     )
     .bind(id)
     .fetch_all(conn)
@@ -1453,7 +1467,7 @@ mod tests {
         .unwrap();
         sqlx::query(
             "INSERT INTO replies(review,thread,id,attempt,body,created_at)
-             VALUES('review','first','latest','d',?,'2026-01-04T00:00:00.000Z')",
+             VALUES('review','first','latest','d',$1,'2026-01-04T00:00:00.000Z')",
         )
         .bind("🦀".repeat(181))
         .execute(&store.0)
@@ -1572,24 +1586,25 @@ mod tests {
             .open(&path)
             .unwrap();
         drop(file);
-        let mut conn = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&path))
-            .await
-            .unwrap();
+        let mut conn =
+            sqlx::SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&path))
+                .await
+                .unwrap();
         sqlx::raw_sql(SCHEMA).execute(&mut conn).await.unwrap();
         let revision = "a".repeat(64);
         sqlx::query(
-            "INSERT INTO registrations(artifact,review,path,revision) VALUES('a','r',X'2F',?)",
+            "INSERT INTO registrations(artifact,review,path,revision) VALUES('a','r',X'2F',$1)",
         )
         .bind(&revision)
         .execute(&mut conn)
         .await
         .unwrap();
         let target = json!({"anchor":"old","label":"Old","quote":"Old","before":"","after":"","truncated":false});
-        sqlx::query("INSERT INTO threads(review,thread,attempt,revision,target,body) VALUES('r','t','existing',?,?,'body')")
+        sqlx::query("INSERT INTO threads(review,thread,attempt,revision,target,body) VALUES('r','t','existing',$1,$2,'body')")
             .bind(&revision).bind(target.to_string()).execute(&mut conn).await.unwrap();
         let attempt = "367d3dca-5d2a-4e2c-ae26-353a6eea6018";
         sqlx::query(
-            "INSERT INTO replies(review,thread,id,attempt,body) VALUES('r','t','reply',?,'body')",
+            "INSERT INTO replies(review,thread,id,attempt,body) VALUES('r','t','reply',$1,'body')",
         )
         .bind(attempt)
         .execute(&mut conn)

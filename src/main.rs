@@ -5,6 +5,7 @@ mod hosted_cli;
 mod hosted_doctor;
 mod hosted_operations;
 mod hosted_setup;
+mod hosted_storage;
 mod owner;
 mod portable;
 mod quick_tunnel;
@@ -18,6 +19,7 @@ mod terminal;
 
 use anyhow::{Context, Result};
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use hosted_storage::HostedStorage;
 use serde_json::json;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::{
@@ -25,6 +27,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
 };
+use store::hosted_auth::HostedMode;
 use terminal::Terminal;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use uuid::Uuid;
@@ -142,11 +145,14 @@ enum Operation {
         output: Option<PathBuf>,
     },
     /// Run the local review service or a hosted instance.
+    #[command(
+        after_help = "For hosted PostgreSQL, set SCENA_DATABASE_URL or SCENA_DATABASE_URL_FILE."
+    )]
     Serve {
         /// Listen address for hosted mode (for example 0.0.0.0:8787).
         #[arg(long)]
         listen: Option<String>,
-        /// Dedicated persistent storage directory for hosted mode (or set SCENA_DATA_DIR).
+        /// Dedicated SQLite storage directory for hosted mode (or set SCENA_DATA_DIR).
         #[arg(long)]
         data_dir: Option<PathBuf>,
         /// Public base URL for the hosted review app (or set SCENA_PUBLIC_URL, for example https://scena.example.com).
@@ -158,7 +164,7 @@ enum Operation {
         /// Require OIDC identities and protected hosted storage.
         #[arg(long)]
         authenticated: bool,
-        /// Initialize new authenticated storage before serving. Never migrate existing data.
+        /// Initialize new authenticated storage before serving.
         #[arg(long, requires = "authenticated")]
         init_if_empty: bool,
         /// JSON file with hosted OIDC provider settings (or set SCENA_AUTH_CONFIG).
@@ -209,10 +215,11 @@ enum HostedCommand {
     Setup(hosted_setup::Setup),
     /// Check hosted storage, snapshots, or private HTTP and authenticated HTTPS routing.
     Doctor(hosted_doctor::Doctor),
-    /// Initialize an empty authenticated volume.
+    /// Initialize authenticated storage.
     Init {
+        /// SQLite storage directory (or set SCENA_DATA_DIR).
         #[arg(long)]
-        data_dir: PathBuf,
+        data_dir: Option<PathBuf>,
     },
     /// Back up and migrate a trusted hosted volume.
     Migrate {
@@ -222,6 +229,15 @@ enum HostedCommand {
         organization: String,
         #[arg(long)]
         backup: PathBuf,
+    },
+    /// Check external files offline against their stored sizes and SHA-256 digests.
+    VerifyArtifacts {
+        /// SQLite storage directory (or set SCENA_DATA_DIR).
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+        /// Adopt a restored artifact location only after every object verifies.
+        #[arg(long)]
+        adopt_location: bool,
     },
     /// Create a SQLite snapshot at a new path.
     Backup {
@@ -239,13 +255,15 @@ enum HostedCommand {
     },
     /// Issue a short-lived bootstrap code for the first administrator.
     Bootstrap {
+        /// SQLite storage directory (or set SCENA_DATA_DIR).
         #[arg(long)]
-        data_dir: PathBuf,
+        data_dir: Option<PathBuf>,
     },
     /// Revoke a browser or CLI credential by ID.
     Revoke {
+        /// SQLite storage directory (or set SCENA_DATA_DIR).
         #[arg(long)]
-        data_dir: PathBuf,
+        data_dir: Option<PathBuf>,
         #[arg(long)]
         credential: Uuid,
     },
@@ -496,13 +514,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             "authenticated mode requires --listen or SCENA_LISTEN"
         );
         if let Some(listen) = listen {
-            let data_dir = data_dir
-                .or_else(|| {
-                    std::env::var_os("SCENA_DATA_DIR")
-                        .filter(|v| !v.is_empty())
-                        .map(PathBuf::from)
-                })
-                .context("hosted mode requires --data-dir or SCENA_DATA_DIR")?;
+            let storage = HostedStorage::from_env(data_dir)?;
             let public_url = public_url
                 .or_else(|| {
                     std::env::var("SCENA_PUBLIC_URL")
@@ -520,22 +532,33 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             if authenticated {
                 let config = auth_config
                     .context("authenticated mode requires --auth-config or SCENA_AUTH_CONFIG")?;
-                if init_if_empty {
-                    store::hosted_auth::init_if_empty(&data_dir).await?;
-                }
+                let (store, _volume_lock) =
+                    storage.open_authenticated_for_serve(init_if_empty).await?;
                 service::hosted_auth::serve_authenticated(
                     &listen,
-                    &data_dir,
+                    store,
                     &public_url,
                     &preview_origin,
                     &config,
                 )
                 .await?;
             } else {
-                service::serve_hosted(&listen, &data_dir, &public_url, &preview_origin).await?;
+                let (store, _volume_lock) = storage
+                    .open(
+                        HostedMode::Private,
+                        store::backend::Open::Serve {
+                            init_if_empty: true,
+                        },
+                    )
+                    .await?;
+                service::serve_hosted(&listen, store, &public_url, &preview_origin).await?;
             }
             return Ok(());
         }
+        anyhow::ensure!(
+            !hosted_storage::postgres_configured(),
+            "hosted PostgreSQL requires --listen or SCENA_LISTEN"
+        );
         let profile = owner::profile()?;
         let detached = std::env::var_os("SCENA_DETACH").is_some();
         if detached {
@@ -555,39 +578,58 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             HostedCommand::Setup(args) => hosted_setup::run(args)?,
             HostedCommand::Doctor(args) => hosted_doctor::run(args).await?,
             HostedCommand::Init { data_dir } => {
-                hosted_auth::init(&data_dir).await?;
-                println!("Authenticated volume ready.");
+                let storage = HostedStorage::from_env(data_dir)?;
+                println!("{}", storage.init_authenticated().await?);
             }
             HostedCommand::Migrate {
                 data_dir,
                 organization,
                 backup,
             } => {
+                hosted_storage::require_sqlite()?;
                 hosted_auth::migrate(&data_dir, &organization, &backup).await?;
                 println!(
                     "Authenticated volume ready. Backup saved to {}",
                     backup.display()
                 );
             }
+            HostedCommand::VerifyArtifacts {
+                data_dir,
+                adopt_location,
+            } => {
+                let count = HostedStorage::from_env(data_dir)?
+                    .verify_artifacts(adopt_location)
+                    .await?;
+                println!("Verified {count} external artifact objects.");
+            }
             HostedCommand::Backup { data_dir, backup } => {
+                hosted_storage::require_sqlite()?;
                 hosted_auth::backup(&data_dir, &backup).await?;
                 println!("Backup saved to {}", backup.display());
+                eprintln!(
+                    "SQLite snapshots exclude external artifact files. Back up the configured file store separately."
+                );
             }
             HostedCommand::Restore { data_dir, backup } => {
+                hosted_storage::require_sqlite()?;
                 hosted_auth::restore(&data_dir, &backup).await?;
                 println!("Hosted volume restored.");
             }
             HostedCommand::Bootstrap { data_dir } => {
-                let _lock = hosted_auth::lock_volume(&data_dir, false)?;
-                let store = store::Store::open_protected(&data_dir).await?;
+                let storage = HostedStorage::from_env(data_dir)?;
+                let (store, _volume_lock) = storage
+                    .open(HostedMode::Authenticated, store::backend::Open::Existing)
+                    .await?;
                 println!("{}", store.issue_bootstrap().await?);
             }
             HostedCommand::Revoke {
                 data_dir,
                 credential,
             } => {
-                let _lock = hosted_auth::lock_volume(&data_dir, false)?;
-                let store = store::Store::open_protected(&data_dir).await?;
+                let storage = HostedStorage::from_env(data_dir)?;
+                let (store, _volume_lock) = storage
+                    .open(HostedMode::Authenticated, store::backend::Open::Existing)
+                    .await?;
                 anyhow::ensure!(
                     store.revoke_credential(&credential.to_string()).await?,
                     "credential is missing or already revoked"

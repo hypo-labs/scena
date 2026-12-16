@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) async fn initialize(tx: &mut SqliteConnection) -> Result<()> {
+pub(super) async fn initialize(tx: &mut AnyConnection) -> Result<()> {
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS deleted_thread_attempts (
             review TEXT NOT NULL REFERENCES registrations(review),
@@ -19,12 +19,13 @@ pub(super) async fn initialize(tx: &mut SqliteConnection) -> Result<()> {
             "ALTER TABLE replies ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0",
         ),
     ] {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name='deleted')",
+        let exists: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info($1) WHERE name='deleted')",
         )
         .bind(table)
         .fetch_one(&mut *tx)
-        .await?;
+        .await?
+        .0;
         if !exists {
             sqlx::query(migration).execute(&mut *tx).await?;
         }
@@ -147,14 +148,15 @@ impl Store {
     ) -> Result<bool> {
         let mut tx = self.access_tx().await?;
         if let Some(MessageOwner::Invite(invite)) = &access.owner {
-            let active: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM invites WHERE review=? AND id=?
+            let active: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+                "SELECT EXISTS(SELECT 1 FROM invites WHERE review=$1 AND id=$2
                  AND revoked_at IS NULL AND expires_at>unixepoch() AND failed_pin_attempts<5)",
             )
             .bind(review)
             .bind(invite)
             .fetch_one(&mut *tx)
-            .await?;
+            .await?
+            .0;
             if !active {
                 return Err(StoreError::Unauthorized);
             }
@@ -166,13 +168,13 @@ impl Store {
     }
 
     pub(crate) async fn delete_thread_content_in(
-        tx: &mut SqliteConnection,
+        tx: &mut AnyConnection,
         review: &str,
         thread: &str,
         input: DeleteThreadContent,
         access: ThreadDeletion,
     ) -> Result<bool> {
-        let root = sqlx::query("SELECT actor,attempt FROM threads WHERE review=? AND thread=?")
+        let root = sqlx::query("SELECT actor,attempt FROM threads WHERE review=$1 AND thread=$2")
             .bind(review)
             .bind(thread)
             .fetch_one(&mut *tx)
@@ -185,7 +187,7 @@ impl Store {
                 }
                 sqlx::query(
                     "UPDATE threads SET body='', deleted=1, agent_acknowledged=1
-                     WHERE review=? AND thread=? AND deleted=0",
+                     WHERE review=$1 AND thread=$2 AND deleted=0",
                 )
                 .bind(review)
                 .bind(thread)
@@ -196,18 +198,19 @@ impl Store {
             }
             DeleteThreadContent::Reply { id } => {
                 let id = id.to_string();
-                let reply =
-                    sqlx::query("SELECT actor FROM replies WHERE review=? AND thread=? AND id=?")
-                        .bind(review)
-                        .bind(thread)
-                        .bind(&id)
-                        .fetch_one(&mut *tx)
-                        .await?;
+                let reply = sqlx::query(
+                    "SELECT actor FROM replies WHERE review=$1 AND thread=$2 AND id=$3",
+                )
+                .bind(review)
+                .bind(thread)
+                .bind(&id)
+                .fetch_one(&mut *tx)
+                .await?;
                 if !access.owns(stored_actor(&reply, "actor")?.as_ref()) {
                     return Err(StoreError::Forbidden);
                 }
                 sqlx::query(
-                    "UPDATE replies SET body='', deleted=1 WHERE review=? AND thread=? AND id=? AND deleted=0",
+                    "UPDATE replies SET body='', deleted=1 WHERE review=$1 AND thread=$2 AND id=$3 AND deleted=0",
                 )
                 .bind(review)
                 .bind(thread)
@@ -218,11 +221,12 @@ impl Store {
                     != 0
             }
             DeleteThreadContent::Thread { message_count } => {
-                let replies = sqlx::query("SELECT actor FROM replies WHERE review=? AND thread=?")
-                    .bind(review)
-                    .bind(thread)
-                    .fetch_all(&mut *tx)
-                    .await?;
+                let replies =
+                    sqlx::query("SELECT actor FROM replies WHERE review=$1 AND thread=$2")
+                        .bind(review)
+                        .bind(thread)
+                        .fetch_all(&mut *tx)
+                        .await?;
                 let actors = replies
                     .iter()
                     .map(|row| stored_actor(row, "actor"))
@@ -233,17 +237,17 @@ impl Store {
                 if message_count != replies.len() + 1 {
                     return Err(StoreError::ThreadChanged);
                 }
-                sqlx::query("INSERT INTO deleted_thread_attempts(review,attempt) VALUES(?,?)")
+                sqlx::query("INSERT INTO deleted_thread_attempts(review,attempt) VALUES($1,$2)")
                     .bind(review)
                     .bind(root.try_get::<&str, _>("attempt")?)
                     .execute(&mut *tx)
                     .await?;
-                sqlx::query("DELETE FROM replies WHERE review=? AND thread=?")
+                sqlx::query("DELETE FROM replies WHERE review=$1 AND thread=$2")
                     .bind(review)
                     .bind(thread)
                     .execute(&mut *tx)
                     .await?;
-                sqlx::query("DELETE FROM threads WHERE review=? AND thread=?")
+                sqlx::query("DELETE FROM threads WHERE review=$1 AND thread=$2")
                     .bind(review)
                     .bind(thread)
                     .execute(&mut *tx)

@@ -9,7 +9,11 @@ Choose [private IP](howto-hosted-review.md) on a network where everyone who
 can connect can have full access. Scena serves HTTP on two ports of one IP.
 Choose [authenticated hosting](howto-authenticated-hosting.md) for accounts
 and access controls. Reviewers sign in on one HTTPS hostname. Their browsers
-load the artifact from a second hostname. Both modes store reviews in SQLite.
+load the artifact from a second hostname. Both modes use SQLite by default.
+Use [PostgreSQL](howto-postgres.md) when the server runs on an ephemeral host.
+Choose [artifact storage](howto-artifact-storage.md) separately. Both databases
+store artifact bytes by default. A hosted instance can keep new HTML and
+PNG bytes on a persistent filesystem or in S3-compatible storage.
 
 | Where do you want to run it? | Start here | Validation |
 | --- | --- | --- |
@@ -17,11 +21,11 @@ load the artifact from a second hostname. Both modes store reviews in SQLite.
 | Linux server or VPS with Docker | [Compose](howto-authenticated-hosting.md) with Caddy or your own proxy | Local configuration and login tests |
 | Docker Standalone with a web console | [Portainer](howto-portainer.md) | Local Compose runtime test, web console unverified |
 | Managed Machine with a local disk | [Fly.io](howto-fly.md) | Offline configuration only |
+| Kubernetes or EKS with an external database | [PostgreSQL](howto-postgres.md) | Template checked offline, live cluster unverified |
 
 [Check network access and rehearse recovery](howto-harden.md) before your first upgrade.
 Keep private-IP instances off public networks. Plan for downtime during
-updates. A single volume keeps reviews across restarts. Keep a backup on
-separate storage.
+updates. Keep a backup on separate storage.
 
 ## Install the CLI
 

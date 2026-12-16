@@ -74,7 +74,7 @@ async fn publish(
         return Err(StoreError::Forbidden);
     }
     let review = review.to_string();
-    let mut tx = app.store.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = app.store.access_tx().await?;
     authorize(&mut tx, &principal, &review, Action::Manage).await?;
     let pinned = pin(&mut tx, &review, &input.revision, &input.title)
         .await?
@@ -110,7 +110,7 @@ async fn unpublish(
         return Err(StoreError::Forbidden);
     }
     let review = review.to_string();
-    let mut tx = app.store.pool().begin_with("BEGIN IMMEDIATE").await?;
+    let mut tx = app.store.access_tx().await?;
     authorize(&mut tx, &principal, &review, Action::Manage).await?;
     if let Some(id) = withdraw(&mut tx, &review).await? {
         audit(&mut tx, &principal, &review, "public.withdraw", &id).await?;
@@ -161,12 +161,13 @@ async fn head_public_page(
     State(app): State<Arc<HostedAuth>>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, StoreError> {
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM hosted_publications WHERE id = ? AND withdrawn_at IS NULL)",
+    let exists: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+        "SELECT EXISTS (SELECT 1 FROM hosted_publications WHERE id = $1 AND withdrawn_at IS NULL)",
     )
     .bind(id.to_string())
     .fetch_one(app.store.pool())
-    .await?;
+    .await?
+    .0;
     Ok(if exists {
         StatusCode::OK
     } else {
@@ -189,8 +190,9 @@ async fn public_preview(
     {
         return Err(StoreError::NotFound);
     }
-    let bytes = redeem_ticket(app.store.pool(), publication, ticket)
+    let (inline, digest, size) = redeem_ticket(app.store.pool(), publication, ticket)
         .await?
         .ok_or(StoreError::NotFound)?;
+    let bytes = app.store.artifacts().resolve(&digest, inline, size).await?;
     Ok(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], bytes).into_response())
 }

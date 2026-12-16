@@ -56,3 +56,28 @@ npm --prefix web ci
 npm --prefix web run build
 cargo test --locked
 ```
+
+## PostgreSQL contracts and recovery
+
+Run `scripts/qa-postgres` with Docker and Python 3.10 or later. The script
+builds the checkout, starts PostgreSQL 17 and runs the app with a read-only
+filesystem. Pass `--image IMAGE` to reuse an image built from the checkout.
+The drill checks replacement, reconnection, single-server ownership,
+revision bytes, comments, canvas images, discussions, agent requests and
+backup recovery. It also restores a separate authenticated fixture and
+checks credential cleanup.
+
+To run the same hosted access tests on PostgreSQL, point
+`SCENA_TEST_POSTGRES_URL` at a disposable PostgreSQL maintenance database.
+Use a test role that can create databases. Each test creates a separate
+database with a generated name and drops it afterward. Keep this role
+separate from the application role. Build the web assets first.
+
+```sh
+SCENA_TEST_POSTGRES_URL="$(cat "$HOME/.config/scena/test-database-url")" \
+  cargo test --locked --bin scena store::hosted_access::tests -- --test-threads=4
+```
+
+With that variable unset, the tests exercise the SQLite upgrade path.
+See the [measured workload](../architecture/external-storage-comparison.md#measured-scena-workload)
+for the latency and storage comparison.

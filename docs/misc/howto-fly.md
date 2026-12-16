@@ -120,6 +120,10 @@ event stream returns `text/event-stream` and stays open.
 
 ## Upgrade and recover
 
+These examples use the default SQLite volume. If your instance uses
+[PostgreSQL](howto-postgres.md#back-up-and-restore), follow its recovery
+procedure. For external artifact bytes, [back up both stores](howto-artifact-storage.md#back-up-and-restore).
+
 Take a SQLite snapshot before changing the image reference in `fly.toml`.
 Use the reference from the new release archive and deploy with `fly.toml`.
 

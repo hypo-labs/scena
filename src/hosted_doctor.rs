@@ -90,6 +90,9 @@ impl Check {
 }
 
 pub async fn run(args: Doctor) -> Result<()> {
+    if args.data_dir.is_some() || args.backup.is_some() {
+        crate::hosted_storage::require_sqlite()?;
+    }
     let mut checks = Vec::new();
     if let Some(directory) = &args.data_dir {
         match inspect(directory).await {

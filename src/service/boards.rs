@@ -606,7 +606,7 @@ impl BoardServer {
 
     async fn visible_presence(
         &self,
-        conn: &mut sqlx::SqliteConnection,
+        conn: &mut sqlx::AnyConnection,
         board: &str,
         principal: Option<&Principal>,
         objects: Option<&[db::Object]>,
@@ -700,7 +700,7 @@ async fn apply_presence(
     let mut tx = client.read(app).await?;
     db::authorize(&mut tx, client.0.as_ref(), &id).await?;
     if let Some(principal) = &client.0 {
-        let name: String = sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=?")
+        let name: String = sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=$1")
             .bind(&principal.user_id)
             .fetch_one(&mut *tx)
             .await

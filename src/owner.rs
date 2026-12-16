@@ -375,6 +375,8 @@ async fn spawn_owner(profile: &Path, executable: &Path) -> Result<Owner> {
         .env("SCENA_PROFILE", profile)
         .env("SCENA_DETACH", "1")
         .env_remove("SCENA_LISTEN")
+        .env_remove("SCENA_DATABASE_URL")
+        .env_remove("SCENA_DATABASE_URL_FILE")
         .arg("serve")
         .current_dir("/")
         .stdin(Stdio::null())
