@@ -57,6 +57,23 @@ See [Canvas](/docs/canvas/) to compare two previews, inspect a marked area, or s
 
 List, show, comment, and reply also accept a hosted destination. See [agent delivery](/docs/agents/) for dispatcher options.
 
+## Form submission commands
+
+Use the profile that owns the local review. These commands require a source
+build that includes the submission queue. The v0.9.0 release predates it.
+
+| Command | Purpose |
+| --- | --- |
+| `scena submissions list REVIEW_ID [--after SEQUENCE] [--json]` | List up to 100 responses without their values. |
+| `scena submissions watch REVIEW_ID` | Wait for the oldest queued response and print one reference. |
+| `scena submissions show REVIEW_ID/SUBMISSION_ID [--json]` | Read the stored values, revision, and status. |
+| `scena submissions start REVIEW_ID/SUBMISSION_ID` | Claim a queued response before acting on it. |
+| `scena submissions complete REVIEW_ID/SUBMISSION_ID` | Mark a working response as completed. |
+| `scena submissions fail REVIEW_ID/SUBMISSION_ID` | Mark a working response as failed. |
+
+See the [local submission workflow](/docs/delivery/#receive-form-submissions-from-a-local-review)
+for the HTTP receipt and how to resume after a restart.
+
 ## Hosted commands
 
 Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.1 or later, or a [matching source build](/docs/deploy/#build-from-a-checkout).
