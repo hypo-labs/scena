@@ -1,5 +1,8 @@
 import { useState, useRef, useCallback, useEffect, useEffectEvent, useLayoutEffect } from 'react'
-import { ExternalLink, Maximize2, MessageSquarePlus, MousePointerClick } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Menu } from '@base-ui/react/menu'
+import { Ellipsis, ExternalLink, Maximize2, MessageSquarePlus, MousePointerClick } from 'lucide-react'
+import { menuItem, menuPopup } from '../ui/menu'
 import { buttonClass } from '../ui/review-controls'
 import { authenticated } from '../access/hosted-api'
 import type { Role, Session } from '../access/hosted-api'
@@ -12,12 +15,38 @@ import type { Bounds, CanvasObject } from './model'
 import { boardReviewHeaders, local, shared } from './share'
 import './review-embed.css'
 
+const actionSize = 44
+const labelHeight = 46
+const tinyActionOffset = 19
+
+function labelPlacement(visible: Bounds, viewport: Bounds, scale: number, x: number, width: number, neighbors: Bounds[], frame?: Bounds) {
+  const tiny = width < actionSize
+  const offset = tiny ? tinyActionOffset / scale : 0
+  const height = labelHeight / scale + offset
+  const w = Math.max(width, actionSize) / scale
+  const left = Math.min(x, viewport.x + viewport.w - w)
+  const frameTitle = frame && { x: frame.x, y: frame.y - 32 / scale, w: Math.min(frame.w, 320 / scale), h: 32 / scale }
+  const blocked = (y: number, clearance = 0) => {
+    if (y < viewport.y || y + height > viewport.y + viewport.h) return true
+    const overlaps = (other: Bounds, extra: number) => left < other.x + other.w && left + w > other.x &&
+      y < other.y + other.h && y + height + extra > other.y
+    return (frameTitle && overlaps(frameTitle, 0)) || neighbors.some(other => other !== visible && overlaps(other, clearance))
+  }
+  const above = visible.y - height
+  const below = visible.y + visible.h
+  if (!blocked(above)) return { placement: 'above', top: above + offset }
+  // Keep room above the next card for its header as well.
+  if (!blocked(below, (labelHeight + tinyActionOffset) / scale)) return { placement: 'below', top: below }
+  return { placement: 'inside', top: Math.max(visible.y, viewport.y) }
+}
+
 const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable' | 'deferred', revision?: string, displayedRevision?: string }
 
-export function ArtifactCard({ object, bounds, viewport, focusMode, capture, active, selected, boardId, boardRole, scale, session, clipped, reads,
-  commentRequest, reviewPanel, onActivate, onFocus, onExitFocus, onFallbackFocus, onComment, onPhase, onSnapshot,
+export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, capture, active, selected, boardId, boardRole, scale, session, clipped, frame, neighbors, reads,
+  commentRequest, reviewPanel, showTinyActions, onActivate, onFocus, onExitFocus, onFallbackFocus, onComment, onPhase, onSnapshot,
   onSendReview, agentRequest, reviewRequestStatus, children }: {
+  actionSlot: HTMLDivElement | null
   object: CanvasObject
   bounds: Bounds
   viewport: Bounds
@@ -31,6 +60,8 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
   scale: number
   session?: Session
   clipped?: Bounds | null
+  frame?: Bounds
+  neighbors: Bounds[]
   commentRequest?: string
   reviewPanel: {
     open: boolean
@@ -43,7 +74,8 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
     onReturn: () => boolean
   }
   onActivate: () => void
-  onFocus: (button: HTMLButtonElement) => void
+  showTinyActions: boolean
+  onFocus: (restoreFocus: () => boolean) => void
   onExitFocus?: () => void
   onFallbackFocus: () => void
   onComment?: () => void
@@ -57,6 +89,8 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
   const [status, setStatus] = useState<ArtifactStatus>({ phase: 'loading' })
   const [visited, setVisited] = useState(false)
   const interact = useRef<HTMLButtonElement>(null)
+  const focusButton = useRef<HTMLButtonElement>(null)
+  const actionMenu = useRef<HTMLButtonElement>(null)
   const observations = useRef<((data: unknown) => void) | null>(null)
   const headers = useCallback(() => boardReviewHeaders(object.review ?? ''), [object.review])
   const authorized = !local || !!headers().Authorization
@@ -89,25 +123,82 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
   const panelWidth = Math.min(342, viewport.w * scale - 24)
   const panelRight = focusMode ? 22 : spaceAtRight >= spaceAtLeft ? spaceAtRight - panelWidth - 10 :
     viewport.w * scale - spaceAtLeft + 10
+  const visible = clipped ?? bounds
+  const labelLeft = Math.max(visible.x, viewport.x)
+  const labelRight = Math.min(visible.x + visible.w, viewport.x + viewport.w)
+  const labelWidth = (labelRight - labelLeft) * scale
+  const tiny = labelWidth < actionSize
+  const label = inView && labelWidth > 0 ? labelPlacement(visible, viewport, scale, labelLeft, labelWidth, neighbors, frame) : undefined
+  const compact = labelWidth < 248
+  const previewLabel = active ? 'Exit preview' : 'Interact with preview'
+  const reviewHref = object.review && !shared ? '/reviews/' + encodeURIComponent(object.review) : undefined
+  const ready = phase === 'ready'
+  function restoreCardFocus(button: HTMLButtonElement | null) {
+    const control = actionMenu.current ?? button
+    if (!control?.getClientRects().length || control.disabled) return false
+    control.focus({ preventScroll: true })
+    return document.activeElement === control
+  }
+  function focusArtifact() {
+    onFocus(() => restoreCardFocus(focusButton.current))
+  }
+  const focusedAction = useRef<HTMLElement | null>(null)
+  const restoreAfterToggle = useRef(false)
+  function togglePreview() {
+    restoreAfterToggle.current = true
+    onActivate()
+  }
+  useLayoutEffect(() => {
+    // Zoom can replace the focused button with a menu, or move the menu into the header.
+    const previous = focusedAction.current
+    const detached = previous && !previous.isConnected
+    if (detached) focusedAction.current = null
+    if (!restoreAfterToggle.current && !(detached && document.activeElement === document.body)) return
+    restoreAfterToggle.current = false
+    if (!restoreCardFocus(interact.current)) onFallbackFocus()
+  })
+  const actions = [
+    ...(onComment ? [{ id: 'comment', label: 'Comment on artifact', Icon: MessageSquarePlus, disabled: !allowed || !ready, run: onComment }] : []),
+    { id: 'interact', label: previewLabel, Icon: MousePointerClick, disabled: !ready, run: togglePreview, pressed: active, ref: interact },
+    { id: 'focus', label: 'Focus artifact', Icon: Maximize2, disabled: !ready, run: focusArtifact, ref: focusButton },
+  ]
+  // Keep the entire interactive iframe reachable if neither edge has room.
+  const inHeader = active && label?.placement === 'inside' && actionSlot
+  const menu = (compact || inHeader) && <Menu.Root>
+    <Menu.Trigger ref={actionMenu} onFocus={event => { focusedAction.current = event.currentTarget }}
+      className={buttonClass + ' canvas-artifact-menu'} data-ui
+      style={tiny && !inHeader ? { left: Math.min(0, (viewport.x + viewport.w - labelLeft) * scale - actionSize) } : undefined}
+      aria-label={'Artifact actions for ' + title} title={'Artifact actions for ' + title}>
+      <Ellipsis aria-hidden="true" />
+    </Menu.Trigger>
+    <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
+      <Menu.Popup className={menuPopup}>
+        <Menu.Group>
+          <Menu.GroupLabel className="px-2.5 pt-1 pb-1.5 font-semibold text-muted">{title}</Menu.GroupLabel>
+          {actions.map(({ id, label, Icon, disabled, run }) => <Menu.Item key={id} className={menuItem + ' gap-2'}
+            disabled={disabled} onClick={run}><Icon aria-hidden="true" size={16} />{label}</Menu.Item>)}
+          {reviewHref && <Menu.LinkItem className={menuItem + ' gap-2 no-underline text-ink'} href={reviewHref}
+            target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" size={16} />{reviewLabel}</Menu.LinkItem>}
+        </Menu.Group>
+      </Menu.Popup>
+    </Menu.Positioner></Menu.Portal>
+  </Menu.Root>
   return <article className="canvas-object canvas-artifact" data-object={object.id} data-kind="artifact" data-review={object.review} data-revision={review?.revision}
     data-selected={selected || undefined} data-active={active || undefined}
     style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, visibility: clipped === null ? 'hidden' : undefined }}>
-    {!capture && clipped !== null && <header className="canvas-artifact-label"
-      style={clipped && { left, bottom: bounds.h - top, width: clipped.w }}>
+    {!capture && label && (inHeader ? createPortal(menu, inHeader) : <header className="canvas-artifact-label" data-tiny={tiny || undefined} data-placement={label.placement}
+      onFocus={event => { if (event.currentTarget.contains(event.target)) focusedAction.current = event.target }}
+      data-show-actions={active || showTinyActions || undefined}
+      style={{ left: labelLeft - bounds.x, top: label.top - bounds.y, width: labelWidth, height: labelHeight }}>
       <span title={title}>{title}</span>
-      {onComment && <button className={buttonClass} type="button" data-ui aria-label="Comment on artifact" title="Comment on artifact"
-        disabled={!allowed || phase !== 'ready'} onClick={onComment}><MessageSquarePlus /></button>}
-      <button ref={interact} className={buttonClass + ' canvas-interact'} type="button" data-ui
-        aria-label={active ? 'Exit preview' : 'Interact with preview'} title={active ? 'Exit preview' : 'Interact with preview'}
-        disabled={phase !== 'ready'} aria-pressed={active} onClick={onActivate}>
-        <MousePointerClick aria-hidden="true" />
-      </button>
-      <button className={buttonClass} type="button" data-ui aria-label="Focus artifact" title="Focus artifact" disabled={phase !== 'ready'} onClick={event => onFocus(event.currentTarget)}>
-        <Maximize2 />
-      </button>
-      {object.review && !shared && <a className={buttonClass} data-ui href={'/reviews/' + encodeURIComponent(object.review)} target="_blank"
-        rel="noopener noreferrer" aria-label={reviewLabel} title={reviewLabel}><ExternalLink /></a>}
-    </header>}
+      {compact ? menu : <>
+        {actions.map(({ id, label, Icon, disabled, run, pressed, ref }) => <button key={id}
+          ref={ref} className={buttonClass} type="button" data-ui aria-label={label} title={label}
+          disabled={disabled} aria-pressed={pressed} onClick={run}><Icon aria-hidden="true" /></button>)}
+        {reviewHref && <a className={buttonClass} data-ui href={reviewHref} target="_blank"
+          rel="noopener noreferrer" aria-label={reviewLabel} title={reviewLabel}><ExternalLink aria-hidden="true" /></a>}
+      </>}
+    </header>)}
     <div className="canvas-artifact-clip" style={clipped ? { left, top, width: clipped.w, height: clipped.h, overflow: 'hidden' } : undefined}>
       <div className="canvas-artifact-viewport" style={clipped ? { left: -left, top: -top, width: bounds.w, height: bounds.h } : undefined}>
         {showPreview && <ReviewSurface state={state} onObserve={observations} embedded={{
@@ -115,7 +206,7 @@ export function ArtifactCard({ object, bounds, viewport, focusMode, capture, act
           commentRequest, scale, onSendReview, agentRequest, reviewRequestStatus,
           showPins: !capture && (!focusMode || active), panelOpen: reviewPanel.open, threadRequest: reviewPanel.request,
           overlay: reviewPanel.overlay, panelRight, onOpenPanel: reviewPanel.onOpen, onClosePanel: reviewPanel.onClose, onReveal: reviewPanel.onReveal,
-          onReturn: reviewPanel.onReturn, onExitFocus, fallbackFocus: () => interact.current?.focus({ preventScroll: true }),
+          onReturn: reviewPanel.onReturn, onExitFocus, fallbackFocus: () => { if (!restoreCardFocus(interact.current)) onFallbackFocus() },
           onPhase: next => {
             setStatus(previous => previous.phase === next && previous.revision === review?.revision
               ? previous : { phase: next, revision: review?.revision })

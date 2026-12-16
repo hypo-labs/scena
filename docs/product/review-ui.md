@@ -10,11 +10,15 @@ A reviewer should be able to point to what they mean. A comment keeps the target
 
 Select a preview or title to open the artifact. Select the thread count to open its Inbox. **Reviews** lists artifacts with comments and shows the latest message for each one. **Open only** hides artifacts whose threads are all resolved. To return to the catalog, expand the toolbar and select the grid icon (**All artifacts**).
 
+During a temporary outage, the catalog keeps the last list it loaded. Select **Try again** to refresh it without clearing your search. Scena removes the affected list when the server denies access.
+
 ## Open the review controls
 
 The artifact fills the viewport. Select the small chevron at the bottom to open **Comment**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
 
 Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers the name and controls theme for this browser and review origin. Authenticated reviews use your account and follow the system theme. The artifact keeps its own appearance.
+
+If you close the preview, select **Open preview** beside the status message. If the preview stops responding, select **Retry preview**. Both actions reload the artifact in the current review.
 
 ## Use the artifact and select a target
 
@@ -25,13 +29,15 @@ With Comment mode off, the artifact behaves like an ordinary web page. The revie
 3. To comment on a passage, drag across the text or use the native touch selection handles, then choose **Comment**. On touch, use **Pick text** if the handles are hard to reach. Scena keeps the quote and outlines each line it can measure.
 4. Select **Comment** again or press Escape to leave Comment mode. Focus returns to **Comment**, and the artifact’s controls work normally.
 
-In the comment field, press **Enter** or select **Post comment** to post. Press **Shift+Enter** to add a line break. Posting closes the draft. On mobile, it also collapses the toolbar.
+In the comment field, press **Enter** or select **Post comment** to post. Press **Shift+Enter** to add a line break. When **Send to agent** is available, selecting it changes the submit button to **Post and send**. Posting closes the draft. On mobile, it also collapses the toolbar.
 
 ## Follow a conversation
 
 The toolbar’s **Threads** control shows the number of open threads. When the Inbox opens, show search, Open and Resolved filters, and an excerpt from each comment. Show numbered pins for visible open threads. Skip pins covered by review chrome. The list still reaches threads below the fold or with missing targets.
 
 Open a thread from the Inbox or a pin to scroll to its attachment. Scena outlines the target while the conversation is open and the target is visible. The thread title uses the first eight words of the selected text, up to 72 characters, with `...` when shortened. When the target has no captured text, Scena uses a short label such as Image.
+
+If the title cuts off part of the selection, expand **Original attachment** to read the saved text. After a replacement, the title stays the same. Expand **Current attachment** to check the new destination and compare the two excerpts when they differ.
 
 Choose **Show on artifact** in the conversation header to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline. Pins stay visible while the toolbar is open.
 

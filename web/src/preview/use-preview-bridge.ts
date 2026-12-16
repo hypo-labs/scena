@@ -58,6 +58,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   const lifetime = useRef<MessagePort | null>(null)
   const observations = useRef(new Map<string, number>())
   const timer = useRef<number | undefined>(undefined)
+  const revealTimer = useRef<number | undefined>(undefined)
   const modeTimer = useRef<number | undefined>(undefined)
   const measureTimer = useRef<number | undefined>(undefined)
   const batchTimeout = useRef<number | undefined>(undefined)
@@ -88,6 +89,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   }
 
   function changeMode(next: PreviewMode, focusPreview = true) {
+    clearTimeout(revealTimer.current)
     session.current.revealRequest = ''
     setSelection(null)
     setHighlight(null)
@@ -136,6 +138,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   }
 
   function resetEvidence() {
+    clearTimeout(revealTimer.current)
     observations.current.clear()
     cancelMeasurement()
     clearTimeout(modeTimer.current)
@@ -232,6 +235,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     resetSession()
     return () => {
       clearTimeout(timer.current)
+      clearTimeout(revealTimer.current)
       clearTimeout(modeTimer.current)
       cancelMeasurement()
       session.current.document = null
@@ -319,7 +323,10 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
         break
       }
       case 'attachment':
-        if (msg.request === active.revealRequest) setAttachment(targetStates[msg.status])
+        if (msg.request === active.revealRequest) {
+          clearTimeout(revealTimer.current)
+          setAttachment(targetStates[msg.status])
+        }
         break
     }
   })
@@ -330,11 +337,18 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   }, [])
 
   function reveal(target: Target, boundaries: RevealBoundary[], sameRevision: boolean, scrollOnly: boolean) {
-    setAttachment('Target unavailable')
-    session.current.revealRequest = requestId()
-    if (phase.state === 'ready' && !closed) {
-      send({ type: 'reveal', target, request: session.current.revealRequest, boundaries, sameRevision, scrollOnly })
+    clearTimeout(revealTimer.current)
+    const request = requestId()
+    session.current.revealRequest = request
+    if (phase.state !== 'ready' || closed) {
+      setAttachment('Target unavailable')
+      return
     }
+    setAttachment('Locating target…')
+    revealTimer.current = window.setTimeout(() => {
+      if (session.current.revealRequest === request) setAttachment('Target unavailable')
+    }, 5000)
+    send({ type: 'reveal', target, request, boundaries, sameRevision, scrollOnly })
   }
 
   function reloadPreview() {

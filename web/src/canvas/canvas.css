@@ -117,7 +117,7 @@
 .canvas-marks .canvas-draft { pointer-events: none; opacity: .74; }
 .canvas-line-hit { stroke: transparent; stroke-width: 12; vector-effect: non-scaling-stroke; }
 
-.canvas-artifact { pointer-events: none; }
+.canvas-artifact { pointer-events: none; container-type: inline-size; }
 .canvas-artifact-clip, .canvas-artifact-viewport { position: absolute; inset: 0; }
 .canvas-artifact-viewport {
   pointer-events: auto;
@@ -141,14 +141,19 @@
   position: absolute;
   pointer-events: auto;
   z-index: 1;
-  bottom: 100%;
   display: flex;
   align-items: center;
-  width: 100%;
-  height: 40px;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  transform: scale(var(--canvas-inverse-zoom));
+  transform-origin: top left;
   color: var(--margin-muted);
+}
+.canvas-artifact-label[data-placement="inside"] {
+  pointer-events: none;
+}
+.canvas-artifact-label[data-placement="inside"] > * { pointer-events: auto; }
+.canvas-artifact-label[data-placement="inside"] > span {
+  border-radius: var(--radius-control);
+  background: var(--canvas-panel);
 }
 .canvas-artifact-label > span {
   min-width: 0;
@@ -271,20 +276,44 @@
   background: var(--canvas-panel);
   box-shadow: var(--margin-shadow);
 }
-.canvas-dock, .canvas-zoom, .canvas-arrange {
+.canvas-dock-strip, .canvas-zoom, .canvas-arrange {
   display: flex;
   align-items: center;
   padding: 4px;
 }
 .canvas-dock, .canvas-zoom { bottom: var(--canvas-bottom); }
-.canvas-dock, .canvas-arrange {
+.canvas-arrange {
   max-width: calc(100% - 24px);
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--margin-field-border) transparent;
 }
-.canvas-dock { left: 50%; transform: translateX(-50%); width: max-content; }
+.canvas-dock {
+  left: 50%;
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+}
+.canvas-dock-track {
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+.canvas-dock-strip { width: max-content; }
+.canvas-dock-edge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--margin-muted);
+}
+.canvas-dock-edge:first-child { border-right: 1px solid var(--canvas-hairline); border-radius: var(--radius-surface) 0 0 var(--radius-surface); }
+.canvas-dock-edge:last-child { border-left: 1px solid var(--canvas-hairline); border-radius: 0 var(--radius-surface) var(--radius-surface) 0; }
+.canvas-dock-edge[aria-disabled="true"] { opacity: .42; cursor: default; }
+.canvas-dock-edge > svg { width: 16px; height: 16px; stroke-width: 1.7; }
 
 .canvas-zoom { right: max(20px, env(safe-area-inset-right)); }
 .canvas-zoom span {
@@ -296,7 +325,7 @@
 }
 .canvas-divider { flex: none; height: 22px; margin: 0 4px; border-left: 1px solid var(--canvas-hairline); }
 
-:is(.canvas-dock, .canvas-zoom, .canvas-panel, .canvas-artifact-label, .canvas-header-actions, .canvas-status) > .review-button,
+:is(.canvas-dock-strip, .canvas-zoom, .canvas-panel, .canvas-artifact-label, .canvas-header-actions, .canvas-status) > .review-button,
 .canvas-follow {
   display: inline-flex;
   align-items: center;
@@ -306,19 +335,42 @@
   font-size: .875rem;
   font-weight: 600;
 }
-.canvas-artifact-label > .review-button { text-decoration: none; color: var(--margin-text); }
+.canvas-artifact-label > .review-button {
+  min-width: 44px;
+  min-height: 44px;
+  text-decoration: none;
+  color: var(--margin-text);
+}
 .canvas-artifact-label > a:hover { background: var(--margin-hover); }
-.canvas-artifact-label > .canvas-interact[aria-pressed="true"] {
+.canvas-artifact-label > [aria-pressed="true"] {
   background-color: var(--margin-active);
   color: var(--canvas-mark);
   outline: 1px solid var(--margin-field-border);
   outline-offset: -2px;
 }
-.canvas-artifact { container-type: inline-size; }
+.canvas-artifact-menu { position: relative; isolation: isolate; }
+.canvas-header-actions .canvas-artifact-menu { display: grid; place-items: center; width: 44px; height: 44px; }
+.canvas-header-actions .canvas-artifact-menu svg { width: 18px; }
+.canvas-artifact-menu::before {
+  position: absolute;
+  z-index: -1;
+  inset: 7px;
+  border: 1px solid var(--canvas-hairline);
+  border-radius: var(--radius-control);
+  background: var(--canvas-panel);
+  content: "";
+}
+.canvas-artifact-menu:is(:hover, [data-popup-open])::before { background: var(--margin-hover); }
+.canvas-artifact[data-active] .canvas-artifact-menu::before { background: var(--margin-active); border-color: var(--margin-field-border); }
+.canvas-artifact-label[data-tiny] .canvas-artifact-menu { position: absolute; }
+.canvas-artifact-label[data-tiny][data-placement="above"] .canvas-artifact-menu { bottom: 19px; }
+.canvas-artifact-label[data-tiny]:not([data-placement="above"]) .canvas-artifact-menu { top: 19px; }
+.canvas-artifact-label[data-tiny]:not([data-show-actions], :focus-within) .canvas-artifact-menu { opacity: 0; pointer-events: none; }
+.canvas-artifact:has(.canvas-artifact-menu:is(:focus-visible, [data-popup-open])) { z-index: 3; }
 .canvas-header-actions > .canvas-primary { padding-inline: 12px; font-weight: 650; }
 .canvas-primary[aria-expanded="true"] { background: var(--margin-primary-pressed); }
-:is(.canvas-dock, .canvas-artifact-label) > button:disabled { opacity: .56; }
-:is(.canvas-dock, .canvas-zoom, .canvas-panel, .canvas-artifact-label, .canvas-header-actions, .canvas-status) > .review-button > svg,
+:is(.canvas-dock-strip, .canvas-artifact-label) > button:disabled { opacity: .56; }
+:is(.canvas-dock-strip, .canvas-zoom, .canvas-panel, .canvas-artifact-label, .canvas-header-actions, .canvas-status) > .review-button > svg,
 .canvas-follow svg {
   width: 16px;
   height: 16px;
@@ -518,9 +570,8 @@
   cursor: pointer;
 }
 @media (any-pointer: coarse) {
-  .canvas-artifact-label { height: 48px; }
   .canvas-arrange { --canvas-control: 44px; }
-  .canvas-app :is(.canvas-dock, .canvas-zoom, .canvas-panel, .canvas-artifact-label, .canvas-header-actions) > .review-button > svg { width: 18px; height: 18px; }
+  .canvas-app :is(.canvas-dock-strip, .canvas-zoom, .canvas-panel, .canvas-artifact-label, .canvas-header-actions) > .review-button > svg { width: 18px; height: 18px; }
 }
 .canvas-color { flex: none; }
 .canvas-color input {

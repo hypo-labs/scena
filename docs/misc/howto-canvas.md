@@ -9,6 +9,10 @@ Use Canvas to compare HTML artifacts side by side. You can also open one prototy
 3. Add the same review again. Drag the cards side by side and resize one by dragging a corner. Press **0** to fit both on screen.
 4. Choose **Interact with preview** on one card and try a control. Choose **Exit preview** to return to the canvas.
 
+When you zoom out, narrow cards group their commands in the **…** menu on each preview card. When the controls would cover an active preview, look for that menu in the canvas header. If a card is too small for the menu, select the card first. Use the arrows at the ends of the tool strip to reach tools outside the window.
+
+If **Add artifact** fails to load, choose **Try again**. The picker keeps your search and returns focus to the search field.
+
 Use **Comment on artifact** for feedback on a specific element. That thread also appears in the standalone review. To discuss the difference between the previews, choose **Comment area** and drag across both cards. The thread stays on the canvas.
 
 To reopen the canvas, search for its title in **Artifacts** and look for the **Canvas** label.

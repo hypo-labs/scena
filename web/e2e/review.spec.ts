@@ -195,8 +195,21 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
     await expect(content).toHaveCSS('animation-duration', '0.16s')
     await expect(page.getByRole('heading', { name: 'Thread #1: 2. Cut over' })).toBeFocused()
+    const revealStates = page.evaluate(() => new Promise<string[]>(resolve => {
+      const states: string[] = []
+      const observer = new MutationObserver(() => {
+        const state = document.querySelector('[data-reveal-boundary] [role="status"]')?.textContent
+        if (state) states.push(state)
+        if (state === 'Attached') {
+          observer.disconnect()
+          resolve(states)
+        }
+      })
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true })
+    }))
     await page.getByRole('button', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
+    expect(await revealStates).not.toContain('Target unavailable')
     await expect(replicate).toHaveAttribute('aria-pressed', 'true')
     await page.getByRole('button', { name: 'Back to thread' }).click()
     await page.getByRole('button', { name: 'Back to inbox' }).click()
@@ -373,7 +386,9 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     const textarea = page.getByRole('textbox', { name: 'Comment' })
     const send = page.getByRole('checkbox', { name: 'Send to agent' })
-    await expect(page.locator('label').filter({ has: send }).locator('svg.lucide-send')).toBeVisible()
+    const sendLabel = page.locator('label').filter({ has: send })
+    await expect(sendLabel.locator('svg.lucide-send')).toBeVisible()
+    await expect(sendLabel.getByText('Send to agent', { exact: true })).toBeInViewport({ ratio: 1 })
     await expect(send).not.toBeChecked()
     await textarea.fill(comment)
     await page.keyboard.press('Tab')
@@ -384,14 +399,25 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
     await expect(send).toHaveAccessibleDescription('Queues even when no agent is watching.')
 
     let accepted: unknown
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
     await page.route('**/threads', async route => {
       accepted = route.request().postDataJSON()
       expect(accepted).toMatchObject({ body: comment, send_to_agent: true })
       expect((await route.fetch()).ok()).toBe(true)
+      await held
       await route.abort()
     }, { times: 1 })
-    await page.getByRole('button', { name: 'Post comment' }).click()
+    try {
+      await page.getByRole('button', { name: 'Post and send', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Posting comment…', exact: true })).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Retry comment', exact: true })).toHaveCount(0)
+      await expect(send).toBeDisabled()
+    } finally {
+      release()
+    }
     await expect(page.getByRole('alert')).toHaveText('Submission unconfirmed. Retry this comment.')
+    await expect(page.getByRole('button', { name: 'Retry comment', exact: true })).toBeEnabled()
     await page.reload()
     await prepareControls(page)
     await page.getByRole('button', { name: 'Resume comment' }).click()
@@ -438,7 +464,7 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('checkbox', { name: 'Send to agent' }).check()
-    await page.getByRole('button', { name: 'Post comment' }).click()
+    await page.getByRole('button', { name: 'Post and send', exact: true }).click()
     await expect(page.getByText('Comment posted and queued for an agent.')).toBeVisible()
     await openOnlyThread(page)
 
@@ -580,6 +606,52 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await page.getByRole('button', { name: 'Preview options' }).click()
     await page.getByRole('menuitem', { name: 'Open preview' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Ready$/ })).toBeAttached()
+  } finally {
+    review.dispose()
+  }
+})
+
+test('shows full attachment text without changing the thread title after replacement', async ({ page }) => {
+  const original = 'W'.repeat(40)
+  const replacement = 'New attachment ' + 'M'.repeat(96)
+  const review = openReview(fixture.replace('</nav>', '</nav>' +
+    `<p><button id="original" data-scena-anchor>${original}</button></p>` +
+    `<p><button id="replacement" data-scena-anchor>${replacement}</button></p>`))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const preview = page.frameLocator('iframe')
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await preview.locator('#original').click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Clarify this attachment.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    await openOnlyThread(page)
+    const heading = page.getByRole('heading', { name: `Thread #1: ${original}` })
+    const details = page.locator('#inbox-drawer details')
+    const summary = details.locator('summary')
+    await expect(heading).toBeVisible()
+    await expect(summary).toHaveText('Original attachment')
+    await summary.press('Enter')
+    await expect(details.getByText(original, { exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Thread actions' }).click()
+    await page.getByRole('menuitem', { name: 'Replace attachment' }).click()
+    await preview.locator('#replacement').click()
+    await page.getByRole('button', { name: 'Confirm replacement' }).click()
+    await expect(heading).toBeVisible()
+    await expect(summary).toContainText('Current attachment')
+    await expect(summary).toContainText('New attachment')
+    await expect(details.getByText(replacement, { exact: true })).toBeHidden()
+
+    await page.setViewportSize({ width: 320, height: 650 })
+    await summary.click()
+    await expect(details.getByText('Original attachment', { exact: true })).toBeVisible()
+    await expect(details.getByText(original, { exact: true })).toBeVisible()
+    const fullReplacement = details.getByText(replacement, { exact: true })
+    await expect(fullReplacement).toBeVisible()
+    expect(await fullReplacement.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(
+      await fullReplacement.evaluate(element => element.clientWidth))
+    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toBeInViewport({ ratio: 1 })
   } finally {
     review.dispose()
   }
@@ -1185,3 +1257,24 @@ for (const layout of ['desktop', 'phone'] as const) {
     }
   })
 }
+
+test('recovers a closed or timed-out preview directly from its status', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await page.getByRole('button', { name: 'Preview options' }).click()
+    await page.getByRole('menuitem', { name: 'Close preview' }).click()
+    await expect(page.locator('iframe')).toHaveCount(0)
+    await page.route(/generation=/, route => route.fulfill({ contentType: 'text/html', body: '<p>Offline</p>' }), { times: 1 })
+    await page.getByRole('button', { name: 'Open preview' }).press('Enter')
+    const retry = page.getByRole('button', { name: 'Retry preview' })
+    await expect(retry).toBeVisible({ timeout: 10000 })
+    await retry.click()
+    await expect(page.getByRole('status').filter({ hasText: /^Ready$/ })).toBeAttached()
+    await expect(retry).toHaveCount(0)
+    await expect(page.frameLocator('iframe').getByRole('heading', { name: 'Service migration' })).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})

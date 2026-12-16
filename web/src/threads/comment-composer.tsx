@@ -127,7 +127,7 @@ type CommentComposerProps = {
 }
 
 export function CommentComposer({ composer, scrollClass, onPick }: CommentComposerProps) {
-  const { target, body, readOnly, excess, attempt, canSubmit, notice,
+  const { target, body, readOnly, excess, attempt, canSubmit, notice, pending,
     sendToAgent, canSendToAgent, handoff, setBody, setSendToAgent, submit } = composer
   const fieldId = useId()
   const limitId = fieldId + '-limit'
@@ -163,23 +163,22 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
       {excess > 0 && <small id={limitId} className="block text-muted">
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}
-      <div className={composerActions}>
-        {canSendToAgent && <div className="min-w-0 flex-1 phone:basis-full">
-          <label title="Send to agent" className="flex min-h-8 touch:min-h-11 w-fit cursor-pointer items-center gap-2 rounded-control px-1.5 text-sm hover:bg-active has-disabled:cursor-default has-disabled:text-muted">
-            <input type="checkbox" className="m-0 size-4 accent-action focus-visible:outline-offset-2"
-              checked={sendToAgent} disabled={readOnly}
-              aria-describedby={sendToAgent ? helpId : undefined}
-              onChange={event => setSendToAgent(event.target.checked)} />
-            <Icon name="send" /><span className={handoff ? undefined : 'sr-only'}>Send to agent</span>
-          </label>
-          {sendToAgent && <p id={helpId} className="m-0 mb-1 text-xs text-muted">
-            {handoff ? 'Sends the posted conversation to the board queue.' : 'Queues even when no agent is watching.'}
-          </p>}
-        </div>}
-        <ReviewButton type="submit" primary className="text-sm" disabled={!canSubmit}>
-          {attempt ? 'Retry comment' : handoff && sendToAgent ? 'Post and send' : 'Post comment'}
+      <div className={composerActions + ' gap-x-3'}>
+        {canSendToAgent && <label className="me-auto flex min-h-8 touch:min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-control px-1.5 text-sm whitespace-nowrap hover:bg-active has-disabled:cursor-default has-disabled:text-muted phone:basis-full">
+          <input type="checkbox" className="m-0 size-4 accent-action focus-visible:outline-offset-2"
+            checked={sendToAgent} disabled={readOnly}
+            aria-describedby={sendToAgent ? helpId : undefined}
+            onChange={event => setSendToAgent(event.target.checked)} />
+          <Icon name="send" /><span>Send to agent</span>
+        </label>}
+        <ReviewButton type="submit" primary className="shrink-0 px-3 text-sm whitespace-nowrap" disabled={!canSubmit}>
+          {pending ? 'Posting comment…' : attempt ? 'Retry comment' :
+            canSendToAgent && sendToAgent ? 'Post and send' : 'Post comment'}
         </ReviewButton>
       </div>
+      {canSendToAgent && sendToAgent && <p id={helpId} className="m-0 px-1.5 text-xs text-muted">
+        {handoff ? 'Sends the posted conversation to the board queue.' : 'Queues even when no agent is watching.'}
+      </p>}
     </form>
   </>
 }

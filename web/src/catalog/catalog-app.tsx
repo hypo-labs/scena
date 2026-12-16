@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDownWideNarrow, LayoutGrid, PanelsTopLeft, Plus, Rows3, Search } from 'lucide-react'
 import type { HostedAccount } from '../access/hosted-app'
 import { isRecord } from '../preview/preview-protocol'
@@ -28,63 +28,93 @@ function validReviewSummary(value: unknown): value is ReviewSummary {
     typeof value.updated_at === 'string'
 }
 
+type CatalogList<T> =
+  | { status: 'loading' | 'denied' }
+  | { status: 'ready', items: T[] }
+  | { status: 'failed', items?: T[] }
+
 export function CatalogApp({ account }: { account?: HostedAccount }) {
   const { theme, choose } = useReviewTheme()
   const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
-  const [boards, setBoards] = useState<BoardSummary[]>([])
+  const [boardList, setBoardList] = useState<CatalogList<BoardSummary>>({ status: 'loading' })
   const [creating, setCreating] = useState(false)
   const [organizations, setOrganizations] = useState<{id: string, name: string}[]>()
   const [organization, setOrganization] = useState('')
   const [title, setTitle] = useState('')
-  const [boardError, setBoardError] = useState('')
-  const [reviews, setReviews] = useState<ReviewSummary[]>()
-  const [error, setError] = useState('')
+  const [reviewList, setReviewList] = useState<CatalogList<ReviewSummary>>({ status: 'loading' })
   const [publishError, setPublishError] = useState('')
   const [publishing, setPublishing] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const [conversations, setConversations] = useState(false)
   const [compact, setCompact] = useState(false)
   const [openOnly, setOpenOnly] = useState(false)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('Recent')
   const authenticated = !!account
-  const sessionEnded = useEffectEvent(() => account?.onSessionEnded())
+  const sessionEnded = useRef(account?.onSessionEnded)
+  useLayoutEffect(() => { sessionEnded.current = account?.onSessionEnded }, [account?.onSessionEnded])
+  const activeLoad = useRef<AbortController>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
-    try {
-      const response = await fetch('/api/reviews', { signal: AbortSignal.timeout(5000) })
-      if (authenticated && response.status === 401) {
-        setReviews(undefined)
-        sessionEnded()
-        return
-      }
-      if (!response.ok) throw Error(`HTTP ${response.status}`)
-      const data: unknown = await response.json()
-      if (!Array.isArray(data) || !data.every(validReviewSummary)) throw Error('Failed to load reviews')
-      setReviews(data)
-      setError('')
+    activeLoad.current?.abort()
+    const controller = new AbortController()
+    activeLoad.current = controller
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+
+    async function loadList<T>(
+      url: string,
+      valid: (value: unknown) => value is T,
+      setList: (update: (previous: CatalogList<T>) => CatalogList<T>) => void,
+    ) {
       try {
-        const response = await fetch('/api/boards', { signal: AbortSignal.timeout(5000) })
-        if (!response.ok) throw Error()
+        const response = await fetch(url, { signal, cache: 'no-store' })
+        if (controller.signal.aborted) return
+        if (response.status === 401 && authenticated) {
+          controller.abort()
+          setReviewList({ status: 'denied' })
+          setBoardList({ status: 'denied' })
+          sessionEnded.current?.()
+          return
+        }
+        if (response.status === 401 || response.status === 403) {
+          setList(() => ({ status: 'denied' }))
+          return
+        }
+        if (response.status === 408 || response.status === 429 || response.status >= 500) throw Error()
+        if (!response.ok) {
+          setList(() => ({ status: 'failed' }))
+          return
+        }
         const items: unknown = await response.json()
-        if (!Array.isArray(items) || !items.every(validBoard)) throw Error()
-        setBoards(items)
-        setBoardError('')
+        if (!Array.isArray(items) || !items.every(valid)) throw Error()
+        if (!controller.signal.aborted) setList(() => ({ status: 'ready', items }))
       } catch {
-        setBoards([])
-        setBoardError('Could not load canvases. Retrying…')
+        if (!controller.signal.aborted) {
+          setList(previous => ({ status: 'failed', items: 'items' in previous ? previous.items : undefined }))
+        }
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load reviews')
+    }
+
+    try {
+      await Promise.all([
+        loadList('/api/reviews', validReviewSummary, setReviewList),
+        loadList('/api/boards', validBoard, setBoardList),
+      ])
+    } finally {
+      if (activeLoad.current === controller) activeLoad.current = null
     }
   }, [authenticated])
 
   useEffect(() => {
     void load()
-    const reload = () => { if (document.visibilityState === 'visible') void load() }
+    const reload = () => {
+      if (document.visibilityState === 'visible' && !activeLoad.current) void load()
+    }
     const timer = window.setInterval(reload, 5000)
     document.addEventListener('visibilitychange', reload)
     return () => {
+      activeLoad.current?.abort()
       clearInterval(timer)
       document.removeEventListener('visibilitychange', reload)
     }
@@ -149,10 +179,17 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
     }
   }
 
-  const discussions = reviews?.filter(item => item.total_threads > 0)
+  const reviews = 'items' in reviewList ? reviewList.items ?? [] : []
+  const boards = 'items' in boardList ? boardList.items ?? [] : []
+  const loading = reviewList.status === 'loading' || !conversations && boardList.status === 'loading'
+  const complete = reviewList.status === 'ready' && (conversations || boardList.status === 'ready')
+  const failed = reviewList.status === 'failed' || boardList.status === 'failed'
+  const stale = (reviewList.status === 'failed' && reviews.length > 0) ||
+    (boardList.status === 'failed' && boards.length > 0)
+  const discussions = reviews.filter(item => item.total_threads > 0)
   const search = query.trim().toLocaleLowerCase()
-  const count = (reviews?.length ?? 0) + boards.length
-  const shown = (conversations ? discussions ?? [] : [...reviews ?? [], ...boards]).filter(item =>
+  const count = reviews.length + boards.length
+  const shown = (conversations ? discussions : [...reviews, ...boards]).filter(item =>
     (!conversations || !openOnly || 'review' in item && item.open_threads > 0) && item.title.toLocaleLowerCase().includes(search))
   if (!conversations) shown.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   if (sort === 'Title') shown.sort((a, b) => a.title.localeCompare(b.title))
@@ -208,15 +245,24 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           <ReviewButton type="submit" primary disabled={publishing || !title.trim() || authenticated && !organizations?.length}>Create canvas</ReviewButton>
           <ReviewButton type="button" onClick={() => setCreating(false)}>Cancel</ReviewButton>
         </form>}
-        {boardError && <p role="status">{boardError}</p>}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
         {publishError && <p role="alert" className="text-sm text-accent">{publishError}</p>}
-        {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-accent">
-          {reviews ? error : 'Could not load artifacts.'}
-          <ReviewButton onClick={() => void load()}>Try again</ReviewButton>
-        </div>}
-        {!reviews && !error && <p role="status" className="text-muted">Loading artifacts…</p>}
-        {reviews && !count && !creating && <section className="py-16 text-center">
+        {(failed || reviewList.status === 'denied' || boardList.status === 'denied') &&
+          <div className="flex flex-wrap items-center gap-3 text-sm text-accent">
+            <div role="status">
+              {reviewList.status === 'denied' && <p>You don’t have access to HTML artifacts.</p>}
+              {boardList.status === 'denied' && <p>You don’t have access to canvases.</p>}
+              {reviewList.status === 'failed' && <p>Could not load HTML artifacts.</p>}
+              {boardList.status === 'failed' && <p>Could not load canvases.</p>}
+              {stale && <p className="text-muted">Some results may be out of date.</p>}
+            </div>
+            {failed && <ReviewButton disabled={retrying} onClick={() => {
+              setRetrying(true)
+              void load().finally(() => setRetrying(false))
+            }}>{retrying ? 'Retrying…' : 'Try again'}</ReviewButton>}
+          </div>}
+        {loading && <p role="status" className="text-muted">{conversations ? 'Loading reviews…' : 'Loading artifacts…'}</p>}
+        {complete && !count && !creating && <section className="py-16 text-center">
           <h2 className="review-heading">{authenticated ? 'No artifacts available' : 'No artifacts published yet'}</h2>
           {local ? <p>Open an HTML file with <code>scena open</code> or create a canvas.</p> : authenticated ? <p>Open a shared link to request access.</p> : <>
             <ReviewButton primary disabled={publishing} onClick={() => fileInput.current?.click()}>
@@ -233,7 +279,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
                 Artifacts <span>{count}</span>
               </ReviewButton>
               <ReviewButton className="catalog-tab" aria-pressed={conversations} onClick={() => setConversations(true)}>
-                Reviews <span>{discussions?.length}</span>
+                Reviews <span>{discussions.length}</span>
               </ReviewButton>
             </div>
             <div className="flex items-center gap-1">
@@ -257,8 +303,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             {shown.map(item => 'id' in item
               ? <CanvasItem key={'board-' + item.id} board={item} gallery={view === 'gallery'} />
               : <ArtifactItem key={item.review} item={item} view={view} />)}
-          </ul> : <div className="py-12 text-center">
-            <p role="status">{conversations && !discussions?.length
+          </ul> : complete && <div className="py-12 text-center">
+            <p role="status">{conversations && !discussions.length
               ? 'Reviews appear here after the first comment.'
               : 'No matching ' + (conversations ? 'reviews.' : 'artifacts.')}</p>
             {(query || openOnly) && <ReviewButton onClick={() => { setQuery(''); setOpenOnly(false) }}>Clear filters</ReviewButton>}

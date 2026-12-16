@@ -208,6 +208,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const controlsOpen = showToolbar && expanded && (view.page !== 'list' || !!review)
   const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
+  const recoverPreview = !connection && review?.source_status === 'available' &&
+    (preview.closed || preview.phase.state === 'timeout')
   const phase = connection || state.access || review?.source_status === 'unavailable' ||
     preview.phase.state === 'blocked' || preview.phase.state === 'timeout' ? 'unavailable' : ready ? 'ready' : 'loading'
   const reportPhase = useEffectEvent(() => embedded?.onPhase(phase))
@@ -693,9 +695,15 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             onOpenThread={openThread} onPinLost={() => focusToolbar(true)} />
         </div>
       </section>
-      {enabled && <div role="status" data-review-occluder={status !== 'Ready' || undefined}
+      {enabled && <div data-ui data-review-occluder={status !== 'Ready' || undefined}
         className={status === 'Ready' ? 'sr-only' :
-          'absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[4] max-w-[calc(100%-24px)] rounded-surface border border-solid border-border bg-panel px-3 py-2 text-xs text-muted shadow-lift [overflow-wrap:anywhere]'}>{status}</div>}
+          'absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-x-2 rounded-surface border border-solid border-border bg-panel px-3 text-xs text-muted shadow-lift [overflow-wrap:anywhere]'}>
+        <span role="status" className="py-2">{status}</span>
+        {recoverPreview && <ReviewButton className="text-sm" onClick={() => {
+          preview.reload()
+          focusToolbar(true)
+        }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
+      </div>}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
           const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : expandButton.current)

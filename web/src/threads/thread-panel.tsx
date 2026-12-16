@@ -1,8 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
-import { useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, Ref, RefObject } from 'react'
 import { targetStates } from '../preview/use-preview-bridge'
-import type { TargetGeometry } from '../preview/preview-protocol'
+import type { Target, TargetGeometry } from '../preview/preview-protocol'
 import { guest } from '../review/guest-access'
 import { actorRoles } from '../review/use-review'
 import type { Actor, Snapshot, Thread } from '../review/use-review'
@@ -64,6 +64,8 @@ type ThreadPanelProps = {
 
 export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
+  const titleText = useRef<HTMLSpanElement>(null)
+  const [titleClipped, setTitleClipped] = useState(false)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
     pane.page === 'delete' ? 'Delete thread?' :
@@ -72,11 +74,24 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
   const attachment = conversation ? geometry.get(pane.thread.thread) : undefined
   const titleLabel = conversation && number ? `Thread #${number}: ${targetTitle}` : undefined
   const titleId = id === 'inbox-drawer' ? 'inbox-title' : id + '-title'
+  useLayoutEffect(() => {
+    const heading = titleText.current?.parentElement
+    if (!heading) return
+    const measure = () => setTitleClipped(heading.scrollWidth > heading.clientWidth)
+    const observer = new ResizeObserver(measure)
+    measure()
+    observer.observe(heading)
+    document.fonts.addEventListener('loadingdone', measure)
+    return () => {
+      observer.disconnect()
+      document.fonts.removeEventListener('loadingdone', measure)
+    }
+  }, [conversation, targetTitle])
   const title = <h1 ref={headingRef} id={titleId} tabIndex={-1} title={targetTitle} aria-label={titleLabel}
     className={'inbox-heading m-0 min-w-0 outline-none ' + (conversation
       ? 'truncate px-[var(--drawer-gutter)] pb-2 phone:px-2'
       : 'flex-1 line-clamp-2')}>
-    {targetTitle}
+    {conversation ? <span ref={titleText}>{targetTitle}</span> : targetTitle}
   </h1>
   return <dialog ref={drawerRef} id={id} role={modal ? undefined : 'complementary'}
     aria-labelledby={titleId} data-ui data-review-occluder data-size={size} data-page={pane.page}
@@ -123,6 +138,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
     {pane.page === 'list' && <InboxList {...pane} />}
     {pane.page === 'conversation' && <Conversation key={pane.thread.thread} {...pane} canWrite={canWrite}
       attachment={attachment} agentRequest={agentRequest} requestStatus={requestStatus} feedback={feedback}
+      originalTitle={targetTitle} titleClipped={titleClipped}
       container={modal ? drawerRef : undefined} />}
     {pane.page === 'compose' && <CommentComposer composer={pane.composer} scrollClass={drawerScroll}
       onPick={pane.onPick} />}
@@ -248,14 +264,16 @@ export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extr
   </>
 }
 
-function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest, requestStatus, feedback, onDeleteMessage, pending, container }:
+function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest, requestStatus, feedback, onDeleteMessage, pending, container,
+  originalTitle, titleClipped }:
   Extract<Pane, { page: 'conversation' }> & {
     canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode, requestStatus?: ReactNode, feedback: ReactNode,
-    container?: RefObject<HTMLDialogElement | null>,
+    container?: RefObject<HTMLDialogElement | null>, originalTitle: string, titleClipped: boolean,
   }) {
   const resolution = <ResolutionStatus resolved={thread.lifecycle === 'resolved'} actor={thread.status_actor} />
   return <>
     <div className={drawerScroll}>
+      <ThreadAttachment thread={thread} originalTitle={originalTitle} titleClipped={titleClipped} />
       {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
       <div role="status">
@@ -283,6 +301,39 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
     {feedback}
     {agentRequest ?? (canWrite && <ReplyComposer thread={thread.thread} composer={replies} />)}
   </>
+}
+
+function ThreadAttachment({ thread, originalTitle, titleClipped }: { thread: Thread, originalTitle: string, titleClipped: boolean }) {
+  const { original_target: original, current_target: current } = thread
+  const originalCapture = original.quote.trim() || original.label.trim()
+  const originalText = original.quote || targetName(original)
+  const currentText = current.quote || targetName(current)
+  const changed = thread.current_revision !== thread.original_revision || JSON.stringify(current) !== JSON.stringify(original)
+  const titleShortened = !!originalCapture && originalCapture.replace(/\s+/g, ' ') !== originalTitle
+  if (!changed && !titleClipped && !titleShortened) return null
+
+  const currentTitle = current.quote.trim() || current.label.trim() ? threadTitle(current) : currentText
+  return <details className="review-attachment group mb-3 rounded-control">
+    <summary className="flex min-h-8 touch:min-h-11 cursor-pointer list-none items-center gap-2 rounded-control px-2.5 py-1.5 hover:bg-[var(--margin-hover)] [&::-webkit-details-marker]:hidden">
+      <span className="min-w-0 flex-1">
+        <span className="block text-xs font-semibold text-muted">{changed ? 'Current attachment' : 'Original attachment'}</span>
+        {changed && <span className="block truncate text-sm group-open:hidden">{currentTitle}</span>}
+      </span>
+      <span className="text-muted group-open:rotate-180"><Icon name="down" /></span>
+    </summary>
+    <div className="grid gap-2 px-2.5 pb-2">
+      {changed && <AttachmentText target={current} text={currentText} />}
+      {(!changed || originalText !== currentText) && <div>
+        {changed && <div className="text-xs font-semibold text-muted">Original attachment</div>}
+        <AttachmentText target={original} text={originalText} />
+      </div>}
+    </div>
+  </details>
+}
+
+function AttachmentText({ target, text }: { target: Target, text: string }) {
+  const Text = 'kind' in target && target.kind === 'range' ? 'blockquote' : 'p'
+  return <Text className="m-0 text-sm whitespace-pre-wrap">{text}</Text>
 }
 
 export function UnconfirmedLocation({ approximate = false }: { approximate?: boolean }) {
