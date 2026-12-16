@@ -81,25 +81,37 @@ class ScenaHTTP:
     def __init__(self, app_container):
         self.app_container = app_container
 
-    def request(self, path, data=None, content_type="application/json"):
+    def request(self, path, data=None, content_type="application/json", *, headers=None,
+                expected_status=None):
         url = f"{APP}{path}" if path.startswith("/") else path
         args = [
             "exec", "-i", self.app_container, "curl", "--silent", "--show-error",
-            "--fail-with-body", "--max-time", "5", "--noproxy", "*",
+            "--max-time", "30" if expected_status else "5", "--noproxy", "*",
             "--resolve", "scena.qa.test:8787:127.0.0.1",
             "--resolve", "preview.qa.test:8787:127.0.0.1",
         ]
+        if expected_status is None:
+            args.append("--fail-with-body")
+        else:
+            args.extend(["--write-out", "\n%{http_code}"])
+        for name, value in (headers or {}).items():
+            args.extend(["--header", f"{name}: {value}"])
         if data is not None:
             args.extend(["--header", f"Origin: {APP}", "--header", f"Content-Type: {content_type}"])
             args.extend(["--data-binary", "@-"])
-        return docker(*args, url, input=data, capture_output=True).stdout
+        response = docker(*args, url, input=data, capture_output=True).stdout
+        if expected_status is None:
+            return response
+        body, _, code = response.rpartition(b"\n")
+        require(int(code) == expected_status, f"Expected HTTP {expected_status} from {url}, got {int(code)}")
+        return body
 
     def json(self, path, data=None):
         body = None if data is None else json.dumps(data).encode()
         return json.loads(self.request(path, body))
 
 
-def seed(http):
+def seed(http, screenshot=None):
     first = http.json("/api/publish", {"html": HTML_V1})
     review_id = first["review_id"]
     review_path = f"/api/reviews/{review_id}"
@@ -144,6 +156,10 @@ def seed(http):
         require(receipt["id"] == http.json(requests, payload)["id"], "Retry duplicated a request")
         receipts.append(receipt["id"])
     http.request(f"{requests}/{receipts[0]}/ack", b"{}")
+    if screenshot is not None:
+        http.request(f"{canvas_path}/context/discussion", screenshot, "image/png",
+                     headers={"X-Scena-Context": patched["context_key"]}, expected_status=204)
+        patched = http.json(canvas_path)
     return first, current, thread_id, reply["id"], patched, image, receipts
 
 
