@@ -376,9 +376,18 @@ function start() {
 $("#replay").onclick = start;
 const film = $<HTMLVideoElement>("#film");
 const cover = $("#cover");
-new IntersectionObserver(([entry]) => {
-  if (!entry.isIntersecting) film.pause();
-}).observe(film);
+const mp4 = film.src;
+if (film.dataset.playlist && film.canPlayType("application/vnd.apple.mpegurl")) {
+  film.src = film.dataset.playlist;
+}
+film.onerror = () => {
+  if (film.src !== mp4) {
+    film.src = mp4;
+    if (cover.hidden) void film.play().catch(() => {});
+  } else {
+    $("#film-error").hidden = false;
+  }
+};
 cover.hidden = false;
 film.controls = false;
 $("#watch").onclick = cover.onclick = () => {

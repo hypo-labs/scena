@@ -18,6 +18,13 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     await page.tap('nav a[href="#canvas"]');
     await page.tap("#cover");
     assert(await page.locator("#film").evaluate((el: HTMLVideoElement) => el.controls));
+    const video = page.locator("#film");
+    if (await video.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
+      await page.waitForFunction(() => document.querySelector("video")!.currentTime > 0);
+      await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 90; });
+      await page.waitForFunction(() => document.querySelector("video")!.currentTime > 90);
+      await video.evaluate((v: HTMLVideoElement) => v.pause());
+    }
     await page.tap("#menu");
     await page.tap('nav a[href="#demo"]');
     await page.tap("#send");
@@ -127,6 +134,18 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     await page.tap(".chapters summary");
     await page.tap('.chapters a[href="/docs/install/"]');
     await page.waitForURL("**/docs/install/");
+    // Exercise the native HLS failure path even on Chromium without HLS.
+    await page.addInitScript(() => {
+      const original = HTMLMediaElement.prototype.canPlayType;
+      HTMLMediaElement.prototype.canPlayType = function(type) {
+        return type.includes("mpegurl") ? "maybe" : original.call(this, type);
+      };
+    });
+    await page.route("**/*.m3u8", route => route.abort());
+    await page.goto("/");
+    await page.waitForFunction(() => document.querySelector("video")!.src.endsWith(".m3u8"));
+    await page.tap("#watch");
+    await page.waitForFunction(() => document.querySelector("video")!.src.includes(".mp4?v="));
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

@@ -1,45 +1,83 @@
-import filmSize from "./.astro/film-size.json" with { type: "json" };
+import film from "./.astro/film-size.json" with { type: "json" };
 import { videoRange } from "./video.ts";
 
 type Assets = { fetch(request: Request): Promise<Response> };
 declare const FixedLengthStream: new (size: number) => TransformStream<Uint8Array, Uint8Array>;
 
+let size = 0;
+const parts = film.parts.map(({ url, size: length }) => {
+  const start = size;
+  size += length;
+  return { url, start, end: size - 1 };
+});
+
+async function readPart(assets: Assets, url: URL) {
+  // Fetch the whole part without forwarding the browser's file-relative range.
+  const response = await assets.fetch(new Request(url));
+  if (response.status === 200 && response.body) return response.body;
+  await response.body?.cancel();
+  throw new Error("Missing film part " + url.pathname);
+}
+
 export default {
   async fetch(request: Request, env: { ASSETS: Assets }) {
-    const asset = await env.ASSETS.fetch(request);
-    if (new URL(request.url).pathname !== "/assets/scena-film.mp4" || asset.status !== 200) {
-      return asset;
+    const url = new URL(request.url);
+    if (url.pathname !== "/assets/scena-film.mp4" || !["GET", "HEAD"].includes(request.method)) {
+      return env.ASSETS.fetch(request);
     }
-    const headers = new Headers(asset.headers);
-    headers.set("Accept-Ranges", "bytes");
-    const size = Number(headers.get("Content-Length") ?? filmSize);
-    const range = videoRange(request.headers.get("Range"), size);
-    if (!size || !range || !asset.body || request.method !== "GET") {
-      return new Response(asset.body, { headers });
-    }
+    const headers = new Headers({
+      "Content-Type": "video/mp4",
+      "Accept-Ranges": "bytes",
+      "Content-Length": String(size),
+      "Cache-Control": "public, max-age=0, must-revalidate",
+      ETag: film.etag,
+    });
+    if (request.method === "HEAD") return new Response(null, { headers });
 
-    headers.set("Content-Range", range.contentRange);
-    headers.delete("Content-Length");
-    if (range.status === 416) {
-      await asset.body.cancel();
+    const validator = request.headers.get("If-Range");
+    const range = validator === null || validator === film.etag
+      ? videoRange(request.headers.get("Range"), size)
+      : null;
+    if (range) headers.set("Content-Range", range.contentRange);
+    if (range?.status === 416) {
+      headers.set("Content-Length", "0");
       return new Response(null, { status: 416, headers });
     }
 
-    // Stream only the requested bytes. Stop reading the asset at the end of the range.
-    const output = new FixedLengthStream(range.end - range.start + 1);
-    let offset = 0;
-    const slice = new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        const from = Math.max(0, range.start - offset);
-        const to = Math.min(chunk.length, range.end + 1 - offset);
-        if (from < to) controller.enqueue(chunk.subarray(from, to));
-        offset += chunk.length;
-        if (offset > range.end) controller.terminate();
-      },
-    });
-    void asset.body.pipeThrough(slice).pipeTo(output.writable).catch(() => {
-      // A seek can cancel the response while the stream is still in flight.
-    });
-    return new Response(output.readable, { status: 206, headers });
+    const { start = 0, end = size - 1 } = range ?? {};
+    const selected = parts.filter(part => part.start <= end && part.end >= start);
+    const load = (part: typeof parts[number]) => readPart(env.ASSETS, new URL(part.url, url));
+    // Check the first part before committing the response status.
+    const first = await load(selected[0]).catch(() => null);
+    if (!first) return new Response(null, { status: 502 });
+
+    const length = end - start + 1;
+    headers.set("Content-Length", String(length));
+    const output = new FixedLengthStream(length);
+    const writer = output.writable.getWriter();
+    async function stream(initial: ReadableStream<Uint8Array>) {
+      for (const part of selected) {
+        const body = part === selected[0] ? initial : await load(part);
+        const reader = body.getReader();
+        let offset = part.start;
+        const stop = Math.min(end, part.end) + 1;
+        try {
+          while (offset < stop) {
+            const { done, value } = await reader.read();
+            if (done) throw new Error("Truncated film part " + part.url);
+            const from = Math.max(0, start - offset);
+            const to = Math.min(value.byteLength, stop - offset);
+            if (from < to) await writer.write(value.subarray(from, to));
+            offset += value.byteLength;
+          }
+        } finally {
+          // Release a partial response on a seek or at the end of the range.
+          await reader.cancel().catch(() => {});
+        }
+      }
+      await writer.close();
+    }
+    void stream(first).catch(error => writer.abort(error)).catch(() => {});
+    return new Response(output.readable, { status: range ? 206 : 200, headers });
   },
 };

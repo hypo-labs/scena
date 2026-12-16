@@ -37,6 +37,21 @@ After editing it, test the switches and deployment choices offline. Run
 
 Keep guide headings unique within each page. Test all three artifacts after changing shared markup. Use the `tw:` prefix for Tailwind utilities. Keep typography, responsive layout rules, and motion in the page stylesheets.
 
+## Replace the homepage film
+
+Keep the master at `site/public/assets/scena-film.mp4`. The player uses native HLS where available and falls back to the MP4. The build splits the file at keyframes and writes a versioned playlist. The Worker streams those same parts for MP4 requests. Deploy the Worker and the assets together.
+
+Use H.264 video with four-second closed GOPs and AAC audio. For a 60 fps source with matching audio and video lengths, run this from the repository root.
+
+```sh
+ffmpeg -i master.mov -c:v libx264 -pix_fmt yuv420p -crf 16 -g 240 -sc_threshold 0 \
+  -c:a aac -ar 48000 -b:a 192k \
+  -movflags +frag_keyframe+delay_moov+default_base_moof+global_sidx+skip_trailer \
+  site/public/assets/scena-film.mp4
+```
+
+Update the poster and English captions with the film. If the runtime changes, update the duration in `Hero.astro` and `Canvas.astro`. Test playback and seeking with the built site.
+
 ## Verify a build
 
 ```sh

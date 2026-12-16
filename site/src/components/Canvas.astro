@@ -1,3 +1,7 @@
+---
+import film from "../../.astro/film-size.json";
+const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
+---
 <div class="dark canvas-band">
   <section id="canvas" aria-labelledby="canvas-title">
     <h2 id="canvas-title">Side by side on <em>Canvas.<svg aria-hidden="true" viewBox="0 0 244 22" fill="none">
@@ -6,11 +10,10 @@
     <p>Plain text and Markdown aren’t enough to review an interaction.
       Your agents can see the canvas, follow your marks, and work with you.</p>
     <div class="screen">
-      <video id="film" width="1280" height="720" controls playsinline preload="none"
-        poster="/assets/scena-film.webp" src="/assets/scena-film.mp4"
+      <video id="film" width="1920" height="1080" controls playsinline preload="none"
+        poster="/assets/scena-film.webp" src={video} data-playlist={import.meta.env.PROD ? film.playlist : undefined}
         aria-label="A team reviews a riverfront prototype and a public notice with Claude and Codex on Canvas">
         <track kind="captions" label="English" srclang="en" src="/assets/scena-film.vtt" />
-        <a href="/assets/scena-film.mp4">Download the Scena film</a>
       </video>
       <button id="cover" hidden aria-label="Play the Scena film, 2 minutes">
         <i data-i="play"></i>
@@ -19,6 +22,9 @@
       <span class="guest" aria-hidden="true"><i data-i="pointer"></i>Ana</span>
       <span class="guest agent" aria-hidden="true"><i data-i="pointer"></i>Codex</span>
     </div>
+    <p id="film-error" hidden>
+      Playback failed. <a href={video}>Open the MP4 directly</a>
+    </p>
     <div class="features">
       <div>
         <h3>Try both views</h3>

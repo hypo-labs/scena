@@ -249,7 +249,7 @@ try {
   }
   await page.goto("/");
   const film = page.locator("video#film");
-  const videoURL = new URL((await film.getAttribute("src"))!, origin);
+  const videoURL = new URL((await page.locator("#film-error a").getAttribute("href"))!, origin);
   const fragment = await fetch(videoURL, { headers: { Range: "bytes=0-1" } });
   assert.equal(fragment.status, 206);
   assert.equal(fragment.headers.get("content-type"), "video/mp4");
@@ -264,7 +264,7 @@ try {
   assert(await page.locator("#cover").isHidden());
   assert(await film.evaluate((el: HTMLVideoElement) => el.controls && el === document.activeElement));
   // Some bundled Chromium builds lack an H.264 decoder.
-  if (await film.evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.42E01E"'))) {
+  if (await film.evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
     await page.waitForFunction(() => document.querySelector("video")!.currentTime > 0);
     await film.evaluate((el: HTMLVideoElement) => {
       el.pause();

@@ -12,6 +12,8 @@ const types: Record<string, string> = {
   ".png": "image/png",
   ".webp": "image/webp",
   ".mp4": "video/mp4",
+  ".m3u8": "application/vnd.apple.mpegurl",
+  ".m4s": "video/mp4",
   ".vtt": "text/vtt",
   ".js": "text/javascript",
   ".md": "text/markdown",

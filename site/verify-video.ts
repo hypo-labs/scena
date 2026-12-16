@@ -1,17 +1,46 @@
 import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
+import manifest from "./.astro/film-size.json" with { type: "json" };
 import worker from "./worker.ts";
 
-// Reproduce the production asset binding: Range is ignored and the worker
-// receives the whole file without a Content-Length header.
 export async function verifyVideo() {
   const film = readFileSync("dist/assets/scena-film.mp4");
-  const url = "https://scena.marcos.id/assets/scena-film.mp4";
+  const url = "https://scena.marcos.id/assets/scena-film.mp4?v=test";
+  const { parts, etag } = manifest;
+  const playlist = readFileSync("dist" + manifest.playlist, "utf8");
+  assert.match(playlist, /#EXT-X-MAP:URI="init.mp4"/);
+  assert(playlist.endsWith("#EXT-X-ENDLIST\n"));
+  const segments = playlist.split("\n").filter(line => line.endsWith(".m4s"));
+  assert.deepEqual(segments, parts.slice(2).map(p => p.url.split("/").pop()));
+  const duration = [...playlist.matchAll(/#EXTINF:([\d.]+),/g)]
+    .reduce((total, match) => total + Number(match[1]), 0);
+  const captions = readFileSync("dist/assets/scena-film.vtt", "utf8");
+  const end = [...captions.matchAll(/--> (\d+):(\d+):([\d.]+)/g)].at(-1);
+  assert(end);
+  assert.equal(Math.round(duration), 3600 * Number(end[1]) + 60 * Number(end[2]) + Number(end[3]));
+  assert(parts.length > 1);
+  assert.equal(parts.reduce((n, part) => n + part.size, 0), film.length);
+  const requests: string[] = [];
+  let cancelled = 0;
   const ASSETS = {
-    async fetch() {
-      return new Response(new Blob([film]).stream(), {
-        headers: { "Content-Type": "video/mp4" },
-      });
+    async fetch(request: Request) {
+      assert.equal(request.method, "GET");
+      assert.equal(request.headers.get("Range"), null);
+      const path = new URL(request.url).pathname;
+      requests.push(path);
+      const part = parts.find(p => p.url === path);
+      if (!part) return new Response(null, { status: 404 });
+      const data = readFileSync("dist" + path);
+      assert.equal(data.length, part.size);
+      let offset = 0;
+      return new Response(new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (offset >= data.length) return controller.close();
+          controller.enqueue(data.subarray(offset, offset + 16384));
+          offset += 16384;
+        },
+        cancel() { cancelled++; },
+      }));
     },
   };
   class TestStream extends TransformStream<Uint8Array, Uint8Array> {
@@ -28,23 +57,68 @@ export async function verifyVideo() {
   }
   Object.assign(globalThis, { FixedLengthStream: TestStream });
   try {
-    const get = (range: string) => worker.fetch(
-      new Request(url, { headers: { Range: "bytes=" + range } }),
-      { ASSETS },
-    );
+    const get = (range?: string, validator?: string, method = "GET") => {
+      requests.length = 0;
+      const headers = new Headers();
+      if (range) headers.set("Range", "bytes=" + range);
+      if (validator) headers.set("If-Range", validator);
+      return worker.fetch(new Request(url, { method, headers }), { ASSETS });
+    };
     const last = film.length - 1;
+    const head = await get("0-1", undefined, "HEAD");
+    assert.equal(head.status, 200);
+    assert.equal(head.body, null);
+    assert.equal(head.headers.get("Content-Length"), String(film.length));
+    assert.equal(head.headers.get("Accept-Ranges"), "bytes");
+    assert.equal(head.headers.get("ETag"), etag);
+    assert.deepEqual(requests, []);
+    const invalid = await get(film.length + "-");
+    assert.equal(invalid.status, 416);
+    assert.equal(invalid.headers.get("Content-Range"), `bytes */${film.length}`);
+    assert.deepEqual(requests, []);
+
+    const split = parts[0].size;
     for (const [range, start, end] of [
       ["0-1", 0, 1],
       ["65530-65540", 65530, 65540],
+      [`${split - 2}-${split + 2}`, split - 2, split + 2],
+      [`${split}-${split + 1}`, split, split + 1],
       ["-64", last - 63, last],
       [last + "-", last, last],
     ] as const) {
-      const response = await get(range);
+      const response = await get(range, start === 0 ? undefined : etag);
       assert.equal(response.status, 206);
       assert.equal(response.headers.get("Content-Range"), `bytes ${start}-${end}/${film.length}`);
+      assert.equal(response.headers.get("Content-Length"), String(end - start + 1));
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), film.subarray(start, end + 1));
+      if (start === 0) assert.deepEqual(requests, [parts[0].url]);
+      if (start === split) assert.deepEqual(requests, [parts[1].url]);
+      if (start === last) assert.deepEqual(requests, [parts.at(-1)!.url]);
     }
-    assert.equal((await get(film.length + "-")).status, 416);
+    assert(cancelled > 0);
+    for (const [range, validator] of [
+      [undefined, undefined], ["0-1", '"stale"'], ["0-1,10-12", undefined],
+    ]) {
+      const response = await get(range, validator);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("Content-Range"), null);
+      assert.equal(response.headers.get("Content-Length"), String(film.length));
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), film);
+      assert.deepEqual(requests, parts.map(p => p.url));
+    }
+    const missing = await worker.fetch(new Request(url), {
+      ASSETS: { async fetch() { return new Response(null, { status: 404 }); } },
+    });
+    assert.equal(missing.status, 502);
+    const interrupted = await worker.fetch(new Request(url), {
+      ASSETS: {
+        async fetch(request) {
+          if (new URL(request.url).pathname === parts[0].url) return ASSETS.fetch(request);
+          return new Response(null, { status: 404 });
+        },
+      },
+    });
+    await assert.rejects(interrupted.arrayBuffer(), /Missing film part/);
   } finally {
     Reflect.deleteProperty(globalThis, "FixedLengthStream");
   }
