@@ -1,3 +1,6 @@
+#[path = "runtime/submissions.rs"]
+mod submissions;
+
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -2259,6 +2262,10 @@ exec sleep 120
         204,
     );
 
+    check(
+        post(&format!("{api}/submissions"), &headers, json!({})),
+        404,
+    );
     let comment: Value = serde_json::from_str(&check(post(&format!("{api}/threads"), &headers, json!({
         "attempt":"guest-comment","revision":snapshot["revision"],"body":"Guest feedback",
         "name":"Author","send_to_agent":true,

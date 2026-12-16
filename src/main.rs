@@ -14,6 +14,7 @@ mod service;
 mod sources;
 mod start;
 mod store;
+mod submission_cli;
 mod tailnet;
 mod terminal;
 
@@ -66,6 +67,14 @@ enum Operation {
     Board {
         #[command(subcommand)]
         command: board_cli::BoardCommand,
+    },
+    /// Receive structured form submissions from a local review.
+    Submissions {
+        #[command(subcommand)]
+        command: submission_cli::Command,
+        /// Print compact JSON.
+        #[arg(long, global = true)]
+        json: bool,
     },
     /// Read, post, and deliver review comments.
     Threads {
@@ -769,6 +778,13 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             } else {
                 std::io::stdout().write_all(html.as_bytes())?;
             }
+        }
+        Operation::Submissions { command, json } => {
+            anyhow::ensure!(
+                resolve_remote(remote_arg, &profile)?.is_none(),
+                "submissions require a local review"
+            );
+            command.run(&profile, json).await?;
         }
         Operation::Threads { command } => {
             let remote = resolve_remote(remote_arg, &profile)?;

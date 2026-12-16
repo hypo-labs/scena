@@ -59,6 +59,16 @@ When a new anchored comment arrives from an older preview revision, keep the dra
 
 The service assigns message attribution from the write channel and credential. Local and trusted-network CLI comments and replies show **Agent** with a robot icon. On an authenticated server, posts from the CLI agent routes or an automation credential show the account name in the agent label, such as **Marcos’s agent**. The local browser lifecycle route also accepts a reader request from the exact review origin. [Review authority](adr/0005-deployment-modes.md)
 
+## Local form submissions
+
+The local review shell can submit structured values with the review credential
+and its exact origin. The profile owner alone can read or claim them. SQLite
+checks the attempt, accepted revision, and queue capacity in one write
+transaction. A private notification wakes the owner watch after commit.
+The watch reads the queue again on reconnect. Only the owner can move an
+item from queued to working, then to completed or failed.
+[Submission API and recovery](../misc/howto-local-review.md#receive-form-submissions-from-a-local-review)
+
 ## Deployment
 
 | Mode | What runs | Where the review lives |

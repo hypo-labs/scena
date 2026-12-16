@@ -6,6 +6,7 @@ pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
 pub mod invites;
 mod payload;
+pub(crate) mod submissions;
 use payload::PreparedRevision;
 pub(crate) mod thread_deletion;
 
@@ -663,6 +664,9 @@ impl Store {
             if mode == "authenticated" {
                 sqlx::raw_sql(hosted_auth::SCHEMA).execute(&mut *tx).await?;
             }
+        }
+        if !hosted {
+            sqlx::raw_sql(submissions::SCHEMA).execute(&mut *tx).await?;
         }
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(boards::SCHEMA).execute(&mut *tx).await?;
