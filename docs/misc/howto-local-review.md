@@ -207,8 +207,9 @@ ref=$(scena submissions watch "$review_id" | jq -er .submission)
 scena submissions start "$ref" && scena submissions show "$ref" --json
 ```
 
-`watch` waits for the oldest queued item and prints one line. The HTTP
-receipt has the same shape.
+`watch` waits for the oldest queued item and prints one line. If the owner
+restarts, run `scena submissions watch "$review_id"` again. The watch output
+and HTTP receipt have the same shape.
 
 ```json
 {"schema_version":1,"submission":"<review-id>/<submission-id>"}

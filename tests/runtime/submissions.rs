@@ -280,3 +280,40 @@ fn submissions_apply_capacity_to_queued_and_working_items() {
     run(&["fail", reference]);
     submit(&next, 200);
 }
+
+#[test]
+fn submissions_limit_the_wire_body_before_number_normalization() {
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let headers = format!("{}Origin: http://{host}\r\n", review_headers(&p, &source));
+    let route = format!("/api{path}/submissions");
+    let numbers = ["1e15"; 64].join(",");
+    let fields = (0..64)
+        .map(|i| format!(r#""field{i}":[{numbers}]"#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let body = format!(
+        r#"{{"schema_version":1,"revision":{},"attempt":"{}","form_id":"prices","values":{{{fields}}}}}"#,
+        snapshot(&host, &path)["revision"],
+        Uuid::new_v4(),
+    );
+    let input: Value = serde_json::from_str(&body).unwrap();
+    assert!(input.to_string().len() > 32 * 1024);
+    let submit = |body: &str| {
+        assert!(body.len() <= 32 * 1024);
+        let (head, receipt) = request_body(&host, "POST", &route, &host, &headers, body);
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}\n{receipt}");
+        serde_json::from_str::<Value>(&receipt).unwrap()
+    };
+    let first = submit(&body);
+    assert_eq!(submit(&body.replace("1e15", "1E+15")), first);
+    let reference = first["submission"].as_str().unwrap();
+    let shown = parse(
+        p.cmd()
+            .args(["submissions", "show", reference, "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(shown["detail"]["input"], input);
+}

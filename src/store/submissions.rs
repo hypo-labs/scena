@@ -22,7 +22,6 @@ CREATE INDEX IF NOT EXISTS submissions_by_status ON submissions(review,status,se
 CREATE INDEX IF NOT EXISTS submissions_by_review ON submissions(review,sequence);";
 
 const MAX_PENDING: i64 = 64;
-pub(crate) const MAX_BYTES: usize = 32 * 1024;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -116,14 +115,15 @@ pub(crate) enum Action {
 
 impl Store {
     pub(crate) async fn enqueue_submission(&self, review: &str, input: Input) -> Result<String> {
-        let encoded = serde_json::to_string(&input)?;
         if input.schema_version != 1
             || !valid_revision(&input.revision)
             || !identifier(&input.form_id)
-            || encoded.len() > MAX_BYTES
         {
             return Err(StoreError::Invalid);
         }
+        // Compact numbers such as 1e15 can expand when serialized. The HTTP
+        // limit applies to the original body, before this normalization.
+        let encoded = serde_json::to_string(&input)?;
         let mut tx = backend::write(&self.0).await?;
         let attempt = input.attempt.to_string();
         // A lost response may be retried after the file changed or the queue filled.

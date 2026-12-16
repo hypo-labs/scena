@@ -65,8 +65,9 @@ The local review shell can submit structured values with the review credential
 and its exact origin. The profile owner alone can read or claim them. SQLite
 checks the attempt, accepted revision, and queue capacity in one write
 transaction. A private notification wakes the owner watch after commit.
-The watch reads the queue again on reconnect. Only the owner can move an
-item from queued to working, then to completed or failed.
+When the owner stops, the watch exits. A new watch reads the queue from
+SQLite. Only the owner can move an item from queued to working, then to
+completed or failed.
 [Submission API and recovery](../misc/howto-local-review.md#receive-form-submissions-from-a-local-review)
 
 ## Deployment

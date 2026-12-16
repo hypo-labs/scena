@@ -1,7 +1,7 @@
 use super::{App, authorized, can_write, json_error, wait_for_reference};
 use crate::store::{
     StoreError,
-    submissions::{Action, Input, MAX_BYTES},
+    submissions::{Action, Input},
 };
 use axum::{
     Json, Router,
@@ -24,7 +24,7 @@ pub(super) fn local(app: App) -> Router<App> {
         .route_layer(middleware::from_fn_with_state(app, owner_only))
         .route(
             "/api/reviews/{review}/submissions",
-            post(enqueue).layer(DefaultBodyLimit::max(MAX_BYTES)),
+            post(enqueue).layer(DefaultBodyLimit::max(32 * 1024)),
         )
 }
 
