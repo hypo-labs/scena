@@ -142,16 +142,21 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   function focusArtifact() {
     onFocus(() => restoreCardFocus(focusButton.current))
   }
+  const focusedAction = useRef<HTMLElement | null>(null)
   const restoreAfterToggle = useRef(false)
   function togglePreview() {
     restoreAfterToggle.current = true
     onActivate()
   }
   useLayoutEffect(() => {
-    if (!restoreAfterToggle.current) return
+    // Zoom can replace the focused button with a menu, or move the menu into the header.
+    const previous = focusedAction.current
+    const detached = previous && !previous.isConnected
+    if (detached) focusedAction.current = null
+    if (!restoreAfterToggle.current && !(detached && document.activeElement === document.body)) return
     restoreAfterToggle.current = false
     if (!restoreCardFocus(interact.current)) onFallbackFocus()
-  }, [active])
+  })
   const actions = [
     ...(onComment ? [{ id: 'comment', label: 'Comment on artifact', Icon: MessageSquarePlus, disabled: !allowed || !ready, run: onComment }] : []),
     { id: 'interact', label: previewLabel, Icon: MousePointerClick, disabled: !ready, run: togglePreview, pressed: active, ref: interact },
@@ -160,7 +165,8 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   // Keep the entire interactive iframe reachable if neither edge has room.
   const inHeader = active && label?.placement === 'inside' && actionSlot
   const menu = (compact || inHeader) && <Menu.Root>
-    <Menu.Trigger ref={actionMenu} className={buttonClass + ' canvas-artifact-menu'} data-ui
+    <Menu.Trigger ref={actionMenu} onFocus={event => { focusedAction.current = event.currentTarget }}
+      className={buttonClass + ' canvas-artifact-menu'} data-ui
       style={tiny && !inHeader ? { left: Math.min(0, (viewport.x + viewport.w - labelLeft) * scale - actionSize) } : undefined}
       aria-label={'Artifact actions for ' + title} title={'Artifact actions for ' + title}>
       <Ellipsis aria-hidden="true" />
@@ -181,6 +187,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
     data-selected={selected || undefined} data-active={active || undefined}
     style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, visibility: clipped === null ? 'hidden' : undefined }}>
     {!capture && label && (inHeader ? createPortal(menu, inHeader) : <header className="canvas-artifact-label" data-tiny={tiny || undefined} data-placement={label.placement}
+      onFocus={event => { if (event.currentTarget.contains(event.target)) focusedAction.current = event.target }}
       data-show-actions={active || showTinyActions || undefined}
       style={{ left: labelLeft - bounds.x, top: label.top - bounds.y, width: labelWidth, height: labelHeight }}>
       <span title={title}>{title}</span>

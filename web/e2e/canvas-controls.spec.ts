@@ -148,3 +148,34 @@ test('keeps keyboard focus when interacting releases a clipped card from its fra
     await expect(trigger).toBeFocused()
   })
 })
+
+test('keeps focus on active artifact controls across zoom without taking it from the workspace', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Tall', html: '<!doctype html><button>Example</button>',
+    } })
+    const { review_id: review } = await published.json()
+    const card: CanvasObject = { id: 'card', kind: 'artifact', review, x: 0, y: 0, w: 750, h: 580 }
+    const seed = await request.post(origin + '/api/boards/' + board.id, {
+      data: { version: board.version, put: [card] },
+    })
+    expect(seed.ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    const interact = page.getByRole('button', { name: 'Interact with preview' })
+    await expect(interact).toBeEnabled()
+    await interact.press('Enter')
+    const exit = page.getByRole('button', { name: 'Exit preview' })
+    await expect(exit).toBeFocused()
+    await page.keyboard.press('=')
+    const menu = page.getByRole('button', { name: 'Artifact actions for Tall' })
+    await expect(menu).toBeFocused()
+    await page.keyboard.press('-')
+    await expect(exit).toBeFocused()
+    const workspace = page.getByRole('main', { name: 'Canvas workspace' })
+    await workspace.focus()
+    await page.keyboard.press('=')
+    await expect(menu).toBeVisible()
+    await expect(workspace).toBeFocused()
+  })
+})
