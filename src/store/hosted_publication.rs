@@ -200,7 +200,7 @@ pub(crate) async fn redeem_ticket(
     pool: &AnyPool,
     publication: Uuid,
     ticket: Uuid,
-) -> Result<Option<Vec<u8>>, sqlx::Error> {
+) -> Result<Option<(Vec<u8>, String, Option<i64>)>, sqlx::Error> {
     let mut tx = super::backend::write(pool).await?;
     let publication = publication.to_string();
     let consumed = sqlx::query(
@@ -214,8 +214,8 @@ pub(crate) async fn redeem_ticket(
     if consumed.rows_affected() != 1 {
         return Ok(None);
     }
-    let html = sqlx::query_scalar(
-        "SELECT r.html FROM hosted_publications p
+    let html = sqlx::query_as(
+        "SELECT r.html,r.digest,r.external_size FROM hosted_publications p
          JOIN revisions r ON r.artifact = p.artifact AND r.digest = p.revision
          WHERE p.id = $1 AND p.withdrawn_at IS NULL",
     )
@@ -243,10 +243,10 @@ mod tests {
                  artifact TEXT PRIMARY KEY, review TEXT UNIQUE, revision TEXT, title TEXT
              );
              CREATE TABLE revisions(
-                 artifact TEXT, digest TEXT, html BLOB, PRIMARY KEY (artifact, digest)
+                 artifact TEXT, digest TEXT, html BLOB, external_size BIGINT, PRIMARY KEY (artifact, digest)
              );
              INSERT INTO registrations VALUES ('artifact', 'review', 'a', 'Approved title');
-             INSERT INTO revisions VALUES ('artifact', 'a', X'41'), ('artifact', 'b', X'42'),
+             INSERT INTO revisions(artifact,digest,html) VALUES ('artifact', 'a', X'41'), ('artifact', 'b', X'42'),
                                           ('artifact', 'c', X'43');",
         )
         .execute(&db)
@@ -304,7 +304,7 @@ mod tests {
             redeem_ticket(&db, id, ticket)
         );
         let results = [first.unwrap(), second.unwrap()];
-        assert!(results.contains(&Some(b"A".to_vec())));
+        assert!(results.contains(&Some((b"A".to_vec(), "a".into(), None))));
         assert!(results.contains(&None));
 
         let (_, pending) = issue_ticket(&db, id).await.unwrap().unwrap();

@@ -290,7 +290,7 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
         .context("migrate requires an existing trusted hosted database; use scena hosted init for a new volume")?;
     let _lock = lock_volume(directory, true)?;
     require_protected_directory(directory)?;
-    let store = Store(super::backend::sqlite(options).await?);
+    let store = Store(super::backend::sqlite(options).await?, Default::default());
     let mode = database_mode(&store.0).await?;
     ensure!(
         mode == "hosted",
@@ -361,7 +361,7 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
     let temp = NamedTempFile::new_in(directory)?;
     snapshot(&source, temp.path()).await?;
     source.close().await;
-    if mode == HostedMode::Authenticated {
+    {
         let staged = SqlitePool::connect_with(
             SqliteConnectOptions::new()
                 .filename(temp.path())
@@ -369,14 +369,47 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
         )
         .await?;
         let mut tx = staged.begin_with("BEGIN IMMEDIATE").await?;
-        sqlx::raw_sql(
-            "UPDATE hosted_credentials SET revoked_at = coalesce(revoked_at, unixepoch());
+        if mode == HostedMode::Authenticated {
+            sqlx::raw_sql(
+                "UPDATE hosted_credentials SET revoked_at = coalesce(revoked_at, unixepoch());
             DELETE FROM hosted_cli_login;
             DELETE FROM hosted_oidc_login;
             DELETE FROM hosted_bootstrap;",
-        )
-        .execute(&mut *tx)
-        .await?;
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        // Older snapshots can predate one or more link and access tables.
+        for (table, cleanup) in [
+            (
+                "invites",
+                "UPDATE invites SET revoked_at=coalesce(revoked_at,unixepoch()), session_hash=NULL",
+            ),
+            (
+                "access_invitations",
+                "UPDATE access_invitations SET revoked=1 WHERE revoked=0",
+            ),
+            (
+                "access_preview_tickets",
+                "DELETE FROM access_preview_tickets",
+            ),
+            ("access_observations", "DELETE FROM access_observations"),
+            ("hosted_public_tickets", "DELETE FROM hosted_public_tickets"),
+            (
+                "hosted_publications",
+                "UPDATE hosted_publications SET withdrawn_at=unixepoch() WHERE withdrawn_at IS NULL",
+            ),
+        ] {
+            let exists: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?)",
+            )
+            .bind(table)
+            .fetch_one(&mut *tx)
+            .await?;
+            if exists {
+                sqlx::query(cleanup).execute(&mut *tx).await?;
+            }
+        }
         tx.commit().await?;
         staged.close().await;
     }
@@ -417,7 +450,7 @@ impl Store {
             stored_mode == AUTHENTICATED,
             "refusing to open {stored_mode} storage in authenticated mode; run scena hosted migrate first"
         );
-        Ok(Self(pool))
+        Ok(Self(pool, Default::default()))
     }
 
     pub(crate) async fn issue_bootstrap(&self) -> Result<String> {

@@ -230,6 +230,15 @@ enum HostedCommand {
         #[arg(long)]
         backup: PathBuf,
     },
+    /// Check external files offline against their stored sizes and SHA-256 digests.
+    VerifyArtifacts {
+        /// SQLite storage directory (or set SCENA_DATA_DIR).
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+        /// Adopt a restored artifact location only after every object verifies.
+        #[arg(long)]
+        adopt_location: bool,
+    },
     /// Create a SQLite snapshot at a new path.
     Backup {
         #[arg(long)]
@@ -584,10 +593,22 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                     backup.display()
                 );
             }
+            HostedCommand::VerifyArtifacts {
+                data_dir,
+                adopt_location,
+            } => {
+                let count = HostedStorage::from_env(data_dir)?
+                    .verify_artifacts(adopt_location)
+                    .await?;
+                println!("Verified {count} external artifact objects.");
+            }
             HostedCommand::Backup { data_dir, backup } => {
                 hosted_storage::require_sqlite()?;
                 hosted_auth::backup(&data_dir, &backup).await?;
                 println!("Backup saved to {}", backup.display());
+                eprintln!(
+                    "SQLite snapshots exclude external artifact files. Back up the configured file store separately."
+                );
             }
             HostedCommand::Restore { data_dir, backup } => {
                 hosted_storage::require_sqlite()?;

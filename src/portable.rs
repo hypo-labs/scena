@@ -9,7 +9,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
 };
-const LIMIT: usize = 5 * 1024 * 1024;
+pub(crate) const LIMIT: usize = 5 * 1024 * 1024;
 
 // Resolve the existing prefix even when a registered file or its directory is gone.
 pub fn registration_path(input: &Path) -> Result<PathBuf> {

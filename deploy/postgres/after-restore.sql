@@ -5,8 +5,8 @@ BEGIN
     IF NOT pg_catalog.pg_try_advisory_xact_lock(736236241774) THEN
         RAISE EXCEPTION 'Stop the Scena server before cleaning up the restored database';
     END IF;
-    IF NOT EXISTS (SELECT FROM public.scena_schema WHERE id = 1 AND version = 1) THEN
-        RAISE EXCEPTION 'This script requires Scena PostgreSQL schema version 1';
+    IF NOT EXISTS (SELECT FROM public.scena_schema WHERE id = 1 AND version IN (1, 2)) THEN
+        RAISE EXCEPTION 'This script requires Scena PostgreSQL schema version 1 or 2';
     END IF;
     IF NOT EXISTS (
         SELECT FROM public.storage_mode WHERE id = 1 AND mode IN ('hosted', 'authenticated')

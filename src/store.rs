@@ -1,9 +1,12 @@
+pub(crate) mod artifacts;
 pub(crate) mod backend;
 pub(crate) mod boards;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
 pub mod invites;
+mod payload;
+use payload::PreparedRevision;
 pub(crate) mod thread_deletion;
 
 use crate::portable::Document;
@@ -29,7 +32,7 @@ use std::{
 };
 use uuid::Uuid;
 
-pub struct Store(AnyPool);
+pub struct Store(AnyPool, pub(crate) artifacts::ArtifactStore);
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -42,6 +45,7 @@ pub enum StoreError {
     ThreadChanged,
     Conflict,
     Invalid,
+    Artifact,
     Storage(sqlx::Error),
     Data(serde_json::Error),
 }
@@ -57,6 +61,7 @@ impl fmt::Display for StoreError {
             Self::ThreadChanged => f.write_str("thread message count changed"),
             Self::Conflict => f.write_str("attempt already accepted with different content"),
             Self::Invalid => f.write_str("invalid thread content"),
+            Self::Artifact => f.write_str("artifact storage unavailable or invalid"),
             Self::Storage(err) => write!(f, "database error: {err}"),
             Self::Data(err) => write!(f, "invalid stored evidence: {err}"),
         }
@@ -93,7 +98,7 @@ impl IntoResponse for StoreError {
             Self::Stale | Self::LifecycleChanged | Self::ThreadChanged => StatusCode::CONFLICT,
             Self::Conflict => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Invalid => StatusCode::BAD_REQUEST,
-            Self::Storage(_) | Self::Data(_) => {
+            Self::Artifact | Self::Storage(_) | Self::Data(_) => {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }
         };
@@ -602,7 +607,7 @@ impl Store {
     async fn init_database(directory: &Path, mode: &str) -> anyhow::Result<Self> {
         let options = Self::database_options(directory, true)?;
         // A single owner connection serializes read/modify/write transactions.
-        let store = Self(backend::sqlite(options).await?);
+        let store = Self(backend::sqlite(options).await?, Default::default());
         store.initialize_schema(directory, mode).await?;
         Ok(store)
     }
@@ -661,6 +666,7 @@ impl Store {
         }
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(boards::SCHEMA).execute(&mut *tx).await?;
+        payload::migrate_sqlite(&mut tx).await?;
         // Pre-Inspect databases keep their original attempt payload untouched.
         let upgraded: bool = sqlx::query_scalar::<_,crate::store::backend::Flag>(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('threads') WHERE name='attachment_revision')"
@@ -772,7 +778,7 @@ impl Store {
                 .fetch_one(&mut *tx)
                 .await?;
         sqlx::query(
-            "INSERT INTO revisions VALUES($1,$2,$3,$4) ON CONFLICT(artifact,digest) DO NOTHING",
+            "INSERT INTO revisions(artifact,digest,html,bridge_offset) VALUES($1,$2,$3,$4) ON CONFLICT(artifact,digest) DO NOTHING",
         )
         .bind(artifact)
         .bind(revision)
@@ -804,29 +810,29 @@ impl Store {
         review_id: Option<&str>,
         title: Option<&str>,
     ) -> Result<(String, String, i64, String, bool)> {
-        let mut tx = self.0.begin().await?;
-        let result = Self::publish_in(&mut tx, doc, review_id, title).await?;
+        let doc = self.prepare_revision(doc, review_id, title).await?;
+        let mut tx = self.access_tx().await?;
+        let result = self.publish_in(&mut tx, doc, review_id, title).await?;
         tx.commit().await?;
         Ok(result)
     }
 
-    pub async fn publish_in(
+    async fn publish_in(
+        &self,
         tx: &mut AnyConnection,
-        doc: Document,
+        prepared: PreparedRevision,
         review_id: Option<&str>,
         title: Option<&str>,
     ) -> Result<(String, String, i64, String, bool)> {
-        let explicit_title = match title {
-            Some(raw) => {
-                let trimmed = raw.trim();
-                if raw.chars().any(char::is_control) || trimmed.chars().count() > 160 {
-                    return Err(StoreError::Invalid);
-                }
-                (!trimmed.is_empty()).then(|| trimmed.to_owned())
-            }
-            None => None,
-        };
-        let revision = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
+        let PreparedRevision {
+            doc,
+            digest: revision,
+            inline,
+        } = prepared;
+        let explicit_title = title
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         let extracted_title = crate::portable::extract_title(&doc.html);
         let (artifact, review, version, resolved_title, changed) = if let Some(id) = review_id {
             let row = sqlx::query(
@@ -881,13 +887,20 @@ impl Store {
             .await?;
             (artifact, review, 1, resolved_title, true)
         };
+        let (html, size) = if inline {
+            (doc.html.as_bytes(), None)
+        } else {
+            self.artifacts()
+                .bind_payload(tx, doc.html.as_bytes())
+                .await?
+        };
         sqlx::query(
-            "INSERT INTO revisions VALUES($1,$2,$3,$4) ON CONFLICT(artifact,digest) DO NOTHING",
+            "INSERT INTO revisions(artifact,digest,html,bridge_offset,external_size) VALUES($1,$2,$3,$4,$5) ON CONFLICT(artifact,digest) DO NOTHING",
         )
         .bind(&artifact)
         .bind(&revision)
-        .bind(doc.html.as_bytes())
-        .bind(doc.bridge_offset as i64)
+        .bind(html)
+        .bind(doc.bridge_offset as i64).bind(size)
         .execute(&mut *tx)
         .await?;
         Ok((review, revision, version, resolved_title, changed))
@@ -901,8 +914,8 @@ impl Store {
     }
 
     pub async fn export_html(&self, review: &str) -> Result<(String, String)> {
-        let (title, html): (String, Vec<u8>) = sqlx::query_as(
-            "SELECT COALESCE(r.title, r.review), rev.html
+        let (title, html, digest, size): (String, Vec<u8>, String, Option<i64>) = sqlx::query_as(
+            "SELECT COALESCE(r.title, r.review), rev.html,rev.digest,rev.external_size
              FROM registrations r
              JOIN revisions rev ON rev.artifact = r.artifact AND rev.digest = r.revision
              WHERE r.review = $1",
@@ -910,7 +923,10 @@ impl Store {
         .bind(review)
         .fetch_one(&self.0)
         .await?;
-        Ok((title, decode_html(html)?))
+        Ok((
+            title,
+            decode_html(self.artifacts().resolve(&digest, html, size).await?)?,
+        ))
     }
 
     pub async fn snapshot(&self, id: &str) -> Result<Review> {
@@ -930,14 +946,17 @@ impl Store {
     }
 
     pub async fn preview(&self, artifact: &str, revision: &str) -> Result<(String, usize)> {
-        let (html, offset): (Vec<u8>, i64) = sqlx::query_as(
-            "SELECT html,bridge_offset FROM revisions WHERE artifact=$1 AND digest=$2",
+        let (html, offset,size): (Vec<u8>, i64,Option<i64>) = sqlx::query_as(
+            "SELECT html,bridge_offset,external_size FROM revisions WHERE artifact=$1 AND digest=$2",
         )
         .bind(artifact)
         .bind(revision)
         .fetch_one(&self.0)
         .await?;
-        Ok((decode_html(html)?, offset as usize))
+        Ok((
+            decode_html(self.artifacts().resolve(revision, html, size).await?)?,
+            offset as usize,
+        ))
     }
 
     pub async fn create(
@@ -1366,7 +1385,7 @@ fn canonical_attempt(attempt: &str) -> Result<String> {
         .map_err(|_| StoreError::Invalid)
 }
 
-fn decode_html(bytes: Vec<u8>) -> Result<String> {
+pub(crate) fn decode_html(bytes: Vec<u8>) -> Result<String> {
     String::from_utf8(bytes).map_err(|err| StoreError::Storage(sqlx::Error::Decode(Box::new(err))))
 }
 

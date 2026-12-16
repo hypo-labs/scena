@@ -20,6 +20,7 @@ on:
       - package.sh
       - packaging/**
       - scripts/qa-postgres
+      - scripts/qa-artifact-storage
       - src/**
       - web/**
   push:
@@ -124,6 +125,9 @@ jobs:
       - name: Verify PostgreSQL storage and recovery
         if: github.event_name == 'pull_request' && matrix.platform == 'linux-x86_64'
         run: scripts/qa-postgres --image scena:release-check
+      - name: Verify filesystem and S3-compatible artifact storage
+        if: github.event_name == 'pull_request' && matrix.platform == 'linux-x86_64'
+        run: scripts/qa-artifact-storage --image scena:release-check
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: scena-${{ matrix.platform }}

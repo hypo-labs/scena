@@ -172,6 +172,7 @@ impl Store {
         sqlx::raw_sql(super::boards::SCHEMA)
             .execute(&mut *tx)
             .await?;
+        super::payload::migrate_sqlite(&mut tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -668,14 +669,12 @@ pub(super) async fn select_organization(
     }
 }
 
-pub(crate) async fn publish(
+pub(crate) async fn authorize_publish(
     conn: &mut AnyConnection,
     p: &Principal,
-    doc: Document,
     review: Option<&str>,
-    title: Option<&str>,
     org: Option<&str>,
-) -> Result<(String, String, i64, String, bool)> {
+) -> Result<Option<String>> {
     let selected = if let Some(id) = review {
         authorize(conn, p, id, Action::Edit).await?;
         if let Some(org) = org {
@@ -693,7 +692,20 @@ pub(crate) async fn publish(
         human(conn, p).await?;
         Some(select_organization(conn, p, org).await?)
     };
-    let result = Store::publish_in(conn, doc, review, title).await?;
+    Ok(selected)
+}
+
+pub(crate) async fn publish(
+    store: &Store,
+    conn: &mut AnyConnection,
+    p: &Principal,
+    doc: PreparedRevision,
+    review: Option<&str>,
+    title: Option<&str>,
+    org: Option<&str>,
+) -> Result<(String, String, i64, String, bool)> {
+    let selected = authorize_publish(conn, p, review, org).await?;
+    let result = store.publish_in(conn, doc, review, title).await?;
     if let Some(org) = selected {
         sqlx::query("INSERT INTO artifact_access(review,org_id) VALUES($1,$2)")
             .bind(&result.0)
@@ -841,19 +853,20 @@ pub(crate) async fn consume_ticket(
     artifact: &str,
     rev: &str,
     token: &str,
-) -> Result<(String, i64)> {
+) -> Result<(Vec<u8>, i64, Option<i64>)> {
     let (cred,id):(String,String)=sqlx::query_as("DELETE FROM access_preview_tickets WHERE digest=$1 AND revision=$2 AND expires_at>unixepoch()
         AND review=(SELECT review FROM registrations WHERE artifact=$3) RETURNING credential,review")
         .bind(digest(token)).bind(rev).bind(artifact).fetch_one(&mut *conn).await?;
     let p = credential(conn, &cred).await?;
     authorize(conn, &p, &id, Action::View).await?;
-    let (html, offset) =
-        sqlx::query_as("SELECT html,bridge_offset FROM revisions WHERE artifact=$1 AND digest=$2")
-            .bind(artifact)
-            .bind(rev)
-            .fetch_one(conn)
-            .await?;
-    Ok((decode_html(html)?, offset))
+    let row = sqlx::query_as(
+        "SELECT html,bridge_offset,external_size FROM revisions WHERE artifact=$1 AND digest=$2",
+    )
+    .bind(artifact)
+    .bind(rev)
+    .fetch_one(conn)
+    .await?;
+    Ok(row)
 }
 pub(crate) async fn snapshot(
     conn: &mut AnyConnection,
@@ -889,10 +902,10 @@ pub(crate) async fn export(
     conn: &mut AnyConnection,
     id: &str,
     revision: Option<&str>,
-) -> Result<(String, String)> {
-    let (title,html) = sqlx::query_as("SELECT COALESCE(r.title,r.review),v.html FROM registrations r JOIN revisions v ON r.artifact=v.artifact AND v.digest=COALESCE($1,r.revision) WHERE r.review=$2")
+) -> Result<(String, Vec<u8>, String, Option<i64>)> {
+    let row = sqlx::query_as("SELECT COALESCE(r.title,r.review),v.html,v.digest,v.external_size FROM registrations r JOIN revisions v ON r.artifact=v.artifact AND v.digest=COALESCE($1,r.revision) WHERE r.review=$2")
         .bind(revision).bind(id).fetch_one(conn).await?;
-    Ok((title, decode_html(html)?))
+    Ok(row)
 }
 pub(crate) async fn issue_automation(
     conn: &mut AnyConnection,

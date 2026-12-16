@@ -90,7 +90,11 @@ For R2, change the region to `auto` and set `SCENA_S3_ENDPOINT` to
 with access to the target bucket. Keep the bucket outside the disposable
 namespace. Use one replica and `Recreate`. With filesystem storage on
 Kubernetes, mount a PersistentVolumeClaim at `SCENA_ARTIFACT_DIR` and check
-that the security context lets UID 568 write there.
+that the security context lets UID 568 write there. Preserve mode `0700` on
+`sha256/` when remounting. With a driver that honors `fsGroupChangePolicy`,
+prepare the volume root with GID 568, group write access and the setgid
+bit, then use `fsGroupChangePolicy: OnRootMismatch` in the pod security
+context. Check permissions again after replacing the pod.
 
 Publish a revision, save a canvas image and attach a screenshot. Replace the
 pod. Open the same review and canvas. Check the new revision, both PNGs, and

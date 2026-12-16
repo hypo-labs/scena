@@ -81,23 +81,40 @@ impl HostedStorage {
         mode: HostedMode,
         purpose: Open,
     ) -> Result<(Store, Option<File>)> {
-        match self {
+        let serving = matches!(purpose, Open::Serve { .. });
+        let artifacts = if serving {
+            crate::store::artifacts::ArtifactStore::from_env().await?
+        } else {
+            Default::default()
+        };
+        let (store, lock) = match self {
             Self::Sqlite(directory) => {
                 let lock = hosted_auth::lock_volume(directory, false)?;
-                let store = match mode {
+                let mut store = match mode {
                     HostedMode::Private => Store::open_hosted(directory).await?,
                     HostedMode::Authenticated => Store::open_protected(directory).await?,
                 };
-                Ok((store, Some(lock)))
+                store.1 = artifacts;
+                if serving && matches!(mode, HostedMode::Authenticated) {
+                    store.init_access().await?;
+                }
+                (store, Some(lock))
             }
             Self::Postgres(url) => {
                 let mode = match mode {
                     HostedMode::Private => "hosted",
                     HostedMode::Authenticated => "authenticated",
                 };
-                Ok((Store::open_postgres(url, mode, purpose).await?, None))
+                (
+                    Store::open_postgres(url, mode, purpose, artifacts).await?,
+                    None,
+                )
             }
+        };
+        if serving {
+            store.check_artifacts().await?;
         }
+        Ok((store, lock))
     }
 
     pub(crate) async fn open_authenticated_for_serve(
@@ -113,7 +130,6 @@ impl HostedStorage {
             .open(HostedMode::Authenticated, Open::Serve { init_if_empty })
             .await?;
         if matches!(self, Self::Sqlite(_)) {
-            store.init_access().await?;
             hosted_publication::install(store.pool()).await?;
         }
         Ok((store, lock))

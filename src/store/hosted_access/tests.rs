@@ -54,9 +54,20 @@ impl Fixture {
         create_org(&mut tx, &owner, "Other", "outsider", false)
             .await
             .unwrap();
-        let (id, rev, _, _, _) = publish(&mut tx, &owner, doc("private"), None, None, None)
-            .await
-            .unwrap();
+        let (id, rev, _, _, _) = publish(
+            &store,
+            &mut tx,
+            &owner,
+            store
+                .prepare_revision(doc("private"), None, None)
+                .await
+                .unwrap(),
+            None,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         let artifact = sqlx::query_scalar("SELECT artifact FROM registrations WHERE review=$1")
             .bind(&id)
             .fetch_one(&mut *tx)
@@ -103,13 +114,29 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
         Err(StoreError::Invalid)
     ));
     assert!(matches!(
-        publish(&mut tx, &f.owner, doc("choose"), None, None, None).await,
+        publish(
+            &f.store,
+            &mut tx,
+            &f.owner,
+            f.store
+                .prepare_revision(doc("choose"), None, None)
+                .await
+                .unwrap(),
+            None,
+            None,
+            None
+        )
+        .await,
         Err(StoreError::Invalid)
     ));
     publish(
+        &f.store,
         &mut tx,
         &f.owner,
-        doc("choose"),
+        f.store
+            .prepare_revision(doc("choose"), None, None)
+            .await
+            .unwrap(),
         None,
         None,
         second["id"].as_str(),
@@ -370,7 +397,8 @@ async fn preview_tickets_and_service_credentials_recheck_current_access() {
             .await
             .unwrap()
             .0
-            .contains("private")
+            .windows(7)
+            .any(|w| w == b"private")
     );
     assert!(
         consume_ticket(&mut tx, &f.artifact, &f.rev, token)
@@ -432,7 +460,9 @@ impl Http {
             hosted_access,
             hosted_auth::{HostedAuth, protected_router},
         };
-        let store = f.database.open().await;
+        let mut store = f.database.open().await;
+        store.1 = f.store.artifacts().clone();
+        store.check_artifacts().await.unwrap();
         let app = HostedAuth::test_app(
             store,
             "https://app.example.org",
@@ -2274,4 +2304,76 @@ async fn revocation_waits_for_an_authorized_write() {
         live(&mut tx, &f.owner).await,
         Err(StoreError::Unauthorized)
     ));
+}
+
+#[tokio::test]
+async fn external_revision_preserves_inline_history_and_checks_grants_before_reads() {
+    let mut f = Fixture::new().await;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    f.store.1 = artifacts::ArtifactStore::filesystem(&root).await.unwrap();
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let outsider = cli(&f.store, "outsider").await;
+    let html = doc("external").html;
+    let published = h
+        .post("/api/publish")
+        .bearer_auth(&owner)
+        .json(&json!({"review":f.id,"html":html}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let key = root
+        .join("sha256")
+        .join(published["revision"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(&key).unwrap(), html);
+    let export = format!("/api/reviews/{}/export", f.id);
+    let read = |path: &str| h.get(path).bearer_auth(&owner).send();
+    assert_eq!(read(&export).await.unwrap().text().await.unwrap(), html);
+    assert_eq!(
+        read(&format!("{export}?revision={}", f.rev))
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap(),
+        doc("private").html
+    );
+    let ticket = read(&format!("/api/reviews/{}/thumbnail", f.id))
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let path = ticket["url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("https://preview.example.org")
+        .unwrap();
+    let preview = h
+        .client
+        .get(format!("{}{path}", h.base))
+        .header("host", "preview.example.org")
+        .header("sec-fetch-dest", "iframe")
+        .send()
+        .await
+        .unwrap();
+    assert!(preview.text().await.unwrap().contains("<p>external</p>"));
+    std::fs::write(key, vec![b'x'; html.len()]).unwrap();
+    assert_eq!(
+        h.get(&export)
+            .bearer_auth(&outsider)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(read(&export).await.unwrap().status(), 500);
+    assert!(f.database.open().await.check_artifacts().await.is_err());
 }

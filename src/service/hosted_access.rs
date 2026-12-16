@@ -156,9 +156,21 @@ async fn publish(
 ) -> AccessResult<Json<Value>> {
     let doc = portable::validate_html(input.html.into_bytes(), PathBuf::from("published.html"))
         .map_err(|_| StoreError::Invalid)?;
-    let mut tx = app.store.access_tx().await?;
     let id = input.review.map(|u| u.to_string());
+    // Avoid holding the sole database connection across an object upload.
+    // publish() repeats authorization under the final write lock.
+    if app.store.artifacts().is_external() {
+        let mut tx = app.store.pool().begin().await?;
+        db::authorize_publish(&mut tx, &p, id.as_deref(), input.organization_id.as_deref()).await?;
+        tx.commit().await?;
+    }
+    let doc = app
+        .store
+        .prepare_revision(doc, id.as_deref(), input.title.as_deref())
+        .await?;
+    let mut tx = app.store.access_tx().await?;
     let (review, revision, version, title, _) = db::publish(
+        &app.store,
         &mut tx,
         &p,
         doc,
@@ -247,8 +259,9 @@ async fn preview(
         return Err(StoreError::Forbidden);
     }
     let mut tx = app.store.access_tx().await?;
-    let (mut html, offset) = db::consume_ticket(&mut tx, &artifact, &rev, &input.ticket).await?;
+    let (html, offset, size) = db::consume_ticket(&mut tx, &artifact, &rev, &input.ticket).await?;
     tx.commit().await?;
+    let mut html = store::decode_html(app.store.artifacts().resolve(&rev, html, size).await?)?;
     if portable::has_declarative_shadow(&html) {
         html.insert_str(
             offset as usize,
@@ -270,7 +283,9 @@ async fn export(
     Query(input): Query<Export>,
 ) -> AccessResult<Response> {
     let (mut tx, _) = guarded_read(&app, &p, &id, Action::View).await?;
-    let (title, html) = db::export(&mut tx, &id, input.revision.as_deref()).await?;
+    let (title, html, digest, size) = db::export(&mut tx, &id, input.revision.as_deref()).await?;
+    tx.commit().await?;
+    let html = store::decode_html(app.store.artifacts().resolve(&digest, html, size).await?)?;
     let filename = super::hosted::sanitize_filename(&title);
     Ok((
         [

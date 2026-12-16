@@ -190,8 +190,9 @@ async fn public_preview(
     {
         return Err(StoreError::NotFound);
     }
-    let bytes = redeem_ticket(app.store.pool(), publication, ticket)
+    let (inline, digest, size) = redeem_ticket(app.store.pool(), publication, ticket)
         .await?
         .ok_or(StoreError::NotFound)?;
+    let bytes = app.store.artifacts().resolve(&digest, inline, size).await?;
     Ok(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], bytes).into_response())
 }

@@ -81,6 +81,7 @@ async fn configure_postgres(
     purpose: Open,
     mode: &str,
     validate: bool,
+    location: Option<String>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query("SET search_path TO public")
         .execute(&mut *conn)
@@ -93,9 +94,12 @@ async fn configure_postgres(
     if validate {
         let compatible: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM scena_schema s JOIN storage_mode m USING(id)
-             WHERE s.id=1 AND s.version=1 AND m.mode=$1)",
+             WHERE s.id=1 AND s.version=2 AND m.mode=$1) AND ($3 OR NOT EXISTS(
+                SELECT 1 FROM artifact_storage WHERE location IS DISTINCT FROM $2::text))",
         )
         .bind(mode)
+        .bind(location)
+        .bind(!matches!(purpose, Open::Serve { .. }))
         .fetch_one(conn)
         .await?;
         if !compatible {
@@ -112,6 +116,7 @@ impl Store {
         dsn: &str,
         mode: &'static str,
         purpose: Open,
+        artifacts: super::artifacts::ArtifactStore,
     ) -> anyhow::Result<Self> {
         ensure!(
             matches!(mode, "hosted" | "authenticated"),
@@ -129,6 +134,7 @@ impl Store {
         // failover. Only the initial connection may run initialization.
         let initialized = Arc::new(AtomicBool::new(false));
         let reconnect = initialized.clone();
+        let location = artifacts.location();
         let pool = AnyPoolOptions::new()
             .max_connections(1)
             .idle_timeout(None)
@@ -139,7 +145,7 @@ impl Store {
             // every reconnect. A separate lease could outlive a lost session.
             .after_connect(move |conn, _| {
                 let validate = reconnect.load(Ordering::Acquire);
-                Box::pin(configure_postgres(conn, purpose, mode, validate))
+                Box::pin(configure_postgres(conn, purpose, mode, validate, location.clone()))
             })
             .connect(dsn).await
             .map_err(|_| anyhow::anyhow!("cannot connect to PostgreSQL; check the database URL, network, TLS configuration and whether another Scena server owns this database"))?;
@@ -187,7 +193,7 @@ impl Store {
                     .await?;
             }
             None => anyhow::bail!("missing PostgreSQL schema version"),
-            Some(1) => (),
+            Some(1 | 2) => (),
             Some(v) => anyhow::bail!("unsupported Scena PostgreSQL schema version {v}"),
         }
         let stored: String = sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id=1")
@@ -197,6 +203,14 @@ impl Store {
             stored == mode,
             "refusing to open {stored} storage in {mode} mode"
         );
+        if version != Some(2) {
+            sqlx::raw_sql(super::payload::SCHEMA)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE scena_schema SET version=2 WHERE id=1")
+                .execute(&mut *tx)
+                .await?;
+        }
         if matches!(purpose, Open::Serve { .. }) {
             // Public tickets expire with the serving process on both backends.
             sqlx::query("DELETE FROM hosted_public_tickets")
@@ -205,6 +219,6 @@ impl Store {
         }
         tx.commit().await?;
         initialized.store(true, Ordering::Release);
-        Ok(Self(pool))
+        Ok(Self(pool, artifacts))
     }
 }

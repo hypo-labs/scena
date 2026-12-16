@@ -52,6 +52,7 @@ impl Database {
                 db.url.as_str(),
                 "authenticated",
                 crate::store::backend::Open::Initialize,
+                Default::default(),
             )
             .await
             .unwrap(),
