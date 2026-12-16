@@ -22,7 +22,7 @@ import { canWrite as localCanWrite, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
 import type { ReviewDeletion, Thread } from './use-review'
 
-type View = { page: 'closed' | 'list' | 'compose' } |
+type View = { page: 'closed' | 'list' | 'compose' | 'pick-draft' } |
   { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement' | 'delete', thread: string }
 type Undo = { thread: string, previous: Filter, current: Filter, version: number }
 const emptySpace: PreviewSpace = { width: 0, height: 0, covers: [] }
@@ -177,8 +177,16 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const preview = usePreviewBridge(revision, geometryTargets, {
     onReset: () => { setPick(null); setReplacement(null) },
     onBrowse: finishInspect,
-    onEscape: embedded?.onExitFocus,
+    onEscape: () => {
+      if (view.page === 'pick-draft') finishInspect()
+      else embedded?.onExitFocus?.()
+    },
     onPick: openComment,
+    onCapture: target => {
+      if (!canSelect) return
+      if (target) openComment(target)
+      else setNotice('Select visible text and try again.')
+    },
     onObservation: ({ request, revision, status }) => {
       if (!guest && !embedded?.shared && (canWrite || session)) {
         void write('/observations/' + request, { revision, status }).catch(() => {})
@@ -200,7 +208,15 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const inspecting = preview.mode !== 'browse'
   const showIdentity = enabled && !session && !guest && !readOnly && !embedded?.shared &&
     !!review && identity.editing && view.page === 'closed' && !inspecting
-  const canPick = canWrite && ready && !pending && !composer.pending && !composer.attempt
+  const canPick = canWrite && ready && review?.source_status === 'available' && !pending && !composer.pending && !composer.attempt
+  const isRangePick = !!validPick && 'kind' in validPick.target && validPick.target.kind === 'range'
+  const canSelect = canPick && !showIdentity && !managingAccess && (!embedded || embedded.active || inspecting) &&
+    (view.page === 'closed' || view.page === 'pick-draft' || (view.page === 'pick-replacement' && canManageThreads))
+  const selectionId = canSelect ? preview.selection?.id : undefined
+  const selectionAction = selectionId === undefined ? undefined : {
+    kind: view.page === 'pick-replacement' ? 'replacement' as const : 'comment' as const,
+    activate: () => preview.captureSelection(selectionId),
+  }
   const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
   const canUndo = canManageThreads && undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
@@ -299,7 +315,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }, [enabled, drawer, !!embedded])
 
   useLayoutEffect(() => {
-    if (!trackPins) return
+    if (!trackPins && !enabled) return
     const surface = previewRegion.current
     if (!surface || !stage.current) return
     const occluders = Array.from(stage.current.querySelectorAll('[data-review-occluder]'))
@@ -318,7 +334,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     observer.observe(surface)
     for (const element of occluders) observer.observe(element)
     return () => observer.disconnect()
-  }, [trackPins, scale, drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess, embedded?.panelRight])
+  }, [trackPins, enabled, scale, drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess, embedded?.panelRight])
 
   useLayoutEffect(() => {
     const previous = priorView.current
@@ -331,7 +347,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         .find(button => button.dataset.threadRow === focusRow.current)
       focusRow.current = ''
       ;(row ?? heading.current)?.focus({ preventScroll: true })
-    } else if (view.page === 'reveal' || view.page === 'pick-replacement') {
+    } else if (view.page === 'reveal' || view.page === 'pick-replacement' || view.page === 'pick-draft') {
       returnButton.current?.focus({ preventScroll: true })
     } else if (drawer) {
       if (drawerElement.current?.querySelector('[data-agent-panel]')) return
@@ -378,7 +394,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       if (inspecting) preview.changeMode('browse', false)
       return
     }
-    if (!canWrite && (inspecting || view.page === 'compose')) {
+    if (!canWrite && (inspecting || view.page === 'compose' || view.page === 'pick-draft')) {
       preview.changeMode('browse', false)
       setView({ page: 'closed' })
     } else if (!canManageThreads && (view.page === 'replace' || view.page === 'pick-replacement')) {
@@ -445,7 +461,19 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
 
   function finishInspect() {
     if (view.page === 'pick-replacement') setView({ page: 'replace', thread: view.thread })
-    else inspectButton.current?.focus({ preventScroll: true })
+    else if (view.page === 'pick-draft') {
+      preview.changeMode('browse', false, isRangePick)
+      setNotice('')
+      setView({ page: 'compose' })
+    } else inspectButton.current?.focus({ preventScroll: true })
+  }
+
+  function changeTarget(next: 'browse' | 'element' = isRangePick ? 'browse' : 'element') {
+    if (!canPick) return
+    setExpanded(true)
+    setView({ page: 'pick-draft' })
+    setNotice('')
+    preview.changeMode(next, true)
   }
 
   function startInspect() {
@@ -453,21 +481,27 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     rememberList()
     opener.current = inspectButton.current
     setNotice('')
-    if (view.page !== 'closed') setView({ page: 'closed' })
+    if (view.page !== 'closed' && view.page !== 'pick-draft') setView({ page: 'closed' })
     preview.changeMode('element')
   }
 
   function toggleInspect() {
-    if (inspecting) {
+    if (preview.mode === 'text') preview.changeMode('element')
+    else if (inspecting) {
       preview.changeMode('browse', false)
       finishInspect()
-    } else if (view.page === 'compose') closeDrawer()
-    else startInspect()
+    } else if (view.page === 'compose') {
+      if (isRangePick) changeTarget('element')
+      else closeDrawer()
+    } else startInspect()
   }
 
   function openComment(target: Target | null) {
     if (!canPick || !target || !revision) return
+    const range = 'kind' in target && target.kind === 'range'
+    setNotice('')
     if (view.page === 'pick-replacement') {
+      if (!canManageThreads) return
       setReplacement({ target, revision })
       setView({ page: 'replace', thread: view.thread })
     } else {
@@ -478,7 +512,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       embedded?.onOpenPanel()
       setView({ page: 'compose' })
     }
-    preview.changeMode('browse', false)
+    preview.changeMode('browse', false, range)
   }
 
   function startReplacement(thread: Thread) {
@@ -616,7 +650,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     },
     onOpen: openThread,
   } : view.page === 'compose' ? {
-    page: 'compose' as const, composer, onPick: startInspect,
+    page: 'compose' as const, composer, onPick: () => changeTarget(),
   } : view.page === 'replace' && thread ? {
     page: 'replace' as const, thread, pick: validReplacement, pending, canPick,
     onPick: () => startReplacement(thread), onConfirm: () => void confirmAttachment(thread),
@@ -644,12 +678,21 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     onDeleteMessage: canWrite ? (id?: string) => void deleteContent(thread, id ? { kind: 'reply', id } : { kind: 'comment' }) : undefined,
   } : null
 
-  function onEscape(event: React.KeyboardEvent) {
+  function onKeyDown(event: React.KeyboardEvent) {
     if (embedded && event.key !== 'Escape' && event.target instanceof Element && event.target.closest('[data-ui]')) {
       event.stopPropagation()
     }
-    if (event.key !== 'Escape' || event.defaultPrevented || showIdentity || managingAccess) return
-    if (inspecting) {
+    if (event.defaultPrevented || showIdentity || managingAccess) return
+    if (selectionAction && event.key.toLowerCase() === 'm' && event.altKey &&
+        (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.repeat && !event.nativeEvent.isComposing &&
+        event.target instanceof Element && event.target.closest('[data-ui]') &&
+        !event.target.closest('input,textarea,select,[contenteditable]')) {
+      event.preventDefault()
+      selectionAction.activate()
+      return
+    }
+    if (event.key !== 'Escape') return
+    if (inspecting || view.page === 'pick-draft') {
       event.preventDefault()
       preview.changeMode('browse', false)
       finishInspect()
@@ -681,7 +724,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const panelStyle = embedded ? { '--review-panel-right': embedded.panelRight + 'px' } as CSSProperties : undefined
   const Stage = embedded ? 'div' : 'main'
   return <div ref={shell} className={'review-shell' + (embedded ? ' review-embedded' : '')}>
-    <Stage ref={element => { stage.current = element }} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onEscape}>
+    <Stage ref={element => { stage.current = element }} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onKeyDown}>
       <section aria-label="Artifact canvas"
         className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field">
         <div ref={previewRegion} className="relative min-h-0 flex-1">
@@ -689,9 +732,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             bridge={preview} threads={numbered} activeThread={selected} attachmentOutline={preview.attachmentOutline}
             space={space} scale={scale} showPins={(controlsOpen || !!embedded?.showPins) && !inspecting &&
               !(drawer && (view.page === 'compose' || view.page === 'replace'))}
-            selectionAction={canPick && inspecting && preview.selection ? {
-              kind: view.page === 'pick-replacement' ? 'replacement' : 'comment', activate: () => openComment(preview.selection),
-            } : undefined}
+            selectionAction={selectionAction}
             onOpenThread={openThread} onPinLost={() => focusToolbar(true)} />
         </div>
       </section>
@@ -711,26 +752,29 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           return control
         }}
         onSave={identity.save} onClose={() => identity.setEditing(false)} />}
-      {(!embedded || embedded.panelOpen) && (view.page === 'reveal' || view.page === 'pick-replacement') && panel(<div ref={returnPanel}
+      {(!embedded || embedded.panelOpen) && (view.page === 'reveal' || view.page === 'pick-replacement' || view.page === 'pick-draft') && panel(<div ref={returnPanel}
         data-ui data-review-occluder data-reveal-boundary
         style={panelStyle} className="absolute right-[max(22px,env(safe-area-inset-right))] bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 phone:bottom-16">
         {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
           {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation /> : preview.attachment}
+        </span>}
+        {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
+          {preview.mode === 'element' ? 'Pick an element' : 'Select new text'}
         </span>}
         <ReviewButton ref={returnButton} onClick={() => {
           if (view.page === 'reveal' || view.page === 'pick-replacement') {
             if (view.page === 'reveal') embedded?.onReveal(phone)
             preview.changeMode('browse', false)
             setView({ page: 'conversation', thread: view.thread })
-          }
-        }}>{view.page === 'reveal' ? 'Back to thread' : 'Cancel replacement'}</ReviewButton>
+          } else if (view.page === 'pick-draft') finishInspect()
+        }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</ReviewButton>
       </div>)}
       {enabled && (!phone || !drawer) && feedback}
       {showToolbar && <div className="review-dock" data-expanded={controlsOpen}>
         <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
           inspectButton={inspectButton} expandButton={expandButton}
           threadsButton={threadsButton} optionsButton={optionsButton} drawer={threadsOpen}
-          composing={!phone && view.page === 'compose'}
+          composing={!phone && view.page === 'compose' && !isRangePick}
           openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
           account={account}
           embedded={embedded && { toolsId: embeddedId + '-tools', inboxId: inboxId!, review: review?.review ?? '',
@@ -741,7 +785,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             if (view.page !== 'closed' || inspecting) closeDrawer()
             setManagingAccess(true)
           }}
-          canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose'}
+          canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose' && view.page !== 'pick-draft'}
           onExpand={() => {
             identity.setEditing(false)
             if (controlsOpen) {
@@ -758,6 +802,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             identity.setEditing(true)
           }}
           onInspect={toggleInspect}
+          selectionAction={selectionAction}
           onText={() => preview.changeMode(preview.mode === 'text' ? 'element' : 'text')}
           onResume={() => {
             rememberList()

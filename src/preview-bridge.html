@@ -87,14 +87,14 @@
   }
   // Text capture supports flat, opaque HTML paint with solid backgrounds.
   // Inspect navigation can still use layout for targets outside this subset.
-  function supportedPaint(css) {
+  function supportedPaint(css, allowCustomFonts = false) {
     return ['inline', 'block', 'inline-block', 'flow-root', 'contents', 'flex', 'inline-flex',
       'grid', 'inline-grid', 'list-item'].includes(css.display) &&
       css.transform === 'none' && css.translate === 'none' && css.scale === 'none' &&
       css.rotate === 'none' && css.perspective === 'none' && css.transformStyle === 'flat' &&
       css.backfaceVisibility === 'visible' && css.zoom === '1' &&
-      css.fontFamily.split(',').every(name =>
-        /^(?:system-ui|sans-serif|serif|monospace|-apple-system|-webkit-standard|Arial|"Times New Roman")$/i.test(name.trim())) &&
+      (allowCustomFonts || css.fontFamily.split(',').every(name =>
+        /^(?:system-ui|sans-serif|serif|monospace|-apple-system|-webkit-standard|Arial|"Times New Roman")$/i.test(name.trim()))) &&
       !css.unicodeBidi.includes('override') &&
       css.opacity === '1' && css.filter === 'none' && css.backdropFilter === 'none' &&
       css.mixBlendMode === 'normal' && css.backgroundImage === 'none' &&
@@ -106,7 +106,7 @@
   }
   // A range does not identify the glyphs painted by a first-line or first-letter rule.
   let lineSelectors = []
-  function clipBounds(element, reachable = false, occluder = false, projection) {
+  function clipBounds(element, reachable = false, occluder = false, projection, allowCustomFonts = false) {
     const root = document.scrollingElement || document.documentElement
     const width = Math.max(innerWidth, root.scrollWidth)
     let left = getComputedStyle(root).direction === 'rtl' ? innerWidth - width - scrollX : -scrollX
@@ -139,7 +139,7 @@
         }
         continue
       }
-      if (!supportedPaint(css)) uncertain = true
+      if (!supportedPaint(css, allowCustomFonts)) uncertain = true
       // Paint containment clips descendants even with visible overflow.
       // Omit their text until we can establish the painted containment edge.
       const paintContained = /\b(paint|content|strict)\b/.test(css.contain)
@@ -1001,6 +1001,10 @@
   let measurementSheet
   function prepareCapture() {
     if (!supportedScene()) return false
+    readCanvasColors()
+    return true
+  }
+  function readCanvasColors() {
     // Read Canvas on the bridge's existing stylesheet element. CSSOM rule
     // edits do not deliver DOM mutations to artifact observers.
     const sample = measurementSheet.ownerNode
@@ -1009,7 +1013,6 @@
       try { return getComputedStyle(sample).color }
       finally { measurementSheet.deleteRule(rule) }
     })
-    return true
   }
   function locator(el, kind) {
     const path = []
@@ -1082,10 +1085,11 @@
     const after = capture(el.parentElement, 256, details, false, el).value
     return !details.incomplete && (before || after) ? { before, after } : null
   }
-  function rangeEvidence(range) {
-    if (!range || range.collapsed) return null
+  const normalizeQuote = quote => quote.replace(/\s+/gu, ' ').trim()
+  function rangeEvidence(range, literal) {
     const el = rangeContainer(range)
-    if (!el || !el.isConnected || el.closest(privateContent) || !prepareCapture()) return null
+    if (!el || !el.isConnected || el.closest(nonPublicText)) return null
+    if (!prepareCapture()) return fontSelectionEvidence(el, range, literal)
     const index = passageIndex(el)
     let first = -1, last = -1
     for (let i = 0; i < index.points.length; i++) {
@@ -1095,25 +1099,129 @@
       if (first < 0) first = i
       last = i
     }
-    const target = first < 0 ? null : passageTarget(el, index, first, last + 1)
+    if (first < 0 || normalizeQuote(literal) !== index.text.slice(first, last + 1).trim()) return null
+    const target = passageTarget(el, index, first, last + 1)
     if (target) {
+      Object.assign(target, literalExcerpt(literal, target.truncated))
       const context = containerContext(el)
       if (context) target.context = context
     }
     return target
   }
+  function literalExcerpt(literal, truncated = false) {
+    const chars = Array.from(literal)
+    return { label: Array.from(literal.trim()).slice(0, 256).join(''), quote: chars.slice(0, 2000).join(''),
+      truncated: truncated || chars.length > 256 }
+  }
+  function* selectedText(range) {
+    const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_ALL)
+    const { startContainer, startOffset, endContainer, endOffset } = range
+    walker.currentNode = startContainer
+    let node = startContainer
+    if (node.nodeType !== Node.TEXT_NODE) {
+      const child = node.childNodes[startOffset]
+      node = child
+      while (!node && walker.currentNode !== walker.root) {
+        node = walker.nextSibling()
+        if (!node) walker.parentNode()
+      }
+      if (node) walker.currentNode = node
+    }
+    for (let visited = 0; node && range.comparePoint(node, 0) <= 0; node = walker.nextNode()) {
+      if (++visited > 2048) { yield null; return }
+      if (node.nodeType !== Node.TEXT_NODE) continue
+      const fragment = document.createRange()
+      fragment.setStart(node, node === startContainer ? startOffset : 0)
+      fragment.setEnd(node, node === endContainer ? endOffset : node.length)
+      if (!fragment.collapsed) yield fragment
+    }
+  }
+  const familyName = name => name.trim().replace(/^['"]|['"]$/g, '').toLowerCase()
+  function embeddedFontFamilies() {
+    const embedded = new Set()
+    let budget = 2048
+    function visit(rules, depth) {
+      if (depth > 8) return false
+      for (const rule of rules) {
+        if (--budget < 0 || (rule instanceof CSSStyleRule &&
+            (rule.cssRules.length || /:first-(?:line|letter)\b/i.test(rule.selectorText)))) return false
+        if (rule instanceof CSSFontFaceRule && /^url\(["']?data:font\//i.test(rule.style.getPropertyValue('src'))) {
+          embedded.add(familyName(rule.style.fontFamily))
+        } else if (rule instanceof CSSGroupingRule && !visit(rule.cssRules, depth + 1)) return false
+      }
+      return true
+    }
+    for (const sheet of document.styleSheets) {
+      if (sheet.disabled) continue
+      try { if (!visit(sheet.cssRules, 0)) return new Set() } catch { return new Set() }
+    }
+    return new Set(Array.from(document.fonts).filter(face => face.status === 'loaded')
+      .map(face => familyName(face.family)).filter(name => embedded.has(name)))
+  }
+  function fontSelectionEvidence(el, range, literal) {
+    // Retain the explicit native selection for an embedded font. Resolution
+    // still treats the target as incomplete.
+    if (!document.fonts.size || uncertainComposition || document.adoptedStyleSheets.length ||
+        document.getAnimations().length || CSS.highlights?.size || literal.length > 8192) return null
+    const loaded = embeddedFontFamilies()
+    if (!loaded.size) return null
+    const identity = locator(el, 'range')
+    if (!identity) return null
+    const bounded = rect => rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+    let usesFont = false, raw = '', fragments = 0
+    const checkedHosts = new Set()
+    readCanvasColors()
+    const rule = measurementSheet.insertRule('*, *::before, *::after {pointer-events:auto!important}')
+    try {
+      for (const fragment of selectedText(range)) {
+        if (!fragment) return null
+        const parent = fragment.startContainer.parentElement
+        if (!parent || parent.closest(nonPublicText + ',svg,math,[inert]')) return null
+        const css = getComputedStyle(parent)
+        const chunk = fragment.toString()
+        raw += chunk
+        if (raw.length > 8192) return null
+        if (!chunk.trim()) continue
+        if (!textRendered(parent) || css.webkitTextSecurity !== 'none' || css.textTransform !== 'none' ||
+            css.userSelect === 'none' || /\p{Bidi_Control}/u.test(chunk)) return null
+        // Hit testing returns the host for its own generated paint.
+        for (let host = parent; host && !checkedHosts.has(host); host = host.parentElement) {
+          for (const side of ['::before', '::after']) {
+            const style = getComputedStyle(host, side)
+            if (!['none', 'normal'].includes(style.content) && style.display !== 'none' &&
+                style.visibility === 'visible' && style.opacity !== '0') return null
+          }
+          checkedHosts.add(host)
+        }
+        const clip = clipBounds(parent, false, false, undefined, true)
+        const backdrop = contrastBounds(parent)
+        if (clip.uncertain || clip.hitTest) return null
+        const rects = Array.from(fragment.getClientRects()).filter(rect => rect.width && rect.height)
+        if (!rects.length || (fragments += rects.length) > 128) return null
+        for (const rect of rects) {
+          const contains = box => rect.left >= box.left && rect.right <= box.right &&
+            rect.top >= box.top && rect.bottom <= box.bottom
+          if (!bounded(rect) || !contains(clip) || (backdrop && !backdrop.some(contains))) return null
+          for (const x of [.1, .5, .9]) {
+            if (document.elementFromPoint(rect.left + x * rect.width, rect.top + rect.height / 2) !== parent) return null
+          }
+        }
+        usesFont ||= loaded.has(familyName(css.fontFamily.split(',')[0]))
+      }
+    } finally { measurementSheet.deleteRule(rule) }
+    // Native selection may insert paragraph separators or collapse whitespace.
+    // Compare the characters before letting the literal leave the preview.
+    if (!usesFont || literal.replace(/\s/gu, '') !== raw.replace(/\s/gu, '')) return null
+    return { ...identity, ...literalExcerpt(literal), before: '', after: '', incomplete: true }
+  }
   function rangeBoxes(range) {
     if (!range || range.collapsed || !range.commonAncestorContainer.isConnected) return []
     const boxes = []
-    const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT)
-    let node = walker.root
-    for (let i = 0; node && i < 2048 && boxes.length < 64; i++, node = walker.nextNode()) {
-      if (node.nodeType !== Node.TEXT_NODE || !range.intersectsNode(node) || !node.parentElement ||
-          node.parentElement.closest(privateContent) || !textRendered(node.parentElement)) continue
-      const fragment = document.createRange()
-      fragment.setStart(node, range.startContainer === node ? range.startOffset : 0)
-      fragment.setEnd(node, range.endContainer === node ? range.endOffset : node.length)
-      const clip = clipBounds(node.parentElement)
+    for (const fragment of selectedText(range)) {
+      if (!fragment || boxes.length >= 64) break
+      const parent = fragment.startContainer.parentElement
+      if (!parent || parent.closest(privateContent) || !textRendered(parent)) continue
+      const clip = clipBounds(parent)
       for (const rect of fragment.getClientRects()) {
         const x = Math.max(0, rect.left, clip.left), y = Math.max(0, rect.top, clip.top)
         const right = Math.min(innerWidth, rect.right, clip.right), bottom = Math.min(innerHeight, rect.bottom, clip.bottom)
@@ -1161,10 +1269,11 @@
   }
   function resolvePassage(el, target, atPath, matches, scene) {
     const index = passageIndex(el, { ...scene })
+    const quote = normalizeQuote(target.quote)
     let offset = -1, occurrences = 0
-    while ((offset = index.text.indexOf(target.quote, offset + 1)) >= 0) {
+    while ((offset = index.text.indexOf(quote, offset + 1)) >= 0) {
       if (++occurrences > 128) return false
-      const end = offset + target.quote.length
+      const end = offset + quote.length
       const first = index.points[offset], last = index.points[end - 1]
       if (!first || !last) return false
       const range = document.createRange()
@@ -1602,15 +1711,27 @@
     if (msg.document !== documentId) return
     if (msg.type === 'mode' && typeof msg.inspect === 'boolean' &&
         typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
-        (msg.text === undefined || typeof msg.text === 'boolean')) {
+        typeof msg.text === 'boolean' && typeof msg.keepRange === 'boolean') {
       inspect = msg.inspect
       textMode = inspect && msg.text === true
       tap = pointer = null
-      if (inspect) getSelection()?.removeAllRanges()
-      highlight(null)
+      clearSelection()
+      if (inspect || msg.keepRange) getSelection()?.removeAllRanges()
+      const range = !inspect && msg.keepRange ? capturedRange : null
+      if (range) highlight(rangeContainer(range), 'locked', range)
+      else highlight(null)
       if (inspect && !textMode && document.activeElement?.matches(':focus-visible'))
         highlight(candidate(document.activeElement), 'hover')
       send({ type: 'mode-applied', request: msg.request })
+      queueSelection()
+    }
+    if (msg.type === 'capture-selection' && Number.isSafeInteger(msg.id) &&
+        typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request)) {
+      const current = currentSelection()
+      const target = selectedRange?.id === msg.id && current && matchesSelection(current)
+        ? rangeEvidence(current, selectedRange.literal) : null
+      if (target) capturedRange = current.cloneRange()
+      send({ type: 'selection-captured', request: msg.request, target })
     }
     if (msg.type === 'measure' && typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
         Array.isArray(msg.targets) && msg.targets.length > 0 && msg.targets.length <= 4 &&
@@ -1677,6 +1798,7 @@
     if (!el || !isVisible(el)) return
     const target = evidence(el)
     if (!target) return
+    capturedRange = null
     if (target.kind === 'element') {
       const key = locatorKey(target)
       if (pickedElements.size >= 64) pickedElements.delete(pickedElements.keys().next().value)
@@ -1685,7 +1807,8 @@
     highlight(el, 'locked')
     send({ type: 'pick', target })
   }
-  let pointer, tap, textMode = false, selectionFrame
+  let pointer, tap, textMode = false, selectionFrame, selectionPointer
+  let selectedRange, capturedRange, selectionId = 0
   const editingControl = 'input,textarea,select,video,audio,[contenteditable]:not([contenteditable="false"])'
   function moved(gesture, point) {
     return Math.hypot(gesture.x - point.clientX, gesture.y - point.clientY) > 8
@@ -1734,26 +1857,67 @@
   }
 
   function queueSelection() {
-    if (!inspect || selectionFrame) return
+    if (!documentId || selectionFrame) return
     selectionFrame = requestAnimationFrame(() => {
       selectionFrame = null
       updateSelection()
     })
   }
-  function updateSelection() {
-    if (!inspect || pointer) return
+  function currentSelection() {
+    if (selectionPointer !== undefined || document.activeElement?.closest(editingControl)) return null
     const selection = getSelection()
     const range = selection?.rangeCount === 1 && !selection.isCollapsed ? selection.getRangeAt(0) : null
-    const target = range && rangeEvidence(range)
-    if (target) {
-      const node = range.commonAncestorContainer
-      highlight(node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement, 'range', range.cloneRange())
-      send({ type: 'selection', target })
-    } else if (highlightState === 'range') {
-      highlight(null)
-      send({ type: 'selection', target: null })
+    return range && range.startContainer.getRootNode() === document && range.endContainer.getRootNode() === document
+      ? range : null
+  }
+  function matchesSelection(range, literal = getSelection()?.toString()) {
+    return selectedRange && literal === selectedRange.literal &&
+      range.startContainer === selectedRange.startContainer && range.startOffset === selectedRange.startOffset &&
+      range.endContainer === selectedRange.endContainer && range.endOffset === selectedRange.endOffset
+  }
+  function clearSelection() {
+    if (selectedRange) send({ type: 'selection', selection: null })
+    selectedRange = null
+    if (highlightState === 'range') highlight(null)
+  }
+  function updateSelection() {
+    const range = currentSelection()
+    const literal = range && getSelection().toString()
+    const el = range && rangeContainer(range)
+    if (!literal?.trim() || !el || el.closest(nonPublicText)) {
+      clearSelection()
+      return
+    }
+    const boxes = rangeBoxes(range)
+    if (!matchesSelection(range, literal)) {
+      if (!boxes.length) { clearSelection(); return }
+      selectedRange = { id: ++selectionId, literal, startContainer: range.startContainer, startOffset: range.startOffset,
+        endContainer: range.endContainer, endOffset: range.endOffset }
+      if (inspect) highlight(el, 'range', range.cloneRange())
+    }
+    const key = JSON.stringify(boxes)
+    if (key !== selectedRange.boxes) {
+      selectedRange.boxes = key
+      send({ type: 'selection', selection: { id: selectedRange.id, boxes } })
     }
   }
+  // Delay desktop selection UI until release. Browse leaves all authored
+  // events and browser defaults in place.
+  addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'touch' && event.button === 0) {
+      selectionPointer = event.pointerId
+      clearSelection()
+    }
+  }, true)
+  for (const type of ['pointerup', 'pointercancel', 'blur']) {
+    addEventListener(type, event => {
+      if (event.pointerId !== selectionPointer && event.target !== window) return
+      selectionPointer = undefined
+      queueSelection()
+    }, true)
+  }
+  for (const type of ['scroll', 'resize', 'focusin', 'focusout'])
+    addEventListener(type, queueSelection, true)
   document.addEventListener('selectionchange', event => {
     if (inspect) event.stopImmediatePropagation()
     queueSelection()

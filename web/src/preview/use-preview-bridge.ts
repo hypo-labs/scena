@@ -2,13 +2,16 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import type { Snapshot } from '../review/use-review'
 import { geometryBatchSize, observationQuery, previewMessage } from './preview-protocol'
-import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, RevealBoundary, Target, TargetGeometry } from './preview-protocol'
+import type { AttachmentStatus, Box, GeometryMeasurement, PreviewCommand, PreviewSelection, RevealBoundary, Target, TargetGeometry } from './preview-protocol'
 
 export type PreviewMode = 'browse' | 'element' | 'text'
 type Phase = { state: 'loading' | 'ready' | 'timeout' } | { state: 'blocked', resource: string }
 type Session = {
   phase: Phase, document: string | null, revealRequest: string,
   modeRequest?: { request: string, focus: boolean },
+  selection?: PreviewSelection | null,
+  captureRequest?: { request: string, id: number },
+  draftOutline?: boolean,
 }
 type Highlight = { boxes: Box[], hint: string, glide: boolean }
 type Observation = { request: string, revision: string, status: AttachmentStatus | 'unavailable' }
@@ -39,6 +42,7 @@ type PreviewEvents = {
   onBrowse: () => void
   onEscape?: () => void
   onPick: (target: Target) => void
+  onCapture: (target: Target | null) => void
   onObservation: (observation: Observation) => void
 }
 
@@ -49,7 +53,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   const [modeTransition, setModeTransition] = useState({ pending: false, focus: false })
   const [reportedPhase, setPhase] = useState<{ generation: string, phase: Phase }>()
   const [sessionId, setSessionId] = useState<string>()
-  const [selection, setSelection] = useState<Target | null>(null)
+  const [selection, setSelection] = useState<PreviewSelection | null>(null)
   const [highlight, setHighlight] = useState<Highlight | null>(null)
   const [attachment, setAttachment] = useState('')
   const [geometry, setGeometry] = useState<Geometry>()
@@ -73,11 +77,11 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
       JSON.stringify({ generation, document: session.current.document, ...message }), '*')
   }
 
-  function applyMode(next: PreviewMode, focus: boolean) {
+  function applyMode(next: PreviewMode, focus: boolean, keepRange = false) {
     const active = session.current
     if (!active.document || active.phase.state !== 'ready') return
     const request = requestId()
-    active.modeRequest = { request, focus: focus && next !== 'browse' }
+    active.modeRequest = { request, focus }
     setModeTransition({ pending: true, focus: false })
     clearTimeout(modeTimer.current)
     modeTimer.current = window.setTimeout(() => {
@@ -85,17 +89,29 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
       active.modeRequest = undefined
       showPhase({ state: 'timeout' })
     }, 5000)
-    send({ type: 'mode', inspect: next !== 'browse', text: next === 'text', request })
+    send({ type: 'mode', inspect: next !== 'browse', text: next === 'text', keepRange, request })
   }
 
-  function changeMode(next: PreviewMode, focusPreview = true) {
+  function changeMode(next: PreviewMode, focusPreview = next !== 'browse', keepRange = false) {
     clearTimeout(revealTimer.current)
-    session.current.revealRequest = ''
+    const active = session.current
+    active.revealRequest = ''
+    active.captureRequest = undefined
+    active.selection = null
+    active.draftOutline = keepRange
     setSelection(null)
     setHighlight(null)
     setAttachment('')
     setMode(next)
-    applyMode(next, focusPreview)
+    applyMode(next, focusPreview, keepRange)
+  }
+
+  function captureSelection(selectionId: number) {
+    const active = session.current
+    if (active.phase.state !== 'ready' || active.modeRequest || active.selection?.id !== selectionId) return
+    const request = requestId()
+    active.captureRequest = { request, id: selectionId }
+    send({ type: 'capture-selection', id: selectionId, request })
   }
 
   useLayoutEffect(() => {
@@ -143,6 +159,9 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     cancelMeasurement()
     clearTimeout(modeTimer.current)
     session.current.modeRequest = undefined
+    session.current.captureRequest = undefined
+    session.current.selection = null
+    session.current.draftOutline = false
     setModeTransition({ pending: false, focus: false })
     setAttachment('')
     setSelection(null)
@@ -284,14 +303,24 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
         if (mode === 'browse' && document.activeElement === frame.current) events.onEscape?.()
         break
       case 'highlight': {
-        if (mode === 'browse' && !active.revealRequest) break
+        if (mode === 'browse' && !active.revealRequest && !active.draftOutline) break
         const boxes = 'boxes' in msg ? msg.boxes : msg.box ? [msg.box] : []
         setHighlight(boxes.length ? { boxes, hint: msg.hint, glide: 'animate' in msg && !active.modeRequest } : null)
         break
       }
       case 'selection':
-        if (mode !== 'browse' && !active.modeRequest) setSelection(msg.target)
+        if (!active.modeRequest) {
+          active.selection = msg.selection
+          setSelection(msg.selection)
+        }
         break
+      case 'selection-captured': {
+        const expected = active.captureRequest
+        if (!expected || expected.request !== msg.request) break
+        active.captureRequest = undefined
+        if (expected.id === active.selection?.id && !active.modeRequest) events.onCapture(msg.target)
+        break
+      }
       case 'pick':
         if (mode === 'element' && !active.modeRequest) events.onPick(msg.target)
         break
@@ -358,7 +387,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
 
   const currentGeometry = !closed && phase.state === 'ready' && geometry?.key === geometryKey ? geometry : undefined
   return {
-    attachment, attachmentOutline: currentGeometry?.outline, changeMode, closed, close: () => setClosed(true),
+    attachment, attachmentOutline: currentGeometry?.outline, captureSelection, changeMode, closed, close: () => setClosed(true),
     frame, generation, highlight, geometry: currentGeometry?.results ?? noGeometry,
     loaded, mode, modePending: modeTransition.pending, observe, phase, reload: reloadPreview, reveal, selection, sessionId,
   }

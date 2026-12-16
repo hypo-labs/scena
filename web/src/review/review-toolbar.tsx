@@ -5,7 +5,7 @@ import type { HostedAccount } from '../access/hosted-app'
 import type { RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
 import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass, Icon, IconButton } from '../ui/review-controls'
+import { buttonClass, Icon, IconButton, ReviewButton } from '../ui/review-controls'
 import { useReviewTheme } from '../ui/review-theme'
 import { guest } from './guest-access'
 import { hosted, readOnly } from './use-review'
@@ -35,6 +35,7 @@ type ReviewToolbarProps = {
   onThreads: () => void
   onIdentity: () => void
   onInspect: () => void
+  selectionAction?: { kind: 'comment' | 'replacement', activate: () => void }
   onText: () => void
   onResume: () => void
 }
@@ -56,7 +57,7 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
                                 threadsButton, optionsButton, drawer, composing, openCount, canWrite, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
-                                onExpand, onThreads, onIdentity, onInspect, onText, onResume }: ReviewToolbarProps) {
+                                onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const { theme, automatic, choose } = useReviewTheme()
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const inspecting = bridge.mode !== 'browse'
@@ -70,9 +71,9 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
           <Icon name="gallery" />
         </a>}
-        <IconButton ref={inspectButton} icon="comment" label="Comment" tooltip={phone ? 'Comment' : undefined} aria-pressed={inspecting || composing}
+        <IconButton ref={inspectButton} icon="locate" label="Pick element" tooltip={phone ? 'Pick element' : undefined} aria-pressed={inspecting || composing}
           aria-busy={bridge.modePending} disabled={!canPick && !inspecting && !composing} className="min-[360px]:px-2" onClick={onInspect}>
-          <span className={labelClass}>Comment</span>
+          <span className={labelClass}>Pick element</span>
         </IconButton>
         {inspecting && <IconButton icon="text" label="Pick text" tooltip="Pick text"
           className="hidden touch:inline-flex" aria-busy={bridge.modePending}
@@ -119,6 +120,15 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
         </Menu.Root>
       </div>
     </div>
+    {selectionAction && <ReviewButton
+      aria-label={selectionAction.kind === 'comment' ? 'Comment on selected text' : 'Use selected text'}
+      aria-keyshortcuts="Control+Alt+M Meta+Alt+M" primary
+      className={'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 ' +
+        (phone && expanded ? 'absolute bottom-full left-1/2 mb-1 -translate-x-1/2 shadow-lift' :
+          expanded ? 'mr-1' : 'mb-1 shadow-lift')}
+      onMouseDown={event => event.preventDefault()} onClick={selectionAction.activate}>
+      <Icon name="comment" />{selectionAction.kind === 'comment' ? 'Comment' : 'Use selection'}
+    </ReviewButton>}
     <IconButton ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
       onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'} className={expanded ? 'review-toolbar-toggle' :
         'h-11 w-12 items-end border-0 p-0 enabled:hover:bg-transparent enabled:active:bg-transparent focus-visible:outline-none ' +

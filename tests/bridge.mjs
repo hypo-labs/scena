@@ -23,6 +23,7 @@ try {
 
 const frame = {}
 const ready = { type: 'ready', generation: 'current', document: 'loaded' }
+const request = '3687bc2a-3073-4c03-886e-e927bdd7446f'
 function receive(message, overrides = {}) {
   return previewMessage({ source: frame, origin: 'null', data: JSON.stringify(message), ...overrides },
     frame, ready.generation, ready.document)
@@ -76,17 +77,28 @@ for (const candidate of [element, range]) {
     assert.equal(receive({ ...message, target: { ...candidate, ...fields } }), null)
   }
 }
-const selection = { ...ready, type: 'selection', target: range }
+const selection = { ...ready, type: 'selection', selection: { id: 7, boxes: [[0, 0, 8, 12]] } }
 assert.deepEqual(receive(selection), selection)
-const enclosed = { ...selection, target: { ...range, context: { before: 'Heading', after: '' } } }
+assert.deepEqual(receive({ ...selection, selection: null }), { ...selection, selection: null })
+assert.equal(receive({ ...selection, target: range }), null)
+for (const change of [{ id: 0 }, { id: '7' }, { id: 1.5 }, { boxes: [[0, -5, 8, 12]] },
+  { boxes: [[0, 0, 0, 12]] }, { boxes: Array(65).fill([0, 0, 8, 12]) }, { quote: 'hidden' }]) {
+  assert.equal(receive({ ...selection, selection: { ...selection.selection, ...change } }), null)
+}
+const captured = { ...ready, type: 'selection-captured', request, target: range }
+assert.deepEqual(receive(captured), captured)
+assert.deepEqual(receive({ ...captured, target: null }), { ...captured, target: null })
+assert.equal(receive({ ...captured, request: 'invalid' }), null)
+assert.equal(receive({ ...captured, document: 'previous' }), null)
+const enclosed = { ...captured, target: { ...range, context: { before: 'Heading', after: '' } } }
 assert.deepEqual(receive(enclosed), enclosed)
 for (const context of [null, { before: '', after: '' }, { before: 'x'.repeat(257), after: '' },
   { before: 'Heading', after: '', value: 'hidden' }]) {
-  assert.equal(receive({ ...selection, target: { ...range, context } }), null)
+  assert.equal(receive({ ...captured, target: { ...range, context } }), null)
 }
 assert.equal(receive({ ...pick, target: { ...element, context: enclosed.target.context } }), null)
-assert.equal(receive({ ...selection, target: element }), null)
-assert.equal(receive({ ...selection, target: { ...range, quote: '  ' } }), null)
+assert.equal(receive({ ...captured, target: element }), null)
+assert.equal(receive({ ...captured, target: { ...range, quote: '  ' } }), null)
 const fragments = { ...ready, type: 'highlight', boxes: [[0, 0, 32, 12], [0, 12, 16, 12]], hint: '' }
 assert.deepEqual(receive(fragments), fragments)
 assert.equal(receive({ ...fragments, animate: true }), null)
@@ -99,7 +111,7 @@ assert.equal(receive({ ...dirty, targets: [] }), null)
 const geometry = {
   ...ready,
   type: 'geometry',
-  request: '3687bc2a-3073-4c03-886e-e927bdd7446f',
+  request,
   results: [{ status: 'attached', box: [8, 10, 20, 30] }, { status: 'hidden', box: null }],
 }
 const applied = { ...ready, type: 'mode-applied', request: geometry.request }
