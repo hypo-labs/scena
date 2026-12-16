@@ -12,6 +12,7 @@ import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { useReviewTheme } from '../ui/review-theme'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
+import { CanvasDock } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { ReviewChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
@@ -80,6 +81,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   useLayoutEffect(() => { activeRequest.current = request?.key }, [request?.key])
   const activePost = useRef<string | undefined>(undefined)
   const [tool, setTool] = useState<Tool>('select')
+  const [toolShortcut, setToolShortcut] = useState(0)
   const [selection, setSelection] = useState<string[]>([])
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -92,7 +94,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [reviewSnapshots, setReviewSnapshots] = useState<Record<string, Snapshot>>({})
   const [reviewOverlay, setReviewOverlay] = useState<HTMLDivElement | null>(null)
   const exitFocusButton = useRef<HTMLButtonElement>(null)
-  const focusOpener = useRef<HTMLButtonElement>(null)
+  const focusOpener = useRef<() => boolean>(null)
   const inboxButton = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState(false)
   const inboxFilters = useInboxFilters()
@@ -397,6 +399,15 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     return bounds && intersects(bounds, captureBounds)
   }
   const visibleArtifacts = artifacts.filter(inView)
+  const artifactLayouts = visibleArtifacts.map(object => {
+    const bounds = worldBounds(object, byId)
+    const clipped = clipFor(object) ? clippedBounds(object, byId) ?? null : undefined
+    return { object, bounds, clipped, frame: clippingFrame(object, byId) }
+  })
+  const artifactSurfaces = artifactLayouts.flatMap(({ bounds, clipped }) => {
+    const visible = clipped === undefined ? bounds : clipped
+    return visible && intersects(visible, captureBounds) ? [visible] : []
+  })
   const visibleImages = objects.filter(object => object.kind === 'image' && inView(object))
   const rendered = [...visibleArtifacts, ...visibleImages]
   const captureUnavailable = capture && rendered.some(object => artifactStatuses[object.id]?.phase === 'unavailable')
@@ -545,7 +556,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       const fitted = fitCamera([bounds], size.w, size.h)
       const zoom = Math.min(view.zoom, fitted.zoom)
       interruptFollow()
-      setCamera({ x: bounds.x + (bounds.w - size.w / zoom) / 2, y: bounds.y - 48 - 4 / zoom, zoom })
+      setCamera({ x: bounds.x + (bounds.w - size.w / zoom) / 2, y: bounds.y - 52 / zoom, zoom })
       return
     }
     // Leave room for the title and the floating canvas controls.
@@ -580,7 +591,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     requestAnimationFrame(() => {
       const opener = focusOpener.current
       focusOpener.current = null
-      ;(opener?.isConnected && !opener.disabled ? opener : stage.current)?.focus({ preventScroll: true })
+      if (!opener?.()) stage.current?.focus({ preventScroll: true })
     })
   }
 
@@ -597,7 +608,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   const key = useEffectEvent((event: KeyboardEvent) => {
     if (capture || event.defaultPrevented || event.target instanceof HTMLElement &&
-      (event.target.closest('dialog, [role="dialog"], [data-agent-panel]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
+      (event.target.closest('dialog, [role="dialog"], [role="menu"], [data-agent-panel]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
     if (event.key === 'Escape' && request) {
       event.preventDefault()
       closeRequest()
@@ -653,6 +664,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       const choice = tools.find(tool => tool.key === pressed)
       if (!choice || choice.id === 'thread' && !canComment || !['select', 'hand', 'thread'].includes(choice.id) && !canEdit) return
       toolChoice(choice.id)
+      setToolShortcut(count => count + 1)
     }
     event.preventDefault()
   })
@@ -839,9 +851,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
         {!clean && <MarkLayer objects={displayed} byId={byId} moving={new Set(overrides.keys())} draft={gestures.markDraft} staleRevision={staleRevision} />}
-        {visibleArtifacts.map(object => <ArtifactCard clipped={clipFor(object) ? clippedBounds(object, byId) ?? null : undefined}
+        {artifactLayouts.map(({ object, bounds, clipped, frame }) => <ArtifactCard clipped={clipped}
+          frame={frame} neighbors={artifactSurfaces}
           key={object.id + (object.review ?? '')} object={object}
-          bounds={worldBounds(object, byId)} viewport={captureBounds} reads={reviewReads} focusMode={!!focused}
+          bounds={bounds} viewport={captureBounds} reads={reviewReads} focusMode={!!focused}
           capture={capture} boardId={id} boardRole={board?.role}
           session={session} scale={focused && openPreview === object.id ? 1 : view.zoom}
           reviewPanel={{
@@ -882,8 +895,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             <ThreadRequestStatus board={board.id} receipts={receiptsForThread(agentReceipts.receipts, { review: object.review!, thread })} /> : undefined}
           onComment={canComment ? () => inspectComment(object.id) : undefined}
           selected={selected.includes(object.id) || gestures.connectFrom === object.id} active={openPreview === object.id}
-          onFocus={button => {
-            focusOpener.current = button
+          showTinyActions={selected.length === 1 && selected[0] === object.id}
+          onFocus={restoreFocus => {
+            focusOpener.current = restoreFocus
             setFocus(object.id)
             setOpenPreview(object.id)
             setSelection([object.id])
@@ -978,7 +992,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           <button className={buttonClass} type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
         </>}
       </SelectionToolbar>}
-      {board && <nav className="canvas-dock" aria-label="Canvas tools">
+      {board && <CanvasDock tool={activeTool} shortcut={toolShortcut}>
         {tools.map(({ id, label, icon: Icon, key }) => {
           const disabled = id === 'thread' ? !canComment : id !== 'select' && id !== 'hand' && !canEdit
           return <Fragment key={id}>
@@ -997,7 +1011,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           onClick={duplicate}><Copy /></button>
         <button className={buttonClass} type="button" aria-label="Delete selection" title="Delete selection" disabled={!canEdit || !nonThreadSelection}
           onClick={() => remove()}><Trash2 /></button>
-      </nav>}
+      </CanvasDock>}
       {board && <div className="canvas-zoom" role="group" aria-label="View controls">
         <button className={buttonClass} type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(.8)}><Minus /></button>
         <span>{Math.round(view.zoom * 100)}%</span>
