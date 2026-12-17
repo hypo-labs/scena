@@ -2,6 +2,8 @@
 
 ## v0.11.0
 
+- Select text while browsing an artifact and choose **Comment** to start a thread on that passage.
+
 - Send a response from a form inside an HTML artifact in a local author review. Scena shows the values before you confirm. The artifact displays the receipt after the response enters the agent queue. [Try the rollout form](https://scena.marcos.id/docs/delivery/#try-the-rollout-form)
 - Recover the same receipt if the browser loses the connection after sending. If you reload the tab, Scena restores the retry prompt with the original values.
 
