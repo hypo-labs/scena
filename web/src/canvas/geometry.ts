@@ -111,6 +111,40 @@ export function frameClipPath(bounds: Bounds, frame?: Bounds) {
   return `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`
 }
 
+const bindableKinds: ReadonlySet<CanvasObject['kind']> = new Set(['artifact', 'image', 'note', 'text', 'rect', 'ellipse', 'diamond', 'draw'])
+
+export function bindable(object: CanvasObject) {
+  return bindableKinds.has(object.kind)
+}
+
+// Find the object an arrow end should dock to. The smallest shape wins so a
+// shape drawn on an artifact takes priority over the artifact under it. An
+// artifact or image binds only near its border, so an arrow can still point
+// at a detail inside the preview.
+export function bindTarget(point: Point, objects: Map<string, CanvasObject>, margin: number, exclude: ReadonlySet<string> = new Set()) {
+  let best: CanvasObject | undefined
+  let area = Infinity
+  for (const object of objects.values()) {
+    if (!bindable(object) || exclude.has(object.id)) continue
+    const bounds = clippedBounds(object, objects)
+    if (!bounds) continue
+    const mid = center(bounds)
+    const dx = Math.abs(point.x - mid.x) / Math.max(bounds.w / 2 + margin, 1)
+    const dy = Math.abs(point.y - mid.y) / Math.max(bounds.h / 2 + margin, 1)
+    let inside = object.kind === 'ellipse' ? Math.hypot(dx, dy) <= 1 : object.kind === 'diamond' ? dx + dy <= 1 : dx <= 1 && dy <= 1
+    if (inside && (object.kind === 'artifact' || object.kind === 'image')) {
+      const band = margin * 2.5
+      inside = Math.abs(point.x - mid.x) >= bounds.w / 2 - band || Math.abs(point.y - mid.y) >= bounds.h / 2 - band
+    }
+    const size = bounds.w * bounds.h
+    if (inside && size <= area) {
+      best = object
+      area = size
+    }
+  }
+  return best
+}
+
 export function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y
 }

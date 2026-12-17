@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Dock canvas arrows to shapes, notes, text and images. The target highlights before you release, the arrow follows the object when it moves, and you can drag either end to reconnect it. Type a label inside a rectangle, ellipse or diamond, and let notes, shapes and text boxes grow as you type. [Canvas guide](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-canvas.md#navigate-the-canvas)
+
 ## v0.12.0
 
 - Review form responses in a panel inside your local review. Edit the form before sending or resume a retry after reloading.

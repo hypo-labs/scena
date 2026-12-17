@@ -17,10 +17,10 @@ import { CanvasDock } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { ReviewChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, origin, screenPoint, visibleBounds,
+import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, line, lineEnds, origin, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
-import { MarkLayer, personName, ResizeHandle, SelectionMarks, TextCard, ThreadPin } from './marks'
+import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
 import type { Bounds, Camera, CanvasObject, Point } from './model'
 import { tools } from './tools'
 import type { Tool } from './tools'
@@ -88,7 +88,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [space, setSpace] = useState(false)
-  const [editing, setEditing] = useState<{ id: string, initial?: string }>()
+  const [editing, setEditing] = useState<{ id: string, initial?: string, h?: number }>()
   const [commentRequest, setCommentRequest] = useState<{ id: string, nonce: string }>()
   const [focus, setFocus] = useState<string>()
   const [openPreview, setOpenPreview] = useState<string>()
@@ -284,6 +284,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     interrupt: () => { interruptFollow(); setOpenPreview(undefined) },
     revision: object => artifactStatuses[object]?.revision, conflict: sync.reportConflict,
     activate: object => activateObject(object),
+    created: () => setTool('select'),
   })
   const clipboardNotice = useCanvasClipboard({
     board: id, objects: sourceMap, selection: selected, canCopy: !!board && !capture && !focused && !request,
@@ -294,7 +295,11 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const objects = source.map(object => {
     const draft = overrides.get(object.id)
     // A drag only owns geometry. Keep live text and replies on the object.
-    return draft ? { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h } : object
+    if (draft && line(object)) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h,
+      points: draft.points, from: draft.from, to: draft.to, frame: draft.frame }
+    if (draft) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h }
+    // Grow the object being edited while its text needs more room.
+    return editing?.h && editing.id === object.id ? { ...object, h: editing.h } : object
   })
   const byId = new Map(objects.map(object => [object.id, object]))
   const artifacts = objects.filter(object => object.kind === 'artifact')
@@ -510,8 +515,20 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   function saveText(object: CanvasObject, text: string) {
     if (editing?.id !== object.id) return
     setEditing(undefined)
-    if (object.text === editing.initial || text === object.text) sync.update([{ ...object, text }])
-    else { sync.reportConflict(); sync.recover(text) }
+    const current = sourceMap.get(object.id) ?? object
+    const h = editing.h ?? current.h
+    if (current.text === editing.initial || text === current.text) {
+      if (text !== current.text || h !== current.h) sync.update([{ ...current, text: text || (shapeLabel(current) ? undefined : text), h }])
+    } else { sync.reportConflict(); sync.recover(text) }
+  }
+
+  // Fit the edited object to its text. Text hugs its content, notes and shapes only grow.
+  function fitText(object: CanvasObject, content: number) {
+    const original = sourceMap.get(object.id)
+    if (!original) return
+    const needed = Math.ceil(shapeLabel(original) ? shapeHeight(original, content) : content)
+    const h = original.kind === 'text' ? Math.max(40, needed) : Math.max(original.h, needed)
+    setEditing(current => current?.id !== object.id || (current.h ?? original.h) === h ? current : { ...current, h })
   }
 
   function closeThreadTarget() {
@@ -599,7 +616,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   function activateObject(object: CanvasObject) {
-    if (canEdit && (object.kind === 'note' || object.kind === 'text' || object.kind === 'frame')) setEditing({ id: object.id, initial: object.text })
+    if (canEdit && (object.kind === 'note' || object.kind === 'text' || object.kind === 'frame' || shapeLabel(object))) {
+      setSelection([object.id])
+      setEditing({ id: object.id, initial: object.text })
+    }
     if (object.kind === 'artifact') setOpenPreview(current => current === object.id ? undefined : object.id)
     if (object.kind === 'thread') showThread(object)
   }
@@ -840,11 +860,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     <main ref={stage} className="canvas-stage" data-tool={space ? 'hand' : activeTool} data-preview={!!openPreview || undefined} data-dragging={gestures.dragging || undefined}
       {...images.drop} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
       onPointerDown={capture ? undefined : event => {
-        if (event.target instanceof Element && !event.target.closest('[data-ui]')) stage.current?.focus({ preventScroll: true })
+        if (event.target instanceof Element && !event.target.closest('[data-ui]')) {
+          // Focus from a click should not draw the keyboard focus ring around the board.
+          if (stage.current) stage.current.dataset.pointerFocus = ''
+          stage.current?.focus({ preventScroll: true })
+        }
         gestures.start(event)
       }}
       onPointerMove={capture ? undefined : gestures.move} onPointerUp={capture ? undefined : gestures.finish}
-      onPointerCancel={gestures.cancel} onPointerLeave={() => setCursor()} onLostPointerCapture={gestures.cancel}>
+      onPointerCancel={gestures.cancel} onPointerLeave={() => setCursor()} onLostPointerCapture={gestures.cancel}
+      onBlur={event => { if (event.target === event.currentTarget) delete event.currentTarget.dataset.pointerFocus }}>
       <div className="canvas-world" style={{ transform: `scale(${view.zoom}) translate(${-view.x}px, ${-view.y}px)` }}>
         {displayed.filter(object => object.kind === 'frame').map(object =>
           <FrameCard key={object.id} object={object} bounds={worldBounds(object, byId)} canEdit={canEdit}
@@ -855,6 +880,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
         {!clean && <MarkLayer objects={displayed} byId={byId} moving={new Set(overrides.keys())} draft={gestures.markDraft} staleRevision={staleRevision} />}
+        {!clean && displayed.filter(shapeLabel).map(object => <ShapeLabel key={object.id} object={object}
+          bounds={worldBounds(object, byId)} clipPath={clipFor(object)} editing={canEdit && editing?.id === object.id}
+          onCancel={() => setEditing(undefined)} onSave={text => saveText(object, text)}
+          onHeight={content => fitText(object, content)} />)}
         {artifactLayouts.map(({ object, bounds, clipped, frame }) => <ArtifactCard clipped={clipped}
           frame={frame} neighbors={artifactSurfaces} actionSlot={actionSlot}
           key={object.id + (object.review ?? '')} object={object}
@@ -924,12 +953,26 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           <TextCard clipPath={clipFor(object)} key={object.id} object={object} bounds={worldBounds(object, byId)}
             selected={selected.includes(object.id) || gestures.connectFrom === object.id} editing={canEdit && editing?.id === object.id}
             staleRevision={staleRevision(object)} canEdit={canEdit} onCancel={() => setEditing(undefined)}
-            onSave={text => saveText(object, text)} />)}
+            onSave={text => saveText(object, text)} onHeight={content => fitText(object, content)} />)}
         {!clean && threadObjects.map((object, index) => <ThreadPin key={object.id} object={object}
           bounds={worldBounds(object, byId)} number={index + 1} selected={threadId === object.id} movable={canMovePin}
           onOpen={() => showThread(object)} />)}
         {!capture && <SelectionMarks selected={gestures.connectFrom ? [...new Set([...selected, gestures.connectFrom])] : selected}
           collaborators={collaborators} objects={byId} canResize={canEdit} />}
+        {!capture && gestures.bindHint && (() => {
+          const object = byId.get(gestures.bindHint)
+          const b = object && clippedBounds(object, byId)
+          return b && <div className="canvas-bind-hint" data-kind={object.kind}
+            style={{ left: b.x - 4, top: b.y - 4, width: b.w + 8, height: b.h + 8 }} />
+        })()}
+        {!capture && canEdit && !space && activeTool === 'select' && selected.length === 1 && (() => {
+          const object = byId.get(selected[0]!)
+          if (!object || !line(object)) return null
+          const ends = lineEnds(object, worldBounds(object, byId), byId)
+          return (['start', 'end'] as const).map((end, index) => <span key={end} className="canvas-endpoint"
+            data-endpoint={end} data-object={object.id} data-bound={(index ? object.to : object.from) ? '' : undefined}
+            style={{ left: ends[index]!.x, top: ends[index]!.y }} aria-hidden="true" />)
+        })()}
         {gestures.eraseDraft.map(id => {
           const object = byId.get(id)
           if (!object) return null
