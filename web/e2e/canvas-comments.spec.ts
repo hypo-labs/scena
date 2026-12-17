@@ -306,6 +306,8 @@ test.describe('canvas comments on a tablet', () => {
 
       await page.getByRole('button', { name: 'Thread 1', exact: true }).tap()
       const discussion = page.getByRole('complementary', { name: 'Canvas thread #1' })
+      // Simulate a browser resolving the shared flex shorthand to a definite zero basis.
+      await page.addStyleTag({ content: '.inbox-content { flex-basis: 0px }' })
       const comment = discussion.getByText('Check the tablet layout.')
       await expect(comment).toBeInViewport({ ratio: 1 })
       await expect(discussion.getByRole('textbox', { name: 'Reply' })).toBeInViewport({ ratio: 1 })

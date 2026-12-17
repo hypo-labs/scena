@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Copy, Fingerprint, Focus, Lock, LockOpen, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus,
+  Copy, Focus, Frame, Group, Lock, LockOpen, Maximize, MessagesSquare, MessageSquarePlus, Minus, Pencil, Pointer,
   Minimize2, Plus, Redo2, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
@@ -1029,7 +1029,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
-      {canComment && !focused && !!selected.length && <SelectionToolbar stage={stage} view={view}
+      {canComment && !focused && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
         selection={selected.map(id => {
           const object = byId.get(id)!
           return clippedBounds(object, byId) ?? visibleBounds(object, byId)
@@ -1072,10 +1072,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       {board && <div className="canvas-zoom" role="group" aria-label="View controls">
         {dock.control}
         {canEdit && <button className={buttonClass + ' canvas-finger'} type="button" aria-label="Pan with finger"
-          aria-pressed={panWithFinger} title="Pan with finger" onClick={() => setPanWithFinger(value => !value)}><Fingerprint /></button>}
+          aria-pressed={panWithFinger} title="Pan with finger" onClick={() => setPanWithFinger(value => !value)}>
+          <Pointer /><span>Pan with finger</span>
+        </button>}
         {repeatable && <button className={buttonClass} type="button" aria-label="Keep tool selected"
           aria-pressed={locked} title="Keep tool selected" onClick={() => setLocked(value => !value)}>
-          {locked ? <Lock /> : <LockOpen />}
+          {locked ? <Lock /> : <LockOpen />}<span>Keep tool</span>
         </button>}
         <button className={buttonClass} type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(.8)}><Minus /></button>
         <span>{Math.round(view.zoom * 100)}%</span>

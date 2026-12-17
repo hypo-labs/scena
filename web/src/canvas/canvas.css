@@ -378,7 +378,7 @@
 .canvas-dock-edge > svg { width: 16px; height: 16px; stroke-width: 1.7; }
 
 .canvas-zoom { right: max(20px, env(safe-area-inset-right)); }
-.canvas-zoom span {
+.canvas-zoom > span {
   min-width: 44px;
   text-align: center;
   font-size: .875rem;
@@ -710,5 +710,9 @@
   }
 }
 @media (max-width: 360px) {
-  .canvas-zoom span { display: none; }
+  .canvas-zoom > span { display: none; }
+}
+.canvas-zoom button span { display: none; }
+@media (any-pointer: coarse) and (min-width: 600px) {
+  .canvas-zoom button span { display: inline; }
 }
