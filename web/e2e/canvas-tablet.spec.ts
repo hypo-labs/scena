@@ -54,3 +54,25 @@ test('tap a shape tool twice to keep placing shapes, unlock to select after plac
     }).toBe(3)
   })
 })
+
+test('swiping the side toolbar scrolls the tools without drawing or moving the board', async ({ page, request, context }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 1133, height: 680 })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByLabel('Toolbar position').selectOption('left')
+    const track = page.locator('.canvas-dock-track')
+    const world = page.locator('.canvas-world')
+    const transform = await world.evaluate(element => element.style.transform)
+    const eraser = (await page.getByRole('button', { name: 'Eraser', exact: true }).boundingBox())!
+    const session = await context.newCDPSession(page)
+    const start = { x: eraser.x + eraser.width / 2, y: eraser.y + eraser.height / 2 }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
+    for (const delta of [30, 70, 110, 150]) {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...start, y: start.y - delta }] })
+    }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect.poll(() => track.evaluate(element => element.scrollTop)).toBeGreaterThan(50)
+    await expect(page.locator('.canvas-stage')).toHaveAttribute('data-tool', 'select')
+    expect(await world.evaluate(element => element.style.transform)).toBe(transform)
+  })
+})
