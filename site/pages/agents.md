@@ -34,8 +34,8 @@ A local review shell can queue structured form responses while an agent is
 offline. Give the agent a submission reference and your request. It can read
 the stored values with `scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
 
-Scena v0.10.0 includes the queue and CLI. The unreleased browser bridge
-lets a local author review the exact form values before sending them.
+Scena v0.10.0 includes the queue and CLI. Starting with v0.11.0, local
+authors can review and send form values from inside an artifact.
 See the [submission workflow and API](/docs/delivery/#receive-form-submissions-from-a-local-review).
 
 ## Run an unattended dispatcher

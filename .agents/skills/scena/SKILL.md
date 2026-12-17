@@ -57,8 +57,8 @@ repeat clicks. Keep the button focusable for keyboard users. Check
 Keep the values visible on cancellation or failure. If `result.status`
 is `'unknown'`, check the queue before sending again.
 
-This bridge requires a local author review with the browser integration
-(unreleased in v0.10.0). The standalone file and shared views must work
+Use Scena v0.11.0 or later in a local author review. The standalone file and
+shared views must work
 without it. Keep credentials out of the HTML. Scena shows the destination
 and values and asks the user to confirm. Verify the values with
 `scena submissions show <review>/<submission> --json`. See the
