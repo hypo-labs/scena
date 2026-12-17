@@ -14,7 +14,7 @@ export type Target =
 
 export type RevealBoundary = [left: number, right: number, top: number]
 export type Box = [left: number, top: number, width: number, height: number]
-export type PreviewSelection = { id: number, boxes: Box[] }
+export type PreviewSelection = { id: number, boxes: Box[], input: 'pointer' | 'touch' }
 export type DraftCapture = { id: string, kind: 'comment' | 'replacement' }
 export type AttachmentStatus = 'attached' | 'removed' | 'hidden' | 'ambiguous'
 export type TargetGeometry = { status: AttachmentStatus, box: Box | null, outline?: Box[] }
@@ -24,6 +24,7 @@ export const geometryBatchSize = 4
 export type PreviewCommand =
   | { type: 'mode', inspect: boolean, text: boolean, capture: DraftCapture | null, request: string }
   | { type: 'capture-selection', id: number, request: string }
+  | { type: 'selection-focus', id: number, focused: boolean }
   | { type: 'observe', target: Target, request: string }
   | ({ type: 'reveal', request: string, boundaries: RevealBoundary[], scrollOnly: boolean } & GeometryTarget)
   | { type: 'measure', targets: GeometryMeasurement[], request: string }
@@ -139,8 +140,9 @@ function validMessage(msg: unknown, generation: string, documentId: string, size
         Array.isArray(msg.boxes) && msg.boxes.length <= 64 && msg.boxes.every(validBox))
     case 'selection':
       return fields === 4 && (msg.selection === null || (isRecord(msg.selection) &&
-        Object.keys(msg.selection).length === 2 && typeof msg.selection.id === 'number' &&
+        Object.keys(msg.selection).length === 3 && typeof msg.selection.id === 'number' &&
         Number.isSafeInteger(msg.selection.id) && msg.selection.id > 0 &&
+        (msg.selection.input === 'pointer' || msg.selection.input === 'touch') &&
         Array.isArray(msg.selection.boxes) && msg.selection.boxes.length <= 64 &&
         msg.selection.boxes.every(validVisibleBox)))
     case 'selection-captured':

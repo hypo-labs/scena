@@ -159,7 +159,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toBeFocused()
     await expect(page.getByText('Selected element', { exact: true })).toBeVisible()
     await expect(page.getByText('Selected text', { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Comment on selection' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Comment on selected text' })).toHaveCount(0)
     const draft = page.getByRole('textbox', { name: 'Comment', exact: true })
     await draft.fill(comment)
     await draft.press('End')
@@ -924,7 +924,7 @@ test('captures a native desktop drag across inline elements', async ({ page }) =
     await page.mouse.move(box.x + width - 1, box.y + box.height / 2, { steps: 10 })
     await page.mouse.up()
     await expect(page.getByRole('dialog', { name: 'Comment' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Comment on selection' }).click()
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
     await expect(page.locator('[data-scena-outline]').first()).toHaveCSS('border-top-color', 'rgb(48, 121, 239)')
     const quote = 'Select these visible words and the rest of this ending.'
     await expect(page.getByText('Selected text', { exact: true })).toBeVisible()
@@ -1109,7 +1109,7 @@ test('comments on partial selections and changes the target without losing the d
     await drag(await point(second, 4), start)
     const literal = 'latório holds the key.\n\nRead'
     await expect.poll(() => first.evaluate(() => window.getSelection()?.toString())).toBe(literal)
-    await page.getByRole('button', { name: 'Comment on selection', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment on selected text', exact: true }).click()
     await expect(field).toHaveValue('Keep this draft.')
     await expect(page.getByText('latório holds the key. Read', { exact: true })).toBeVisible()
     await expect(page.locator('[data-scena-outline]')).toHaveCount(2)
@@ -1152,6 +1152,9 @@ test('captures the exact selection when the browser collapses it while moving fo
     await expect(action).toBeFocused()
     // Model the browser collapsing the native range as focus leaves the iframe.
     await passage.evaluate(() => window.getSelection()?.removeAllRanges())
+    // The existing focus-transfer grace period alone is not enough when a reader pauses.
+    await page.waitForTimeout(600)
+    await expect(action).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page.getByText('Selected text', { exact: true })).toBeVisible()
     await expect(page.getByText('lató', { exact: true })).toBeVisible()
@@ -1378,6 +1381,9 @@ test.describe('touch review', () => {
       const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
       const drawer = page.getByRole('dialog', { name: 'Comment' })
       await selectPassage()
+      const dock = page.locator('[data-selection-placement="dock"]')
+      await expect(dock).toBeVisible()
+      expect((await dock.boundingBox())?.height).toBeLessThan(60)
       await action.tap()
       await expect(drawer.getByText('Selected text', { exact: true })).toBeVisible()
       await drawer.getByRole('button', { name: 'Close comment draft' }).tap()
@@ -1395,7 +1401,8 @@ test.describe('touch review', () => {
       await pickText.tap()
       await expect(pickText).toHaveAttribute('aria-busy', 'false')
       await selectPassage()
-      await expect(page.getByRole('button', { name: 'Comment on selection', exact: true })).toHaveCount(0)
+      await expect(action).toHaveCount(1)
+      await expect(page.locator('[data-selection-placement="dock"]').getByRole('button', { name: 'Comment on selected text' })).toBeVisible()
       await action.tap()
       await expect(drawer.getByRole('heading', { name: 'Comment' })).toBeFocused()
       await expect(drawer.getByRole('textbox', { name: 'Comment' })).not.toBeFocused()
@@ -1432,6 +1439,51 @@ test.describe('touch review', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0)
       await page.getByRole('button', { name: 'Back to thread' }).tap()
       await expect(page.getByRole('dialog')).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
+
+  test('places one selection action by gesture and keeps it stable while focused', async ({ page }) => {
+    const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Select these words.</p>'))
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.locator('iframe[title="Artifact preview"]')
+      const passage = frame.contentFrame().locator('#passage')
+      const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
+      const dock = page.locator('[data-selection-placement="dock"]')
+      const contextual = page.locator('[data-selection-placement="context"]')
+
+      await passage.tap()
+      await passage.evaluate(element => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        const selection = window.getSelection()
+        selection?.removeAllRanges()
+        selection?.addRange(range)
+      })
+      await expect(action).toHaveCount(1)
+      await expect(dock.getByRole('button', { name: 'Comment on selected text' })).toBeVisible()
+      await expect(contextual).toHaveCount(0)
+
+      const box = await passage.boundingBox()
+      if (!box) throw new Error('Passage has no layout box')
+      const y = box.y + box.height / 2
+      await page.mouse.move(box.x + 2, y)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 90, y, { steps: 8 })
+      await page.mouse.up()
+      await expect(action).toHaveCount(1)
+      await expect(contextual.getByRole('button', { name: 'Comment on selected text' })).toBeVisible()
+      await expect(dock).toHaveCount(0)
+      await action.focus()
+      await page.setViewportSize({ width: 120, height: 844 })
+      await expect(action).toBeFocused()
+      await expect(contextual).toHaveCount(1)
+      await action.blur()
+      await expect(dock.getByRole('button', { name: 'Comment on selected text' })).toBeVisible()
+      await expect(action).toHaveCount(1)
     } finally {
       review.dispose()
     }

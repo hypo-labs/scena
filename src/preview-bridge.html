@@ -1809,6 +1809,11 @@
       send({ type: 'mode-applied', request: msg.request })
       queueSelection()
     }
+    if (msg.type === 'selection-focus' && selectedRange && msg.id === selectedRange.id &&
+        typeof msg.focused === 'boolean') {
+      selectedRange.shellFocused = msg.focused
+      queueSelection()
+    }
     if (msg.type === 'capture-selection' && Number.isSafeInteger(msg.id) &&
         typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request)) {
       const current = currentSelection()
@@ -1891,6 +1896,7 @@
     send({ type: 'pick', target })
   }
   let pointer, tap, textMode = false, selectionFrame, selectionPointer
+  let selectionInput = matchMedia('(pointer: coarse)').matches ? 'touch' : 'pointer'
   const retainedCaptures = new Map()
   let pendingCapture, selectedRange, selectionExpiry, selectionId = 0
   const editingControl = 'input,textarea,select,video,audio,[contenteditable]:not([contenteditable="false"])'
@@ -1967,7 +1973,7 @@
   function blurredSelection() {
     if (!selectedRange || document.hasFocus() || selectionPointer !== undefined ||
         !getSelection()?.isCollapsed || document.activeElement?.closest(editingControl) ||
-        !(performance.now() < selectedRange.blurredUntil)) return null
+        (!selectedRange.shellFocused && !(performance.now() < selectedRange.blurredUntil))) return null
     const { range, text } = selectedRange
     return validCapturedRange({ points: selectedRange, range, text }) ? range : null
   }
@@ -1989,7 +1995,7 @@
     if (!matchesSelection(range, literal)) {
       if (!boxes.length) { clearSelection(); return }
       clearTimeout(selectionExpiry)
-      selectedRange = { id: ++selectionId, literal, range: range.cloneRange(), text: range.toString(),
+      selectedRange = { id: ++selectionId, input: selectionInput, literal, range: range.cloneRange(), text: range.toString(),
         startContainer: range.startContainer, startOffset: range.startOffset,
         endContainer: range.endContainer, endOffset: range.endOffset }
       if (inspect) highlight(el, 'range', range.cloneRange())
@@ -1997,16 +2003,26 @@
     const key = JSON.stringify(boxes)
     if (key !== selectedRange.boxes) {
       selectedRange.boxes = key
-      send({ type: 'selection', selection: { id: selectedRange.id, boxes } })
+      send({ type: 'selection', selection: { id: selectedRange.id, boxes, input: selectedRange.input } })
     }
   }
   // Delay desktop selection UI until release. Browse leaves all authored
   // events and browser defaults in place.
   addEventListener('pointerdown', event => {
+    if (event.isTrusted && event.button === 0) selectionInput = event.pointerType === 'touch' ? 'touch' : 'pointer'
     if (event.pointerType !== 'touch' && event.button === 0) {
       selectionPointer = event.pointerId
       clearSelection()
     }
+  }, true)
+  addEventListener('touchstart', event => {
+    if (event.isTrusted) selectionInput = 'touch'
+  }, { capture: true, passive: true })
+  addEventListener('keydown', event => {
+    if (event.isTrusted && !event.isComposing && (
+      (event.shiftKey && /^(Arrow(Left|Right|Up|Down)|Home|End|Page(Up|Down))$/.test(event.key)) ||
+      ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a')
+    )) selectionInput = 'pointer'
   }, true)
   for (const type of ['pointerup', 'pointercancel', 'blur']) {
     addEventListener(type, event => {

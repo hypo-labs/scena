@@ -77,11 +77,13 @@ for (const candidate of [element, range]) {
     assert.equal(receive({ ...message, target: { ...candidate, ...fields } }), null)
   }
 }
-const selection = { ...ready, type: 'selection', selection: { id: 7, boxes: [[0, 0, 8, 12]] } }
+const selection = { ...ready, type: 'selection', selection: { id: 7, boxes: [[0, 0, 8, 12]], input: 'pointer' } }
 assert.deepEqual(receive(selection), selection)
+const touchSelection = { ...selection, selection: { ...selection.selection, input: 'touch' } }
+assert.deepEqual(receive(touchSelection), touchSelection)
 assert.deepEqual(receive({ ...selection, selection: null }), { ...selection, selection: null })
 assert.equal(receive({ ...selection, target: range }), null)
-for (const change of [{ id: 0 }, { id: '7' }, { id: 1.5 }, { boxes: [[0, -5, 8, 12]] },
+for (const change of [{ id: 0 }, { id: '7' }, { id: 1.5 }, { input: 'invalid' }, { boxes: [[0, -5, 8, 12]] },
   { boxes: [[0, 0, 0, 12]] }, { boxes: Array(65).fill([0, 0, 8, 12]) }, { quote: 'hidden' }]) {
   assert.equal(receive({ ...selection, selection: { ...selection.selection, ...change } }), null)
 }

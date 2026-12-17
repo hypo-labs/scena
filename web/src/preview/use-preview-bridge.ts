@@ -117,6 +117,10 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     send({ type: 'capture-selection', id: selectionId, request })
   }
 
+  function setSelectionFocus(id: number, focused: boolean) {
+    if (session.current.selection?.id === id) send({ type: 'selection-focus', id, focused })
+  }
+
   function clearDraftOutline() {
     if (session.current.draftOutline) changeMode('browse', false)
   }
@@ -427,6 +431,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     closed, close: () => setClosed(true),
     frame, generation, highlight, geometry: currentGeometry?.results ?? noGeometry,
     loaded, mode, modePending: modeTransition.pending, observe, phase, reload: reloadPreview, reveal, selection, sessionId,
+    setSelectionFocus,
   }
 }
 

@@ -5,17 +5,17 @@ import type { HostedAccount, ReviewAccessProps } from '../access/hosted-app'
 import { ManageAccess } from '../access/manage-access'
 import { useHostedPreview } from '../access/use-hosted-preview'
 import type { Session } from '../access/hosted-api'
-import { ArtifactPreview } from '../preview/artifact-preview'
+import { ArtifactPreview, placeSelection } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
 import { targetStates, usePreviewBridge } from '../preview/use-preview-bridge'
 import { isRecord } from '../preview/preview-protocol'
-import type { DraftCapture, RevealBoundary, Target } from '../preview/preview-protocol'
+import type { Box, DraftCapture, RevealBoundary, Target } from '../preview/preview-protocol'
 import { pickPrompt, useCommentComposer } from '../threads/comment-composer'
 import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
 import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
-import { ReviewButton } from '../ui/review-controls'
+import { Icon, ReviewButton } from '../ui/review-controls'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
@@ -118,6 +118,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const [manualReference, setManualReference] = useState('')
   const [undo, setUndo] = useState<Undo>()
   const [space, setSpace] = useState<PreviewSpace>(emptySpace)
+  const [focusedSelection, setFocusedSelection] = useState<{ id: number, session: string | undefined, box: Box | undefined }>()
   const mutation = useRef(false)
   const shell = useRef<HTMLDivElement>(null)
   const stage = useRef<HTMLElement>(null)
@@ -222,11 +223,28 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const isRangePick = !!validPick && 'kind' in validPick.target && validPick.target.kind === 'range'
   const canSelect = canPick && !showIdentity && !managingAccess && (!embedded || embedded.active || inspecting) &&
     (view.page === 'closed' || view.page === 'pick-draft' || (view.page === 'pick-replacement' && canManageThreads))
-  const selectionId = canSelect ? preview.selection?.id : undefined
-  const selectionAction = selectionId === undefined ? undefined : {
-    kind: view.page === 'pick-replacement' ? 'replacement' as const : 'comment' as const,
-    activate: () => preview.captureSelection(selectionId),
-  }
+  const selection = canSelect ? preview.selection : null
+  const selectionFocused = selection && focusedSelection?.id === selection.id &&
+    focusedSelection.session === preview.sessionId ? focusedSelection : undefined
+  const selectionBox = selectionFocused ? selectionFocused.box : selection?.input === 'pointer'
+    ? placeSelection(selection.boxes, space) : undefined
+  const syncSelectionFocus = useEffectEvent((id: number, focused: boolean) => preview.setSelectionFocus(id, focused))
+  useLayoutEffect(() => {
+    if (!selectionFocused) return
+    syncSelectionFocus(selectionFocused.id, true)
+    return () => syncSelectionFocus(selectionFocused.id, false)
+  }, [selectionFocused])
+  const activateSelection = selection ? () => preview.captureSelection(selection.id) : undefined
+  const replacingSelection = view.page === 'pick-replacement'
+  const selectionButton = selection && <ReviewButton
+    aria-label={replacingSelection ? 'Use selected text' : 'Comment on selected text'}
+    aria-keyshortcuts="Control+Alt+M Meta+Alt+M" primary
+    className={'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 ' + (selectionBox ? 'shadow-lift' : '')}
+    onFocus={() => setFocusedSelection({ id: selection.id, session: preview.sessionId, box: selectionBox })}
+    onBlur={() => setFocusedSelection(undefined)}
+    onMouseDown={event => event.preventDefault()} onClick={activateSelection}>
+    <Icon name="comment" />{replacingSelection ? 'Use selection' : 'Comment'}
+  </ReviewButton>
   const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
   const canUndo = canManageThreads && undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
@@ -701,12 +719,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       event.stopPropagation()
     }
     if (event.defaultPrevented || showIdentity || submission.attempt || managingAccess) return
-    if (selectionAction && event.key.toLowerCase() === 'm' && event.altKey &&
+    if (activateSelection && event.key.toLowerCase() === 'm' && event.altKey &&
         (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.repeat && !event.nativeEvent.isComposing &&
         event.target instanceof Element && event.target.closest('[data-ui]') &&
         !event.target.closest('input,textarea,select,[contenteditable]')) {
       event.preventDefault()
-      selectionAction.activate()
+      activateSelection()
       return
     }
     if (event.key !== 'Escape') return
@@ -750,7 +768,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             bridge={preview} threads={numbered} activeThread={selected} attachmentOutline={preview.attachmentOutline}
             space={space} scale={scale} showPins={(controlsOpen || !!embedded?.showPins) && !inspecting &&
               !(drawer && (view.page === 'compose' || view.page === 'replace'))}
-            selectionAction={selectionAction}
+            selectionAction={selectionBox ? { box: selectionBox, button: selectionButton } : undefined}
             onOpenThread={openThread} onPinLost={() => focusToolbar(true)} />
         </div>
       </section>
@@ -821,7 +839,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             identity.setEditing(true)
           }}
           onInspect={toggleInspect}
-          selectionAction={selectionAction}
+          selectionAction={selectionBox ? undefined : selectionButton}
           onText={() => preview.changeMode(preview.mode === 'text' ? 'element' : 'text')}
           onResume={() => {
             rememberList()

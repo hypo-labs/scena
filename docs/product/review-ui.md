@@ -24,7 +24,7 @@ If you close the preview, select **Open preview** beside the status message. If 
 
 Select text while browsing the artifact. A selection can start inside a word and span links, inline formatting, or paragraphs. Drag in either direction, use the native touch handles, or use your browser's caret browsing. You can still copy the selection.
 
-Choose **Comment** beside the selection or in the review toolbar. On touch, use the toolbar. With the review controls focused, press Ctrl+Alt+M or Cmd+Option+M. The draft shows the quote and outlines its visible lines.
+Choose **Comment** beside the selection. After a touch selection or when the contextual action has no room, find **Comment** in the review toolbar, including when it is collapsed. Tab to the same action and press Enter, or use Ctrl+Alt+M or Cmd+Option+M with the review controls focused. The draft shows the quote and outlines its visible lines.
 
 To comment on a whole button, image, or diagram shape, choose **Pick element**. Scena outlines the target under the pointer. Click, tap, or press Enter on a focusable target to select it without activating its controls. On touch, choose **Pick text** from the toolbar to select a passage while artifact controls are paused. Press Escape to return to browsing.
 
