@@ -14,13 +14,17 @@ export type Target =
 
 export type RevealBoundary = [left: number, right: number, top: number]
 export type Box = [left: number, top: number, width: number, height: number]
+export type PreviewSelection = { id: number, boxes: Box[], input: 'pointer' | 'touch' }
+export type DraftCapture = { id: string, kind: 'comment' | 'replacement' }
 export type AttachmentStatus = 'attached' | 'removed' | 'hidden' | 'ambiguous'
 export type TargetGeometry = { status: AttachmentStatus, box: Box | null, outline?: Box[] }
 export type GeometryTarget = { target: Target, sameRevision: boolean }
 export type GeometryMeasurement = GeometryTarget & { outline?: boolean }
 export const geometryBatchSize = 4
 export type PreviewCommand =
-  | { type: 'mode', inspect: boolean, text: boolean, request: string }
+  | { type: 'mode', inspect: boolean, text: boolean, capture: DraftCapture | null, request: string }
+  | { type: 'capture-selection', id: number, request: string }
+  | { type: 'selection-focus', id: number, focused: boolean }
   | { type: 'observe', target: Target, request: string }
   | ({ type: 'reveal', request: string, boundaries: RevealBoundary[], scrollOnly: boolean } & GeometryTarget)
   | { type: 'measure', targets: GeometryMeasurement[], request: string }
@@ -39,7 +43,9 @@ type PreviewMessage = { generation: string, document: string } & (
   | { type: 'blocked', resource: string }
   | { type: 'submit', request: number, form: unknown }
   | ({ type: 'highlight', hint: string } & ({ box: Box | null, animate?: true } | { boxes: Box[] }))
-  | { type: 'selection', target: RangeTarget | null }
+  | { type: 'draft-outline', request: string, boxes: Box[] }
+  | { type: 'selection', selection: PreviewSelection | null }
+  | { type: 'selection-captured', request: string, target: RangeTarget | null }
   | { type: 'pick', target: Target }
   | { type: 'mode-applied', request: string }
   | { type: 'attachment', request: string, status: AttachmentStatus }
@@ -79,6 +85,10 @@ export function validTarget(target: unknown): target is Target {
 
 function validPreviewTarget(target: unknown): target is Target {
   return validTarget(target) && (!('kind' in target) || target.kind !== 'range' || !!target.quote.trim())
+}
+
+function validRangeTarget(target: unknown): target is RangeTarget {
+  return validPreviewTarget(target) && 'kind' in target && target.kind === 'range'
 }
 
 function validBox(box: unknown): box is Box {
@@ -129,8 +139,18 @@ function validMessage(msg: unknown, generation: string, documentId: string, size
       return fields === 5 && ('box' in msg ? msg.box === null || validBox(msg.box) :
         Array.isArray(msg.boxes) && msg.boxes.length <= 64 && msg.boxes.every(validBox))
     case 'selection':
-      return fields === 4 && (msg.target === null ||
-        (validPreviewTarget(msg.target) && 'kind' in msg.target && msg.target.kind === 'range'))
+      return fields === 4 && (msg.selection === null || (isRecord(msg.selection) &&
+        Object.keys(msg.selection).length === 3 && typeof msg.selection.id === 'number' &&
+        Number.isSafeInteger(msg.selection.id) && msg.selection.id > 0 &&
+        (msg.selection.input === 'pointer' || msg.selection.input === 'touch') &&
+        Array.isArray(msg.selection.boxes) && msg.selection.boxes.length <= 64 &&
+        msg.selection.boxes.every(validVisibleBox)))
+    case 'selection-captured':
+      return fields === 5 && typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
+        (msg.target === null || validRangeTarget(msg.target))
+    case 'draft-outline':
+      return fields === 5 && typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
+        Array.isArray(msg.boxes) && msg.boxes.length <= 64 && msg.boxes.every(validVisibleBox)
     case 'pick':
       return fields === 4 && validPreviewTarget(msg.target)
     case 'attachment':

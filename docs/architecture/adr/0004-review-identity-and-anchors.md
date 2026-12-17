@@ -10,7 +10,9 @@ An artifact can be copied, edited, or opened in another chat. A review thread ha
 
 Persist separate artifact, review, and thread identities. Scope thread reads and writes to their review. Identify an accepted HTML revision by its bytes and capture a bounded snapshot of the original target at comment time. Store that evidence independently of later target matches.
 
-Support Inspect on ordinary visible elements and text. Reuse authored anchor IDs while they identify the same thing and retire them on removal. For unmarked elements, match a locator with context. For text, use a quote with surrounding text and a containing element. Reattach automatically only when the evidence supports one match. Keep a thread visible and explain ambiguous, missing, and temporarily unavailable targets.
+Support element picking and native text ranges. Reuse authored anchor IDs while they identify the same thing and retire them on removal. For unmarked elements, match a locator with context. For text, use a quote with surrounding text and a containing element. Reattach automatically only when the evidence supports one match. Keep a thread visible and explain ambiguous, missing, and temporarily unavailable targets.
+
+Capture evidence when the reviewer confirms a selection. If an embedded font prevents verification, retain the bounded quote from the visible selection as incomplete evidence. Its attachment remains unconfirmed.
 
 ## Consequences
 

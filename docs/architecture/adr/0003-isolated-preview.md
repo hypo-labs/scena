@@ -12,6 +12,8 @@ The browser renders a revision as a separate HTML document in an iframe with an 
 
 The bridge measures and highlights targets, captures bounded visible context, and scrolls to matches. Picking and jumping never activate the artifact’s controls. The SPA validates the frame, preview session, and message shape. It owns comment submission and review credentials. Keep artifact network and navigation limits separate from the permission checks on review writes.
 
+In Browse, the bridge reports the native selection's availability and geometry. The shell requests quote evidence only when the reviewer chooses to comment. The bridge checks that the request names the current selection in the current preview document.
+
 ## Consequences
 
 The artifact keeps its own layout and interaction in Browse. Scena can offer Inspect without rendering the document inside React. A published application that handles arbitrary uploads needs a dedicated content origin and corresponding access policy.

@@ -14,7 +14,7 @@ During a temporary outage, the catalog keeps the last list it loaded. Select **T
 
 ## Open the review controls
 
-The artifact fills the viewport. Select the small chevron at the bottom to open **Comment**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
+The artifact fills the viewport. Select the small chevron at the bottom to show **Pick element**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
 
 Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers the name and controls theme for this browser and review origin. Authenticated reviews use your account and follow the system theme. The artifact keeps its own appearance.
 
@@ -22,12 +22,13 @@ If you close the preview, select **Open preview** beside the status message. If 
 
 ## Use the artifact and select a target
 
-With Comment mode off, the artifact behaves like an ordinary web page. The reviewer can use its controls, step through a diagram, scroll, or copy text.
+Select text while browsing the artifact. A selection can start inside a word and span links, inline formatting, or paragraphs. Drag in either direction, use the native touch handles, or use your browser's caret browsing. You can still copy the selection.
 
-1. Click or tap **Comment** to turn it on. With a keyboard, use Tab to reach the button and Enter or Space to activate it. Scena draws a translucent blue highlight and a label on the best visible target under the pointer. The highlight moves between targets, or snaps to each one when reduced motion is on. A heading, paragraph, or diagram shape can be selected inside a larger section. A button's icon selects the button itself.
-2. Click, tap, or press Enter on a focusable target to open the comment draft. The click selects the target while Comment mode is active. Scroll gestures continue to work.
-3. To comment on a passage, drag across the text or use the native touch selection handles, then choose **Comment**. On touch, use **Pick text** if the handles are hard to reach. Scena keeps the quote and outlines each line it can measure.
-4. Select **Comment** again or press Escape to leave Comment mode. Focus returns to **Comment**, and the artifact’s controls work normally.
+Choose **Comment** beside the selection. After a touch selection or when the contextual action has no room, find **Comment** in the review toolbar, including when it is collapsed. Tab to the same action and press Enter, or use Ctrl+Alt+M or Cmd+Option+M with the review controls focused. The draft shows the quote and outlines its visible lines.
+
+To comment on a whole button, image, or diagram shape, choose **Pick element**. Scena outlines the target under the pointer. Click, tap, or press Enter on a focusable target to select it without activating its controls. On touch, choose **Pick text** from the toolbar to select a passage while artifact controls are paused. Press Escape to return to browsing.
+
+Choose **Change** in the draft to select a new passage or pick another element. Scena keeps the comment you typed. Press Escape or choose **Cancel change** to return to the draft.
 
 In the comment field, press **Enter** or select **Post comment** to post. Press **Shift+Enter** to add a line break. When **Send to agent** is available, selecting it changes the submit button to **Post and send**. Posting closes the draft. On mobile, it also collapses the toolbar.
 
@@ -42,6 +43,8 @@ If the title cuts off part of the selection, expand **Original attachment** to r
 Choose **Show on artifact** in the conversation header to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline. Pins stay visible while the toolbar is open.
 
 Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. The conversation explains when Scena can only estimate the location. The thread stays available in the Inbox.
+
+When an embedded font prevents verification, Scena can keep an explicitly selected quote from visible text. The thread shows **Location unconfirmed**.
 
 Keep the reply field below the messages and the submit button on its own row. The button stays in place while disabled. Use **Resolve** or **Reopen** in the conversation header. Anyone who can read the local review can change its thread status, and Scena offers Undo. **Copy reference** remains in the thread menu. The copied reference gives the agent access to the stored location evidence. Keep draft text when a reviewer leaves a thread and returns.
 

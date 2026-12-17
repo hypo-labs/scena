@@ -185,7 +185,7 @@ test('retrying an HTML handoff after losing the receipt never reposts the commen
     await page.goto(origin + '/boards/' + board.id)
     const card = page.locator('[data-object="sample"]')
     await card.getByRole('button', { name: 'Comment on artifact' }).click()
-    await expect(card.getByRole('button', { name: 'Comment', exact: true })).toHaveAttribute('aria-busy', 'false')
+    await expect(card.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-busy', 'false')
     const save = card.locator('iframe').contentFrame().getByRole('button', { name: 'Save' })
     await save.focus()
     await save.press('Enter')
