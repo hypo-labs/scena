@@ -11,7 +11,7 @@
     let pending, sequence = 0
     // The receipt and the shell returning focus can arrive in either order.
     // Only restore while this document is focused and no control took focus.
-    let restore, expiry
+    let restore, expiry, queuedOpener
     function clearRestore() {
       clearTimeout(expiry)
       restore = undefined
@@ -30,11 +30,20 @@
     addEventListener('focusin', clearRestore)
     addEventListener('pagehide', clearRestore)
     port.onmessage = ({ data }) => {
+      if (data?.type === 'submission-focus' && data.request === queuedOpener?.request) {
+        restore = queuedOpener.opener
+        queuedOpener = undefined
+        expiry = setTimeout(clearRestore, 500)
+        restoreFocus()
+        return
+      }
       if (!pending || data?.type !== 'submission-result' || data.request !== pending.request) return
       const { resolve, opener } = pending
       pending = undefined
       resolve(data.result)
-      if (opener && ['cancelled', 'queued', 'unknown'].includes(data.result.status)) {
+      if (opener && data.result.status === 'queued') {
+        queuedOpener = { opener, request: data.request }
+      } else if (opener && ['cancelled', 'unknown'].includes(data.result.status)) {
         restore = opener
         expiry = setTimeout(clearRestore, 500)
         restoreFocus()

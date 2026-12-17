@@ -282,14 +282,18 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
       const port = lifetime.current
       const opener = document.activeElement === frame.current ? frame.current : null
       let restore = false
+      let queued = false
       const respond = (result: SubmissionResult) => {
-        restore = result.status === 'queued' || result.status === 'cancelled' || result.status === 'unknown'
+        queued = result.status === 'queued'
+        restore = queued || result.status === 'cancelled' || result.status === 'unknown'
         port?.postMessage({ type: 'submission-result', request: msg.request, result })
       }
-      const finalFocus: SubmissionProposal['finalFocus'] = () =>
-        restore && document.hasFocus() && opener?.isConnected && opener === frame.current &&
-        session.current === active && active.document === msg.document && active.phase.state === 'ready'
-          ? opener : false
+      const finalFocus: SubmissionProposal['finalFocus'] = () => {
+        if (!restore || !document.hasFocus() || !opener?.isConnected || opener !== frame.current ||
+            session.current !== active || active.document !== msg.document || active.phase.state !== 'ready') return false
+        if (queued) port?.postMessage({ type: 'submission-focus', request: msg.request })
+        return opener
+      }
       if (!events.onSubmit || active.phase.state !== 'ready' || closed || mode !== 'browse' ||
           active.modeRequest || !navigator.userActivation.isActive) respond({ status: 'unavailable' })
       else events.onSubmit({ form: msg.form, respond, finalFocus })
