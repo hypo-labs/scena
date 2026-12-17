@@ -132,3 +132,39 @@ scena publish ./proposal.html --title "Architecture proposal"
 Post a comment, run `docker restart scena-hosted`, and reopen the link. Check that the artifact and comment are still there.
 
 Publish another revision with the same review ID to keep the link and threads.
+
+## Grant form submission access
+
+Use a server and CLI source build that support hosted submissions. For
+submission links and processor tokens, connect over HTTPS or an encrypted
+Tailscale connection. Keep both origins private.
+
+On the server, run these commands with the service's storage configuration.
+Use the deployed container for Docker Compose or the service account on a
+host install. Set `REVIEW_ID` to the published review ID.
+
+```sh
+scena hosted submissions grant "$REVIEW_ID" --access submit --ttl-days 7
+scena hosted submissions grant "$REVIEW_ID" --access process --ttl-days 7
+```
+
+Give the submission URL to the person filling out the form. Save the
+processor token in an owner-readable file with mode `0600` on the
+processing machine. Keep both credentials private. Save the grant IDs for
+revocation.
+
+The processor uses the app origin and token file for every queue command.
+For example, on a private HTTPS deployment, run the following command.
+
+```sh
+scena submissions list "$REVIEW_ID" --remote https://scena.example.lan \
+  --submission-token-file "$TOKEN_FILE" --json
+```
+
+To revoke either grant, run this command on the server.
+
+```sh
+scena hosted submissions revoke "$REVIEW_ID" "$GRANT_ID"
+```
+
+[Confirm and process a response](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).

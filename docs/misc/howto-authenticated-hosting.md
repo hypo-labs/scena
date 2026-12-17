@@ -211,6 +211,37 @@ Check that the same job can no longer list threads with the revoked token.
 Keep the ID until you confirm revocation. Remove the job's token file
 and run `scena auth logout` when you finish.
 
+## Grant form submission access
+
+Use a server and CLI source build that support hosted submissions. Give
+both recipients access to the review. Sign in to the CLI as a review
+manager and set `APP` to the app origin. Set `REVIEW_ID` to the published
+review ID. Use the Scena account IDs for `SENDER_ID` and `PROCESSOR_ID`.
+
+```sh
+scena submissions grant "$REVIEW_ID" --user "$SENDER_ID" --access submit \
+  --ttl-days 7 --remote "$APP"
+scena submissions grant "$REVIEW_ID" --user "$PROCESSOR_ID" --access process \
+  --ttl-days 7 --remote "$APP"
+```
+
+The sender signs in to the browser and opens the review. The processor
+signs in with `scena auth login --remote "$APP"`. Use that same server
+for each queue command.
+
+```sh
+scena submissions list "$REVIEW_ID" --remote "$APP" --json
+```
+
+Save the returned grant IDs. To remove either grant before it expires,
+run this command as a review manager.
+
+```sh
+scena submissions revoke "$REVIEW_ID" "$GRANT_ID" --remote "$APP"
+```
+
+[Confirm and process a response](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+
 ## Upgrade, back up, or restore
 
 ### Back up the Compose volume

@@ -59,26 +59,38 @@ When a new anchored comment arrives from an older preview revision, keep the dra
 
 The service assigns message attribution from the write channel and credential. Local and trusted-network CLI comments and replies show **Agent** with a robot icon. On an authenticated server, posts from the CLI agent routes or an automation credential show the account name in the agent label, such as **Marcos’s agent**. The local browser lifecycle route also accepts a reader request from the exact review origin. [Review authority](adr/0005-deployment-modes.md)
 
-## Local form submissions
+<a id="local-form-submissions"></a>
 
-The owner advertises submission support on an authorized standalone review
-read. The shell enables `window.scena.submit` in that preview's handshake.
+## Form submissions
+
+An authorized standalone review read advertises submission access. The
+shell enables `window.scena.submit` in that preview's handshake.
 The artifact can propose a form ID and values. The shell checks the active
 document, Browse mode, user activation, source, and input limits. It shows
 the destination and values before the author confirms. A new document
 discards an unconfirmed proposal. The shell saves the confirmed request in
-session storage before posting. A retry reuses the approved revision,
-values, and attempt UUID, even after the tab reloads. Only the originating
+session storage before posting. A retry uses the same review, producer
+identity, revision, values, and attempt UUID. Only the originating
 document's message port receives the status and, on success, the submission
 UUID. The shell keeps the full reference and review credential.
 
-The local review shell can submit structured values with the review credential
-and its exact origin. The profile owner alone can read or claim them. SQLite
-checks the attempt, accepted revision, and queue capacity in one write
-transaction. A private notification wakes the owner watch after commit.
-When the owner stops, the watch exits. A new watch reads the queue from
-SQLite. Only the owner can move an item from queued to working, then to
-completed or failed.
+The local author shell uses the review credential and exact origin. A
+Tailnet submission link uses its own review-scoped grant. Both send to the
+local profile, where the profile owner reads and claims responses.
+
+The authenticated hosted shell uses its browser session and CSRF check.
+Review managers grant `submit` and `process` independently to accounts.
+The CLI checks the signed-in processor's grant. On a trusted private
+server, the server operator issues expiring, revocable submission links
+and processor tokens. The browser keeps submission credentials in the
+review shell.
+
+The host checks the attempt, accepted revision, and queue capacity during
+one write transaction. Local queues use SQLite. Hosted queues use SQLite
+or PostgreSQL. Watches read the database and wake after a new commit.
+A processor claims a queued item before working on it and then records
+success or failure. Public and guest links and canvas previews use the
+artifact's copyable fallback.
 [Submission API and recovery](../misc/howto-local-review.md#receive-form-submissions-from-a-local-review)
 
 ## Deployment

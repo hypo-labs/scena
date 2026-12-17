@@ -45,14 +45,14 @@ Use native controls and test the main interaction from a copied file with the br
 For an optional review anchor, give the target a unique `id` and `data-scena-anchor`.
 Keep the ID across revisions while it refers to the same target.
 
-## Send form values to a local agent
+## Send form values from an artifact
 
 When the user wants an artifact to collect structured responses, add a
 `type="button"` control. In its click handler, check `typeof window.scena?.submit === 'function'`. If available, call
 `const result = await window.scena.submit({ formId: 'priorities', values: { budget: 15.5, enabled: true } })`
 with the actual fields. While waiting, set `aria-disabled="true"` and ignore
 repeat clicks. Keep the button focusable for keyboard users. Check
-`result.status === 'queued'` and show “Response saved for your local agent.”
+`result.status === 'queued'` and show “Response saved.”
 Keep the inputs available for edits after cancellation. If sending is
 unavailable, display a copyable plain text summary with field names and
 answers. If the result is `'unknown'`, check the queue before sending again.
@@ -61,13 +61,19 @@ Use the optional `labels` object in current builds to name fields in the
 confirmation panel. The keys match the keys in `values`. Use short plain
 text labels and keep the actual answers in `values`. Omit `labels` for v0.11.0.
 
-Use Scena v0.11.0 or later in a local author review. The standalone file and
-shared views must work
-without it. Keep credentials out of the HTML. Scena shows the destination
-and values and asks the user to confirm. Verify the values with
-`scena submissions list <review> --json` and
-`scena submissions show <review>/<submission> --json`. See the
-[example and field limits](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+Use Scena v0.11.0 or later in a local author review. Shared submission
+access requires a source build that includes it. For a second device on
+Tailscale, use `scena tailnet <review> --submit` on the source machine.
+For a hosted review, follow the [server access steps](https://scena.marcos.id/docs/delivery/#send-and-process-on-a-hosted-review).
+Give the intended sender submission access and the processing agent queue
+access. Keep credentials out of the HTML and out of shared output. Scena
+shows the destination and values and asks the user to confirm.
+
+Verify it on the requested destination. Use `scena submissions list <review> --json`
+and `scena submissions show <review>/<submission> --json`.
+Test the copyable fallback from the standalone file. See the
+[button example](https://scena.marcos.id/docs/artifacts/#send-a-form-response)
+and [field limits](https://scena.marcos.id/docs/delivery/#submission-api).
 
 ## Choose how to open the review
 
@@ -253,13 +259,18 @@ Report the outcome with
 `scena board requests fail "$board/$request"` on failure. Either command
 releases the next request. Use `ack` only to close a request without an outcome.
 
-## Receive a form submission from a local review
+## Receive a form submission from a review
 
 The queue and CLI require Scena v0.10.0 or later. Run `scena submissions --help`
 to check the installed commands.
 
-Use the owner's local profile. Run `scena submissions list <review> --json`
-to check the queue on demand. If the user asks you to wait, run
+Use the owner's local profile for local and Tailnet reviews. For a hosted
+queue, pass `--remote <url>` to every queue command. Sign in with the
+processor's account on an authenticated server. On a trusted private
+server, pass `--submission-token-file <path>` with the processor's token file.
+Use the destination the user supplied, including when they give you a
+submission reference. Run `scena submissions list <review> --json` to check
+the queue on demand. If the user asks you to wait, run
 `scena submissions watch <review>`. It returns one reference in
 `submission`. Use the full `<review>/<submission>` reference.
 

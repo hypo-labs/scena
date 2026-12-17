@@ -59,7 +59,10 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 
 ## Form submission commands
 
-Use the profile that owns the local review. Scena v0.10.0 added these commands.
+Scena v0.10.0 added the local queue commands. Use the source machine's
+profile for local and Tailnet reviews. Hosted submissions require matching
+server and CLI source builds. Pass `--remote URL` for each hosted queue
+command. On a trusted private server, also pass `--submission-token-file FILE`.
 
 | Command | Purpose |
 | --- | --- |
@@ -70,8 +73,18 @@ Use the profile that owns the local review. Scena v0.10.0 added these commands.
 | `scena submissions complete REVIEW_ID/SUBMISSION_ID` | Mark a working response as completed. |
 | `scena submissions fail REVIEW_ID/SUBMISSION_ID` | Mark a working response as failed. |
 
-See the [local submission workflow](/docs/delivery/#receive-form-submissions-from-a-local-review)
-for the HTTP receipt and how to resume after a restart.
+| Access command | Purpose |
+| --- | --- |
+| `scena tailnet REVIEW_ID --submit` | Issue a private link to send form responses to the local queue. |
+| `scena submissions revoke-local GRANT_ID` | Revoke a private link issued by the local owner. |
+| `scena submissions grant REVIEW_ID --user USER_ID --access ACCESS --ttl-days DAYS --remote URL` | Grant one account submission or queue access on an authenticated server. |
+| `scena submissions revoke REVIEW_ID GRANT_ID --remote URL` | Revoke an account's submission or queue grant. |
+| `scena hosted submissions grant REVIEW_ID --access ACCESS --ttl-days DAYS` | Issue a submission link or queue token on a trusted private server. Run on the server. |
+| `scena hosted submissions revoke REVIEW_ID GRANT_ID` | Revoke a submission link or queue token on a trusted private server. Run on the server. |
+
+Use `submit` or `process` for `ACCESS`. See the
+[submission workflow](/docs/delivery/#receive-form-submissions-from-a-local-review)
+for the confirmation panel, HTTP receipt, and retry behavior.
 
 ## Hosted commands
 
