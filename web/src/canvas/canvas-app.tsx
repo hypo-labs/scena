@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
-  Copy, Focus, Frame, Group, MessageSquarePlus, Pencil, Maximize, MessagesSquare, Minus,
+  Copy, Focus, Frame, Group, Lock, LockOpen, Maximize, MessagesSquare, MessageSquarePlus, Minus, Pencil, Pointer,
   Minimize2, Plus, Redo2, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
@@ -13,7 +13,7 @@ import { useReviewTheme } from '../ui/review-theme'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
-import { CanvasDock } from './canvas-dock'
+import { CanvasDock, useDockPosition } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { ReviewChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
@@ -28,7 +28,7 @@ import { useBoard } from './use-board'
 import { BoardReviewSync } from '../review/board-review-sync'
 import { phoneReviewLayout } from '../review/review-app'
 import type { Snapshot } from '../review/use-review'
-import { useCanvasGestures } from './use-canvas-gestures'
+import { isInkTool, useCanvasGestures } from './use-canvas-gestures'
 import type { Attachment } from './use-canvas-gestures'
 import { CanvasAccess } from './canvas-access'
 import { shared, boardReviewHeaders, local } from './share'
@@ -83,6 +83,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   useLayoutEffect(() => { activeRequest.current = request?.key }, [request?.key])
   const activePost = useRef<string | undefined>(undefined)
   const [tool, setTool] = useState<Tool>('select')
+  const dock = useDockPosition()
+  const [panWithFinger, setPanWithFinger] = useState(false)
+  const [locked, setLocked] = useState(false)
   const [toolShortcut, setToolShortcut] = useState(0)
   const [selection, setSelection] = useState<string[]>([])
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
@@ -208,7 +211,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     return () => window.clearTimeout(timer)
   }, [agentStatus])
 
+  const repeatable = isInkTool(activeTool) && activeTool !== 'draw'
+
   function toolChoice(next: Tool) {
+    setLocked(false)
     setTool(next)
     setOpenPreview(undefined)
     gestures.reset()
@@ -279,12 +285,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   const canMovePin = canEdit && !focused && !space && activeTool === 'select'
   const gestures = useCanvasGestures({
-    camera: view, setCamera, objects: sourceMap, selection: selected, setSelection, tool: activeTool, canEdit, canComment, space,
+    panWithFinger, camera: view, setCamera, objects: sourceMap, selection: selected, setSelection, tool: activeTool, canEdit, canComment, space,
     addText, addThread, moveThread: sync.moveThread, erase: remove, commit: sync.update, cursor: setCursor,
     interrupt: () => { interruptFollow(); setOpenPreview(undefined) },
     revision: object => artifactStatuses[object]?.revision, conflict: sync.reportConflict,
     activate: object => activateObject(object),
-    created: () => setTool('select'),
+    created: () => { if (!locked) setTool('select') },
   })
   const clipboardNotice = useCanvasClipboard({
     board: id, objects: sourceMap, selection: selected, canCopy: !!board && !capture && !focused && !request,
@@ -686,6 +692,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     else {
       const choice = tools.find(tool => tool.key === pressed)
       if (!choice || choice.id === 'thread' && !canComment || !['select', 'hand', 'thread'].includes(choice.id) && !canEdit) return
+      if (event.repeat) return
       toolChoice(choice.id)
       setToolShortcut(count => count + 1)
     }
@@ -1022,7 +1029,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
-      {canComment && !focused && !!selected.length && <SelectionToolbar stage={stage} view={view}
+      {canComment && !focused && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
         selection={selected.map(id => {
           const object = byId.get(id)!
           return clippedBounds(object, byId) ?? visibleBounds(object, byId)
@@ -1039,13 +1046,16 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           <button className={buttonClass} type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
         </>}
       </SelectionToolbar>}
-      {board && <CanvasDock tool={activeTool} shortcut={toolShortcut}>
+      {board && <CanvasDock position={dock.position} tool={activeTool} shortcut={toolShortcut}>
         {tools.map(({ id, label, icon: Icon, key }) => {
           const disabled = id === 'thread' ? !canComment : id !== 'select' && id !== 'hand' && !canEdit
           return <Fragment key={id}>
             {(id === 'note' || id === 'rect' || id === 'thread') && <div className="canvas-divider" aria-hidden="true" />}
             <button className={buttonClass} type="button" disabled={disabled} aria-label={label} title={`${label} (${key})`}
-              aria-pressed={activeTool === id} onClick={() => toolChoice(id)}><Icon /></button>
+              aria-pressed={activeTool === id} onClick={() => {
+                if (repeatable && id === activeTool) setLocked(value => !value)
+                else toolChoice(id)
+              }}><Icon /></button>
           </Fragment>
         })}
         {canEdit && images.button}
@@ -1060,6 +1070,15 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           onClick={() => remove()}><Trash2 /></button>
       </CanvasDock>}
       {board && <div className="canvas-zoom" role="group" aria-label="View controls">
+        {dock.control}
+        {canEdit && <button className={buttonClass + ' canvas-finger'} type="button" aria-label="Pan with finger"
+          aria-pressed={panWithFinger} title="Pan with finger" onClick={() => setPanWithFinger(value => !value)}>
+          <Pointer /><span>Pan with finger</span>
+        </button>}
+        {repeatable && <button className={buttonClass} type="button" aria-label="Keep tool selected"
+          aria-pressed={locked} title="Keep tool selected" onClick={() => setLocked(value => !value)}>
+          {locked ? <Lock /> : <LockOpen />}<span>Keep tool</span>
+        </button>}
         <button className={buttonClass} type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(.8)}><Minus /></button>
         <span>{Math.round(view.zoom * 100)}%</span>
         <button className={buttonClass} type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}><Plus /></button>
