@@ -1125,6 +1125,53 @@ test('comments on partial selections and changes the target without losing the d
   }
 })
 
+test('captures the exact selection when the browser collapses it while moving focus to Comment', async ({ page }) => {
+  const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Check the relatório before posting.</p>'))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.locator('iframe[title="Artifact preview"]')
+    const passage = frame.contentFrame().locator('#passage')
+    const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
+    const select = async () => {
+      await passage.click()
+      await passage.evaluate(element => {
+        const node = element.firstChild as Text
+        const start = node.data.indexOf('lató')
+        window.getSelection()?.setBaseAndExtent(node, start, node, start + 4)
+      })
+      await expect(frame).toBeFocused()
+      await expect(action).toBeVisible()
+    }
+    await select()
+    await passage.evaluate(() => window.getSelection()?.removeAllRanges())
+    await expect(action).toHaveCount(0)
+
+    await select()
+    await action.focus()
+    await expect(action).toBeFocused()
+    // Model the browser collapsing the native range as focus leaves the iframe.
+    await passage.evaluate(() => window.getSelection()?.removeAllRanges())
+    await page.keyboard.press('Enter')
+    await expect(page.getByText('Selected text', { exact: true })).toBeVisible()
+    await expect(page.getByText('lató', { exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Close comment draft' }).click()
+    await select()
+    await action.focus()
+    await passage.evaluate(element => {
+      window.getSelection()?.removeAllRanges()
+      const node = element.firstChild as Text
+      node.replaceData(node.data.indexOf('lató'), 4, 'xxxx')
+    })
+    await page.keyboard.press('Enter')
+    await expect(action).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
 test('keeps an explicit Paper quote as incomplete evidence through a source revision', async ({ page }) => {
   const html = readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8')
     .replace('public walk,', '<span aria-hidden="true" id="private">private text</span> public walk,')

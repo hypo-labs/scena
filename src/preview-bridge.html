@@ -1812,9 +1812,9 @@
     if (msg.type === 'capture-selection' && Number.isSafeInteger(msg.id) &&
         typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request)) {
       const current = currentSelection()
-      const target = selectedRange?.id === msg.id && current && matchesSelection(current)
-        ? rangeEvidence(current, selectedRange.literal) : null
-      if (target) pendingCapture = { id: msg.request, points: selectedRange, range: current.cloneRange(), text: current.toString() }
+      const range = current ? (matchesSelection(current) ? current : null) : blurredSelection()
+      const target = selectedRange?.id === msg.id && range ? rangeEvidence(range, selectedRange.literal) : null
+      if (target) pendingCapture = { id: msg.request, points: selectedRange, range: range.cloneRange(), text: range.toString() }
       send({ type: 'selection-captured', request: msg.request, target })
     }
     if (msg.type === 'measure' && typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
@@ -1892,7 +1892,7 @@
   }
   let pointer, tap, textMode = false, selectionFrame, selectionPointer
   const retainedCaptures = new Map()
-  let pendingCapture, selectedRange, selectionId = 0
+  let pendingCapture, selectedRange, selectionExpiry, selectionId = 0
   const editingControl = 'input,textarea,select,video,audio,[contenteditable]:not([contenteditable="false"])'
   function moved(gesture, point) {
     return Math.hypot(gesture.x - point.clientX, gesture.y - point.clientY) > 8
@@ -1964,7 +1964,15 @@
   function matchesSelection(range, literal = getSelection()?.toString()) {
     return selectedRange && literal === selectedRange.literal && sameRangePoints(range, selectedRange)
   }
+  function blurredSelection() {
+    if (!selectedRange || document.hasFocus() || selectionPointer !== undefined ||
+        !getSelection()?.isCollapsed || document.activeElement?.closest(editingControl) ||
+        !(performance.now() < selectedRange.blurredUntil)) return null
+    const { range, text } = selectedRange
+    return validCapturedRange({ points: selectedRange, range, text }) ? range : null
+  }
   function clearSelection() {
+    clearTimeout(selectionExpiry)
     if (selectedRange) send({ type: 'selection', selection: null })
     selectedRange = null
     if (highlightState === 'range') highlight(null)
@@ -1974,13 +1982,15 @@
     const literal = range && getSelection().toString()
     const el = range && rangeContainer(range)
     if (!literal?.trim() || !el || el.closest(nonPublicText)) {
-      clearSelection()
+      if (!blurredSelection()) clearSelection()
       return
     }
     const boxes = rangeBoxes(range)
     if (!matchesSelection(range, literal)) {
       if (!boxes.length) { clearSelection(); return }
-      selectedRange = { id: ++selectionId, literal, startContainer: range.startContainer, startOffset: range.startOffset,
+      clearTimeout(selectionExpiry)
+      selectedRange = { id: ++selectionId, literal, range: range.cloneRange(), text: range.toString(),
+        startContainer: range.startContainer, startOffset: range.startOffset,
         endContainer: range.endContainer, endOffset: range.endOffset }
       if (inspect) highlight(el, 'range', range.cloneRange())
     }
@@ -2001,11 +2011,19 @@
   for (const type of ['pointerup', 'pointercancel', 'blur']) {
     addEventListener(type, event => {
       if (event.pointerId !== selectionPointer && event.target !== window) return
+      if (type === 'blur' && event.target === window && event.isTrusted && selectedRange) {
+        // Some browsers collapse the iframe selection as focus moves to the
+        // shell's Comment control. Allow that click to use the same range.
+        const grace = 500
+        selectedRange.blurredUntil = performance.now() + grace
+        clearTimeout(selectionExpiry)
+        selectionExpiry = setTimeout(queueSelection, grace)
+      }
       selectionPointer = undefined
       queueSelection()
     }, true)
   }
-  for (const type of ['scroll', 'resize', 'focusin', 'focusout'])
+  for (const type of ['scroll', 'resize', 'focus', 'focusin', 'focusout'])
     addEventListener(type, queueSelection, true)
   document.addEventListener('selectionchange', event => {
     if (inspect) event.stopImmediatePropagation()
