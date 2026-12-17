@@ -46,6 +46,18 @@ Use `scena board list` to recover an ID. For local HTML comments and agent reque
 - **Discuss.** Add a pin, reply and resolve in Threads. Switching conversations or reloading the same tab keeps each reply with its thread. If a collaborator deletes the thread, look for the reply in **Unsaved draft**. If you move a new comment to another target, copy the original text from **Unsaved draft**. After a network failure, reopen the board in the same tab with the same account or link. Scena checks which posts reached the server and offers the remaining text for manual recovery. It never resubmits those posts on reload.
 - **Follow.** Choose a participant or agent by name. Follow tracks the shared camera, selection or cursor. Stop following to return to independent navigation.
 
+## Use a tablet
+
+With **Select** active, drag empty space with one finger to move the board. Drag an object to move it. Double-tap empty space to type. Pinch to zoom.
+
+To annotate with a pen, turn on **Pan with finger** beside the zoom controls. Choose **Freehand**, draw with the pen and drag with your finger to see another part of the board. Turn the option off to edit with your finger again.
+
+Tap **Rectangle** twice to place several rectangles in a row. The closed lock means the tool stays active. Tap **Keep tool selected** to release it, or choose another tool. This also works for ellipses, diamonds, lines, arrows, connectors and frames.
+
+Use **Toolbar position** beside the zoom controls to choose **Left**, **Right** or **Bottom**. The browser remembers the position. In a narrow or short window the toolbar returns to the bottom until there is room again.
+
+See the [touch and pen comparison](canvas-tablet-benchmark.md) for the gesture choices and device checks.
+
 ## Edit the board
 
 - Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review.
