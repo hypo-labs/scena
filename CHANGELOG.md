@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.12.0
+
+- Review form responses in a panel inside your local review. Edit the form before sending or resume a retry after reloading.
+- Find open reviews by their artifact or canvas title in the browser tab.
+
+Run `scena update` to upgrade the CLI. For a hosted instance, back up your data and use `ghcr.io/hypo-labs/scena:v0.12.0`.
+
 ## v0.11.0
 
 - Select text while browsing an artifact and choose **Comment** to start a thread on that passage.
