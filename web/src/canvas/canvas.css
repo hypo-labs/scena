@@ -494,7 +494,7 @@
 .canvas-follow { top: calc(var(--canvas-bar-height) + 10px); left: 50%; transform: translateX(-50%); }
 
 /* Stack the view controls before they reach the centered tool strip. */
-@media (max-width: 1500px) {
+@media (max-width: 1500px), (any-pointer: coarse) {
   .canvas-zoom { bottom: calc(var(--canvas-bottom) + 68px); }
   .canvas-connect-hint { bottom: calc(var(--canvas-bottom) + 130px); }
 }

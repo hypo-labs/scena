@@ -283,7 +283,7 @@ export function useCanvasGestures(options: GestureOptions) {
       gesture.current = fingerPan || !pin.hasAttribute('data-movable')
         ? { ...base, kind: 'pan', camera, tap: { kind: 'pin', id: object.id } }
         : { ...base, kind: 'move-pin', object }
-    } else if (blankSelect) {
+    } else if (blankSelect && !fingerPan) {
       gesture.current = { ...base, kind: 'pan', camera, tap: { kind: 'blank' } }
     } else if (pan || fingerPan) {
       gesture.current = { ...base, kind: 'pan', camera }

@@ -91,6 +91,9 @@ test('uses fingers for navigation and keeps pen strokes with a resting palm', as
     const card = page.locator('article[data-object="note"]')
     await expect(card).toBeVisible()
     await page.getByRole('button', { name: 'Pan with finger' }).click()
+    await page.touchscreen.tap(180, 180)
+    await page.touchscreen.tap(180, 180)
+    await expect(page.getByRole('textbox', { name: 'Edit text' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Freehand' }).click()
 
     const session = await context.newCDPSession(page)

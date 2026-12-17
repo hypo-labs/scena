@@ -76,3 +76,15 @@ test('swiping the side toolbar scrolls the tools without drawing or moving the b
     expect(await world.evaluate(element => element.style.transform)).toBe(transform)
   })
 })
+
+test('keeps expanded touch controls clear of the bottom toolbar on wide screens', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 1536, height: 960 })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Rectangle', exact: true }).tap()
+    await expect(page.getByRole('button', { name: 'Keep tool selected' })).toBeVisible()
+    const dock = (await page.locator('.canvas-dock').boundingBox())!
+    const controls = (await page.locator('.canvas-zoom').boundingBox())!
+    expect(controls.y + controls.height).toBeLessThan(dock.y)
+  })
+})
