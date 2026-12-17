@@ -4,6 +4,7 @@ import type { RefObject } from 'react'
 import { isRecord } from '../preview/preview-protocol'
 import type { SubmissionProposal, SubmissionResult } from '../preview/preview-protocol'
 import { requestId } from '../request-id'
+import { BrandLockup } from '../ui/review-theme'
 import { ReviewButton } from '../ui/review-controls'
 import type { ReviewWriter, Snapshot } from './use-review'
 
@@ -18,7 +19,7 @@ function scalar(value: unknown) {
 
 // Match store/submissions.rs. Only this parsed copy reaches the dialog and writer.
 function prepare(form: unknown, revision: string, attempt = requestId()) {
-  if (!isRecord(form) || Object.keys(form).length !== 2 ||
+  if (!isRecord(form) || Object.keys(form).some(key => !['formId', 'values', 'labels'].includes(key)) ||
       typeof form.formId !== 'string' || !identifier.test(form.formId) || !isRecord(form.values)) return
   const entries = Object.entries(form.values)
   if (!entries.length || entries.length > 64 || !entries.every(([name, value]) =>
@@ -27,12 +28,20 @@ function prepare(form: unknown, revision: string, attempt = requestId()) {
   if (encoder.encode(JSON.stringify(input)).length <= 32768) return input
 }
 
+function readLabels(labels: unknown, values: Record<string, unknown>) {
+  if (!isRecord(labels)) return {}
+  return Object.fromEntries(Object.entries(labels).filter(([name, label]) =>
+    Object.hasOwn(values, name) && typeof label === 'string' && label.trim() &&
+    label.length <= 120 && !/[\p{C}\p{Zl}\p{Zp}]/u.test(label)))
+}
+
 type Attempt = {
   input: NonNullable<ReturnType<typeof prepare>>
   review: string
   respond?: SubmissionProposal['respond']
   finalFocus?: SubmissionProposal['finalFocus']
-  phase: 'confirm' | 'sending' | 'retry'
+  labels: Record<string, unknown>
+  phase: 'confirm' | 'sending' | 'retry' | 'saved' | 'changed'
   error?: string
 }
 
@@ -42,17 +51,19 @@ const pendingKey = 'scena/drafts/' + location.pathname + '/submission'
 function recover() {
   try {
     const raw = sessionStorage.getItem(pendingKey)
-    if (!raw || raw.length > 32768) return
-    const saved: unknown = JSON.parse(raw)
+    if (!raw || raw.length > 65536) return
+    const record: unknown = JSON.parse(raw)
+    const saved = isRecord(record) && 'input' in record ? record.input : record
     if (!isRecord(saved) || saved.schema_version !== 1 || typeof saved.attempt !== 'string' ||
         !uuid.test(saved.attempt) || typeof saved.revision !== 'string' || !/^[a-f0-9]{64}$/.test(saved.revision)) return
     const input = prepare({ formId: saved.form_id, values: saved.values }, saved.revision, saved.attempt)
-    if (JSON.stringify(input) === raw) return input
+    if (input && JSON.stringify(input) === JSON.stringify(saved)) {
+      return { input, labels: readLabels(isRecord(record) && record.labels, input.values) }
+    }
   } catch {}
 }
 
-export function useFormSubmission(review: Snapshot | undefined, available: boolean, write: ReviewWriter,
-                                  notice: (text: string) => void) {
+export function useFormSubmission(review: Snapshot | undefined, available: boolean, write: ReviewWriter) {
   const [attempt, setAttempt] = useState<Attempt>()
   // Message and click handlers must agree before the next render.
   const current = useRef<Attempt>(undefined)
@@ -60,45 +71,54 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
     current.current = next
     setAttempt(next)
   }
+  function clearPending() {
+    try { sessionStorage.removeItem(pendingKey) } catch {}
+  }
+  function changed(active: Attempt) {
+    active.respond?.({ status: 'unavailable' })
+    update({ ...active, phase: 'changed', respond: undefined, error: undefined })
+  }
   function finish(active: Attempt, result: SubmissionResult) {
     if (current.current !== active) return
     update()
-    if (active.phase !== 'confirm') {
-      try { sessionStorage.removeItem(pendingKey) } catch {}
-    }
+    if (active.phase === 'retry') clearPending()
     active.respond?.(result)
   }
   function reset() {
     const active = current.current
-    if (active?.phase === 'confirm') finish(active, { status: 'unavailable' })
+    if (active?.phase !== 'confirm') return
+    if (review && active.input.revision !== review.revision) changed(active)
+    else finish(active, { status: 'unavailable' })
   }
   useLayoutEffect(() => {
-    if (!available || review?.source_status !== 'available') reset()
-  }, [available, review?.source_status])
+    const active = current.current
+    if (active?.phase === 'confirm' && review && active.input.revision !== review.revision) changed(active)
+    else if (!available || review?.source_status !== 'available') reset()
+  }, [available, review?.source_status, review?.revision])
 
   const id = review?.review
   useLayoutEffect(() => {
     if (!id || !available || current.current) return
-    const input = recover()
-    if (input) update({ review: id, input, phase: 'retry' })
+    const pending = recover()
+    if (pending) update({ ...pending, review: id, phase: 'retry' })
   }, [id, available])
 
   function propose({ form, respond, finalFocus }: SubmissionProposal) {
     if (current.current) return respond({ status: 'busy' })
     if (!review || !available || review.source_status !== 'available') return respond({ status: 'unavailable' })
     const input = prepare(form, review.revision)
-    if (!input) return respond({ status: 'invalid' })
-    update({ input, review: review.review, respond, finalFocus, phase: 'confirm' })
+    if (!input || !isRecord(form)) return respond({ status: 'invalid' })
+    update({ input, labels: readLabels(form.labels, input.values), review: review.review, respond, finalFocus, phase: 'confirm' })
   }
 
   async function confirm(active: Attempt) {
-    if (active !== current.current || active.phase === 'sending') return
+    if (active !== current.current || (active.phase !== 'confirm' && active.phase !== 'retry')) return
     if (!review || review.review !== active.review || !review.localSubmissions ||
         (active.phase === 'confirm' && (!available || review.source_status !== 'available' ||
           active.input.revision !== review.revision))) return reset()
     // Without a durable attempt a lost receipt and reload can cause a second write.
     try {
-      sessionStorage.setItem(pendingKey, JSON.stringify(active.input))
+      sessionStorage.setItem(pendingKey, JSON.stringify({ input: active.input, labels: active.labels }))
     } catch {
       return update({ ...active, error: 'Scena could not save the pending response in this tab. Free browser storage and try again. This request was not sent.' })
     }
@@ -113,16 +133,18 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
           'Scena rejected the response. Check your local review and form values.'
         // A rejected retry says nothing about whether the first request committed.
         if (active.phase === 'retry') return update({ ...active, error })
-        notice(error)
-        return finish(sending, { status: 'unavailable' })
+        clearPending()
+        if (response.status === 409) return changed(sending)
+        return update({ ...active, error })
       }
       if (!response.ok) throw Error()
       const receipt: unknown = await response.json()
       const prefix = active.review + '/'
       if (!isRecord(receipt) || receipt.schema_version !== 1 || typeof receipt.submission !== 'string' ||
           !receipt.submission.startsWith(prefix) || !uuid.test(receipt.submission.slice(prefix.length))) throw Error()
-      notice('Queued for your local agent. ' + receipt.submission)
-      finish(sending, { status: 'queued', submissionId: receipt.submission.slice(prefix.length) })
+      clearPending()
+      sending.respond?.({ status: 'queued', submissionId: receipt.submission.slice(prefix.length) })
+      update({ ...sending, phase: 'saved', respond: undefined })
     } catch {
       // The owner may have committed before the connection failed. Keep the
       // approved bytes and attempt even if the iframe has since reloaded.
@@ -135,46 +157,83 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
   return { attempt, propose, reset, confirm, dismiss }
 }
 
+function readableLabel(name: string) {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_.-]+/g, ' ').trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name
+}
+
+function scalarValue(value: unknown) {
+  if (typeof value === 'boolean') return <em>{value ? 'True' : 'False'}</em>
+  if (typeof value === 'number') return <span className="tabular-nums">{value}</span>
+  const text = String(value).replace(/[\p{Cf}\p{Zl}\p{Zp}\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu,
+    char => '⟦U+' + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0') + '⟧')
+  return text.trim() ? <bdi dir="auto" className="whitespace-pre-wrap">{text}</bdi> : <em>Blank</em>
+}
+
 export function FormSubmissionDialog({ submission, container }: {
   submission: ReturnType<typeof useFormSubmission>
   container: RefObject<HTMLDivElement | null>
 }) {
   const { attempt, confirm, dismiss } = submission
   const popup = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const done = useRef<HTMLButtonElement>(null)
+  const phase = attempt?.phase
+  useLayoutEffect(() => {
+    if (phase === 'saved' || phase === 'changed') done.current?.focus()
+  }, [phase])
   if (!attempt) return null
-  const sending = attempt.phase === 'sending'
-  const retry = attempt.phase === 'retry'
-  // Display formatting controls as escapes so they cannot reorder fields.
-  const values = JSON.stringify(attempt.input.values, null, 2).replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu,
-    char => char.split('').map(unit => '\\u' + unit.charCodeAt(0).toString(16).padStart(4, '0')).join(''))
-  return <Dialog.Root open onOpenChange={next => { if (!next && !retry) dismiss(attempt) }}>
+  const sending = phase === 'sending'
+  const retry = phase === 'retry'
+  const saved = phase === 'saved'
+  const changed = phase === 'changed'
+  const complete = saved || changed
+  const title = saved ? 'Response saved' : changed ? 'Review updated' :
+    retry ? 'Response unconfirmed' : 'Review your response'
+  const description = saved ? 'Your local agent can pick this up the next time it checks for responses.' :
+    changed ? 'Scena did not save this response. Check the latest preview before sending again.' :
+    retry ? 'Scena could not confirm delivery. Retry the same response or check the queue before submitting again.' :
+    'Scena will save these answers on this device for your local agent.'
+  return <Dialog.Root open disablePointerDismissal onOpenChange={next => { if (!next && !retry) dismiss(attempt) }}>
     <Dialog.Portal container={container} className="contents">
-      <Dialog.Backdrop data-ui className="identity-backdrop fixed inset-0 z-30" />
-      <Dialog.Viewport data-ui className="absolute inset-0 z-30 grid place-items-center overflow-auto p-4">
-        <Dialog.Popup ref={popup} finalFocus={() => {
-          if (document.activeElement !== document.body && !popup.current?.contains(document.activeElement)) return false
-          return attempt.finalFocus?.() ?? false
-        }}
-          className="identity-popup w-full min-w-0 max-w-lg rounded-surface border border-solid border-border bg-panel p-4 text-sm shadow-lift outline-none [overflow-wrap:anywhere]">
-          <Dialog.Title className="review-heading m-0">Queue response for your local agent?</Dialog.Title>
-          <Dialog.Description className="my-2 text-muted">
-            Scena will save these values in the local queue for review {attempt.review}.
-          </Dialog.Description>
-          <strong>Form · {attempt.input.form_id}</strong>
-          <pre dir="ltr" tabIndex={0} className="my-2 max-h-[40dvh] overflow-auto rounded-control bg-field p-3 text-xs whitespace-pre-wrap">{values}</pre>
-          {(retry || attempt.error) && <p role="alert">
-            {attempt.error}
-            {retry && <> Scena could not confirm delivery for revision <code>{attempt.input.revision.slice(0, 12)}</code>.
-              {' '}Retry the same response or check the queue before submitting again.</>}
-          </p>}
-          <div className="mt-3 flex justify-end gap-2">
-            <ReviewButton disabled={sending} onClick={() => dismiss(attempt)}>{retry ? 'Discard retry' : 'Cancel'}</ReviewButton>
-            <ReviewButton primary focusableWhenDisabled disabled={sending} onClick={() => void confirm(attempt)}>
-              {sending ? 'Sending…' : retry ? 'Retry response' : 'Queue response'}
+      <Dialog.Backdrop data-ui className="absolute inset-0 z-30 hidden bg-[var(--margin-scrim)] phone:block" />
+      <Dialog.Popup data-ui ref={popup} initialFocus={heading} finalFocus={() => {
+        if (document.activeElement !== document.body && !popup.current?.contains(document.activeElement)) return false
+        return attempt.finalFocus?.() ?? false
+      }}
+        className="form-submission-panel inbox-drawer z-30 flex flex-col rounded-surface border border-solid border-border bg-panel text-sm outline-none [overflow-wrap:anywhere]">
+        <BrandLockup />
+        <Dialog.Title ref={heading} tabIndex={-1} className="inbox-heading mt-4 mb-1 outline-none">{title}</Dialog.Title>
+        <Dialog.Description className="mt-1 mb-4 text-muted" role={retry ? 'alert' : undefined}>
+          {description}
+          {retry && attempt.error && <> {attempt.error}</>}
+        </Dialog.Description>
+        {!complete && <dl tabIndex={0} aria-label="Response fields" className="mt-0 mb-4 grid min-h-0 gap-3 overflow-auto overscroll-contain border-y border-border py-3">
+          {Object.entries(attempt.input.values).map(([name, value]) => <div key={name} className="min-w-0">
+            <dt className="text-xs font-semibold text-muted"><bdi>{String(
+              Object.hasOwn(attempt.labels, name) ? attempt.labels[name] : readableLabel(name))}</bdi></dt>
+            <dd className="m-0 mt-1 text-base">{Array.isArray(value) ?
+              value.length ? <ol className="m-0 list-decimal ps-5">
+                {value.map((entry, index) => <li key={index}>{scalarValue(entry)}</li>)}
+              </ol> : <em>Empty list</em> : scalarValue(value)}</dd>
+          </div>)}
+        </dl>}
+        {!retry && attempt.error && <p role="alert">{attempt.error}</p>}
+        <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          {complete ? <Dialog.Close render={<ReviewButton ref={done} primary className="min-h-11 w-full" />}>
+            {saved ? 'Done' : 'Back to form'}
+          </Dialog.Close> : <>
+            <Dialog.Close disabled={sending} render={<ReviewButton className="min-h-11" />}
+              onClick={retry ? () => dismiss(attempt) : undefined}>
+              {retry ? 'Discard retry' : 'Edit'}
+            </Dialog.Close>
+            <ReviewButton primary focusableWhenDisabled disabled={sending} className="min-h-11 flex-1"
+              onClick={() => void confirm(attempt)}>
+              {sending ? 'Sending…' : retry ? 'Retry response' : 'Send to agent'}
             </ReviewButton>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Viewport>
+          </>}
+        </div>
+      </Dialog.Popup>
     </Dialog.Portal>
   </Dialog.Root>
 }

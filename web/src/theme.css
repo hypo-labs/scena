@@ -519,3 +519,23 @@
     .review-toolbar [data-tip]::after { translate: -50% 0; }
   }
 }
+
+@layer components {
+  .form-submission-panel {
+    z-index: 30;
+    padding: 20px;
+  }
+
+  .form-submission-panel .brand-lockup svg { width: 98px; }
+
+  @media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
+    .form-submission-panel {
+      inset: auto 0 0;
+      width: 100%;
+      max-width: none;
+      max-height: 85%;
+      border-radius: 14px 14px 0 0;
+      padding: 20px max(20px, calc(50% - 240px)) max(22px, env(safe-area-inset-bottom));
+    }
+  }
+}

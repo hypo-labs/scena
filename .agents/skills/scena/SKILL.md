@@ -48,19 +48,24 @@ Keep the ID across revisions while it refers to the same target.
 ## Send form values to a local agent
 
 When the user wants an artifact to collect structured responses, add a
-`type="button"` control. In its click handler, show a copyable JSON summary
-and check `typeof window.scena?.submit === 'function'`. If available, call
+`type="button"` control. In its click handler, check `typeof window.scena?.submit === 'function'`. If available, call
 `const result = await window.scena.submit({ formId: 'priorities', values: { budget: 15.5, enabled: true } })`
 with the actual fields. While waiting, set `aria-disabled="true"` and ignore
 repeat clicks. Keep the button focusable for keyboard users. Check
-`result.status === 'queued'` and show `result.submissionId` on success.
-Keep the values visible on cancellation or failure. If `result.status`
-is `'unknown'`, check the queue before sending again.
+`result.status === 'queued'` and show “Response saved for your local agent.”
+Keep the inputs available for edits after cancellation. If sending is
+unavailable, display a copyable plain text summary with field names and
+answers. If the result is `'unknown'`, check the queue before sending again.
+
+Use the optional `labels` object in current builds to name fields in the
+confirmation panel. The keys match the keys in `values`. Use short plain
+text labels and keep the actual answers in `values`. Omit `labels` for v0.11.0.
 
 Use Scena v0.11.0 or later in a local author review. The standalone file and
 shared views must work
 without it. Keep credentials out of the HTML. Scena shows the destination
 and values and asks the user to confirm. Verify the values with
+`scena submissions list <review> --json` and
 `scena submissions show <review>/<submission> --json`. See the
 [example and field limits](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
 

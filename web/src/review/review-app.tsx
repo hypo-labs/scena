@@ -181,7 +181,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist, scope })
   const author = !embedded && !account && canWrite && review?.localSubmissions === true
   const submission = useFormSubmission(author ? review : undefined, !connection && !state.access &&
-    !(identity.editing && view.page === 'closed'), write, setNotice)
+    !(identity.editing && view.page === 'closed'), write)
   const preview = usePreviewBridge(revision, geometryTargets, {
     onSubmit: author ? submission.propose : undefined,
     onReset: () => { setPick(null); setReplacement(null); submission.reset() },

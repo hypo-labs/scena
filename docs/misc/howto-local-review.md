@@ -169,22 +169,21 @@ copyable fallback.
 
 ### Try the rollout form
 
-Download the example and open it with Scena v0.11.0 or later. Use the same
-profile to open the review and read the response.
+From a checkout, follow the [build steps](howto-develop-and-test.md#browser-smoke-test).
+Use the same profile to open the review and read the response.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/v0.11.0/tests/fixtures/priorities.html -o priorities.html
-scena open priorities.html
+./target/debug/scena open tests/fixtures/priorities.html
 ```
 
-From a checkout, use `./target/debug/scena open tests/fixtures/priorities.html`
-after following the [build steps](howto-develop-and-test.md#browser-smoke-test).
-
 1. Wait for **Ready**. Change the priority or budget and select **Review response**.
-2. Check the review ID, form ID, and values in Scena. **Cancel** keeps the inputs and sends nothing.
-3. Select **Review response** again, then **Queue response**. Scena shows a reference.
-4. Pass that reference to `scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
-   Check `detail.input.values`. An agent can claim the response when it comes online.
+2. Check the answers in the Scena panel. Select **Edit** to return to the form.
+3. Select **Review response**, then **Send to agent**. When Scena shows
+   **Response saved**, select **Done**. The response stays in the local queue
+   until the agent processes it.
+4. Find the response with `scena submissions list REVIEW_ID --json`.
+   Pass its reference to `scena submissions show REVIEW_ID/SUBMISSION_ID --json`
+   and check `detail.input.values`.
 
 ### Connect your own button
 
@@ -197,30 +196,53 @@ test the copyable fallback.
 
 ```html
 <button type="button" id="send">Review response</button>
-<pre id="response"></pre>
+<pre id="response" hidden></pre>
 <p role="status"></p>
 <script>
   const button = document.querySelector('#send')
   button.addEventListener('click', async () => {
     if (button.ariaDisabled === 'true') return
-    const form = { formId: 'priorities', values: { items: ['safety', 'recovery'], budget: 15.5, enabled: true } }
-    document.querySelector('#response').textContent = JSON.stringify(form, null, 2)
+    const values = { items: ['safety', 'recovery'], budget: 15.5, enabled: true }
+    const labels = { items: 'Priority order', budget: 'Time budget (hours)', enabled: 'Include a rollback drill' }
+    const form = { formId: 'priorities', values, labels }
+    const summary = document.querySelector('#response')
+    const status = document.querySelector('[role="status"]')
+    summary.hidden = true
     button.ariaDisabled = 'true'
     const result = typeof window.scena?.submit === 'function'
       ? await window.scena.submit(form)
       : { status: 'unavailable' }
-    document.querySelector('[role="status"]').textContent = result.status === 'queued'
-      ? 'Queued response ' + result.submissionId
-      : result.status === 'unavailable' ? 'Copy the response above.' : result.status
+    const messages = {
+      queued: 'Response saved for your local agent.',
+      cancelled: 'You can edit your answers and review them again.',
+      busy: 'Finish the pending response first.',
+      invalid: 'Check the response fields or copy the answers below.',
+      unavailable: 'Copy the answers below.',
+      unknown: 'Check the queue before sending again.',
+    }
+    status.textContent = messages[result.status]
+    if (result.status !== 'queued' && result.status !== 'cancelled') {
+      summary.textContent = [
+        'Priority order: ' + values.items.join(', '),
+        'Time budget: ' + values.budget + ' hours',
+        'Include a rollback drill: ' + (values.enabled ? 'Yes' : 'No'),
+      ].join('\n')
+      summary.hidden = false
+    }
     button.ariaDisabled = 'false'
   })
 </script>
 ```
 
 The promise resolves to `{ status: 'queued', submissionId: '<uuid>' }`
-after Scena verifies the receipt. The shell displays the full CLI reference.
-Other results contain only `status`. Keep the values visible for `cancelled`,
-`busy`, `invalid`, `unavailable`, and `unknown`.
+after Scena verifies the receipt. Other results contain only `status`.
+Keep the form inputs available after cancellation or failure.
+
+The optional `labels` object maps field keys to display text. Scena displays
+every submitted field and falls back to a readable field name when a label
+is missing or invalid. Labels apply only to the confirmation panel. Use
+plain text labels up to 120 characters. Omit `labels` when targeting Scena
+v0.11.0, which accepts only `formId` and `values`.
 
 Scena saves the approved request in the tab's session storage before sending.
 If storage fails, free space and try again or cancel. If the receipt gets
