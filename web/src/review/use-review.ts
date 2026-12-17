@@ -82,7 +82,8 @@ function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { t
     typeof value.preview === 'string' && value.preview.startsWith(previewPrefix) &&
     typeof value.version === 'number' && Number.isSafeInteger(value.version) &&
     (value.source_status === 'available' || value.source_status === 'invalid' || value.source_status === 'unavailable') &&
-    (!authenticated || (typeof value.title === 'string' && validRole(value.role) && validCapabilities(value.capabilities))) &&
+    (typeof value.title === 'string' || (!authenticated && value.title === undefined)) &&
+    (!authenticated || (validRole(value.role) && validCapabilities(value.capabilities))) &&
     Array.isArray(value.threads) && value.threads.every(validThread)
 }
 

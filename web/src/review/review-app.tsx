@@ -16,6 +16,7 @@ import { useReplyComposer } from '../threads/reply-composer'
 import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { Icon, ReviewButton } from '../ui/review-controls'
+import { usePageTitle } from '../use-page-title'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
@@ -70,9 +71,7 @@ export function ReviewApp({ account, renderStatus }: ReviewProps) {
   useEffect(() => {
     if (access === 'signed-out') onSessionEnded()
   }, [access])
-  useEffect(() => {
-    if (account && review?.title) document.title = review.title + ' · Scena'
-  }, [account, review?.title])
+  usePageTitle(review ? review.title?.trim() || 'Untitled artifact' : undefined)
 
   if (guest && (access === 'pin' || access === 'denied')) return <GuestGate access={access} onUnlock={unlocked} />
   if (account && !review && renderStatus) return renderStatus({

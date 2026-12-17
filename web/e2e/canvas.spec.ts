@@ -28,6 +28,7 @@ test('anchors marks over live previews and captures the persisted board', async 
     await first.frameLocator('iframe').getByRole('button', { name: 'Run' }).click()
     await expect(first.frameLocator('iframe').getByRole('button', { name: 'Updated' })).toBeVisible()
     await expect(second.frameLocator('iframe').getByRole('button', { name: 'Run' })).toBeVisible()
+    await expect(page).toHaveTitle('Canvas QA · Scena')
     await first.getByRole('button', { name: 'Exit preview' }).click()
 
     const focus = first.getByRole('button', { name: 'Focus artifact' })
