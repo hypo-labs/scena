@@ -85,6 +85,8 @@
 
 .canvas-discussion { container-type: inline-size; }
 .canvas-discussion .inbox-heading { white-space: nowrap; }
+/* Use the content height as the flex basis in the auto-height drawer. */
+.canvas-discussion > .inbox-content { flex-basis: auto; }
 @container (max-width: 335px) {
   .canvas-discussion > header { gap: 0; padding-inline: 4px; }
 }

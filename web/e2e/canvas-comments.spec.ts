@@ -293,6 +293,35 @@ test.describe('touch review on a canvas card', () => {
   })
 })
 
+test.describe('canvas comments on a tablet', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 744, height: 995 } })
+
+  test('shows inbox rows and the original comment above the reply field', async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      const thread: CanvasObject = { id: 'discussion', kind: 'thread', x: 120, y: 120, w: 24, h: 24,
+        messages: [{ name: 'Reviewer', text: 'Check the tablet layout.' }] }
+      const api = origin + '/api/boards/' + board.id
+      expect((await request.post(api, { data: { version: board.version, put: [thread] } })).ok()).toBe(true)
+      await page.goto(origin + '/boards/' + board.id)
+
+      await page.getByRole('button', { name: 'Thread 1', exact: true }).tap()
+      const discussion = page.getByRole('complementary', { name: 'Canvas thread #1' })
+      const comment = discussion.getByText('Check the tablet layout.')
+      await expect(comment).toBeInViewport({ ratio: 1 })
+      await expect(discussion.getByRole('textbox', { name: 'Reply' })).toBeInViewport({ ratio: 1 })
+      await discussion.getByRole('button', { name: 'Close thread' }).tap()
+
+      await page.getByRole('button', { name: 'Threads', exact: true }).tap()
+      const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
+      await expect(inbox.getByRole('searchbox', { name: 'Search threads' })).toBeInViewport({ ratio: 1 })
+      const row = inbox.getByRole('button', { name: 'Check the tablet layout.' })
+      await expect(row).toBeInViewport({ ratio: 1 })
+      await row.tap()
+      await expect(comment).toBeInViewport({ ratio: 1 })
+    })
+  })
+})
+
 test('keeps a canvas conversation in place when resolving and reopening', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const thread: CanvasObject = { id: 'discussion', kind: 'thread', x: 120, y: 120, w: 24, h: 24,
