@@ -539,3 +539,10 @@
     }
   }
 }
+
+@layer components {
+  .form-submission-resume {
+    right: max(22px, env(safe-area-inset-right));
+    bottom: max(84px, calc(64px + env(safe-area-inset-bottom)));
+  }
+}

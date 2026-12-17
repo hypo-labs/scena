@@ -1750,6 +1750,11 @@ test('form submission retries the approved attempt after a lost receipt and a ne
     const list = () => JSON.parse(review.cli('submissions', 'list', id, '--json')).submissions
     const queued = list()
     expect(queued).toHaveLength(1)
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await page.getByRole('button', { name: 'Resume response' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('could not confirm')
+    expect(posts).toHaveLength(1)
     writeFileSync(review.source, priorities.replace('RELEASE PLAN', 'UPDATED PLAN'))
     await expect(frame.getByText('UPDATED PLAN')).toBeVisible()
     await page.reload()
@@ -1921,8 +1926,14 @@ test('form submission discards an uncertain attempt only on explicit request', a
     await dialog.getByRole('button', { name: 'Send to agent' }).click()
     await expect(dialog.getByRole('alert')).toBeVisible()
     await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    const resume = page.getByRole('button', { name: 'Resume response' })
+    await expect(resume).toBeFocused()
+    await resume.click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
     await dialog.getByRole('button', { name: 'Discard retry' }).click()
-    await expect(frame.getByRole('status')).toContainText('Check the queue')
+    await expect(frame.getByRole('status')).toContainText('Check whether your agent received')
+    await expect(resume).toHaveCount(0)
     await page.reload()
     await prepareControls(page)
     await expect(dialog).toHaveCount(0)
@@ -2003,6 +2014,10 @@ test('form submission restores keyboard focus after Escape and confirmation', as
         await expect(frame.getByRole('status')).toContainText('Response saved')
         const done = dialog.getByRole('button', { name: 'Done' })
         await expect(done).toBeFocused()
+        await frame.locator('body').evaluate(async () => {
+          const bridge = (window as unknown as { scena: { submit: (form: unknown) => Promise<{ status: string }> } }).scena
+          await bridge.submit({ formId: 'second', values: { note: 'still busy' } })
+        })
         await page.waitForTimeout(550)
         await page.keyboard.press('Enter')
       }
@@ -2039,5 +2054,50 @@ test('form submission uses a mobile drawer and displays only labels for submitte
     await expect(dialog.getByRole('button', { name: 'Send to agent' })).toBeInViewport()
     await dialog.getByRole('button', { name: 'Edit' }).click()
     await expect(dialog).toHaveCount(0)
+  } finally { review.dispose() }
+})
+
+
+test('form submission desktop edits dismiss the frozen proposal before a new send', async ({ page }) => {
+  const review = openReview(priorities)
+  const posts: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('/submissions')) posts.push(request.postData()!)
+  })
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe')
+    const note = frame.getByLabel('Note')
+    const submit = frame.getByRole('button', { name: 'Review response' })
+    const dialog = formDialog(page)
+    await note.fill('First response')
+    await submit.click()
+    await expect(dialog.locator('dd')).toContainText(['First response'])
+    await note.click()
+    await page.keyboard.type(' revised')
+    await expect(dialog).toHaveCount(0)
+    expect(posts).toHaveLength(0)
+    await submit.click()
+    await expect(dialog.locator('dd')).toContainText(['First response revised'])
+    await dialog.getByRole('button', { name: 'Send to agent' }).click()
+    await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible()
+    expect(posts.map(post => JSON.parse(post).values.note)).toEqual(['First response revised'])
+  } finally { review.dispose() }
+})
+
+test('form submission distinguishes blank, whitespace and control characters', async ({ page }) => {
+  const review = openReview(priorities.replace("note: data.get('note'),",
+    "note: data.get('note'), whitespace: ' ', marker: 'U+202E', control: '\\u202e',"))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await page.frameLocator('iframe').getByRole('button', { name: 'Review response' }).click()
+    const fields = formDialog(page).locator('dd')
+    await expect(fields.nth(2)).toHaveText('Blank')
+    await expect(fields.nth(3).locator('mark')).toHaveText('U+0020')
+    await expect(fields.nth(4)).toHaveText('U+202E')
+    await expect(fields.nth(4).locator('mark')).toHaveCount(0)
+    await expect(fields.nth(5).locator('mark')).toHaveText('U+202E')
   } finally { review.dispose() }
 })

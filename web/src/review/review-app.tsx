@@ -218,7 +218,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const showIdentity = enabled && !session && !guest && !readOnly && !embedded?.shared &&
     !!review && identity.editing && view.page === 'closed' && !inspecting
   const canPick = canWrite && ready && review?.source_status === 'available' &&
-    !pending && !composer.pending && !composer.attempt && !submission.attempt
+    !pending && !composer.pending && !composer.attempt && !submission.open
   const isRangePick = !!validPick && 'kind' in validPick.target && validPick.target.kind === 'range'
   const canSelect = canPick && !showIdentity && !managingAccess && (!embedded || embedded.active || inspecting) &&
     (view.page === 'closed' || view.page === 'pick-draft' || (view.page === 'pick-replacement' && canManageThreads))
@@ -717,7 +717,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     if (embedded && event.key !== 'Escape' && event.target instanceof Element && event.target.closest('[data-ui]')) {
       event.stopPropagation()
     }
-    if (event.defaultPrevented || showIdentity || submission.attempt || managingAccess) return
+    if (event.defaultPrevented || showIdentity || submission.open || managingAccess) return
     if (activateSelection && event.key.toLowerCase() === 'm' && event.altKey &&
         (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.repeat && !event.nativeEvent.isComposing &&
         event.target instanceof Element && event.target.closest('[data-ui]') &&
@@ -780,7 +780,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           focusToolbar(true)
         }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
       </div>}
-      {author && <FormSubmissionDialog submission={submission} container={shell} />}
+      {author && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
           const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : expandButton.current)

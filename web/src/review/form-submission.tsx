@@ -41,7 +41,7 @@ type Attempt = {
   respond?: SubmissionProposal['respond']
   finalFocus?: SubmissionProposal['finalFocus']
   labels: Record<string, unknown>
-  phase: 'confirm' | 'sending' | 'retry' | 'saved' | 'changed'
+  phase: 'confirm' | 'sending' | 'retry' | 'paused' | 'saved' | 'changed'
   error?: string
 }
 
@@ -154,7 +154,16 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
   function dismiss(active: Attempt) {
     if (active.phase !== 'sending') finish(active, { status: active.phase === 'retry' ? 'unknown' : 'cancelled' })
   }
-  return { attempt, propose, reset, confirm, dismiss }
+  function close(active: Attempt) {
+    if (current.current !== active) return
+    if (active.phase === 'retry') update({ ...active, phase: 'paused' })
+    else dismiss(active)
+  }
+  function resume() {
+    const active = current.current
+    if (active?.phase === 'paused') update({ ...active, phase: 'retry' })
+  }
+  return { attempt, open: !!attempt && attempt.phase !== 'paused', propose, reset, confirm, dismiss, close, resume }
 }
 
 function readableLabel(name: string) {
@@ -165,24 +174,55 @@ function readableLabel(name: string) {
 function scalarValue(value: unknown) {
   if (typeof value === 'boolean') return <em>{value ? 'True' : 'False'}</em>
   if (typeof value === 'number') return <span className="tabular-nums">{value}</span>
-  const text = String(value).replace(/[\p{Cf}\p{Zl}\p{Zp}\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu,
-    char => '⟦U+' + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0') + '⟧')
-  return text.trim() ? <bdi dir="auto" className="whitespace-pre-wrap">{text}</bdi> : <em>Blank</em>
+  const text = String(value)
+  if (!text) return <em>Blank</em>
+  const controls = text.trim()
+    ? /([\p{Cf}\p{Zl}\p{Zp}\u0000-\u0008\u000b-\u001f\u007f-\u009f]+)/gu
+    : /(.+)/gsu
+  return <bdi dir="auto" className="whitespace-pre-wrap">{text.split(controls).map((part, index) =>
+    index % 2 ? <mark key={index} className="rounded-control bg-field px-1 font-mono text-xs text-muted">
+      {Array.from(part, char => 'U+' + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')).join(' ')}
+    </mark> : part)}</bdi>
 }
 
-export function FormSubmissionDialog({ submission, container }: {
+export function FormSubmissionDialog({ submission, container, frame, phone }: {
   submission: ReturnType<typeof useFormSubmission>
   container: RefObject<HTMLDivElement | null>
+  frame: RefObject<HTMLIFrameElement | null>
+  phone: boolean
 }) {
-  const { attempt, confirm, dismiss } = submission
+  const { attempt, confirm, dismiss, close, resume } = submission
   const popup = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const done = useRef<HTMLButtonElement>(null)
+  const resumeButton = useRef<HTMLButtonElement>(null)
   const phase = attempt?.phase
+  const desktopConfirm = !phone && phase === 'confirm'
+  useLayoutEffect(() => {
+    const confirming = attempt
+    if (!confirming || !desktopConfirm) return
+    // A click into the cross-origin preview blurs this window without bubbling.
+    let checkFocus: number | undefined
+    const onBlur = () => {
+      checkFocus = window.setTimeout(() => {
+        if (document.activeElement === frame.current) close(confirming)
+      })
+    }
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('blur', onBlur)
+      clearTimeout(checkFocus)
+    }
+  }, [attempt, close, desktopConfirm, frame])
   useLayoutEffect(() => {
     if (phase === 'saved' || phase === 'changed') done.current?.focus()
+    if (phase === 'paused') resumeButton.current?.focus()
   }, [phase])
   if (!attempt) return null
+  if (phase === 'paused') return <ReviewButton data-ui data-review-occluder ref={resumeButton} onClick={resume}
+    className="form-submission-resume absolute z-[5] border border-solid border-border bg-panel px-3 text-sm shadow-lift">
+    Resume response
+  </ReviewButton>
   const sending = phase === 'sending'
   const retry = phase === 'retry'
   const saved = phase === 'saved'
@@ -192,9 +232,10 @@ export function FormSubmissionDialog({ submission, container }: {
     retry ? 'Response unconfirmed' : 'Review your response'
   const description = saved ? 'Your local agent can pick this up the next time it checks for responses.' :
     changed ? 'Scena did not save this response. Check the latest preview before sending again.' :
-    retry ? 'Scena could not confirm delivery. Retry the same response or check the queue before submitting again.' :
+    retry ? 'Scena could not confirm delivery. You can retry without creating a duplicate.' :
     'Scena will save these answers on this device for your local agent.'
-  return <Dialog.Root open disablePointerDismissal onOpenChange={next => { if (!next && !retry) dismiss(attempt) }}>
+  return <Dialog.Root open modal={!desktopConfirm} disablePointerDismissal={!desktopConfirm}
+    onOpenChange={next => { if (!next) close(attempt) }}>
     <Dialog.Portal container={container} className="contents">
       <Dialog.Backdrop data-ui className="absolute inset-0 z-30 hidden bg-[var(--margin-scrim)] phone:block" />
       <Dialog.Popup data-ui ref={popup} initialFocus={heading} finalFocus={() => {
@@ -223,9 +264,9 @@ export function FormSubmissionDialog({ submission, container }: {
           {complete ? <Dialog.Close render={<ReviewButton ref={done} primary className="min-h-11 w-full" />}>
             {saved ? 'Done' : 'Back to form'}
           </Dialog.Close> : <>
-            <Dialog.Close disabled={sending} render={<ReviewButton className="min-h-11" />}
-              onClick={retry ? () => dismiss(attempt) : undefined}>
-              {retry ? 'Discard retry' : 'Edit'}
+            {retry && <ReviewButton className="min-h-11" onClick={() => dismiss(attempt)}>Discard retry</ReviewButton>}
+            <Dialog.Close disabled={sending} render={<ReviewButton className="min-h-11" />}>
+              {retry ? 'Close' : 'Edit'}
             </Dialog.Close>
             <ReviewButton primary focusableWhenDisabled disabled={sending} className="min-h-11 flex-1"
               onClick={() => void confirm(attempt)}>

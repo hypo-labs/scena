@@ -178,6 +178,7 @@ Use the same profile to open the review and read the response.
 
 1. Wait for **Ready**. Change the priority or budget and select **Review response**.
 2. Check the answers in the Scena panel. Select **Edit** to return to the form.
+   On desktop, you can also click the preview to return to the form.
 3. Select **Review response**, then **Send to agent**. When Scena shows
    **Response saved**, select **Done**. The response stays in the local queue
    until the agent processes it.
@@ -247,7 +248,8 @@ v0.11.0, which accepts only `formId` and `values`.
 Scena saves the approved request in the tab's session storage before sending.
 If storage fails, free space and try again or cancel. If the receipt gets
 lost, choose **Retry response**. Reloading the tab restores the prompt.
-A failed retry keeps the same attempt. **Discard retry** clears it and
+A failed retry keeps the same attempt. Select **Close** or press Escape to
+hide the panel. Select **Resume response** to reopen it. **Discard retry** clears it and
 returns `{ status: 'unknown' }` to the original preview if it's still open.
 Check the queue before starting a new attempt if you discard the retry or close the tab.
 
