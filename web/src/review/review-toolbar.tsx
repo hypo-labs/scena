@@ -2,7 +2,7 @@ import { Menu } from '@base-ui/react/menu'
 import { roleLabels } from '../access/hosted-api'
 import type { Role } from '../access/hosted-api'
 import type { HostedAccount } from '../access/hosted-app'
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
 import { menuItem, menuPopup } from '../ui/menu'
 import { buttonClass, Icon, IconButton } from '../ui/review-controls'
@@ -35,6 +35,7 @@ type ReviewToolbarProps = {
   onThreads: () => void
   onIdentity: () => void
   onInspect: () => void
+  selectionAction?: ReactNode
   onText: () => void
   onResume: () => void
 }
@@ -56,13 +57,15 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
                                 threadsButton, optionsButton, drawer, composing, openCount, canWrite, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
-                                onExpand, onThreads, onIdentity, onInspect, onText, onResume }: ReviewToolbarProps) {
+                                onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const { theme, automatic, choose } = useReviewTheme()
   const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const inspecting = bridge.mode !== 'browse'
-  const labelClass = embedded ? 'review-embedded-label' : hosted ? 'hidden min-[450px]:inline' : 'hidden min-[360px]:inline'
+  const labelClass = embedded ? 'review-embedded-label' : selectionAction ? 'hidden min-[550px]:inline' :
+    hosted ? 'hidden min-[450px]:inline' : 'hidden min-[360px]:inline'
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
   return <footer aria-label="Review controls" data-ui data-review-occluder data-reveal-boundary
+    data-selection-placement={selectionAction ? 'dock' : undefined}
     className="review-toolbar pointer-events-auto flex shrink-0 items-center text-[.875rem]">
     <div id={embedded?.toolsId ?? 'review-toolbar-tools'} className="review-toolbar-tools" inert={!expanded} aria-hidden={!expanded}>
       <div className="flex min-w-0 items-center gap-0.5 whitespace-nowrap [&>*]:max-w-none [&>*]:shrink-0">
@@ -70,9 +73,9 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
           <Icon name="gallery" />
         </a>}
-        <IconButton ref={inspectButton} icon="comment" label="Comment" tooltip={phone ? 'Comment' : undefined} aria-pressed={inspecting || composing}
+        <IconButton ref={inspectButton} icon="locate" label="Pick element" tooltip={phone ? 'Pick element' : undefined} aria-pressed={inspecting || composing}
           aria-busy={bridge.modePending} disabled={!canPick && !inspecting && !composing} className="min-[360px]:px-2" onClick={onInspect}>
-          <span className={labelClass}>Comment</span>
+          <span className={labelClass}>Pick element</span>
         </IconButton>
         {inspecting && <IconButton icon="text" label="Pick text" tooltip="Pick text"
           className="hidden touch:inline-flex" aria-busy={bridge.modePending}
@@ -119,8 +122,9 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
         </Menu.Root>
       </div>
     </div>
+    {selectionAction}
     <IconButton ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
-      onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'} className={expanded ? 'review-toolbar-toggle' :
+      onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'} className={expanded || selectionAction ? 'review-toolbar-toggle' :
         'h-11 w-12 items-end border-0 p-0 enabled:hover:bg-transparent enabled:active:bg-transparent focus-visible:outline-none ' +
         '[&>svg]:h-[18px] [&>svg]:w-[38px] [&>svg]:rounded-t-control [&>svg]:border [&>svg]:border-b-0 ' +
         '[&>svg]:border-solid [&>svg]:border-border [&>svg]:bg-panel [&>svg]:px-2.5 [&>svg]:text-muted ' +

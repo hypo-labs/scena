@@ -208,6 +208,15 @@
     padding: 3px;
   }
   .review-dock[data-expanded="true"] .review-toolbar::before { opacity: 1; }
+  .review-toolbar[data-selection-placement="dock"] {
+    max-width: calc(100% - 12px);
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 3px;
+  }
+  .review-toolbar[data-selection-placement="dock"]::before { opacity: 1; }
+  .review-toolbar[data-selection-placement="dock"] .review-toolbar-tools[aria-hidden="true"] { display: none; }
+  .review-toolbar[data-selection-placement="dock"] .review-toolbar-tools > div { flex-wrap: wrap; }
   .review-toolbar .review-toolbar-toggle {
     background-color: transparent;
     border-color: transparent;

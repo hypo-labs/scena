@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
 import type { PreviewBridge } from './use-preview-bridge'
 import type { Box } from './preview-protocol'
 import type { NumberedThread } from '../threads/thread-panel'
 import type { Thread } from '../review/use-review'
 import { threadTitle } from '../threads/comment-composer'
-import { Icon, ReviewButton } from '../ui/review-controls'
+import { ReviewButton } from '../ui/review-controls'
 
 export type PreviewSpace = { width: number, height: number, covers: Box[] }
 const pinSize = 44
@@ -31,13 +32,22 @@ function placePins(bridge: PreviewBridge, threads: NumberedThread[], space: Prev
   return placed
 }
 
-function placeSelection(box: Box, space: PreviewSpace): Box {
-  const [left, top, , height] = box
-  const x = Math.max(4, Math.min(left, space.width - selectionWidth - 4))
-  const candidates: Box[] = [[x, top + height + 5, selectionWidth, pinSize],
-    [x, top - pinSize - 5, selectionWidth, pinSize]]
-  return candidates.find(candidate => candidate[1] >= 4 && candidate[1] + pinSize <= space.height - 4 &&
-    !space.covers.some(cover => overlaps(candidate, cover))) ?? [x, 4, selectionWidth, pinSize]
+export function placeSelection(boxes: Box[], space: PreviewSpace) {
+  if (space.width < selectionWidth + 8) return
+  for (const box of [boxes.at(-1), boxes[0]]) {
+    if (!box) continue
+    const [left, top, width, height] = box
+    const x = Math.max(4, Math.min(left, space.width - selectionWidth - 4))
+    const candidates: Box[] = [
+      [x, top + height + 5, selectionWidth, pinSize],
+      [x, top - pinSize - 5, selectionWidth, pinSize],
+      [left + width + 5, top, selectionWidth, pinSize],
+    ]
+    const clear = candidates.find(candidate => candidate[0] + selectionWidth <= space.width - 4 &&
+      candidate[1] >= 4 && candidate[1] + pinSize <= space.height - 4 &&
+      !space.covers.some(cover => overlaps(candidate, cover)) && !boxes.some(box => overlaps(candidate, box)))
+    if (clear) return clear
+  }
 }
 
 type ArtifactPreviewProps = {
@@ -51,7 +61,7 @@ type ArtifactPreviewProps = {
   space: PreviewSpace
   scale: number
   showPins: boolean
-  selectionAction?: { kind: 'comment' | 'replacement', activate: () => void }
+  selectionAction?: { box: Box, button: ReactNode }
   onOpenThread: (thread: Thread, opener: HTMLButtonElement) => void
   onPinLost: () => void
 }
@@ -62,7 +72,6 @@ export function ArtifactPreview({ src, title = 'Artifact preview', inactive, bri
   const switching = bridge.modePending || (bridge.mode !== 'browse' && phase.state !== 'ready')
   const focusedPin = useRef<string | null>(null)
   const firstBox = highlight?.boxes[0]
-  const selectionBox = selectionAction && firstBox ? placeSelection(firstBox, space) : undefined
   const pinScale = 1 / Math.min(scale, 1)
   const pins = showPins ? placePins(bridge, threads, space, pinSize * pinScale) : []
 
@@ -97,13 +106,9 @@ export function ArtifactPreview({ src, title = 'Artifact preview', inactive, bri
           style={{ left: `clamp(0px, ${firstBox[0]}px, 100% - min(12rem, 65%))`, top: Math.max(0, firstBox[1] - 21) }}>
           {highlight.hint}</span>}
       </div>}
-    {selectionAction && selectionBox && <div data-ui className="absolute z-[3] w-[116px]"
-      style={{ left: selectionBox[0], top: selectionBox[1] }}>
-      <ReviewButton aria-label={selectionAction.kind === 'comment' ? 'Comment on selection' : undefined}
-        primary className="inline-flex items-center gap-1.5 px-3 text-[.875rem] shadow-lift"
-        onMouseDown={event => event.preventDefault()} onClick={selectionAction.activate}>
-        {selectionAction.kind === 'comment' ? <><Icon name="comment" />Comment</> : 'Use selection'}
-      </ReviewButton>
+    {selectionAction && <div data-ui data-selection-placement="context" className="absolute z-[3] w-[116px]"
+      style={{ left: selectionAction.box[0], top: selectionAction.box[1] }}>
+      {selectionAction.button}
     </div>}
     {!!pins.length && <div aria-label="Thread pins" className="pointer-events-none absolute inset-0 z-[2]">
       {pins.map(({ item, box: [left, top] }) => {

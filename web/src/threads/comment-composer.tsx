@@ -140,8 +140,9 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
           <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
           <span className="min-w-0">
             <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
-            <span>{target.quote || targetName(target)}</span>
+            <span className="whitespace-pre-wrap">{target.quote || targetName(target)}</span>
           </span>
+          {!readOnly && <ReviewButton aria-label="Change target" className="ml-auto shrink-0" onClick={onPick}>Change</ReviewButton>}
         </div>
         : <ReviewButton onClick={onPick}>Pick a target</ReviewButton>}
 
