@@ -60,6 +60,23 @@ async function openOnlyThread(page: Page) {
 
 const comment = 'Where do we check whether it is safe to switch traffic?'
 
+test('updates the review tab title when the artifact title changes', async ({ page }) => {
+  const html = '<!doctype html><title>Release notes</title><h1>Notes</h1>'
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await expect(page).toHaveTitle('Release notes · Scena')
+
+    writeFileSync(review.source, html.replace('Release notes', 'Updated notes'))
+    await expect(page).toHaveTitle('Updated notes · Scena')
+
+    writeFileSync(review.source, html.replace('<title>Release notes</title>', ''))
+    await expect(page).toHaveTitle('Untitled artifact · Scena')
+  } finally {
+    review.dispose()
+  }
+})
+
 test('traps focus in the display name dialog and returns it to the opening control', async ({ page }) => {
   const review = openReview(fixture)
   const dialog = page.getByRole('dialog', { name: 'Your display name' })

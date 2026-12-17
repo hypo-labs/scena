@@ -10,6 +10,7 @@ import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { useReviewTheme } from '../ui/review-theme'
+import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
 import { CanvasDock } from './canvas-dock'
@@ -64,6 +65,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [reviewReads] = useState(() => new BoardReviewSync<Snapshot>())
   const sync = useBoard(id, capture, session, onSessionEnded, () => reviewReads.revalidate())
   const { board } = sync
+  usePageTitle(board?.title.trim() || 'Canvas')
   const source = board?.objects ?? empty
   const canEdit = !capture && board?.role === 'editor'
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
