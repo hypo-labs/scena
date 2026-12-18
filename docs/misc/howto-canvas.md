@@ -47,7 +47,7 @@ Connect the source artifact to that destination on the board. The attribute work
 
 The explicit form `data-scena-navigate="id:DESTINATION_OBJECT_ID"` also works. Use it when the placement ID is `next`.
 
-You can still use regular JavaScript and controls inside each artifact. The presentation session keeps visited screens available for Back, while the editor previews have their own interaction state. Audio and video pause when you leave a screen. Start playback again from the artifact when you return.
+You can still use regular JavaScript and controls inside each artifact. The presentation session keeps visited screens available for Back, while the editor previews have their own interaction state. Document-level `<audio>` and `<video>` elements pause when you leave a screen. Start playback again from the artifact when you return.
 
 ## Try it locally
 
