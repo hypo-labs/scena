@@ -1,9 +1,41 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-11T05:01:44+00:00",
+  "generatedAt": "2026-12-18T01:25:54+00:00",
   "title": "Design System: Scena Margin",
   "extensions": {
     "colorMeta": {
+      "dot": {
+        "role": "neutral",
+        "displayName": "Dot"
+      },
+      "dark-dot": {
+        "role": "neutral",
+        "displayName": "Dark Dot"
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper"
+      },
+      "heading": {
+        "role": "neutral",
+        "displayName": "Heading"
+      },
+      "rust": {
+        "role": "accent",
+        "displayName": "Rust"
+      },
+      "dark-paper": {
+        "role": "neutral",
+        "displayName": "Dark Paper"
+      },
+      "dark-heading": {
+        "role": "neutral",
+        "displayName": "Dark Heading"
+      },
+      "dark-rust": {
+        "role": "accent",
+        "displayName": "Dark Rust"
+      },
       "frame": {
         "role": "neutral",
         "displayName": "Frame"
@@ -181,7 +213,7 @@
       "refersTo": "button",
       "description": "Toggles target picking in the artifact.",
       "html": "<button class=\"ds-button\" aria-label=\"Comment\" aria-pressed=\"false\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.55\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-message-square-plus\" aria-hidden=\"true\"><path d=\"M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z\"></path><path d=\"M12 8v6\"></path><path d=\"M9 11h6\"></path></svg></button>",
-      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#35231b); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#ecdece); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; }"
+      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#382820); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#e7e1d8); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; }"
     },
     {
       "name": "Primary button",
@@ -189,7 +221,7 @@
       "refersTo": "button-primary",
       "description": "Posts a comment or reply.",
       "html": "<button class=\"ds-button ds-primary\">Post reply</button>",
-      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#35231b); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#ecdece); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } .ds-primary, .ds-primary:enabled:hover { padding-inline:16px; color:var(--margin-on-action,#fff8ed); background:var(--margin-action,#593628); } .ds-primary:disabled { color:var(--margin-muted,#715748); background:var(--margin-active,#ecdece); }"
+      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#382820); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#e7e1d8); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } .ds-primary, .ds-primary:enabled:hover { padding-inline:16px; color:var(--margin-on-action,#fffaf4); background:var(--margin-action,#593628); } .ds-primary:disabled { color:var(--margin-muted,#705e52); background:var(--margin-active,#e7e1d8); }"
     },
     {
       "name": "Comment field",
@@ -197,7 +229,7 @@
       "refersTo": "comment-field",
       "description": "Holds the draft comment or reply.",
       "html": "<textarea class=\"ds-field\" aria-label=\"Reply\" placeholder=\"Write a reply…\"></textarea>",
-      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#35231b); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#ecdece); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } .ds-field { width:100%; min-height:68px; padding:8px 10px; border:1px solid var(--margin-field-border,#a78a74); border-radius:9px; background:var(--margin-field,#fffbf5); color:var(--margin-text,#35231b); font:1rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-field::placeholder { color:var(--margin-muted,#715748); opacity:1; }"
+      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#382820); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#e7e1d8); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } .ds-field { width:100%; min-height:68px; padding:8px 10px; border:1px solid var(--margin-field-border,#96887c); border-radius:9px; background:var(--margin-field,#ffffff); color:var(--margin-text,#382820); font:1rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-field::placeholder { color:var(--margin-muted,#705e52); opacity:1; }"
     },
     {
       "name": "Review toolbar",
@@ -205,7 +237,7 @@
       "refersTo": "review-toolbar",
       "description": "Groups Inspect, Threads, and the collapse handle.",
       "html": "<div class=\"ds-toolbar\" role=\"group\" aria-label=\"Review controls\"><button class=\"ds-button\">Comment</button><button class=\"ds-button\" aria-pressed=\"true\">Threads 2</button></div>",
-      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#35231b); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#ecdece); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } .ds-toolbar { display:inline-flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--margin-border,#d9c6b5); border-radius:10px; background:var(--margin-panel,#f7efe2); box-shadow:0 4px 14px #21171126; }"
+      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#382820); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#e7e1d8); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } .ds-toolbar { display:inline-flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--margin-border,#ded9d0); border-radius:10px; background:var(--margin-panel,#f6f4ef); box-shadow:0 4px 14px #21171126; }"
     },
     {
       "name": "Thread panel",
@@ -213,11 +245,11 @@
       "refersTo": "thread-panel",
       "description": "Shows a conversation beside the artifact in desktop reviews.",
       "html": "<section class=\"ds-inbox\" aria-label=\"Thread 2\"><h2>Thread #2</h2><p>Pause writes for 30 seconds while the final sync runs.</p></section>",
-      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#35231b); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#ecdece); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } .ds-inbox { padding:17px 24px; border:1px solid var(--margin-border,#d9c6b5); border-radius:13px; background:var(--margin-panel,#f7efe2); color:var(--margin-text,#35231b); font:1rem/1.5 \"Instrument Sans\",system-ui,sans-serif; } .ds-inbox h2 { margin:0 0 16px; font:550 2.125rem/1.05 Fraunces,Georgia,serif; font-variation-settings:\"SOFT\" 85,\"WONK\" 1; letter-spacing:-.025em; } .ds-inbox p { margin:8px 0 0; padding:10px 12px; border:1px solid var(--margin-border,#d9c6b5); border-radius:9px; background:var(--margin-active,#ecdece); font-size:.875rem; }"
+      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; min-width:44px; min-height:44px; padding:0 9px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#382820); background:transparent; font:600 .875rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-button:enabled:hover, .ds-button[aria-pressed=true] { background:var(--margin-active,#e7e1d8); } .ds-button:focus-visible, .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } .ds-inbox { padding:17px 24px; border:1px solid var(--margin-border,#ded9d0); border-radius:13px; background:var(--margin-panel,#f6f4ef); color:var(--margin-text,#382820); font:1rem/1.5 \"Instrument Sans\",system-ui,sans-serif; } .ds-inbox h2 { margin:0 0 16px; font:550 2.125rem/1.05 Fraunces,Georgia,serif; font-variation-settings:\"SOFT\" 85,\"WONK\" 1; letter-spacing:-.025em; } .ds-inbox p { margin:8px 0 0; padding:10px 12px; border:1px solid var(--margin-border,#ded9d0); border-radius:9px; background:var(--margin-active,#e7e1d8); font-size:.875rem; }"
     }
   ],
   "narrative": {
-    "overview": "Margin places a Cream or Roast review panel beside the artifact on desktop. Narrow screens open a modal bottom drawer. Blue marks the Inspect overlay in either theme.",
+    "overview": "Papel uses off-white surfaces and espresso controls in light mode, warm graphite and peach in dark mode. Automatic follows the device. The artifact keeps its own colors.",
     "dos": [
       "Do let the artifact choose its own theme.",
       "Do verify focus and selection against light, dark, and visually dense artifacts."

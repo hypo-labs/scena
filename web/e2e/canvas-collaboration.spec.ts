@@ -381,6 +381,8 @@ test('lets a keyboard user adjust an area and cancel without queuing feedback', 
     const api = origin + '/api/boards/' + board.id
     await page.goto(origin + '/boards/' + board.id)
     const action = page.getByRole('button', { name: 'Comment area', exact: true })
+    await expect(action).toHaveText('')
+    await expect(action.locator('svg')).toBeVisible()
     await action.press('Enter')
     const picker = page.getByRole('group', { name: 'Select an area' })
     await expect(picker).toBeFocused()

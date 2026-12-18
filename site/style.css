@@ -2,10 +2,6 @@
   box-sizing: border-box;
 }
 :root {
-  --ink: #48291f;
-  --paper: #faf3e7;
-  --accent: #b24721;
-  --line: #d9c9b7;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   color: var(--ink);
   background: var(--paper);
@@ -13,7 +9,7 @@
     16px "DM Sans",
     sans-serif;
   scroll-behavior: smooth;
-  scrollbar-color: #ac826a var(--paper);
+  scrollbar-color: var(--muted) var(--paper);
 }
 body,
 h1,
@@ -98,7 +94,7 @@ nav {
   gap: clamp(16px, 2.1vw, 36px);
 }
 header div {
-  gap: 25px;
+  gap: 14px;
 }
 header div > a:first-child {
   font-size: 20px;
@@ -106,8 +102,8 @@ header div > a:first-child {
 .btn,
 .actions button {
   display: inline-flex;
-  background: #502e22;
-  color: #fff7ea;
+  background: var(--action);
+  color: var(--on-action);
   border-radius: 100px;
   gap: 11px;
   padding: 0 24px;
@@ -116,8 +112,8 @@ header div > a:first-child {
   font-weight: 650;
 }
 .btn:hover {
-  background: #733c25;
-  color: white;
+  background: light-dark(#48291d, #f6c5a8);
+  color: var(--on-action);
   transform: translateY(-2px);
 }
 header .btn {
@@ -196,7 +192,7 @@ em {
 p {
   font-size: 18px;
   line-height: 1.55;
-  color: #715448;
+  color: var(--muted);
   text-wrap: pretty;
 }
 .hero > p {
@@ -209,12 +205,12 @@ p {
   margin: 27px auto 44px;
 }
 .actions button {
-  background: #fff9ef77;
-  border: 1px solid #bea695;
+  background: var(--surface);
+  border: 1px solid var(--line);
   color: var(--ink);
 }
 .actions button:hover {
-  background: #f0dfcc;
+  background: var(--tint);
 }
 .actions button i {
   font-size: 14px;
@@ -222,7 +218,7 @@ p {
 #demo {
   margin: 0 auto 76px;
   width: min(80%, 1080px);
-  background: #fffcf5;
+  background: var(--surface);
   border-radius: 19px;
   box-shadow:
     0 26px 55px -17px #50291540,
@@ -365,7 +361,7 @@ p {
 .reply,
 .publish,
 .level {
-  background: #fffcf5;
+  background: var(--surface);
   color: var(--ink);
   padding: 19px;
   border-radius: 14px;
@@ -387,7 +383,7 @@ p {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #ac3e1d;
+  color: var(--accent);
   font-weight: 700;
 }
 .stage strong,
@@ -399,6 +395,7 @@ strong b {
   display: grid;
   place-items: center;
   background: #e7b190;
+  color: #382820;
   border-radius: 50%;
   width: 30px;
   height: 30px;
@@ -417,7 +414,7 @@ strong b {
 .prompt code,
 .publish code {
   display: block;
-  color: #91502f;
+  color: var(--muted);
 }
 .publish code {
   margin-bottom: 16px;
@@ -498,7 +495,7 @@ strong b {
 #steps button {
   font-size: 14px;
   font-weight: 600;
-  color: #836758;
+  color: var(--muted);
   position: relative;
 }
 #steps button[aria-pressed="true"] {
@@ -536,7 +533,7 @@ section p {
 }
 .actions button span {
   font: 13px Plex, monospace;
-  color: #715448;
+  color: var(--muted);
 }
 .link {
   display: inline-flex;
@@ -545,6 +542,7 @@ section p {
   border-bottom: 1px solid;
   padding-bottom: 5px;
 }
+.flow .brand { display: inline-block; }
 .flow {
   margin: 54px auto 36px;
   max-width: 950px;
@@ -596,10 +594,10 @@ section p {
     transform: translateY(12px);
   }
 }
-.dark,
+.dark:not(.icon),
 footer {
   background: #291a14;
-  color: var(--paper);
+  color: #f5ebe2;
 }
 .dark p {
   color: #decab9;
@@ -629,7 +627,7 @@ footer a:hover {
   align-items: center;
   gap: 15px;
   padding: 15px;
-  background: #fff8eb;
+  background: var(--surface);
   color: var(--ink);
   outline: 2px solid #62baff;
   outline-offset: 6px;
@@ -695,7 +693,7 @@ hr {
   max-width: 42ch;
   font-size: 14px;
   line-height: 1.55;
-  color: #715448;
+  color: var(--muted);
 }
 .setup-extra code {
   font: 0.94em Plex, monospace;
@@ -783,7 +781,7 @@ hr {
   height: 36px;
   padding-inline: 10px;
   font-size: 13px;
-  color: var(--paper);
+  color: #f5ebe2;
   border: 1px solid #ffffff40;
 }
 .instruction .copied {
@@ -1347,7 +1345,7 @@ main {
 .last {
   position: relative;
   background: #291a14;
-  color: var(--paper);
+  color: #f5ebe2;
   text-align: center;
   overflow: hidden;
   padding: 105px 0;
@@ -1419,13 +1417,19 @@ footer {
     gap: 18px;
   }
 }
+@media (min-width: 781px) and (max-width: 1120px) {
+  header nav {
+    position: static;
+    transform: none;
+    gap: 14px;
+  }
+}
 @media (max-width: 885px) and (min-width: 781px) {
   header div > a:first-child {
     display: none;
   }
   header nav {
     gap: 10px;
-    left: 48%;
   }
   header .btn {
     font-size: 13px;
@@ -1436,6 +1440,12 @@ footer {
 header img,
 footer img {
   height: auto;
+}
+@media (max-width: 400px) {
+  header div { gap: 5px; }
+  header .btn { padding-inline: 9px; }
+  header .btn i { display: none; }
+  header img { width: 92px; }
 }
 @media (scripting: none) {
   .silk,
@@ -1606,6 +1616,6 @@ footer img {
 #demo:is(:fullscreen, .wide) .bar {
   position: sticky;
   top: 0;
-  background: #fffcf5;
+  background: var(--surface);
   z-index: 2;
 }

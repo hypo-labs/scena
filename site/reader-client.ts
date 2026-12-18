@@ -1,15 +1,6 @@
+import "./theme.ts";
 import { copyText } from "./clipboard.ts";
-const theme = document.querySelector("select")!;
 const root = document.documentElement;
-theme.value = root.dataset.theme || "system";
-theme.onchange = () => {
-  root.dataset.theme = theme.value;
-  try {
-    localStorage.setItem("scena-theme", theme.value);
-  } catch {
-    // Private browsing can restrict storage.
-  }
-};
 
 const small = matchMedia("(max-width:66rem)");
 const menus = document.querySelectorAll("details");

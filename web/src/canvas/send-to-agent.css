@@ -141,7 +141,6 @@
 
 .canvas-app .canvas-comment-area[aria-expanded=true] { background: var(--margin-hover); }
 
-@media (max-width: 900px) { .canvas-comment-area span { display: none; } }
 @media (max-width: 850px), (max-height: 500px) {
   .canvas-discussion.inbox-drawer[data-above] {
     inset: calc(var(--canvas-bar-height) + 12px) 0 auto;

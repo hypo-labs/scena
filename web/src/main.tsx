@@ -15,7 +15,7 @@ const board = location.pathname.match(/^\/boards\/([a-f0-9-]+)$/)?.[1]
 // session and a browser CSRF token are only needed for interactive editing.
 const capture = board && new URLSearchParams(location.search).get('capture') === '1'
 createRoot(document.getElementById('root')!).render(
-  <ReviewTheme automatic={authenticated}>
+  <ReviewTheme>
     {authenticated && !capture ? <HostedApp review={isReview} board={board} /> :
       board ? <CanvasApp id={board} /> : isReview ? <ReviewApp /> : <CatalogApp />}
   </ReviewTheme>,

@@ -6,7 +6,7 @@ import type { ReactNode, RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
 import { menuItem, menuPopup } from '../ui/menu'
 import { buttonClass, Icon, IconButton } from '../ui/review-controls'
-import { useReviewTheme } from '../ui/review-theme'
+import { ThemeOptions } from '../ui/review-theme'
 import { guest } from './guest-access'
 import { hosted, readOnly } from './use-review'
 import type { Snapshot } from './use-review'
@@ -58,8 +58,6 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                                 threadsButton, optionsButton, drawer, composing, openCount, canWrite, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
                                 onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
-  const { theme, automatic, choose } = useReviewTheme()
-  const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const inspecting = bridge.mode !== 'browse'
   const labelClass = embedded ? 'review-embedded-label' : selectionAction ? 'hidden min-[550px]:inline' :
     hosted ? 'hidden min-[450px]:inline' : 'hidden min-[360px]:inline'
@@ -98,9 +96,8 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                   {role && <span>{roleLabels[role]}</span>}
                 </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{readOnly ? 'Read-only access' : 'Reviewer access'}</div>}
                 {canManageAccess && <Menu.Item className={menuItem} onClick={onAccess}>Manage access</Menu.Item>}
-                {!automatic && <Menu.Item className={menuItem} onClick={() => choose(nextTheme)}>
-                  {nextTheme === 'dark' ? 'Dark controls' : 'Light controls'}
-                </Menu.Item>}
+                <ThemeOptions />
+                <Menu.Separator className="my-1 h-px bg-border" />
                 {!account && !guest && !readOnly && !embedded?.readonly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
                 {hosted && <Menu.Item className={menuItem} onClick={() => {
                   location.href = (embedded ? '/api/reviews/' + encodeURIComponent(embedded.review) : '/api' + location.pathname) + '/export'

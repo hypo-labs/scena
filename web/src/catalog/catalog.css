@@ -48,7 +48,7 @@
     gap: 32px 26px;
     padding-top: 24px;
   }
-  .catalog-sheet iframe { transform: scale(var(--sheet-scale, 0)); }
+  .catalog-sheet iframe { color-scheme: light dark; transform: scale(var(--sheet-scale, 0)); }
   .catalog-sheet::after {
     content: "";
     position: absolute;

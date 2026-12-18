@@ -16,7 +16,9 @@ During a temporary outage, the catalog keeps the last list it loaded. Select **T
 
 The artifact fills the viewport. Select the small chevron at the bottom to show **Pick element**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
 
-Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers the name and controls theme for this browser and review origin. Authenticated reviews use your account and follow the system theme. The artifact keeps its own appearance.
+Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers your name in this browser for the current origin. Authenticated reviews use your account.
+
+Choose **Color theme** in the catalog or canvas header. In a review, open **Preview options**. **Automatic** follows the system as it changes. Choose **Light** or **Dark** to keep the controls in one mode. Scena saves this choice in your browser for the current origin. The artifact keeps its own appearance.
 
 If you close the preview, select **Open preview** beside the status message. If the preview stops responding, select **Retry preview**. Both actions reload the artifact in the current review.
 

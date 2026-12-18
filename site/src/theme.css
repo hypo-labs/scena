@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#faf9f6, #211e1b);
+  --surface: light-dark(#f6f4ef, #2e2925);
+  --field: light-dark(#fff, #231f1c);
+  --line: light-dark(#ded9d0, #50463f);
+  --ink: light-dark(#382820, #f5ebe2);
+  --muted: light-dark(#705e52, #cdbfb2);
+  --accent: light-dark(#ae421e, #f1b18d);
+  --action: light-dark(#593628, #f1b18d);
+  --on-action: light-dark(#fffaf4, #321d13);
+  --tint: light-dark(#e7e1d8, #443c36);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+.brand img {
+  display: block;
+}
+.brand img + img,
+:root[data-theme="dark"] .brand img:first-child {
+  display: none;
+}
+:root[data-theme="dark"] .brand img + img {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .brand img:first-child {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .brand img + img {
+    display: block;
+  }
+}
+.theme {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  gap: 4px;
+  height: 40px;
+}
+.theme select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.theme svg:not(.down) {
+  display: none;
+}
+.theme:has(option:checked[value="light"]) .light,
+.theme:has(option:checked[value="dark"]) .dark,
+.theme:has(option:checked[value="system"]) .system {
+  display: block;
+}
+.theme:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.theme:hover {
+  color: var(--accent);
+}
+.theme .down {
+  width: 15px;
+}

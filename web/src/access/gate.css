@@ -32,15 +32,15 @@
   /* The server-rendered gates use the system palette without loading the SPA. */
   :root:not([data-theme]) .access-gate {
     color-scheme: light dark;
-    --access-paper: light-dark(#faf3e7, #211711);
-    --access-heading: light-dark(#48291f, #f7efe2);
-    --access-rust: light-dark(#ae421e, #ffa478);
-    --access-muted: light-dark(#715748, #cbb3a0);
-    --access-field: light-dark(#fffbf5, #231811);
-    --access-rule: light-dark(#d9c6b5, #49372c);
-    --access-action: light-dark(#593628, #f1c8a4);
-    --access-on-action: light-dark(#fff8ed, #352117);
-    --access-hover: light-dark(#f0e5d6, #35251c);
+    --access-paper: light-dark(#faf9f6, #211e1b);
+    --access-heading: light-dark(#382820, #f5ebe2);
+    --access-rust: light-dark(#ae421e, #f1b18d);
+    --access-muted: light-dark(#705e52, #cdbfb2);
+    --access-field: light-dark(#ffffff, #231f1c);
+    --access-rule: light-dark(#ded9d0, #50463f);
+    --access-action: light-dark(#593628, #f1b18d);
+    --access-on-action: light-dark(#fffaf4, #321d13);
+    --access-hover: light-dark(#eeeae3, #3a3430);
   }
 
   .access-gate-content {
