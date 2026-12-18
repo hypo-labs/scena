@@ -78,7 +78,12 @@ pub(super) async fn expose(
         .name
         .as_ref()
         .map_or_else(|| ip_url.clone(), |name| format!("http://{name}{path}"));
-    Json(serde_json::json!({"url":url,"ip_url":ip_url})).into_response()
+    let dns_url = link
+        .node
+        .name
+        .as_ref()
+        .map(|name| format!("http://{name}{path}"));
+    Json(serde_json::json!({"url":url,"ip_url":ip_url,"dns_url":dns_url})).into_response()
 }
 
 async fn snapshot(app: &App, id: &str) -> Result<db::Snapshot, StoreError> {

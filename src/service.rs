@@ -649,13 +649,16 @@ async fn review(
             {
                 return error.into_response();
             }
-            let access = if let Some(Extension(role)) = shared {
-                board_reviews::shared_deletion(role, &headers, &id)
-            } else if can_write(&app, &id, &headers)
+            let local_write = can_write(&app, &id, &headers)
                 || query.board.is_some_and(|board| {
                     can_write(&app, &format!("board-author/{board}"), &headers)
-                })
-            {
+                });
+            if shared.is_none() {
+                review.local_write = Some(local_write);
+            }
+            let access = if let Some(Extension(role)) = shared {
+                board_reviews::shared_deletion(role, &headers, &id)
+            } else if local_write {
                 ThreadDeletion::local_author()
             } else {
                 ThreadDeletion::default()

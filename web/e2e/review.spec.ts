@@ -785,8 +785,15 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
   const reader = await browser.newPage()
   try {
     const id = new URL(review.launcher).pathname.split('/').at(-1)!.replace(/\.html$/, '')
-    const readUrl: string = JSON.parse(review.cli('tailnet', id)).ip_url
-    const authorUrl: string = JSON.parse(review.cli('tailnet', id, '--write')).ip_url
+    const read = JSON.parse(review.cli('tailnet', id))
+    const author = JSON.parse(review.cli('tailnet', id, '--write'))
+    expect(read.browser_url).toBe(read.dns_url ?? read.ip_url)
+    expect(author.browser_url).toBe(author.dns_url ?? author.ip_url)
+    expect(new URL(author.browser_url).hash).toBe(new URL(author.ip_url).hash)
+    expect(read.browser_access.artifact_comment).toBe(false)
+    expect(author.browser_access.artifact_comment).toBe(true)
+    const readUrl: string = read.ip_url
+    const authorUrl: string = author.ip_url
     expect(authorUrl.split('#')[0]).toBe(readUrl)
     expect(new URL(readUrl).hash).toBe('')
 
@@ -2182,6 +2189,85 @@ test('form submission keeps a copyable response in standalone HTML and a reader 
     await frame.getByRole('button').click()
     await expect(frame.getByRole('status')).toContainText('Copy the response')
     await expect(formDialog(page)).toHaveCount(0)
+  } finally { review.dispose() }
+})
+
+test('local comment access follows the private launcher and rejects stale credentials', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    const { review_url, browser_url } = JSON.parse(review.cli('open', '--no-browser', '--json', review.source))
+    for (const url of [review_url, review_url + '#' + '0'.repeat(64)]) {
+      await page.goto(url)
+      await prepareControls(page)
+      await expect(page.getByText('Read-only comments.', { exact: false })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+    }
+    await page.goto(browser_url)
+    await prepareControls(page)
+    await expect(page.getByText('Read-only comments.', { exact: false })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeEnabled()
+  } finally { review.dispose() }
+})
+
+test('local canvas can draw without its launcher and comment on HTML with it', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    const created = JSON.parse(review.cli('board', 'create', 'Local author access'))
+    const { id, board_url } = created
+    expect(created.browser_url).toBe(created.launcher_url)
+    const { object_id } = JSON.parse(review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0', '--width', '700'))
+    const { browser_url } = JSON.parse(review.cli('board', 'open', id, '--no-browser'))
+    await page.setViewportSize({ width: 1280, height: 900 })
+    for (const url of [board_url, board_url + '#' + '0'.repeat(64)]) {
+      await page.goto(url)
+      const card = page.locator(`[data-object="${object_id}"]`)
+      await expect(card.locator('iframe')).toBeVisible()
+      await expect(page.getByText('Canvas editing and comments are available.', { exact: false })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Freehand', exact: true })).toBeEnabled()
+      await expect(card.getByRole('button', { name: 'Comment on artifact' })).toBeDisabled()
+    }
+    await page.goto(browser_url)
+    const card = page.locator(`[data-object="${object_id}"]`)
+    const comment = card.getByRole('button', { name: 'Comment on artifact' })
+    await expect(comment).toBeEnabled()
+    await expect(page.getByText('Canvas editing and comments are available.', { exact: false })).toHaveCount(0)
+    await comment.click()
+    await expect(card.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  } finally { review.dispose() }
+})
+
+test('peer board open returns usable viewer, commenter and editor links', async ({ browser }) => {
+  test.skip(process.env.SCENA_TEST_TAILNET !== '1', 'Requires a connected Tailscale node')
+  const review = openReview(fixture)
+  try {
+    const { id } = JSON.parse(review.cli('board', 'create', 'Shared author access'))
+    const { object_id } = JSON.parse(review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0', '--width', '700'))
+    for (const role of ['viewer', 'commenter', 'editor']) {
+      const shared = JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', role))
+      expect(shared.browser_url).toBe(shared.dns_url ?? shared.ip_url)
+      expect(shared.browser_access.role).toBe(role)
+      const opened = JSON.parse(execFileSync(binary, ['board', 'open', id, '--no-browser'], {
+        encoding: 'utf8', env: { ...process.env, SCENA_PROFILE: review.profile, SCENA_BOARD_LINK: shared.ip_url },
+      }))
+      expect(opened.browser_url).toBe(shared.ip_url)
+      expect(opened.board_url).toBe(opened.browser_url)
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+      try {
+        await page.goto(opened.browser_url)
+        const card = page.locator(`[data-object="${object_id}"]`)
+        await expect(card.locator('iframe')).toBeVisible()
+        const draw = page.getByRole('button', { name: 'Freehand', exact: true })
+        if (role === 'editor') await expect(draw).toBeEnabled()
+        else await expect(draw).toBeDisabled()
+        const comment = card.getByRole('button', { name: 'Comment on artifact' })
+        if (role === 'viewer') await expect(comment).toHaveCount(0)
+        else {
+          await expect(comment).toBeEnabled()
+          await comment.click()
+          await expect(card.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-pressed', 'true')
+        }
+      } finally { await page.close() }
+    }
   } finally { review.dispose() }
 })
 

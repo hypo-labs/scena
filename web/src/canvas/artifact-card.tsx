@@ -94,7 +94,6 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const actionMenu = useRef<HTMLButtonElement>(null)
   const observations = useRef<((data: unknown) => void) | null>(null)
   const headers = useCallback(() => boardReviewHeaders(boardId, object.review ?? ''), [boardId, object.review])
-  const authorized = !local || !!headers().Authorization
   const inView = !focusMode && clipped !== null && intersects(clipped ?? bounds, viewport)
   const showPreview = capture || active || visited || inView
   useLayoutEffect(() => {
@@ -106,6 +105,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
     readKey: capture && authenticated ? 'capture:' + object.id : object.review ?? '',
   })
   const review = state.review
+  const authorized = !local || (review?.local_write ?? !!headers().Authorization)
   const phase = !showPreview ? 'deferred' : status.phase
   const reportSnapshot = useEffectEvent(() => {
     if (!capture) onSnapshot(object.id, state.access || state.connection ? undefined : review)
@@ -159,7 +159,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
     if (!restoreCardFocus(interact.current)) onFallbackFocus()
   })
   const actions = [
-    ...(onComment ? [{ id: 'comment', label: 'Comment on artifact', Icon: MessageSquarePlus, disabled: !allowed || !ready, run: onComment }] : []),
+    ...(onComment ? [{ id: 'comment', label: 'Comment on artifact', Icon: MessageSquarePlus, disabled: !canComment || !ready, run: onComment }] : []),
     { id: 'interact', label: previewLabel, Icon: MousePointerClick, disabled: !ready, run: togglePreview, pressed: active, ref: interact },
     { id: 'focus', label: 'Focus artifact', Icon: Maximize2, disabled: !ready, run: focusArtifact, ref: focusButton },
   ]

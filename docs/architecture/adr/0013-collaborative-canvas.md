@@ -32,7 +32,12 @@ Scoped links and captures show a placeholder because their permissions cover onl
 
 A frame owns a coordinate system and clips its children. A group changes selection and movement without introducing a clipping boundary. An image placement carries a digest. The board stores the bytes once, outside its object snapshot. Removing or replacing a placement leaves an undo window. Requests retain their captured image dependencies.
 
-The card mounts the same review surface as an individual review. Element anchors, quotes, replies and lifecycle events belong to the original review. Canvas pins use the same conversation components with board coordinates and board permissions. The local launcher proves the owner's identity and places a board capability in the URL fragment. The browser clears the fragment and keeps the capability in tab storage. Embedded writes check both authorization and current placement. Scoped Tailnet links retain their role. Authenticated review permissions remain independent.
+The card mounts the same review surface as an individual review. Element anchors, quotes, replies and lifecycle events belong to the original review. Canvas pins use the same conversation components with board coordinates and board permissions. The local launcher proves the owner's identity and places a board capability in the URL fragment. The browser clears the fragment and keeps the capability in tab storage. Embedded writes check both authorization and current placement. Scoped Tailnet links retain their role. Authenticated review permissions remain independent. CLI board creation and
+opening return a private launcher as the local author browser link. The plain
+local board URL permits canvas edits and discussions. Embedded HTML review
+writes require the local author capability. Scoped peer opening returns the
+full link with the peer credential and role. The browser checks write access
+from the server's snapshot before enabling HTML comment controls.
 
 The browser checks a digest of the selected context before submission. The server recomputes the digest in the write transaction, including the HTML revisions. This lets unrelated edits proceed without silently replacing the requested content. CLI clients can still require an exact board version.
 

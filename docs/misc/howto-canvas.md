@@ -66,7 +66,13 @@ scena board open "$board"
 
 You should see the file at 640 and 375 pixels wide, with a note below the narrow preview. Save a change to the file and check both previews. Run `scena open "$file"` to work in the individual review.
 
-Use `scena board list` to recover an ID. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
+Use `scena board list` to recover an ID. For local HTML comments and agent requests,
+use `scena board open "$board"`. With `--no-browser`, open the private `browser_url`
+on the same machine. Both `board create` and `board open` return it as the
+`launcher_url`. The plain `board_url` lets you arrange objects and discuss the
+canvas. It carries no HTML author credential. `board_url_access` describes the
+plain link, and `browser_access` describes the link to open. See the
+[browser link fields](howto-local-review.md#browser-link-fields).
 
 ## Put a canvas inside another canvas
 
@@ -180,18 +186,41 @@ For an agent session, use the same profile and board across commands.
 
 ```sh
 export SCENA_BOARD_SESSION=$(scena board join "$board" --name Codex | jq -r .session)
+scena board join "$board" --session "$SCENA_BOARD_SESSION" --follow &
+heartbeat=$!
 scena board focus "$board" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking layout'
 scena board select "$board" "$SCENA_BOARD_SESSION" "$first"
 scena board inspect "$board" --object "$first" -o layout.png
+kill -INT "$heartbeat"
+wait "$heartbeat"
 scena board leave "$board" "$SCENA_BOARD_SESSION"
 unset SCENA_BOARD_SESSION
 ```
 
 A spinning ring marks active work. The label comes from the agent's last reported step. Use `--activity ''` with the current coordinates to clear it. After 45 seconds without an update the activity expires, even if a worker keeps the agent connected.
 
-An idle presence expires after 15 seconds. Use `scena board join "$board" --session "$SCENA_BOARD_SESSION" --follow` in a second terminal to keep it alive. Use `scena board watch "$board" --follow` for saved board changes. The file watcher handles HTML revisions separately.
+Presence expires after 15 seconds without a heartbeat. `board join --follow`
+sends a heartbeat every five seconds. Use the same session UUID and profile on
+every tool call, even if the agent runs each command in a fresh shell. A queue
+dispatcher publishes its own `agent_session` and maintains its heartbeat. Use
+that session while responding to dispatched work. `scena board watch "$board"
+--follow` tracks saved board changes. The file watcher handles HTML revisions
+separately.
 
-For a local board on Tailscale, run `scena board share "$board" --tailnet --role commenter`. Choose `viewer`, `commenter` or `editor`. Send the full link privately. The fragment grants access. A peer can set `SCENA_BOARD_LINK` to the link and use the same board commands. Keep it out of shell history. Unset it before switching servers. A peer can reuse reviews already attached to the board. The owner's local catalog stays private. Run `scena stop` to stop all links in that profile.
+For an author who wants to draw or arrange objects on another Tailnet device,
+run `scena board share "$board" --tailnet --role editor`. Use `commenter` for
+guest feedback and `viewer` for reading (the CLI default). The command returns
+`browser_url` (also `url`), `ip_url` and `browser_access` with the role and
+capabilities. Open the full link with its fragment. If DNS fails, open `ip_url`.
+The address bar loses the fragment after the browser stores the credential.
+
+A peer can set `SCENA_BOARD_LINK` to the full link and use the scoped board
+commands. `board open --no-browser` returns a full `browser_url` and `board_url`
+with the peer credential and the role reported by the scoped API. Keep these
+links out of shell history. Unset `SCENA_BOARD_LINK` before switching servers.
+A peer can reuse reviews already attached to the board. The owner's local
+catalog stays private. Run `scena stop` to stop all links in that profile.
+Reopen the board and share it again after an owner restart.
 
 To publish a separate copy, run `scena --remote "$server" board publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
 

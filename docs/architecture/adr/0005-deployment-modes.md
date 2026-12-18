@@ -19,6 +19,12 @@ The authenticated hosted design keeps this review authority and adds
 [organization and artifact access](0011-organization-artifact-access.md),
 and [public revision approval](0012-hosted-preview-and-publication.md).
 
+CLI browser links carry explicit access metadata for the returned destination.
+Local author links use the private launcher. A local HTTP URL remains available
+for reading and the existing same-origin thread lifecycle operations. Private
+network links include any scoped credential in the fragment. Hosted link
+permissions depend on the server and the browser's signed-in account.
+
 When moving a review, transfer its conversation and the revisions that comments reference. The local instance relinquishes the review after it verifies the server's receipt. Later publications add an immutable revision to the same hosted review and preserve its threads.
 
 ## Consequences

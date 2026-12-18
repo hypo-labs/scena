@@ -155,6 +155,12 @@ fn open_json_reports_the_same_review_for_a_source_and_an_id() {
     assert_eq!(metadata["schema_version"], 1);
     assert_eq!(metadata["review_id"], review_id);
     assert_eq!(metadata["review_url"], format!("http://{host}{path}"));
+    assert_eq!(metadata["browser_url"], metadata["launcher_url"]);
+    assert_eq!(metadata["browser_access"]["role"], "author");
+    assert_eq!(metadata["browser_access"]["artifact_comment"], true);
+    assert_eq!(metadata["browser_access"]["submit"], true);
+    assert_eq!(metadata["review_url_access"]["artifact_comment"], false);
+    assert_eq!(metadata["review_url_access"]["artifact_resolve"], true);
     assert_eq!(
         metadata["source_path"],
         source.canonicalize().unwrap().to_str().unwrap()
@@ -162,6 +168,64 @@ fn open_json_reports_the_same_review_for_a_source_and_an_id() {
     let launcher = url::Url::parse(metadata["launcher_url"].as_str().unwrap()).unwrap();
     let handoff = fs::read_to_string(launcher.to_file_path().unwrap()).unwrap();
     assert!(handoff.contains(&format!("location.replace(\"http://{host}{path}#")));
+    let token = &handoff.split(&format!("{path}#")).nth(1).unwrap()[..64];
+    assert!(!String::from_utf8_lossy(&opened.stdout).contains(token));
+    let api = format!("/api{path}");
+    let plain: Value = serde_json::from_str(&get(&host, &api).1).unwrap();
+    assert_eq!(plain["local_write"], false);
+    let (_, body) = request(
+        &host,
+        "GET",
+        &api,
+        &host,
+        &format!("Authorization: Bearer {token}\r\n"),
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap()["local_write"],
+        true
+    );
+}
+
+#[test]
+fn private_review_link_output_identifies_read_and_author_access_without_dns() {
+    let p = Profile::new();
+    let (_, path) = url(p.open(&p.fixture()));
+    let id = path.strip_prefix("/reviews/").unwrap();
+    for write in [false, true] {
+        let mut cmd = p.cmd();
+        cmd.args(["tailnet", id, "--ip", "127.0.0.1"]);
+        if write {
+            cmd.arg("--write");
+        }
+        let output = cmd.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let metadata: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(metadata["browser_url"], metadata["ip_url"]);
+        assert!(metadata["dns_url"].is_null());
+        assert_eq!(metadata["browser_access"]["artifact_comment"], write);
+        assert_eq!(metadata["browser_access"]["submit"], false);
+        let link = url::Url::parse(metadata["browser_url"].as_str().unwrap()).unwrap();
+        let headers = link
+            .fragment()
+            .map(|token| format!("Authorization: Bearer {token}\r\n"))
+            .unwrap_or_default();
+        let (status, body) = request(
+            link.authority(),
+            "GET",
+            &format!("/api{path}"),
+            link.authority(),
+            &headers,
+        );
+        assert!(status.starts_with("HTTP/1.1 200"));
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["local_write"],
+            write
+        );
+    }
 }
 
 #[test]
@@ -2699,6 +2763,53 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         let (_, body) = request(peer, "GET", &api, peer, &headers);
         let state: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["role"], role);
+        // A peer can use the printed link in a new browser tab. The shell
+        // transfers the fragment to the API header on its first read.
+        let opened = profile
+            .cmd()
+            .env("SCENA_BOARD_LINK", link.as_str())
+            .args(["board", "open", id, "--no-browser"])
+            .output()
+            .unwrap();
+        assert!(
+            opened.status.success(),
+            "{}",
+            String::from_utf8_lossy(&opened.stderr)
+        );
+        let metadata: Value = serde_json::from_slice(&opened.stdout).unwrap();
+        assert_eq!(metadata["browser_url"], metadata["board_url"]);
+        assert_eq!(metadata["browser_access"]["role"], role);
+        assert_eq!(
+            metadata["browser_access"]["artifact_comment"],
+            role != "viewer"
+        );
+        assert_eq!(
+            metadata["browser_access"]["canvas_comment"],
+            role != "viewer"
+        );
+        assert_eq!(metadata["browser_access"]["canvas_edit"], role == "editor");
+        let opened_link = url::Url::parse(metadata["browser_url"].as_str().unwrap()).unwrap();
+        assert_eq!(opened_link.fragment(), link.fragment());
+        assert!(
+            request(
+                opened_link.authority(),
+                "GET",
+                opened_link.path(),
+                opened_link.authority(),
+                ""
+            )
+            .0
+            .starts_with("HTTP/1.1 200")
+        );
+        let (status, body) = request(
+            opened_link.authority(),
+            "GET",
+            &api,
+            opened_link.authority(),
+            &format!("X-Scena-Board: {}\r\n", opened_link.fragment().unwrap()),
+        );
+        assert!(status.starts_with("HTTP/1.1 200"));
+        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["role"], role);
         if role == "editor" {
             let card = state["objects"]
                 .as_array()
@@ -3018,6 +3129,12 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
         .output()
         .unwrap();
     let opened: Value = serde_json::from_slice(&opened.stdout).unwrap();
+    assert_eq!(opened["browser_url"], opened["launcher_url"]);
+    assert_eq!(opened["browser_access"]["artifact_comment"], true);
+    assert_eq!(opened["browser_access"]["canvas_edit"], true);
+    assert_eq!(opened["board_url_access"]["artifact_comment"], false);
+    assert_eq!(opened["board_url_access"]["canvas_comment"], true);
+    assert_eq!(opened["board_url_access"]["canvas_edit"], true);
     let launcher = url::Url::parse(opened["launcher_url"].as_str().unwrap()).unwrap();
     let page = fs::read_to_string(launcher.to_file_path().unwrap()).unwrap();
     let token = &page.split(&format!("/boards/{id}#")).nth(1).unwrap()[..64];

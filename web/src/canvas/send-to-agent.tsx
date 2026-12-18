@@ -91,7 +91,7 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
 }
 
 const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
-const requestUnavailable = (board?: Board) => local && (!board || !boardReviewHeaders(board.id).Authorization)
+const requestUnavailable = (board?: Board) => local && (!board || !(board.local_author ?? !!boardReviewHeaders(board.id).Authorization))
 
 export function RequestProgress({ receipt }: { receipt: Receipt }) {
   const [label, Symbol] = progress[receipt.status]

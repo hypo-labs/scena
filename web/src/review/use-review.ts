@@ -46,6 +46,7 @@ export type Snapshot = {
   title?: string
   role?: Role
   capabilities?: Capabilities
+  local_write?: boolean
 }
 
 function validActor(value: unknown): value is Actor | undefined {
@@ -106,6 +107,7 @@ function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { t
     (value.source_status === 'available' || value.source_status === 'invalid' || value.source_status === 'unavailable') &&
     (typeof value.title === 'string' || (!authenticated && value.title === undefined)) &&
     (!authenticated || (validRole(value.role) && validCapabilities(value.capabilities))) &&
+    (value.local_write === undefined || typeof value.local_write === 'boolean') &&
     Array.isArray(value.threads) && value.threads.every(validThread)
 }
 
@@ -117,7 +119,7 @@ function parseSnapshot(value: unknown, reviewId?: string): Snapshot {
 function sameSnapshot(left: Snapshot, right: Snapshot) {
   return left.version === right.version && left.source_status === right.source_status &&
     left.revision === right.revision && left.preview === right.preview && left.title === right.title &&
-    left.role === right.role && left.capabilities?.comment === right.capabilities?.comment &&
+    left.local_write === right.local_write && left.role === right.role && left.capabilities?.comment === right.capabilities?.comment &&
     left.capabilities?.edit === right.capabilities?.edit &&
     left.capabilities?.manage_access === right.capabilities?.manage_access &&
     left.submissionScope === right.submissionScope && left.submissionSession === right.submissionSession
@@ -152,12 +154,13 @@ if (standalone && !guest && !authenticated) {
     }
   })
 }
-const authority = authenticated ? null : sessionStorage.getItem(api)
+let authority = authenticated ? null : sessionStorage.getItem(api)
 const submissionToken = standalone && !guest && !authenticated && (mode === 'hosted' || mode === 'tailnet')
   ? sessionStorage.getItem(submissionTokenKey) : null
 const scopeHeader = 'scena-submissions'
 const tokenHeader = 'x-scena-submission-token'
 export const hosted = authenticated || mode === 'hosted'
+export const localReview = !mode || mode === 'local'
 export const canWrite = guest || hosted || !!authority
 export const readOnly = !canWrite && document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'tailnet'
 export const legacyLocalRetry = standalone && !hosted && !guest && mode !== 'tailnet' && !!authority
@@ -290,6 +293,10 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     }
     const snapshot = parseSnapshot(await response.json(), reviewId)
     if (read < appliedRead.current) return
+    if (standalone && authority && snapshot.local_write === false) {
+      authority = null
+      sessionStorage.removeItem(api)
+    }
     appliedRead.current = read
     const scope = response.headers.get(scopeHeader)
     snapshot.submissionScope = !boardHeaders && !guest && standalone && (session || submissionToken || authority) &&

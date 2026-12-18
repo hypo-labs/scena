@@ -51,8 +51,8 @@ scena open ./proposal.html
 ```
 
 The agent opens the Scena review preview in the desktop browser before returning the artifact.
-The `Review URL` line gives you the local HTTP link for reading in a new tab.
-The desktop tab opened by `scena open` also has access to comment. Use `--no-browser`
+The `Review URL` line gives you the local HTTP link for reading and resolving existing threads in a new tab.
+The desktop tab opened by `scena open` also has access to post comments and replies. Use `--no-browser`
 when you only need the link or when the desktop browser is unavailable.
 `SCENA_NO_BROWSER` also suppresses the desktop launch when set.
 
@@ -108,11 +108,28 @@ scena threads watch "$review_id" --follow
 ```
 
 `open --json` prints one object with `schema_version` (currently 1),
-`review_id`, `review_url`, `launcher_url`, and `source_path`. The review URL
-opens the local review. Keep the launcher URL private because its file grants
-write access. The source path is display text. You can also reopen by ID with
+`review_id`, `review_url`, `launcher_url`, `browser_url`, `browser_access`,
+`review_url_access`, and `source_path`. Open `browser_url` for author access.
+It is the private `launcher_url`, so the author bearer stays in the launcher
+file. The plain `review_url` allows reading and resolving existing threads.
+It cannot post a comment or reply. Keep the launcher URL private. The source path is display text. You can also reopen by ID with
 `scena open --review "$review_id" --no-browser --json`.
 Omit `--no-browser` to let Scena launch the browser.
+
+### Browser link fields
+
+The `browser_url` field identifies the destination to open for the access
+requested by a CLI command. Use `browser_access` to check the link's role and
+capabilities. `view`, `artifact_comment`, `artifact_resolve`, `canvas_comment`,
+`canvas_edit`, and `submit` describe the operations the link permits. On a
+hosted instance they are `null` with role `server-dependent`. The browser's
+account and the server's policy determine that access independently of the
+CLI credential. Open the link with the intended account to check its access.
+
+`review_url_access` describes the plain local review URL separately. See
+[canvas links](howto-canvas.md#try-it-locally) for `board_url_access`.
+On older builds, select the launcher or full private link using the command's
+access flags.
 
 Run the watch command in the host's monitor or in an integration that reads
 stdout and routes events to the captured session ID. Claude Code Monitor is
@@ -308,7 +325,8 @@ without `--ip` to select the encrypted Tailscale connection.
 scena tailnet "$review_id" --submit
 ```
 
-Give the full `dns_url` or `ip_url` only to the intended sender. The link
+Give the full `browser_url` or its `ip_url` fallback only to the intended sender.
+The link has role `submitter` and `browser_access.submit` is `true`. The link
 expires after seven days. Open it on the private network and check the
 destination in the confirmation panel. The response goes to the source
 machine's queue. Run a separate `--write` command if the author also needs
@@ -408,8 +426,11 @@ When both devices are on Tailscale, use the review ID from `scena open`:
 scena tailnet REVIEW_ID --write
 ```
 
-Open `dns_url` on the other device, or `ip_url` if the hostname does not
-resolve. The private link lets you comment and use **Send to agent**.
+Open `browser_url` on the other device, or `ip_url` if the hostname does not
+resolve. The command also returns `dns_url` when MagicDNS is available. The
+private link has role `author` and lets you comment and use **Send to agent**.
+Keep the full fragment from the CLI output. The address bar loses it after the
+browser stores the credential.
 Omit `--write` to get a read-only link you can share. Devices that can reach
 the Tailscale port can read that review. Both links expire when you stop
 Scena. After a restart, run the command again for a new link.

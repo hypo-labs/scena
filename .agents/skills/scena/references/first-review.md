@@ -29,8 +29,8 @@ after this computer shuts down? Should each person sign in? A private network
 can use either form of hosting. Never expose a trusted catalog publicly.
 
 - Only the author on this computer. Open locally.
-- Another device while this computer stays on. Share one review, read-only
-  by default. Use the author link only for its author.
+- Another device while this computer stays on. Give the author a write link
+  for commenting. For guests, choose a read-only link or a scoped invite.
 - An outside guest for a limited time. Issue a scoped invite.
 - A server already exists. Skip installation on that server. Use its app URL.
 - A permanent catalog for a trusted network. Use private IP only after
@@ -43,7 +43,7 @@ only on this machine. Never guess which network is trusted.
 ## On this desktop
 
 Run `scena start --local --headless --no-browser --json` for the sample. Add the
-HTML path for an existing file. Use `launcher_url` to open the author view in
+HTML path for an existing file. Use `browser_url` (or `launcher_url` on older builds) to open the author view in
 the user's browser on this machine. Keep that URL private. If the CLI lacks `start`, use `scena open` with the user's file. For a sample,
 set `SKILL_DIR` to the directory containing this skill's SKILL.md and copy
 the bundled starter first. Keep the copy while the review is active.
@@ -56,15 +56,15 @@ scena open "$sample_dir/proposal.html" --no-browser --json
 
 ## From another device on a private network
 
-Use `scena start ./proposal.html --ip 192.168.1.2 --headless --json` with a
-private IP assigned to the Scena host. For Tailscale, use `--tailscale` in
-place of `--ip 192.168.1.2`. Use `--write` only for the author's own device.
+For the author's own device, use `scena start ./proposal.html --tailscale --write --headless --json`.
+For a trusted LAN, replace `--tailscale` with `--ip 192.168.1.2` using the actual
+private IP assigned to the Scena host. Omit `--write` for a read-only guest link.
 Anyone with that link can act as the author. Use a named invite for guests. The Scena process and source stay on the author's machine.
 
 With an older CLI, open the source or the starter copy as above, then run
-`scena tailnet <review-id>` for Tailscale. Check `scena tailnet --help` for
-`--ip` before using another VPN or LAN address. Send the full review URL to
-its intended recipient. Keep write links private. Confirm that the recipient
+`scena tailnet <review-id> --write` for the author's Tailscale device. Check `scena tailnet --help` for
+`--ip` before using another VPN or LAN address. Give the full `browser_url` (including its fragment) and `ip_url` fallback to
+its intended recipient. Use `dns_url` when an older build lacks `browser_url`. Keep write links private. Confirm that the recipient
 can reach the selected private interface.
 
 ## Invite a temporary guest

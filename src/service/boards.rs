@@ -262,6 +262,8 @@ struct Board {
     #[serde(flatten)]
     snapshot: db::Snapshot,
     discussion_access: HashMap<String, db::discussions::Permissions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    local_author: Option<bool>,
     presence: Vec<Presence>,
 }
 
@@ -354,6 +356,7 @@ async fn board_response(
     Ok(Json(Board {
         snapshot,
         discussion_access,
+        local_author: (matches!(app.mode, Mode::Local(_)) && client.1.is_none()).then_some(manager),
         presence,
     }))
 }

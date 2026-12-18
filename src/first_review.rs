@@ -80,11 +80,12 @@ impl FirstReview {
         if self.json {
             println!(
                 "{}",
-                json!({"organization_id": organization, "review_id": id, "review_url": url})
+                json!({"organization_id": organization, "review_id": id, "review_url": url,
+                    "browser_url": url, "browser_access": crate::browser_link::hosted()})
             );
         } else {
             println!(
-                "Organization {organization}\nReview URL {url}\nOpen the review and choose Manage access to invite a commenter."
+                "Organization {organization}\nReview URL {url}\nBrowser access depends on the server and browser account.\nOpen the review and choose Manage access to invite a commenter."
             );
         }
         Ok(())

@@ -203,8 +203,12 @@ impl Peer {
         Ok((status, bytes))
     }
 
+    pub fn browser_url(&self, board_url: &str) -> String {
+        format!("{board_url}#{}", self.token)
+    }
+
     pub fn launcher(&self, profile: &Path, board_url: &str) -> Result<PathBuf> {
-        let url = serde_json::to_string(&format!("{board_url}#{}", self.token))?;
+        let url = serde_json::to_string(&self.browser_url(board_url))?;
         let mut file = tempfile::NamedTempFile::new_in(profile)?;
         writeln!(
             file,

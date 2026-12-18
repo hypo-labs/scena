@@ -1,4 +1,5 @@
 mod board_cli;
+mod browser_link;
 mod connect;
 mod dispatch;
 mod first_review;
@@ -680,6 +681,8 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                     connect::hint(&doc.connect_origins, &allowed);
                 }
             }
+            published["browser_url"] = published["review_url"].clone();
+            published["browser_access"] = browser_link::hosted();
             if json {
                 println!("{published}");
             } else {
@@ -697,11 +700,14 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                                 ("Review ID", &id),
                                 ("Version", &version),
                                 ("Review URL", &url),
+                                ("Browser access", &"Depends on server and browser account"),
                             ]
                         )
                     );
                 } else {
-                    println!("Review {id}\nTitle {doc_title}\nVersion {version}\nReview URL {url}");
+                    println!(
+                        "Review {id}\nTitle {doc_title}\nVersion {version}\nReview URL {url}\nBrowser access depends on the server and browser account."
+                    );
                 }
             }
         }
@@ -992,8 +998,13 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 &profile,
                 review,
                 node,
-                write,
-                submit.then_some(allow_insecure_submissions),
+                if submit {
+                    PrivateAccess::Submitter(allow_insecure_submissions)
+                } else if write {
+                    PrivateAccess::Author
+                } else {
+                    PrivateAccess::Viewer
+                },
                 false,
                 terminal,
                 None,
@@ -1059,8 +1070,20 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                         "revision":review.revision,
                     })
                 });
-                return share_private(&profile, id, node, write, None, json, terminal, connection)
-                    .await;
+                return share_private(
+                    &profile,
+                    id,
+                    node,
+                    if write {
+                        PrivateAccess::Author
+                    } else {
+                        PrivateAccess::Viewer
+                    },
+                    json,
+                    terminal,
+                    connection,
+                )
+                .await;
             }
             let handoff = PathBuf::from(std::ffi::OsString::from_vec(review.launcher));
             let browser_url = url::Url::from_file_path(&handoff)
@@ -1072,6 +1095,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                     "review_id": id,
                     "review_url": review_url,
                     "launcher_url": browser_url.as_str(),
+                    "browser_url": browser_url.as_str(),
+                    "browser_access": browser_link::review("author", true, true, true),
+                    "review_url_access": browser_link::review("viewer", false, false, true),
                     "source_path": review.source,
                 });
                 if !review.connect_requested.is_empty() {
@@ -1089,14 +1115,18 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                             ("Source", &review.source),
                             ("Review ID", &id),
                             ("Launcher", &browser_url),
+                            ("Launcher access", &"Author (comment and submit)"),
                             ("Review URL", &review_url),
+                            ("Review URL access", &"Read and resolve threads"),
                         ]
                     )
                 );
             } else {
                 let display = terminal::visible(&review.source);
                 println!("Review {id}\n{browser_url}\nSource {display}");
-                println!("Review URL {review_url}");
+                println!(
+                    "Review URL {review_url}\nOpen the private launcher above for author access. The Review URL can read and resolve threads."
+                );
             }
             std::io::stdout().flush()?;
             if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
@@ -1127,16 +1157,26 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     Ok(())
 }
 
+enum PrivateAccess {
+    Viewer,
+    Author,
+    Submitter(bool),
+}
+
 async fn share_private(
     profile: &Path,
     review: Uuid,
     node: tailnet::Node,
-    write: bool,
-    submit: Option<bool>,
+    access: PrivateAccess,
     json: bool,
     terminal: Terminal,
     connection: Option<serde_json::Value>,
 ) -> Result<()> {
+    let write = matches!(access, PrivateAccess::Author);
+    let submit = match access {
+        PrivateAccess::Submitter(allow_insecure) => Some(allow_insecure),
+        _ => None,
+    };
     let owner = owner::start(profile).await?;
     let links = owner
         .operation_json(
@@ -1148,29 +1188,52 @@ async fn share_private(
             serde_json::to_value(node)?,
         )
         .await?;
-    let parsed = (write || submit.is_some() || terminal.interactive())
-        .then(|| serde_json::from_str::<serde_json::Value>(&links))
-        .transpose()?;
-    if let (true, Some(response)) = (write, &parsed) {
-        let authority = format!("#{}", owner.review_authority(&review.to_string()));
+    let mut response: serde_json::Value = serde_json::from_str(&links)?;
+    let ip = response["ip_url"]
+        .as_str()
+        .and_then(|url| url::Url::parse(url).ok())
+        .context("owner did not return a valid IP URL; run scena stop and retry")?;
+    let expected_author = owner.review_authority(&review.to_string());
+    let fragment = ip.fragment();
+    anyhow::ensure!(
+        if write {
+            fragment == Some(expected_author.as_str())
+        } else if submit.is_some() {
+            response["grant_id"].is_string()
+                && fragment.is_some_and(|value| {
+                    value.strip_prefix("submit=").is_some_and(|token| {
+                        token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
+                })
+        } else {
+            fragment.is_none()
+        },
+        "owner did not issue the requested link access; run scena stop and retry"
+    );
+    if let Some(dns) = response["dns_url"].as_str() {
         anyhow::ensure!(
-            response["ip_url"]
-                .as_str()
-                .is_some_and(|url| url.ends_with(&authority)),
-            "owner does not support author links; run scena stop and retry"
+            url::Url::parse(dns)
+                .ok()
+                .is_some_and(|dns| dns.fragment() == fragment
+                    && dns.path() == ip.path()
+                    && dns.port() == ip.port()),
+            "private network URLs disagree; run scena stop and retry"
         );
     }
-    if submit.is_some() {
-        anyhow::ensure!(
-            parsed
-                .as_ref()
-                .and_then(|response| response["grant_id"].as_str())
-                .is_some(),
-            "owner does not support submission links; run scena stop and retry"
-        );
-    }
+    let access = if submit.is_some() {
+        browser_link::review("submitter", false, true, false)
+    } else if write {
+        browser_link::review("author", true, false, true)
+    } else {
+        browser_link::review("viewer", false, false, false)
+    };
+    response["browser_url"] = if response["dns_url"].is_string() {
+        response["dns_url"].clone()
+    } else {
+        response["ip_url"].clone()
+    };
+    response["browser_access"] = access;
     if terminal.interactive() && !json {
-        let response = parsed.as_ref().context("missing Private network links")?;
         println!(
             "{}",
             terminal.heading(if submit.is_some() {
@@ -1178,8 +1241,15 @@ async fn share_private(
             } else if write {
                 "Private network author link"
             } else {
-                "Private network review link"
+                "Private network read-only link"
             })
+        );
+        println!(
+            "{}",
+            terminal.field(
+                "Browser URL",
+                response["browser_url"].as_str().unwrap_or("")
+            )
         );
         println!(
             "{}",
@@ -1197,7 +1267,7 @@ async fn share_private(
         }
         println!("{}", terminal.close());
     } else {
-        let mut result: serde_json::Value = serde_json::from_str(&links)?;
+        let mut result = response;
         result["review_id"] = json!(review);
         if let Some(connection) = connection {
             result
