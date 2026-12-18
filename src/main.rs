@@ -705,9 +705,8 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                         )
                     );
                 } else {
-                    println!(
-                        "Review {id}\nTitle {doc_title}\nVersion {version}\nReview URL {url}\nBrowser access depends on the server and browser account."
-                    );
+                    println!("Review {id}\nTitle {doc_title}\nVersion {version}\nReview URL {url}");
+                    eprintln!("Browser access depends on the server and browser account.");
                 }
             }
         }

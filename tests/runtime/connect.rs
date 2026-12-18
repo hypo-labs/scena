@@ -254,9 +254,32 @@ fn hosted_publish_and_start_require_the_expected_revision_when_supplied() {
         assert!(accepted.status.success(), "{accepted:?}");
         let result: Value = serde_json::from_slice(&accepted.stdout).unwrap();
         assert_eq!(result["revision"], changed["revision"]);
+        assert_eq!(result["browser_url"], result["review_url"]);
+        assert_eq!(result["browser_access"]["role"], "server-dependent");
+        assert!(result["browser_access"]["artifact_comment"].is_null());
         assert_eq!(
             result["connect_allowed"],
             json!(["https://api.example.com"])
         );
     }
+    let text = p
+        .cmd()
+        .args(["--remote", &remote, "publish"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert_eq!(stdout.lines().count(), 4);
+    assert!(
+        stdout
+            .lines()
+            .last()
+            .unwrap()
+            .starts_with(&format!("Review URL {remote}/reviews/"))
+    );
+    assert!(
+        String::from_utf8_lossy(&text.stderr)
+            .contains("Browser access depends on the server and browser account.")
+    );
 }

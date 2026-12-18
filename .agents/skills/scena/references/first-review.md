@@ -42,7 +42,7 @@ only on this machine. Never guess which network is trusted.
 
 ## On this desktop
 
-Run `scena start --local --headless --no-browser --json` for the sample. Add the
+Clear `SCENA_REMOTE` and `SCENA_BOARD_LINK` for the local commands. Run `scena start --local --headless --no-browser --json` for the sample. Add the
 HTML path for an existing file. Use `browser_url` (or `launcher_url` on older builds) to open the author view in
 the user's browser on this machine. Keep that URL private. If the CLI lacks `start`, use `scena open` with the user's file. For a sample,
 set `SKILL_DIR` to the directory containing this skill's SKILL.md and copy
@@ -51,7 +51,7 @@ the bundled starter first. Keep the copy while the review is active.
 ```sh
 sample_dir=$(mktemp -d)
 cp "$SKILL_DIR/assets/document/index.html" "$sample_dir/proposal.html"
-scena open "$sample_dir/proposal.html" --no-browser --json
+env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena open "$sample_dir/proposal.html" --no-browser --json
 ```
 
 ## From another device on a private network

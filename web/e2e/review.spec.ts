@@ -788,8 +788,8 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
     const read = JSON.parse(review.cli('tailnet', id))
     const author = JSON.parse(review.cli('tailnet', id, '--write'))
     expect(read.browser_url).toBe(read.dns_url ?? read.ip_url)
-    expect(author.browser_url).toBe(author.dns_url ?? author.ip_url)
-    expect(new URL(author.browser_url).hash).toBe(new URL(author.ip_url).hash)
+    expect(author.browser_url === (author.dns_url ?? author.ip_url)).toBe(true)
+    expect(new URL(author.browser_url).hash === new URL(author.ip_url).hash).toBe(true)
     expect(read.browser_access.artifact_comment).toBe(false)
     expect(author.browser_access.artifact_comment).toBe(true)
     const readUrl: string = read.ip_url
@@ -2243,14 +2243,14 @@ test('peer board open returns usable viewer, commenter and editor links', async 
     const { id } = JSON.parse(review.cli('board', 'create', 'Shared author access'))
     const { object_id } = JSON.parse(review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0', '--width', '700'))
     for (const role of ['viewer', 'commenter', 'editor']) {
-      const shared = JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', role))
-      expect(shared.browser_url).toBe(shared.dns_url ?? shared.ip_url)
+      const shared = JSON.parse(review.cli('board', 'share', id, '--tailnet', ...(role === 'viewer' ? [] : ['--role', role])))
+      expect(shared.browser_url === (shared.dns_url ?? shared.ip_url)).toBe(true)
       expect(shared.browser_access.role).toBe(role)
       const opened = JSON.parse(execFileSync(binary, ['board', 'open', id, '--no-browser'], {
         encoding: 'utf8', env: { ...process.env, SCENA_PROFILE: review.profile, SCENA_BOARD_LINK: shared.ip_url },
       }))
-      expect(opened.browser_url).toBe(shared.ip_url)
-      expect(opened.board_url).toBe(opened.browser_url)
+      expect(opened.browser_url === shared.ip_url).toBe(true)
+      expect(opened.board_url === opened.browser_url).toBe(true)
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
       try {
         await page.goto(opened.browser_url)
@@ -2268,6 +2268,39 @@ test('peer board open returns usable viewer, commenter and editor links', async 
         }
       } finally { await page.close() }
     }
+  } finally { review.dispose() }
+})
+
+for (const mode of ['local', 'peer'] as const) test(`presentation uses ${mode} board access for an unvisited artifact`, async ({ page }) => {
+  test.skip(mode === 'peer' && process.env.SCENA_TEST_TAILNET !== '1', 'Requires a connected Tailscale node')
+  const review = openReview(fixture)
+  try {
+    const { id, browser_url } = JSON.parse(review.cli('board', 'create', 'Presentation access'))
+    const first = JSON.parse(review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0', '--width', '700'))
+    const link = mode === 'local' ? browser_url : JSON.parse(review.cli('board', 'share', id, '--tailnet', '--role', 'editor')).ip_url
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(link)
+    await expect(page.locator(`[data-object="${first.object_id}"]`).frameLocator('iframe').getByRole('button', { name: '2. Cut over' })).toBeVisible()
+
+    // The initial canvas fits only the first artifact. Add a far-away screen
+    // so the presenter, rather than an already-mounted card, starts its read.
+    const source = review.source + '.next.html'
+    writeFileSync(source, '<!doctype html><title>Next screen</title><h1>Next screen</h1>')
+    const second = JSON.parse(review.cli('board', 'add', id, source, '--x', '5000', '--y', '0'))
+    const secondReview = second.board.objects.find((object: { id: string }) => object.id === second.object_id).review
+    review.cli('board', 'connect', id, first.object_id, second.object_id)
+    const card = page.locator(`[data-object="${second.object_id}"]`)
+    await expect(card).toHaveCount(1)
+    await expect(card.locator('iframe')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Present' }).click()
+    const player = page.getByRole('dialog', { name: 'Canvas presentation' })
+    const response = page.waitForResponse(response => new URL(response.url()).pathname === '/api/reviews/' + secondReview)
+    await player.getByRole('button', { name: 'Next', exact: true }).click()
+    const snapshot = await response
+    expect(snapshot.ok()).toBe(true)
+    if (mode === 'local') expect((await snapshot.json()).local_write).toBe(true)
+    else expect(!!snapshot.request().headers()['x-scena-board']).toBe(true)
+    await expect(player.locator(`[data-presentation-screen="${second.object_id}"]`).frameLocator('iframe').getByRole('heading', { name: 'Next screen' })).toBeVisible()
   } finally { review.dispose() }
 })
 

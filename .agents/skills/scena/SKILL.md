@@ -14,13 +14,15 @@ Run the setup on the intended machine and return the review link.
 
 For any request to create, preview, revise or open an artifact or canvas, finish
 with a usable Scena browser link. Choose by the reader's device and intended
-access before opening anything.
+access before opening anything. For an intentionally local review or board,
+clear `SCENA_REMOTE` and `SCENA_BOARD_LINK` in each command's shell before
+opening, creating or adding HTML. Keep the selected `SCENA_PROFILE`.
 
 | Reader and task | Command and link |
 | --- | --- |
 | Author on the Scena host | `scena open <path> --no-browser --json` or `scena board open <board> --no-browser`. Give the private `browser_url` (`launcher_url` on older builds). |
 | Author on an iPad or another Tailnet device | Open the HTML locally, then run `scena tailnet <review> --write`. For a canvas, run `scena board share <board> --tailnet --role editor`. |
-| Guest on the Tailnet | Use `scena tailnet <review>` for reading HTML. Share a board with `--role commenter` for feedback or `--role viewer` for reading. Grant editor access when the guest needs to draw or arrange objects. |
+| Guest on the Tailnet | Use `scena tailnet <review>` for reading HTML. Share a board with `--role commenter` for feedback or `--role viewer` for reading. Grant editor access only when the owner authorizes the guest to draw or arrange objects. |
 | Hosted artifact or board | Use the server's app URL with the appropriate review or board ID. Check the reader's account and grants on authenticated hosting. |
 
 Use `browser_url` from the CLI output, or `dns_url`/`ip_url` for older standalone
@@ -265,10 +267,13 @@ each request separately.
 
 ## Work from a canvas
 
-Create a canvas with `scena board create "Options"`. Save the returned `id`
-as `board`. Place HTML with `scena board add "$board" path.html --x 0 --y 0`.
+For a local canvas, run `env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena board create "Options"`.
+Save the returned `id` as `board`. Place HTML with
+`env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena board add "$board" path.html --x 0 --y 0`.
+Clear both environment variables in each fresh shell for subsequent local
+commands, or use `--remote` or `SCENA_BOARD_LINK` when working on that destination.
 For local HTML comments and agent requests, use the private `browser_url` from
-`scena board open "$board" --no-browser` on the owner's machine. If the author
+`env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena board open "$board" --no-browser` on the owner's machine. If the author
 is on another Tailnet device, share an editor link as described above. When
 working as a peer, `scena board open "$board" --no-browser` returns the full
 scoped link from the peer connection, including the credential.

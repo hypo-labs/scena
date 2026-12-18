@@ -204,7 +204,7 @@ fn private_review_link_output_identifies_read_and_author_access_without_dns() {
             String::from_utf8_lossy(&output.stderr)
         );
         let metadata: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(metadata["browser_url"], metadata["ip_url"]);
+        assert!(metadata["browser_url"] == metadata["ip_url"]);
         assert!(metadata["dns_url"].is_null());
         assert_eq!(metadata["browser_access"]["artifact_comment"], write);
         assert_eq!(metadata["browser_access"]["submit"], false);
@@ -2777,7 +2777,7 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
             String::from_utf8_lossy(&opened.stderr)
         );
         let metadata: Value = serde_json::from_slice(&opened.stdout).unwrap();
-        assert_eq!(metadata["browser_url"], metadata["board_url"]);
+        assert!(metadata["browser_url"] == metadata["board_url"]);
         assert_eq!(metadata["browser_access"]["role"], role);
         assert_eq!(
             metadata["browser_access"]["artifact_comment"],
@@ -2789,7 +2789,7 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         );
         assert_eq!(metadata["browser_access"]["canvas_edit"], role == "editor");
         let opened_link = url::Url::parse(metadata["browser_url"].as_str().unwrap()).unwrap();
-        assert_eq!(opened_link.fragment(), link.fragment());
+        assert!(opened_link.fragment() == link.fragment());
         assert!(
             request(
                 opened_link.authority(),
@@ -3139,6 +3139,27 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
     let page = fs::read_to_string(launcher.to_file_path().unwrap()).unwrap();
     let token = &page.split(&format!("/boards/{id}#")).nth(1).unwrap()[..64];
     let author = format!("{local}Authorization: Bearer {token}\r\n");
+    let launcher = fs::read_to_string(
+        profile
+            .dir
+            .path()
+            .join("private")
+            .join(format!("{registered}.html")),
+    )
+    .unwrap();
+    let review_token = &launcher.split(&format!("{review}#")).nth(1).unwrap()[..64];
+    let review_author = format!("{local}Authorization: Bearer {review_token}\r\n");
+    let board_review_api = format!("/api{review}?board={id}");
+    let local_write = |path: &str, headers: &str| {
+        let (status, body) = request(&host, "GET", path, &host, headers);
+        assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+        serde_json::from_str::<Value>(&body).unwrap()["local_write"]
+            .as_bool()
+            .unwrap()
+    };
+    assert!(local_write(&board_review_api, &author));
+    assert!(local_write(&board_review_api, &review_author));
+    assert!(!local_write(&board_review_api, &local));
     assert!(
         put(&format!("/api{review}/threads"), &author, &local_attempt)
             .0
@@ -3306,6 +3327,10 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
             .0
             .starts_with("HTTP/1.1 404")
     );
+    assert!(!local_write(&board_review_api, &author));
+    assert!(!local_write(&board_review_api, &review_author));
+    assert!(local_write(&format!("/api{review}"), &review_author));
+    assert!(!local_write(&format!("/api{review}"), &author));
 }
 
 #[test]

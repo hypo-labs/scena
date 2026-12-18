@@ -55,6 +55,7 @@ You can still use regular JavaScript and controls inside each artifact. The pres
 The CLI calls a canvas a board. Run `scena board --help` to check that your build supports Canvas. This example uses `jq` and a local `index.html`. From the Scena checkout, you can use `tests/fixtures/proposal.html` as the file instead.
 
 ```sh
+unset SCENA_REMOTE SCENA_BOARD_LINK
 file=./index.html
 board=$(scena board create 'Compare layouts' | jq -r .id)
 first=$(scena board add "$board" "$file" --x 0 --y 0 | jq -r .object_id)
@@ -191,8 +192,8 @@ heartbeat=$!
 scena board focus "$board" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking layout'
 scena board select "$board" "$SCENA_BOARD_SESSION" "$first"
 scena board inspect "$board" --object "$first" -o layout.png
-kill -INT "$heartbeat"
-wait "$heartbeat"
+kill "$heartbeat"
+wait "$heartbeat" || true
 scena board leave "$board" "$SCENA_BOARD_SESSION"
 unset SCENA_BOARD_SESSION
 ```

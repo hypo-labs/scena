@@ -342,7 +342,7 @@ fn private_network_submission_links_are_scoped_and_revocable() {
             .success()
     );
     let link = create();
-    assert_eq!(link["browser_url"], link["ip_url"]);
+    assert!(link["browser_url"] == link["ip_url"]);
     assert_eq!(link["browser_access"]["role"], "submitter");
     assert_eq!(link["browser_access"]["submit"], true);
     assert_eq!(link["browser_access"]["artifact_comment"], false);
