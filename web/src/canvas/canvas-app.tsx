@@ -858,7 +858,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             closeThread()
             gestures.reset()
             setAreaPicker(event.currentTarget)
-          }}><MessageSquarePlus /><span>Comment area</span></button>}
+          }}><MessageSquarePlus /></button>}
         {board?.manage_access && session && <CanvasAccess board={id} session={session} />}
         {!focused && !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
           aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
