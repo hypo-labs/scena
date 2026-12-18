@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import manifest from "./.astro/film-size.json" with { type: "json" };
 import worker from "./worker.ts";
 
@@ -121,5 +121,43 @@ export async function verifyVideo() {
     await assert.rejects(interrupted.arrayBuffer(), /Missing film part/);
   } finally {
     Reflect.deleteProperty(globalThis, "FixedLengthStream");
+  }
+
+  for (const file of readdirSync("dist/assets/releases").filter(file => /\.(mp4|webm)$/.test(file))) {
+    const path = "/assets/releases/" + file;
+    const bytes = readFileSync("dist" + path);
+    const headers = {
+      "Content-Length": String(bytes.length),
+      "Content-Type": file.endsWith(".mp4") ? "video/mp4" : "video/webm",
+      ETag: '"release-video"',
+    };
+    const ASSETS = {
+      async fetch(request: Request) {
+        assert.equal(new URL(request.url).pathname, path);
+        assert.equal(request.headers.get("Range"), null);
+        return new Response(request.method === "HEAD" ? null : bytes, { headers });
+      },
+    };
+    const fetch = (range?: string, method = "GET") =>
+      worker.fetch(new Request("https://scena.marcos.id" + path, {
+        method, headers: range ? { Range: range } : {},
+      }), { ASSETS });
+    const head = await fetch(undefined, "HEAD");
+    assert.equal(head.headers.get("Accept-Ranges"), "bytes");
+    assert.equal(head.headers.get("Content-Length"), String(bytes.length));
+    for (const [range, start, end] of [
+      ["bytes=0-1", 0, 1],
+      ["bytes=-64", bytes.length - 64, bytes.length - 1],
+    ] as const) {
+      const response = await fetch(range);
+      assert.equal(response.status, 206);
+      assert.equal(response.headers.get("Content-Range"), `bytes ${start}-${end}/${bytes.length}`);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes.subarray(start, end + 1));
+    }
+    const invalid = await fetch(`bytes=${bytes.length}-`);
+    assert.equal(invalid.status, 416);
+    const full = await fetch();
+    assert.equal(full.status, 200);
+    assert.deepEqual(Buffer.from(await full.arrayBuffer()), bytes);
   }
 }
