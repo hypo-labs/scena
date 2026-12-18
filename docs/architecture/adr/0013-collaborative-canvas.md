@@ -20,7 +20,9 @@ The CLI returns structured JSON and PNG. Chromium renders the requested area in 
 
 ## Nested canvases
 
-A canvas card stores the target board ID and its placement on the parent. Its pins belong to the parent. Opening the target in a new tab keeps pending edits and drafts on their original board. The write transaction checks access to each new target and rejects cycles across boards.
+A canvas card stores the target board ID and its placement on the parent. Its pins belong to the parent. The target opens in the same tab. The write transaction checks access to each new target and rejects cycles across boards.
+
+The path follows the cards the user opened. A shared child can have several parents, so a direct link starts at the linked board. The browser keeps the path and view state for navigation. Only the active editor runs. Leaving a board closes its event stream, releases its previews and ends its presence. Returning loads a fresh authorized snapshot and restores the view. Drafts and local credentials stay scoped to the board.
 
 A board can mark one direct HTML placement as its cover. Visible cards share a metadata read for that board. The server checks board access and returns the selected review and revision, falling back to the first visible HTML placement in insertion order. The browser requests an isolated thumbnail for each card large enough to show one. Moving the card off screen releases the preview. Loading the parent never starts a child editor or follows links to grandchildren.
 
