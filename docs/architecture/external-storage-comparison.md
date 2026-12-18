@@ -91,9 +91,8 @@ Keep the instance backup distinct from any future review export. A
 portable review or canvas needs its referenced HTML bytes, anchor context,
 thread history, and canvas dependencies. An export can preserve those
 relationships without carrying live credentials or applying the source
-instance's access grants to the destination. The existing roadmap proposes
-transferring a local review with its threads.
-[Scena review transfer roadmap](../product/roadmap.md)
+instance's access grants to the destination. The backlog includes transferring a local review with its threads.
+[Scena backlog](../../BACKLOG.md)
 
 Revisit object storage when measured database growth or restore time
 justifies it. If we split bytes from metadata, we also need a recovery rule.
