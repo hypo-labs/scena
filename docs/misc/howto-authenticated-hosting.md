@@ -213,7 +213,7 @@ and run `scena auth logout` when you finish.
 
 ## Grant form submission access
 
-Use a server and CLI source build that support hosted submissions. Give
+Use Scena v0.13.0 or later on the server and CLI. Give
 both recipients access to the review. Sign in to the CLI as a review
 manager and set `APP` to the app origin. Set `REVIEW_ID` to the published
 review ID. Ask each recipient to run `scena auth status --remote "$APP"`

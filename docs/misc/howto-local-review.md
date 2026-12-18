@@ -177,8 +177,7 @@ The queue keeps the order of the choices and the revision the reviewer saw.
 
 Scena v0.10.0 includes the local queue and CLI. Use v0.11.0 or later to send
 from an artifact button in a local author review. Private network and hosted
-submissions require a source build that includes those commands. Use the
-matching build on the host and the processing agent's machine.
+submissions require Scena v0.13.0 or later. Use the same version on the host and the processing agent's machine.
 Standalone files, public links, guest links, and canvases use the copyable
 fallback.
 

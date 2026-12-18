@@ -55,7 +55,7 @@ The [rollout form](../../tests/fixtures/priorities.html) shows a copyable
 summary offline. In a local author review on Scena v0.11.0 or later,
 `window.scena.submit` lets the author confirm and queue those values. The
 same artifact works in private network and hosted reviews with explicit
-submission access on a matching source build. See the
+submission access on Scena v0.13.0 or later. See the
 [button example](https://scena.marcos.id/docs/artifacts/#send-a-form-response)
 and [field limits and destinations](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
 

@@ -69,8 +69,8 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 ## Form submission commands
 
 Scena v0.10.0 added the local queue commands. Use the source machine's
-profile for local, LAN, and Tailnet reviews. Private network and hosted submissions require matching
-server and CLI source builds. Pass `--remote URL` for each hosted queue
+profile for local, LAN, and Tailnet reviews. Private network and hosted submissions require
+Scena v0.13.0 or later on the server and CLI. Pass `--remote URL` for each hosted queue
 command. On a trusted private server, also pass `--submission-token-file FILE`.
 [Trusted private HTTP deployments](/docs/self-hosting/#grant-form-submission-access)
 require `--allow-insecure-submissions` and a literal private IPv4 app origin.

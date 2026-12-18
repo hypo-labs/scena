@@ -135,7 +135,7 @@ Publish another revision with the same review ID to keep the link and threads.
 
 ## Grant form submission access
 
-Use a server and CLI source build that support hosted submissions. Use
+Use Scena v0.13.0 or later on the server and CLI. Use
 HTTPS for submission links and processor tokens. Keep both origins private.
 
 Run these commands in the deployed container or as the service account.
