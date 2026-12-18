@@ -99,13 +99,13 @@ pg_restore --dbname='service=scena-restore' --single-transaction \
 
 A backup can contain credentials or links that you revoked after it was taken. Run the [cleanup script](../../deploy/postgres/after-restore.sql) on the restored database before starting either hosting mode. It checks the schema version and takes the same advisory lock as the server for the duration of the transaction. [PostgreSQL advisory locks](https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS)
 
-The transaction revokes review invites, hosted sign-ins, automation credentials, form submission grants, and pending access invitations. It clears in-flight login and preview state and withdraws existing public links. Review data, queued form responses, accounts, and organization grants stay available.
+The transaction revokes review invites, hosted sign-ins, automation credentials, form submission grants, and pending access invitations. It clears in-flight login and preview state, removes external API approvals, and withdraws existing public links. Review data, queued form responses, accounts, and organization grants stay available.
 
 ```sh
 psql -X --set=ON_ERROR_STOP=1 --dbname='service=scena-restore' \
   --file=deploy/postgres/after-restore.sql
 ```
 
-Start the restored instance with the original hosting mode and a fresh OIDC sign-in where applicable. Compare a known artifact revision, comment, and canvas with the source. Verify old credentials and public links fail. Issue new invitations, links, and submission grants as needed.
+Start the restored instance with the original hosting mode and a fresh OIDC sign-in where applicable. Compare a known artifact revision, comment, and canvas with the source. Verify old credentials and public links fail. Issue new invitations, links, and submission grants as needed. Approve external API origins again for reviews that need live data.
 
 We verified the dump, restore, and cleanup procedure against PostgreSQL 17 fixtures for both hosting modes.

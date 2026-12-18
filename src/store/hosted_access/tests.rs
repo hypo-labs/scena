@@ -505,13 +505,126 @@ async fn cli(store: &Store, user: &str) -> String {
 }
 
 #[tokio::test]
+async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permissions() {
+    let f = Fixture::new().await;
+    if !matches!(&f.database, Database::Postgres(_)) {
+        return;
+    }
+    let allowed = vec!["https://api.example.org".to_owned()];
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    crate::store::connect::set(&mut tx, &f.id, &f.rev, &allowed)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let initial = f
+        .store
+        .connection_grant(&f.artifact, &f.rev)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Schema 3 on the API connections branch has no submission tables.
+    sqlx::raw_sql(
+        "DROP TABLE submission_grants, submission_instance, submissions;
+        UPDATE scena_schema SET version=3;",
+    )
+    .execute(f.store.pool())
+    .await
+    .unwrap();
+    let merged = f.database.open().await;
+    let retained = merged
+        .connection_grant(&f.artifact, &f.rev)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(retained.id, initial.id);
+    assert_eq!(retained.origins, initial.origins);
+    let submission = merged
+        .grant_account_submission(
+            &f.owner,
+            &f.id,
+            "member",
+            crate::store::submissions::Access::Submit,
+            1,
+        )
+        .await
+        .unwrap();
+    let instance: String =
+        sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
+            .fetch_one(merged.pool())
+            .await
+            .unwrap();
+
+    // Schema 3 on main has submissions, with no API connection table.
+    sqlx::raw_sql("DROP TABLE preview_connections; UPDATE scena_schema SET version=3;")
+        .execute(merged.pool())
+        .await
+        .unwrap();
+    let merged = f.database.open().await;
+    let version: i32 = sqlx::query_scalar("SELECT version FROM scena_schema WHERE id=1")
+        .fetch_one(merged.pool())
+        .await
+        .unwrap();
+    assert_eq!(version, 4);
+    let retained_instance: String =
+        sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
+            .fetch_one(merged.pool())
+            .await
+            .unwrap();
+    assert_eq!(retained_instance, instance);
+    assert!(
+        merged
+            .connection_grant(&f.artifact, &f.rev)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let mut tx = merged.access_tx().await.unwrap();
+    assert!(
+        Store::submission_scope(
+            &mut tx,
+            &f.id,
+            crate::store::submissions::Caller::Account(&f.member)
+        )
+        .await
+        .is_ok()
+    );
+    crate::store::connect::set(&mut tx, &f.id, &f.rev, &allowed)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    sqlx::raw_sql(include_str!("../../../deploy/postgres/after-restore.sql"))
+        .execute(merged.pool())
+        .await
+        .unwrap();
+    assert!(
+        merged
+            .connection_grant(&f.artifact, &f.rev)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let revoked: Option<i64> =
+        sqlx::query_scalar("SELECT revoked_at FROM submission_grants WHERE id=$1")
+            .bind(submission.grant_id)
+            .fetch_one(merged.pool())
+            .await
+            .unwrap();
+    assert!(revoked.is_some());
+}
+
+#[tokio::test]
 async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind() {
     use crate::store::submissions::{Access, Caller};
     let f = Fixture::new().await;
     // Reopen a published review from the preceding PostgreSQL schema.
     if matches!(&f.database, Database::Postgres(_)) {
         sqlx::raw_sql(
-            "DROP TABLE submission_grants, submission_instance, submissions;
+            "DROP TABLE submission_grants, submission_instance, submissions, preview_connections;
              UPDATE scena_schema SET version=2;",
         )
         .execute(f.store.pool())
@@ -523,7 +636,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            3
+            4
         );
     }
     let user = Uuid::new_v4().to_string();
@@ -883,6 +996,134 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
         .unwrap()["status"],
         "completed"
     );
+}
+#[tokio::test]
+async fn authenticated_connect_tickets_bind_revision_reader_and_grant() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let viewer = cli(&f.store, "member").await;
+    let html = r#"<meta name="scena:connect" content="https://api.example.org"><p>Live data</p>"#;
+    let publish = |origins: Value| {
+        h.post("/api/publish")
+            .bearer_auth(&owner)
+            .json(&json!({"html":html,"review":f.id,"allow_connect":origins}))
+    };
+    assert_eq!(
+        publish(json!(["https://wrong.example.org"]))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    assert_eq!(
+        publish(json!(["https://api.example.org"]))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let api = format!("/api/reviews/{}", f.id);
+    let snap: Value = h
+        .get(&format!("{api}?defer_preview=true"))
+        .bearer_auth(&viewer)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = snap["connect"]["id"].as_str().unwrap();
+    let revision = &snap["revision"];
+    let issue = |connect: Value| {
+        h.post(&format!("{api}/preview-ticket"))
+            .bearer_auth(&viewer)
+            .json(&json!({"revision":revision,"connect":connect}))
+    };
+    let request_preview = |url: &str| {
+        h.client
+            .get(format!(
+                "{}{}",
+                h.base,
+                url.strip_prefix("https://preview.example.org").unwrap()
+            ))
+            .header("host", "preview.example.org")
+            .header("sec-fetch-dest", "iframe")
+    };
+    let thumbnail: Value = h
+        .get(&format!("{api}/thumbnail"))
+        .bearer_auth(&viewer)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let offline = thumbnail["url"].as_str().unwrap();
+    let forged = request_preview(&format!("{offline}&connect={id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forged.status(), 404);
+    let response = request_preview(offline).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(
+        response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("connect-src 'none';")
+    );
+    let ticket: Value = issue(json!(id))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let online = ticket["url"].as_str().unwrap();
+    assert_eq!(
+        request_preview(online.split('&').next().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let response = request_preview(online).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(
+        response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("connect-src https://api.example.org;")
+    );
+    assert_eq!(request_preview(online).send().await.unwrap().status(), 404);
+    let ticket: Value = issue(json!(id))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let online = ticket["url"].as_str().unwrap();
+    assert_eq!(publish(json!([])).send().await.unwrap().status(), 200);
+    assert_eq!(request_preview(online).send().await.unwrap().status(), 403);
+    assert_eq!(issue(json!(id)).send().await.unwrap().status(), 403);
 }
 #[tokio::test]
 async fn catalog_thumbnail_requires_view_access_and_issues_one_use_tickets() {

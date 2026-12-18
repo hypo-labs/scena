@@ -397,6 +397,7 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
                 "DELETE FROM access_preview_tickets",
             ),
             ("access_observations", "DELETE FROM access_observations"),
+            ("preview_connections", "DELETE FROM preview_connections"),
             (
                 "submission_grants",
                 "UPDATE submission_grants SET revoked_at=coalesce(revoked_at,unixepoch())",

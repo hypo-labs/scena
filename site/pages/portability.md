@@ -8,7 +8,7 @@ Use one UTF-8 HTML file up to 5 MiB. You can pass the file itself or a directory
 
 - Put CSS in `<style>` and JavaScript in an inline `<script>`.
 - Use inline SVG or data URLs for images and other media. Embed fonts in CSS or use system fonts.
-- Replace external scripts, CSS imports, remote assets, and network requests with embedded content or local calculations.
+- Replace external scripts, CSS imports, and remote assets with embedded content. You can [request access to an HTTPS API](/docs/artifacts/#fetch-live-data-from-an-api) for optional live data. The artifact should still work offline.
 - Use fragment links such as `#summary` within the page. Keep the content of nested frames in the same document.
 
 Scena validates the HTML when it opens or publishes the file. The preview runs in a sandbox. See [architecture](/docs/architecture/) for how Scena serves the preview.

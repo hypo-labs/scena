@@ -1,3 +1,6 @@
+#[path = "runtime/connect.rs"]
+mod connect;
+
 #[path = "runtime/submissions.rs"]
 mod submissions;
 

@@ -1,6 +1,6 @@
 import { Button } from '@base-ui/react/button'
 import {
-  Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, LayoutGrid,
+  Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, Globe, LayoutGrid,
   MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Send, Sun, Type, Undo2, X,
 } from 'lucide-react'
 import type { Ref } from 'react'
@@ -12,6 +12,7 @@ const icons = {
   agent: Bot,
   send: Send,
   gallery: LayoutGrid,
+  globe: Globe,
   sun: Sun,
   moon: Moon,
   file: FileText,

@@ -251,6 +251,7 @@ pub struct Document {
     pub source: PathBuf,
     pub html: String,
     pub bridge_offset: usize,
+    pub connect_origins: Vec<String>,
 }
 
 // Check the retained HTML itself so this also works for previously saved revisions.
@@ -388,10 +389,12 @@ pub fn validate_html(bytes: Vec<u8>, source: PathBuf) -> Result<Document> {
     if !saw_element {
         bail!("expected an HTML document with at least one element");
     }
+    let connect_origins = crate::connect::declarations(&html)?;
     Ok(Document {
         source,
         html,
         bridge_offset,
+        connect_origins,
     })
 }
 
