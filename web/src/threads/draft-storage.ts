@@ -3,7 +3,9 @@ import { useRef, useState } from 'react'
 export const commentLimit = 8192
 
 export function useDraft<T>(name: string, parse: (value: unknown) => T, initial: T, persist = true) {
-  const key = 'scena/drafts/' + location.pathname + '/' + name
+  // Browser Back can change the URL while this editor finishes a write.
+  const [path] = useState(() => location.pathname)
+  const key = 'scena/drafts/' + path + '/' + name
   const [value, setValue] = useState(() => {
     if (!persist) return initial
     try { return parse(JSON.parse(sessionStorage.getItem(key) ?? 'null')) }

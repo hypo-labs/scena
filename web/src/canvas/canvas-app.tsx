@@ -273,10 +273,12 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
     setOpenReview(undefined)
     closeThread()
     const { x, y, selection, region } = target
+    const draftSelection = target.keepDraft ? selection : undefined
     const draft = requestDrafts.current.get(target.key) ?? newRequestDraft(selection,
-      region ?? (!selection.length ? { x: x - .5, y: y - .5, w: 1, h: 1 } : undefined))
+      region ?? (!selection.length ? { x: x - .5, y: y - .5, w: 1, h: 1 } : undefined),
+      draftSelection && sync.readDraft(draftSelection))
     updateRequest(target.key, draft)
-    sync.editDraft(undefined, draft.message, draft.attempt?.attempt)
+    sync.editDraft(draftSelection, draft.message, draft.attempt?.attempt)
     setThreadTarget(target)
     setTool('select')
   }
@@ -557,13 +559,13 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
       const attempt = draft?.attempt?.attempt
       if (draft?.message) {
         if (attempt && (sendingKeys.current.has(threadTarget.key) || !threadTarget.keepDraft)) {
-          sync.parkPin(attempt, draft.message)
+          sync.parkPin(attempt, draft.message, threadTarget.keepDraft ? threadTarget.selection : undefined)
           if (!sendingKeys.current.has(threadTarget.key)) {
             sync.checkPin(attempt)
             sync.refresh()
           }
         } else if (!threadTarget.keepDraft && draft.message.trim()) sync.recover(draft.message)
-        sync.editDraft(undefined, '')
+        if (!threadTarget.keepDraft) sync.editDraft(undefined, '')
       }
       if (!threadTarget.keepDraft && !sendingKeys.current.has(threadTarget.key)) updateRequest(threadTarget.key)
     }
@@ -789,7 +791,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
       const thread: CanvasObject = { id: requestId(), kind: 'thread', x, y, w: 24, h: 24,
         anchor, revision, messages: [message] }
       sync.update([thread], [], false)
-      sync.editDraft(undefined, '')
+      sync.editDraft(draftTarget, '')
       setThreadTarget(undefined)
       setThreadId(thread.id)
     }
@@ -819,11 +821,12 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
     onWorking={working => trackSend(request.key, working)}
     automatic={request.automatic}
     reviewSource={request.source.type === 'review-thread' ? { review: request.source.review, thread: request.source.thread } : undefined} />
+  const draftTarget = openThread ?? (threadTarget?.keepDraft ? threadTarget.selection : undefined)
   const commentDraft = board && postKey && (drafts.get(postKey) ?? newRequestDraft(
-    openThread ? [openThread.id] : threadTarget!.selection, threadTarget?.region, sync.readDraft(openThread)))
+    openThread ? [openThread.id] : threadTarget!.selection, threadTarget?.region, sync.readDraft(draftTarget)))
   const canvasComposer = board && canComment && postKey && commentDraft && (openThread?.messages?.length ?? 0) < 256 &&
     <AgentRequest key={postKey} board={board} session={session} author={name}
-    post={{ reply: !!openThread, onPost: post, onEdit: (text, attempt) => sync.editDraft(openThread, text, attempt),
+    post={{ reply: !!openThread, onPost: post, onEdit: (text, attempt) => sync.editDraft(draftTarget, text, attempt),
       point: threadTarget && threadTarget.selection.length < 2 ? { x: threadTarget.x, y: threadTarget.y } : undefined }}
     publicContext={!!threadTarget && !threadTarget.anchor && (threadTarget.selection.length > 1 || !!threadTarget.region)}
     draft={commentDraft} update={draft => updateRequest(postKey, typeof draft === 'function'
@@ -833,7 +836,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
     onSent={(outcome, thread) => {
       const submitted = requestDrafts.current.get(postKey)
       updateRequest(postKey)
-      if (submitted?.attempt) sync.clearSubmitted(openThread, submitted.attempt.attempt)
+      if (submitted?.attempt) sync.clearSubmitted(draftTarget, submitted.attempt.attempt)
       sync.refresh()
       if (activePost.current !== postKey) return
       if (thread) {
