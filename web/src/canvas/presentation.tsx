@@ -274,17 +274,21 @@ export function Presentation({ board, initial, reads, snapshots, session, onExit
     if (first) setPlayback(previous => ({ start: first, history: [first], visited: new Set([first]), generation: previous.generation + 1 }))
   }
 
+  function dismiss() {
+    if (openMenu) setOpenMenu(undefined)
+    else if (fullscreen && ownsFullscreen.current) {
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+      toggleControls(false)
+    } else onExit()
+  }
+
   const fullscreenLabel = fullscreen ? 'Exit fullscreen' : 'Fullscreen'
   const FullscreenIcon = fullscreen ? Minimize : Maximize
   const label = [currentTitle, currentPlacement, routeLabel, end ? 'End of flow' : undefined].filter(Boolean).join(', ')
 
   return <dialog ref={dialog} className="canvas-presentation" data-controls-hidden={controlsHidden || undefined} aria-label="Canvas presentation" onCancel={event => {
     event.preventDefault()
-    if (openMenu) setOpenMenu(undefined)
-    else if (fullscreen && ownsFullscreen.current) {
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
-      toggleControls(false)
-    } else onExit()
+    dismiss()
   }} onKeyDown={event => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
         event.nativeEvent.isComposing || openMenu || event.target instanceof Element && event.target.closest('[role="menu"],select,input,textarea,[contenteditable]')) return
@@ -304,7 +308,7 @@ export function Presentation({ board, initial, reads, snapshots, session, onExit
       {screens.filter(screen => screen.id === current || playback.visited.has(screen.id)).map(screen =>
         <PlayerPreview key={JSON.stringify([playback.generation, screen.id, screen.review])} object={screen}
           boardId={board.id} reads={reads} session={session} active={screen.id === current} size={size}
-          onNavigate={destination => navigate(screen.id, destination)} onExit={onExit} onSnapshot={onSnapshot} />)}
+          onNavigate={destination => navigate(screen.id, destination)} onExit={dismiss} onSnapshot={onSnapshot} />)}
     </div></div>
     {controlsHidden ? <button ref={revealButton} className={buttonClass + ' presentation-reveal'} type="button"
       aria-label="Show presentation controls" title="Show controls (H)" onClick={() => toggleControls(false)}>

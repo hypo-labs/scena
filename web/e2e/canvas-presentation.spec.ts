@@ -91,9 +91,11 @@ test('plays a connected deck, fits authored viewports and preserves the canvas',
     await player.getByRole('button', { name: 'Fullscreen', exact: true }).click()
     await expect(reveal).toBeVisible()
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true)
-    await reveal.click()
-    await player.getByRole('button', { name: 'Exit fullscreen' }).click()
+    await frame(player, first.id).getByRole('button', { name: 'Run' }).focus()
+    await page.keyboard.press('Escape')
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false)
+    await expect(player).toBeVisible()
+    await expect(player.getByRole('navigation', { name: 'Presentation controls' })).toBeVisible()
     const forward = player.getByRole('button', { name: 'Next', exact: true })
     const forwardX = (await forward.boundingBox())!.x
     await frame(player, first.id).getByRole('button', { name: 'Run' }).click()
