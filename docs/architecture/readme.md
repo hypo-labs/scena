@@ -33,6 +33,8 @@ The local artifact is one self-contained `index.html` with CSS and optional Java
 
 A board places multiple reviews on the same surface. The database holds the layout, annotations and canvas discussions. Each preview retains its own revision and isolation boundary. The CLI can capture the composed region, including freehand marks. See [ADR 0013](adr/0013-collaborative-canvas.md) and the [canvas guide](../misc/howto-canvas.md).
 
+The presentation player uses the board's existing artifact placements and directed connections. It keeps navigation history and visited preview documents in a temporary browser session. The canvas stays mounted. Each presentation preview uses the board's existing review reads and authorization path and has its own sandboxed document. The bridge may propose navigation from the current presentation document. The shell resolves that proposal against the active artifact's outgoing connections. See the [presentation research](../product/canvas-presentation-benchmark.md) and [authoring guide](../misc/howto-canvas.md#present-connected-artifacts).
+
 ## Preview and revision
 
 Rust serves the accepted revision at a preview URL. The SPA loads it in an iframe with scripts allowed and an opaque origin. The response also applies a restrictive content policy, including the sandbox on direct navigation. The browser renders the page and executes its JavaScript in that document.

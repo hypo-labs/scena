@@ -45,6 +45,17 @@ Use native controls and test the main interaction from a copied file with the br
 For an optional review anchor, give the target a unique `id` and `data-scena-anchor`.
 Keep the ID across revisions while it refers to the same target.
 
+For a canvas deck or prototype, use `scena board add` for each HTML screen and
+`scena board connect` to define directed transitions between placements. The
+canvas **Present** action follows these connections. To make a control inside
+an artifact advance during presentation, use a native button with
+`data-scena-navigate="next"` when there is one outgoing connection. For a
+branch, set the attribute to the destination placement's `object_id` from
+`scena board add` or its object `id` from `scena board read`. Use `id:next` for
+a placement named `next`. Keep the destination connected. The player checks
+the current graph before advancing. Update explicit IDs when a board is
+reconstructed with new placements.
+
 ## Send form values to a local agent
 
 When the user wants an artifact to collect structured responses, add a

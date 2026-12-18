@@ -17,6 +17,38 @@ Use **Comment on artifact** for feedback on a specific element. That thread also
 
 To reopen the canvas, search for its title in **Artifacts** and look for the **Canvas** label.
 
+## Present connected artifacts
+
+Use the same canvas for a slide deck or a clickable prototype. Connect artifacts in the order you want to show them, then choose **Present** in the canvas header. Select a single artifact first to start from that screen. With no selection, Scena chooses a starting screen from the connections and board layout.
+
+- **Next** follows the outgoing connection. At a fork, choose one of the available destinations. **Back** retraces the screens you visited.
+- Use the screen picker in the header to jump to another artifact, including one in a separate flow. **Restart** returns to your starting screen and resets the presentation session.
+- Use Left and Right Arrow or Page Up and Page Down when the presentation controls have focus. The HTML keeps its own keyboard interactions. Choose **Fullscreen** to use the full display.
+- The player scales each card to fit while keeping its original width and height as the HTML viewport. A mobile screen keeps its mobile layout, including on a desktop display.
+- Exit with **Exit** or Esc to return to the canvas. Your canvas layout, zoom, selection, and separate preview sessions stay available.
+
+Use the Connector tool or a fully docked arrow between two artifacts. The arrow's direction determines the transition. At a terminal screen, choose Back, Restart, another screen, or Exit.
+
+### Link screens from HTML
+
+For a prototype, add a `data-scena-navigate` attribute to a native button or link. The button can advance along the sole outgoing connection:
+
+```html
+<button type="button" data-scena-navigate="next">Continue</button>
+```
+
+For a branch, use the destination artifact's canvas object ID. Get the ID from `scena board add` or `scena board read`:
+
+```html
+<button type="button" data-scena-navigate="DESTINATION_OBJECT_ID">Open settings</button>
+```
+
+Connect the source artifact to that destination on the board. The attribute works during presentation. Scena checks that the destination is a current outgoing connection. When several connections leave a screen, use explicit IDs or the player's destination picker. Update explicit IDs if you duplicate a placement or reconstruct a board with new IDs.
+
+The explicit form `data-scena-navigate="id:DESTINATION_OBJECT_ID"` also works. Use it when the placement ID is `next`.
+
+You can still use regular JavaScript and controls inside each artifact. The presentation session keeps visited screens available for Back, while the editor previews have their own interaction state. Audio and video pause when you leave a screen. Start playback again from the artifact when you return.
+
 ## Try it locally
 
 The CLI calls a canvas a board. Run `scena board --help` to check that your build supports Canvas. This example uses `jq` and a local `index.html`. From the Scena checkout, you can use `tests/fixtures/proposal.html` as the file instead.
