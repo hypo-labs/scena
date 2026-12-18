@@ -180,8 +180,8 @@ def run(image):
             qa.wait_for("Scena", lambda: http.request("/readyz"))
 
     def verify_offline(database, configuration, mount, wrong_location):
-        qa.require(sql(database, "SELECT version FROM scena_schema WHERE id=1;") == "3",
-                   "Offline verification must exercise PostgreSQL schema version 3")
+        qa.require(sql(database, "SELECT version FROM scena_schema WHERE id=1;") == "4",
+                   "Offline verification must exercise PostgreSQL schema version 4")
         previous = sql(database, "SELECT location FROM artifact_storage WHERE id=1;")
         args, env = app_options(database, configuration | wrong_location, mount)
         command = ["docker", "run", "--rm", *args, "--entrypoint", "scena", image,

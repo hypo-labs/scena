@@ -318,3 +318,501 @@ fn submissions_limit_the_wire_body_before_number_normalization() {
     );
     assert_eq!(shown["detail"]["input"], input);
 }
+
+#[test]
+fn private_network_submission_links_are_scoped_and_revocable() {
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let review = path.strip_prefix("/reviews/").unwrap();
+    let cli = |args: &[&str]| p.cmd().args(args).output().unwrap();
+    let create = || {
+        parse(cli(&[
+            "tailnet",
+            review,
+            "--ip",
+            "127.0.0.1",
+            "--submit",
+            "--allow-insecure-submissions",
+        ]))
+    };
+    assert!(
+        !cli(&["tailnet", review, "--ip", "127.0.0.1", "--submit"])
+            .status
+            .success()
+    );
+    let link = create();
+    let peer_url = url::Url::parse(link["ip_url"].as_str().unwrap()).unwrap();
+    let peer = peer_url.authority();
+    let token = peer_url
+        .fragment()
+        .unwrap()
+        .strip_prefix("submit=")
+        .unwrap();
+    let token_header = format!("X-Scena-Submission-Token: {token}\r\n");
+    let snapshot_route = format!("/api{path}");
+    let route = format!("{snapshot_route}/submissions");
+    let snapshot = |headers: &str| request(peer, "GET", &snapshot_route, peer, headers);
+    let (head, body) = snapshot(&token_header);
+    let scope = head
+        .lines()
+        .find_map(|line| line.strip_prefix("scena-submissions: "))
+        .expect("submission capability");
+    assert_eq!(scope.len(), 64);
+    assert!(!snapshot("").0.contains("scena-submissions:"));
+    assert!(
+        !snapshot(&review_headers(&p, &source))
+            .0
+            .contains("scena-submissions:")
+    );
+    let review_snapshot: Value = serde_json::from_str(&body).unwrap();
+    let input = payload(&review_snapshot["revision"]);
+    let headers =
+        format!("{token_header}Origin: http://{peer}\r\nContent-Type: application/json\r\n");
+    let approved = format!("{headers}Scena-Submissions: {scope}\r\n");
+    post_json(peer, &route, &headers, &input, 403);
+    post_json(
+        peer,
+        &route,
+        &format!("{approved}Origin: null\r\n"),
+        &input,
+        403,
+    );
+    post_json(
+        peer,
+        &format!("{snapshot_route}/threads"),
+        &approved,
+        &input,
+        403,
+    );
+    let local_headers = format!(
+        "{token_header}Content-Type: application/json\r\nOrigin: http://{host}\r\nScena-Submissions: {scope}\r\n"
+    );
+    post_json(&host, &route, &local_headers, &input, 401);
+    let first = post_json(peer, &route, &approved, &input, 200);
+    assert_eq!(post_json(peer, &route, &approved, &input, 200), first);
+    let reference = first["submission"].as_str().unwrap();
+    assert_eq!(
+        request(
+            peer,
+            "POST",
+            &format!("/owner/submissions/{reference}"),
+            peer,
+            &approved
+        )
+        .0
+        .split_whitespace()
+        .nth(1),
+        Some("404")
+    );
+    assert_eq!(
+        parse(cli(&["submissions", "show", reference]))["detail"]["input"],
+        input
+    );
+    let other = source.with_file_name("other.html");
+    fs::copy(&source, &other).unwrap();
+    let (_, other_path) = url(p.open(&other));
+    post_json(
+        peer,
+        &format!("/api{other_path}/submissions"),
+        &approved,
+        &input,
+        404,
+    );
+
+    let second = create();
+    let second_url = url::Url::parse(second["ip_url"].as_str().unwrap()).unwrap();
+    let second_token = second_url
+        .fragment()
+        .unwrap()
+        .strip_prefix("submit=")
+        .unwrap();
+    let second_header = format!("X-Scena-Submission-Token: {second_token}\r\n");
+    let second_head = snapshot(&second_header).0;
+    let second_scope = second_head
+        .lines()
+        .find_map(|line| line.strip_prefix("scena-submissions: "))
+        .unwrap();
+    assert_ne!(second_scope, scope);
+    let second_headers =
+        format!("{second_header}Origin: http://{peer}\r\nContent-Type: application/json\r\n");
+    post_json(
+        peer,
+        &route,
+        &format!("{second_headers}Scena-Submissions: {scope}\r\n"),
+        &input,
+        403,
+    );
+    let receipt = post_json(
+        peer,
+        &route,
+        &format!("{second_headers}Scena-Submissions: {second_scope}\r\n"),
+        &input,
+        200,
+    );
+    assert_ne!(receipt, first);
+
+    assert!(
+        cli(&[
+            "submissions",
+            "revoke-local",
+            review,
+            link["grant_id"].as_str().unwrap()
+        ])
+        .status
+        .success()
+    );
+    assert!(!snapshot(&token_header).0.contains("scena-submissions:"));
+    post_json(peer, &route, &approved, &input, 403);
+    let listed = parse(cli(&["submissions", "list", review]));
+    assert_eq!(listed["submissions"].as_array().unwrap().len(), 2);
+
+    // The second grant has not expired or been revoked explicitly. Restart
+    // must invalidate it before a new listener can open on another network.
+    assert!(cli(&["stop"]).status.success());
+    let _ = url(p.open(&source));
+    let reopened = parse(cli(&["tailnet", review, "--ip", "127.0.0.1"]));
+    let reopened_url = url::Url::parse(reopened["ip_url"].as_str().unwrap()).unwrap();
+    let reopened_peer = reopened_url.authority();
+    assert!(
+        !request(
+            reopened_peer,
+            "GET",
+            &snapshot_route,
+            reopened_peer,
+            &second_header
+        )
+        .0
+        .contains("scena-submissions:")
+    );
+    post_json(
+        reopened_peer,
+        &route,
+        &format!(
+            "{second_header}Origin: http://{reopened_peer}\r\nContent-Type: application/json\r\nScena-Submissions: {second_scope}\r\n"
+        ),
+        &input,
+        403,
+    );
+    let fresh = create();
+    assert_ne!(fresh["grant_id"], second["grant_id"]);
+    assert_eq!(parse(cli(&["submissions", "list", review])), listed);
+}
+
+#[tokio::test]
+async fn unavailable_submission_storage_does_not_look_like_revocation() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let headers = review_headers(&p, &source);
+    let route = format!("/api{path}");
+    let snapshot = || request(&host, "GET", &route, &host, &headers).0;
+    let original = snapshot();
+    let scope = original
+        .lines()
+        .find_map(|line| line.strip_prefix("scena-submissions: "))
+        .unwrap();
+    let db = p.dir.path().join("private/reviews.sqlite3");
+    let mut conn = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(db))
+        .await
+        .unwrap();
+    let identity: String =
+        sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+    sqlx::query("DELETE FROM submission_instance WHERE id=1")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(snapshot().split_whitespace().nth(1), Some("500"));
+    sqlx::query("INSERT INTO submission_instance(id,identity) VALUES(1,?)")
+        .bind(identity)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert!(snapshot().contains(&format!("scena-submissions: {scope}")));
+}
+
+#[test]
+fn submissions_do_not_fall_back_from_automation_to_saved_account() {
+    use sha2::{Digest, Sha256};
+    let p = Profile::new();
+    let profile = p.dir.path().join("private");
+    fs::create_dir(&profile).unwrap();
+    fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();
+    let origin = "https://scena.example.test";
+    let credential = profile.join(format!("hosted-credential-{:x}", Sha256::digest(origin)));
+    let automation = p.dir.path().join("automation-token");
+    for (path, token) in [(&credential, "a".repeat(64)), (&automation, "b".repeat(64))] {
+        fs::write(path, token).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let out = p
+        .cmd()
+        .env("SCENA_AUTOMATION_TOKEN_FILE", automation)
+        .args([
+            "submissions",
+            "list",
+            &uuid::Uuid::new_v4().to_string(),
+            "--remote",
+            origin,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unset SCENA_AUTOMATION_TOKEN_FILE"));
+}
+
+#[test]
+fn trusted_hosted_submission_queue_requires_separate_grants() {
+    let p = Profile::new();
+    let source = p.fixture();
+    let data = p.dir.path().join("hosted-data");
+    let data_dir = data.to_str().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    drop(listener);
+    let host = address.to_string();
+    let origin = format!("http://{host}");
+    let preview = format!("http://localhost:{}", address.port());
+    let cli = |args: &[&str]| {
+        p.cmd()
+            .env_remove("SCENA_DATABASE_URL")
+            .env_remove("SCENA_DATABASE_URL_FILE")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let serve = |enabled: bool| {
+        let mut command = p.cmd();
+        command
+            .env_remove("SCENA_DATABASE_URL")
+            .env_remove("SCENA_DATABASE_URL_FILE");
+        command.env(
+            "SCENA_ALLOW_INSECURE_SUBMISSIONS",
+            if enabled { "1" } else { "0" },
+        );
+        let server = Foreground(
+            command
+                .args([
+                    "serve",
+                    "--listen",
+                    &host,
+                    "--data-dir",
+                    data_dir,
+                    "--public-url",
+                    &origin,
+                    "--preview-origin",
+                    &preview,
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        for _ in 0..100 {
+            if TcpStream::connect(&host).is_ok() {
+                return server;
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+        panic!("hosted instance did not start");
+    };
+    let server = serve(true);
+    let published = parse(cli(&[
+        "publish",
+        source.to_str().unwrap(),
+        "--remote",
+        &origin,
+        "--json",
+    ]));
+    let review = published["review_id"].as_str().unwrap();
+    let grant = |access: &str| {
+        parse(cli(&[
+            "hosted",
+            "submissions",
+            "grant",
+            review,
+            "--access",
+            access,
+            "--data-dir",
+            data_dir,
+            "--public-url",
+            &origin,
+            "--allow-insecure-submissions",
+        ]))
+    };
+    let producer = grant("submit");
+    assert!(producer.get("token").is_none());
+    let processor = grant("process");
+    assert!(processor.get("url").is_none());
+    let url = url::Url::parse(producer["url"].as_str().unwrap()).unwrap();
+    let token = url.fragment().unwrap().strip_prefix("submit=").unwrap();
+    let token_header = format!("X-Scena-Submission-Token: {token}\r\n");
+    let processor_token = processor["token"].as_str().unwrap();
+    let file = p.dir.path().join("processor-token");
+    fs::write(&file, format!("{processor_token}\n")).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    let file = file.to_str().unwrap();
+    let path = format!("/api/reviews/{review}");
+    let route = format!("{path}/submissions");
+    let queue = format!("/api/submission-queue/reviews/{review}/submissions");
+    let head = request(&host, "GET", &path, &host, &token_header).0;
+    let scope = head
+        .lines()
+        .find_map(|line| line.strip_prefix("scena-submissions: "))
+        .expect("submission capability");
+    assert!(
+        !request(&host, "GET", &path, &host, "")
+            .0
+            .contains("scena-submissions:")
+    );
+    let input = payload(&published["revision"]);
+    let approved =
+        format!("{token_header}Scena-Submissions: {scope}\r\nContent-Type: application/json\r\n");
+    post_json(&host, &route, &approved, &input, 403);
+    let approved = format!("{approved}Origin: {origin}\r\n");
+    let receipt = post_json(&host, &route, &approved, &input, 200);
+    let reference = receipt["submission"].as_str().unwrap();
+    post_json(&host, &queue, "", &Value::Null, 401);
+    post_json(
+        &host,
+        &queue,
+        &format!("Authorization: Bearer {token}\r\n"),
+        &Value::Null,
+        403,
+    );
+    let second_review = parse(cli(&[
+        "publish",
+        source.to_str().unwrap(),
+        "--remote",
+        &origin,
+        "--json",
+    ]));
+    let second_review = second_review["review_id"].as_str().unwrap();
+    assert_ne!(review, second_review);
+    post_json(
+        &host,
+        &format!("/api/reviews/{second_review}/submissions"),
+        &approved,
+        &input,
+        403,
+    );
+    post_json(
+        &host,
+        &format!("/api/submission-queue/reviews/{second_review}/submissions"),
+        &format!("Authorization: Bearer {processor_token}\r\n"),
+        &Value::Null,
+        403,
+    );
+    post_json(
+        &host,
+        &route,
+        &format!(
+            "X-Scena-Submission-Token: {processor_token}\r\nOrigin: {origin}\r\nScena-Submissions: {scope}\r\nContent-Type: application/json\r\n"
+        ),
+        &input,
+        403,
+    );
+    let run = |args: &[&str]| {
+        let mut command = vec![
+            "submissions",
+            "--remote",
+            &origin,
+            "--submission-token-file",
+            file,
+            "--allow-insecure-submissions",
+        ];
+        command.extend(args);
+        parse(cli(&command))
+    };
+    assert!(
+        !cli(&[
+            "submissions",
+            "--remote",
+            &origin,
+            "--submission-token-file",
+            file,
+            "list",
+            review
+        ])
+        .status
+        .success()
+    );
+    assert_eq!(run(&["watch", review]), receipt);
+    // A deliberately selected private processor credential remains usable
+    // in a shell that also carries a comment-only automation token.
+    assert_eq!(
+        parse(
+            p.cmd()
+                .env("SCENA_AUTOMATION_TOKEN_FILE", "/unused")
+                .args([
+                    "submissions",
+                    "--remote",
+                    &origin,
+                    "--submission-token-file",
+                    file,
+                    "--allow-insecure-submissions",
+                    "watch",
+                    review
+                ])
+                .output()
+                .unwrap()
+        ),
+        receipt
+    );
+    assert_eq!(run(&["show", reference])["detail"]["input"], input);
+    assert_eq!(run(&["start", reference])["detail"]["status"], "working");
+    drop(server);
+    let server = serve(false);
+    assert!(
+        !request(&host, "GET", &path, &host, &token_header)
+            .0
+            .contains("scena-submissions:")
+    );
+    post_json(&host, &route, &approved, &input, 403);
+    drop(server);
+    let _server = serve(true);
+    assert_eq!(post_json(&host, &route, &approved, &input, 200), receipt);
+    assert_eq!(
+        run(&["complete", reference])["detail"]["status"],
+        "completed"
+    );
+    for grant in [producer, processor] {
+        assert!(
+            cli(&[
+                "hosted",
+                "submissions",
+                "revoke",
+                review,
+                grant["grant_id"].as_str().unwrap(),
+                "--data-dir",
+                data_dir,
+            ])
+            .status
+            .success()
+        );
+    }
+    assert!(
+        !request(&host, "GET", &path, &host, &token_header)
+            .0
+            .contains("scena-submissions:")
+    );
+    post_json(&host, &route, &approved, &input, 403);
+    assert!(
+        !cli(&[
+            "submissions",
+            "--remote",
+            &origin,
+            "--submission-token-file",
+            file,
+            "--allow-insecure-submissions",
+            "show",
+            reference
+        ])
+        .status
+        .success()
+    );
+}

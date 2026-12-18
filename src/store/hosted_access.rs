@@ -169,6 +169,10 @@ impl Store {
         let mut tx = self.access_tx().await?;
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
         thread_deletion::initialize(&mut tx).await?;
+        sqlx::raw_sql(super::submissions::SCHEMA)
+            .execute(&mut *tx)
+            .await?;
+        super::submissions::init_grants(&mut tx).await?;
         sqlx::raw_sql(super::boards::SCHEMA)
             .execute(&mut *tx)
             .await?;

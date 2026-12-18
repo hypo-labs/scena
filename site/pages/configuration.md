@@ -26,6 +26,7 @@ Pass these flags to `scena serve` or set their environment equivalents. An expli
 | `--authenticated` | Flag only | Require OIDC and protected storage. |
 | `--auth-config` | `SCENA_AUTH_CONFIG` | Path to the OIDC provider JSON. |
 | `--init-if-empty` | Flag only | Initialize a new authenticated volume at startup. Existing trusted volumes require an explicit migration. |
+| Environment only | `SCENA_ALLOW_INSECURE_SUBMISSIONS` | Set to `1` to enable prerelease trusted private submissions over HTTP. The grant and processor commands also require `--allow-insecure-submissions`. |
 
 See [Deploy Scena](/docs/deploy/) for setup and diagnostics.
 
@@ -34,6 +35,8 @@ Use two ports on a [trusted private IPv4 address](/docs/self-hosting/) or two
 HTTPS hostnames for an [authenticated server](/docs/authenticated-hosting/).
 
 On the client, set `SCENA_REMOTE` to the app URL. Use `--remote URL` to override it for an individual command.
+Pass the flag explicitly for hosted submission commands. See the
+[trusted private submission guide](/docs/self-hosting/#grant-form-submission-access) for HTTP setup.
 
 ## Deployment files
 

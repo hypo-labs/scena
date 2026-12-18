@@ -47,13 +47,17 @@ The author approves destinations for one artifact revision through the CLI.
 Each standalone reader can enable them in the review shell. Keep a useful
 offline state and use an API that allows cross-origin requests without
 credentials. See the [live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api).
+<a id="optional-local-responses"></a>
 
-
-## Optional local responses
+## Optional form responses
 
 The [rollout form](../../tests/fixtures/priorities.html) shows a copyable
 summary offline. In a local author review on Scena v0.11.0 or later,
-`window.scena.submit` lets the author confirm and queue those values. See the [button example and field limits](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+`window.scena.submit` lets the author confirm and queue those values. The
+same artifact works in private network and hosted reviews with explicit
+submission access on a matching source build. See the
+[button example](https://scena.marcos.id/docs/artifacts/#send-a-form-response)
+and [field limits and destinations](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
 
 ## What the skill teaches
 

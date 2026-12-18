@@ -39,7 +39,8 @@ export type Snapshot = {
   preview: string
   connect?: ConnectionGrant
   version: number
-  localSubmissions?: boolean
+  submissionScope?: string
+  submissionSession?: string
   source_status: 'available' | 'invalid' | 'unavailable'
   threads: Thread[]
   title?: string
@@ -118,21 +119,51 @@ function sameSnapshot(left: Snapshot, right: Snapshot) {
     left.revision === right.revision && left.preview === right.preview && left.title === right.title &&
     left.role === right.role && left.capabilities?.comment === right.capabilities?.comment &&
     left.capabilities?.edit === right.capabilities?.edit &&
-    left.capabilities?.manage_access === right.capabilities?.manage_access
+    left.capabilities?.manage_access === right.capabilities?.manage_access &&
+    left.submissionScope === right.submissionScope && left.submissionSession === right.submissionSession
 }
 
 const api = '/api' + location.pathname
-// The owner supplies a review-scoped capability in the launch URL fragment.
-if (location.pathname.startsWith('/reviews/') && !guest && !authenticated && /^#[0-9a-f]{64}$/.test(location.hash)) {
-  sessionStorage.setItem(api, location.hash.slice(1))
-  history.replaceState(null, '', location.pathname + location.search)
+const mode = document.querySelector('meta[name="scena-access"]')?.getAttribute('content')
+const secret = /^[0-9a-f]{64}$/
+const submissionTokenKey = api + '/submit-token'
+export const submissionPendingKey = 'scena/drafts/' + location.pathname + '/submission'
+export function clearSubmissionPending() {
+  try { sessionStorage.removeItem(submissionPendingKey) } catch {}
+}
+const standalone = /^\/reviews\/[a-f0-9-]{36}$/.test(location.pathname)
+if (standalone && !guest && !authenticated) {
+  const fragment = location.hash.slice(1)
+  if ((mode === 'hosted' || mode === 'tailnet') && fragment.startsWith('submit=') && secret.test(fragment.slice(7))) {
+    sessionStorage.setItem(submissionTokenKey, fragment.slice(7))
+    sessionStorage.removeItem(api)
+    history.replaceState(null, '', location.pathname + location.search)
+  } else if (secret.test(fragment)) {
+    sessionStorage.setItem(api, fragment)
+    sessionStorage.removeItem(submissionTokenKey)
+    history.replaceState(null, '', location.pathname + location.search)
+  }
+  // Opening another grant for this same review can be a hash-only navigation.
+  // Reinitialize credentials and recover pending attempts under the new scope.
+  window.addEventListener('hashchange', () => {
+    const next = location.hash.slice(1)
+    if (secret.test(next) || next.startsWith('submit=') && secret.test(next.slice(7))) {
+      location.reload()
+    }
+  })
 }
 const authority = authenticated ? null : sessionStorage.getItem(api)
-export const hosted = authenticated || document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'hosted'
+const submissionToken = standalone && !guest && !authenticated && (mode === 'hosted' || mode === 'tailnet')
+  ? sessionStorage.getItem(submissionTokenKey) : null
+const scopeHeader = 'scena-submissions'
+const tokenHeader = 'x-scena-submission-token'
+export const hosted = authenticated || mode === 'hosted'
 export const canWrite = guest || hosted || !!authority
 export const readOnly = !canWrite && document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'tailnet'
+export const legacyLocalRetry = standalone && !hosted && !guest && mode !== 'tailnet' && !!authority
 
 export type ReviewWriter = (path: string, payload?: object) => Promise<Response>
+export type SubmissionWriter = (scope: string, payload: object) => Promise<Response>
 
 type BoardReview = {
   id: string
@@ -195,9 +226,10 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     inFlight.current.abort()
     inFlight.current = new AbortController()
     version.current = undefined
+    if (!boardHeaders) clearSubmissionPending()
     setReview(undefined)
     setAccess(reason)
-  }, [])
+  }, [boardHeaders])
 
   const write = useCallback<ReviewWriter>(async (path, payload) => {
     const signal = inFlight.current.signal
@@ -216,12 +248,27 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     return response
   }, [session, clearAccess, boardHeaders, boardAuthor, writeApi, boardReads, boardReadKey])
 
+  const writeSubmission: SubmissionWriter = (scope, payload) => {
+    const headers = new Headers({ 'Content-Type': 'application/json', [scopeHeader]: scope })
+    if (session) headers.set('X-Scena-CSRF', session.csrf_token)
+    else if (submissionToken) headers.set(tokenHeader, submissionToken)
+    else if (authority) headers.set('Authorization', 'Bearer ' + authority)
+    return fetch(snapshotApi + '/submissions', {
+      method: 'POST', headers, redirect: 'error', body: JSON.stringify(payload),
+      signal: AbortSignal.any([inFlight.current.signal, AbortSignal.timeout(5000)]),
+    })
+  }
+
   const refresh = useCallback(async (poll = false) => {
     if (boardReads && boardReadKey) return boardReads.refresh(boardReadKey, true)
     const read = ++lastRead.current
     const signal = AbortSignal.any([inFlight.current.signal, AbortSignal.timeout(5000)])
     const target = guest && poll && version.current !== undefined ? snapshotApi + '?since=' + version.current : snapshotApi
-    const request = () => fetch(target, { signal, headers: reviewHeaders(), cache: 'no-store' })
+    const request = () => {
+      const headers = new Headers(reviewHeaders())
+      if (!boardHeaders && submissionToken) headers.set(tokenHeader, submissionToken)
+      return fetch(target, { signal, headers, cache: 'no-store', redirect: 'error' })
+    }
     let response = await request()
     if (guest && response.status === 401 && discardGuestSession()) response = await request()
     if (guest && (response.status === 401 || response.status === 403 || response.status === 428)) {
@@ -230,7 +277,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       setAccess(response.status === 428 ? 'pin' : 'denied')
       return
     }
-    if ((session || boardHeaders) && read < appliedRead.current) return
+    if (read < appliedRead.current) return
     if ((session || boardHeaders) && (response.status === 401 || response.status === 403 || response.status === 404)) {
       clearAccess(response.status === 401 ? 'signed-out' : heldAccess.current ? 'revoked' : 'denied')
       return
@@ -241,11 +288,14 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       return
     }
     const snapshot = parseSnapshot(await response.json(), reviewId)
-    snapshot.localSubmissions = !boardHeaders && !guest && !hosted && !!authority &&
-      location.pathname === '/reviews/' + snapshot.review && response.headers.get('scena-submissions') === '1'
+    if (read < appliedRead.current) return
+    appliedRead.current = read
+    const scope = response.headers.get(scopeHeader)
+    snapshot.submissionScope = !boardHeaders && !guest && standalone && (session || submissionToken || authority) &&
+      location.pathname === '/reviews/' + snapshot.review && scope && secret.test(scope) ? scope : undefined
+    snapshot.submissionSession = snapshot.submissionScope ? session?.csrf_token : undefined
+    if (!boardHeaders && !guest && standalone && !snapshot.submissionScope) clearSubmissionPending()
     if (session || boardHeaders) {
-      if (read < appliedRead.current) return
-      appliedRead.current = read
       heldAccess.current = true
       setAccess(undefined)
     }
@@ -366,12 +416,16 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       return source
     }
     let events = connect()
-    if (session) document.addEventListener('visibilitychange', sync)
+    if (session || submissionToken) document.addEventListener('visibilitychange', sync)
+    const submissionPoll = (submissionToken || session) && standalone ? window.setInterval(() => {
+      if (document.visibilityState === 'visible') void sync()
+    }, 5000) : undefined
     void sync()
     return () => {
       stopped = true
       clearTimeout(retry)
       clearTimeout(reconnect)
+      clearInterval(submissionPoll)
       events.close()
       document.removeEventListener('visibilitychange', sync)
     }
@@ -397,5 +451,5 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     setConnection('Review unavailable')
   }
 
-  return { review, connection, refresh, reportUnavailable, write, access, unlocked: () => setAccess(undefined) }
+  return { review, connection, refresh, reportUnavailable, write, writeSubmission, access, unlocked: () => setAccess(undefined) }
 }

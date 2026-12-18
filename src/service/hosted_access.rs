@@ -222,7 +222,7 @@ async fn snapshot(
     Signed(p): Signed,
     Path(id): Path<String>,
     Query(query): Query<SnapshotQuery>,
-) -> AccessResult<Json<Value>> {
+) -> AccessResult<Response> {
     let (mut tx, c) = if query.defer_preview {
         guarded_read(&app, &p, &id, Action::View).await?
     } else {
@@ -237,8 +237,21 @@ async fn snapshot(
         query.defer_preview,
     )
     .await?;
+    let mut response = Json(result).into_response();
+    if !query.defer_preview {
+        use crate::store::submissions::Caller;
+        match Store::submission_scope(&mut tx, &id, Caller::Account(&p)).await {
+            Ok(scope) => {
+                response
+                    .headers_mut()
+                    .insert(super::submissions::SCOPE, scope.parse().unwrap());
+            }
+            Err(StoreError::Unauthorized | StoreError::NotFound | StoreError::Forbidden) => (),
+            Err(error) => return Err(error),
+        }
+    }
     tx.commit().await?;
-    Ok(Json(result))
+    Ok(response)
 }
 async fn thumbnail(
     State(app): State<App>,

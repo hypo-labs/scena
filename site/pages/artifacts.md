@@ -131,6 +131,54 @@ requests without credentials. Keep API keys and other secrets out of the HTML.
 Use a loading state and a useful offline fallback. External scripts, styles,
 images, and frames remain blocked.
 
+## Send a form response
+
+Use a button to pass field values to Scena. The review shell shows the
+destination and answers for confirmation. The same file still works offline.
+
+```html
+<label for="priority">Rollout priority</label>
+<input id="priority" value="Recovery">
+<button id="send" type="button">Review response</button>
+<p id="status" role="status"></p>
+<pre id="copy" hidden></pre>
+<script>
+  const send = document.querySelector('#send')
+  const copy = document.querySelector('#copy')
+  const status = document.querySelector('#status')
+  send.addEventListener('click', async () => {
+    if (send.getAttribute('aria-disabled') === 'true') return
+    const priority = document.querySelector('#priority').value
+    send.setAttribute('aria-disabled', 'true')
+    copy.hidden = true
+    status.textContent = ''
+    try {
+      const result = await window.scena?.submit?.({
+        formId: 'rollout',
+        values: { priority }
+      })
+      if (result?.status === 'queued') {
+        status.textContent = 'Response saved.'
+      } else if (result?.status === 'cancelled') {
+        status.textContent = 'You can edit your answer.'
+      } else {
+        status.textContent = result?.status === 'unknown'
+          ? 'Check the queue before sending again.'
+          : 'Copy your answer below.'
+        copy.textContent = 'Rollout priority: ' + priority
+        copy.hidden = false
+      }
+    } finally {
+      send.removeAttribute('aria-disabled')
+    }
+  })
+</script>
+```
+
+Use Scena v0.11.0 or later for the local workflow. See the
+[submission guide](/docs/delivery/#receive-form-submissions-from-a-local-review)
+for other destinations, field limits, and queue commands.
+
 ## Check the result
 
 [Compare phone and desktop widths on a canvas](/docs/canvas/). Try the main interaction with the keyboard and check that each control gives visible feedback. Then [test a copy offline](/docs/portability/) before you send it.

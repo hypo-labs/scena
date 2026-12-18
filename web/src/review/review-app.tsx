@@ -22,7 +22,7 @@ import { ReviewToolbar, statusText } from './review-toolbar'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
 import { ConnectionsDialog, useConnections } from './connections'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
-import { canWrite as localCanWrite, hosted, readOnly, useReview } from './use-review'
+import { canWrite as localCanWrite, hosted, legacyLocalRetry, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
 import type { ReviewDeletion, Thread } from './use-review'
 
@@ -88,10 +88,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   state: ReturnType<typeof useReview>, account?: HostedAccount, onObserve: RefObject<((data: unknown) => void) | null>,
   embedded?: EmbeddedReview,
 }) {
-  const { review, connection, refresh, reportUnavailable, write } = state
-  const identity = useReviewIdentity(!embedded)
-  const name = account || embedded?.session ? undefined : identity.name
+  const { review, connection, refresh, reportUnavailable, write, writeSubmission } = state
+  const session = account?.session ?? embedded?.session
   const enabled = !embedded || embedded.active || embedded.panelOpen
+  const canEditIdentity = !session && !guest && !readOnly && !embedded?.shared
+  const identity = useReviewIdentity(!embedded && canEditIdentity)
+  const name = session ? undefined : identity.name
   const canWrite = embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite
   const canManageThreads = embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && !readOnly
   const canManageAccess = !embedded && review?.capabilities?.manage_access === true
@@ -182,11 +184,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     refresh, reportUnavailable,
   })
   const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist, scope })
-  const author = !embedded && !account && canWrite && review?.localSubmissions === true
   let connectionReader: string | undefined
   if (account) connectionReader = 'account/' + account.session.user.id
   else if (!authenticated && !guest) {
-    connectionReader = hosted ? 'trusted-network-browser' : author ? 'local-owner' : readOnly ? 'tailnet-reader' : 'local-reader'
+    connectionReader = hosted ? 'trusted-network-browser' : legacyLocalRetry && review?.submissionScope ? 'local-owner' : readOnly ? 'tailnet-reader' : 'local-reader'
   }
   const connections = useConnections(embedded ? undefined : review, connectionReader, setNotice)
   const { grant: connect, online } = connections
@@ -197,10 +198,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     }
     previousConnections.current = { scope: connections.scope, open: connections.open }
   }, [connections.scope, connections.open])
-  const submission = useFormSubmission(author ? review : undefined, !connection && !state.access &&
-    !connections.open && !(identity.editing && view.page === 'closed'), write)
+  const submissionScope = !embedded && review?.submissionSession === account?.session.csrf_token
+    ? review?.submissionScope : undefined
+  const submission = useFormSubmission(review, submissionScope, !connection && !state.access &&
+    !connections.open && !(canEditIdentity && identity.editing && view.page === 'closed'), writeSubmission)
   const preview = usePreviewBridge(revision, geometryTargets, {
-    onSubmit: author ? submission.propose : undefined,
+    onSubmit: submissionScope ? submission.propose : undefined,
     onReset: () => { setPick(null); setReplacement(null); submission.reset() },
     onBrowse: finishInspect,
     onEscape: () => {
@@ -221,7 +224,6 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }, online ? connect?.id : undefined)
   const previewPath = preview.closed ? undefined : online && connect?.preview ? connect.preview : review?.preview
   const guestPreviewSrc = useGuestPreview(previewPath, preview.generation)
-  const session = account?.session ?? embedded?.session
   const hostedPreviewSrc = useHostedPreview(review?.review, session, revision, previewPath, preview.generation, refresh, online ? connect?.id : undefined)
   const previewSrc = session ? hostedPreviewSrc : guestPreviewSrc
   useLayoutEffect(() => {
@@ -232,7 +234,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const drawer = (!embedded || embedded.panelOpen) && ((view.page === 'list' && !!review) || view.page === 'compose' ||
     !!thread && (view.page === 'conversation' || (view.page === 'replace' || view.page === 'delete')))
   const inspecting = preview.mode !== 'browse'
-  const showIdentity = enabled && !session && !guest && !readOnly && !embedded?.shared &&
+  const showIdentity = enabled && canEditIdentity &&
     !!review && identity.editing && view.page === 'closed' && !inspecting
   const canPick = canWrite && ready && review?.source_status === 'available' &&
     !pending && !composer.pending && !composer.attempt && !submission.open
@@ -791,7 +793,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         if (view.page !== 'closed' || inspecting) closeDrawer()
         setManagingAccess(true)
       }}
-      canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose' && view.page !== 'pick-draft'}
+      canWrite={canWrite} canSubmit={!!submissionScope} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose' && view.page !== 'pick-draft'}
       onExpand={() => {
         identity.setEditing(false)
         if (controlsOpen) {
@@ -840,7 +842,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           focusToolbar(true)
         }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
       </div>}
-      {author && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
+      {submissionScope && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
           const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : connectionsButton.current ?? expandButton.current)

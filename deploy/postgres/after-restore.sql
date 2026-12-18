@@ -5,8 +5,8 @@ BEGIN
     IF NOT pg_catalog.pg_try_advisory_xact_lock(736236241774) THEN
         RAISE EXCEPTION 'Stop the Scena server before cleaning up the restored database';
     END IF;
-    IF NOT EXISTS (SELECT FROM public.scena_schema WHERE id = 1 AND version IN (1, 2, 3)) THEN
-        RAISE EXCEPTION 'This script requires Scena PostgreSQL schema version 1, 2 or 3';
+    IF NOT EXISTS (SELECT FROM public.scena_schema WHERE id = 1 AND version IN (1, 2, 3, 4)) THEN
+        RAISE EXCEPTION 'This script requires Scena PostgreSQL schema version 1, 2, 3 or 4';
     END IF;
     IF NOT EXISTS (
         SELECT FROM public.storage_mode WHERE id = 1 AND mode IN ('hosted', 'authenticated')
@@ -15,6 +15,10 @@ BEGIN
     END IF;
     IF pg_catalog.to_regclass('public.preview_connections') IS NOT NULL THEN
         DELETE FROM public.preview_connections;
+    END IF;
+    IF pg_catalog.to_regclass('public.submission_grants') IS NOT NULL THEN
+        UPDATE public.submission_grants
+        SET revoked_at = COALESCE(revoked_at, public.unixepoch());
     END IF;
 END;
 $$;

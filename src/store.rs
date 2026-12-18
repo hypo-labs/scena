@@ -669,9 +669,8 @@ impl Store {
                 sqlx::raw_sql(hosted_auth::SCHEMA).execute(&mut *tx).await?;
             }
         }
-        if !hosted {
-            sqlx::raw_sql(submissions::SCHEMA).execute(&mut *tx).await?;
-        }
+        sqlx::raw_sql(submissions::SCHEMA).execute(&mut *tx).await?;
+        submissions::init_grants(&mut tx).await?;
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(boards::SCHEMA).execute(&mut *tx).await?;
         payload::migrate_sqlite(&mut tx).await?;
