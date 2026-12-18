@@ -53,6 +53,12 @@ results. Include a short segment for each change, with English captions that
 explain the action. Use realistic artifacts and keep credentials and personal
 data out of the recording.
 
+Record with Playwright MCP's `browser_run_code_unsafe`. Create a disposable
+browser context with `recordVideo` and a fixed viewport. Perform the actions
+in the actual Scena page, wait briefly for each result, then close the context
+and save the page video. Keep the raw clips under the QA run directory. Use
+FFmpeg to trim, combine and caption them.
+
 Export an H.264 MP4 with browser-compatible yuv420p pixel format and fast-start
 metadata. Save it under `site/public/assets/releases/vX.Y.Z.mp4`. Keep each
 video below the site's static asset size limit (25 MiB). If needed, split it
