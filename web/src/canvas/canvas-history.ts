@@ -4,6 +4,7 @@ import { validBoardId, validCamera } from './model'
 import type { Camera } from './model'
 import { shared } from './share'
 
+type Destination = { type: 'open', id: string } | { type: 'history', visit: CanvasVisit }
 type View = { camera: Camera, selection: string[] }
 type Level = { id: string, title: string, view: View }
 export type CanvasVisit = { id: string, user?: string, parents: Level[], view?: View }
@@ -34,7 +35,8 @@ const path = (id: string) => '/boards/' + encodeURIComponent(id)
 export function useCanvasHistory(visit: CanvasVisit, navigate: (next: CanvasVisit) => void,
   title: string | undefined, view: View, enabled: boolean, saving: boolean, failed: boolean, busy: () => boolean) {
   const { id, user, parents } = visit
-  const [waiting, setWaiting] = useState<string>()
+  const [entry] = useState(() => window.navigation?.currentEntry?.key)
+  const [waiting, setWaiting] = useState<Destination>()
   const current = { ...visit, view: title === undefined ? visit.view : view }
 
   // Browser Back has no before-pop hook. Save a settled view for Forward
@@ -43,7 +45,7 @@ export function useCanvasHistory(visit: CanvasVisit, navigate: (next: CanvasVisi
     if (location.pathname === path(id)) history.replaceState({ canvas: current }, '')
   })
   useEffect(() => {
-    if (!enabled || title === undefined) return
+    if (!enabled || title === undefined || !history.state?.canvas) return
     const timer = window.setTimeout(() => remember(), 500)
     return () => clearTimeout(timer)
   }, [enabled, title, view.camera, view.selection])
@@ -51,7 +53,7 @@ export function useCanvasHistory(visit: CanvasVisit, navigate: (next: CanvasVisi
   function open(target: string) {
     if (!enabled || id === target || !validBoardId(target) || location.pathname !== path(id)) return
     if (busy() || saving) {
-      setWaiting(target)
+      setWaiting({ type: 'open', id: target })
       return
     }
     const ancestor = parents.findIndex(level => level.id === target)
@@ -69,11 +71,11 @@ export function useCanvasHistory(visit: CanvasVisit, navigate: (next: CanvasVisi
 
   const traverse = useEffectEvent(() => {
     const next = readVisit(id, user)
-    if (next.id === id) return
+    // Back/Forward has already moved the browser cursor. Keep the editor alive
+    // while saving without rewriting this entry or discarding the forward stack.
+    if (next.id === id) return setWaiting(undefined)
     if (!busy() && !saving) return navigate(next)
-    // popstate cannot be canceled. Keep the editor and its save queue alive.
-    history.pushState({ canvas: current }, '', path(id))
-    setWaiting('history')
+    setWaiting({ type: 'history', visit: next })
   })
 
   useLayoutEffect(() => {
@@ -83,10 +85,16 @@ export function useCanvasHistory(visit: CanvasVisit, navigate: (next: CanvasVisi
     return () => window.removeEventListener('popstate', pop)
   }, [enabled])
 
-  const resume = useEffectEvent((target: string) => {
-    if (failed) return
-    if (target === 'history') history.back()
-    else open(target)
+  const resume = useEffectEvent((target: Destination) => {
+    if (target.type === 'open') {
+      if (!failed) open(target.id)
+      return
+    }
+    if (location.pathname !== path(target.visit.id)) return
+    if (!failed) return navigate(target.visit)
+    // Return to this exact visit on rejection. Older browsers lack entry keys.
+    if (entry) window.navigation.traverseTo(entry)
+    else history.pushState({ canvas: current }, '', path(id))
   })
   useLayoutEffect(() => {
     if (!waiting || (saving && !failed)) return
