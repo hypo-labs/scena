@@ -9,7 +9,7 @@
   "main": "worker.ts",
   "assets": {
     "binding": "ASSETS",
-    "run_worker_first": ["/assets/scena-film.mp4"],
+    "run_worker_first": ["/assets/scena-film.mp4", "/assets/releases/*"],
     "directory": "./dist",
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"

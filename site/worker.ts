@@ -19,9 +19,41 @@ async function readPart(assets: Assets, url: URL) {
   throw new Error("Missing film part " + url.pathname);
 }
 
+// Static assets can ignore Range. Serve release videos with explicit byte ranges.
+async function releaseVideo(request: Request, assets: Assets) {
+  const response = await assets.fetch(new Request(request.url, { method: request.method }));
+  if (response.status !== 200) return response;
+  const headers = new Headers(response.headers);
+  headers.set("Accept-Ranges", "bytes");
+  const requestedRange = request.headers.get("Range");
+  const validator = request.headers.get("If-Range");
+  if (request.method === "HEAD" || !requestedRange ||
+      (validator && validator !== headers.get("ETag")))
+    return new Response(response.body, { status: 200, headers });
+  // The asset binding may omit Content-Length even when the edge adds it.
+  const bytes = await response.arrayBuffer();
+  const range = videoRange(requestedRange, bytes.byteLength);
+  if (!range) {
+    headers.set("Content-Length", String(bytes.byteLength));
+    return new Response(bytes, { status: 200, headers });
+  }
+  headers.set("Content-Range", range.contentRange);
+  if (range.status === 416) {
+    headers.set("Content-Length", "0");
+    return new Response(null, { status: 416, headers });
+  }
+  const selected = bytes.slice(range.start, range.end + 1);
+  headers.set("Content-Length", String(selected.byteLength));
+  return new Response(selected, { status: 206, headers });
+}
+
 export default {
   async fetch(request: Request, env: { ASSETS: Assets }) {
     const url = new URL(request.url);
+    if (/^\/assets\/releases\/[^/]+\.(mp4|webm)$/.test(url.pathname) &&
+        ["GET", "HEAD"].includes(request.method)) {
+      return releaseVideo(request, env.ASSETS);
+    }
     if (url.pathname !== "/assets/scena-film.mp4" || !["GET", "HEAD"].includes(request.method)) {
       return env.ASSETS.fetch(request);
     }
