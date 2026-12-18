@@ -94,7 +94,7 @@ async fn configure_postgres(
     if validate {
         let compatible: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM scena_schema s JOIN storage_mode m USING(id)
-             WHERE s.id=1 AND s.version=2 AND m.mode=$1) AND ($3 OR NOT EXISTS(
+             WHERE s.id=1 AND s.version=3 AND m.mode=$1) AND ($3 OR NOT EXISTS(
                 SELECT 1 FROM artifact_storage WHERE location IS DISTINCT FROM $2::text))",
         )
         .bind(mode)
@@ -193,7 +193,7 @@ impl Store {
                     .await?;
             }
             None => anyhow::bail!("missing PostgreSQL schema version"),
-            Some(1 | 2) => (),
+            Some(1 | 2 | 3) => (),
             Some(v) => anyhow::bail!("unsupported Scena PostgreSQL schema version {v}"),
         }
         let stored: String = sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id=1")
@@ -203,11 +203,19 @@ impl Store {
             stored == mode,
             "refusing to open {stored} storage in {mode} mode"
         );
-        if version != Some(2) {
+        if !matches!(version, Some(2 | 3)) {
             sqlx::raw_sql(super::payload::SCHEMA)
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("UPDATE scena_schema SET version=2 WHERE id=1")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version != Some(3) {
+            sqlx::raw_sql(super::connect::SCHEMA)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE scena_schema SET version=3 WHERE id=1")
                 .execute(&mut *tx)
                 .await?;
         }

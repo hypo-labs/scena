@@ -41,6 +41,14 @@ An authored anchor is an optional promise about one target. Keep its ID when the
 
 If you generate HTML, inline the styles and scripts and embed the assets. Copy the exported HTML to another folder and open it offline. Check the styling and the main interaction there. [Portable HTML decision](../architecture/adr/0001-portable-html.md)
 
+Optional live data can come from an HTTPS API using ordinary JavaScript.
+Declare each exact origin with `<meta name="scena:connect" content="https://api.example.com">`.
+The author approves destinations for one artifact revision through the CLI.
+Each standalone reader can enable them in the review shell. Keep a useful
+offline state and use an API that allows cross-origin requests without
+credentials. See the [live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api).
+
+
 ## Optional local responses
 
 The [rollout form](../../tests/fixtures/priorities.html) shows a copyable

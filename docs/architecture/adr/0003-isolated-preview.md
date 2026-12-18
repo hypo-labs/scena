@@ -14,6 +14,27 @@ The bridge measures and highlights targets, captures bounded visible context, an
 
 In Browse, the bridge reports the native selection's availability and geometry. The shell requests quote evidence only when the reviewer chooses to comment. The bridge checks that the request names the current selection in the current preview document.
 
+## Optional API connections
+
+A portable artifact can declare exact HTTPS origins with `scena:connect` meta
+tags. The declaration requests a permission. The CLI explicitly approves a
+subset of these origins for the current artifact revision. Revision changes
+invalidate the grant, and publishing or reopening can revoke it. A grant
+has its own identity so a revoked and reissued grant cannot reuse an old URL.
+
+The trusted standalone review shell asks each reader to enable external
+access. It loads a preview with a separate proof bound to the artifact,
+revision, and grant. Authenticated hosting also binds the grant to the
+single-use preview ticket. Guest tickets bind the proof to the scoped
+invite. The preview route checks current approval before it changes
+`connect-src` from `'none'` to the approved origins. All other content policy
+directives and the opaque sandbox stay in effect. Declared API failures leave
+the preview interactive so the artifact can display its fallback.
+
+Catalog thumbnails, canvas embeds, and public publication previews use the
+offline policy. The browser makes the external requests using regular web
+APIs. Scena adds no proxy or credential storage for those requests.
+
 ## Consequences
 
 The artifact keeps its own layout and interaction in Browse. Scena can offer Inspect without rendering the document inside React. A published application that handles arbitrary uploads needs a dedicated content origin and corresponding access policy.

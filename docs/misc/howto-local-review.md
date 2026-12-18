@@ -27,7 +27,14 @@ standalone HTML file or ask for a new page. Keep the artifact as UTF-8 HTML up t
 Scena also accepts a directory with an `index.html`.
 Inline CSS and JavaScript, and embed media as data URLs or inline SVG.
 An optional favicon uses `rel="icon"` or `rel="shortcut icon"` with an image data URL in `href`.
-Keep external and relative resources, script imports, runtime network requests, and nested documents out.
+Keep external and relative assets, script imports, and nested documents out.
+For optional live API data, declare each exact HTTPS origin with
+`scena:connect` metadata. Run `scena connect FILE --json` to discover the
+requested origins. Approve them on `scena open` or `scena start` with
+`--allow-connect ORIGIN`, then enable external access in the review shell.
+Approval applies to one revision. Revoke approval with
+`scena open --review REVIEW_ID --deny-connect`. See the
+[live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api).
 
 Open your file or copy the installed interactive starter.
 

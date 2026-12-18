@@ -182,6 +182,9 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const author = !embedded && !account && canWrite && review?.localSubmissions === true
   const submission = useFormSubmission(author ? review : undefined, !connection && !state.access &&
     !(identity.editing && view.page === 'closed'), write)
+  const connect = !embedded ? review?.connect : undefined
+  const [enabledConnect, setEnabledConnect] = useState<string>()
+  const online = !!connect && enabledConnect === connect.id
   const preview = usePreviewBridge(revision, geometryTargets, {
     onSubmit: author ? submission.propose : undefined,
     onReset: () => { setPick(null); setReplacement(null); submission.reset() },
@@ -201,11 +204,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         void write('/observations/' + request, { revision, status }).catch(() => {})
       }
     },
-  })
-  const previewPath = preview.closed ? undefined : review?.preview
+  }, online ? connect.id : undefined)
+  const previewPath = preview.closed ? undefined : online && connect.preview ? connect.preview : review?.preview
   const guestPreviewSrc = useGuestPreview(previewPath, preview.generation)
   const session = account?.session ?? embedded?.session
-  const hostedPreviewSrc = useHostedPreview(review?.review, session, revision, previewPath, preview.generation, refresh)
+  const hostedPreviewSrc = useHostedPreview(review?.review, session, revision, previewPath, preview.generation, refresh, online ? connect.id : undefined)
   const previewSrc = session ? hostedPreviewSrc : guestPreviewSrc
   useLayoutEffect(() => {
     onObserve.current = data => preview.observe(data, review)
@@ -762,6 +765,25 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     <Stage ref={element => { stage.current = element }} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onKeyDown}>
       <section aria-label="Artifact canvas"
         className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field">
+        {connect && <section aria-label="External API access" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-solid border-border bg-panel px-3 py-2 text-xs">
+          <div className="min-w-0 flex-1">
+            {online ? <details>
+              <summary className="cursor-pointer font-semibold">External API access enabled</summary>
+              <ul className="mt-1 max-h-24 overflow-auto [overflow-wrap:anywhere]">
+                {connect.origins.map(origin => <li key={origin}>{origin}</li>)}
+              </ul>
+            </details> : <>
+              <p className="font-semibold">External API access available</p>
+              <p className="text-muted">The artifact can send data from your browser to these origins when enabled.</p>
+              <ul className="max-h-24 overflow-auto [overflow-wrap:anywhere]">
+                {connect.origins.map(origin => <li key={origin}>{origin}</li>)}
+              </ul>
+            </>}
+          </div>
+          <ReviewButton onClick={() => setEnabledConnect(online ? undefined : connect.id)}>
+            {online ? 'Disable access' : 'Enable access'}
+          </ReviewButton>
+        </section>}
         <div ref={previewRegion} className="relative min-h-0 flex-1">
           <ArtifactPreview src={previewSrc} title={embedded?.title} inactive={!!embedded && !embedded.active && !inspecting}
             bridge={preview} threads={numbered} activeThread={selected} attachmentOutline={preview.attachmentOutline}

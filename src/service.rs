@@ -107,6 +107,28 @@ const SHELL_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'se
 const PREVIEW_POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 const BRIDGE: &str = include_str!("preview-bridge.html");
 
+fn insert_bridge(html: &mut String, offset: usize) {
+    // The bridge needs the validated declarations even if the page puts its
+    // metadata after the first script. It leaves optional fetch failures to
+    // the artifact's fallback UI.
+    let origins = crate::connect::declarations(html).unwrap_or_default();
+    let mut attributes = String::new();
+    if crate::portable::has_declarative_shadow(html) {
+        attributes.push_str(" data-opaque-composition");
+    }
+    if !origins.is_empty() {
+        attributes.push_str(&format!(" data-connect-origins=\"{}\"", origins.join(" ")));
+    }
+    if attributes.is_empty() {
+        html.insert_str(offset, BRIDGE);
+    } else {
+        html.insert_str(
+            offset,
+            &BRIDGE.replacen("<script>", &format!("<script{attributes}>"), 1),
+        );
+    }
+}
+
 async fn admission(State(app): State<App>, req: Request, next: Next) -> Response {
     let host = app.owner.host();
     let origin = app.owner.origin();
@@ -323,7 +345,7 @@ async fn register(State(app): State<App>, headers: HeaderMap, body: Bytes) -> Re
         return StatusCode::BAD_REQUEST.into_response();
     }
     match app.sources.register(&app.store, path).await {
-        Ok((id, path)) => handoff(&app, &id, &path),
+        Ok((id, path)) => handoff(&app, &id, &path).await,
         Err(e) => (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
     }
 }
@@ -333,24 +355,108 @@ async fn recover(State(app): State<App>, Path(id): Path<String>, headers: Header
         return StatusCode::UNAUTHORIZED.into_response();
     }
     match app.sources.reconcile(&app.store, &id, true).await {
-        Ok(Some(path)) => handoff(&app, &id, &path),
+        Ok(Some(path)) => handoff(&app, &id, &path).await,
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 
-fn handoff(app: &Service, id: &str, path: &std::path::Path) -> Response {
+async fn handoff(app: &Service, id: &str, path: &std::path::Path) -> Response {
+    let result = async {
+        let (artifact, revision) = app.store.preview_revision(id).await?;
+        let (html, _) = app.store.preview(&artifact, &revision).await?;
+        let requested = crate::connect::declarations(&html).unwrap_or_default();
+        let allowed = app
+            .store
+            .connection_grant(&artifact, &revision)
+            .await?
+            .map(|g| g.origins)
+            .unwrap_or_default();
+        Ok::<_, StoreError>((revision, requested, allowed))
+    }
+    .await;
+    let (revision, requested, allowed) = match result {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
     match app.owner.publish_handoff(&app.directory, id) {
-            Ok(launcher) => Json(serde_json::json!({
-                "review": id, "launcher": launcher.as_os_str().as_bytes(), "source": path.display().to_string()
-            })).into_response(),
-            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        Ok(launcher) => Json(serde_json::json!({
+            "review": id, "launcher": launcher.as_os_str().as_bytes(), "source": path.display().to_string(),
+            "revision": revision, "connect_requested":requested, "connect_allowed":allowed,
+        })).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ConnectInput {
+    revision: String,
+    origins: Vec<String>,
+}
+
+async fn set_connect(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(input): Json<ConnectInput>,
+) -> Response {
+    if !authorized(&headers, &app) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let (artifact, current) = match app.store.preview_revision(&id).await {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    if current != input.revision {
+        return StoreError::Stale.into_response();
+    }
+    let (html, _) = match app.store.preview(&artifact, &current).await {
+        Ok(value) => value,
+        Err(error) => return error.into_response(),
+    };
+    let allowed = match crate::connect::declarations(&html)
+        .and_then(|requested| crate::connect::approved(&requested, &input.origins))
+    {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, format!("{error:#}")).into_response(),
+    };
+    match app
+        .store
+        .set_connection_grant(&id, &current, &allowed)
+        .await
+    {
+        Ok(changed) => {
+            if changed {
+                let _ = app.updates.send(id);
+            }
+            Json(serde_json::json!({"connect_allowed":allowed})).into_response()
         }
+        Err(error) => error.into_response(),
+    }
+}
+
+async fn online_preview(
+    app: &Service,
+    review: &mut crate::store::Review,
+) -> Result<(), StoreError> {
+    if let Some(mut grant) = app
+        .store
+        .connection_grant(&review.artifact, &review.revision)
+        .await?
+    {
+        let proof = grant.proof(&app.owner.token, &review.artifact, &review.revision);
+        let path = format!("/preview/{}/{}", review.artifact, review.revision);
+        let reload = app.owner.preview_proof(&review.artifact, &review.revision);
+        grant.preview = Some(format!("{path}?reload={reload}&connect={proof}"));
+        review.connect = Some(grant);
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
 struct PreviewQuery {
     reload: Option<String>,
+    connect: Option<String>,
 }
 
 async fn preview(
@@ -392,19 +498,21 @@ async fn preview(
         )
             .into_response();
     }
+    let policy = if let Some(proof) = query.connect {
+        match app.store.connection_grant(&artifact, &revision).await {
+            Ok(Some(grant)) if grant.proof(&app.owner.token, &artifact, &revision) == proof => {
+                grant.policy(PREVIEW_POLICY)
+            }
+            Ok(_) => return StatusCode::FORBIDDEN.into_response(),
+            Err(error) => return error.into_response(),
+        }
+    } else {
+        PREVIEW_POLICY.to_owned()
+    };
     match app.store.preview(&artifact, &revision).await {
         Ok((mut html, offset)) => {
-            // Declarative roots can be closed before the bridge can inspect
-            // their hosts. Preserve the artifact and flag uncertain evidence.
-            if crate::portable::has_declarative_shadow(&html) {
-                html.insert_str(
-                    offset,
-                    &BRIDGE.replacen("<script>", "<script data-opaque-composition>", 1),
-                );
-            } else {
-                html.insert_str(offset, BRIDGE);
-            }
-            ([("content-security-policy", PREVIEW_POLICY)], Html(html)).into_response()
+            insert_bridge(&mut html, offset);
+            ([("content-security-policy", policy)], Html(html)).into_response()
         }
         Err(e) => e.into_response(),
     }
@@ -474,6 +582,12 @@ async fn review(
         Ok(mut review) => {
             let proof = app.owner.preview_proof(&review.artifact, &review.revision);
             review.preview.push_str(&format!("?reload={proof}"));
+            if shared.is_none()
+                && query.board.is_none()
+                && let Err(error) = online_preview(&app, &mut review).await
+            {
+                return error.into_response();
+            }
             let access = if let Some(Extension(role)) = shared {
                 board_reviews::shared_deletion(role, &headers, &id)
             } else if can_write(&app, &id, &headers)
@@ -1083,6 +1197,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             get(async |State(app): State<App>, Path(nonce): Path<String>| app.owner.proof(&nonce)),
         )
         .route("/owner/register", post(register))
+        .route("/owner/reviews/{id}/connect", post(set_connect))
         .route("/owner/boards/{id}/tailnet", post(board_share::expose))
         .route("/owner/reviews/{id}", post(recover))
         .route("/owner/tailnet/{id}", post(expose_tailnet))

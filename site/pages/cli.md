@@ -14,6 +14,13 @@ Run `scena hosted interfaces --json` to list this machine's active private
 IPv4 addresses and interface names. A listed address does not guarantee
 another device can reach it.
 
+To inspect an artifact's requested external API origins, run `scena connect
+FILE_OR_FOLDER --json`. The result includes `connect_requested` and
+`revision`. With the author's approval, repeat `--allow-connect ORIGIN` on
+`open`, `start`, or `publish` for each origin to allow. When declarations
+exist, JSON review details include `connect_requested` and `connect_allowed`.
+See [live data from an API](/docs/artifacts/#fetch-live-data-from-an-api).
+
 ## Local commands
 
 | Command | Purpose |

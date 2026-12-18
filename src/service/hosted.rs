@@ -1,6 +1,6 @@
 use super::{
-    AgentComment, AgentReply, BRIDGE, DeleteThreadContent, LifecycleInput, LifecycleResult,
-    Observation, ObservationRequest, PreviewQuery, ThreadDeletion, asset, browser_author_key,
+    AgentComment, AgentReply, DeleteThreadContent, LifecycleInput, LifecycleResult, Observation,
+    ObservationRequest, PreviewQuery, ThreadDeletion, asset, browser_author_key, insert_bridge,
     json_error,
 };
 use crate::{
@@ -303,6 +303,8 @@ struct PublishInput {
     html: String,
     title: Option<String>,
     review: Option<Uuid>,
+    #[serde(default)]
+    allow_connect: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -313,6 +315,8 @@ struct PublishResponse {
     version: i64,
     title: String,
     review_url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    connect_allowed: Vec<String>,
 }
 
 async fn publish(
@@ -328,10 +332,14 @@ async fn publish(
             Ok(doc) => doc,
             Err(e) => return (StatusCode::BAD_REQUEST, format!("{e:#}")).into_response(),
         };
+    let allowed = match crate::connect::approved(&doc.connect_origins, &input.allow_connect) {
+        Ok(value) => value,
+        Err(error) => return (StatusCode::BAD_REQUEST, format!("{error:#}")).into_response(),
+    };
     let review_arg = input.review.map(|id| id.to_string());
     let (review_id, revision, version, title, changed) = match app
         .store
-        .publish(doc, review_arg.as_deref(), input.title.as_deref())
+        .publish_with_connect(doc, review_arg.as_deref(), input.title.as_deref(), &allowed)
         .await
     {
         Ok(res) => res,
@@ -348,6 +356,7 @@ async fn publish(
         version,
         title,
         review_url,
+        connect_allowed: allowed,
     })
     .into_response()
 }
@@ -420,21 +429,21 @@ async fn preview(
         )
             .into_response();
     }
+    let policy = if let Some(proof) = query.connect {
+        match app.store.connection_grant(&artifact, &revision).await {
+            Ok(Some(grant)) if grant.proof(&app.preview_secret, &artifact, &revision) == proof => {
+                grant.policy(&app.preview_csp)
+            }
+            Ok(_) => return StatusCode::FORBIDDEN.into_response(),
+            Err(error) => return error.into_response(),
+        }
+    } else {
+        app.preview_csp.clone()
+    };
     match app.store.preview(&artifact, &revision).await {
         Ok((mut html, offset)) => {
-            if portable::has_declarative_shadow(&html) {
-                html.insert_str(
-                    offset,
-                    &BRIDGE.replacen("<script>", "<script data-opaque-composition>", 1),
-                );
-            } else {
-                html.insert_str(offset, BRIDGE);
-            }
-            (
-                [("content-security-policy", app.preview_csp.clone())],
-                Html(html),
-            )
-                .into_response()
+            insert_bridge(&mut html, offset);
+            ([("content-security-policy", policy)], Html(html)).into_response()
         }
         Err(e) => e.into_response(),
     }
@@ -448,6 +457,20 @@ async fn review(
     match app.store.snapshot(&id).await {
         Ok(mut review) => {
             review.preview = app.preview_url(&review.artifact, &review.revision);
+            match app
+                .store
+                .connection_grant(&review.artifact, &review.revision)
+                .await
+            {
+                Ok(Some(mut grant)) => {
+                    let proof =
+                        grant.proof(&app.preview_secret, &review.artifact, &review.revision);
+                    grant.preview = Some(format!("{}&connect={proof}", review.preview));
+                    review.connect = Some(grant);
+                }
+                Ok(None) => (),
+                Err(error) => return error.into_response(),
+            }
             ThreadDeletion::browser(browser_author_key(&headers), &id, true).annotate(&mut review);
             Json(review).into_response()
         }
@@ -901,6 +924,73 @@ mod tests {
                 .status(),
             204
         );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn private_hosted_connect_permissions_are_explicit_and_revocable() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let app_origin = format!("http://127.0.0.1:{port}");
+        let preview_origin = format!("http://localhost:{port}");
+        let store = Store::open_hosted(dir.path()).await.unwrap();
+        let app = build_hosted_app(store, &app_origin, &preview_origin).unwrap();
+        let router = hosted_router(app);
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let remote = Remote::new(&app_origin).unwrap();
+        let http = reqwest::Client::new();
+        let html = r#"<meta name="scena:connect" content="https://api.example.org"><h1>Test</h1>"#;
+        let origins = vec!["https://api.example.org".to_owned()];
+        assert!(
+            remote
+                .publish_with_connect(html, None, None, None, &["https://wrong.example".into()])
+                .await
+                .is_err()
+        );
+        let published = remote
+            .publish_with_connect(html, None, None, None, &origins)
+            .await
+            .unwrap();
+        assert_eq!(published["connect_allowed"], serde_json::json!(origins));
+        let id = Uuid::parse_str(published["review_id"].as_str().unwrap()).unwrap();
+        let snapshot: serde_json::Value =
+            serde_json::from_str(&remote.review_snapshot(id).await.unwrap()).unwrap();
+        let offline = snapshot["preview"].as_str().unwrap();
+        let online = snapshot["connect"]["preview"].as_str().unwrap();
+        for (url, policy) in [
+            (offline, "connect-src 'none';"),
+            (online, "connect-src https://api.example.org;"),
+        ] {
+            let response = http.get(url).send().await.unwrap();
+            assert_eq!(response.status(), 200);
+            assert!(
+                response.headers()["content-security-policy"]
+                    .to_str()
+                    .unwrap()
+                    .contains(policy)
+            );
+        }
+        let forged = http
+            .get(format!("{offline}&connect=true"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(forged.status(), 403);
+        let thumbnail: serde_json::Value = http
+            .get(format!("{app_origin}/api/reviews/{id}/thumbnail"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(thumbnail["url"], offline);
+        remote.publish(html, None, Some(id), None).await.unwrap();
+        assert_eq!(http.get(online).send().await.unwrap().status(), 403);
+        let snapshot: serde_json::Value =
+            serde_json::from_str(&remote.review_snapshot(id).await.unwrap()).unwrap();
+        assert!(snapshot["connect"].is_null());
         server.abort();
     }
 

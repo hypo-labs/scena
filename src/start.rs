@@ -41,6 +41,9 @@ pub struct Start {
     /// Require a destination flag and never prompt.
     #[arg(long)]
     headless: bool,
+    /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
+    #[arg(long)]
+    allow_connect: Vec<String>,
     /// Return review details as JSON without prompting.
     #[arg(long)]
     json: bool,
@@ -279,6 +282,7 @@ impl Start {
                 review: None,
                 organization: self.organization,
                 title: None,
+                allow_connect: self.allow_connect,
                 json: self.json,
             }
         } else {
@@ -286,6 +290,8 @@ impl Start {
                 file_or_folder: Some(path),
                 review: None,
                 no_browser: self.no_browser || self.headless || self.json,
+                allow_connect: self.allow_connect,
+                deny_connect: false,
                 json: self.json,
             }
         };

@@ -60,6 +60,53 @@ async function openOnlyThread(page: Page) {
 
 const comment = 'Where do we check whether it is safe to switch traffic?'
 
+test('requires reader consent for approved API requests and resets it on revision change', async ({ page }) => {
+  const html = `<!doctype html><meta name="scena:connect" content="https://api.example.org">
+    <meta name="scena:connect" content="https://blocked.example.org">
+    <output id="result">Waiting</output><script>
+      Promise.all(['https://api.example.org/value', 'https://blocked.example.org/value'].map(async url => {
+        try { return await (await fetch(url, {credentials:'omit'})).text() } catch { return 'offline' }
+      })).then(results => document.getElementById('result').textContent = results.join(', '))
+    </script>`
+  const review = openReview(html)
+  let approvedCalls = 0
+  let blockedCalls = 0
+  await page.route('https://api.example.org/**', async route => {
+    approvedCalls++
+    await route.fulfill({ body: 'live', headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.route('https://blocked.example.org/**', async route => {
+    blockedCalls++
+    await route.fulfill({ body: 'blocked', headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  try {
+    review.cli('open', review.source, '--no-browser', '--allow-connect', 'https://api.example.org')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const preview = page.frameLocator('iframe[title="Artifact preview"]')
+    await expect(preview.locator('#result')).toHaveText('offline, offline')
+    expect(approvedCalls).toBe(0)
+    const consent = page.getByRole('region', { name: 'External API access' })
+    await expect(consent.getByText('https://api.example.org')).toBeVisible()
+    await consent.getByRole('button', { name: 'Enable access' }).click()
+    await expect(preview.locator('#result')).toHaveText('live, offline')
+    expect(approvedCalls).toBe(1)
+    expect(blockedCalls).toBe(0)
+    await consent.getByRole('button', { name: 'Disable access' }).click()
+    await expect(preview.locator('#result')).toHaveText('offline, offline')
+    await consent.getByRole('button', { name: 'Enable access' }).click()
+    await expect(preview.locator('#result')).toHaveText('live, offline')
+    writeFileSync(review.source, html + '<p>Changed</p>')
+    await expect(consent).toHaveCount(0)
+    await expect(preview.locator('#result')).toHaveText('offline, offline')
+    expect(approvedCalls).toBe(2)
+    expect(blockedCalls).toBe(0)
+  } finally {
+    review.dispose()
+  }
+})
+
 test('updates the review tab title when the artifact title changes', async ({ page }) => {
   const html = '<!doctype html><title>Release notes</title><h1>Notes</h1>'
   const review = openReview(html)

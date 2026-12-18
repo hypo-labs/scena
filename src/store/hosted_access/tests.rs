@@ -504,6 +504,134 @@ async fn cli(store: &Store, user: &str) -> String {
     token
 }
 #[tokio::test]
+async fn authenticated_connect_tickets_bind_revision_reader_and_grant() {
+    let f = Fixture::new().await;
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let viewer = cli(&f.store, "member").await;
+    let html = r#"<meta name="scena:connect" content="https://api.example.org"><p>Live data</p>"#;
+    let publish = |origins: Value| {
+        h.post("/api/publish")
+            .bearer_auth(&owner)
+            .json(&json!({"html":html,"review":f.id,"allow_connect":origins}))
+    };
+    assert_eq!(
+        publish(json!(["https://wrong.example.org"]))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
+    assert_eq!(
+        publish(json!(["https://api.example.org"]))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let api = format!("/api/reviews/{}", f.id);
+    let snap: Value = h
+        .get(&format!("{api}?defer_preview=true"))
+        .bearer_auth(&viewer)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let id = snap["connect"]["id"].as_str().unwrap();
+    let revision = &snap["revision"];
+    let issue = |connect: Value| {
+        h.post(&format!("{api}/preview-ticket"))
+            .bearer_auth(&viewer)
+            .json(&json!({"revision":revision,"connect":connect}))
+    };
+    let request_preview = |url: &str| {
+        h.client
+            .get(format!(
+                "{}{}",
+                h.base,
+                url.strip_prefix("https://preview.example.org").unwrap()
+            ))
+            .header("host", "preview.example.org")
+            .header("sec-fetch-dest", "iframe")
+    };
+    let thumbnail: Value = h
+        .get(&format!("{api}/thumbnail"))
+        .bearer_auth(&viewer)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let offline = thumbnail["url"].as_str().unwrap();
+    let forged = request_preview(&format!("{offline}&connect={id}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forged.status(), 404);
+    let response = request_preview(offline).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(
+        response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("connect-src 'none';")
+    );
+    let ticket: Value = issue(json!(id))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let online = ticket["url"].as_str().unwrap();
+    assert_eq!(
+        request_preview(online.split('&').next().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let response = request_preview(online).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(
+        response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("connect-src https://api.example.org;")
+    );
+    assert_eq!(request_preview(online).send().await.unwrap().status(), 404);
+    let ticket: Value = issue(json!(id))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let online = ticket["url"].as_str().unwrap();
+    assert_eq!(publish(json!([])).send().await.unwrap().status(), 200);
+    assert_eq!(request_preview(online).send().await.unwrap().status(), 403);
+    assert_eq!(issue(json!(id)).send().await.unwrap().status(), 403);
+}
+#[tokio::test]
 async fn catalog_thumbnail_requires_view_access_and_issues_one_use_tickets() {
     let f = Fixture::new().await;
     let mut tx = f.store.access_tx().await.unwrap();

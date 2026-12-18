@@ -95,10 +95,12 @@ export function useGuestPreview(path: string | undefined, generation: string) {
   useEffect(() => {
     if (!guest || !path) return
     const controller = new AbortController()
-    const previewPath = path
+    const parsed = new URL(path, location.origin)
+    const previewPath = parsed.pathname
+    const connect = parsed.searchParams.get('connect')
     void (async () => {
       try {
-        const response = await fetch(api + '/tickets', {
+        const response = await fetch(api + '/tickets' + (connect ? '?connect=' + encodeURIComponent(connect) : ''), {
           method: 'POST', headers: guestHeaders(),
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         })
@@ -106,8 +108,9 @@ export function useGuestPreview(path: string | undefined, generation: string) {
         const data: unknown = await response.json()
         if (!controller.signal.aborted && isRecord(data) && typeof data.preview === 'string' &&
             data.preview.startsWith(previewPath + '?ticket=') &&
-            /^[0-9a-f]{64}$/.test(data.preview.slice(previewPath.length + 8))) {
-          setTicket({ generation, path: previewPath, url: data.preview })
+            /^[0-9a-f]{64}$/.test(new URL(data.preview, location.origin).searchParams.get('ticket') ?? '') &&
+            new URL(data.preview, location.origin).searchParams.get('connect') === connect) {
+          setTicket({ generation, path, url: data.preview })
         }
       } catch {
         // The preview bridge reports timeouts and offers a fresh load.

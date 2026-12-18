@@ -31,10 +31,13 @@ export type Thread = {
 export type Reply = { id: string, body: string, created_at: string, actor?: Actor, deleted?: boolean, can_delete?: boolean }
 export type ReviewDeletion = { kind: 'comment' } | { kind: 'reply', id: string } | { kind: 'thread', message_count: number }
 
+export type ConnectionGrant = { id: string, origins: string[], preview?: string }
+
 export type Snapshot = {
   review: string
   revision: string
   preview: string
+  connect?: ConnectionGrant
   version: number
   localSubmissions?: boolean
   source_status: 'available' | 'invalid' | 'unavailable'
@@ -76,10 +79,28 @@ function validThread(value: unknown): value is SnapshotThread {
 
 const previewOrigin = document.querySelector('meta[name="scena-preview-origin"]')?.getAttribute('content') ?? ''
 
+function validConnect(value: unknown, preview: string): value is ConnectionGrant | undefined {
+  if (value === undefined) return true
+  if (!isRecord(value) || typeof value.id !== 'string' ||
+      !Array.isArray(value.origins) || !value.origins.length ||
+      !value.origins.every(origin => typeof origin === 'string' && origin.startsWith('https://'))) return false
+  if (authenticated) return value.preview === undefined
+  if (typeof value.preview !== 'string') return false
+  try {
+    const offline = new URL(preview, location.origin)
+    const online = new URL(value.preview, location.origin)
+    return online.origin === offline.origin && online.pathname === offline.pathname &&
+      !online.username && !online.password && !online.hash &&
+      /^[0-9a-f]{64}$/.test(online.searchParams.get('connect') ?? '')
+  } catch {
+    return false
+  }
+}
+
 function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { threads: SnapshotThread[] } {
   const previewPrefix = previewOrigin ? previewOrigin + '/preview/' : '/preview/'
   return isRecord(value) && typeof value.review === 'string' && typeof value.revision === 'string' &&
-    typeof value.preview === 'string' && value.preview.startsWith(previewPrefix) &&
+    typeof value.preview === 'string' && value.preview.startsWith(previewPrefix) && validConnect(value.connect, value.preview) &&
     typeof value.version === 'number' && Number.isSafeInteger(value.version) &&
     (value.source_status === 'available' || value.source_status === 'invalid' || value.source_status === 'unavailable') &&
     (typeof value.title === 'string' || (!authenticated && value.title === undefined)) &&
