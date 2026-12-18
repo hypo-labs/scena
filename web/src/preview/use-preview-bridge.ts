@@ -40,6 +40,8 @@ export const targetStates: Record<AttachmentStatus, string> = {
 
 type PreviewEvents = {
   onSubmit?: (proposal: SubmissionProposal) => void
+  onNavigate?: (destination: string) => void
+  presentationActive?: boolean
   onReset: () => void
   onBrowse: () => void
   onEscape?: () => void
@@ -251,6 +253,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     channel.port1.addEventListener('close', departed)
     frame.current.contentWindow?.postMessage(JSON.stringify({
       type: 'hello', generation, document: active.document, submissions: !!events.onSubmit,
+      presentation: !!events.onNavigate, presentationActive: events.presentationActive,
     }), '*', [channel.port2])
   }
 
@@ -314,6 +317,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
         setSessionId(msg.document)
         showPhase({ state: 'ready' })
         if (mode !== 'browse') applyMode(mode, false)
+        if (events.presentationActive !== undefined) send({ type: 'presentation-active', active: events.presentationActive })
       }
       return
     }
@@ -335,6 +339,10 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
         break
       case 'escape':
         if (mode === 'browse' && document.activeElement === frame.current) events.onEscape?.()
+        break
+      case 'navigate':
+        if (!closed && mode === 'browse' && !active.modeRequest && document.activeElement === frame.current &&
+            navigator.userActivation.isActive) events.onNavigate?.(msg.destination)
         break
       case 'highlight': {
         if (mode === 'browse' && !active.revealRequest) break
@@ -403,6 +411,13 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [])
+
+  const updatePresentationActive = useEffectEvent(() => {
+    if (events.presentationActive !== undefined && session.current.document) {
+      send({ type: 'presentation-active', active: events.presentationActive })
+    }
+  })
+  useLayoutEffect(() => { updatePresentationActive() }, [events.presentationActive])
 
   function reveal(target: Target, boundaries: RevealBoundary[], sameRevision: boolean, scrollOnly: boolean) {
     clearTimeout(revealTimer.current)

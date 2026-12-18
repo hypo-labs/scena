@@ -39,6 +39,12 @@ for (const fields of [{ generation: 'past' }, { document: 'previous' }, { type: 
 const blocked = { ...ready, type: 'blocked', resource: 'controls.json' }
 assert.deepEqual(receive(blocked), blocked)
 for (const resource of ['', 'x'.repeat(181), 42]) assert.equal(receive({ ...blocked, resource }), null)
+const navigate = { ...ready, type: 'navigate', destination: 'id:next' }
+assert.deepEqual(receive(navigate), navigate)
+for (const destination of ['next', 'screen_1', 'a'.repeat(128)]) assert.deepEqual(receive({ ...navigate, destination }), { ...navigate, destination })
+for (const destination of ['', 'https://example.org', 'id:', 'id:id:next', 'a'.repeat(129), 42]) assert.equal(receive({ ...navigate, destination }), null)
+assert.equal(receive({ ...navigate, document: 'superseded' }), null)
+assert.equal(receive({ ...navigate, extra: true }), null)
 const target = { anchor: 'cutover', label: '2. Cut over', quote: '2. Cut over', before: '', after: '', truncated: false }
 const pick = { ...ready, type: 'pick', target }
 assert.deepEqual(receive(pick), pick)

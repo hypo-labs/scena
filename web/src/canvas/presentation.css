@@ -1,0 +1,48 @@
+.canvas-presentation {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--margin-text);
+  background: var(--margin-paper);
+  overflow: hidden;
+}
+.canvas-presentation[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.canvas-presentation::backdrop { background: var(--margin-paper); }
+.presentation-header, .presentation-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
+  background: var(--margin-panel);
+}
+.presentation-header { padding-top: max(6px, env(safe-area-inset-top)); border-bottom: 1px solid var(--margin-border); }
+.presentation-footer { padding-bottom: max(6px, env(safe-area-inset-bottom)); border-top: 1px solid var(--margin-border); }
+.canvas-presentation .review-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding-inline: 10px; }
+.canvas-presentation svg { width: 18px; height: 18px; stroke-width: 1.55; flex: none; }
+.presentation-title { display: grid; min-width: 0; flex: 1; }
+.presentation-title strong, .presentation-title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.presentation-title strong { font-weight: 650; font-size: .95rem; }
+.presentation-title span { font-size: .75rem; color: var(--margin-muted); }
+.presentation-picker { min-height: 44px; max-width: min(40vw, 300px); padding: 6px 8px; border: 1px solid var(--margin-field-border); border-radius: var(--radius-control); background: var(--margin-field); font-size: .875rem; color: var(--margin-text); }
+.presentation-stage { min-width: 0; min-height: 0; padding: clamp(8px, 2vw, 24px); background: var(--margin-frame); }
+.presentation-fit { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; }
+.presentation-screen { position: relative; overflow: hidden; background: var(--margin-field); box-shadow: var(--margin-shadow); }
+.presentation-screen[hidden] { display: none; }
+.presentation-viewport { position: absolute; inset: 0 auto auto 0; transform-origin: top left; }
+.presentation-viewport iframe { display: block; width: 100%; height: 100%; border: 0; background: white; color-scheme: light dark; }
+.presentation-preview-status { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; color: var(--margin-muted); background: var(--margin-panel); }
+.presentation-navigation { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; }
+.presentation-position { display: grid; font-size: .875rem; color: var(--margin-muted); text-align: center; min-width: 5em; }
+@media (max-width: 520px) {
+  .presentation-header, .presentation-footer { gap: 4px; padding-inline: max(6px, env(safe-area-inset-left)) max(6px, env(safe-area-inset-right)); }
+  .presentation-header > .review-button span, .presentation-footer > .review-button span { display: none; }
+  .presentation-navigation { gap: 4px; }
+  .presentation-position { min-width: 0; }
+}

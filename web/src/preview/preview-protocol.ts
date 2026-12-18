@@ -28,6 +28,7 @@ export type PreviewCommand =
   | { type: 'observe', target: Target, request: string }
   | ({ type: 'reveal', request: string, boundaries: RevealBoundary[], scrollOnly: boolean } & GeometryTarget)
   | { type: 'measure', targets: GeometryMeasurement[], request: string }
+  | { type: 'presentation-active', active: boolean }
 
 export type SubmissionResult =
   | { status: 'queued', submissionId: string }
@@ -42,6 +43,7 @@ type PreviewMessage = { generation: string, document: string } & (
   | { type: 'ready' | 'browse' | 'escape' | 'geometry-dirty' }
   | { type: 'blocked', resource: string }
   | { type: 'submit', request: number, form: unknown }
+  | { type: 'navigate', destination: string }
   | ({ type: 'highlight', hint: string } & ({ box: Box | null, animate?: true } | { boxes: Box[] }))
   | { type: 'draft-outline', request: string, boxes: Box[] }
   | { type: 'selection', selection: PreviewSelection | null }
@@ -129,6 +131,8 @@ function validMessage(msg: unknown, generation: string, documentId: string, size
       return fields === 3 && size <= 200
     case 'submit':
       return fields === 5 && 'form' in msg && typeof msg.request === 'number' && Number.isSafeInteger(msg.request) && msg.request > 0
+    case 'navigate':
+      return fields === 4 && typeof msg.destination === 'string' && /^(?:id:)?[a-zA-Z0-9_-]{1,128}$/.test(msg.destination)
     case 'blocked':
       return fields === 4 && bounded(msg.resource, 180) && !!msg.resource
     case 'highlight':

@@ -3,7 +3,7 @@ import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState 
 import type { CSSProperties } from 'react'
 import {
   Copy, Focus, Frame, Group, Lock, LockOpen, Maximize, MessagesSquare, MessageSquarePlus, Minus, Pencil, Pointer,
-  Minimize2, Plus, Redo2, Trash2, Undo2, Ungroup, X,
+  Minimize2, Play, Plus, Redo2, Trash2, Undo2, Ungroup, X,
 } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
@@ -41,6 +41,7 @@ import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionTools } from './selection-tools'
 import { SelectionToolbar } from './selection-toolbar'
 import { useCanvasClipboard } from './use-canvas-clipboard'
+import { Presentation, presentationGraph } from './presentation'
 import './canvas.css'
 
 const params = new URLSearchParams(location.search)
@@ -94,6 +95,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [editing, setEditing] = useState<{ id: string, initial?: string, h?: number }>()
   const [commentRequest, setCommentRequest] = useState<{ id: string, nonce: string }>()
   const [focus, setFocus] = useState<string>()
+  const [presentation, setPresentation] = useState<string>()
+  const presentButton = useRef<HTMLButtonElement>(null)
   const [openPreview, setOpenPreview] = useState<string>()
   const [openReview, setOpenReview] = useState<{ artifact: string, request?: { thread: string, nonce: string }, fromInbox?: boolean }>()
   const [reviewSnapshots, setReviewSnapshots] = useState<Record<string, Snapshot>>({})
@@ -274,7 +277,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     setTool('select')
   }
 
-  const images = useImages(id, session, canEdit && !focused, point => {
+  const images = useImages(id, session, canEdit && !focused && !presentation, point => {
     const rect = stage.current?.getBoundingClientRect()
     return worldPoint(point && rect ? { x: point.x - rect.left, y: point.y - rect.top } : { x: size.w / 2, y: size.h / 2 }, view)
   }, items => {
@@ -293,7 +296,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     created: () => { if (!locked) setTool('select') },
   })
   const clipboardNotice = useCanvasClipboard({
-    board: id, objects: sourceMap, selection: selected, canCopy: !!board && !capture && !focused && !request,
+    board: id, objects: sourceMap, selection: selected, canCopy: !!board && !capture && !focused && !request && !presentation,
     canEdit, position: () => pointer.current ?? worldPoint({ x: size.w / 2, y: size.h / 2 }, view),
     update: sync.update, setSelection: ids => { interruptFollow(); setSelection(ids); toolChoice('select') },
   })
@@ -309,6 +312,26 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   })
   const byId = new Map(objects.map(object => [object.id, object]))
   const artifacts = objects.filter(object => object.kind === 'artifact')
+  function startPresentation() {
+    const selectedArtifact = selected.length === 1 && sourceMap.get(selected[0]!)?.kind === 'artifact' ? selected[0] : undefined
+    const initial = selectedArtifact ?? presentationGraph(source).start
+    if (!initial) return
+    setPresentation(initial)
+    setSpace(false)
+    gestures.reset()
+  }
+
+  function exitPresentation() {
+    setPresentation(undefined)
+    requestAnimationFrame(() => {
+      if (presentButton.current?.getClientRects().length) presentButton.current.focus({ preventScroll: true })
+      else stage.current?.focus({ preventScroll: true })
+    })
+  }
+
+  useLayoutEffect(() => {
+    if (presentation && !board) setPresentation(undefined)
+  }, [presentation, board])
   const reviewThreads: ReviewInboxThread[] = []
   if (threads) {
     const seenReviews = new Set<string>()
@@ -450,7 +473,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   const wheel = useEffectEvent((event: WheelEvent) => {
-    if (capture || !(event.target instanceof Element) || event.target.closest('[data-ui]')) return
+    if (capture || presentation || !(event.target instanceof Element) || event.target.closest('[data-ui]')) return
     const element = stage.current
     if (!element) return
     event.preventDefault()
@@ -636,7 +659,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   }
 
   const key = useEffectEvent((event: KeyboardEvent) => {
-    if (capture || event.defaultPrevented || event.target instanceof HTMLElement &&
+    if (capture || presentation || event.defaultPrevented || event.target instanceof HTMLElement &&
       (event.target.closest('dialog, [role="dialog"], [role="menu"], [data-agent-panel]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
     if (event.key === 'Escape' && request) {
       event.preventDefault()
@@ -846,6 +869,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       <Participants people={collaborators} width={size.w} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
         <div ref={setActionSlot} className="contents" />
+        {!!artifacts.length && <button ref={presentButton} type="button" className={buttonClass + ' canvas-primary'} data-ui
+          aria-label="Present" title="Present" onClick={startPresentation}><Play aria-hidden="true" /><span>Present</span></button>}
         {focused && <button ref={exitFocusButton} type="button" className={buttonClass} data-ui
           aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
         {!focused && <ThemeMenu />}
@@ -1122,5 +1147,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         }}
         onResolve={() => openThread && sync.update([{ ...openThread, resolved: !openThread.resolved }], [], false)} />}
     </>}
+    {presentation && board && <Presentation board={board} initial={presentation} reads={reviewReads}
+      snapshots={reviewSnapshots} session={session} onExit={exitPresentation} onSnapshot={onSnapshot} />}
   </div>
 }

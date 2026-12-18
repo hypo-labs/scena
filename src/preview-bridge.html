@@ -1,10 +1,17 @@
 <script>
 (() => {
   const generation = new URLSearchParams(location.search).get('generation')
-  let documentId, blocked, inspect = false, highlighted
+  let documentId, blocked, inspect = false, highlighted, presentation = false, presentationActive = false
   function send(message) {
     if (documentId) parent.postMessage(JSON.stringify({ generation, document: documentId, ...message }), '*')
   }
+  function setPresentationActive(active) {
+    presentationActive = active
+    if (!active) for (const media of document.querySelectorAll('audio,video')) media.pause()
+  }
+  addEventListener('play', event => {
+    if (presentation && !presentationActive && event.target instanceof HTMLMediaElement) event.target.pause()
+  }, true)
   // Offer a proposal only. The parent owns confirmation, credentials and retries.
   function installSubmissions(port) {
     if ('scena' in window) return
@@ -1791,11 +1798,16 @@
     if (msg.type === 'hello' && !documentId) {
       lifetimePort = event.ports[0]
       documentId = msg.document
+      presentation = msg.presentation === true
+      if (presentation) setPresentationActive(msg.presentationActive === true)
       send(blocked ? { type: 'blocked', resource: blocked } : { type: 'ready' })
       if (!blocked && lifetimePort && msg.submissions === true) installSubmissions(lifetimePort)
       return
     }
     if (msg.document !== documentId) return
+    if (msg.type === 'presentation-active' && presentation && typeof msg.active === 'boolean') {
+      setPresentationActive(msg.active)
+    }
     if (msg.type === 'mode' && typeof msg.inspect === 'boolean' &&
         typeof msg.request === 'string' && /^[a-f0-9-]{36}$/.test(msg.request) &&
         typeof msg.text === 'boolean' &&
@@ -2088,7 +2100,17 @@
     pointer = tap = null
   }, true)
   addEventListener('keydown', event => {
-    if (!inspect && event.key === 'Escape' && event.isTrusted && !event.defaultPrevented) send({ type: 'escape' })
+    if (!inspect && event.key === 'Escape' && event.isTrusted && !event.defaultPrevented &&
+        (!presentation || !document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]'))) send({ type: 'escape' })
+  })
+  addEventListener('click', event => {
+    if (!presentation || !presentationActive || blocked || inspect || !event.isTrusted || event.defaultPrevented ||
+        event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    const control = event.target.closest?.('[data-scena-navigate]')
+    if (!control || control.closest('[disabled], [aria-disabled="true"]')) return
+    event.preventDefault()
+    const destination = control.getAttribute('data-scena-navigate')
+    if (/^(?:id:)?[a-zA-Z0-9_-]{1,128}$/.test(destination)) send({ type: 'navigate', destination })
   })
   // Stop authored listeners during native selection. Preserve the defaults
   // that place and extend a range, including touch handles.
