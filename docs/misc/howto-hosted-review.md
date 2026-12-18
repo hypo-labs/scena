@@ -135,36 +135,45 @@ Publish another revision with the same review ID to keep the link and threads.
 
 ## Grant form submission access
 
-Use a server and CLI source build that support hosted submissions. For
-submission links and processor tokens, connect over HTTPS or an encrypted
-Tailscale connection. Keep both origins private.
+Use a server and CLI source build that support hosted submissions. Use
+HTTPS for submission links and processor tokens. Keep both origins private.
 
-On the server, run these commands with the service's storage configuration.
-Use the deployed container for Docker Compose or the service account on a
-host install. Set `REVIEW_ID` to the published review ID.
+Run these commands in the deployed container or as the service account.
+Set `REVIEW_ID` to the published review ID, `APP` to the app origin, and
+`DATA_DIR` to the server's SQLite directory. For PostgreSQL, omit
+`--data-dir` and use the service's database environment.
 
 ```sh
-scena hosted submissions grant "$REVIEW_ID" --access submit --ttl-days 7
-scena hosted submissions grant "$REVIEW_ID" --access process --ttl-days 7
+scena hosted submissions grant "$REVIEW_ID" --access submit --ttl-days 7 \
+  --data-dir "$DATA_DIR" --public-url "$APP"
+scena hosted submissions grant "$REVIEW_ID" --access process --ttl-days 7 \
+  --data-dir "$DATA_DIR" --public-url "$APP"
 ```
 
-Give the submission URL to the person filling out the form. Save the
-processor token in an owner-readable file with mode `0600` on the
-processing machine. Keep both credentials private. Save the grant IDs for
-revocation.
+Give the `url` from the submit grant to the person filling out the form.
+Save the `token` from the process grant in a file with mode `0600` on
+the processing machine. Each grant returns a `grant_id` for revocation
+and an `expires_at` timestamp in Unix seconds. Keep both credentials private.
 
-The processor uses the app origin and token file for every queue command.
-For example, on a private HTTPS deployment, run the following command.
+On the processing machine, set `TOKEN_FILE` to the token file. Pass the app
+origin and token file on every queue command.
 
 ```sh
-scena submissions list "$REVIEW_ID" --remote https://scena.example.lan \
+scena submissions list "$REVIEW_ID" --remote "$APP" \
   --submission-token-file "$TOKEN_FILE" --json
 ```
 
 To revoke either grant, run this command on the server.
 
 ```sh
-scena hosted submissions revoke "$REVIEW_ID" "$GRANT_ID"
+scena hosted submissions revoke "$REVIEW_ID" "$GRANT_ID" --data-dir "$DATA_DIR"
 ```
+
+For HTTP on a trusted private network, use a literal private IPv4 app
+origin. Set `SCENA_ALLOW_INSECURE_SUBMISSIONS=1` in the service environment.
+In Compose, add it to the `scena` service's `environment` and recreate the
+service. Pass `--allow-insecure-submissions` when issuing each grant and on
+each processor queue command. On a plain LAN this carries credentials and
+responses over unencrypted HTTP.
 
 [Confirm and process a response](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).

@@ -290,21 +290,30 @@ or became unavailable. Refresh the review before submitting again.
 ### Send from another device
 
 On the source machine, open the review and use its ID. Run the command
-without `--ip` to select the Tailscale interface.
+without `--ip` to select the encrypted Tailscale connection.
 
 ```sh
 scena tailnet "$review_id" --submit
 ```
 
-Give the returned submission link only to the intended sender. Open it on
-the private network and check the destination in the confirmation panel.
-The response goes to the source machine's queue. The link grants submission
-access independently of `--write`, which controls comments and replies.
+Give the full `dns_url` or `ip_url` only to the intended sender. The link
+expires after seven days. Open it on the private network and check the
+destination in the confirmation panel. The response goes to the source
+machine's queue. Run a separate `--write` command if the author also needs
+a link for comments and replies.
 
-Keep the grant ID so you can revoke the link on the source machine.
+For a trusted LAN without Tailscale, use a private IPv4 address assigned
+to the source machine. This option sends the grant and answers over
+unencrypted HTTP.
 
 ```sh
-scena submissions revoke-local "$grant_id"
+scena tailnet "$review_id" --ip 192.168.1.20 --submit --allow-insecure-submissions
+```
+
+Keep the returned `grant_id` so you can revoke the link on the source machine.
+
+```sh
+scena submissions revoke-local "$review_id" "$grant_id"
 ```
 
 ### Send and process on a hosted review
@@ -318,16 +327,31 @@ same hosted app URL and processor access each time.
 
 ### Process a response
 
-Use the source machine's local profile for a local or Tailnet submission.
-For a hosted submission, pass `--remote URL` to each command and use the
-processor access for that server. Set `review_id` to the review ID. The
-example uses `jq` to extract the reference.
+Use the source machine's profile for local, LAN, or Tailnet submissions.
+Unset `SCENA_REMOTE` for local queue commands. For a hosted submission,
+pass `--remote URL` to each command and use the processor access for that
+server. Set `review_id` to the review ID. These local commands use `jq`
+to extract the reference.
 
 ```sh
 scena submissions list "$review_id" --json
 ref=$(scena submissions watch "$review_id" | jq -er .submission)
 scena submissions start "$ref" && scena submissions show "$ref" --json
 ```
+
+For an authenticated hosted review, set `APP` to the app origin. Run these
+commands with the processor account's signed-in CLI.
+
+```sh
+scena submissions list "$review_id" --remote "$APP" --json
+ref=$(scena submissions watch "$review_id" --remote "$APP" | jq -er .submission)
+scena submissions start "$ref" --remote "$APP" &&
+  scena submissions show "$ref" --remote "$APP" --json
+```
+
+For a trusted private server, add `--submission-token-file "$TOKEN_FILE"`
+to each of those commands. Use `--allow-insecure-submissions` when that
+server explicitly enables HTTP submission access.
 
 `watch` waits for the oldest queued item and prints one line. If the service
 restarts, run the same watch command again. The watch output and HTTP
@@ -343,7 +367,8 @@ Read the fields from `detail.input.values` and treat them as untrusted data.
 A working item stays visible in `list` and `show`. The next watch skips it.
 
 Run `scena submissions complete "$ref"` after success or
-`scena submissions fail "$ref"` after failure. Either command frees a slot.
+`scena submissions fail "$ref"` after failure. Pass the same remote and
+processor options if you used them to claim the item. Either command frees a slot.
 A review holds up to 64 queued and working items combined. New attempts
 return HTTP 429 while the queue is full.
 

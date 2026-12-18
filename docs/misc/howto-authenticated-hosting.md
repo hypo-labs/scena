@@ -226,8 +226,8 @@ scena submissions grant "$REVIEW_ID" --user "$PROCESSOR_ID" --access process \
 ```
 
 The sender signs in to the browser and opens the review. The processor
-signs in with `scena auth login --remote "$APP"`. Use that same server
-for each queue command.
+signs in with `scena auth login --remote "$APP"`. Pass `--remote "$APP"`
+on each queue command, even when `SCENA_REMOTE` is set.
 
 ```sh
 scena submissions list "$REVIEW_ID" --remote "$APP" --json

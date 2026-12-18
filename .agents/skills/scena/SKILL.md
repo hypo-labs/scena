@@ -1,6 +1,6 @@
 ---
 name: scena
-description: Install Scena, open a first review, author and revise standalone HTML artifacts, review a shared canvas, or work from a Scena thread reference. Use for local reviews, private LAN or Tailscale links, and reviews on a Scena server.
+description: Install Scena, open a first review, author and revise standalone HTML artifacts, collect form responses, review a shared canvas, or work from a Scena thread reference. Use for local reviews, private LAN or Tailscale links, and reviews on a Scena server.
 argument-hint: "[--taste <name>] <request>"
 ---
 
@@ -64,13 +64,16 @@ text labels and keep the actual answers in `values`. Omit `labels` for v0.11.0.
 Use Scena v0.11.0 or later in a local author review. Shared submission
 access requires a source build that includes it. For a second device on
 Tailscale, use `scena tailnet <review> --submit` on the source machine.
+For trusted LAN HTTP, use `--ip <private-ip> --allow-insecure-submissions`
+only when the user chooses unencrypted transport. To revoke the link, run
+`scena submissions revoke-local <review> <grant>`.
 For a hosted review, follow the [server access steps](https://scena.marcos.id/docs/delivery/#send-and-process-on-a-hosted-review).
 Give the intended sender submission access and the processing agent queue
 access. Keep credentials out of the HTML and out of shared output. Scena
 shows the destination and values and asks the user to confirm.
 
-Verify it on the requested destination. Use `scena submissions list <review> --json`
-and `scena submissions show <review>/<submission> --json`.
+Verify it on the requested destination. Follow **Receive a form submission
+from a review** below to list and read the saved response.
 Test the copyable fallback from the standalone file. See the
 [button example](https://scena.marcos.id/docs/artifacts/#send-a-form-response)
 and [field limits](https://scena.marcos.id/docs/delivery/#submission-api).
@@ -264,10 +267,13 @@ releases the next request. Use `ack` only to close a request without an outcome.
 The queue and CLI require Scena v0.10.0 or later. Run `scena submissions --help`
 to check the installed commands.
 
-Use the owner's local profile for local and Tailnet reviews. For a hosted
-queue, pass `--remote <url>` to every queue command. Sign in with the
+Use the owner's profile for local, LAN, and Tailnet reviews. Unset
+`SCENA_REMOTE` for local queue commands. For a hosted queue, pass
+`--remote <url>` to every queue command. Sign in with the
 processor's account on an authenticated server. On a trusted private
 server, pass `--submission-token-file <path>` with the processor's token file.
+For a trusted private HTTP deployment, also pass `--allow-insecure-submissions`
+with its literal private IPv4 app origin if the operator enabled HTTP submissions.
 Use the destination the user supplied, including when they give you a
 submission reference. Run `scena submissions list <review> --json` to check
 the queue on demand. If the user asks you to wait, run
