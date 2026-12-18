@@ -59,7 +59,12 @@ List, show, comment, and reply also accept a hosted destination. See [agent deli
 
 ## Form submission commands
 
-Use the profile that owns the local review. Scena v0.10.0 added these commands.
+Scena v0.10.0 added the local queue commands. Use the source machine's
+profile for local, LAN, and Tailnet reviews. Private network and hosted submissions require matching
+server and CLI source builds. Pass `--remote URL` for each hosted queue
+command. On a trusted private server, also pass `--submission-token-file FILE`.
+[Trusted private HTTP deployments](/docs/self-hosting/#grant-form-submission-access)
+require `--allow-insecure-submissions` and a literal private IPv4 app origin.
 
 | Command | Purpose |
 | --- | --- |
@@ -70,8 +75,20 @@ Use the profile that owns the local review. Scena v0.10.0 added these commands.
 | `scena submissions complete REVIEW_ID/SUBMISSION_ID` | Mark a working response as completed. |
 | `scena submissions fail REVIEW_ID/SUBMISSION_ID` | Mark a working response as failed. |
 
-See the [local submission workflow](/docs/delivery/#receive-form-submissions-from-a-local-review)
-for the HTTP receipt and how to resume after a restart.
+| Access command | Purpose |
+| --- | --- |
+| `scena tailnet REVIEW_ID --submit` | Issue a seven-day Tailscale link to send responses to the local queue. For LAN HTTP add `--ip IP --allow-insecure-submissions`. |
+| `scena submissions revoke-local REVIEW_ID GRANT_ID` | Revoke a private link issued by the local owner. |
+| `scena submissions grant REVIEW_ID --user USER_ID --access ACCESS --ttl-days DAYS --remote URL` | Grant one account submission or queue access on an authenticated server. |
+| `scena submissions revoke REVIEW_ID GRANT_ID --remote URL` | Revoke an account's submission or queue grant. |
+| `scena hosted submissions grant REVIEW_ID --access ACCESS --ttl-days DAYS --public-url URL` | Issue a submission link or queue token on a trusted private server. Use the service's storage options. |
+| `scena hosted submissions revoke REVIEW_ID GRANT_ID` | Revoke a submission link or queue token with the service's storage options. |
+
+Use `submit` or `process` for `ACCESS`. Grants expire after 7 days by
+default. Choose a lifetime from 1 to 30 days with `--ttl-days` for hosted grants.
+See the
+[submission workflow](/docs/delivery/#receive-form-submissions-from-a-local-review)
+for the confirmation panel, HTTP receipt, and retry behavior.
 
 ## Hosted commands
 
@@ -96,6 +113,8 @@ Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.1 or later, or 
 | `scena export REVIEW_ID -o FILE` | Download the current portable HTML. Omit `-o` to print it to stdout. |
 | `scena serve --listen ADDRESS --data-dir DIR --public-url URL --preview-origin ORIGIN` | Run a hosted instance. |
 
-Pass `--remote URL` or set `SCENA_REMOTE` for hosted client commands. Use the hosted app URL. [Configuration](/docs/configuration/) lists the server variables.
+Pass `--remote URL` or set `SCENA_REMOTE` for hosted client commands. Hosted
+submission commands require the explicit flag. Use the hosted app URL.
+[Configuration](/docs/configuration/) lists the server variables.
 
 See [Deploy Scena](/docs/deploy/) for configuration, login and recovery.

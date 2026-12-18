@@ -43,6 +43,7 @@ const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src
 pub(crate) struct HostedAuth {
     pub(crate) store: Store,
     pub(crate) shutdown: tokio::sync::watch::Sender<bool>,
+    pub(super) submission_updates: tokio::sync::broadcast::Sender<String>,
     pub(crate) app_origin: String,
     pub(crate) preview_origin: String,
     pub(super) streams: StreamSlots,
@@ -90,6 +91,7 @@ impl HostedAuth {
         Ok(Self {
             store,
             shutdown: tokio::sync::watch::channel(false).0,
+            submission_updates: tokio::sync::broadcast::channel(64).0,
             providers,
             shell_csp,
             preview_csp,
@@ -252,6 +254,7 @@ pub async fn serve_authenticated(
 pub(crate) fn protected_router(app: Arc<HostedAuth>, private: Router) -> Router {
     auth_router(app.clone())
         .merge(private)
+        .merge(super::submissions::authenticated(app.clone()))
         .merge(super::boards::authenticated(app.clone()))
         .layer(middleware::from_fn_with_state(app, admission))
 }

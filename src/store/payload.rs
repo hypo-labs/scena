@@ -184,7 +184,10 @@ impl crate::hosted_storage::HostedStorage {
             let version: i32 = sqlx::query_scalar("SELECT version FROM scena_schema WHERE id=1")
                 .fetch_one(&mut *tx)
                 .await?;
-            ensure!(version == 2, "expected PostgreSQL schema version 2");
+            ensure!(
+                matches!(version, 2 | 3),
+                "expected PostgreSQL schema version 2 or 3"
+            );
         }
         let pinned: Option<String> = sqlx::query_scalar(
             "SELECT a.location FROM storage_mode m LEFT JOIN artifact_storage a USING(id)

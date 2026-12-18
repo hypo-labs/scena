@@ -6,7 +6,8 @@ import type { SubmissionProposal, SubmissionResult } from '../preview/preview-pr
 import { requestId } from '../request-id'
 import { BrandLockup } from '../ui/review-theme'
 import { ReviewButton } from '../ui/review-controls'
-import type { ReviewWriter, Snapshot } from './use-review'
+import { clearSubmissionPending, hosted, legacyLocalRetry, submissionPendingKey } from './use-review'
+import type { SubmissionWriter, Snapshot } from './use-review'
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const identifier = /^[a-zA-Z0-9_.-]{1,64}$/
@@ -38,6 +39,7 @@ function readLabels(labels: unknown, values: Record<string, unknown>) {
 type Attempt = {
   input: NonNullable<ReturnType<typeof prepare>>
   review: string
+  scope: string
   respond?: SubmissionProposal['respond']
   finalFocus?: SubmissionProposal['finalFocus']
   labels: Record<string, unknown>
@@ -45,34 +47,35 @@ type Attempt = {
   error?: string
 }
 
-// Scope uncertain deliveries to this tab and review, like comment drafts.
-// Never restore a preview callback or retry automatically.
-const pendingKey = 'scena/drafts/' + location.pathname + '/submission'
-function recover() {
+// Restore only attempts approved for this tab, review and permission.
+function recover(scope: string) {
   try {
-    const raw = sessionStorage.getItem(pendingKey)
+    const raw = sessionStorage.getItem(submissionPendingKey)
     if (!raw || raw.length > 65536) return
     const record: unknown = JSON.parse(raw)
-    const saved = isRecord(record) && 'input' in record ? record.input : record
+    if (!isRecord(record) || (record.scope !== scope && !(legacyLocalRetry && record.scope === undefined))) {
+      clearSubmissionPending()
+      return
+    }
+    const saved = 'input' in record ? record.input : record
     if (!isRecord(saved) || saved.schema_version !== 1 || typeof saved.attempt !== 'string' ||
         !uuid.test(saved.attempt) || typeof saved.revision !== 'string' || !/^[a-f0-9]{64}$/.test(saved.revision)) return
     const input = prepare({ formId: saved.form_id, values: saved.values }, saved.revision, saved.attempt)
     if (input && JSON.stringify(input) === JSON.stringify(saved)) {
-      return { input, labels: readLabels(isRecord(record) && record.labels, input.values) }
+      return { input, labels: readLabels(record.labels, input.values) }
     }
   } catch {}
 }
 
-export function useFormSubmission(review: Snapshot | undefined, available: boolean, write: ReviewWriter) {
+export function useFormSubmission(
+  review: Snapshot | undefined, scope: string | undefined, available: boolean, write: SubmissionWriter,
+) {
   const [attempt, setAttempt] = useState<Attempt>()
   // Message and click handlers must agree before the next render.
   const current = useRef<Attempt>(undefined)
   function update(next?: Attempt) {
     current.current = next
     setAttempt(next)
-  }
-  function clearPending() {
-    try { sessionStorage.removeItem(pendingKey) } catch {}
   }
   function changed(active: Attempt) {
     active.respond?.({ status: 'unavailable' })
@@ -81,7 +84,7 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
   function finish(active: Attempt, result: SubmissionResult) {
     if (current.current !== active) return
     update()
-    if (active.phase === 'retry') clearPending()
+    if (active.phase === 'retry') clearSubmissionPending()
     active.respond?.(result)
   }
   function reset() {
@@ -90,65 +93,75 @@ export function useFormSubmission(review: Snapshot | undefined, available: boole
     if (review && active.input.revision !== review.revision) changed(active)
     else finish(active, { status: 'unavailable' })
   }
+  const id = review?.review
+  useLayoutEffect(() => {
+    const active = current.current
+    if (active && (active.scope !== scope || active.review !== id)) {
+      clearSubmissionPending()
+      const uncertain = active.phase === 'retry' || active.phase === 'paused' || active.phase === 'sending'
+      active.respond?.({ status: uncertain ? 'unknown' : 'unavailable' })
+      update()
+    }
+    if (!id || !scope || !available || current.current) return
+    const pending = recover(scope)
+    if (pending) update({ ...pending, review: id, scope, phase: 'retry' })
+  }, [id, scope, available])
+
   useLayoutEffect(() => {
     const active = current.current
     if (active?.phase === 'confirm' && review && active.input.revision !== review.revision) changed(active)
     else if (!available || review?.source_status !== 'available') reset()
   }, [available, review?.source_status, review?.revision])
 
-  const id = review?.review
-  useLayoutEffect(() => {
-    if (!id || !available || current.current) return
-    const pending = recover()
-    if (pending) update({ ...pending, review: id, phase: 'retry' })
-  }, [id, available])
-
   function propose({ form, respond, finalFocus }: SubmissionProposal) {
     if (current.current) return respond({ status: 'busy' })
-    if (!review || !available || review.source_status !== 'available') return respond({ status: 'unavailable' })
+    if (!review || !scope || !available || review.source_status !== 'available') return respond({ status: 'unavailable' })
     const input = prepare(form, review.revision)
     if (!input || !isRecord(form)) return respond({ status: 'invalid' })
-    update({ input, labels: readLabels(form.labels, input.values), review: review.review, respond, finalFocus, phase: 'confirm' })
+    update({ input, labels: readLabels(form.labels, input.values), review: review.review, scope, respond, finalFocus, phase: 'confirm' })
   }
 
   async function confirm(active: Attempt) {
     if (active !== current.current || (active.phase !== 'confirm' && active.phase !== 'retry')) return
-    if (!review || review.review !== active.review || !review.localSubmissions ||
+    if (!review || review.review !== active.review || scope !== active.scope ||
         (active.phase === 'confirm' && (!available || review.source_status !== 'available' ||
           active.input.revision !== review.revision))) return reset()
     // Without a durable attempt a lost receipt and reload can cause a second write.
     try {
-      sessionStorage.setItem(pendingKey, JSON.stringify({ input: active.input, labels: active.labels }))
+      sessionStorage.setItem(submissionPendingKey, JSON.stringify({ scope, input: active.input, labels: active.labels }))
     } catch {
       return update({ ...active, error: 'Scena could not save the pending response in this tab. Free browser storage and try again. This request was not sent.' })
     }
     const sending: Attempt = { ...active, phase: 'sending', error: undefined }
     update(sending)
     try {
-      const response = await write('/submissions', active.input)
-      if ([400, 401, 403, 409, 413, 429].includes(response.status)) {
+      const response = await write(active.scope, active.input)
+      if (current.current !== sending) return
+      if ([400, 401, 403, 404, 409, 413, 429].includes(response.status)) {
         const error = response.status === 409 ? 'Review changed. Check the latest preview before submitting.' :
-          response.status === 429 ? 'Local queue full. Finish a response before submitting.' :
-          response.status === 401 || response.status === 403 ? 'Restore author access to this local review.' :
-          'Scena rejected the response. Check your local review and form values.'
+          response.status === 429 ? 'The submission queue is full. Try again after a response is processed.' :
+          [401, 403, 404].includes(response.status) ? hosted || !location.hostname.startsWith('127.')
+            ? 'Restore submission access to this review.' : 'Restore author access to this local review.' :
+          'Scena rejected the response. Check the review and form values.'
         // A rejected retry says nothing about whether the first request committed.
         if (active.phase === 'retry') return update({ ...active, error })
-        clearPending()
+        clearSubmissionPending()
         if (response.status === 409) return changed(sending)
         return update({ ...active, error })
       }
       if (!response.ok) throw Error()
       const receipt: unknown = await response.json()
+      if (current.current !== sending) return
       const prefix = active.review + '/'
       if (!isRecord(receipt) || receipt.schema_version !== 1 || typeof receipt.submission !== 'string' ||
           !receipt.submission.startsWith(prefix) || !uuid.test(receipt.submission.slice(prefix.length))) throw Error()
-      clearPending()
+      clearSubmissionPending()
       sending.respond?.({ status: 'queued', submissionId: receipt.submission.slice(prefix.length) })
       update({ ...sending, phase: 'saved', respond: undefined })
     } catch {
       // The owner may have committed before the connection failed. Keep the
       // approved bytes and attempt even if the iframe has since reloaded.
-      update({ ...sending, phase: 'retry' })
+      if (current.current === sending) update({ ...sending, phase: 'retry' })
     }
   }
   function dismiss(active: Attempt) {
@@ -230,10 +243,10 @@ export function FormSubmissionDialog({ submission, container, frame, phone }: {
   const complete = saved || changed
   const title = saved ? 'Response saved' : changed ? 'Review updated' :
     retry ? 'Response unconfirmed' : 'Review your response'
-  const description = saved ? 'Your local agent can pick this up the next time it checks for responses.' :
+  const description = saved ? 'An agent can pick this up from the submission queue.' :
     changed ? 'Scena did not save this response. Check the latest preview before sending again.' :
     retry ? 'Scena could not confirm delivery. You can retry without creating a duplicate.' :
-    'Scena will save these answers on this device for your local agent.'
+    <>Scena will save these answers to the review queue at <bdi>{location.host}</bdi>.</>
   return <Dialog.Root open modal={!desktopConfirm} disablePointerDismissal={!desktopConfirm}
     onOpenChange={next => { if (!next) close(attempt) }}>
     <Dialog.Portal container={container} className="contents">

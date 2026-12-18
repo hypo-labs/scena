@@ -41,11 +41,17 @@ An authored anchor is an optional promise about one target. Keep its ID when the
 
 If you generate HTML, inline the styles and scripts and embed the assets. Copy the exported HTML to another folder and open it offline. Check the styling and the main interaction there. [Portable HTML decision](../architecture/adr/0001-portable-html.md)
 
-## Optional local responses
+<a id="optional-local-responses"></a>
+
+## Optional form responses
 
 The [rollout form](../../tests/fixtures/priorities.html) shows a copyable
 summary offline. In a local author review on Scena v0.11.0 or later,
-`window.scena.submit` lets the author confirm and queue those values. See the [button example and field limits](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+`window.scena.submit` lets the author confirm and queue those values. The
+same artifact works in private network and hosted reviews with explicit
+submission access on a matching source build. See the
+[button example](https://scena.marcos.id/docs/artifacts/#send-a-form-response)
+and [field limits and destinations](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
 
 ## What the skill teaches
 

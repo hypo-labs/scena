@@ -144,6 +144,10 @@ fn protect(mut response: Response) -> Response {
 struct TailnetQuery {
     #[serde(default)]
     write: bool,
+    #[serde(default)]
+    submit: bool,
+    #[serde(default)]
+    allow_insecure_submissions: bool,
 }
 
 async fn expose_tailnet(
@@ -155,6 +159,21 @@ async fn expose_tailnet(
 ) -> Response {
     if !authorized(&headers, &app) {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if query.write && query.submit {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if query.submit
+        && !query.allow_insecure_submissions
+        && !tailnet::local_node()
+            .await
+            .is_ok_and(|local| local.ip == node.ip && local.name == node.name)
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            "LAN submission links require --allow-insecure-submissions",
+        )
+            .into_response();
     }
     if !tailnet::private_address(node.ip)
         || (node.name.is_some() && !tailnet::is_tailnet_ipv4(node.ip))
@@ -186,7 +205,7 @@ async fn expose_tailnet(
             )
                 .into_response();
         }
-        return Json(link.urls(&id, &fragment)).into_response();
+        return tailnet_links(&app, link, &id, &fragment, query.submit).await;
     }
     let listener = match TcpListener::bind((node.ip, 0)).await {
         Ok(listener) => listener,
@@ -215,6 +234,7 @@ async fn expose_tailnet(
     });
     let routes = review_routes()
         .layer(DefaultBodyLimit::max(128 * 1024))
+        .merge(submissions::producer())
         .layer(middleware::from_fn_with_state(
             (app.clone(), scope),
             tailnet_admission,
@@ -229,9 +249,35 @@ async fn expose_tailnet(
             .await;
     });
     let link = TailnetLink { node, port };
-    let response = Json(link.urls(&id, &fragment)).into_response();
+    let response = tailnet_links(&app, &link, &id, &fragment, query.submit).await;
     links.insert(id, link);
     response
+}
+
+async fn tailnet_links(
+    app: &App,
+    link: &TailnetLink,
+    review: &str,
+    fragment: &str,
+    submit: bool,
+) -> Response {
+    use crate::store::submissions::{Access, DEFAULT_TTL_DAYS, GrantKind};
+    if !submit {
+        return Json(link.urls(review, fragment)).into_response();
+    }
+    match app
+        .store
+        .issue_submission_token(review, GrantKind::Peer, Access::Submit, DEFAULT_TTL_DAYS)
+        .await
+    {
+        Ok(grant) => {
+            let mut urls = link.urls(review, &format!("#submit={}", grant.token.unwrap()));
+            urls["grant_id"] = serde_json::json!(grant.grant_id);
+            urls["expires_at"] = serde_json::json!(grant.expires_at);
+            Json(urls).into_response()
+        }
+        Err(error) => error.into_response(),
+    }
 }
 
 struct TailnetScope {
@@ -251,6 +297,9 @@ async fn tailnet_admission(
     next: Next,
 ) -> Response {
     let headers = req.headers();
+    if headers.get_all(header::HOST).iter().count() != 1 {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let authorized_host = headers
         .get(header::HOST)
         .and_then(|host| host.to_str().ok())
@@ -271,6 +320,16 @@ async fn tailnet_admission(
     }
     let path = req.uri().path();
     if req.method() == Method::POST {
+        if path.strip_prefix(&scope.snapshot) == Some("/submissions") {
+            if submissions::token(headers).is_none() {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            if request_origin.is_none() {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+            req.extensions_mut().insert(submissions::Peer);
+            return protect(next.run(req).await);
+        }
         if !path
             .strip_prefix(&scope.snapshot)
             .is_some_and(|suffix| suffix.starts_with('/'))
@@ -307,6 +366,7 @@ async fn tailnet_admission(
     if path.starts_with("/preview/") {
         req.extensions_mut().insert(TailnetPreview);
     }
+    req.extensions_mut().insert(submissions::Peer);
     protect(next.run(req).await)
 }
 fn authorized(headers: &HeaderMap, app: &Service) -> bool {
@@ -465,6 +525,7 @@ async fn review(
     Path(id): Path<String>,
     Query(query): Query<ReviewQuery>,
     shared: Option<Extension<boards::SharedRole>>,
+    peer: Option<Extension<submissions::Peer>>,
     headers: HeaderMap,
 ) -> Response {
     if app.sources.reconcile(&app.store, &id, false).await.is_err() {
@@ -487,18 +548,25 @@ async fn review(
             };
             access.annotate(&mut review);
             let mut response = Json(review).into_response();
-            // A writable peer link can also carry the review bearer. Only the
-            // local owner listener serves the private submission route.
-            if shared.is_none()
-                && query.board.is_none()
-                && headers
+            if shared.is_none() && query.board.is_none() {
+                use crate::store::submissions::{Caller, GrantKind};
+                let caller = if peer.is_some() {
+                    submissions::token(&headers).map(|token| Caller::Token(GrantKind::Peer, token))
+                } else if headers
                     .get(header::HOST)
                     .is_some_and(|host| host == app.owner.host().as_str())
-                && can_write(&app, &id, &headers)
-            {
-                response
-                    .headers_mut()
-                    .insert("scena-submissions", "1".parse().unwrap());
+                    && can_write(&app, &id, &headers)
+                {
+                    Some(Caller::Owner)
+                } else {
+                    None
+                };
+                if let Some(caller) = caller
+                    && let Err(error) =
+                        submissions::advertise(&mut response, &app.store, &id, caller).await
+                {
+                    return error.into_response();
+                }
             }
             response
         }
@@ -592,7 +660,7 @@ async fn watch_agent_requests(
     if !authorized(&headers, &app) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    wait_for_reference(&app, &id, app.updates.subscribe(), || async {
+    wait_for_reference(&app.shutdown, &id, app.updates.subscribe(), || async {
         // Keep the current head pending until ack, without printing it again.
         Ok(app
             .store
@@ -612,12 +680,12 @@ async fn watch_agent_requests(
 async fn wait_for_reference<
     F: Future<Output = Result<Option<serde_json::Value>, StoreError>> + Send,
 >(
-    app: &App,
+    shutdown: &watch::Sender<bool>,
     id: &str,
     mut updates: broadcast::Receiver<String>,
     next: impl Fn() -> F,
 ) -> Response {
-    let mut stopped = app.shutdown.subscribe();
+    let mut stopped = shutdown.subscribe();
     if *stopped.borrow_and_update() {
         return (StatusCode::SERVICE_UNAVAILABLE, "owner is stopping").into_response();
     }
@@ -627,12 +695,17 @@ async fn wait_for_reference<
             if let Some(event) = next().await? {
                 return Ok::<_, StoreError>(Some(event));
             }
-            loop {
-                match updates.recv().await {
-                    Ok(review) if review != id => continue,
-                    Err(broadcast::error::RecvError::Closed) => return Ok(None),
-                    _ => break,
-                }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(1)) => (),
+                result = async {
+                    loop {
+                        match updates.recv().await {
+                            Ok(review) if review != id => continue,
+                            Err(broadcast::error::RecvError::Closed) => return false,
+                            _ => return true,
+                        }
+                    }
+                } => if !result { return Ok(None); },
             }
         }
     });
@@ -1042,6 +1115,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     let (shutdown, mut stopped) = watch::channel(false);
     let directory = profile.to_owned();
     let store = Store::open_directory(&directory).await?;
+    store.revoke_peer_submission_links().await?;
     let updates = broadcast::channel(64).0;
     let (sources, source_events) = Sources::new(updates.clone());
     let registrations = store.paths().await?;
