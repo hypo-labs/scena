@@ -136,18 +136,20 @@ test('keeps local launcher credentials scoped to the board when navigating', asy
       await route.fulfill({ response, body })
     })
     const credential = 'b'.repeat(64)
-    const auth: (string | undefined)[] = []
+    const visits: string[] = []
     page.on('request', req => {
-      if (req.method() === 'GET' && [parent.id, child].some(id => req.url() === origin + '/api/boards/' + id)) {
-        auth.push(req.headers().authorization)
-      }
+      if (req.method() !== 'GET') return
+      const board = [parent.id, child].find(id => req.url() === origin + '/api/boards/' + id)
+      if (!board) return
+      expect(req.headers().authorization).toBe(board === parent.id ? 'Bearer ' + credential : undefined)
+      if (visits.at(-1) !== board) visits.push(board)
     })
     await page.goto(url + '#' + credential)
     await page.getByRole('button', { name: 'Open canvas' }).click()
     await expect(page).toHaveURL(origin + '/boards/' + child)
     await page.getByRole('button', { name: 'Back to Canvas QA' }).click()
     await expect(page.getByRole('heading', { name: 'Canvas QA' })).toBeVisible()
-    expect(auth).toEqual(['Bearer ' + credential, undefined, 'Bearer ' + credential])
+    expect(visits).toEqual([parent.id, child, parent.id])
   })
 })
 
