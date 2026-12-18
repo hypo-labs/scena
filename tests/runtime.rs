@@ -3765,3 +3765,46 @@ fn update_installs_only_the_existing_scena_skill() {
         .unwrap();
     assert!(status.success());
 }
+
+#[test]
+fn board_cli_places_a_child_and_changes_its_cover() {
+    let profile = Profile::new();
+    let run = |args: &[&str]| {
+        let output = profile.cmd().args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let parent = run(&["board", "create", "Overview"]);
+    let child = run(&["board", "create", "Detail"]);
+    let parent = parent["id"].as_str().unwrap();
+    let child = child["id"].as_str().unwrap();
+    let path = profile.dir.path().join("cover.html");
+    fs::write(&path, "<!doctype html><p>Cover</p>").unwrap();
+    let placement = run(&[
+        "board",
+        "add",
+        child,
+        path.to_str().unwrap(),
+        "--x",
+        "0",
+        "--y",
+        "0",
+    ]);
+    let selected = run(&[
+        "board",
+        "cover",
+        child,
+        placement["object_id"].as_str().unwrap(),
+    ]);
+    assert_eq!(selected["objects"][0]["cover"], true);
+    run(&["board", "nest", parent, child, "--x", "12", "--y", "34"]);
+    let saved = run(&["board", "read", parent]);
+    assert_eq!(saved["objects"][0]["board"], child);
+    assert_eq!(saved["objects"][0]["kind"], "canvas");
+    let reset = run(&["board", "cover", child, "--reset"]);
+    assert!(reset["objects"][0].get("cover").is_none());
+}
