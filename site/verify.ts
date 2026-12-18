@@ -74,6 +74,30 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  await page.goto("/changelog/");
+  for (const video of await page.locator("article video").all()) {
+    const sources = await video.locator("source").all();
+    assert(sources.length, "Missing release video sources");
+    for (const element of sources) {
+      const source = await element.getAttribute("src");
+      assert(source?.startsWith("/assets/releases/"), "Missing release video source");
+      const response = await page.request.get(origin + source, { headers: { Range: "bytes=0-1023" } });
+      assert.equal(response.status(), 206, "Release video must support seeking");
+      assert.match(response.headers()["content-type"], /^video\/(mp4|webm)/);
+    }
+    const duration = await video.evaluate(async (element: HTMLVideoElement) => {
+      element.muted = true;
+      await element.play();
+      element.pause();
+      element.currentTime = element.duration / 2;
+      return element.duration;
+    });
+    assert(Number.isFinite(duration) && duration > 0, "Release video has no duration");
+    await page.waitForFunction(element => {
+      const video = element as HTMLVideoElement;
+      return !video.seeking && Math.abs(video.currentTime - video.duration / 2) < 1;
+    }, await video.elementHandle());
+  }
   for (const url of ["/", "/docs/", "/docs/deploy/", "/examples/"]) {
     await page.goto(url);
     await page.locator(".hosting-callout").click();

@@ -292,6 +292,14 @@ article img,
   width: 100%;
   height: auto;
 }
+article video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #181818;
+  border-radius: 8px;
+}
 .guide-map {
   margin: 1.8em 0;
   overflow: auto;

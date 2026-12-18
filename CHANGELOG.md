@@ -2,6 +2,13 @@
 
 ## v0.13.0
 
+<video controls playsinline preload="none" poster="/assets/releases/v0.13.0.webp" aria-label="Scena v0.13.0 feature demos">
+  <source src="/assets/releases/v0.13.0.webm" type="video/webm">
+  <source src="/assets/releases/v0.13.0.mp4" type="video/mp4">
+</video>
+
+[Watch the v0.13.0 feature demos](https://scena.marcos.id/assets/releases/v0.13.0.mp4).
+
 - Connect HTML artifacts on a canvas and choose **Present** to walk through a slide deck or clickable prototype. At a fork, choose the next screen. **Back** retraces your steps. [Presentation guide](https://scena.marcos.id/docs/canvas/#present-connected-artifacts)
 - Put a canvas inside another canvas. Pick an HTML artifact as its cover, open the canvas in the same tab, then use the back arrow to return. [Canvas guide](https://scena.marcos.id/docs/canvas/#put-a-canvas-inside-another-canvas)
 - Collect form responses from another device with `scena tailnet REVIEW_ID --submit`. On hosted reviews, grant permission to submit and process responses separately. [Form submission guide](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review)
