@@ -17,7 +17,9 @@ another device can reach it.
 To inspect an artifact's requested external API origins, run `scena connect
 FILE_OR_FOLDER --json`. The result includes `connect_requested` and
 `revision`. With the author's approval, repeat `--allow-connect ORIGIN` on
-`open`, `start`, or `publish` for each origin to allow. When declarations
+`open`, `start`, or `publish` for each origin to allow. Pass the discovered
+digest with `--expect-revision DIGEST` to reject approval if the revision
+has changed. This also works with `open --review REVIEW_ID`. When declarations
 exist, JSON review details include `connect_requested` and `connect_allowed`.
 See [live data from an API](/docs/artifacts/#fetch-live-data-from-an-api).
 

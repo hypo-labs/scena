@@ -54,23 +54,28 @@ embedded. Add loading, failure, and offline states. Use `fetch()` with
 `credentials: 'omit'` against an API that allows CORS from an opaque origin
 (`Origin: null`). Keep secrets out of the HTML.
 
-Run `scena connect <path> --json` to read `connect_requested` and the revision.
+Run `scena connect <path> --json` to read `connect_requested` and save the
+`revision` digest before asking for approval.
 If the list is empty, follow the ordinary opening flow. Otherwise tell the
 author which destinations the artifact requests. Explain that the artifact
 can send data from the reader's browser to those origins, and ask which
 origins to allow. Use only the origins the author approved, one
 `--allow-connect <origin>` flag per origin on `scena open`, `scena start`, or
-`scena publish`. The noninteractive commands return `connect_requested`
-and `connect_allowed` in their JSON review details when declarations exist.
+`scena publish`. Always pass `--expect-revision <digest>` with the digest
+from discovery when granting access. If the command reports a changed
+revision, run discovery again and ask for new approval. The noninteractive
+commands return `connect_requested` and `connect_allowed` in their JSON
+review details when declarations exist.
 Without flags a new review opens offline.
 
-Example after the author approves Open-Meteo.
+Example after the author approves Open-Meteo for the revision saved in
+`DIGEST`.
 
 ```sh
 scena start weather.html --local --headless --no-browser --json \
-  --allow-connect https://api.open-meteo.com
+  --expect-revision "$DIGEST" --allow-connect https://api.open-meteo.com
 scena publish weather.html --remote https://scena.example.org \
-  --allow-connect https://api.open-meteo.com
+  --expect-revision "$DIGEST" --allow-connect https://api.open-meteo.com
 ```
 
 The trusted review shell lists the approved destinations. The reader chooses
@@ -80,9 +85,9 @@ offline. Verify the fallback and the online interaction from a standalone
 review when a browser tool is available.
 
 The author's approval covers the current revision. Reopen an edited local
-artifact with `scena open --review <review-id> --allow-connect <origin>`
-after approval for that revision. Revoke local approval with
-`scena open --review <review-id> --deny-connect`. For hosted reviews,
+artifact with `scena open --review <review-id> --expect-revision <digest>
+--allow-connect <origin>` after discovery and approval of that revision.
+Revoke local approval with `scena open --review <review-id> --deny-connect`. For hosted reviews,
 publish with `--review <review-id>` and omit any origins you wish to revoke.
 See the [API example](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api).
 

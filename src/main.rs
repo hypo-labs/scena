@@ -60,6 +60,9 @@ enum Operation {
         /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
         #[arg(long)]
         allow_connect: Vec<String>,
+        /// Require the SHA-256 revision digest returned by connect --json.
+        #[arg(long, value_name = "DIGEST")]
+        expect_revision: Option<String>,
         /// Revoke external API access for this review.
         #[arg(long, conflicts_with = "allow_connect")]
         deny_connect: bool,
@@ -153,6 +156,9 @@ enum Operation {
         /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
         #[arg(long)]
         allow_connect: Vec<String>,
+        /// Require the SHA-256 revision digest returned by connect --json.
+        #[arg(long, value_name = "DIGEST")]
+        expect_revision: Option<String>,
         /// Print the publish result as JSON.
         #[arg(long)]
         json: bool,
@@ -633,15 +639,21 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             organization,
             title,
             allow_connect,
+            expect_revision,
             json,
         } => {
             let remote = require_remote(remote_arg, &profile)?;
             let path = portable::registration_path(&file_or_folder)?;
             let doc = portable::load(&path)?;
+            connect::check_revision(expect_revision.as_deref(), &connect::revision(&doc.html))?;
             let allowed = connect::approved(&doc.connect_origins, &allow_connect)?;
             let mut published = remote
                 .publish_with_connect(&doc.html, title.as_deref(), review, organization, &allowed)
                 .await?;
+            connect::check_revision(
+                expect_revision.as_deref(),
+                published["revision"].as_str().unwrap_or_default(),
+            )?;
             if !doc.connect_origins.is_empty() {
                 // A server must acknowledge the exact requested permission.
                 if !allowed.is_empty() {
@@ -971,6 +983,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             review,
             no_browser,
             allow_connect,
+            expect_revision,
             deny_connect,
             json,
         } => {
@@ -997,6 +1010,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
             let mut review: Registration = serde_json::from_str(&body)?;
             let id = Uuid::parse_str(&review.review)?;
+            connect::check_revision(expect_revision.as_deref(), &review.revision)?;
             if !allow_connect.is_empty() || deny_connect {
                 let allowed = connect::approved(&review.connect_requested, &allow_connect)?;
                 let response = owner

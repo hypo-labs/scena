@@ -44,9 +44,18 @@ fn local_external_access_requires_explicit_revision_scoped_permission() {
             .contains("connect-src 'none'")
     );
 
+    let digest = declared["revision"].as_str().unwrap();
     let allow = |origin: &str| {
         p.cmd()
-            .args(["open", "--json", "--no-browser", "--allow-connect", origin])
+            .args([
+                "open",
+                "--json",
+                "--no-browser",
+                "--allow-connect",
+                origin,
+                "--expect-revision",
+                digest,
+            ])
             .arg(&source)
             .output()
             .unwrap()
@@ -120,8 +129,134 @@ fn local_external_access_requires_explicit_revision_scoped_permission() {
     let changed = wait_snapshot(host, path, |s| s["revision"] != again["revision"]);
     assert!(changed["connect"].is_null());
     assert!(preview(new_online).0.starts_with("HTTP/1.1 403"));
+    let stale = allow("https://api.example.com");
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("artifact revision changed"));
+    let review_id = metadata["review_id"].as_str().unwrap();
+    for args in [
+        vec!["start", "--local", "--headless", source.to_str().unwrap()],
+        vec!["open", "--review", review_id],
+    ] {
+        let result = p
+            .cmd()
+            .args(args)
+            .args([
+                "--json",
+                "--no-browser",
+                "--allow-connect",
+                "https://api.example.com",
+                "--expect-revision",
+                digest,
+            ])
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("artifact revision changed"));
+        assert!(snapshot(host, path)["connect"].is_null());
+    }
+    let approved = p
+        .cmd()
+        .args([
+            "open",
+            "--review",
+            review_id,
+            "--json",
+            "--no-browser",
+            "--allow-connect",
+            "https://api.example.com",
+            "--expect-revision",
+            changed["revision"].as_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(approved.status.success(), "{approved:?}");
+    assert_eq!(
+        snapshot(host, path)["connect"]["origins"],
+        json!(["https://api.example.com"])
+    );
     // Returning to previously approved bytes must not resurrect the grant.
     replace(&source, html);
     let reverted = wait_snapshot(host, path, |s| s["revision"] == again["revision"]);
     assert!(reverted["connect"].is_null());
+}
+
+#[test]
+fn hosted_publish_and_start_require_the_expected_revision_when_supplied() {
+    let p = Profile::new();
+    let source = p.dir.path().join("weather.html");
+    let html = r#"<meta name="scena:connect" content="https://api.example.com"><p>Weather</p>"#;
+    fs::write(&source, html).unwrap();
+    let discover = || {
+        let result = p
+            .cmd()
+            .args(["connect", "--json"])
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    let declared = discover();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    drop(listener);
+    let remote = format!("http://{address}");
+    let _server = Foreground(
+        p.cmd()
+            .args([
+                "serve",
+                "--listen",
+                &address,
+                "--public-url",
+                &remote,
+                "--preview-origin",
+                "http://127.0.0.1:1",
+                "--data-dir",
+            ])
+            .arg(p.dir.path().join("hosted"))
+            .spawn()
+            .unwrap(),
+    );
+    for _ in 0..100 {
+        if TcpStream::connect(&address).is_ok() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let publish = |command, revision: &Value| {
+        let mut cmd = p.cmd();
+        cmd.args(["--remote", &remote, command]);
+        if command == "start" {
+            cmd.arg("--headless");
+        }
+        cmd.arg(&source)
+            .args([
+                "--json",
+                "--allow-connect",
+                "https://api.example.com",
+                "--expect-revision",
+                revision.as_str().unwrap(),
+            ])
+            .output()
+            .unwrap()
+    };
+    replace(&source, format!("{html}<p>Changed</p>"));
+    for command in ["publish", "start"] {
+        let stale = publish(command, &declared["revision"]);
+        assert!(!stale.status.success(), "{stale:?}");
+        assert!(String::from_utf8_lossy(&stale.stderr).contains("artifact revision changed"));
+    }
+    let reviews: Value = serde_json::from_str(&get(&address, "/api/reviews").1).unwrap();
+    assert_eq!(reviews, json!([]));
+    let changed = discover();
+    for command in ["publish", "start"] {
+        let accepted = publish(command, &changed["revision"]);
+        assert!(accepted.status.success(), "{accepted:?}");
+        let result: Value = serde_json::from_slice(&accepted.stdout).unwrap();
+        assert_eq!(result["revision"], changed["revision"]);
+        assert_eq!(
+            result["connect_allowed"],
+            json!(["https://api.example.com"])
+        );
+    }
 }

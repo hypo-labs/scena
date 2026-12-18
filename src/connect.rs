@@ -104,6 +104,16 @@ pub fn revision(html: &str) -> String {
     format!("{:x}", Sha256::digest(html.as_bytes()))
 }
 
+pub fn check_revision(expected: Option<&str>, actual: &str) -> anyhow::Result<()> {
+    if let Some(expected) = expected {
+        anyhow::ensure!(
+            !actual.is_empty() && expected == actual,
+            "artifact revision changed (expected {expected}, got {actual}); inspect the current revision and obtain new approval"
+        );
+    }
+    Ok(())
+}
+
 pub fn hint(requested: &[String], approved: &[String]) {
     if requested.is_empty() {
         return;

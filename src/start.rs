@@ -44,6 +44,9 @@ pub struct Start {
     /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
     #[arg(long)]
     allow_connect: Vec<String>,
+    /// Require the SHA-256 revision digest returned by connect --json.
+    #[arg(long, value_name = "DIGEST")]
+    expect_revision: Option<String>,
     /// Return review details as JSON without prompting.
     #[arg(long)]
     json: bool,
@@ -283,6 +286,7 @@ impl Start {
                 organization: self.organization,
                 title: None,
                 allow_connect: self.allow_connect,
+                expect_revision: self.expect_revision,
                 json: self.json,
             }
         } else {
@@ -291,6 +295,7 @@ impl Start {
                 review: None,
                 no_browser: self.no_browser || self.headless || self.json,
                 allow_connect: self.allow_connect,
+                expect_revision: self.expect_revision,
                 deny_connect: false,
                 json: self.json,
             }

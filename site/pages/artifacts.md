@@ -66,12 +66,18 @@ the HTML head and use the browser's regular `fetch()` API.
 ```
 
 Save the example as `weather.html`. Discover the requested destinations before
-opening it, then approve the HTTPS origin if you trust the artifact.
+opening it. Save the returned `revision` digest as `DIGEST`, then approve
+the HTTPS origin if you trust the artifact.
 
 ```sh
 scena connect weather.html --json
-scena open weather.html --allow-connect https://api.open-meteo.com
+# Set DIGEST to the revision from the JSON result.
+scena open weather.html --expect-revision "$DIGEST" \
+  --allow-connect https://api.open-meteo.com
 ```
+
+If the file changes before approval, Scena rejects the command. Inspect
+the new revision before approving it.
 
 Agents can use the same discovery with `scena start` and request the author's
 approval in chat. The headless command returns the review details without
@@ -79,14 +85,14 @@ prompting.
 
 ```sh
 scena start weather.html --local --headless --no-browser --json \
-  --allow-connect https://api.open-meteo.com
+  --expect-revision "$DIGEST" --allow-connect https://api.open-meteo.com
 ```
 
-For a hosted instance, use the same flag on publish.
+For a hosted instance, use the same flags on publish.
 
 ```sh
 scena publish weather.html --remote https://scena.example.org \
-  --allow-connect https://api.open-meteo.com
+  --expect-revision "$DIGEST" --allow-connect https://api.open-meteo.com
 ```
 
 Repeat both the meta tag and the flag for additional origins. Use exact HTTPS
@@ -102,7 +108,8 @@ anonymous public publications remain offline.
 
 The author's approval applies to the current artifact revision. A file edit
 or new published revision needs new approval, even if the origins stay the
-same. Reopen locally with `scena open --review REVIEW_ID --allow-connect
+same. After discovery and approval of the new revision, reopen locally with
+`scena open --review REVIEW_ID --expect-revision DIGEST --allow-connect
 https://api.open-meteo.com`. Revoke local approval with `scena open --review
 REVIEW_ID --deny-connect`. For hosted reviews, publish the same HTML with
 `--review REVIEW_ID` and omit `--allow-connect`. Revocation blocks future

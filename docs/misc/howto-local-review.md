@@ -30,8 +30,10 @@ An optional favicon uses `rel="icon"` or `rel="shortcut icon"` with an image dat
 Keep external and relative assets, script imports, and nested documents out.
 For optional live API data, declare each exact HTTPS origin with
 `scena:connect` metadata. Run `scena connect FILE --json` to discover the
-requested origins. Approve them on `scena open` or `scena start` with
-`--allow-connect ORIGIN`, then enable external access in the review shell.
+requested origins and revision digest. Approve them on `scena open` or
+`scena start` with `--allow-connect ORIGIN`. Use `--expect-revision DIGEST`
+with the digest from discovery to reject a changed revision. Enable external
+access in the review shell.
 Approval applies to one revision. Revoke approval with
 `scena open --review REVIEW_ID --deny-connect`. See the
 [live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api).
