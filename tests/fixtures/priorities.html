@@ -47,7 +47,7 @@
     const output = document.querySelector('pre')
     const statusLine = document.querySelector('[role="status"]')
     const messages = {
-      unavailable: 'Copy the response below. Sending requires a local Scena author review.',
+      unavailable: 'Copy the response below. Sending requires a Scena review with submission access.',
       busy: 'Finish the pending response first.',
       invalid: 'Check the response fields.',
       cancelled: 'Cancelled. No response sent.',
@@ -81,7 +81,7 @@
         ? await window.scena.submit(response)
         : { status: 'unavailable' }
       statusLine.textContent = result.status === 'queued'
-        ? 'Response saved for your local agent.'
+        ? 'Response saved for your agent.'
         : messages[result.status]
       output.hidden = result.status === 'queued' || result.status === 'cancelled'
       button.ariaDisabled = 'false'

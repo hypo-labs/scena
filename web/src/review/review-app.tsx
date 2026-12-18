@@ -86,7 +86,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   state: ReturnType<typeof useReview>, account?: HostedAccount, onObserve: RefObject<((data: unknown) => void) | null>,
   embedded?: EmbeddedReview,
 }) {
-  const { review, connection, refresh, reportUnavailable, write } = state
+  const { review, connection, refresh, reportUnavailable, write, writeSubmission } = state
   const identity = useReviewIdentity(!embedded)
   const name = account || embedded?.session ? undefined : identity.name
   const enabled = !embedded || embedded.active || embedded.panelOpen
@@ -179,11 +179,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     refresh, reportUnavailable,
   })
   const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist, scope })
-  const author = !embedded && !account && canWrite && review?.localSubmissions === true
-  const submission = useFormSubmission(author ? review : undefined, !connection && !state.access &&
-    !(identity.editing && view.page === 'closed'), write)
+  const submissionScope = !embedded && review?.submissionSession === account?.session.csrf_token
+    ? review?.submissionScope : undefined
+  const submission = useFormSubmission(review, submissionScope, !connection && !state.access &&
+    !(identity.editing && view.page === 'closed'), writeSubmission)
   const preview = usePreviewBridge(revision, geometryTargets, {
-    onSubmit: author ? submission.propose : undefined,
+    onSubmit: submissionScope ? submission.propose : undefined,
     onReset: () => { setPick(null); setReplacement(null); submission.reset() },
     onBrowse: finishInspect,
     onEscape: () => {
@@ -780,7 +781,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           focusToolbar(true)
         }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
       </div>}
-      {author && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
+      {submissionScope && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
           const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : expandButton.current)

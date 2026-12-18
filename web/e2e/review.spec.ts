@@ -1714,7 +1714,7 @@ test('form submission requires confirmation and the owner CLI sees exactly the a
     const queued = list()
     expect(queued).toHaveLength(1)
     const reference = queued[0].submission
-    await expect(frame.getByRole('status')).toHaveText('Response saved for your local agent.')
+    await expect(frame.getByRole('status')).toHaveText('Response saved for your agent.')
     await expect(dialog.getByRole('heading', { name: 'Response saved' })).toBeVisible()
     await expect(dialog).not.toContainText(reference)
     await dialog.getByRole('button', { name: 'Done' }).click()
@@ -1832,6 +1832,55 @@ test('form submission stays unavailable on a writable peer link and an invalid l
       await expect(frame.getByRole('status')).toContainText('Copy the response')
       await expect(formDialog(page)).toHaveCount(0)
     }
+  } finally { review.dispose() }
+})
+
+test('form submission through a private review link keeps retries scoped to that grant', async ({ page }) => {
+  const review = openReview(priorities)
+  try {
+    const { review_id } = JSON.parse(review.cli('open', '--no-browser', '--json', review.source))
+    const link = () => JSON.parse(review.cli('tailnet', review_id, '--ip', '127.0.0.1',
+      '--submit', '--allow-insecure-submissions'))
+    const first = link()
+    await page.goto(first.ip_url)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe')
+    const submit = frame.getByRole('button', { name: 'Review response' })
+    const dialog = formDialog(page)
+    await frame.getByLabel('Note').fill('First grant response')
+    await page.route('**/submissions', route => route.abort())
+    await submit.click()
+    await dialog.getByRole('button', { name: 'Send to agent' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Response unconfirmed' })).toBeVisible()
+    await page.reload()
+    await prepareControls(page)
+    await expect(dialog).toContainText('First grant response')
+
+    const second = link()
+    await page.unroute('**/submissions')
+    const loaded = page.waitForEvent('domcontentloaded')
+    await page.goto(second.ip_url)
+    await loaded
+    await prepareControls(page)
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Resume response' })).toHaveCount(0)
+    await expect.poll(async () => frame.locator('body').evaluate(() =>
+      typeof (window as Window & { scena?: { submit?: unknown } }).scena?.submit)).toBe('function')
+    await frame.getByLabel('Note').fill('Second grant response')
+    await submit.click()
+    await dialog.getByRole('button', { name: 'Send to agent' }).click()
+    await expect(frame.getByRole('status')).toContainText('Response saved')
+    const queued = JSON.parse(review.cli('submissions', 'list', review_id, '--json')).submissions
+    expect(queued).toHaveLength(1)
+    const { detail } = JSON.parse(review.cli('submissions', 'show', queued[0].submission, '--json'))
+    expect(detail.input.values.note).toBe('Second grant response')
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    review.cli('submissions', 'revoke-local', review_id, second.grant_id)
+    await expect.poll(async () => frame.locator('body').evaluate(() =>
+      typeof (window as Window & { scena?: { submit?: unknown } }).scena?.submit), { timeout: 12_000 }).toBe('undefined')
+    await submit.click()
+    await expect(frame.getByRole('status')).toContainText('Copy the response')
+    await expect(dialog).toHaveCount(0)
   } finally { review.dispose() }
 })
 

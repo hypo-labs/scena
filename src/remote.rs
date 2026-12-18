@@ -27,7 +27,31 @@ impl Remote {
         Self::connect(raw, credential)
     }
 
+    pub(crate) fn for_submissions(
+        raw: &str,
+        profile: &Path,
+        token_file: Option<&Path>,
+        allow_http: bool,
+    ) -> Result<Self> {
+        let credential = match token_file {
+            Some(path) => {
+                crate::hosted_cli::read_token(path)?.context("submission token file is missing")?
+            }
+            None => crate::hosted_cli::read_credential(profile, raw)?
+                .context("sign in to this server or provide --submission-token-file")?,
+        };
+        Self::connect_with_transport(raw, Some(credential), token_file.is_some() && allow_http)
+    }
+
     fn connect(raw: &str, credential: Option<String>) -> Result<Self> {
+        Self::connect_with_transport(raw, credential, false)
+    }
+
+    fn connect_with_transport(
+        raw: &str,
+        credential: Option<String>,
+        allow_private_http: bool,
+    ) -> Result<Self> {
         #[allow(
             deprecated,
             reason = "ring keeps the build free of CMake and platform TLS SDKs"
@@ -44,16 +68,23 @@ impl Remote {
             .timeout(Duration::from_secs(30))
             .redirect(reqwest::redirect::Policy::none());
         if credential.is_some() {
+            let private_http = allow_private_http
+                && url.scheme() == "http"
+                && matches!(url.host(), Some(url::Host::Ipv4(ip)) if crate::tailnet::private_address(ip));
             ensure!(
-                url.scheme() == "https"
+                (url.scheme() == "https" || private_http)
                     && url.path() == "/"
                     && url.username().is_empty()
                     && url.password().is_none()
                     && url.query().is_none()
                     && url.fragment().is_none(),
-                "hosted credentials require a canonical HTTPS remote origin"
+                "credentials require a canonical HTTPS origin or explicitly opted-in private IPv4 HTTP"
             );
-            builder = builder.https_only(true);
+            builder = if private_http {
+                builder.no_proxy()
+            } else {
+                builder.https_only(true)
+            };
         }
         if url.scheme() == "https"
             && let Some(path) = std::env::var_os("SSL_CERT_FILE")

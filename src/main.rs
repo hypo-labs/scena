@@ -68,14 +68,8 @@ enum Operation {
         #[command(subcommand)]
         command: board_cli::BoardCommand,
     },
-    /// Receive structured form submissions from a local review.
-    Submissions {
-        #[command(subcommand)]
-        command: submission_cli::Command,
-        /// Print compact JSON.
-        #[arg(long, global = true)]
-        json: bool,
-    },
+    /// Receive structured form submissions from a local or hosted review.
+    Submissions(submission_cli::Options),
     /// Read, post, and deliver review comments.
     Threads {
         #[command(subcommand)]
@@ -90,6 +84,12 @@ enum Operation {
         /// Generate a private link that lets the author comment and reply.
         #[arg(long)]
         write: bool,
+        /// Generate an expiring link that lets a reviewer send form responses.
+        #[arg(long, conflicts_with = "write")]
+        submit: bool,
+        /// Allow submission credentials and values over unencrypted LAN HTTP.
+        #[arg(long, requires = "submit")]
+        allow_insecure_submissions: bool,
     },
     /// Share one review with guests through a Cloudflare Quick Tunnel.
     #[command(
@@ -212,6 +212,11 @@ enum AuthCommand {
 
 #[derive(Subcommand)]
 enum HostedCommand {
+    /// Manage review submission capabilities from the trusted-private server.
+    Submissions {
+        #[command(subcommand)]
+        command: submission_cli::PrivateGrant,
+    },
     /// List active private IPv4 addresses on this machine without opening a listener.
     Interfaces {
         /// Output address suggestions as JSON.
@@ -487,6 +492,13 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     if let Operation::Hosted { command } = command {
         use store::hosted_auth;
         match command {
+            HostedCommand::Submissions { command } => {
+                anyhow::ensure!(
+                    remote_arg.is_none(),
+                    "run hosted submissions on the server without --remote"
+                );
+                command.run().await?;
+            }
             HostedCommand::FirstReview(args) => {
                 args.run(require_remote(remote_arg, &owner::profile()?)?)
                     .await?;
@@ -687,13 +699,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 std::io::stdout().write_all(html.as_bytes())?;
             }
         }
-        Operation::Submissions { command, json } => {
-            anyhow::ensure!(
-                resolve_remote(remote_arg, &profile)?.is_none(),
-                "submissions require a local review"
-            );
-            command.run(&profile, json).await?;
-        }
+        Operation::Submissions(options) => options.run(&profile, remote_arg).await?,
         Operation::Threads { command } => {
             let remote = resolve_remote(remote_arg, &profile)?;
             let result = match command {
@@ -906,9 +912,24 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 }
             }
         }
-        Operation::Tailnet { review, write, ip } => {
+        Operation::Tailnet {
+            review,
+            write,
+            ip,
+            submit,
+            allow_insecure_submissions,
+        } => {
             let node = tailnet::resolve(ip).await?;
-            share_private(&profile, review, node, write, false, terminal).await?;
+            share_private(
+                &profile,
+                review,
+                node,
+                write,
+                submit.then_some(allow_insecure_submissions),
+                false,
+                terminal,
+            )
+            .await?;
         }
         Operation::Open {
             file_or_folder,
@@ -934,7 +955,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             let review: Registration = serde_json::from_str(&body)?;
             let id = Uuid::parse_str(&review.review)?;
             if let Some((node, write)) = share {
-                return share_private(&profile, id, node, write, json, terminal).await;
+                return share_private(&profile, id, node, write, None, json, terminal).await;
             }
             let handoff = PathBuf::from(std::ffi::OsString::from_vec(review.launcher));
             let browser_url = url::Url::from_file_path(&handoff)
@@ -1003,17 +1024,22 @@ async fn share_private(
     review: Uuid,
     node: tailnet::Node,
     write: bool,
+    submit: Option<bool>,
     json: bool,
     terminal: Terminal,
 ) -> Result<()> {
     let owner = owner::start(profile).await?;
     let links = owner
         .operation_json(
-            &format!("tailnet/{review}?write={write}"),
+            &format!(
+                "tailnet/{review}?write={write}&submit={}&allow_insecure_submissions={}",
+                submit.is_some(),
+                submit.unwrap_or(false)
+            ),
             serde_json::to_value(node)?,
         )
         .await?;
-    let parsed = (write || terminal.interactive())
+    let parsed = (write || submit.is_some() || terminal.interactive())
         .then(|| serde_json::from_str::<serde_json::Value>(&links))
         .transpose()?;
     if let (true, Some(response)) = (write, &parsed) {
@@ -1025,11 +1051,22 @@ async fn share_private(
             "owner does not support author links; run scena stop and retry"
         );
     }
+    if submit.is_some() {
+        anyhow::ensure!(
+            parsed
+                .as_ref()
+                .and_then(|response| response["grant_id"].as_str())
+                .is_some(),
+            "owner does not support submission links; run scena stop and retry"
+        );
+    }
     if terminal.interactive() && !json {
         let response = parsed.as_ref().context("missing Private network links")?;
         println!(
             "{}",
-            terminal.heading(if write {
+            terminal.heading(if submit.is_some() {
+                "Private network submission link"
+            } else if write {
                 "Private network author link"
             } else {
                 "Private network review link"
@@ -1041,6 +1078,13 @@ async fn share_private(
         );
         if let Some(dns) = response["dns_url"].as_str() {
             println!("{}", terminal.field("DNS URL", dns));
+        }
+        if let Some(grant) = response["grant_id"].as_str() {
+            println!("{}", terminal.field("Grant ID", grant));
+            println!(
+                "{}",
+                terminal.field("Expires at (UTC Unix time)", &response["expires_at"])
+            );
         }
         println!("{}", terminal.close());
     } else {
