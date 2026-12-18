@@ -144,11 +144,26 @@ impl Remote {
         review: Option<Uuid>,
         organization: Option<Uuid>,
     ) -> Result<Value> {
+        self.publish_with_connect(html, title, review, organization, &[])
+            .await
+    }
+
+    pub async fn publish_with_connect(
+        &self,
+        html: &str,
+        title: Option<&str>,
+        review: Option<Uuid>,
+        organization: Option<Uuid>,
+        allowed: &[String],
+    ) -> Result<Value> {
         let mut input = json!({
             "html": html,
             "title": title,
             "review": review,
         });
+        if !allowed.is_empty() {
+            input["allow_connect"] = json!(allowed);
+        }
         if let Some(organization) = organization {
             input["organization_id"] = json!(organization);
         }

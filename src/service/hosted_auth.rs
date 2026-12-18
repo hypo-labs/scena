@@ -51,7 +51,7 @@ pub(crate) struct HostedAuth {
     app_authority: String,
     preview_authority: String,
     shell_csp: HeaderValue,
-    preview_csp: HeaderValue,
+    pub(super) preview_csp: HeaderValue,
     providers: Vec<Provider>,
     browser_starts: RateLimit,
     cli_starts: RateLimit,

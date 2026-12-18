@@ -50,7 +50,7 @@ type PreviewEvents = {
   onObservation: (observation: Observation) => void
 }
 
-export function usePreviewBridge(revision: string | undefined, targets: MeasurementTarget[], events: PreviewEvents) {
+export function usePreviewBridge(revision: string | undefined, targets: MeasurementTarget[], events: PreviewEvents, connect?: string) {
   const [reload, setReload] = useState(0)
   const [closed, setClosed] = useState(false)
   const [mode, setMode] = useState<PreviewMode>('browse')
@@ -72,7 +72,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
   const batchTimeout = useRef<number | undefined>(undefined)
   const measureAgain = useRef(false)
   const measurement = useRef<Measurement | null>(null)
-  const generation = revision + '-' + reload + (events.onSubmit ? '-submit' : '')
+  const generation = revision + '-' + reload + (connect ? '-' + connect : '') + (events.onSubmit ? '-submit' : '')
   const phase = reportedPhase?.generation === generation ? reportedPhase.phase : initialPhase
   const geometryKey = JSON.stringify([generation, sessionId, targets])
 

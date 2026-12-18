@@ -1,6 +1,7 @@
 <script>
 (() => {
   const generation = new URLSearchParams(location.search).get('generation')
+  const optionalConnections = new Set((document.currentScript?.dataset.connectOrigins || '').split(' '))
   let documentId, blocked, inspect = false, highlighted, presentation = false, presentationActive = false
   function send(message) {
     if (documentId) parent.postMessage(JSON.stringify({ generation, document: documentId, ...message }), '*')
@@ -86,6 +87,13 @@
   addEventListener('pagehide', () => lifetimePort?.postMessage('departed'), true)
   addEventListener('securitypolicyviolation', event => {
     if (blocked || event.disposition !== 'enforce' || !event.blockedURI) return
+    if (event.effectiveDirective === 'connect-src') {
+      try {
+        if (optionalConnections.has(new URL(event.blockedURI).origin)) return
+      } catch {
+        // Report other blocked resources as before.
+      }
+    }
     blocked = Array.from(event.blockedURI).slice(0, 180).join('')
     send({ type: 'blocked', resource: blocked })
   })

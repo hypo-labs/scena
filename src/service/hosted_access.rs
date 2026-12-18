@@ -1,6 +1,6 @@
 use super::{
-    AgentComment, AgentReply, BRIDGE, DeleteThreadContent, LifecycleInput, LifecycleResult,
-    Observation, ThreadDeletion, hosted_auth::HostedAuth,
+    AgentComment, AgentReply, DeleteThreadContent, LifecycleInput, LifecycleResult, Observation,
+    ThreadDeletion, hosted_auth::HostedAuth, insert_bridge,
 };
 use crate::{
     portable,
@@ -148,6 +148,8 @@ struct Publish {
     title: Option<String>,
     review: Option<Uuid>,
     organization_id: Option<String>,
+    #[serde(default)]
+    allow_connect: Vec<String>,
 }
 async fn publish(
     State(app): State<App>,
@@ -155,6 +157,8 @@ async fn publish(
     Json(input): Json<Publish>,
 ) -> AccessResult<Json<Value>> {
     let doc = portable::validate_html(input.html.into_bytes(), PathBuf::from("published.html"))
+        .map_err(|_| StoreError::Invalid)?;
+    let allowed = crate::connect::approved(&doc.connect_origins, &input.allow_connect)
         .map_err(|_| StoreError::Invalid)?;
     let id = input.review.map(|u| u.to_string());
     // Avoid holding the sole database connection across an object upload.
@@ -169,7 +173,7 @@ async fn publish(
         .prepare_revision(doc, id.as_deref(), input.title.as_deref())
         .await?;
     let mut tx = app.store.access_tx().await?;
-    let (review, revision, version, title, _) = db::publish(
+    let (review, revision, mut version, title, _) = db::publish(
         &app.store,
         &mut tx,
         &p,
@@ -179,10 +183,26 @@ async fn publish(
         input.organization_id.as_deref(),
     )
     .await?;
+    if store::connect::set(&mut tx, &review, &revision, &allowed).await? {
+        db::audit(
+            &mut tx,
+            &p,
+            &review,
+            "connect_approval",
+            &json!({
+                "revision":revision, "origins":allowed
+            })
+            .to_string(),
+        )
+        .await?;
+        version += 1;
+    }
     tx.commit().await?;
-    Ok(Json(
-        json!({"schema_version":1,"review_id":review,"revision":revision,"version":version,"title":title,"review_url":format!("{}/reviews/{review}",app.app_origin)}),
-    ))
+    let mut result = json!({"schema_version":1,"review_id":review,"revision":revision,"version":version,"title":title,"review_url":format!("{}/reviews/{review}",app.app_origin)});
+    if !allowed.is_empty() {
+        result["connect_allowed"] = json!(allowed);
+    }
+    Ok(Json(result))
 }
 async fn list(
     State(app): State<App>,
@@ -246,6 +266,7 @@ async fn thumbnail(
 #[derive(Deserialize)]
 struct Revision {
     revision: String,
+    connect: Option<String>,
 }
 async fn ticket(
     State(app): State<App>,
@@ -254,13 +275,22 @@ async fn ticket(
     Json(input): Json<Revision>,
 ) -> AccessResult<Json<Value>> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::View).await?;
-    let url = db::ticket(&mut tx, &p, &id, Some(&input.revision), &app.preview_origin).await?;
+    let url = db::ticket_with_connect(
+        &mut tx,
+        &p,
+        &id,
+        Some(&input.revision),
+        &app.preview_origin,
+        input.connect.as_deref(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(json!({"url":url})))
 }
 #[derive(Deserialize)]
 struct Ticket {
     ticket: String,
+    connect: Option<String>,
 }
 async fn preview(
     State(app): State<App>,
@@ -272,18 +302,29 @@ async fn preview(
         return Err(StoreError::Forbidden);
     }
     let mut tx = app.store.access_tx().await?;
-    let (html, offset, size) = db::consume_ticket(&mut tx, &artifact, &rev, &input.ticket).await?;
+    let (html, offset, size, grant) = db::consume_ticket_with_connect(
+        &mut tx,
+        &artifact,
+        &rev,
+        &input.ticket,
+        input.connect.as_deref(),
+    )
+    .await?;
     tx.commit().await?;
     let mut html = store::decode_html(app.store.artifacts().resolve(&rev, html, size).await?)?;
-    if portable::has_declarative_shadow(&html) {
-        html.insert_str(
-            offset as usize,
-            &BRIDGE.replacen("<script>", "<script data-opaque-composition>", 1),
-        );
+    insert_bridge(&mut html, offset as usize);
+    if let Some(grant) = grant {
+        Ok((
+            [(
+                "content-security-policy",
+                grant.policy(app.preview_csp.to_str().unwrap()),
+            )],
+            Html(html),
+        )
+            .into_response())
     } else {
-        html.insert_str(offset as usize, BRIDGE);
+        Ok(Html(html).into_response())
     }
-    Ok(Html(html).into_response())
 }
 #[derive(Deserialize)]
 struct Export {

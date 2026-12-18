@@ -1,6 +1,7 @@
 pub(crate) mod artifacts;
 pub(crate) mod backend;
 pub(crate) mod boards;
+pub(crate) mod connect;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
@@ -119,6 +120,8 @@ pub struct Review {
     pub version: i64,
     pub source_status: String,
     pub preview: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connect: Option<crate::connect::Grant>,
     pub threads: Vec<SnapshotThread>,
 }
 
@@ -646,6 +649,7 @@ impl Store {
             }
         }
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(connect::SCHEMA).execute(&mut *tx).await?;
         if stored_mode.is_none() {
             let has_other_registrations: bool = sqlx::query_scalar::<_,crate::store::backend::Flag>(
                 "SELECT EXISTS(SELECT 1 FROM registrations WHERE (CAST(path AS TEXT) LIKE 'published/%') != $1)",
@@ -784,11 +788,16 @@ impl Store {
             "INSERT INTO revisions(artifact,digest,html,bridge_offset) VALUES($1,$2,$3,$4) ON CONFLICT(artifact,digest) DO NOTHING",
         )
         .bind(artifact)
-        .bind(revision)
+        .bind(&revision)
         .bind(doc.html.as_bytes())
         .bind(doc.bridge_offset as i64)
         .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM preview_connections WHERE review=$1 AND revision!=$2")
+            .bind(&id)
+            .bind(&revision)
+            .execute(&mut *tx)
+            .await?;
         // Older local profiles left catalog metadata empty. Backfill on
         // the next registration without publishing a spurious revision.
         if changed.rows_affected() == 0 {
@@ -807,15 +816,30 @@ impl Store {
         Ok(changed.rows_affected() != 0)
     }
 
+    #[cfg(test)]
     pub async fn publish(
         &self,
         doc: Document,
         review_id: Option<&str>,
         title: Option<&str>,
     ) -> Result<(String, String, i64, String, bool)> {
+        self.publish_with_connect(doc, review_id, title, &[]).await
+    }
+
+    pub async fn publish_with_connect(
+        &self,
+        doc: Document,
+        review_id: Option<&str>,
+        title: Option<&str>,
+        allowed: &[String],
+    ) -> Result<(String, String, i64, String, bool)> {
         let doc = self.prepare_revision(doc, review_id, title).await?;
         let mut tx = self.access_tx().await?;
-        let result = self.publish_in(&mut tx, doc, review_id, title).await?;
+        let mut result = self.publish_in(&mut tx, doc, review_id, title).await?;
+        if connect::set(&mut tx, &result.0, &result.1, allowed).await? {
+            result.2 += 1;
+            result.4 = true;
+        }
         tx.commit().await?;
         Ok(result)
     }
@@ -903,6 +927,11 @@ impl Store {
         .bind(doc.bridge_offset as i64).bind(size)
         .execute(&mut *tx)
         .await?;
+        sqlx::query("DELETE FROM preview_connections WHERE review=$1 AND revision!=$2")
+            .bind(&review)
+            .bind(&revision)
+            .execute(&mut *tx)
+            .await?;
         Ok((review, revision, version, resolved_title, changed))
     }
 
@@ -1439,6 +1468,7 @@ async fn snapshot_in(conn: &mut AnyConnection, id: &str) -> Result<Review> {
     Ok(Review {
         title: row.try_get("title")?,
         preview: format!("/preview/{artifact}/{revision}"),
+        connect: None,
         artifact,
         review: id.to_owned(),
         revision,
