@@ -22,8 +22,9 @@ To reopen the canvas, search for its title in **Artifacts** and look for the **C
 Use the same canvas for a slide deck or a clickable prototype. Connect artifacts in the order you want to show them, then choose **Present** in the canvas header. Select a single artifact first to start from that screen. With no selection, Scena chooses a starting screen from the connections and board layout.
 
 - **Next** follows the outgoing connection. At a fork, choose one of the available destinations. **Back** retraces the screens you visited.
-- Use the screen picker in the header to jump to another artifact, including one in a separate flow. **Restart** returns to your starting screen and resets the presentation session.
-- Use Left and Right Arrow or Page Up and Page Down when the presentation controls have focus. The HTML keeps its own keyboard interactions. Choose **Fullscreen** to use the full display.
+- Choose the current screen's title in the bottom toolbar to jump to another artifact, including one in a separate flow. In **Presentation options**, choose **Restart presentation** to return to your starting screen and reset the presentation session.
+- Use Left and Right Arrow or Page Up and Page Down when the presentation controls have focus. The HTML keeps its own keyboard interactions. At a fork, Next opens a menu of connected destinations.
+- Choose **Fullscreen** to use the full display, or **Hide controls** in Presentation options to hide the toolbar in the current tab. Press H when the presentation controls have focus to toggle the toolbar. Choose the small chevron at the bottom of the screen to show the toolbar again.
 - The player scales each card to fit while keeping its original width and height as the HTML viewport. A mobile screen keeps its mobile layout, including on a desktop display.
 - Exit with **Exit** or Esc to return to the canvas. Your canvas layout, zoom, selection, and separate preview sessions stay available.
 
