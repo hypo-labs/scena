@@ -137,6 +137,15 @@ Use Lucide for review icons. Set the default icon size to 18 px with a 1.55 px s
 
 Put **Comment**, **Threads**, and **Preview options** in a floating toolbar. When a catalog is available, place the **All artifacts** grid icon first. Start with the toolbar collapsed on all screens, except when a link opens the Inbox. Center the 38 × 18 px chevron at the bottom of the safe area. Give it a 48 × 44 px hit area. Use a 44 px hit area for each control. **Comment** toggles Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
 
+When a standalone review has approved API destinations, show a globe and
+**Connections Off** or **Connections On** beside the chevron. Keep it visible
+when the toolbar is collapsed. The control and its panel float above the
+artifact, which keeps its viewport. Use a compact panel above the dock on
+larger screens and a bottom sheet at phone widths. List the exact approved
+origins, explain that changing access reloads the artifact, and default the
+remember checkbox to unchecked. Use 44 px hit areas for the actions and return
+keyboard focus to the opening control after dismissal.
+
 When the toolbar is open, show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
 
 Show the current attachment above the conversation. Show the original label or quote below it when the text differs. Set a quote inside a tinted box with a full border so it stays easy to distinguish from messages. The reply composer stays at the bottom where room allows. Put **Resolve** or **Reopen** and the thread menu in the header. Give **Post reply** its own row and keep it in place while disabled.

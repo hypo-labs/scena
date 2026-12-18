@@ -22,6 +22,22 @@ Choose **Color theme** in the catalog or canvas header. In a review, open **Prev
 
 If you close the preview, select **Open preview** beside the status message. If the preview stops responding, select **Retry preview**. Both actions reload the artifact in the current review.
 
+## Allow external connections
+
+When the author approves API destinations for the current revision,
+**Connections Off** appears beside the chevron, even when the toolbar is
+collapsed. Open it to inspect the destinations and select **Allow**. The
+artifact can send data from your browser to those origins. Choose **Keep off**
+to continue offline. Changing access reloads the preview, so unsaved artifact
+state may be lost.
+
+In a local, private-network, or signed-in review, check **Remember for this
+version in this browser** to reuse your choice on another visit. A new revision
+or a revoked and reissued grant requires new consent. Select **Connections On**
+and then **Turn off** to reload offline and clear the remembered choice.
+Invite readers choose for each visit. Canvas previews always use the offline
+policy.
+
 ## Use the artifact and select a target
 
 Select text while browsing the artifact. A selection can start inside a word and span links, inline formatting, or paragraphs. Drag in either direction, use the native touch handles, or use your browser's caret browsing. You can still copy the selection.

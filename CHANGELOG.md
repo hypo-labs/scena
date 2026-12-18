@@ -4,6 +4,8 @@
 
 These changes are in development and will be available in a future release.
 
+- Fetch optional live data from HTTPS APIs in a standalone artifact. Approve exact destinations for the current revision, then enable access in the review shell. [Live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api)
+
 - Connect shapes, notes, images and text on a canvas with arrows that follow them as you move them. The target highlights before you release the arrow. Drag either end to reconnect it.
 - Add labels inside rectangles, ellipses and diamonds. Notes and shapes grow as you type, and text boxes fit their content.
 - Read canvas threads and reply on tablets without the discussion being clipped by the drawer.

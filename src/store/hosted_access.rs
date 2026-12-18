@@ -835,6 +835,16 @@ pub(crate) async fn ticket(
     revision: Option<&str>,
     origin: &str,
 ) -> Result<String> {
+    ticket_with_connect(conn, p, id, revision, origin, None).await
+}
+pub(crate) async fn ticket_with_connect(
+    conn: &mut AnyConnection,
+    p: &Principal,
+    id: &str,
+    revision: Option<&str>,
+    origin: &str,
+    connect: Option<&str>,
+) -> Result<String> {
     let (artifact, rev): (String, String) = sqlx::query_as(
         "SELECT r.artifact, v.digest FROM registrations r
          JOIN revisions v ON v.artifact=r.artifact AND v.digest=COALESCE($1, r.revision)
@@ -845,32 +855,67 @@ pub(crate) async fn ticket(
     .fetch_one(&mut *conn)
     .await?;
     let token = secret();
+    let key = if let Some(id) = connect {
+        let grant = super::connect::grant(conn, &artifact, &rev).await?;
+        if !grant.is_some_and(|g| g.id == id) {
+            return Err(StoreError::Forbidden);
+        }
+        digest(&format!("{token}/{id}"))
+    } else {
+        digest(&token)
+    };
     sqlx::query("DELETE FROM access_preview_tickets WHERE expires_at<=unixepoch()")
         .execute(&mut *conn)
         .await?;
     sqlx::query("INSERT INTO access_preview_tickets(digest,credential,review,revision,expires_at) VALUES($1,$2,$3,$4,unixepoch()+60)")
-        .bind(digest(&token)).bind(&p.credential_id).bind(id).bind(&rev).execute(conn).await?;
-    Ok(format!("{origin}/preview/{artifact}/{rev}?ticket={token}"))
+        .bind(key).bind(&p.credential_id).bind(id).bind(&rev).execute(conn).await?;
+    let mut url = format!("{origin}/preview/{artifact}/{rev}?ticket={token}");
+    if let Some(id) = connect {
+        url.push_str(&format!("&connect={id}"));
+    }
+    Ok(url)
 }
+#[cfg(test)]
 pub(crate) async fn consume_ticket(
     conn: &mut AnyConnection,
     artifact: &str,
     rev: &str,
     token: &str,
 ) -> Result<(Vec<u8>, i64, Option<i64>)> {
+    let (html, offset, size, _) =
+        consume_ticket_with_connect(conn, artifact, rev, token, None).await?;
+    Ok((html, offset, size))
+}
+pub(crate) async fn consume_ticket_with_connect(
+    conn: &mut AnyConnection,
+    artifact: &str,
+    rev: &str,
+    token: &str,
+    connect: Option<&str>,
+) -> Result<(Vec<u8>, i64, Option<i64>, Option<crate::connect::Grant>)> {
+    let grant = if let Some(id) = connect {
+        let grant = super::connect::grant(conn, artifact, rev).await?;
+        Some(grant.filter(|g| g.id == id).ok_or(StoreError::Forbidden)?)
+    } else {
+        None
+    };
+    let key = match connect {
+        Some(id) => digest(&format!("{token}/{id}")),
+        None => digest(token),
+    };
     let (cred,id):(String,String)=sqlx::query_as("DELETE FROM access_preview_tickets WHERE digest=$1 AND revision=$2 AND expires_at>unixepoch()
         AND review=(SELECT review FROM registrations WHERE artifact=$3) RETURNING credential,review")
-        .bind(digest(token)).bind(rev).bind(artifact).fetch_one(&mut *conn).await?;
+        .bind(key).bind(rev).bind(artifact).fetch_one(&mut *conn).await?;
     let p = credential(conn, &cred).await?;
     authorize(conn, &p, &id, Action::View).await?;
-    let row = sqlx::query_as(
+    let (html, offset, size) = sqlx::query_as(
         "SELECT html,bridge_offset,external_size FROM revisions WHERE artifact=$1 AND digest=$2",
     )
     .bind(artifact)
     .bind(rev)
     .fetch_one(conn)
     .await?;
-    Ok(row)
+    Ok((html, offset, size, grant))
 }
 pub(crate) async fn snapshot(
     conn: &mut AnyConnection,
@@ -881,6 +926,7 @@ pub(crate) async fn snapshot(
     defer_preview: bool,
 ) -> Result<Value> {
     let mut review = snapshot_in(conn, id).await?;
+    review.connect = super::connect::grant(conn, &review.artifact, &review.revision).await?;
     if p.kind != super::hosted_auth::CredentialKind::Automation {
         thread_deletion::ThreadDeletion::account(&p.user_id, c.comment, c.manage_access)
             .annotate(&mut review);

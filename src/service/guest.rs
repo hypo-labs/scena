@@ -200,6 +200,7 @@ async fn admission(
 #[derive(Deserialize)]
 struct TicketQuery {
     ticket: String,
+    connect: Option<String>,
 }
 
 async fn admit(app: &App, scope: &Scope, mut req: Request, next: Next) -> Response {
@@ -253,7 +254,11 @@ async fn admit(app: &App, scope: &Scope, mut req: Request, next: Next) -> Respon
         if !valid_secret(&token, 64) {
             return status(StatusCode::UNAUTHORIZED);
         }
-        let ticket = match scope.limits.lock().await.redeem(&token, path) {
+        let key = match query.connect {
+            Some(proof) => format!("{token}/{proof}"),
+            None => token,
+        };
+        let ticket = match scope.limits.lock().await.redeem(&key, path) {
             Ok(ticket) => ticket,
             Err(code) => return status(code),
         };
@@ -326,7 +331,14 @@ async fn admit(app: &App, scope: &Scope, mut req: Request, next: Next) -> Respon
         }
         if suffix == "/tickets" {
             drop(limits);
-            return ticket(app, scope, id).await;
+            #[derive(Deserialize)]
+            struct ConnectQuery {
+                connect: Option<String>,
+            }
+            let Ok(Query(query)) = Query::<ConnectQuery>::try_from_uri(req.uri()) else {
+                return status(StatusCode::BAD_REQUEST);
+            };
+            return ticket(app, scope, id, query.connect.as_deref()).await;
         }
     }
     let actor = match Actor::guest(invite.id, invite.label) {
@@ -411,7 +423,7 @@ async fn unlock(
     }
 }
 
-async fn ticket(app: &App, scope: &Scope, id: &str) -> Response {
+async fn ticket(app: &App, scope: &Scope, id: &str, connect: Option<&str>) -> Response {
     let path = match app.store.current_preview(&scope.review).await {
         Ok(path) => path,
         Err(error) => return internal(error),
@@ -419,6 +431,20 @@ async fn ticket(app: &App, scope: &Scope, id: &str) -> Response {
     let secret = match random() {
         Ok(bytes) => hex(bytes),
         Err(error) => return internal(error),
+    };
+    let (key, suffix) = if let Some(proof) = connect {
+        let (artifact, revision) = match app.store.preview_revision(&scope.review).await {
+            Ok(value) => value,
+            Err(error) => return internal(error),
+        };
+        match app.store.connection_grant(&artifact, &revision).await {
+            Ok(Some(grant)) if grant.proof(&app.owner.token, &artifact, &revision) == proof => (),
+            Ok(_) => return status(StatusCode::FORBIDDEN),
+            Err(error) => return internal(error),
+        }
+        (format!("{secret}/{proof}"), format!("&connect={proof}"))
+    } else {
+        (secret.clone(), String::new())
     };
     let mut limits = scope.limits.lock().await;
     limits
@@ -428,14 +454,14 @@ async fn ticket(app: &App, scope: &Scope, id: &str) -> Response {
         return status(StatusCode::TOO_MANY_REQUESTS);
     }
     limits.tickets.insert(
-        digest(&secret),
+        digest(&key),
         Ticket {
             invite: id.to_owned(),
             path: path.clone(),
             expires: Instant::now() + Duration::from_secs(60),
         },
     );
-    Json(serde_json::json!({"preview":format!("{path}?ticket={secret}")})).into_response()
+    Json(serde_json::json!({"preview":format!("{path}?ticket={secret}{suffix}")})).into_response()
 }
 
 #[derive(Deserialize)]
@@ -453,6 +479,9 @@ async fn snapshot(
         Ok(version) if query.since == Some(version) => status(StatusCode::NO_CONTENT),
         Ok(_) => match app.store.snapshot(&id).await {
             Ok(mut review) => {
+                if let Err(error) = super::online_preview(&app, &mut review).await {
+                    return internal(error);
+                }
                 ThreadDeletion::for_actor(&guest.0).annotate(&mut review);
                 Json(review).into_response()
             }

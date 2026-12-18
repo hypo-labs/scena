@@ -1,4 +1,5 @@
 mod board_cli;
+mod connect;
 mod dispatch;
 mod first_review;
 mod hosted_cli;
@@ -56,7 +57,23 @@ enum Operation {
         /// Print the private launcher link without launching the desktop browser.
         #[arg(long)]
         no_browser: bool,
+        /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
+        #[arg(long)]
+        allow_connect: Vec<String>,
+        /// Require the SHA-256 revision digest returned by connect --json.
+        #[arg(long, value_name = "DIGEST")]
+        expect_revision: Option<String>,
+        /// Revoke external API access for this review.
+        #[arg(long, conflicts_with = "allow_connect")]
+        deny_connect: bool,
         /// Print the review details as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Inspect declared external API origins without opening a review.
+    Connect {
+        file_or_folder: PathBuf,
+        /// Print requested origins and revision as JSON.
         #[arg(long)]
         json: bool,
     },
@@ -136,6 +153,12 @@ enum Operation {
         /// Override the artifact title shown in the catalog.
         #[arg(long)]
         title: Option<String>,
+        /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
+        #[arg(long)]
+        allow_connect: Vec<String>,
+        /// Require the SHA-256 revision digest returned by connect --json.
+        #[arg(long, value_name = "DIGEST")]
+        expect_revision: Option<String>,
         /// Print the publish result as JSON.
         #[arg(long)]
         json: bool,
@@ -568,6 +591,26 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         }
         return Ok(());
     }
+    if let Operation::Connect {
+        file_or_folder,
+        json,
+    } = command
+    {
+        let doc = portable::load(&portable::registration_path(&file_or_folder)?)?;
+        if json {
+            println!(
+                "{}",
+                json!({"schema_version":1,"revision":connect::revision(&doc.html),
+                "connect_requested":doc.connect_origins})
+            );
+        } else if doc.connect_origins.is_empty() {
+            println!("No external API origins declared.");
+        } else {
+            connect::hint(&doc.connect_origins, &[]);
+        }
+        return Ok(());
+    }
+
     let profile = owner::profile()?;
     let mut share = None;
     let (command, remote_arg) = if let Operation::Start(args) = command {
@@ -580,7 +623,10 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         (command, remote_arg)
     };
     match command {
-        Operation::Start(_) | Operation::Serve { .. } | Operation::Hosted { .. } => unreachable!(),
+        Operation::Start(_)
+        | Operation::Serve { .. }
+        | Operation::Hosted { .. }
+        | Operation::Connect { .. } => unreachable!(),
         Operation::Auth { command } => {
             let remote = require_remote(remote_arg, &profile)?;
             let auth = hosted_cli::AuthRemote::new(remote.base_url())?;
@@ -604,14 +650,36 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             review,
             organization,
             title,
+            allow_connect,
+            expect_revision,
             json,
         } => {
             let remote = require_remote(remote_arg, &profile)?;
             let path = portable::registration_path(&file_or_folder)?;
             let doc = portable::load(&path)?;
-            let published = remote
-                .publish(&doc.html, title.as_deref(), review, organization)
+            connect::check_revision(expect_revision.as_deref(), &connect::revision(&doc.html))?;
+            let allowed = connect::approved(&doc.connect_origins, &allow_connect)?;
+            let mut published = remote
+                .publish_with_connect(&doc.html, title.as_deref(), review, organization, &allowed)
                 .await?;
+            connect::check_revision(
+                expect_revision.as_deref(),
+                published["revision"].as_str().unwrap_or_default(),
+            )?;
+            if !doc.connect_origins.is_empty() {
+                // A server must acknowledge the exact requested permission.
+                if !allowed.is_empty() {
+                    anyhow::ensure!(
+                        published["connect_allowed"] == json!(allowed),
+                        "server did not acknowledge external API access; upgrade the server"
+                    );
+                }
+                published["connect_requested"] = json!(doc.connect_origins);
+                published["connect_allowed"] = json!(allowed);
+                if !json {
+                    connect::hint(&doc.connect_origins, &allowed);
+                }
+            }
             if json {
                 println!("{published}");
             } else {
@@ -928,6 +996,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 submit.then_some(allow_insecure_submissions),
                 false,
                 terminal,
+                None,
             )
             .await?;
         }
@@ -935,6 +1004,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             file_or_folder,
             review,
             no_browser,
+            allow_connect,
+            expect_revision,
+            deny_connect,
             json,
         } => {
             let owner = owner::start(&profile).await?;
@@ -951,27 +1023,63 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 review: String,
                 launcher: Vec<u8>,
                 source: String,
+                #[serde(default)]
+                revision: String,
+                #[serde(default)]
+                connect_requested: Vec<String>,
+                #[serde(default)]
+                connect_allowed: Vec<String>,
             }
-            let review: Registration = serde_json::from_str(&body)?;
+            let mut review: Registration = serde_json::from_str(&body)?;
             let id = Uuid::parse_str(&review.review)?;
+            connect::check_revision(expect_revision.as_deref(), &review.revision)?;
+            if !allow_connect.is_empty() || deny_connect {
+                let allowed = connect::approved(&review.connect_requested, &allow_connect)?;
+                let response = owner
+                    .operation_json(
+                        &format!("reviews/{id}/connect"),
+                        json!({"revision":review.revision,"origins":allowed}),
+                    )
+                    .await?;
+                let result: serde_json::Value = serde_json::from_str(&response)?;
+                anyhow::ensure!(
+                    result["connect_allowed"] == json!(allowed),
+                    "could not confirm external API access"
+                );
+                review.connect_allowed = allowed;
+            }
+            if !json {
+                connect::hint(&review.connect_requested, &review.connect_allowed);
+            }
             if let Some((node, write)) = share {
-                return share_private(&profile, id, node, write, None, json, terminal).await;
+                let connection = (!review.connect_requested.is_empty()).then(|| {
+                    json!({
+                        "connect_requested":review.connect_requested,
+                        "connect_allowed":review.connect_allowed,
+                        "revision":review.revision,
+                    })
+                });
+                return share_private(&profile, id, node, write, None, json, terminal, connection)
+                    .await;
             }
             let handoff = PathBuf::from(std::ffi::OsString::from_vec(review.launcher));
             let browser_url = url::Url::from_file_path(&handoff)
                 .map_err(|_| anyhow::anyhow!("invalid browser handoff path"))?;
             let review_url = format!("{}/reviews/{id}", owner.origin());
             if json {
-                println!(
-                    "{}",
-                    json!({
-                        "schema_version": 1,
-                        "review_id": id,
-                        "review_url": review_url,
-                        "launcher_url": browser_url.as_str(),
-                        "source_path": review.source,
-                    })
-                );
+                let mut result = json!({
+                    "schema_version": 1,
+                    "review_id": id,
+                    "review_url": review_url,
+                    "launcher_url": browser_url.as_str(),
+                    "source_path": review.source,
+                });
+                if !review.connect_requested.is_empty() {
+                    result["connect_requested"] = json!(review.connect_requested);
+                    result["connect_allowed"] = json!(review.connect_allowed);
+                    result["revision"] = json!(review.revision);
+                }
+                println!("{result}");
             } else if terminal.interactive() {
                 println!(
                     "{}",
@@ -1027,6 +1135,7 @@ async fn share_private(
     submit: Option<bool>,
     json: bool,
     terminal: Terminal,
+    connection: Option<serde_json::Value>,
 ) -> Result<()> {
     let owner = owner::start(profile).await?;
     let links = owner
@@ -1090,6 +1199,12 @@ async fn share_private(
     } else {
         let mut result: serde_json::Value = serde_json::from_str(&links)?;
         result["review_id"] = json!(review);
+        if let Some(connection) = connection {
+            result
+                .as_object_mut()
+                .unwrap()
+                .extend(connection.as_object().unwrap().clone());
+        }
         println!("{result}");
     }
 

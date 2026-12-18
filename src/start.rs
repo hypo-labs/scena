@@ -41,6 +41,12 @@ pub struct Start {
     /// Require a destination flag and never prompt.
     #[arg(long)]
     headless: bool,
+    /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
+    #[arg(long)]
+    allow_connect: Vec<String>,
+    /// Require the SHA-256 revision digest returned by connect --json.
+    #[arg(long, value_name = "DIGEST")]
+    expect_revision: Option<String>,
     /// Return review details as JSON without prompting.
     #[arg(long)]
     json: bool,
@@ -279,6 +285,8 @@ impl Start {
                 review: None,
                 organization: self.organization,
                 title: None,
+                allow_connect: self.allow_connect,
+                expect_revision: self.expect_revision,
                 json: self.json,
             }
         } else {
@@ -286,6 +294,9 @@ impl Start {
                 file_or_folder: Some(path),
                 review: None,
                 no_browser: self.no_browser || self.headless || self.json,
+                allow_connect: self.allow_connect,
+                expect_revision: self.expect_revision,
+                deny_connect: false,
                 json: self.json,
             }
         };
