@@ -110,7 +110,7 @@ let them ask for access from the review link. An exact external email starts
 an invitation without revealing accounts elsewhere on the instance.
 
 The sign-in screen lists configured providers. A single provider uses one
-button. The compact header follows the system theme. The review toolbar opens
+button. The compact header includes a color theme menu. The review toolbar opens
 **Manage access**, with **People** and **Requests** styled like the Inbox
 filters. On mobile, **Add people** uses the Inbox drawer and expansion control.
 Approved requests return the reviewer to the original review. Removing a

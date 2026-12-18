@@ -1,4 +1,6 @@
 ---
+import "../theme.css";
+import Theme from "../components/Theme.astro";
 import Page from "./Page.astro";
 import "../../style.css";
 
@@ -12,9 +14,9 @@ const home = Astro.url.pathname === "/";
 <Page {...Astro.props}>
   <a href="#main" class="skip">Skip to content</a>
   <header class="tw:relative tw:z-5 tw:m-auto tw:max-w-[1510px] tw:justify-between">
-    <a href="/" aria-label="Scena home"
-      ><img class="tw:block" src="/assets/light.svg" width="132" height="22" alt="Scena"
-    /></a>
+    <a href="/" class="brand" aria-label="Scena home"
+      ><img class="tw:block" src="/assets/light.svg" width="132" height="22" alt="Scena" />
+      <img src="/assets/dark.svg" width="132" height="22" alt="Scena" /></a>
     <nav class="tw:absolute tw:left-1/2">
       <a href={home ? "#demo" : "/#demo"}>Product</a><a href={home ? "#canvas" : "/#canvas"}>Canvas</a><a href={home ? "#tastes" : "/#tastes"}>Tastes</a
       ><a href="/examples/">Examples</a><a href="/docs/">Docs</a
@@ -23,7 +25,7 @@ const home = Astro.url.pathname === "/";
     <div>
       <a href="https://github.com/hypo-labs/scena" aria-label="GitHub"
         ><i data-i="github"></i></a
-      ><a class="btn" href={home ? "#install" : "/docs/quickstart/"}>Get started <i data-i="arrow"></i></a
+      ><Theme /><a class="btn" href={home ? "#install" : "/docs/quickstart/"}>Get started <i data-i="arrow"></i></a
       ><button id="menu" aria-label="Menu" aria-expanded="false">
         <i data-i="menu"></i>
       </button>

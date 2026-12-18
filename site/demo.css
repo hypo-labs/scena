@@ -9,7 +9,7 @@
   left: 50%;
   transform: translateX(-50%);
   gap: 1px;
-  background: #f3eadd;
+  background: var(--tint);
   padding: 3px;
   border-radius: 20px;
 }
@@ -19,7 +19,7 @@
   border-radius: 20px;
 }
 #formats [aria-pressed="true"] {
-  background: #fffdf9;
+  background: var(--field);
   box-shadow: 0 2px 5px #47281d20;
 }
 .stage .art[hidden],
@@ -48,8 +48,8 @@
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  background: #f7efe2;
-  color: #35231b;
+  background: var(--surface);
+  color: var(--ink);
   padding: 4px;
   border-radius: 12px;
   box-shadow: 0 5px 20px #23180c38;
@@ -69,7 +69,7 @@
 }
 .margin button:hover,
 .margin [aria-expanded="true"]:not(#fold) {
-  background: #eadcca;
+  background: var(--tint);
 }
 .margin.folded button:not(#fold) {
   display: none;
@@ -78,7 +78,7 @@
   transform: rotate(180deg);
 }
 #threads span {
-  color: #715748;
+  color: var(--muted);
 }
 .stage:is([data-step="0"], [data-step="1"]) .margin,
 .stage.trying .reply,
@@ -100,8 +100,8 @@
 }
 .stage .comment,
 .draft {
-  background: #f7efe2;
-  color: #35231b;
+  background: var(--surface);
+  color: var(--ink);
 }
 .stage .comment {
   max-height: calc(100% - 85px);
@@ -116,7 +116,7 @@
 }
 .personal {
   align-items: start;
-  border-top: 1px solid #d6c4b3;
+  border-top: 1px solid var(--line);
   padding: 10px 0;
   overflow-wrap: anywhere;
   flex-direction: column;
@@ -133,15 +133,15 @@
   width: 100%;
   height: 82px;
   resize: none;
-  background: #fffbf5;
+  background: var(--field);
   padding: 10px;
-  border: 1px solid #d4beaa;
+  border: 1px solid var(--line);
   border-radius: 9px;
 }
 .draft .post {
   margin-top: 8px;
-  background: #593628;
-  color: white;
+  background: var(--action);
+  color: var(--on-action);
   padding: 9px 14px;
   border-radius: 8px;
 }
@@ -286,7 +286,7 @@
   text-align: left;
   align-items: center;
   padding: 18px 0;
-  border-top: 1px solid #d2bdaa;
+  border-top: 1px solid var(--line);
   width: 100%;
   font-size: 15px;
 }
@@ -295,7 +295,7 @@
   letter-spacing: -0.035em;
 }
 .tasteList [aria-pressed="true"] {
-  color: #a93f1b;
+  color: var(--accent);
   border-color: currentColor;
 }
 .tasteList [aria-pressed="true"] span {
@@ -349,7 +349,7 @@
 }
 .tasteStatus {
   text-align: center;
-  color: #715448;
+  color: var(--muted);
   margin-top: 20px;
   font-size: 14px;
 }
@@ -938,7 +938,7 @@
 }
 #tasteHint {
   display: block;
-  color: var(--muted, #715448);
+  color: var(--muted);
 }
 #copyTaste {
   padding: 8px;

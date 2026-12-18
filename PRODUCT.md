@@ -23,7 +23,7 @@ The local review runs on the author's machine. The author opens an artifact with
 - Artifact files and local review comments stay on the author's machine. The author can copy or version the files and open the artifact outside Scena.
 - The artifact's controls work by default. Comment mode lets the reviewer attach a comment to an element or a passage.
 - When a revision removes a target or makes it ambiguous, keep the thread and its original context available.
-- The review shell leaves the artifact in control of its own layout, type, colors, and color scheme. [Review interface](docs/product/review-ui.md)
+- Reviewers can follow the system appearance or choose light or dark controls. The review shell leaves the artifact in control of its own layout, type, colors, and color scheme. [Review interface](docs/product/review-ui.md)
 - A guest link shares one local review while the author is online. Publishing to a team instance keeps a review online when the author is away. [Roadmap](docs/product/roadmap.md)
 
 ## Product Principles

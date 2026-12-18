@@ -9,7 +9,7 @@ import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
-import { useReviewTheme } from '../ui/review-theme'
+import { ThemeMenu, useReviewTheme } from '../ui/review-theme'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
@@ -848,6 +848,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <div ref={setActionSlot} className="contents" />
         {focused && <button ref={exitFocusButton} type="button" className={buttonClass} data-ui
           aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
+        {!focused && <ThemeMenu />}
         {canComment && !focused && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
           aria-expanded={!!(areaPicker || area)} onClick={event => {
             interruptFollow()

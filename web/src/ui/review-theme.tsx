@@ -1,3 +1,4 @@
+import { Check, Monitor, Moon, Sun } from 'lucide-react'
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import darkMark from '../assets/scena-lockup-dark.svg?raw'
@@ -10,22 +11,28 @@ import { buttonClass } from './review-controls'
 import { menuItem, menuPopup } from './menu'
 
 type Theme = 'light' | 'dark'
+type Preference = Theme | 'system'
+const modes = [
+  { value: 'system', label: 'Automatic', Icon: Monitor },
+  { value: 'light', label: 'Light', Icon: Sun },
+  { value: 'dark', label: 'Dark', Icon: Moon },
+] as const
 const themeKey = 'scena/review-theme'
 const systemTheme = window.matchMedia('(prefers-color-scheme: dark)')
-const ThemeContext = createContext({ theme: 'light' as Theme, automatic: false, choose: (_next: Theme) => {} })
+const ThemeContext = createContext({ theme: 'light' as Theme, preference: 'system' as Preference, choose: (_next: Preference) => {} })
 
-function storedTheme(): Theme | null {
+function storedTheme(): Preference {
   try {
     const value = localStorage.getItem(themeKey)
     if (value === 'light' || value === 'dark') return value
   } catch {}
-  return null
+  return 'system'
 }
 
-export function ReviewTheme({ children, automatic = false }: { children: ReactNode, automatic?: boolean }) {
+export function ReviewTheme({ children }: { children: ReactNode }) {
   const [preference, setPreference] = useState(storedTheme)
   const [systemDark, setSystemDark] = useState(() => systemTheme.matches)
-  const theme = (!automatic && preference) || (systemDark ? 'dark' : 'light')
+  const theme = preference === 'system' ? (systemDark ? 'dark' : 'light') : preference
 
   useLayoutEffect(() => {
     const update = () => setSystemDark(systemTheme.matches)
@@ -37,16 +44,43 @@ export function ReviewTheme({ children, automatic = false }: { children: ReactNo
     document.documentElement.dataset.theme = theme
   }, [theme])
 
-  function choose(next: Theme) {
-    if (automatic) return
+  function choose(next: Preference) {
     setPreference(next)
     try { localStorage.setItem(themeKey, next) } catch {}
   }
-  return <ThemeContext.Provider value={{ theme, automatic, choose }}>{children}</ThemeContext.Provider>
+  return <ThemeContext.Provider value={{ theme, preference, choose }}>{children}</ThemeContext.Provider>
 }
 
 export function useReviewTheme() {
   return useContext(ThemeContext)
+}
+
+export function ThemeOptions() {
+  const { preference, choose } = useReviewTheme()
+  return <Menu.RadioGroup aria-label="Color theme" value={preference} onValueChange={choose}>
+    <div className="px-2.5 py-1 text-xs text-muted">Color theme</div>
+    {modes.map(({ value, label, Icon }) =>
+      <Menu.RadioItem key={value} value={value} closeOnClick className={menuItem + ' gap-2'}>
+        <Icon aria-hidden size={16} />{label}
+        <Menu.RadioItemIndicator className="ml-auto"><Check aria-hidden size={16} /></Menu.RadioItemIndicator>
+      </Menu.RadioItem>)}
+  </Menu.RadioGroup>
+}
+
+export function ThemeMenu() {
+  const { preference } = useReviewTheme()
+  const mode = modes.find(mode => mode.value === preference)!
+  const title = 'Color theme · ' + mode.label
+  return <Menu.Root>
+    <Menu.Trigger className={buttonClass + ' grid place-items-center'} aria-label={title} title={title}>
+      <mode.Icon aria-hidden size={18} />
+    </Menu.Trigger>
+    <Menu.Portal>
+      <Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
+        <Menu.Popup className={menuPopup}><ThemeOptions /></Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>
 }
 
 export function BrandLockup() {
@@ -90,6 +124,7 @@ export function CatalogHeader({ account, children }: {
     </a>
     <div className="flex items-center">
       {children}
+      <ThemeMenu />
       {account && <AccountMenu account={account} />}
     </div>
   </header>

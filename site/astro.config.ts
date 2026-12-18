@@ -23,7 +23,7 @@ export default defineConfig({
         // Bundle tiny helpers into each independent entry instead of
         // discovering additional JS requests after the first download.
         async resolveId(id, importer) {
-          if (!importer || !/\/(shared|clipboard)\.ts$/.test(id)) return;
+          if (!importer || !/\/(shared|clipboard|theme)\.ts$/.test(id)) return;
           const resolved = await this.resolve(id, importer, { skipSelf: true });
           if (resolved) return resolved.id + "?entry=" + encodeURIComponent(importer);
         },

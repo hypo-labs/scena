@@ -5,8 +5,8 @@ import { isRecord } from '../preview/preview-protocol'
 import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
 import { hostedWrite } from '../access/hosted-api'
 import { ArtifactItem } from './artifact-item'
-import { IconButton, ReviewButton } from '../ui/review-controls'
-import { CatalogHeader, useReviewTheme } from '../ui/review-theme'
+import { ReviewButton } from '../ui/review-controls'
+import { CatalogHeader } from '../ui/review-theme'
 
 export type ReviewSummary = {
   latest_message?: string | null
@@ -34,7 +34,6 @@ type CatalogList<T> =
   | { status: 'failed', items?: T[] }
 
 export function CatalogApp({ account }: { account?: HostedAccount }) {
-  const { theme, choose } = useReviewTheme()
   const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
   const [boardList, setBoardList] = useState<CatalogList<BoardSummary>>({ status: 'loading' })
   const [creating, setCreating] = useState(false)
@@ -211,9 +210,6 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             <Plus size={19} strokeWidth={1.6} />
           </ReviewButton>
         </>}
-        {!account && <IconButton icon={theme === 'dark' ? 'sun' : 'moon'}
-            label={theme === 'dark' ? 'Light controls' : 'Dark controls'}
-            onClick={() => choose(theme === 'dark' ? 'light' : 'dark')} />}
       </CatalogHeader>
       <main className="mx-auto max-w-[1240px] px-5 pt-6 pb-20 sm:px-8 sm:pt-10 lg:px-12">
         <header className="mb-3 flex flex-col gap-5 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">

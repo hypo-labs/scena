@@ -32,8 +32,8 @@ const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site);
       <meta property="og:image:alt" content="Scena logo framed by two folded copper ribbons on a cream background." />
       <meta name="twitter:card" content="summary_large_image" />
     </>}
+    <script is:inline>try{document.documentElement.dataset.theme=localStorage.getItem('scena-theme')||'system'}catch{}</script>
     {markdown && <>
-      <script is:inline>try{document.documentElement.dataset.theme=localStorage.getItem('scena-theme')||'system'}catch{}</script>
       <link rel="alternate" type="text/markdown" href={markdown} />
     </>}
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/dm-sans.woff2" />

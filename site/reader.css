@@ -1,12 +1,4 @@
 :root {
-  color-scheme: light dark;
-  --paper: light-dark(#fdf8f0, #211711);
-  --surface: light-dark(#f7efe2, #2b1e17);
-  --line: light-dark(#dfcebb, #503d31);
-  --ink: light-dark(#42271d, #f7efe2);
-  --muted: light-dark(#73594a, #cbb3a0);
-  --accent: light-dark(#a03c19, #ffa378);
-  --tint: light-dark(#f7e3d2, #483123);
   --bar: 76px;
   --gap: clamp(32px, 5vw, 88px);
   font:
@@ -17,12 +9,6 @@
   background: var(--paper);
   scroll-padding-top: calc(var(--bar) + 24px);
   scrollbar-color: var(--line) var(--paper);
-}
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
 }
 * {
   box-sizing: border-box;
@@ -38,8 +24,7 @@ p {
   background: var(--tint);
   color: var(--accent);
 }
-:focus-visible,
-.theme:focus-within {
+:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -65,8 +50,7 @@ button {
 }
 a:hover,
 button:hover,
-summary:hover,
-.theme:hover {
+summary:hover {
   color: var(--accent);
 }
 header,
@@ -84,7 +68,6 @@ header {
 }
 .toolbar,
 button,
-.theme,
 .repo,
 .query,
 .tools a,
@@ -100,24 +83,6 @@ summary,
 .toolbar {
   font-weight: 600;
   gap: 24px;
-}
-.brand img {
-  display: block;
-}
-.brand img + img,
-:root[data-theme="dark"] .brand img:first-child {
-  display: none;
-}
-:root[data-theme="dark"] .brand img + img {
-  display: block;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .brand img:first-child {
-    display: none;
-  }
-  :root:not([data-theme="light"]) .brand img + img {
-    display: block;
-  }
 }
 .docs {
   border-left: 1px solid var(--line);
@@ -163,28 +128,8 @@ kbd {
 .icon {
   flex: none;
 }
-.external,
-.down {
+.external {
   width: 15px;
-}
-.theme {
-  position: relative;
-  gap: 4px;
-  height: 40px;
-}
-.theme select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  width: 100%;
-}
-.theme svg:not(.down) {
-  display: none;
-}
-.theme:has(option:checked[value="light"]) .light,
-.theme:has(option:checked[value="dark"]) .dark,
-.theme:has(option:checked[value="system"]) .system {
-  display: block;
 }
 
 .layout {

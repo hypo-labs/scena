@@ -1,0 +1,7 @@
+---
+import { icon } from "../../reader.ts";
+---
+<label class="theme" title="Color theme">
+  <Fragment set:html={icon("system")} /><Fragment set:html={icon("light")} /><Fragment set:html={icon("dark")} /><Fragment set:html={icon("down")} />
+  <select aria-label="Color theme"><option value="system">Automatic</option><option value="light">Light</option><option value="dark">Dark</option></select>
+</label>

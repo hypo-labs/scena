@@ -145,13 +145,13 @@ impl Owner {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Open Scena review</title>
 <style>
-body {{ margin:0; min-height:100dvh; display:grid; place-content:center; color:#48291f; background:#faf3e7; text-align:center; font:1rem/1.5 system-ui,sans-serif }}
+body {{ margin:0; min-height:100dvh; display:grid; place-content:center; color:#382820; background:#faf9f6; text-align:center; font:1rem/1.5 system-ui,sans-serif }}
 main {{ max-width:40ch; padding:24px; overflow-wrap:anywhere }}
 svg {{ width:36px; height:auto }}
 svg g[fill] {{ fill:currentColor }}
 svg stop {{ stop-color:currentColor }}
 h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
-@media(prefers-color-scheme:dark) {{ body {{ color:#f7efe2; background:#211711 }} }}
+@media(prefers-color-scheme:dark) {{ body {{ color:#f5ebe2; background:#211e1b }} }}
 </style>
 <main>{symbol}<h1 id="status">Connecting to Scena…</h1>
 <p hidden id="recovery">Run <code>scena {command} {id} --no-browser</code> and open the printed link.</p></main>
