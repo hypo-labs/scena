@@ -35,6 +35,30 @@ You should see the file at 640 and 375 pixels wide, with a note below the narrow
 
 Use `scena board list` to recover an ID. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
 
+## Put a canvas inside another canvas
+
+For a design review, keep the overview on one canvas and the layouts for each screen on separate canvases.
+
+1. Open the overview and choose **Add artifact** → **Canvases**. Select a canvas from the same server.
+2. Drag the card or resize it from the corner. Choose **Comment on selection** to pin feedback to the card. The discussion stays on the overview.
+3. Choose **Open canvas** to edit the layouts in a new tab. Select an HTML artifact and choose **Set as canvas cover**. Return to the overview to see the change.
+
+**Reset canvas cover** restores the first HTML artifact you can view, in insertion order. Scena also uses that fallback if someone removes the cover or you lose access to it. A canvas without a visible HTML artifact shows a placeholder. Scena skips nested canvases when looking for a cover.
+
+You can place the same canvas on several boards. Removing a card leaves the original canvas intact. Scena rejects links back to the current canvas or any of its ancestors.
+
+To try this with the two previews from the CLI example above, run the following commands in the same shell.
+
+```sh
+overview=$(scena board create 'Screen overview' | jq -r .id)
+scena board cover "$board" "$second"
+scena board nest "$overview" "$board" --x 0 --y 0
+scena board open "$overview"
+scena board cover "$board" --reset
+```
+
+Grant access to each canvas and its HTML reviews separately. A scoped Tailnet link and a CLI capture show a placeholder for a nested canvas. To move the boards to another server, publish them separately before linking them there. The CLI stops before uploading a board that contains links to other canvases.
+
 ## Navigate the canvas
 
 - **Explore.** Use the hand tool or hold Space and drag. Zoom with the wheel or pinch. Press 0 to fit the canvas.

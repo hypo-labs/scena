@@ -1,0 +1,77 @@
+import { expect, test } from '@playwright/test'
+import type { Board } from '../src/canvas/model'
+import { withBoard } from './canvas-fixture'
+
+test('places a canvas, edits the cover and keeps comments on the parent', async ({ page, request }) => {
+  await withBoard(request, async (origin, parent) => {
+    const api = origin + '/api/boards'
+    const read = async (id: string): Promise<Board> => (await request.get(api + '/' + id)).json()
+    const artifacts = []
+    for (const [index, title] of ['First layout', 'Second layout'].entries()) {
+      const published = await request.post(origin + '/api/publish', {
+        data: { title, html: '<!doctype html><h1>' + title + '</h1>' },
+      })
+      expect(published.ok()).toBe(true)
+      artifacts.push({ id: 'layout' + index, kind: 'artifact', x: index * 500, y: 0,
+        w: 420, h: 340, review: (await published.json()).review_id })
+    }
+    const created = await request.post(api, { data: { title: 'Layouts', objects: artifacts } })
+    const child = (await created.json()).id
+    await page.goto(origin + '/boards/' + parent.id)
+    await page.getByRole('button', { name: 'Add artifact' }).click()
+    await page.getByRole('button', { name: 'Canvases', exact: true }).click()
+    await page.getByRole('searchbox', { name: 'Search canvases' }).fill('lay')
+    await page.getByRole('button', { name: 'Layouts', exact: true }).click()
+    const card = page.locator('article[data-kind="canvas"]')
+    await expect(card.frameLocator('iframe').getByText('First layout')).toBeVisible()
+    const popup = page.waitForEvent('popup')
+    await card.getByRole('link', { name: 'Open canvas' }).click()
+    const editor = await popup
+    await expect(editor).toHaveURL(origin + '/boards/' + child)
+    await editor.locator('article[data-object="layout1"]').click()
+    await editor.getByRole('button', { name: 'Set as canvas cover' }).click()
+    await expect.poll(async () => (await read(child)).objects[1]?.cover).toBe(true)
+    await editor.close()
+    await page.reload()
+    await expect(card.frameLocator('iframe').getByText('Second layout')).toBeVisible()
+    await card.click()
+    await page.getByRole('button', { name: 'Comment on selection' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Review these layouts')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    const placement = (await read(parent.id)).objects[0]!
+    await expect.poll(async () => (await read(parent.id)).objects[1]).toMatchObject({
+      kind: 'thread', anchor: placement.id, messages: [{ text: 'Review these layouts' }],
+    })
+    expect((await read(child)).objects).toHaveLength(2)
+    const state = await read(child)
+    await request.post(api + '/' + child, { data: { version: state.version, remove: ['layout1'] } })
+    await page.reload()
+    await expect(card.frameLocator('iframe').getByText('First layout')).toBeVisible()
+  })
+})
+
+test('reads only visible covers, skips descendants and unloads previews when panning', async ({ page, request }) => {
+  await withBoard(request, async (origin, parent) => {
+    const api = origin + '/api/boards'
+    const create = async (title: string, objects: object[] = []) =>
+      (await (await request.post(api, { data: { title, objects } })).json()).id as string
+    const card = (board: string, x: number) => ({ kind: 'canvas', id: board, board, x, y: 0, w: 420, h: 300 })
+    const grandchild = await create('Grandchild')
+    const empty = await create('No artifacts', [card(grandchild, 0)])
+    const published = await request.post(origin + '/api/publish', { data: { title: 'Cover', html: '<!doctype html><h1>Preview</h1>' } })
+    const child = await create('Child', [{ kind: 'artifact', id: 'a', review: (await published.json()).review_id, x: 0, y: 0, w: 400, h: 300 }])
+    const calls: string[] = []
+    page.on('request', req => { if (req.url().startsWith(api + '/') && !req.url().startsWith(api + '/' + parent.id)) calls.push(req.url()) })
+    await page.goto(origin + '/boards/' + parent.id)
+    await expect(page.getByRole('button', { name: 'Add artifact' })).toBeVisible()
+    const seed = await request.post(api + '/' + parent.id, { data: { version: parent.version, put: [card(child, 150), card(empty, 2150)] } })
+    expect(seed.ok()).toBe(true)
+    await expect(page.locator('iframe')).toHaveCount(1)
+    expect(calls).toEqual([api + '/' + child + '/cover'])
+    await page.mouse.move(500, 350)
+    await page.mouse.wheel(2000, 0)
+    await expect(page.getByText('No cover artifact')).toBeVisible()
+    await expect(page.locator('iframe')).toHaveCount(0)
+    expect(calls).toEqual([api + '/' + child + '/cover', api + '/' + empty + '/cover'])
+  })
+})
