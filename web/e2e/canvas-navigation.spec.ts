@@ -153,9 +153,9 @@ test('keeps local launcher credentials scoped to the board when navigating', asy
   })
 })
 
-test('keeps an in-flight child edit alive through native Back', async ({ page, request }) => {
+for (const direction of ['Back', 'Forward']) test(`keeps an in-flight child edit alive through native ${direction}`, async ({ page, request }) => {
   await withBoard(request, async (origin, parent) => {
-    const { child } = await hierarchy(request, origin, parent.id)
+    const { child, leaf: leafId } = await hierarchy(request, origin, parent.id)
     const api = origin + '/api/boards/' + child
     const root = origin + '/boards/' + parent.id
     let release!: () => void
@@ -178,19 +178,22 @@ test('keeps an in-flight child edit alive through native Back', async ({ page, r
     await page.keyboard.press('ArrowRight')
     await write
     try {
-      await page.goBack()
+      if (direction === 'Back') await page.goBack()
+      else await page.goForward()
       await expect(title).toBeVisible()
     } finally {
       release()
     }
-    await expect(page).toHaveURL(root)
-    await expect(page.getByRole('heading', { name: 'Canvas QA' })).toBeVisible()
+    await expect(page).toHaveURL(direction === 'Back' ? root : origin + '/boards/' + leafId)
+    const top = page.getByRole('heading', { name: 'Canvas QA' })
+    await expect(direction === 'Back' ? top : leaf).toBeVisible()
     const snapshot = await (await request.get(api)).json()
     expect(snapshot.objects[0].x).toBe(1)
-    await page.goForward()
+    const reverse = () => direction === 'Back' ? page.goForward() : page.goBack()
+    await reverse()
     await expect(title).toBeVisible()
-    await page.goForward()
-    await expect(leaf).toBeVisible()
+    await reverse()
+    await expect(direction === 'Back' ? leaf : top).toBeVisible()
   })
 })
 

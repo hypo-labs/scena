@@ -46,6 +46,8 @@ For a design review, keep the overview on one canvas and the layouts for each sc
 
 For a longer path, open **Canvas levels** and choose any earlier canvas. Scena restores your zoom, position and selection. Browser Back and Forward follow your visits. A direct link starts a new path because the same canvas can appear on several boards.
 
+If you close a comment before posting it, select the same card and choose **Comment on selection** to continue writing. Scena keeps the draft in this tab when you visit another canvas.
+
 **Reset canvas cover** restores the first HTML artifact you can view, in insertion order. Scena also uses that fallback if someone removes the cover or you lose access to it. A canvas without a visible HTML artifact shows a placeholder. Scena skips nested canvases when looking for a cover. Zoom in on a small card to load its cover. To replace or reset a restricted cover, you need access to the current artifact.
 
 You can place the same canvas on several boards. Removing a card leaves the original canvas intact. Scena rejects links back to the current canvas or any of its ancestors.
