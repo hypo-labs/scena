@@ -52,6 +52,15 @@ ffmpeg -i master.mov -c:v libx264 -pix_fmt yuv420p -crf 16 -g 240 -sc_threshold 
 
 Update the poster and English captions with the film. If the runtime changes, update the duration in `Hero.astro` and `Canvas.astro`. Test playback and seeking with the built site.
 
+## Add a release demo
+
+For releases that change how people use canvases or artifacts, follow the
+[release skill](../../.agents/skills/release/SKILL.md) to record the real UI.
+Save the captioned MP4 and poster in `site/public/assets/releases/` using the
+release tag in their filenames. Keep each MP4 below 25 MiB for Cloudflare's
+static asset limit. Embed it under that version in `CHANGELOG.md` and add a
+direct link to the public video. The site tests check playback and seeking.
+
 ## Verify a build
 
 ```sh

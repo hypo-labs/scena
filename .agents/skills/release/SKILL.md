@@ -40,6 +40,32 @@ migration steps. Leave internal implementation details in the commit history
 unless they affect these workflows. Check claims against the changes that
 actually ship in the release.
 
+### Record changes to the canvas and artifact experience
+
+When a release changes how people use canvases or artifacts, record a demo
+video for the changelog. Include new features, UI changes, small refinements,
+and visible bug fixes. Review the release notes and commits to identify every
+affected workflow.
+
+Use the [Scena QA skill](../scena-qa/SKILL.md) to run the release candidate in a
+real browser with disposable data. Record the actual interactions and their
+results. Include a short segment for each change, with English captions that
+explain the action. Use realistic artifacts and keep credentials and personal
+data out of the recording.
+
+Export an H.264 MP4 with browser-compatible yuv420p pixel format and fast-start
+metadata. Save it under `site/public/assets/releases/vX.Y.Z.mp4`. Keep each
+video below the site's static asset size limit (25 MiB). If needed, split it
+into named clips. Embed the video under its version heading in
+`CHANGELOG.md` using a responsive `<video controls playsinline preload="none">`
+element. Set its source to the site's root-relative asset URL, add a poster,
+and link to the public video for GitHub release readers. Include English
+captions in the video or a WebVTT caption track.
+
+Check each segment against the release notes, then verify playback and seeking
+on the built changelog at desktop and mobile widths. Releases with no changes
+to the canvas or artifact experience can ship without a video.
+
 ## 3. Open the release pull request
 
 Apply `my-voice` to the changelog and PR body. Run `git diff --check` and
@@ -68,6 +94,8 @@ may need to enable public visibility in GitHub Packages.
 After publication, check [the public changelog](https://scena.marcos.id/changelog/)
 for the new release heading and notes. Verify the Cloudflare production build
 for the release commit using the [site guide](../../../docs/misc/howto-site.md).
+When the release includes a demo, play it from the production changelog and
+verify that each clip loads.
 If the site is stale, diagnose the deployment and follow the guide to publish
 it from current `main`.
 
