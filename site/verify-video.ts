@@ -135,7 +135,9 @@ export async function verifyVideo() {
       async fetch(request: Request) {
         assert.equal(new URL(request.url).pathname, path);
         assert.equal(request.headers.get("Range"), null);
-        return new Response(request.method === "HEAD" ? null : bytes, { headers });
+        const assetHeaders = new Headers(headers);
+        if (request.method !== "HEAD") assetHeaders.delete("Content-Length");
+        return new Response(request.method === "HEAD" ? null : bytes, { headers: assetHeaders });
       },
     };
     const fetch = (range?: string, method = "GET") =>

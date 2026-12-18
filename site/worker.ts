@@ -25,19 +25,23 @@ async function releaseVideo(request: Request, assets: Assets) {
   if (response.status !== 200) return response;
   const headers = new Headers(response.headers);
   headers.set("Accept-Ranges", "bytes");
-  const size = Number(headers.get("Content-Length"));
+  const requestedRange = request.headers.get("Range");
   const validator = request.headers.get("If-Range");
-  const range = size > 0 && (!validator || validator === headers.get("ETag"))
-    ? videoRange(request.headers.get("Range"), size) : null;
-  if (request.method === "HEAD" || !range)
+  if (request.method === "HEAD" || !requestedRange ||
+      (validator && validator !== headers.get("ETag")))
     return new Response(response.body, { status: 200, headers });
+  // The asset binding may omit Content-Length even when the edge adds it.
+  const bytes = await response.arrayBuffer();
+  const range = videoRange(requestedRange, bytes.byteLength);
+  if (!range) {
+    headers.set("Content-Length", String(bytes.byteLength));
+    return new Response(bytes, { status: 200, headers });
+  }
   headers.set("Content-Range", range.contentRange);
   if (range.status === 416) {
-    await response.body?.cancel();
     headers.set("Content-Length", "0");
     return new Response(null, { status: 416, headers });
   }
-  const bytes = await response.arrayBuffer();
   const selected = bytes.slice(range.start, range.end + 1);
   headers.set("Content-Length", String(selected.byteLength));
   return new Response(selected, { status: 206, headers });
