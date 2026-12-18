@@ -1,6 +1,6 @@
 # RFC 0002 — Hosted security and rollout
 
-**Status** Historical implementation contract for the [self-hosting design](../../product/self-hosting-design.md). See [ADRs 0010 through 0012](../adr/readme.md) for the accepted identity, access, and publication decisions.
+**Status** Historical implementation contract for the [authenticated hosting design](https://github.com/hypo-labs/scena/pull/25). See [ADRs 0010 through 0012](../adr/readme.md) for the accepted identity, access, and publication decisions.
 
 ## Context
 

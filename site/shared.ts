@@ -1,3 +1,4 @@
+import "./theme.ts";
 export function $<T extends Element = HTMLElement>(
   selector: string,
   root: ParentNode = document,

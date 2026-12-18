@@ -186,7 +186,28 @@ try {
   assert(await mobile.locator('.chapters a[href="/docs/install/"]').isVisible());
   await mobile.close();
 
+  const previousSize = page.viewportSize()!;
+  const background = () => page.locator("html").evaluate(node => getComputedStyle(node).backgroundColor);
+  await page.goto("/");
+  for (const width of [781, 886, 1024, 1121]) {
+    await page.setViewportSize({ width, height: 768 });
+    await page.evaluate(() => document.fonts.ready);
+    const nav = await page.locator("header nav").boundingBox();
+    const actions = await page.locator("header > div").boundingBox();
+    assert(nav && actions && nav.x + nav.width < actions.x, "Header overlap at " + width);
+  }
+  await page.setViewportSize(previousSize);
+  await page.emulateMedia({ colorScheme: "dark" });
+  assert.equal(await background(), "rgb(33, 30, 27)");
+  await page.getByLabel("Color theme").selectOption("light");
+  await page.goto("/examples/");
+  assert.equal(await background(), "rgb(250, 249, 246)");
   await page.goto("/docs/install/");
+  assert.equal(await page.getByLabel("Color theme").inputValue(), "light");
+  await page.getByLabel("Color theme").selectOption("system");
+  assert.equal(await background(), "rgb(33, 30, 27)");
+  await page.emulateMedia({ colorScheme: "light" });
+  assert.equal(await background(), "rgb(250, 249, 246)");
   await page.click("#search");
   await page.fill("dialog input", "canvas");
   await page.waitForSelector('dialog a[href="/docs/canvas/"]');

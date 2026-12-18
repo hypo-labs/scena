@@ -2,33 +2,35 @@
 name: Scena Margin
 description: The light and dark review interface for Scena.
 colors:
-  paper: "#faf3e7"
-  heading: "#48291f"
+  dot: "#d1cdc5"
+  dark-dot: "#49413a"
+  paper: "#faf9f6"
+  heading: "#382820"
   rust: "#ae421e"
-  dark-paper: "#211711"
-  dark-heading: "#f7efe2"
-  dark-rust: "#ffa478"
-  frame: "#eee2d3"
-  panel: "#f7efe2"
-  field: "#fffbf5"
-  border: "#d9c6b5"
-  field-border: "#a78a74"
-  ink: "#35231b"
-  muted: "#715748"
+  dark-paper: "#211e1b"
+  dark-heading: "#f5ebe2"
+  dark-rust: "#f1b18d"
+  frame: "#eeece7"
+  panel: "#f6f4ef"
+  field: "#ffffff"
+  border: "#ded9d0"
+  field-border: "#96887c"
+  ink: "#382820"
+  muted: "#705e52"
   action: "#593628"
-  on-action: "#fff8ed"
-  active: "#ecdece"
+  on-action: "#fffaf4"
+  active: "#e7e1d8"
   focus: "#8d4a27"
-  dark-frame: "#1d140f"
-  dark-panel: "#2b1e17"
-  dark-field: "#231811"
-  dark-border: "#49372c"
-  dark-field-border: "#99765e"
-  dark-ink: "#f7efe2"
-  dark-muted: "#cbb3a0"
-  dark-action: "#f1c8a4"
-  dark-on-action: "#352117"
-  dark-active: "#39281e"
+  dark-frame: "#191715"
+  dark-panel: "#2e2925"
+  dark-field: "#231f1c"
+  dark-border: "#50463f"
+  dark-field-border: "#948477"
+  dark-ink: "#f5ebe2"
+  dark-muted: "#cdbfb2"
+  dark-action: "#f1b18d"
+  dark-on-action: "#321d13"
+  dark-active: "#443c36"
   dark-focus: "#f1b88a"
   inspect-outline: "#3079ef"
   inspect-fill: "#4388fc22"
@@ -97,7 +99,11 @@ See the [brandbook](docs/brand/readme.md) for logo use and the [review interface
 
 ## Colors
 
-Cream and Espresso define the light interface. Warm browns and Cream define the dark interface. Apply the tokens in [theme.css](web/src/theme.css) to the review, hosted catalog, and access dialogs. Authenticated sessions follow the system theme. Local and private network reviews also offer a theme override in **Preview options**. Keep the artifact's color scheme independent of that choice.
+Papel uses off-white paper and espresso controls in light mode. Dark mode pairs warm graphite with peach controls. Keep the canvas grid quieter than the artwork. Use the dot tokens for the grid and the field border tokens for editable controls.
+
+Use [the app palette](web/src/theme.css) for the canvas, catalog, reviews, and access dialogs. Match the [site palette](site/src/theme.css) across the home page, examples, and docs. Keep logos and artifact colors independent of the interface palette.
+
+Offer **Automatic**, **Light**, and **Dark** in the header or under **Preview options** during a review. Start with **Automatic** and follow system changes while the page is open.
 
 Use a blue outline, translucent fill, dark inset edge, and blue target label for Inspect. Give a verified passage a blue underline and a translucent fill while its desktop thread is open. Use the same colors in both themes so the marks read over light and dark artifacts. Use the shell's warm colors for pins, buttons, filters, and keyboard focus.
 
