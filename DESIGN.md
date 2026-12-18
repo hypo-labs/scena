@@ -119,6 +119,8 @@ Center sign-in and administrator forms between the two ribbons. Use the full Sce
 
 Center the expanded desktop toolbar 20 px from the bottom. Place the 342 px panel 22 px from the right and 84 px from the bottom. Allow space for safe-area insets and scroll long conversations inside the panel.
 
+Use one centered bottom toolbar for Canvas presentations. Show the current screen title and route position in the screen menu trigger, between the navigation arrows. Keep space for the toolbar while it is visible. Fullscreen and Hide controls maximize the artifact area. The 48 × 44 px chevron target brings the toolbar back.
+
 At 850 px or less, keep the artifact edge to edge. Open the modal at 80% of the available viewport height, with 14 px top corners and a dimmed backdrop. Let the reviewer expand it. Fit it to the visible viewport when the software keyboard opens. Use the same drawer in short, coarse-pointer layouts.
 
 Opening the desktop panel preserves the artifact’s viewport, scroll position, and interaction state. Measure outlines, pins, and selection actions in preview-local coordinates. Keep them clear of controls that overlap the preview.

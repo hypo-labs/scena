@@ -22,6 +22,7 @@ Visit the [public documentation](https://scena.marcos.id/docs/) for installation
 | [Artifact authoring](product/artifact-authoring.md) | The two starters, what authors can change, and what the Scena skill teaches. |
 | [Brandbook](brand/readme.md) · [Interactive brandbook](brand/brandbook.html) | Approved artwork, light and dark variants, and usage guidance. |
 | [Review interface](product/review-ui.md) | Margin, theme preferences, Inspect, Inbox, and pins. |
+| [Canvas presentation research](product/canvas-presentation-benchmark.md) | Presentation and prototype playback benchmark, feature priorities, and graph navigation decisions. |
 | [Architecture](architecture/readme.md) | The stack, preview boundary, comment anchors, and the three deployment modes. |
 | [Architecture decisions](architecture/adr/readme.md) | Decisions and the reasoning behind them. |
 | [Portable hosting RFC](architecture/rfc/0003-portable-hosting.md) | Deployment contract and acceptance checks for one authenticated server. |
