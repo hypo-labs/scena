@@ -216,7 +216,9 @@ and run `scena auth logout` when you finish.
 Use a server and CLI source build that support hosted submissions. Give
 both recipients access to the review. Sign in to the CLI as a review
 manager and set `APP` to the app origin. Set `REVIEW_ID` to the published
-review ID. Use the Scena account IDs for `SENDER_ID` and `PROCESSOR_ID`.
+review ID. Ask each recipient to run `scena auth status --remote "$APP"`
+on their signed-in CLI. Use the value on the `User` line for `SENDER_ID`
+and `PROCESSOR_ID`.
 
 ```sh
 scena submissions grant "$REVIEW_ID" --user "$SENDER_ID" --access submit \
@@ -228,6 +230,8 @@ scena submissions grant "$REVIEW_ID" --user "$PROCESSOR_ID" --access process \
 The sender signs in to the browser and opens the review. The processor
 signs in with `scena auth login --remote "$APP"`. Pass `--remote "$APP"`
 on each queue command, even when `SCENA_REMOTE` is set.
+If the shell sets `SCENA_AUTOMATION_TOKEN_FILE`, unset it before running
+submission commands under the signed-in account.
 
 ```sh
 scena submissions list "$REVIEW_ID" --remote "$APP" --json

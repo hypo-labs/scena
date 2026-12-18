@@ -467,13 +467,16 @@ async fn review(
                 && let Some(token) = super::submissions::token(&headers)
             {
                 use crate::store::submissions::{Caller, GrantKind};
-                super::submissions::advertise(
+                if let Err(error) = super::submissions::advertise(
                     &mut response,
                     &app.store,
                     &id,
                     Caller::Token(GrantKind::Private, token),
                 )
-                .await;
+                .await
+                {
+                    return error.into_response();
+                }
             }
             response
         }

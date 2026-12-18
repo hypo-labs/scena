@@ -24,6 +24,7 @@ type ReviewToolbarProps = {
   composing: boolean
   openCount: number
   canWrite: boolean
+  canSubmit: boolean
   canPick: boolean
   hasDraft: boolean
   account?: HostedAccount
@@ -55,7 +56,7 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 }
 
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
-                                threadsButton, optionsButton, drawer, composing, openCount, canWrite, canPick, hasDraft,
+                                threadsButton, optionsButton, drawer, composing, openCount, canWrite, canSubmit, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
                                 onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const { theme, automatic, choose } = useReviewTheme()
@@ -96,7 +97,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                 {account ? <div className="access-menu-account">
                   <strong>{account.session.user.name || account.session.user.email}</strong>
                   {role && <span>{roleLabels[role]}</span>}
-                </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{readOnly ? 'Read-only access' : 'Reviewer access'}</div>}
+                </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : readOnly ? 'Read-only access' : 'Reviewer access'}</div>}
                 {canManageAccess && <Menu.Item className={menuItem} onClick={onAccess}>Manage access</Menu.Item>}
                 {!automatic && <Menu.Item className={menuItem} onClick={() => choose(nextTheme)}>
                   {nextTheme === 'dark' ? 'Dark controls' : 'Light controls'}

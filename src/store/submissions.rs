@@ -151,7 +151,8 @@ async fn permission(
     let instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(conn)
-            .await?;
+            .await
+            .map_err(StoreError::Storage)?;
     let scope = token_digest(&format!(
         "{instance}/{review}/{producer}/{credential}/{grant}"
     ));
@@ -335,6 +336,18 @@ pub(crate) enum Action {
 }
 
 impl Store {
+    pub(crate) async fn revoke_peer_submission_links(&self) -> Result<()> {
+        // The owner holds its exclusive startup lock. No previous private
+        // listener can move its grants to a newly chosen network or port.
+        sqlx::query(
+            "UPDATE submission_grants SET revoked_at=unixepoch()
+             WHERE kind='peer' AND revoked_at IS NULL",
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
     pub(crate) async fn issue_submission_token(
         &self,
         review: &str,

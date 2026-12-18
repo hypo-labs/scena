@@ -75,8 +75,9 @@ document's message port receives the status and, on success, the submission
 UUID. The shell keeps the full reference and review credential.
 
 The local author shell uses the review credential and exact origin. A
-Tailnet submission link uses its own review-scoped grant. Both send to the
-local profile, where the profile owner reads and claims responses.
+Tailnet submission link uses its own review-scoped grant. The grant expires
+when the owner service stops and cannot transfer to a new listener. Both
+send to the local profile, where the profile owner reads and claims responses.
 
 The authenticated hosted shell uses its browser session and CSRF check.
 Review managers grant `submit` and `process` independently to accounts.

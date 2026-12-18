@@ -87,9 +87,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   embedded?: EmbeddedReview,
 }) {
   const { review, connection, refresh, reportUnavailable, write, writeSubmission } = state
-  const identity = useReviewIdentity(!embedded)
-  const name = account || embedded?.session ? undefined : identity.name
+  const session = account?.session ?? embedded?.session
   const enabled = !embedded || embedded.active || embedded.panelOpen
+  const canEditIdentity = !session && !guest && !readOnly && !embedded?.shared
+  const identity = useReviewIdentity(!embedded && canEditIdentity)
+  const name = session ? undefined : identity.name
   const canWrite = embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite
   const canManageThreads = embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && !readOnly
   const canManageAccess = !embedded && review?.capabilities?.manage_access === true
@@ -182,7 +184,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const submissionScope = !embedded && review?.submissionSession === account?.session.csrf_token
     ? review?.submissionScope : undefined
   const submission = useFormSubmission(review, submissionScope, !connection && !state.access &&
-    !(identity.editing && view.page === 'closed'), writeSubmission)
+    !(canEditIdentity && identity.editing && view.page === 'closed'), writeSubmission)
   const preview = usePreviewBridge(revision, geometryTargets, {
     onSubmit: submissionScope ? submission.propose : undefined,
     onReset: () => { setPick(null); setReplacement(null); submission.reset() },
@@ -205,7 +207,6 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   })
   const previewPath = preview.closed ? undefined : review?.preview
   const guestPreviewSrc = useGuestPreview(previewPath, preview.generation)
-  const session = account?.session ?? embedded?.session
   const hostedPreviewSrc = useHostedPreview(review?.review, session, revision, previewPath, preview.generation, refresh)
   const previewSrc = session ? hostedPreviewSrc : guestPreviewSrc
   useLayoutEffect(() => {
@@ -216,7 +217,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const drawer = (!embedded || embedded.panelOpen) && ((view.page === 'list' && !!review) || view.page === 'compose' ||
     !!thread && (view.page === 'conversation' || (view.page === 'replace' || view.page === 'delete')))
   const inspecting = preview.mode !== 'browse'
-  const showIdentity = enabled && !session && !guest && !readOnly && !embedded?.shared &&
+  const showIdentity = enabled && canEditIdentity &&
     !!review && identity.editing && view.page === 'closed' && !inspecting
   const canPick = canWrite && ready && review?.source_status === 'available' &&
     !pending && !composer.pending && !composer.attempt && !submission.open
@@ -822,7 +823,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             if (view.page !== 'closed' || inspecting) closeDrawer()
             setManagingAccess(true)
           }}
-          canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose' && view.page !== 'pick-draft'}
+          canWrite={canWrite} canSubmit={!!submissionScope} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose' && view.page !== 'pick-draft'}
           onExpand={() => {
             identity.setEditing(false)
             if (controlsOpen) {

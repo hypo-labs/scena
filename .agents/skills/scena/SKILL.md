@@ -67,6 +67,8 @@ Tailscale, use `scena tailnet <review> --submit` on the source machine.
 For trusted LAN HTTP, use `--ip <private-ip> --allow-insecure-submissions`
 only when the user chooses unencrypted transport. To revoke the link, run
 `scena submissions revoke-local <review> <grant>`.
+Issue a fresh private network submission link after the local owner service
+restarts. Queued responses stay available.
 For a hosted review, follow the [server access steps](https://scena.marcos.id/docs/delivery/#send-and-process-on-a-hosted-review).
 Give the intended sender submission access and the processing agent queue
 access. Keep credentials out of the HTML and out of shared output. Scena
@@ -270,7 +272,9 @@ to check the installed commands.
 Use the owner's profile for local, LAN, and Tailnet reviews. Unset
 `SCENA_REMOTE` for local queue commands. For a hosted queue, pass
 `--remote <url>` to every queue command. Sign in with the
-processor's account on an authenticated server. On a trusted private
+processor's account on an authenticated server. If the shell has
+`SCENA_AUTOMATION_TOKEN_FILE` set, use a separate shell for account-based
+submission commands. On a trusted private
 server, pass `--submission-token-file <path>` with the processor's token file.
 For a trusted private HTTP deployment, also pass `--allow-insecure-submissions`
 with its literal private IPv4 app origin if the operator enabled HTTP submissions.

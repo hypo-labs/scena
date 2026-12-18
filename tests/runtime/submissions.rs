@@ -466,6 +466,103 @@ fn private_network_submission_links_are_scoped_and_revocable() {
     post_json(peer, &route, &approved, &input, 403);
     let listed = parse(cli(&["submissions", "list", review]));
     assert_eq!(listed["submissions"].as_array().unwrap().len(), 2);
+
+    // The second grant has not expired or been revoked explicitly. Restart
+    // must invalidate it before a new listener can open on another network.
+    assert!(cli(&["stop"]).status.success());
+    let _ = url(p.open(&source));
+    let reopened = parse(cli(&["tailnet", review, "--ip", "127.0.0.1"]));
+    let reopened_url = url::Url::parse(reopened["ip_url"].as_str().unwrap()).unwrap();
+    let reopened_peer = reopened_url.authority();
+    assert!(
+        !request(
+            reopened_peer,
+            "GET",
+            &snapshot_route,
+            reopened_peer,
+            &second_header
+        )
+        .0
+        .contains("scena-submissions:")
+    );
+    post_json(
+        reopened_peer,
+        &route,
+        &format!(
+            "{second_header}Origin: http://{reopened_peer}\r\nContent-Type: application/json\r\nScena-Submissions: {second_scope}\r\n"
+        ),
+        &input,
+        403,
+    );
+    let fresh = create();
+    assert_ne!(fresh["grant_id"], second["grant_id"]);
+    assert_eq!(parse(cli(&["submissions", "list", review])), listed);
+}
+
+#[tokio::test]
+async fn unavailable_submission_storage_does_not_look_like_revocation() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let headers = review_headers(&p, &source);
+    let route = format!("/api{path}");
+    let snapshot = || request(&host, "GET", &route, &host, &headers).0;
+    let original = snapshot();
+    let scope = original
+        .lines()
+        .find_map(|line| line.strip_prefix("scena-submissions: "))
+        .unwrap();
+    let db = p.dir.path().join("private/reviews.sqlite3");
+    let mut conn = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(db))
+        .await
+        .unwrap();
+    let identity: String =
+        sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+    sqlx::query("DELETE FROM submission_instance WHERE id=1")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(snapshot().split_whitespace().nth(1), Some("500"));
+    sqlx::query("INSERT INTO submission_instance(id,identity) VALUES(1,?)")
+        .bind(identity)
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert!(snapshot().contains(&format!("scena-submissions: {scope}")));
+}
+
+#[test]
+fn submissions_do_not_fall_back_from_automation_to_saved_account() {
+    use sha2::{Digest, Sha256};
+    let p = Profile::new();
+    let profile = p.dir.path().join("private");
+    fs::create_dir(&profile).unwrap();
+    fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();
+    let origin = "https://scena.example.test";
+    let credential = profile.join(format!("hosted-credential-{:x}", Sha256::digest(origin)));
+    let automation = p.dir.path().join("automation-token");
+    for (path, token) in [(&credential, "a".repeat(64)), (&automation, "b".repeat(64))] {
+        fs::write(path, token).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let out = p
+        .cmd()
+        .env("SCENA_AUTOMATION_TOKEN_FILE", automation)
+        .args([
+            "submissions",
+            "list",
+            &uuid::Uuid::new_v4().to_string(),
+            "--remote",
+            origin,
+        ])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unset SCENA_AUTOMATION_TOKEN_FILE"));
 }
 
 #[test]
@@ -645,6 +742,27 @@ fn trusted_hosted_submission_queue_requires_separate_grants() {
         .success()
     );
     assert_eq!(run(&["watch", review]), receipt);
+    // A deliberately selected private processor credential remains usable
+    // in a shell that also carries a comment-only automation token.
+    assert_eq!(
+        parse(
+            p.cmd()
+                .env("SCENA_AUTOMATION_TOKEN_FILE", "/unused")
+                .args([
+                    "submissions",
+                    "--remote",
+                    &origin,
+                    "--submission-token-file",
+                    file,
+                    "--allow-insecure-submissions",
+                    "watch",
+                    review
+                ])
+                .output()
+                .unwrap()
+        ),
+        receipt
+    );
     assert_eq!(run(&["show", reference])["detail"]["input"], input);
     assert_eq!(run(&["start", reference])["detail"]["status"], "working");
     drop(server);

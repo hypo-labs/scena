@@ -311,6 +311,8 @@ scena tailnet "$review_id" --ip 192.168.1.20 --submit --allow-insecure-submissio
 ```
 
 Keep the returned `grant_id` so you can revoke the link on the source machine.
+The link expires when its owner service stops. Create a fresh link after
+restart. Previously queued responses stay available.
 
 ```sh
 scena submissions revoke-local "$review_id" "$grant_id"

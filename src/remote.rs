@@ -37,8 +37,14 @@ impl Remote {
             Some(path) => {
                 crate::hosted_cli::read_token(path)?.context("submission token file is missing")?
             }
-            None => crate::hosted_cli::read_credential(profile, raw)?
-                .context("sign in to this server or provide --submission-token-file")?,
+            None => {
+                ensure!(
+                    std::env::var_os("SCENA_AUTOMATION_TOKEN_FILE").is_none(),
+                    "submission queues require a CLI sign-in or explicit --submission-token-file; unset SCENA_AUTOMATION_TOKEN_FILE before using your account"
+                );
+                crate::hosted_cli::read_credential(profile, raw)?
+                    .context("sign in to this server or provide --submission-token-file")?
+            }
         };
         Self::connect_with_transport(raw, Some(credential), token_file.is_some() && allow_http)
     }

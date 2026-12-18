@@ -76,12 +76,16 @@ pub(super) async fn advertise(
     store: &Store,
     review: &str,
     caller: Caller<'_>,
-) {
-    if let Ok(mut conn) = store.pool().acquire().await
-        && let Ok(scope) = Store::submission_scope(&mut conn, review, caller).await
-    {
-        response.headers_mut().insert(SCOPE, scope.parse().unwrap());
+) -> Result<(), StoreError> {
+    let mut conn = store.pool().acquire().await?;
+    match Store::submission_scope(&mut conn, review, caller).await {
+        Ok(scope) => {
+            response.headers_mut().insert(SCOPE, scope.parse().unwrap());
+        }
+        Err(StoreError::Unauthorized | StoreError::NotFound | StoreError::Forbidden) => (),
+        Err(error) => return Err(error),
     }
+    Ok(())
 }
 
 async fn owner_only(State(app): State<App>, request: Request, next: Next) -> Response {

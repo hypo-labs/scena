@@ -561,8 +561,11 @@ async fn review(
                 } else {
                     None
                 };
-                if let Some(caller) = caller {
-                    submissions::advertise(&mut response, &app.store, &id, caller).await;
+                if let Some(caller) = caller
+                    && let Err(error) =
+                        submissions::advertise(&mut response, &app.store, &id, caller).await
+                {
+                    return error.into_response();
                 }
             }
             response
@@ -1112,6 +1115,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     let (shutdown, mut stopped) = watch::channel(false);
     let directory = profile.to_owned();
     let store = Store::open_directory(&directory).await?;
+    store.revoke_peer_submission_links().await?;
     let updates = broadcast::channel(64).0;
     let (sources, source_events) = Sources::new(updates.clone());
     let registrations = store.paths().await?;
