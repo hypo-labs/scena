@@ -160,7 +160,7 @@ test('requires reader consent for approved API requests and resets it on revisio
 })
 
 test('remembers a connection only when requested and clears it across tabs and reissued grants', async ({ page, context }) => {
-  const review = openReview(apiHtml)
+  const review = openReview(apiHtml + '<input id="draft" aria-label="Draft">')
   await context.route('https://api.example.org/**', route => route.fulfill({ body: 'live', headers: { 'Access-Control-Allow-Origin': '*' } }))
   try {
     review.cli('open', review.source, '--no-browser', '--allow-connect', 'https://api.example.org')
@@ -171,6 +171,14 @@ test('remembers a connection only when requested and clears it across tabs and r
     await expect(result).toHaveText('live, offline')
     await page.reload()
     await expect(result).toHaveText('offline, offline')
+    const visitOnly = await context.newPage()
+    await visitOnly.goto(review.launcher)
+    await skipName(visitOnly)
+    await allowConnections(visitOnly)
+    const visitResult = visitOnly.frameLocator('iframe').locator('#result')
+    const draft = visitOnly.frameLocator('iframe').locator('#draft')
+    await expect(visitResult).toHaveText('live, offline')
+    await draft.fill('Unsaved draft')
     await allowConnections(page, true)
     await page.reload()
     await expect(result).toHaveText('live, offline')
@@ -180,10 +188,25 @@ test('remembers a connection only when requested and clears it across tabs and r
     const other = await context.newPage()
     await other.goto(review.launcher)
     await expect(other.frameLocator('iframe').locator('#result')).toHaveText('live, offline')
+    await visitOnly.evaluate(() => {
+      window.addEventListener('storage', event => {
+        if (!event.key?.startsWith('scena/connections/') || event.newValue !== null) return
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          document.documentElement.dataset.savedConnectionRevoked = 'true'
+        }))
+      })
+    })
     await connectionButton(other, true).click()
     await connectionDialog(other).getByRole('button', { name: 'Turn off' }).click()
     await expect(connectionButton(page)).toBeVisible()
     await expect(result).toHaveText('offline, offline')
+    await expect(connectionButton(other)).toBeVisible()
+    await visitOnly.bringToFront()
+    await expect(visitOnly.locator('html')).toHaveAttribute('data-saved-connection-revoked', 'true')
+    await expect(connectionButton(visitOnly, true)).toBeVisible()
+    await expect(visitResult).toHaveText('live, offline')
+    await expect(draft).toHaveValue('Unsaved draft')
+    await visitOnly.close()
     await page.reload()
     await expect(connectionButton(page)).toBeVisible()
     await allowConnections(page, true)
@@ -259,6 +282,31 @@ test('keeps connections visit-only when browser storage is unavailable', async (
     await skipName(page)
     await expect(connectionButton(page)).toBeVisible()
     await expect(page.frameLocator('iframe').locator('#result')).toHaveText('offline, offline')
+  } finally { review.dispose() }
+})
+
+test('makes a short list of long approved destinations keyboard scrollable', async ({ page }) => {
+  const origins = Array.from({ length: 3 }, (_, index) =>
+    `https://${index}-${'a'.repeat(60)}.${'b'.repeat(60)}.example.org`)
+  const review = openReview(origins.map(origin => `<meta name="scena:connect" content="${origin}">`).join('') + '<p>Review</p>')
+  try {
+    review.cli('open', review.source, '--no-browser', ...origins.flatMap(origin => ['--allow-connect', origin]))
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.goto(review.launcher)
+    await skipName(page)
+    await connectionButton(page).click()
+    const dialog = connectionDialog(page)
+    const approved = dialog.getByRole('list', { name: 'Approved destinations' })
+    await expect(approved.getByRole('listitem')).toHaveText(origins)
+    expect(await approved.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+    await expect(approved).toHaveAttribute('tabindex', '0')
+    await dialog.getByRole('button', { name: 'Close external connections' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(approved).toBeFocused()
+    await expect(approved).toHaveCSS('outline-style', 'solid')
+    await expect(approved).toHaveCSS('outline-width', '2px')
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(() => approved.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
   } finally { review.dispose() }
 })
 

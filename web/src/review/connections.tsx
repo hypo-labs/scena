@@ -32,14 +32,13 @@ export function useConnections(review: Snapshot | undefined, reader: string | un
     if (!storageKey || !signature) return
     function revoke(event: StorageEvent) {
       // A grant may be activated only by this reader's explicit action or a
-      // saved choice on entry. Changes in another tab can only revoke it.
-      if (event.key === null || (event.key === storageKey && event.oldValue === signature && event.newValue !== signature)) {
-        setChoice(current => ({ ...current, online: false, remembered: false, open: false }))
-      }
+      // saved choice on entry. Changes in another tab can only revoke a saved choice.
+      if (event.key === null || event.key === storageKey) revalidateSaved()
     }
     function revalidateSaved() {
-      if (savedChoice()) return
-      setChoice(current => current.remembered ? { ...current, online: false, remembered: false, open: false } : current)
+      setChoice(current => current.scope === scope && current.remembered && !savedChoice()
+        ? { ...current, online: false, remembered: false, open: false }
+        : current)
     }
     window.addEventListener('storage', revoke)
     window.addEventListener('pageshow', revalidateSaved)
@@ -48,7 +47,7 @@ export function useConnections(review: Snapshot | undefined, reader: string | un
       window.removeEventListener('storage', revoke)
       window.removeEventListener('pageshow', revalidateSaved)
     }
-  }, [storageKey, signature])
+  }, [storageKey, signature, scope])
 
   function show() { setChoice(current => ({ ...current, open: true })) }
   function close() { setChoice(current => ({ ...current, open: false })) }
@@ -100,7 +99,7 @@ export function ConnectionsDialog({ connections, container, trigger }: {
           <Dialog.Description className="mt-1 mb-3 text-sm text-muted">
             {online ? 'This artifact can send' : 'Allowing access lets this artifact send'} data from your browser to the approved {grant.origins.length === 1 ? 'destination' : 'destinations'} below.
           </Dialog.Description>
-          <ul aria-label="Approved destinations" tabIndex={grant.origins.length > 3 ? 0 : undefined} className="m-0 max-h-40 overflow-auto list-none rounded-control border border-solid border-border bg-field px-3 py-2 text-sm">
+          <ul aria-label="Approved destinations" tabIndex={0} className="m-0 max-h-40 overflow-auto list-none rounded-control border border-solid border-border bg-field px-3 py-2 text-sm">
             {grant.origins.map(origin => <li key={origin} className="py-1 font-semibold [overflow-wrap:anywhere]">{origin}</li>)}
           </ul>
           <p className="my-3 text-sm text-muted">
