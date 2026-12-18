@@ -23,16 +23,30 @@ tag is available.
 Set the package version in `Cargo.toml` when it changes. Build the web assets
 and run `cargo check` to update `Cargo.lock`, then inspect the version diff.
 
-Add a new `## vX.Y.Z` heading to the top of `CHANGELOG.md`. Write the notes
-from changes since the last release tag, or from the shipped features for the
-first release. Describe what users can do and any changes they need for an
-upgrade. The heading must match the Cargo package version. The release workflow
-uses that section as the GitHub release notes.
+`CHANGELOG.md` is the source for both the public site at `/changelog/` and the
+GitHub release notes. Review all changes since the last published release tag,
+including any `Unreleased` entries. Move the changes that ship into a new
+`## vX.Y.Z` section. Keep any remaining work under `## Unreleased` and make
+its availability clear. Remove the `Unreleased` section when it is empty.
+The newest version heading must match `Cargo.toml`.
+
+Write the notes for artifact authors, reviewers, and self-hosters. Lead with
+what changes in their workflow or which problem the release fixes. Combine
+related changes into one entry. Use the names people see in the UI and link
+to guides when they can help readers try a feature. Include CLI and skill
+update instructions when relevant. Give self-hosters a separate upgrade
+paragraph with the image tag, backup requirements, and any configuration or
+migration steps. Leave internal implementation details in the commit history
+unless they affect these workflows. Check claims against the changes that
+actually ship in the release.
 
 ## 3. Open the release pull request
 
-Run `git diff --check` and `cargo check --locked` after building the web assets.
-Apply `my-voice` to the changelog and PR body. Push the branch and open a PR
+Apply `my-voice` to the changelog and PR body. Run `git diff --check` and
+`cargo check --locked` after building the web assets. Build and test the public
+site with `npm --prefix site test` and check that
+`site/dist/changelog/index.html` shows the new version and its notes.
+Push the branch and open a PR
 to `main` titled `Release vX.Y.Z`. Include the user-facing changes and local
 checks in the PR body.
 
@@ -50,6 +64,12 @@ Inspect `ghcr.io/hypo-labs/scena:vX.Y.Z` with `docker buildx imagetools inspect`
 Check linux/amd64, linux/arm64, SBOM and provenance. Verify an anonymous
 pull before announcing the image. On first publication the package owner
 may need to enable public visibility in GitHub Packages.
+
+After publication, check [the public changelog](https://scena.marcos.id/changelog/)
+for the new release heading and notes. Verify the Cloudflare production build
+for the release commit using the [site guide](../../../docs/misc/howto-site.md).
+If the site is stale, diagnose the deployment and follow the guide to publish
+it from current `main`.
 
 If an upload fails, rerun the failed workflow jobs from the merge commit. The
 workflow resumes the draft and publishes it after all uploads succeed.

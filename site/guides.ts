@@ -88,7 +88,7 @@ function content(slug: string, group: string): Page {
   if (slug === "changelog")
     md = md.replace(
       "# Changelog",
-      "# Changelog\n\nRelease notes for the Scena CLI, agent skill, and review interface.",
+      "# Changelog\n\nSee what changed for artifact authors, reviewers, and people running their own Scena server.",
     );
   if (slug === "self-hosting")
     md =

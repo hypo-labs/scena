@@ -33,6 +33,6 @@ That first workflow is ready when the author can:
 - **On a team instance.** Publishing an HTML file creates a review on the server. The team can open it and comment while the author is away. The operator chooses where to run the server and store its data.
 - **A planned local review transfer.** The author can send the HTML, conversation, and versions referenced by comments as one transfer. Once the server confirms receipt, it becomes responsible for the review. The editable file stays with the author. Later publications update the same link and preserve the conversation.
 
-The trusted-network release relies on network reachability. The authenticated configuration in the repository adds identity provider sign-in and applies review permissions to the page, preview, previous versions, and downloads. The CLI connects to the chosen instance. Reviewers use the browser.
+The trusted-network release relies on network reachability. Authenticated hosting adds identity provider sign-in and applies review permissions to the page, preview, previous versions, and downloads. The CLI connects to the chosen instance. Reviewers use the browser.
 
-[Roadmap](roadmap.md) · [Scena documentation](../readme.md)
+[Backlog](../../BACKLOG.md) · [Scena documentation](../readme.md)
