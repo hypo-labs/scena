@@ -65,9 +65,10 @@ under `site/public/assets/releases/vX.Y.Z.mp4` and `vX.Y.Z.webm`. Keep each
 video below the site's static asset size limit (25 MiB). If needed, split it
 into named clips. Embed the video under its version heading in
 `CHANGELOG.md` using a responsive `<video controls playsinline preload="none">`
-element. Add `<source>` elements for both formats using root-relative asset
-URLs, add a poster, and link to the public MP4 for GitHub release readers. Include English
-captions in the video or a WebVTT caption track.
+element. List the WebM source first and the MP4 source second, using
+root-relative asset URLs. Add a poster and link to the public MP4 for GitHub
+release readers. Include English captions in the video or a WebVTT caption
+track.
 
 Check each segment against the release notes, then verify playback and seeking
 on the built changelog at desktop and mobile widths. Releases with no changes
