@@ -3,7 +3,8 @@ import { isRecord } from '../preview/preview-protocol'
 import type { Board, CanvasObject, Change } from './model'
 
 type PendingPost = { thread: string, id: string, text: string }
-type Edit = { target: string, text: string, attempt?: string }
+type DraftTarget = CanvasObject | string[] | undefined
+type Edit = { target: string, text: string, attempt?: string, selection?: string[] }
 type Drafts = { edits: Edit[], recovered: string[], pending: PendingPost[] }
 const empty: Drafts = { edits: [], recovered: [], pending: [] }
 
@@ -21,7 +22,8 @@ function read(key: string): Drafts {
     if (strings(data)) return { ...empty, recovered: data }
     if (isRecord(data)) return {
       edits: Array.isArray(data.edits) ? data.edits.filter((edit): edit is Edit =>
-        isRecord(edit) && typeof edit.target === 'string' && typeof edit.text === 'string') : [],
+        isRecord(edit) && typeof edit.target === 'string' && typeof edit.text === 'string' &&
+        (edit.selection === undefined || strings(edit.selection))) : [],
       recovered: strings(data.recovered) ? data.recovered : [],
       pending: Array.isArray(data.pending) ? data.pending.filter(validPost) : [],
     }
@@ -41,7 +43,8 @@ export function confirmedCreation(change: Change, current?: CanvasObject) {
 
 // A new pin has no durable target. Never attach its draft to another pin.
 // Include the first message identity so reusing a thread ID cannot redirect a reply.
-function targetKey(thread?: CanvasObject) {
+function targetKey(thread?: DraftTarget) {
+  if (Array.isArray(thread)) return JSON.stringify(['selection', thread])
   if (!thread) return ''
   const first = thread.messages?.[0]
   return JSON.stringify([thread.id, thread.anchor, first?.id ?? first?.text])
@@ -62,16 +65,22 @@ export function useBoardDrafts(key: string) {
     } catch { /* Keep the in-memory copy when tab storage is unavailable. */ }
   }
 
-  function edit(thread: CanvasObject | undefined, text: string, attempt?: string) {
+  function edit(thread: DraftTarget, text: string, attempt?: string) {
     const target = targetKey(thread)
     const edits = current.current.edits.filter(entry => entry.target !== target)
-    if (text) edits.push({ target, text, attempt })
+    if (text) edits.push({ target, text, attempt, selection: Array.isArray(thread) ? thread : undefined })
     save({ ...current.current, edits })
   }
 
   function recoverOrphans(board: Board) {
     if (!current.current.edits.length) return
     const live = new Set(board.objects.filter(item => item.kind === 'thread').map(targetKey))
+    if (current.current.edits.some(entry => entry.selection)) {
+      const ids = new Set(board.objects.map(item => item.id))
+      for (const { selection } of current.current.edits) {
+        if (selection?.length && selection.every(id => ids.has(id))) live.add(targetKey(selection))
+      }
+    }
     if (!needsRestore.current) live.add('')
     const lost = current.current.edits.filter(entry => !live.has(entry.target))
     if (!lost.length) return
@@ -111,7 +120,7 @@ export function useBoardDrafts(key: string) {
     if (current.current.edits.some(edit => edit.attempt)) {
       const threads = board.objects.filter(item => item.kind === 'thread')
       const edits = current.current.edits.filter(edit => !edit.attempt || !threads.some(thread =>
-        (!edit.target || edit.target === targetKey(thread)) &&
+        (!edit.target || edit.selection || edit.target === targetKey(thread)) &&
         thread.messages?.some(message => message.id === edit.attempt && message.text === edit.text.trim())))
       if (edits.length !== current.current.edits.length) save({ ...current.current, edits })
     }
@@ -133,15 +142,15 @@ export function useBoardDrafts(key: string) {
 
   return {
     recovered: drafts.recovered, track, finish, restore, recoverOrphans, edit,
-    parkPin(id: string, text: string) {
-      save({ ...current.current, edits: current.current.edits.filter(edit => edit.target !== ''),
+    parkPin(id: string, text: string, selection?: string[]) {
+      save({ ...current.current, edits: current.current.edits.filter(edit => edit.target !== targetKey(selection)),
         pending: [...current.current.pending, { thread: '', id, text }] })
     },
     finishPin, checkPin: (id: string) => unconfirmed.current.add(id),
-    clearSubmitted(thread: CanvasObject | undefined, attempt: string) {
+    clearSubmitted(thread: DraftTarget, attempt: string) {
       if (current.current.edits.some(entry => entry.target === targetKey(thread) && entry.attempt === attempt)) edit(thread, '')
     },
-    readEdit: (thread?: CanvasObject) => drafts.edits.find(entry => entry.target === targetKey(thread))?.text ?? '',
+    readEdit: (thread?: DraftTarget) => drafts.edits.find(entry => entry.target === targetKey(thread))?.text ?? '',
     clear: () => {
       if (current.current.recovered.length || current.current.pending.length || current.current.edits.length) save(empty)
     },

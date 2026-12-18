@@ -69,7 +69,7 @@ function cloneAt(entry: Clipboard, position: Point) {
   const remap = (id?: string) => id ? ids.get(id) : undefined
   const items = entry.items.map(object => {
     const root = !containerId(object)
-    return { ...object, id: ids.get(object.id)!,
+    return { ...object, id: ids.get(object.id)!, cover: undefined,
       x: root ? object.x + dx : object.x, y: root ? object.y + dy : object.y,
       anchor: remap(object.anchor), frame: remap(object.frame), from: remap(object.from), to: remap(object.to),
       group: object.group ? groups.get(object.group) : undefined }
@@ -115,7 +115,7 @@ export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit
     setNotice('')
     if (shared && changes && removesLastPlacement(changes.remove, objects)) {
       changes = undefined
-      setNotice('Copied the selection. Keep at least one card for each artifact on a shared canvas.')
+      setNotice('Copied the selection. Keep at least one card for each artifact and linked canvas.')
     }
     const items = collect(selection, objects, changes?.remove)
     if (!items.length) return

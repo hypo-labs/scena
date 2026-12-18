@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { validReply } from '../review/use-review'
-import type { ReviewWriter } from '../review/use-review'
+import type { ReviewWriter, WriteProgress } from '../review/use-review'
 import { ReviewButton } from '../ui/review-controls'
 import { isRecord } from '../preview/preview-protocol'
 import { composerActions, composerField } from './comment-composer'
@@ -25,11 +25,11 @@ function parseDrafts(value: unknown): Record<string, ReplyDraft> {
   return Object.fromEntries(drafts)
 }
 
-export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, persist, name, scope }: {
+export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, onWrite, persist, name, scope }: {
   refresh: () => Promise<unknown>, reportUnavailable: () => void, canWrite: boolean,
-  write: ReviewWriter, persist: boolean, name?: string, scope?: string,
+  write: ReviewWriter, onWrite?: WriteProgress, persist: boolean, name?: string, scope: string,
 }) {
-  const [drafts, update] = useDraft(scope ? scope + '/replies' : 'replies', parseDrafts, {}, persist)
+  const [drafts, update] = useDraft(scope + '/replies', parseDrafts, {}, persist)
   const [notices, setNotices] = useState<Record<string, string>>({})
   const [posting, setPosting] = useState<ReadonlySet<string>>(new Set())
   const inFlight = useRef(new Set<string>())
@@ -53,6 +53,8 @@ export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, 
     inFlight.current.add(thread)
     setPosting(new Set(inFlight.current))
     setNotice(thread, '')
+    let saved = false
+    onWrite?.('pending')
     try {
       const response = await write('/threads/' + encodeURIComponent(thread) + '/replies', attempt)
       if (!response.ok) {
@@ -67,6 +69,7 @@ export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, 
       }
       const reply: unknown = await response.json()
       if (!validReply(reply) || reply.body !== attempt.body) throw Error()
+      saved = true
       update(previous => {
         const current = previous[thread]
         return current?.attempt?.attempt === attempt.attempt
@@ -77,6 +80,7 @@ export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, 
     } catch {
       setNotice(thread, 'Reply unconfirmed. Retry to check whether it was posted.')
     } finally {
+      onWrite?.(saved ? 'saved' : 'failed')
       inFlight.current.delete(thread)
       setPosting(new Set(inFlight.current))
     }

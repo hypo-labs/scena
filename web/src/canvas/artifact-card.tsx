@@ -9,7 +9,7 @@ import type { Role, Session } from '../access/hosted-api'
 import type { BoardReviewSync } from '../review/board-review-sync'
 import { ReviewSurface } from '../review/review-app'
 import { hosted, useReview } from '../review/use-review'
-import type { Snapshot } from '../review/use-review'
+import type { Snapshot, WriteProgress } from '../review/use-review'
 import { intersects } from './geometry'
 import type { Bounds, CanvasObject } from './model'
 import { boardReviewHeaders, local, shared } from './share'
@@ -64,6 +64,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   neighbors: Bounds[]
   commentRequest?: string
   reviewPanel: {
+    onWrite: WriteProgress
     open: boolean
     request?: { thread: string, nonce: string }
     overlay: HTMLDivElement | null
@@ -92,7 +93,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const focusButton = useRef<HTMLButtonElement>(null)
   const actionMenu = useRef<HTMLButtonElement>(null)
   const observations = useRef<((data: unknown) => void) | null>(null)
-  const headers = useCallback(() => boardReviewHeaders(object.review ?? ''), [object.review])
+  const headers = useCallback(() => boardReviewHeaders(boardId, object.review ?? ''), [boardId, object.review])
   const authorized = !local || !!headers().Authorization
   const inView = !focusMode && clipped !== null && intersects(clipped ?? bounds, viewport)
   const showPreview = capture || active || visited || inView
@@ -202,7 +203,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
     <div className="canvas-artifact-clip" style={clipped ? { left, top, width: clipped.w, height: clipped.h, overflow: 'hidden' } : undefined}>
       <div className="canvas-artifact-viewport" style={clipped ? { left: -left, top: -top, width: bounds.w, height: bounds.h } : undefined}>
         {showPreview && <ReviewSurface state={state} onObserve={observations} embedded={{
-          id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
+          onWrite: reviewPanel.onWrite, boardId, id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
           commentRequest, scale, onSendReview, agentRequest, reviewRequestStatus,
           showPins: !capture && (!focusMode || active), panelOpen: reviewPanel.open, threadRequest: reviewPanel.request,
           overlay: reviewPanel.overlay, panelRight, onOpenPanel: reviewPanel.onOpen, onClosePanel: reviewPanel.onClose, onReveal: reviewPanel.onReveal,

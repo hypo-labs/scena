@@ -6,13 +6,15 @@ export type Point = { x: number, y: number }
 export type Bounds = Point & { w: number, h: number }
 export type Camera = Point & { zoom: number }
 
-export const kinds = ['artifact', 'image', 'frame', 'note', 'text', 'draw', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'thread'] as const
+export const kinds = ['artifact', 'canvas', 'image', 'frame', 'note', 'text', 'draw', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'thread'] as const
 export type Kind = typeof kinds[number]
 export type Message = { agent?: boolean, deleted?: boolean, id?: string, name: string, text: string }
 export type CanvasObject = Bounds & {
   id: string
   kind: Kind
   review?: string
+  board?: string
+  cover?: true
   image?: string
   text?: string
   points?: [number, number][]
@@ -52,6 +54,7 @@ export type Board = {
   context_key: string
   screenshots: string[]
   manage_access?: boolean
+  cover_locked?: boolean
   discussion_access?: Record<string, { thread: boolean, messages: number[] }>
   objects: CanvasObject[]
   presence: Presence[]
@@ -62,7 +65,7 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function validCamera(value: unknown): value is Camera {
+export function validCamera(value: unknown): value is Camera {
   return isRecord(value) && finite(value.x) && finite(value.y) && finite(value.zoom) && value.zoom > 0
 }
 
@@ -75,12 +78,18 @@ function message(value: unknown): value is Message {
     (value.id === undefined || typeof value.id === 'string')
 }
 
+export function validBoardId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
+}
+
 function validObject(value: unknown): value is CanvasObject {
   return isRecord(value) && typeof value.id === 'string' && kinds.some(kind => kind === value.kind) &&
     finite(value.x) && finite(value.y) && finite(value.w) && finite(value.h) && value.w >= 0 && value.h >= 0 &&
     [value.review, value.text, value.color, value.from, value.to, value.anchor, value.frame, value.group, value.revision]
       .every(item => item === undefined || typeof item === 'string') &&
     (value.kind === 'image' ? typeof value.image === 'string' && /^[0-9a-f]{64}$/.test(value.image) : value.image === undefined) &&
+    (value.kind === 'canvas' ? validBoardId(value.board) : value.board === undefined) &&
+    (value.cover === undefined || value.kind === 'artifact' && value.cover === true) &&
     (value.filled === undefined || typeof value.filled === 'boolean') &&
     (value.dashed === undefined || typeof value.dashed === 'boolean') &&
     (value.stroke === undefined || finite(value.stroke)) && (value.font_size === undefined || finite(value.font_size)) &&
@@ -102,6 +111,7 @@ export function validPresence(value: unknown): value is Presence {
 
 export function validBoard(value: unknown): value is Board {
   return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
+    (value.cover_locked === undefined || typeof value.cover_locked === 'boolean') &&
     typeof value.context_key === 'string' && Array.isArray(value.screenshots) &&
     finite(value.version) && validRole(value.role) && (value.manage_access === undefined || typeof value.manage_access === 'boolean') && Array.isArray(value.objects) && value.objects.every(validObject) &&
     Array.isArray(value.presence) && value.presence.every(validPresence)

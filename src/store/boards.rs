@@ -29,6 +29,8 @@ pub(crate) struct Snapshot {
     pub(crate) organization_id: Option<String>,
     pub(crate) role: ArtifactRole,
     pub(crate) manage_access: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    cover_locked: bool,
     pub(crate) objects: Vec<Object>,
     pub(crate) context_key: String,
     pub(crate) screenshots: Vec<String>,
@@ -72,6 +74,10 @@ pub(crate) struct Object {
     h: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) review: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cover: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    board: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,6 +116,7 @@ pub(crate) struct Object {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
     Artifact,
+    Canvas,
     Image,
     Frame,
     Note,
@@ -164,6 +171,8 @@ impl Object {
 
     fn valid(&self) -> bool {
         if !identifier(&self.id)
+            || self.board.is_some() != (self.kind == Kind::Canvas)
+            || (self.cover && self.kind != Kind::Artifact)
             || ![self.x, self.y, self.w, self.h].into_iter().all(coordinate)
             || self.w < 0.0
             || self.h < 0.0
@@ -436,7 +445,7 @@ pub(crate) async fn visible_object_ids(
     principal: Option<&Principal>,
     board: &str,
 ) -> Result<HashSet<String>> {
-    if principal.is_none() {
+    let Some(principal) = principal else {
         return Ok(
             sqlx::query_scalar("SELECT id FROM board_objects WHERE board_id=$1")
                 .bind(board)
@@ -445,44 +454,52 @@ pub(crate) async fn visible_object_ids(
                 .into_iter()
                 .collect(),
         );
-    }
-    // Presence needs visibility metadata only, including transitive dependencies.
+    };
+    // Presence and covers only need visibility metadata. A live human can view
+    // a review with any account grant. Check all placements in one query.
+    access::human(conn, principal).await?;
     // Skip deserializing geometry, images and discussion messages on this path.
     #[derive(sqlx::FromRow)]
     struct Row {
         id: String,
-        review: Option<String>,
+        hidden: crate::store::backend::Flag,
         anchor: Option<String>,
         frame: Option<String>,
         from_id: Option<String>,
         to_id: Option<String>,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, json_extract(object, '$.review') AS review,
+        "SELECT id, (json_extract(object, '$.review') IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM artifact_account_grants g
+                WHERE g.review=json_extract(o.object, '$.review') AND g.user_id=$2
+            )) AS hidden,
             json_extract(object, '$.anchor') AS anchor, json_extract(object, '$.frame') AS frame,
             json_extract(object, '$.from') AS from_id, json_extract(object, '$.to') AS to_id
-         FROM board_objects WHERE board_id=$1",
+         FROM board_objects o WHERE board_id=$1",
     )
     .bind(board)
-    .fetch_all(&mut *conn)
+    .bind(&principal.user_id)
+    .fetch_all(conn)
     .await?;
-    visible_ids(
-        conn,
-        principal,
-        rows.iter()
-            .map(|row| ObjectAccess {
-                id: &row.id,
-                review: row.review.as_deref(),
-                links: [
-                    row.anchor.as_deref(),
-                    row.frame.as_deref(),
-                    row.from_id.as_deref(),
-                    row.to_id.as_deref(),
-                ],
-            })
-            .collect(),
-    )
-    .await
+    let hidden = rows
+        .iter()
+        .filter(|row| row.hidden.0)
+        .map(|row| row.id.as_str())
+        .collect();
+    let objects = rows
+        .iter()
+        .map(|row| ObjectAccess {
+            id: &row.id,
+            review: None,
+            links: [
+                row.anchor.as_deref(),
+                row.frame.as_deref(),
+                row.from_id.as_deref(),
+                row.to_id.as_deref(),
+            ],
+        })
+        .collect();
+    Ok(visible_dependencies(objects, hidden))
 }
 
 async fn visible_ids(
@@ -516,6 +533,13 @@ async fn visible_ids(
             }
         }
     }
+    Ok(visible_dependencies(objects, hidden))
+}
+
+fn visible_dependencies<'a>(
+    objects: Vec<ObjectAccess<'a>>,
+    mut hidden: HashSet<&'a str>,
+) -> HashSet<String> {
     loop {
         let previous = hidden.len();
         for object in &objects {
@@ -532,11 +556,56 @@ async fn visible_ids(
             break;
         }
     }
-    Ok(objects
-        .iter()
+    objects
+        .into_iter()
         .filter(|object| !hidden.contains(object.id))
         .map(|object| object.id.to_owned())
-        .collect())
+        .collect()
+}
+
+#[derive(Serialize)]
+pub(crate) struct Cover {
+    title: String,
+    review: Option<String>,
+    revision: Option<String>,
+}
+
+pub(crate) async fn cover(
+    conn: &mut AnyConnection,
+    principal: Option<&Principal>,
+    id: &str,
+) -> Result<Cover> {
+    authorize(conn, principal, id).await?;
+    let title = sqlx::query_scalar("SELECT title FROM boards WHERE id=$1")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await?;
+    // Apply the same transitive visibility rules as the board, without loading
+    // its discussions, geometry or nested boards. Only true flags are stored.
+    let visible = if principal.is_some() {
+        Some(visible_object_ids(conn, principal, id).await?)
+    } else {
+        None
+    };
+    let candidates: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT o.id, r.review, r.revision FROM board_objects o
+         JOIN registrations r ON r.review=json_extract(o.object,'$.review')
+         WHERE o.board_id=$1 AND json_extract(o.object,'$.kind')='artifact'
+         ORDER BY (json_extract(o.object,'$.cover') IS NOT NULL) DESC, o.rowid",
+    )
+    .bind(id)
+    .fetch_all(conn)
+    .await?;
+    let (review, revision) = candidates
+        .into_iter()
+        .find(|(id, _, _)| visible.as_ref().is_none_or(|ids| ids.contains(id)))
+        .map(|(_, review, revision)| (review, revision))
+        .unzip();
+    Ok(Cover {
+        title,
+        review,
+        revision,
+    })
 }
 
 pub(crate) async fn snapshot(
@@ -552,6 +621,10 @@ pub(crate) async fn snapshot(
             .await?;
     let objects = objects(conn, id).await?;
     let visible = visible_objects(conn, principal, &objects).await?;
+    let cover_locked = access.role == ArtifactRole::Editor
+        && objects
+            .iter()
+            .any(|object| object.cover && !visible.contains(&object.id));
     let objects: Vec<_> = objects
         .into_iter()
         .filter(|object| visible.contains(&object.id))
@@ -590,6 +663,7 @@ pub(crate) async fn snapshot(
         organization_id,
         role: access.role,
         manage_access: access.manage,
+        cover_locked,
         objects,
         context_key,
         screenshots,
@@ -597,6 +671,9 @@ pub(crate) async fn snapshot(
 }
 
 fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
+    if objects.values().filter(|object| object.cover).count() > 1 {
+        return Err(StoreError::Invalid);
+    }
     fn visit<'a>(
         id: &'a str,
         objects: &HashMap<&str, &'a Object>,
@@ -628,6 +705,35 @@ fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
     let mut finished = HashSet::new();
     for id in objects.keys() {
         visit(id, objects, &mut visiting, &mut finished)?;
+    }
+    Ok(())
+}
+
+// Writes are serialized. Each new edge must leave the parent unreachable
+// from the child, including through boards the editor cannot read.
+async fn validate_child(
+    conn: &mut AnyConnection,
+    principal: Option<&Principal>,
+    parent: &str,
+    child: Uuid,
+) -> Result<()> {
+    let child = child.to_string();
+    authorize(conn, principal, &child).await?;
+    let cycle = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+        "WITH RECURSIVE reachable(id) AS (
+            SELECT CAST($1 AS TEXT)
+            UNION
+            SELECT json_extract(o.object,'$.board') FROM board_objects o
+            JOIN reachable r ON r.id=o.board_id
+            WHERE json_extract(o.object,'$.board') IS NOT NULL
+        ) SELECT EXISTS(SELECT 1 FROM reachable WHERE id=$2)",
+    )
+    .bind(child)
+    .bind(parent)
+    .fetch_one(conn)
+    .await?;
+    if cycle.0 {
+        return Err(StoreError::Invalid);
     }
     Ok(())
 }
@@ -716,6 +822,10 @@ pub(crate) async fn mutate(
         .values()
         .filter_map(|object| object.review.as_deref())
         .collect();
+    let existing_children: HashSet<_> = previous
+        .values()
+        .filter_map(|object| object.board)
+        .collect();
     let mut accessible = visible;
     accessible.extend(mutation.put.iter().map(|object| object.id.clone()));
     let name = if let Some(principal) = principal {
@@ -728,10 +838,22 @@ pub(crate) async fn mutate(
     } else {
         None
     };
+    let mut checked_children = HashSet::new();
     for object in &mut mutation.put {
         let before = previous.get(object.id.as_str()).copied();
         if before.is_some_and(|before| before.kind != object.kind) {
             return Err(StoreError::Invalid);
+        }
+        if let Some(child) = object.board
+            && before.and_then(|item| item.board) != Some(child)
+        {
+            if shared_role.is_some() {
+                if !existing_children.contains(&child) {
+                    return Err(StoreError::Forbidden);
+                }
+            } else if checked_children.insert(child) {
+                validate_child(conn, principal, id, child).await?;
+            }
         }
         if object
             .references()
@@ -803,7 +925,8 @@ pub(crate) async fn mutate(
             .values()
             .filter_map(|object| object.review.as_deref())
             .collect();
-        if !existing_reviews.is_subset(&retained) {
+        let children: HashSet<_> = after.values().filter_map(|object| object.board).collect();
+        if !existing_reviews.is_subset(&retained) || !existing_children.is_subset(&children) {
             return Err(StoreError::Forbidden);
         }
     }
@@ -1109,6 +1232,83 @@ mod tests {
         let mut line = object("line", "line");
         line.image = Some("a9".repeat(32));
         assert!(!line.valid());
+    }
+
+    #[tokio::test]
+    async fn canvas_edges_check_the_complete_graph_and_scoped_editors_cannot_retarget_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let input = |title| serde_json::from_value(json!({"title":title})).unwrap();
+        let a = create(&mut tx, None, input("A")).await.unwrap();
+        let b = create(&mut tx, None, input("B")).await.unwrap();
+        let c = create(&mut tx, None, input("C")).await.unwrap();
+        let put = |version, board: &str| {
+            serde_json::from_value(json!({"version":version,"put":[{
+                "id":"nested","kind":"canvas","x":version,"y":10,"w":100,"h":80,"board":board
+            }]}))
+            .unwrap()
+        };
+        let shared = Some(ArtifactRole::Editor);
+        assert!(matches!(
+            mutate(&mut tx, None, &a.id, put(1, &b.id), shared).await,
+            Err(StoreError::Forbidden)
+        ));
+        mutate(&mut tx, None, &a.id, put(1, &b.id), None)
+            .await
+            .unwrap();
+        mutate(&mut tx, None, &b.id, put(1, &c.id), None)
+            .await
+            .unwrap();
+        for child in [&a.id, &b.id, &c.id] {
+            assert!(matches!(
+                mutate(&mut tx, None, &c.id, put(1, child), None).await,
+                Err(StoreError::Invalid)
+            ));
+        }
+        assert!(matches!(
+            mutate(&mut tx, None, &a.id, put(2, &c.id), shared).await,
+            Err(StoreError::Forbidden)
+        ));
+        mutate(&mut tx, None, &a.id, put(2, &b.id), shared)
+            .await
+            .unwrap();
+        assert!(matches!(
+            mutate(
+                &mut tx,
+                None,
+                &c.id,
+                put(1, &Uuid::new_v4().to_string()),
+                None
+            )
+            .await,
+            Err(StoreError::NotFound)
+        ));
+        let remove = |version| {
+            serde_json::from_value(json!({"version":version,"remove":["nested"]})).unwrap()
+        };
+        assert!(matches!(
+            mutate(&mut tx, None, &a.id, remove(3), shared).await,
+            Err(StoreError::Forbidden)
+        ));
+        let mut copy: Mutation = put(3, &b.id);
+        copy.put[0].id = "copy".into();
+        mutate(&mut tx, None, &a.id, copy, shared).await.unwrap();
+        mutate(&mut tx, None, &a.id, remove(4), shared)
+            .await
+            .unwrap();
+        mutate(&mut tx, None, &a.id, put(5, &b.id), shared)
+            .await
+            .unwrap();
+        let mut invalid = object("note", "note");
+        invalid.board = Some(Uuid::new_v4());
+        assert!(!invalid.valid());
+        invalid.board = None;
+        invalid.cover = true;
+        assert!(!invalid.valid());
+        assert!(!object("card", "canvas").valid());
     }
 
     #[tokio::test]

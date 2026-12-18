@@ -132,7 +132,8 @@ function draftMove(gesture: Extract<Gesture, { kind: 'move' | 'resize' }>, end: 
   const dy = end.y - gesture.start.y
   if (gesture.kind === 'resize') {
     const { object } = gesture
-    const minimum = object.kind === 'artifact' ? [180, 100] as const : object.kind === 'frame' ? [48, 40] as const : [32, 28] as const
+    const minimum = object.kind === 'artifact' || object.kind === 'canvas' ? [180, 100] as const :
+      object.kind === 'frame' ? [48, 40] as const : [32, 28] as const
     return [{ ...object, w: Math.max(minimum[0], object.w + dx), h: Math.max(minimum[1], object.h + dy) }]
   }
   return gesture.objects.map(object => ({ ...object, x: object.x + dx, y: object.y + dy }))
@@ -216,7 +217,7 @@ export function useCanvasGestures(options: GestureOptions) {
       const y = previous.y + (point.y - previous.y) * step / steps
       const target = document.elementFromPoint(x, y)
       const object = target?.closest('[data-ui]') ? undefined : targetObject(target)
-      if (object && !['artifact', 'frame', 'thread'].includes(object.kind)) active.ids.add(object.id)
+      if (object && !['artifact', 'canvas', 'frame', 'thread'].includes(object.kind)) active.ids.add(object.id)
     }
     active.point = point
     if (size !== active.ids.size) setEraseDraft([...active.ids])
@@ -227,9 +228,11 @@ export function useCanvasGestures(options: GestureOptions) {
     let object = target
     while (object && !seen.has(object.id)) {
       seen.add(object.id)
-      if (object.kind === 'artifact') {
+      if (object.kind === 'artifact' || object.kind === 'canvas') {
         const bounds = worldBounds(object, objects)
-        if (intersects(bounds, { ...point, w: 0, h: 0 })) return { id: object.id, point: bounds, revision: revision(object.id) }
+        if (intersects(bounds, { ...point, w: 0, h: 0 })) {
+          return { id: object.id, point: bounds, revision: object.kind === 'artifact' ? revision(object.id) : undefined }
+        }
         return
       }
       object = object.anchor ? objects.get(object.anchor) : undefined

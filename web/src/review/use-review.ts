@@ -162,6 +162,7 @@ export const canWrite = guest || hosted || !!authority
 export const readOnly = !canWrite && document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'tailnet'
 export const legacyLocalRetry = standalone && !hosted && !guest && mode !== 'tailnet' && !!authority
 
+export type WriteProgress = (state: 'pending' | 'saved' | 'failed') => void
 export type ReviewWriter = (path: string, payload?: object) => Promise<Response>
 export type SubmissionWriter = (scope: string, payload: object) => Promise<Response>
 

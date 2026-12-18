@@ -4,61 +4,83 @@ import { isRecord } from '../preview/preview-protocol'
 import { ConversationMessage, DeleteConfirmation, MessageActions, ResolutionStatus, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
 import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
+import { validBoardId } from './model'
 import type { Board, CanvasObject } from './model'
 import { receiptsForThread, RequestProgress, UnlinkedRequests } from './send-to-agent'
 import type { useAgentReceipts } from './send-to-agent'
 import type { Thread } from '../review/use-review'
 
-export type ReviewChoice = { review: string, title: string }
+export type CardChoice = { kind: 'artifact', review: string, title: string } | { kind: 'canvas', board: string, title: string }
 
-export function ArtifactPicker({ onAttach, onClose }: { onAttach: (review: ReviewChoice) => void, onClose: () => void }) {
-  const [reviews, setReviews] = useState<ReviewChoice[]>()
+export function ArtifactPicker({ board, onAttach, onClose }: {
+  board: string, onAttach: (choice: CardChoice) => void, onClose: () => void
+}) {
+  const [canvases, setCanvases] = useState(false)
+  const [choices, setChoices] = useState<CardChoice[]>()
+  const label = canvases ? 'canvases' : 'artifacts'
+  const title = canvases ? 'Add a canvas' : 'Add an artifact'
   const [query, setQuery] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState(false)
+  function switchList(next: boolean) {
+    if (next === canvases) return
+    setChoices(undefined)
+    setError(false)
+    setQuery('')
+    setCanvases(next)
+  }
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
       try {
-        const response = await fetch('/api/reviews', { cache: 'no-store',
+        const response = await fetch(canvases ? '/api/boards' : '/api/reviews', { cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) })
-        if (!response.ok) throw Error('Could not load artifacts')
+        if (!response.ok) throw Error()
         const data: unknown = await response.json()
-        if (!Array.isArray(data)) throw Error('Could not load artifacts')
-        setReviews(data.flatMap(row => isRecord(row) && typeof row.review === 'string' && typeof row.title === 'string'
-          ? [{ review: row.review, title: row.title }] : []))
+        if (!Array.isArray(data)) throw Error()
+        if (controller.signal.aborted) return
+        setChoices(data.flatMap<CardChoice>(row => {
+          if (!isRecord(row) || typeof row.title !== 'string') return []
+          if (canvases) return validBoardId(row.id) && row.id !== board
+            ? [{ kind: 'canvas', board: row.id, title: row.title }] : []
+          return typeof row.review === 'string' ? [{ kind: 'artifact', review: row.review, title: row.title }] : []
+        }))
       } catch {
         if (!controller.signal.aborted) setError(true)
       }
     })()
     return () => controller.abort()
-  }, [attempt])
-  const matches = reviews?.filter(review => review.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-  return <section className={drawerClass + ' canvas-picker'} aria-label="Add an artifact"
+  }, [attempt, board, canvases])
+  const matches = choices?.filter(choice => choice.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+  return <section className={drawerClass + ' canvas-picker'} aria-label={title}
     onKeyDown={event => closeOnEscape(event, onClose)}>
     <header className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1">
-      <h2 className="inbox-heading m-0 flex-1">Add an artifact</h2>
+      <h2 className="inbox-heading m-0 flex-1">{title}</h2>
       <IconButton icon="close" label="Close artifact picker" onClick={onClose} />
     </header>
     <div className="px-[var(--drawer-gutter)]">
-      <PanelSearch ref={search} autoFocus label="Search artifacts" value={query} onChange={setQuery} />
+      <div className="mb-2 flex gap-3 border-b border-border">
+        <ReviewButton className="inbox-filter" aria-pressed={!canvases} onClick={() => switchList(false)}>Artifacts</ReviewButton>
+        <ReviewButton className="inbox-filter" aria-pressed={canvases} onClick={() => switchList(true)}>Canvases</ReviewButton>
+      </div>
+      <PanelSearch ref={search} autoFocus label={'Search ' + label} value={query} onChange={setQuery} />
     </div>
     <div className={drawerScroll + ' text-muted'}>
       {error ? <>
-        <p role="alert" className="text-[var(--margin-rust)]">Could not load artifacts.</p>
+        <p role="alert" className="text-[var(--margin-rust)]">Could not load {label}.</p>
         <ReviewButton onClick={() => {
           search.current?.focus()
           setError(false)
           setAttempt(value => value + 1)
         }}>Try again</ReviewButton>
       </> :
-        !reviews ? <p role="status">Loading artifacts…</p> :
-          !reviews.length ? <p>Open or publish an HTML artifact in Scena first.</p> :
-            !matches?.length ? <p>No matching artifacts.</p> :
-              <ul className="m-0 list-none p-0">{matches.map(review => <li key={review.review}>
-                <ReviewButton className="flex w-full items-center gap-2 text-left text-sm" onClick={() => onAttach(review)}>
-                  <Icon name="file" /><span className="line-clamp-2">{review.title}</span>
+        !choices ? <p role="status">Loading {label}…</p> :
+          !choices.length ? <p>{canvases ? 'No other canvases available.' : 'Open or publish an HTML artifact in Scena first.'}</p> :
+            !matches?.length ? <p>No matching {label}.</p> :
+              <ul className="m-0 list-none p-0">{matches.map(choice => <li key={choice.kind === 'canvas' ? choice.board : choice.review}>
+                <ReviewButton className="flex w-full items-center gap-2 text-left text-sm" onClick={() => onAttach(choice)}>
+                  <Icon name={choice.kind === 'canvas' ? 'gallery' : 'file'} /><span className="line-clamp-2">{choice.title}</span>
                 </ReviewButton>
               </li>)}</ul>}
     </div>

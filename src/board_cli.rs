@@ -120,6 +120,29 @@ pub(crate) enum BoardCommand {
         #[command(flatten)]
         change: Change,
     },
+    /// Place a link to another board on this server.
+    Nest {
+        board: Uuid,
+        child: Uuid,
+        #[command(flatten)]
+        position: Position,
+        #[arg(long, default_value_t = 520.0, value_parser = positive_number)]
+        width: f64,
+        #[arg(long, default_value_t = 364.0, value_parser = positive_number)]
+        height: f64,
+        #[command(flatten)]
+        change: Change,
+    },
+    /// Choose a cover by artifact placement ID, or reset to the first artifact.
+    Cover {
+        board: Uuid,
+        #[arg(required_unless_present = "reset")]
+        object: Option<String>,
+        #[arg(long, conflicts_with = "object")]
+        reset: bool,
+        #[command(flatten)]
+        change: Change,
+    },
     /// Add a note at a position on the board.
     Note {
         board: Uuid,
@@ -715,6 +738,52 @@ impl BoardCommand {
                 item["review"] = json!(review);
                 client.add_object(board, version, item).await?
             }
+            Self::Nest {
+                board,
+                child,
+                position,
+                width,
+                height,
+                change,
+            } => {
+                let version = expected_version(&client.read(board).await?, &change)?;
+                let mut item = new_object("canvas", position.x, position.y, width, height);
+                item["board"] = json!(child);
+                client.add_object(board, version, item).await?
+            }
+            Self::Cover {
+                board,
+                object,
+                change,
+                ..
+            } => {
+                let snapshot = client.read(board).await?;
+                let version = expected_version(&snapshot, &change)?;
+                ensure!(
+                    snapshot["cover_locked"] != true,
+                    "you need access to the current cover to change it"
+                );
+                if let Some(id) = &object {
+                    ensure!(
+                        find_object(&snapshot, id)?["kind"] == "artifact",
+                        "choose an HTML artifact placement on this board"
+                    );
+                }
+                let mut put = Vec::new();
+                for item in objects(&snapshot)? {
+                    let selected = object.as_deref() == item["id"].as_str();
+                    if selected != (item["cover"] == true) {
+                        let mut item = item.clone();
+                        item["cover"] = json!(selected);
+                        put.push(item);
+                    }
+                }
+                if put.is_empty() {
+                    snapshot
+                } else {
+                    client.edit(board, version, put, vec![]).await?
+                }
+            }
             Self::Note {
                 board,
                 text,
@@ -965,6 +1034,10 @@ async fn publish(
         .as_str()
         .context("missing title in local board")?;
     let mut objects = objects(&snapshot)?.to_vec();
+    ensure!(
+        !objects.iter().any(|object| object["kind"] == "canvas"),
+        "nested canvases link to this server. Publish the boards separately and link them on the destination"
+    );
     let mut images = HashMap::new();
     for digest in objects.iter().filter_map(|item| item["image"].as_str()) {
         if !images.contains_key(digest) {

@@ -1846,6 +1846,114 @@ async fn board_roles_and_artifact_reference_access_are_independent() {
 }
 
 #[tokio::test]
+async fn canvas_covers_use_only_direct_artifacts_the_reader_can_view() {
+    use crate::store::boards;
+    async fn cover(tx: &mut Tx, reader: &Principal, id: &str) -> Value {
+        serde_json::to_value(boards::cover(tx, Some(reader), id).await.unwrap()).unwrap()
+    }
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let (other, rev, _, _, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.owner,
+        f.store
+            .prepare_revision(doc("shared"), None, None)
+            .await
+            .unwrap(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    grant(&mut tx, &other, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    let create = |title, objects: Vec<Value>| {
+        serde_json::from_value(json!({"title":title,"objects":objects})).unwrap()
+    };
+    let first = json!({"id":"z","kind":"artifact","x":1,"y":2,"w":80,"h":60,"review":other});
+    let chosen =
+        json!({"id":"a","kind":"artifact","x":3,"y":4,"w":80,"h":60,"review":f.id,"cover":true});
+    let child = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        create("Child", vec![first.clone(), chosen.clone()]),
+    )
+    .await
+    .unwrap();
+    let card = json!({"id":"nested","kind":"canvas","x":1,"y":2,"w":80,"h":60,"board":child.id});
+    let parent = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        create("Parent", vec![card.clone()]),
+    )
+    .await
+    .unwrap();
+    let grant_member =
+        |role| serde_json::from_value(json!({"user_id":"member","role":role})).unwrap();
+    boards::update_grant(&mut tx, &f.owner, &parent.id, grant_member("editor"))
+        .await
+        .unwrap();
+    assert_eq!(
+        cover(&mut tx, &f.owner, &parent.id).await,
+        json!({"title":"Parent","review":null,"revision":null})
+    );
+    assert!(matches!(
+        boards::cover(&mut tx, Some(&f.member), &child.id).await,
+        Err(StoreError::NotFound)
+    ));
+    let mut duplicate = card;
+    duplicate["id"] = json!("copy");
+    let edit = serde_json::from_value(json!({"version":parent.version,"put":[duplicate]})).unwrap();
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.member), &parent.id, edit, None).await,
+        Err(StoreError::NotFound)
+    ));
+    boards::update_grant(&mut tx, &f.owner, &child.id, grant_member("viewer"))
+        .await
+        .unwrap();
+    assert_eq!(
+        cover(&mut tx, &f.owner, &child.id).await,
+        json!({"title":"Child","review":f.id,"revision":f.rev})
+    );
+    let fallback = json!({"title":"Child","review":other,"revision":rev});
+    assert_eq!(cover(&mut tx, &f.member, &child.id).await, fallback);
+    boards::update_grant(&mut tx, &f.owner, &child.id, grant_member("editor"))
+        .await
+        .unwrap();
+    let restricted = boards::snapshot(&mut tx, Some(&f.member), &child.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(restricted).unwrap()["cover_locked"],
+        true
+    );
+    let mut conflict = first;
+    conflict["cover"] = json!(true);
+    let edit = serde_json::from_value(json!({"version":child.version,"put":[conflict]})).unwrap();
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.owner), &child.id, edit, None).await,
+        Err(StoreError::Invalid)
+    ));
+    let mut cleared = chosen;
+    cleared.as_object_mut().unwrap().remove("cover");
+    let edit = serde_json::from_value(json!({"version":child.version,"put":[cleared]})).unwrap();
+    let saved = boards::mutate(&mut tx, Some(&f.owner), &child.id, edit, None)
+        .await
+        .unwrap();
+    // z was inserted before a. A later upsert keeps this order.
+    assert_eq!(cover(&mut tx, &f.owner, &child.id).await, fallback);
+    let remove =
+        serde_json::from_value(json!({"version":saved.summary.version,"remove":["z"]})).unwrap();
+    boards::mutate(&mut tx, Some(&f.owner), &child.id, remove, None)
+        .await
+        .unwrap();
+    assert_eq!(cover(&mut tx, &f.owner, &child.id).await["review"], f.id);
+}
+
+#[tokio::test]
 async fn board_event_stream_requires_current_access() {
     let f = Fixture::new().await;
     let http = Http::start(&f).await;

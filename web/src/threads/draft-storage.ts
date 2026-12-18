@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 export const commentLimit = 8192
 
 export function useDraft<T>(name: string, parse: (value: unknown) => T, initial: T, persist = true) {
-  const key = 'scena/drafts/' + location.pathname + '/' + name
+  const key = 'scena/drafts/' + name
   const [value, setValue] = useState(() => {
     if (!persist) return initial
     try { return parse(JSON.parse(sessionStorage.getItem(key) ?? 'null')) }

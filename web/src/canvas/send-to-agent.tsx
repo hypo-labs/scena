@@ -91,7 +91,7 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
 }
 
 const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
-const requestUnavailable = () => local && !boardReviewHeaders().Authorization
+const requestUnavailable = (board?: Board) => local && (!board || !boardReviewHeaders(board.id).Authorization)
 
 export function RequestProgress({ receipt }: { receipt: Receipt }) {
   const [label, Symbol] = progress[receipt.status]
@@ -131,7 +131,7 @@ export function useAgentReceipts(board: Board | undefined, enabled: boolean, ref
   const [state, setState] = useState<{ board: string, receipts?: Receipt[], error: boolean }>()
   const boardId = board?.id
   const canRead = !!board && (!shared || board.role !== 'viewer')
-  const needsLauncher = requestUnavailable()
+  const needsLauncher = requestUnavailable(board)
   useEffect(() => {
     if (!boardId || !enabled || !canRead || needsLauncher) return
     const id = boardId
@@ -140,7 +140,7 @@ export function useAgentReceipts(board: Board | undefined, enabled: boolean, ref
     async function refresh() {
       try {
         const response = await fetch(requestApi(id) + (shared ? '/mine' : ''), {
-          headers: { ...boardReviewHeaders(), ...(shared && authorHeaders()) }, cache: 'no-store',
+          headers: { ...boardReviewHeaders(id), ...(shared && authorHeaders()) }, cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         })
         if (!response.ok) {
@@ -281,6 +281,19 @@ export function RegionPicker({ view, cancel, choose }: {
   </div>
 }
 
+export function requestReadiness({ context, observed, feedback }: AgentDraft, objects: Map<string, CanvasObject>,
+  previews: Record<string, ArtifactStatus>) {
+  const { selection, context_key } = context
+  const missing = selection.some(id => !objects.has(id))
+  const stale = !context_key || feedback?.kind === 'stale' || observed?.revisions.some(([id, revision]) =>
+    [context.previews[id], previews[id]].some(preview => preview?.displayedRevision && preview.displayedRevision !== revision))
+  const previewReady = observed?.revisions.every(([id, revision]) =>
+    previews[id]?.phase === 'deferred' && !previews[id]?.displayedRevision ||
+    previews[id]?.phase === 'ready' && previews[id]?.revision === revision)
+  const previewUnavailable = observed?.revisions.some(([id]) => previews[id]?.phase === 'unavailable')
+  return { missing, stale, previewReady, previewUnavailable, blocked: !!(missing || stale || previewUnavailable || feedback) }
+}
+
 export function AgentRequest({ board, session, author, post, draft, update, objects, previews, pending, people, reviewSource,
   automatic, publicContext, onClose, onSent, onWorking, onConflict }: {
   author: string
@@ -307,15 +320,9 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const destination = session ? 'My account queue' : shared ? 'Owner’s board queue' : 'Board queue'
   const unavailable = !!target && !receiver
   const retry = feedback?.kind === 'retry'
-  const missing = selection.some(id => !objects.has(id))
-  const needsLauncher = requestUnavailable()
+  const { missing, stale, previewReady, previewUnavailable } = requestReadiness(draft, objects, previews)
+  const needsLauncher = requestUnavailable(board)
   const delivery = !post || !!draft.sendToAgent
-  const stale = !context_key || feedback?.kind === 'stale' || observed?.revisions.some(([id, revision]) =>
-    [context.previews[id], previews[id]].some(preview => preview?.displayedRevision && preview.displayedRevision !== revision))
-  const previewReady = observed?.revisions.every(([id, revision]) =>
-    previews[id]?.phase === 'deferred' && !previews[id]?.displayedRevision ||
-    previews[id]?.phase === 'ready' && previews[id]?.revision === revision)
-  const previewUnavailable = observed?.revisions.some(([id]) => previews[id]?.phase === 'unavailable')
   const checking = delivery && !!context_key && !needsLauncher && !missing && !pending && !feedback && !observed
   const validComment = !post || !!message.trim() && message.length <= 1000
   const canSend = validComment && !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))
@@ -332,7 +339,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
     async function check() {
       try {
         const response = await fetch(requestApi(board.id) + '/context', {
-          method: 'POST', headers: { ...boardReviewHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+          method: 'POST', headers: { ...boardReviewHeaders(board.id), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
           body: JSON.stringify({ selection, region, version, context_key }),
         })
@@ -381,7 +388,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
     update({ ...draft, attempt: payload, feedback: unconfirmed })
     try {
       const response = await fetch(requestApi(board.id), {
-        method: 'POST', headers: { ...boardReviewHeaders(), ...authorHeaders(), 'Content-Type': 'application/json',
+        method: 'POST', headers: { ...boardReviewHeaders(board.id), ...authorHeaders(), 'Content-Type': 'application/json',
           ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
         signal: AbortSignal.timeout(12000), body: JSON.stringify(payload),
       })

@@ -15,11 +15,11 @@ const connectedPollDelay = 8000
 const retryDelay = 2200
 const historyLimit = 60
 
-function localWrite(path: string, payload: object, signal?: AbortSignal) {
+function localWrite(id: string, path: string, payload: object, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(5000)
   return fetch(path, {
     method: 'POST',
-    headers: { ...boardReviewHeaders(), ...authorHeaders(), 'Content-Type': 'application/json' },
+    headers: { ...boardReviewHeaders(id), ...authorHeaders(), 'Content-Type': 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     body: JSON.stringify(payload),
   })
@@ -31,7 +31,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   const [{ board, savedImages }, setSnapshot] = useState<{ board?: Board, savedImages: Set<string> }>(() => ({ savedImages: new Set() }))
   const [participants, setParticipants] = useState<Presence[]>([])
   const [online, setOnline] = useState(true)
-  const drafts = useBoardDrafts(draftStorageKey(session?.user.id))
+  const drafts = useBoardDrafts(draftStorageKey(id, session?.user.id))
   const [notice, setNotice] = useState('')
   const [access, setAccess] = useState('')
   const [pending, setPending] = useState(false)
@@ -59,7 +59,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   }
 
   function write(path: string, payload: object, signal?: AbortSignal) {
-    return session ? hostedWrite(path, session, payload, 'POST', signal) : localWrite(path, payload, signal)
+    return session ? hostedWrite(path, session, payload, 'POST', signal) : localWrite(id, path, payload, signal)
   }
 
   useEffect(() => {
@@ -105,7 +105,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       presenceStarted = performance.now()
       try {
         const response = await fetch(api + '/presence', {
-          headers: shareHeaders(), cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+          headers: shareHeaders(id), cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
         })
         if ([401, 403, 404].includes(response.status)) {
           if (!signal.aborted) {
@@ -142,7 +142,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
 
     async function snapshot() {
-      const response = await fetch(api, { headers: { ...boardReviewHeaders(), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
+      const response = await fetch(api, { headers: { ...boardReviewHeaders(id), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
       if (signal.aborted) return
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         deny(response.status)
@@ -218,7 +218,9 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           if ([400, 403, 404, 413, 422].includes(response.status)) {
             drafts.finish(patch, true)
             queue.current.shift()
-            setNotice(response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
+            const addedCanvas = applicable.some(change => change.after?.kind === 'canvas' && !change.before)
+            setNotice(addedCanvas && response.status === 400 ? 'Could not add this canvas. Check for a circular link.' :
+              response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
             await snapshot()
             continue
           }
@@ -304,7 +306,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       void fetch(path, {
         method: 'POST',
         headers: {
-          ...shareHeaders(),
+          ...shareHeaders(id),
           'Content-Type': 'application/json',
           ...(session ? { 'X-Scena-CSRF': session.csrf_token } : {}),
         },
@@ -317,6 +319,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       window.removeEventListener('pagehide', leave)
       controller.abort()
       clearInterval(timer)
+      leave()
     }
   }, [api, board?.role, capture, presenceId, session])
 
@@ -397,6 +400,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   }
 
   return {
+    hasQueuedEdits: () => queue.current.length > 0,
     board, savedImages, online, pending, access, notice, history, update, moveThread, travel, presenceId, participants, refresh: () => wake.current(),
     parkPin: drafts.parkPin, finishPin: drafts.finishPin, checkPin: drafts.checkPin,
     editDraft: drafts.edit, clearSubmitted: drafts.clearSubmitted, readDraft: drafts.readEdit,

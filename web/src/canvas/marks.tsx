@@ -217,7 +217,7 @@ export function SelectionMarks({ selected, collaborators, objects, canResize }: 
   function outlines(ids: string[], person?: Presence) {
     return ids.flatMap(id => {
       const object = objects.get(id)
-      if (!object || object.kind === 'thread' || !person && ['artifact', 'note', 'text', 'frame', 'image'].includes(object.kind)) return []
+      if (!object || object.kind === 'thread' || !person && ['artifact', 'canvas', 'note', 'text', 'frame', 'image'].includes(object.kind)) return []
       const bounds = clippedBounds(object, objects)
       if (!bounds) return []
       const color = person && personColor(person)

@@ -68,11 +68,40 @@ You should see the file at 640 and 375 pixels wide, with a note below the narrow
 
 Use `scena board list` to recover an ID. For local HTML comments and agent requests, use `scena board open "$board"`. With `--no-browser`, open the private `launcher_url` on the same machine. The plain board URL lets you arrange objects and discuss the canvas. It carries no HTML author credential.
 
+## Put a canvas inside another canvas
+
+For a design review, keep the overview on one canvas and the layouts for each screen on separate canvases.
+
+1. Open the overview and choose **Add artifact** → **Canvases**. Select a canvas from the same server.
+2. Drag the card or resize it from the corner. Choose **Comment on selection** to pin feedback to the card. The discussion stays on the overview.
+3. Choose **Open canvas** on the card to edit the layouts in the same tab. You can also double-tap the card or select it and press Enter.
+4. Select an HTML artifact and choose **Set as canvas cover**. Use the back arrow beside the title to return to the overview. The new cover appears on the card.
+
+For a longer path, open **Canvas levels** and choose any earlier canvas. Scena restores your zoom, position and selection. Browser Back and Forward follow your visits. A direct link starts a new path because the same canvas can appear on several boards.
+
+If you close a comment before posting it, select the same card and choose **Comment on selection** to continue writing. Scena keeps the draft in this tab when you visit another canvas.
+
+**Reset canvas cover** restores the first HTML artifact you can view, in insertion order. Scena also uses that fallback if someone removes the cover or you lose access to it. A canvas without a visible HTML artifact shows a placeholder. Scena skips nested canvases when looking for a cover. Zoom in on a small card to load its cover. To replace or reset a restricted cover, you need access to the current artifact.
+
+You can place the same canvas on several boards. Removing a card leaves the original canvas intact. Scena rejects links back to the current canvas or any of its ancestors.
+
+To try this with the two previews from the CLI example above, run the following commands in the same shell.
+
+```sh
+overview=$(scena board create 'Screen overview' | jq -r .id)
+scena board cover "$board" "$second"
+scena board nest "$overview" "$board" --x 0 --y 0
+scena board open "$overview"
+scena board cover "$board" --reset
+```
+
+Grant access to each canvas and its HTML reviews separately. A scoped Tailnet link and a CLI capture show a placeholder for a nested canvas. To move the boards to another server, publish them separately before linking them there. The CLI stops before uploading a board that contains links to other canvases.
+
 ## Navigate the canvas
 
 - **Explore.** Use the hand tool or hold Space and drag. Zoom with the wheel or pinch. Press 0 to fit the canvas.
 - Choose the pointer icon in the card header to interact with the HTML. Choose **Focus artifact** to expand the preview. Press Esc or choose the inward arrows in the canvas header to return to your previous position and zoom.
-- **Arrange.** Shift-click or drag a selection. Drag a corner to resize. Use the toolbar to duplicate, delete, undo or redo. Each tab has its own undo history.
+- **Arrange.** Shift-click or drag a selection. Drag a corner to resize. Use the toolbar to duplicate, delete, undo or redo. Undo history lasts until you leave the canvas.
 - **Annotate.** Choose a sticky note, text, freehand, rectangle, ellipse, diamond, line or arrow. Start a mark on an artifact to attach it. Start on empty space for a free mark. A mark keeps its original coordinates after an HTML change. Check it against the new layout.
 - **Connect.** Start or end an arrow on a shape, note, text or image to dock it there. The target highlights before you release, and a docked arrow follows the object when it moves. An artifact docks only near its border, so an arrow drawn inside a preview still points at a detail. Select an arrow and drag the dot at either end to move or reconnect it.
 - **Write.** Double-click a rectangle, ellipse or diamond, or select it and press Enter, to type a label inside. Notes and shapes grow as you type, and text boxes fit their content. Press Esc or click away to save. Press Shift+Esc to discard the edit. Click with a shape tool to place a shape of the default size. After you place a shape or arrow, the canvas returns to the select tool.
@@ -93,7 +122,7 @@ See the [touch and pen comparison](canvas-tablet-benchmark.md) for the gesture c
 
 ## Edit the board
 
-- Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review.
+- Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review and linked canvas.
 - Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
 - Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The toolbar follows your selection and offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
 - Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. Drag an image to move it around the canvas.

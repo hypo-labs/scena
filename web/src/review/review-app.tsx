@@ -24,7 +24,7 @@ import { ConnectionsDialog, useConnections } from './connections'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
 import { canWrite as localCanWrite, hosted, legacyLocalRetry, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
-import type { ReviewDeletion, Thread } from './use-review'
+import type { ReviewDeletion, Thread, WriteProgress } from './use-review'
 
 type View = { page: 'closed' | 'list' | 'compose' | 'pick-draft' } |
   { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement' | 'delete', thread: string }
@@ -39,6 +39,8 @@ type ReviewProps = {
 }
 
 type EmbeddedReview = {
+  boardId: string
+  onWrite: WriteProgress
   id: string
   active: boolean
   showPins: boolean
@@ -97,7 +99,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const canWrite = embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite
   const canManageThreads = embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && !readOnly
   const canManageAccess = !embedded && review?.capabilities?.manage_access === true
-  const scope = embedded?.id
+  // Browser Back may already have changed the URL while this canvas is saving.
+  const scope = embedded ? '/boards/' + embedded.boardId + '/' + embedded.id : location.pathname
   const embeddedId = useId()
   const inboxId = embedded ? embeddedId + '-inbox' : undefined
   const persist = !account && !embedded?.session && !embedded?.shared
@@ -160,7 +163,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const validPick = pick?.revision === revision ? pick : null
   const validReplacement = replacement?.revision === revision ? replacement : null
   const composer = useCommentComposer({
-    name, write, persist, scope, canSendToAgent: embedded ? !!embedded.onSendReview : undefined,
+    name, write, onWrite: embedded?.onWrite, persist, scope, canSendToAgent: embedded ? !!embedded.onSendReview : undefined,
     onHandoff: embedded?.onSendReview && (thread => {
       embedded.onOpenPanel()
       setExpanded(true)
@@ -183,7 +186,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     },
     refresh, reportUnavailable,
   })
-  const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist, scope })
+  const replies = useReplyComposer({ refresh, reportUnavailable, name, write, onWrite: embedded?.onWrite, canWrite, persist, scope })
   let connectionReader: string | undefined
   if (account) connectionReader = 'account/' + account.session.user.id
   else if (!authenticated && !guest) {
@@ -579,6 +582,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   async function confirmAttachment(thread: Thread) {
     if (!validReplacement || mutation.current || !ready || !canManageThreads) return
     mutation.current = true
+    let saved = false
+    embedded?.onWrite('pending')
     setPending(true)
     try {
       const response = await write('/threads/' + encodeURIComponent(thread.thread) + '/attach', validReplacement)
@@ -588,6 +593,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         setNotice(pickPrompt)
       } else if (response.ok) {
         setReplacement(null)
+        saved = true
         setNotice('Replacement saved.')
         setView(previous => previous.page === 'replace' && previous.thread === thread.thread
           ? { page: 'conversation', thread: thread.thread } : previous)
@@ -596,6 +602,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     } catch {
       setNotice('Could not confirm replacement.')
     } finally {
+      embedded?.onWrite(saved ? 'saved' : 'failed')
       mutation.current = false
       setPending(false)
     }
@@ -604,6 +611,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   async function lifecycle(thread: Thread, action: Filter, undoVersion?: number) {
     if (mutation.current || !canManageThreads) return
     mutation.current = true
+    let saved = false
+    embedded?.onWrite('pending')
     setPending(true)
     try {
       const response = await write('/threads/' + encodeURIComponent(thread.thread) +
@@ -617,6 +626,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       if (!response.ok) throw Error()
       const receipt: unknown = await response.json()
       if (!isRecord(receipt) || receipt.lifecycle !== action || typeof receipt.updated_at !== 'string') throw Error()
+      saved = true
       setUndo(undoVersion === undefined && receipt.changed === true &&
         typeof receipt.status_version === 'number' && Number.isSafeInteger(receipt.status_version)
         ? { thread: thread.thread, previous: thread.lifecycle, current: action, version: receipt.status_version }
@@ -626,6 +636,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     } catch {
       setNotice('Could not update the thread.')
     } finally {
+      embedded?.onWrite(saved ? 'saved' : 'failed')
       mutation.current = false
       setPending(false)
     }
@@ -634,6 +645,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   async function deleteContent(thread: Thread, input: ReviewDeletion) {
     if (mutation.current || (input.kind === 'thread' ? !thread.can_delete_thread : !canWrite)) return
     mutation.current = true
+    let saved = false
+    embedded?.onWrite('pending')
     setPending(true)
     setNotice('')
     try {
@@ -649,6 +662,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         return
       }
       if (!response.ok) throw Error()
+      saved = true
       if (input.kind === 'thread') {
         setUndo(current => current?.thread === thread.thread ? undefined : current)
         setView(current => current.page === 'delete' && current.thread === thread.thread ? { page: 'list' } : current)
@@ -662,6 +676,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     } catch {
       setNotice('Could not confirm deletion. Try again.')
     } finally {
+      embedded?.onWrite(saved ? 'saved' : 'failed')
       mutation.current = false
       setPending(false)
     }

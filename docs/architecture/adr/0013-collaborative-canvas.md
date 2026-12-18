@@ -8,7 +8,7 @@ An author can compare two HTML files while a reviewer circles a control and an a
 
 ## Decision
 
-Keep the existing artifact, review and revision identities. A canvas owns placements, connections, annotations and its own discussions. Each placement references one review. It runs in Scena's existing isolated preview. The Artifacts catalog opens a canvas at `/boards/{id}` and a single review at `/reviews/{id}`.
+Keep the existing artifact, review and revision identities. A canvas owns placements, connections, annotations and its own discussions. Each HTML placement references one review. It runs in Scena's existing isolated preview. The Artifacts catalog opens a canvas at `/boards/{id}` and a single review at `/reviews/{id}`.
 
 Use the same Rust operations and SQLite tables in local, private and authenticated modes. Each write carries an expected version and an atomic set of upserts and removals. After a conflict, clients retry independent edits and rebase replies by message ID. The server checks the complete graph, revision preconditions and grants. Undo applies only when the affected objects still match the participant's edit.
 
@@ -17,6 +17,16 @@ Keep cursor, selection, activity and camera in memory. Browser clients refresh a
 Use positioned DOM nodes for HTML, SVG for vector marks and Perfect Freehand for stroke outlines. Keep the camera in world coordinates. This preserves iframe state as the author moves and zooms. Annotations can use placement-relative coordinates. The original revision provides context when content moves.
 
 The CLI returns structured JSON and PNG. Chromium renders the requested area in a temporary profile. Live context requires an explicit image attachment. The server compares the board version and visible review set at upload and checks dependencies on every read. A fresh render can differ from a live browser even on the same revision.
+
+## Nested canvases
+
+A canvas card stores the target board ID and its placement on the parent. Its pins belong to the parent. The target opens in the same tab. The write transaction checks access to each new target and rejects cycles across boards.
+
+The path follows the cards the user opened. A shared child can have several parents, so a direct link starts at the linked board. The browser keeps the path and view state for navigation. Only the active editor runs. Leaving a board closes its event stream, releases its previews and ends its presence. Returning loads a fresh authorized snapshot and restores the view. Drafts and local credentials stay scoped to the board.
+
+A board can mark one direct HTML placement as its cover. Visible cards share a metadata read for that board. The server checks board access and returns the selected review and revision, falling back to the first visible HTML placement in insertion order. The browser requests an isolated thumbnail for each card large enough to show one. Moving the card off screen releases the preview. Loading the parent never starts a child editor or follows links to grandchildren.
+
+Scoped links and captures show a placeholder because their permissions cover only the parent. Publishing a board with nested links stops before the first upload. Board IDs belong to one server.
 
 ## Editing and feedback
 
