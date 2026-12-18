@@ -18,7 +18,8 @@ export function CanvasCard({ object, bounds, clipPath, scale, selected, canEdit,
       <div className="canvas-artifact-placeholder"><span className="flex items-center gap-2"><PanelsTopLeft size={20} />Canvas</span></div> :
       <>
         <div className="size-full overflow-hidden rounded-surface">
-          <CanvasCover board={object.board} thumbnail={thumbnail} />
+          {thumbnail ? <CanvasCover board={object.board} /> :
+            <div className="grid size-full place-items-center text-muted"><PanelsTopLeft size={36} aria-label="Canvas" /></div>}
         </div>
         <a data-ui href={canvasHref(object.board)} target="_blank" rel="noopener noreferrer" draggable={false}
           aria-label="Open canvas" title="Open canvas in a new tab"

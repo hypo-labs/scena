@@ -43,7 +43,7 @@ For a design review, keep the overview on one canvas and the layouts for each sc
 2. Drag the card or resize it from the corner. Choose **Comment on selection** to pin feedback to the card. The discussion stays on the overview.
 3. Choose **Open canvas** to edit the layouts in a new tab. Select an HTML artifact and choose **Set as canvas cover**. Return to the overview to see the change.
 
-**Reset canvas cover** restores the first HTML artifact you can view, in insertion order. Scena also uses that fallback if someone removes the cover or you lose access to it. A canvas without a visible HTML artifact shows a placeholder. Scena skips nested canvases when looking for a cover.
+**Reset canvas cover** restores the first HTML artifact you can view, in insertion order. Scena also uses that fallback if someone removes the cover or you lose access to it. A canvas without a visible HTML artifact shows a placeholder. Scena skips nested canvases when looking for a cover. Zoom in on a small card to load its cover. To replace or reset a restricted cover, you need access to the current artifact.
 
 You can place the same canvas on several boards. Removing a card leaves the original canvas intact. Scena rejects links back to the current canvas or any of its ancestors.
 
@@ -84,7 +84,7 @@ See the [touch and pen comparison](canvas-tablet-benchmark.md) for the gesture c
 
 ## Edit the board
 
-- Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review.
+- Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review and linked canvas.
 - Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
 - Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The toolbar follows your selection and offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
 - Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. Drag an image to move it around the canvas.

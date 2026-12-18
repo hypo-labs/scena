@@ -64,7 +64,7 @@ function watchCover(board: string) {
   return watcher
 }
 
-export function CanvasCover({ board, thumbnail = true }: { board: string, thumbnail?: boolean }) {
+export function CanvasCover({ board }: { board: string }) {
   const [result, setResult] = useState<{ board: string, cover: Cover | null }>()
   useEffect(() => (visible.get(board) ?? watchCover(board)).subscribe(cover => setResult({ board, cover })), [board])
   const cover = result?.board === board ? result.cover : undefined
@@ -74,7 +74,7 @@ export function CanvasCover({ board, thumbnail = true }: { board: string, thumbn
       <span className="truncate">{cover?.title ?? (cover === null ? 'Canvas unavailable' : 'Canvas')}</span>
     </div>
     <div className="min-h-0 flex-1 overflow-hidden bg-field text-muted">
-      {thumbnail && cover?.review ? <ArtifactThumbnail review={cover.review} revision={cover.revision} /> :
+      {cover?.review ? <ArtifactThumbnail review={cover.review} revision={cover.revision} /> :
         <div className="grid size-full place-content-center justify-items-center gap-2 text-sm">
           <PanelsTopLeft size={36} strokeWidth={1.25} aria-hidden="true" />
           {cover?.review === null && 'No cover artifact'}

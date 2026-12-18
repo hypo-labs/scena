@@ -483,7 +483,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     if (!canEdit) return
     const patch = deletionChanges(ids, sourceMap)
     if (shared && removesLastPlacement(patch.remove, sourceMap)) {
-      sync.setNotice('Keep at least one card for each artifact on a shared canvas.')
+      sync.setNotice('Keep at least one card for each artifact and linked canvas.')
       return
     }
     if (patch.remove.length) sync.update(patch.put, patch.remove)
@@ -1047,7 +1047,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
           onClick={event => commentOnSelection(event.currentTarget)}><MessageSquarePlus aria-hidden="true" /></button>
         {canEdit && nonThreadSelection && <>
         <div className="canvas-divider" aria-hidden="true" />
-        <SelectionTools ids={selected} objects={byId} update={sync.update} />
+        <SelectionTools coverLocked={board?.cover_locked} ids={selected} objects={byId} update={sync.update} />
         {canGroupSelection(selected, byId) && <button className={buttonClass} type="button" aria-label="Group" title="Group (Ctrl+G)" onClick={() => group()}><Group /></button>}
         {selected.some(id => byId.get(id)?.group) && <button className={buttonClass} type="button" aria-label="Ungroup" title="Ungroup (Ctrl+Shift+G)" onClick={() => group(true)}><Ungroup /></button>}
         {selectedNote?.kind === 'frame' ? <button className={buttonClass} type="button" aria-label="Rename frame" title="Rename frame" onClick={editSelected}><Pencil /></button> :

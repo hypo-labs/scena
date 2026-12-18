@@ -228,9 +228,11 @@ export function useCanvasGestures(options: GestureOptions) {
     let object = target
     while (object && !seen.has(object.id)) {
       seen.add(object.id)
-      if (object.kind === 'artifact') {
+      if (object.kind === 'artifact' || object.kind === 'canvas') {
         const bounds = worldBounds(object, objects)
-        if (intersects(bounds, { ...point, w: 0, h: 0 })) return { id: object.id, point: bounds, revision: revision(object.id) }
+        if (intersects(bounds, { ...point, w: 0, h: 0 })) {
+          return { id: object.id, point: bounds, revision: object.kind === 'artifact' ? revision(object.id) : undefined }
+        }
         return
       }
       object = object.anchor ? objects.get(object.anchor) : undefined

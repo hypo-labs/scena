@@ -194,10 +194,12 @@ export function duplicateSelection(ids: string[], objects: Objects) {
 
 export function removesLastPlacement(ids: string[], objects: Objects) {
   const removed = new Set(ids)
-  const remaining = new Set([...objects.values()].filter(item => !removed.has(item.id)).map(item => item.review))
+  const remaining = [...objects.values()].filter(item => !removed.has(item.id))
+  const reviews = new Set(remaining.map(item => item.review))
+  const canvases = new Set(remaining.map(item => item.board))
   return ids.some(id => {
-    const review = objects.get(id)?.review
-    return review && !remaining.has(review)
+    const item = objects.get(id)
+    return (item?.review && !reviews.has(item.review)) || (item?.board && !canvases.has(item.board))
   })
 }
 

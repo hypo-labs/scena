@@ -14,13 +14,15 @@ const axes = [
   ['y', .5, 'Align centers vertically', AlignVerticalJustifyCenter], ['y', 1, 'Align bottom', AlignVerticalJustifyEnd],
 ] as const
 
-export function SelectionTools({ ids, objects, update }: {
+export function SelectionTools({ ids, objects, update, coverLocked }: {
+  coverLocked?: boolean
   ids: string[], objects: Map<string, CanvasObject>, update: (objects: CanvasObject[]) => void
 }) {
   const roots = movingObjects(ids, objects)
   const items = ids.flatMap(id => objects.get(id) ?? [])
   const artifact = items.length === 1 && items[0]?.kind === 'artifact' ? items[0] : undefined
-  const coverLabel = artifact?.cover ? 'Reset canvas cover' : 'Set as canvas cover'
+  const coverLabel = coverLocked ? 'You need access to the current cover to change it' :
+    artifact?.cover ? 'Reset canvas cover' : 'Set as canvas cover'
   const colored = items.filter(item => !['artifact', 'canvas', 'frame', 'image', 'thread'].includes(item.kind))
   const marks = colored.filter(item => item.kind !== 'note' && item.kind !== 'text')
   const shapes = marks.filter(item => ['ellipse', 'rect', 'diamond'].includes(item.kind))
@@ -47,7 +49,7 @@ export function SelectionTools({ ids, objects, update }: {
 
   return <>
     {artifact && <button className={buttonClass} type="button" aria-label={coverLabel} title={coverLabel}
-      aria-pressed={!!artifact.cover} onClick={() => {
+      disabled={coverLocked} aria-pressed={!!artifact.cover} onClick={() => {
         const changes: CanvasObject[] = [...objects.values()].filter(item => item.cover).map(item => ({ ...item, cover: undefined }))
         if (!artifact.cover) changes.push({ ...artifact, cover: true })
         update(changes)

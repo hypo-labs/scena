@@ -75,3 +75,39 @@ test('reads only visible covers, skips descendants and unloads previews when pan
     expect(calls).toEqual([api + '/' + child + '/cover', api + '/' + empty + '/cover'])
   })
 })
+
+test('keeps marks attached when a canvas moves and skips tiny covers', async ({ page, request }) => {
+  await withBoard(request, async (origin, parent) => {
+    const api = origin + '/api/boards'
+    const child = await request.post(api, { data: { title: 'Detail' } })
+    const board = (await child.json()).id
+    const tiny = await request.post(api, { data: { title: 'Tiny' } })
+    const small = (await tiny.json()).id
+    const card = { kind: 'canvas', id: 'detail', board, x: 0, y: 0, w: 430, h: 300 }
+    const seed = await request.post(api + '/' + parent.id, { data: { version: parent.version,
+      put: [card, { ...card, id: 'small', board: small, x: 540, w: 100, h: 80 }] } })
+    expect(seed.ok()).toBe(true)
+    const covers: string[] = []
+    page.on('request', req => { if (req.url().endsWith('/cover')) covers.push(req.url()) })
+    await page.goto(origin + '/boards/' + parent.id)
+    await expect(page.getByText('Detail', { exact: true })).toBeVisible()
+    const item = page.locator('[data-object="detail"]')
+    const box = (await item.boundingBox())!
+    await page.getByRole('button', { name: 'Rectangle', exact: true }).click()
+    const drag = async (x: number, y: number, dx: number, dy: number) => {
+      await page.mouse.move(box.x + x, box.y + y)
+      await page.mouse.down()
+      await page.mouse.move(box.x + x + dx, box.y + y + dy, { steps: 6 })
+      await page.mouse.up()
+    }
+    await drag(60, 80, 100, 70)
+    const rect = page.locator('g[data-kind="rect"]')
+    const before = (await rect.boundingBox())!
+    await drag(290, 180, 50, 30)
+    await expect.poll(async () => (await rect.boundingBox())?.x).toBeCloseTo(before.x + 50, 0)
+    const read = async (): Promise<Board> => (await request.get(api + '/' + parent.id)).json()
+    await expect.poll(async () => (await read()).objects[0]?.x).toBe(50)
+    expect((await read()).objects[2]).toMatchObject({ kind: 'rect', anchor: 'detail', x: 60, y: 80 })
+    expect(covers).toEqual([api + '/' + board + '/cover'])
+  })
+})

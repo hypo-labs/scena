@@ -115,7 +115,7 @@ export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit
     setNotice('')
     if (shared && changes && removesLastPlacement(changes.remove, objects)) {
       changes = undefined
-      setNotice('Copied the selection. Keep at least one card for each artifact on a shared canvas.')
+      setNotice('Copied the selection. Keep at least one card for each artifact and linked canvas.')
     }
     const items = collect(selection, objects, changes?.remove)
     if (!items.length) return

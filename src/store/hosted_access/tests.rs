@@ -1298,6 +1298,16 @@ async fn canvas_covers_use_only_direct_artifacts_the_reader_can_view() {
     );
     let fallback = json!({"title":"Child","review":other,"revision":rev});
     assert_eq!(cover(&mut tx, &f.member, &child.id).await, fallback);
+    boards::update_grant(&mut tx, &f.owner, &child.id, grant_member("editor"))
+        .await
+        .unwrap();
+    let restricted = boards::snapshot(&mut tx, Some(&f.member), &child.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(restricted).unwrap()["cover_locked"],
+        true
+    );
     let mut conflict = first;
     conflict["cover"] = json!(true);
     let edit = serde_json::from_value(json!({"version":child.version,"put":[conflict]})).unwrap();

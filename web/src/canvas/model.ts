@@ -54,6 +54,7 @@ export type Board = {
   context_key: string
   screenshots: string[]
   manage_access?: boolean
+  cover_locked?: boolean
   discussion_access?: Record<string, { thread: boolean, messages: number[] }>
   objects: CanvasObject[]
   presence: Presence[]
@@ -110,6 +111,7 @@ export function validPresence(value: unknown): value is Presence {
 
 export function validBoard(value: unknown): value is Board {
   return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
+    (value.cover_locked === undefined || typeof value.cover_locked === 'boolean') &&
     typeof value.context_key === 'string' && Array.isArray(value.screenshots) &&
     finite(value.version) && validRole(value.role) && (value.manage_access === undefined || typeof value.manage_access === 'boolean') && Array.isArray(value.objects) && value.objects.every(validObject) &&
     Array.isArray(value.presence) && value.presence.every(validPresence)

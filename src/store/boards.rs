@@ -29,6 +29,8 @@ pub(crate) struct Snapshot {
     pub(crate) organization_id: Option<String>,
     pub(crate) role: ArtifactRole,
     pub(crate) manage_access: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    cover_locked: bool,
     pub(crate) objects: Vec<Object>,
     pub(crate) context_key: String,
     pub(crate) screenshots: Vec<String>,
@@ -443,7 +445,7 @@ pub(crate) async fn visible_object_ids(
     principal: Option<&Principal>,
     board: &str,
 ) -> Result<HashSet<String>> {
-    if principal.is_none() {
+    let Some(principal) = principal else {
         return Ok(
             sqlx::query_scalar("SELECT id FROM board_objects WHERE board_id=$1")
                 .bind(board)
@@ -452,44 +454,52 @@ pub(crate) async fn visible_object_ids(
                 .into_iter()
                 .collect(),
         );
-    }
-    // Presence needs visibility metadata only, including transitive dependencies.
+    };
+    // Presence and covers only need visibility metadata. A live human can view
+    // a review with any account grant. Check all placements in one query.
+    access::human(conn, principal).await?;
     // Skip deserializing geometry, images and discussion messages on this path.
     #[derive(sqlx::FromRow)]
     struct Row {
         id: String,
-        review: Option<String>,
+        hidden: crate::store::backend::Flag,
         anchor: Option<String>,
         frame: Option<String>,
         from_id: Option<String>,
         to_id: Option<String>,
     }
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, json_extract(object, '$.review') AS review,
+        "SELECT id, (json_extract(object, '$.review') IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM artifact_account_grants g
+                WHERE g.review=json_extract(o.object, '$.review') AND g.user_id=$2
+            )) AS hidden,
             json_extract(object, '$.anchor') AS anchor, json_extract(object, '$.frame') AS frame,
             json_extract(object, '$.from') AS from_id, json_extract(object, '$.to') AS to_id
-         FROM board_objects WHERE board_id=$1",
+         FROM board_objects o WHERE board_id=$1",
     )
     .bind(board)
-    .fetch_all(&mut *conn)
+    .bind(&principal.user_id)
+    .fetch_all(conn)
     .await?;
-    visible_ids(
-        conn,
-        principal,
-        rows.iter()
-            .map(|row| ObjectAccess {
-                id: &row.id,
-                review: row.review.as_deref(),
-                links: [
-                    row.anchor.as_deref(),
-                    row.frame.as_deref(),
-                    row.from_id.as_deref(),
-                    row.to_id.as_deref(),
-                ],
-            })
-            .collect(),
-    )
-    .await
+    let hidden = rows
+        .iter()
+        .filter(|row| row.hidden.0)
+        .map(|row| row.id.as_str())
+        .collect();
+    let objects = rows
+        .iter()
+        .map(|row| ObjectAccess {
+            id: &row.id,
+            review: None,
+            links: [
+                row.anchor.as_deref(),
+                row.frame.as_deref(),
+                row.from_id.as_deref(),
+                row.to_id.as_deref(),
+            ],
+        })
+        .collect();
+    Ok(visible_dependencies(objects, hidden))
 }
 
 async fn visible_ids(
@@ -523,6 +533,13 @@ async fn visible_ids(
             }
         }
     }
+    Ok(visible_dependencies(objects, hidden))
+}
+
+fn visible_dependencies<'a>(
+    objects: Vec<ObjectAccess<'a>>,
+    mut hidden: HashSet<&'a str>,
+) -> HashSet<String> {
     loop {
         let previous = hidden.len();
         for object in &objects {
@@ -539,11 +556,11 @@ async fn visible_ids(
             break;
         }
     }
-    Ok(objects
-        .iter()
+    objects
+        .into_iter()
         .filter(|object| !hidden.contains(object.id))
         .map(|object| object.id.to_owned())
-        .collect())
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -604,6 +621,10 @@ pub(crate) async fn snapshot(
             .await?;
     let objects = objects(conn, id).await?;
     let visible = visible_objects(conn, principal, &objects).await?;
+    let cover_locked = access.role == ArtifactRole::Editor
+        && objects
+            .iter()
+            .any(|object| object.cover && !visible.contains(&object.id));
     let objects: Vec<_> = objects
         .into_iter()
         .filter(|object| visible.contains(&object.id))
@@ -642,6 +663,7 @@ pub(crate) async fn snapshot(
         organization_id,
         role: access.role,
         manage_access: access.manage,
+        cover_locked,
         objects,
         context_key,
         screenshots,
@@ -800,6 +822,10 @@ pub(crate) async fn mutate(
         .values()
         .filter_map(|object| object.review.as_deref())
         .collect();
+    let existing_children: HashSet<_> = previous
+        .values()
+        .filter_map(|object| object.board)
+        .collect();
     let mut accessible = visible;
     accessible.extend(mutation.put.iter().map(|object| object.id.clone()));
     let name = if let Some(principal) = principal {
@@ -822,9 +848,10 @@ pub(crate) async fn mutate(
             && before.and_then(|item| item.board) != Some(child)
         {
             if shared_role.is_some() {
-                return Err(StoreError::Forbidden);
-            }
-            if checked_children.insert(child) {
+                if !existing_children.contains(&child) {
+                    return Err(StoreError::Forbidden);
+                }
+            } else if checked_children.insert(child) {
                 validate_child(conn, principal, id, child).await?;
             }
         }
@@ -898,7 +925,8 @@ pub(crate) async fn mutate(
             .values()
             .filter_map(|object| object.review.as_deref())
             .collect();
-        if !existing_reviews.is_subset(&retained) {
+        let children: HashSet<_> = after.values().filter_map(|object| object.board).collect();
+        if !existing_reviews.is_subset(&retained) || !existing_children.is_subset(&children) {
             return Err(StoreError::Forbidden);
         }
     }
@@ -1258,6 +1286,22 @@ mod tests {
             .await,
             Err(StoreError::NotFound)
         ));
+        let remove = |version| {
+            serde_json::from_value(json!({"version":version,"remove":["nested"]})).unwrap()
+        };
+        assert!(matches!(
+            mutate(&mut tx, None, &a.id, remove(3), shared).await,
+            Err(StoreError::Forbidden)
+        ));
+        let mut copy: Mutation = put(3, &b.id);
+        copy.put[0].id = "copy".into();
+        mutate(&mut tx, None, &a.id, copy, shared).await.unwrap();
+        mutate(&mut tx, None, &a.id, remove(4), shared)
+            .await
+            .unwrap();
+        mutate(&mut tx, None, &a.id, put(5, &b.id), shared)
+            .await
+            .unwrap();
         let mut invalid = object("note", "note");
         invalid.board = Some(Uuid::new_v4());
         assert!(!invalid.valid());

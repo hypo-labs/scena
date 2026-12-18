@@ -759,6 +759,10 @@ impl BoardCommand {
             } => {
                 let snapshot = client.read(board).await?;
                 let version = expected_version(&snapshot, &change)?;
+                ensure!(
+                    snapshot["cover_locked"] != true,
+                    "you need access to the current cover to change it"
+                );
                 if let Some(id) = &object {
                     ensure!(
                         find_object(&snapshot, id)?["kind"] == "artifact",
