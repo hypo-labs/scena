@@ -78,8 +78,12 @@ scena publish weather.html --remote https://scena.example.org \
   --expect-revision "$DIGEST" --allow-connect https://api.open-meteo.com
 ```
 
-The trusted review shell lists the approved destinations. The reader chooses
-**Enable access** to make the preview online or **Disable access** to return
+The reader opens **Connections Off** beside the review controls to see the
+approved destinations. Select **Allow** to enable requests for this visit or
+**Keep off** to use the offline fallback. Changing access reloads the preview
+and may discard unsaved artifact state. In local, private-network, and signed-in
+reviews, the reader can opt in to **Remember for this version in this browser**.
+Select **Turn off** under **Connections On** to clear that choice and reload
 offline. Canvas previews, thumbnails, and anonymous public publications stay
 offline. Verify the fallback and the online interaction from a standalone
 review when a browser tool is available.

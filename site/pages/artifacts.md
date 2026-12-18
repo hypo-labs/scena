@@ -100,11 +100,18 @@ origins, including a non-default port when required, with no paths, credentials,
 query strings, fragments, or wildcards. An artifact may declare up to 16
 origins. Approve only the ones it needs.
 
-The review shell lists the approved origins. Select **Enable access** to reload
-the preview with those destinations available. **Disable access** returns to an
-offline preview. Each reader makes this choice in their own browser. Reloading
-the review page starts offline again. Canvas previews, thumbnails, and
-anonymous public publications remain offline.
+When a standalone review has approved destinations, **Connections Off** appears
+beside the review controls. Open it to see the exact origins and select **Allow**
+to enable requests for this visit. Select **Keep off** to continue browsing
+with the offline fallback. Trust the artifact before you allow requests.
+Changing access reloads the preview, so save any work in the artifact first.
+
+For local, private-network, and signed-in reviews, check **Remember for this
+version in this browser** to reuse your choice on the next visit. This setting
+applies to the current review and approval, and to your account when signed in.
+On an invite link, access lasts for the current visit. Open **Connections On**
+and choose **Turn off** to reload offline and clear any remembered choice.
+Canvas previews, thumbnails, and anonymous public publications stay offline.
 
 The author's approval applies to the current artifact revision. A file edit
 or new published revision needs new approval, even if the origins stay the

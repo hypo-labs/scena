@@ -20,6 +20,7 @@ type ReviewToolbarProps = {
   expandButton: RefObject<HTMLButtonElement | null>
   threadsButton: RefObject<HTMLButtonElement | null>
   optionsButton: RefObject<HTMLButtonElement | null>
+  connections?: { online: boolean, open: boolean, button: RefObject<HTMLButtonElement | null>, onOpen: () => void }
   drawer: boolean
   composing: boolean
   openCount: number
@@ -55,11 +56,11 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 }
 
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
-                                threadsButton, optionsButton, drawer, composing, openCount, canWrite, canPick, hasDraft,
+                                threadsButton, optionsButton, connections, drawer, composing, openCount, canWrite, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
                                 onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const inspecting = bridge.mode !== 'browse'
-  const labelClass = embedded ? 'review-embedded-label' : selectionAction ? 'hidden min-[550px]:inline' :
+  const labelClass = embedded ? 'review-embedded-label' : connections ? 'hidden min-[650px]:inline' : selectionAction ? 'hidden min-[550px]:inline' :
     hosted ? 'hidden min-[450px]:inline' : 'hidden min-[360px]:inline'
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
   return <footer aria-label="Review controls" data-ui data-review-occluder data-reveal-boundary
@@ -120,8 +121,15 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
       </div>
     </div>
     {selectionAction}
+    {connections && <IconButton ref={connections.button} icon="globe" label={'Connections ' + (connections.online ? 'On' : 'Off')}
+      aria-haspopup="dialog" aria-expanded={connections.open} className="min-h-11 shrink-0 gap-1.5 px-2"
+      onClick={connections.onOpen}>
+      <span className={expanded ? 'hidden min-[650px]:inline' : undefined}>Connections</span>
+      <span className={connections.online ? 'font-semibold text-ink' : 'text-muted'}>{connections.online ? 'On' : 'Off'}</span>
+    </IconButton>}
+    {connections && <span role="status" className="sr-only">External connections {connections.online ? 'on' : 'off'}.</span>}
     <IconButton ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
-      onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'} className={expanded || selectionAction ? 'review-toolbar-toggle' :
+      onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'} className={connections ? 'review-toolbar-toggle min-h-11 min-w-11' : expanded || selectionAction ? 'review-toolbar-toggle' :
         'h-11 w-12 items-end border-0 p-0 enabled:hover:bg-transparent enabled:active:bg-transparent focus-visible:outline-none ' +
         '[&>svg]:h-[18px] [&>svg]:w-[38px] [&>svg]:rounded-t-control [&>svg]:border [&>svg]:border-b-0 ' +
         '[&>svg]:border-solid [&>svg]:border-border [&>svg]:bg-panel [&>svg]:px-2.5 [&>svg]:text-muted ' +

@@ -60,15 +60,39 @@ async function openOnlyThread(page: Page) {
 
 const comment = 'Where do we check whether it is safe to switch traffic?'
 
+const apiHtml = `<!doctype html><meta name="scena:connect" content="https://api.example.org">
+  <meta name="scena:connect" content="https://blocked.example.org">
+  <output id="result">Waiting</output><script>
+    Promise.all(['https://api.example.org/value', 'https://blocked.example.org/value'].map(async url => {
+      try { return await (await fetch(url, {credentials:'omit'})).text() } catch { return 'offline' }
+    })).then(results => document.getElementById('result').textContent = results.join(', '))
+  </script>`
+
+async function skipName(page: Page) {
+  await expect(page.getByRole('status', { includeHidden: true }).filter({ hasText: /^Ready$/ })).toBeAttached()
+  const skip = page.getByRole('dialog', { name: 'Your display name' }).getByRole('button', { name: 'Skip' })
+  if (await skip.isVisible()) await skip.click()
+}
+
+function connectionDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'External connections' })
+}
+
+function connectionButton(page: Page, online = false) {
+  return page.getByRole('button', { name: 'Connections ' + (online ? 'On' : 'Off') })
+}
+
+async function allowConnections(page: Page, remember = false) {
+  await connectionButton(page).click()
+  const consent = connectionDialog(page)
+  const checkbox = consent.getByRole('checkbox', { name: 'Remember for this version in this browser' })
+  await expect(checkbox).not.toBeChecked()
+  if (remember) await checkbox.check()
+  await consent.getByRole('button', { name: 'Allow' }).click()
+}
+
 test('requires reader consent for approved API requests and resets it on revision change', async ({ page }) => {
-  const html = `<!doctype html><meta name="scena:connect" content="https://api.example.org">
-    <meta name="scena:connect" content="https://blocked.example.org">
-    <output id="result">Waiting</output><script>
-      Promise.all(['https://api.example.org/value', 'https://blocked.example.org/value'].map(async url => {
-        try { return await (await fetch(url, {credentials:'omit'})).text() } catch { return 'offline' }
-      })).then(results => document.getElementById('result').textContent = results.join(', '))
-    </script>`
-  const review = openReview(html)
+  const review = openReview(apiHtml)
   let approvedCalls = 0
   let blockedCalls = 0
   await page.route('https://api.example.org/**', async route => {
@@ -83,28 +107,207 @@ test('requires reader consent for approved API requests and resets it on revisio
     review.cli('open', review.source, '--no-browser', '--allow-connect', 'https://api.example.org')
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(review.launcher)
-    await prepareControls(page)
-    const preview = page.frameLocator('iframe[title="Artifact preview"]')
-    await expect(preview.locator('#result')).toHaveText('offline, offline')
+    await skipName(page)
+    const frame = page.locator('iframe[title="Artifact preview"]')
+    const result = page.frameLocator('iframe[title="Artifact preview"]').locator('#result')
+    const bounds = await frame.boundingBox()
+    expect(bounds).toEqual({ x: 0, y: 0, width: 390, height: 844 })
+    await expect(result).toHaveText('offline, offline')
     expect(approvedCalls).toBe(0)
-    const consent = page.getByRole('region', { name: 'External API access' })
-    await expect(consent.getByText('https://api.example.org')).toBeVisible()
-    await consent.getByRole('button', { name: 'Enable access' }).click()
-    await expect(preview.locator('#result')).toHaveText('live, offline')
+    const consent = connectionDialog(page)
+    const dock = page.locator('footer[aria-label="Review controls"]')
+    expect((await dock.boundingBox())!.height).toBeLessThanOrEqual(52)
+    const chevron = (await page.getByRole('button', { name: 'Expand review controls' }).boundingBox())!
+    expect(chevron.width).toBeGreaterThanOrEqual(44)
+    expect(chevron.height).toBeGreaterThanOrEqual(44)
+    await connectionButton(page).click()
+    await expect(consent.getByText('https://api.example.org', { exact: true })).toBeVisible()
+    await expect(consent.getByText('https://blocked.example.org')).toHaveCount(0)
+    await expect(consent).toContainText('send data from your browser')
+    await expect(consent).toContainText('Unsaved changes')
+    const panel = await consent.boundingBox()
+    expect(panel?.width).toBe(390)
+    expect(panel!.y + panel!.height).toBeCloseTo(844, 0)
+    await consent.getByRole('button', { name: 'Keep off' }).click()
+    await expect(connectionButton(page)).toBeFocused()
+    expect(approvedCalls).toBe(0)
+    await allowConnections(page)
+    await expect(result).toHaveText('live, offline')
+    await expect(connectionButton(page, true)).toBeFocused()
+    expect(await frame.boundingBox()).toEqual(bounds)
     expect(approvedCalls).toBe(1)
     expect(blockedCalls).toBe(0)
-    await consent.getByRole('button', { name: 'Disable access' }).click()
-    await expect(preview.locator('#result')).toHaveText('offline, offline')
-    await consent.getByRole('button', { name: 'Enable access' }).click()
-    await expect(preview.locator('#result')).toHaveText('live, offline')
-    writeFileSync(review.source, html + '<p>Changed</p>')
-    await expect(consent).toHaveCount(0)
-    await expect(preview.locator('#result')).toHaveText('offline, offline')
+    await connectionButton(page, true).click()
+    await consent.getByRole('button', { name: 'Turn off' }).click()
+    await expect(result).toHaveText('offline, offline')
+    await allowConnections(page, true)
+    await expect(result).toHaveText('live, offline')
+    writeFileSync(review.source, apiHtml + '<p>Changed</p>')
+    await expect(connectionButton(page, true)).toHaveCount(0)
+    await expect(connectionButton(page)).toHaveCount(0)
+    await expect(result).toHaveText('offline, offline')
+    expect(await frame.boundingBox()).toEqual(bounds)
     expect(approvedCalls).toBe(2)
     expect(blockedCalls).toBe(0)
+    review.cli('open', review.source, '--no-browser', '--allow-connect', 'https://api.example.org')
+    await expect(connectionButton(page)).toBeVisible()
+    await page.reload()
+    await expect(connectionButton(page)).toBeVisible()
+    await expect(result).toHaveText('offline, offline')
   } finally {
     review.dispose()
   }
+})
+
+test('remembers a connection only when requested and clears it across tabs and reissued grants', async ({ page, context }) => {
+  const review = openReview(apiHtml)
+  await context.route('https://api.example.org/**', route => route.fulfill({ body: 'live', headers: { 'Access-Control-Allow-Origin': '*' } }))
+  try {
+    review.cli('open', review.source, '--no-browser', '--allow-connect', 'https://api.example.org')
+    await page.goto(review.launcher)
+    await skipName(page)
+    const result = page.frameLocator('iframe').locator('#result')
+    await allowConnections(page)
+    await expect(result).toHaveText('live, offline')
+    await page.reload()
+    await expect(result).toHaveText('offline, offline')
+    await allowConnections(page, true)
+    await page.reload()
+    await expect(result).toHaveText('live, offline')
+    const saved = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('scena/connections/')))
+    expect(saved).toHaveLength(1)
+    expect(saved[0]![1]).not.toContain('connect=')
+    const other = await context.newPage()
+    await other.goto(review.launcher)
+    await expect(other.frameLocator('iframe').locator('#result')).toHaveText('live, offline')
+    await connectionButton(other, true).click()
+    await connectionDialog(other).getByRole('button', { name: 'Turn off' }).click()
+    await expect(connectionButton(page)).toBeVisible()
+    await expect(result).toHaveText('offline, offline')
+    await page.reload()
+    await expect(connectionButton(page)).toBeVisible()
+    await allowConnections(page, true)
+    await expect(result).toHaveText('live, offline')
+    await expect(connectionButton(other)).toBeVisible()
+    await other.close()
+    // Reopening with an identical origin list after revocation yields a new grant.
+    await connectionButton(page, true).click()
+    await expect(connectionDialog(page)).toBeVisible()
+    review.cli('open', review.source, '--no-browser', '--deny-connect')
+    await expect(connectionButton(page, true)).toHaveCount(0)
+    await expect(connectionDialog(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeFocused()
+    await expect(result).toHaveText('offline, offline')
+    review.cli('open', review.source, '--no-browser', '--allow-connect', 'https://api.example.org')
+    await expect(connectionButton(page)).toBeVisible()
+    await page.reload()
+    await expect(result).toHaveText('offline, offline')
+  } finally { review.dispose() }
+})
+
+test('supports keyboard connections on a collapsed tablet dock and separate read-only peer consent', async ({ page, context }) => {
+  const review = openReview(apiHtml)
+  await context.route('https://api.example.org/**', route => route.fulfill({ body: 'live', headers: { 'Access-Control-Allow-Origin': '*' } }))
+  try {
+    const { review_id } = JSON.parse(review.cli('open', review.source, '--no-browser', '--json', '--allow-connect', 'https://api.example.org'))
+    const { ip_url } = JSON.parse(review.cli('tailnet', review_id, '--ip', '127.0.0.1'))
+    await page.setViewportSize({ width: 768, height: 1024 })
+    await page.goto(ip_url)
+    await skipName(page)
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeVisible()
+    const control = connectionButton(page)
+    expect((await page.locator('footer[aria-label="Review controls"]').boundingBox())!.height).toBeLessThanOrEqual(52)
+    await page.keyboard.press('Tab')
+    await expect(control).toBeFocused()
+    await page.keyboard.press('Enter')
+    const dialog = connectionDialog(page)
+    await expect(dialog.getByRole('heading')).toBeFocused()
+    expect((await dialog.boundingBox())!.width).toBeLessThan(400)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(control).toBeFocused()
+    await allowConnections(page, true)
+    await expect(page.frameLocator('iframe').locator('#result')).toHaveText('live, offline')
+    await page.reload()
+    await expect(connectionButton(page, true)).toBeVisible()
+    await expect(page.frameLocator('iframe').locator('#result')).toHaveText('live, offline')
+    await page.getByRole('button', { name: 'Expand review controls' }).click()
+    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+    await expect(connectionButton(page, true)).toBeVisible()
+    await page.goto(review.launcher)
+    await skipName(page)
+    await expect(connectionButton(page)).toBeVisible()
+    await expect(page.frameLocator('iframe').locator('#result')).toHaveText('offline, offline')
+  } finally { review.dispose() }
+})
+
+test('keeps connections visit-only when browser storage is unavailable', async ({ page }) => {
+  const review = openReview(apiHtml)
+  await page.addInitScript(() => {
+    const fail = () => { throw new DOMException('Storage disabled', 'SecurityError') }
+    Object.defineProperty(window, 'localStorage', { get: fail })
+  })
+  await page.route('https://api.example.org/**', route => route.fulfill({ body: 'live', headers: { 'Access-Control-Allow-Origin': '*' } }))
+  try {
+    review.cli('open', review.source, '--no-browser', '--allow-connect', 'https://api.example.org')
+    await page.goto(review.launcher)
+    await skipName(page)
+    await allowConnections(page, true)
+    await expect(page.frameLocator('iframe').locator('#result')).toHaveText('live, offline')
+    await expect(page.getByText('Could not remember connections. Access is on for this visit.')).toBeVisible()
+    await page.reload()
+    await skipName(page)
+    await expect(connectionButton(page)).toBeVisible()
+    await expect(page.frameLocator('iframe').locator('#result')).toHaveText('offline, offline')
+  } finally { review.dispose() }
+})
+
+test.describe('connections on a small touch display', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 568 } })
+
+  test('keeps the dock, selection, destination list and comment pin reachable', async ({ page }) => {
+    const origins = Array.from({ length: 12 }, (_, index) => `https://${index}-${'a'.repeat(56)}.example.org:8443`)
+    const declarations = origins.map(origin => `<meta name="scena:connect" content="${origin}">`).join('')
+    const review = openReview(fixture.replace('<head>', '<head>' + declarations)
+      .replace('</nav>', '</nav><p id="passage">Select these words on the small display.</p>'))
+    try {
+      review.cli('open', review.source, '--no-browser', ...origins.flatMap(origin => ['--allow-connect', origin]))
+      await page.goto(review.launcher)
+      await skipName(page)
+      await page.getByRole('button', { name: 'Expand review controls' }).tap()
+      const frame = page.locator('iframe[title="Artifact preview"]')
+      const passage = frame.contentFrame().locator('#passage')
+      const dock = page.locator('footer[aria-label="Review controls"]')
+      await passage.evaluate(element => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        window.getSelection()?.addRange(range)
+      })
+      const action = page.getByRole('button', { name: 'Comment on selected text' })
+      await expect(action).toBeVisible()
+      await expect(connectionButton(page)).toBeVisible()
+      const bounds = (await dock.boundingBox())!
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(320)
+      await action.tap()
+      const commentDialog = page.getByRole('dialog', { name: 'Comment' })
+      await commentDialog.getByRole('textbox', { name: 'Comment' }).fill('Selection remains reviewable.')
+      await commentDialog.getByRole('button', { name: 'Post comment' }).tap()
+      await expect(commentDialog).toHaveCount(0)
+      await page.getByRole('button', { name: 'Expand review controls' }).tap()
+      await expect(page.locator('[data-thread-pin]')).toBeVisible()
+      await connectionButton(page).tap()
+      const dialog = connectionDialog(page)
+      const approved = dialog.getByRole('list', { name: 'Approved destinations' })
+      await expect(approved.getByRole('listitem')).toHaveText([...origins].sort())
+      expect(await approved.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
+      expect(await approved.evaluate(element => element.scrollWidth === element.clientWidth)).toBe(true)
+      await dialog.getByRole('button', { name: 'Keep off' }).tap()
+      await expect(page.locator('[data-thread-pin]')).toBeVisible()
+      await page.locator('[data-thread-pin]').tap()
+      await expect(page.getByText('Selection remains reviewable.')).toBeVisible()
+    } finally { review.dispose() }
+  })
 })
 
 test('updates the review tab title when the artifact title changes', async ({ page }) => {
@@ -113,6 +316,8 @@ test('updates the review tab title when the artifact title changes', async ({ pa
   try {
     await page.goto(review.launcher)
     await expect(page).toHaveTitle('Release notes · Scena')
+    await expect(connectionButton(page)).toHaveCount(0)
+    await expect(connectionDialog(page)).toHaveCount(0)
 
     writeFileSync(review.source, html.replace('Release notes', 'Updated notes'))
     await expect(page).toHaveTitle('Updated notes · Scena')

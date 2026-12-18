@@ -22,8 +22,17 @@ subset of these origins for the current artifact revision. Revision changes
 invalidate the grant, and publishing or reopening can revoke it. A grant
 has its own identity so a revoked and reissued grant cannot reuse an old URL.
 
-The trusted standalone review shell asks each reader to enable external
-access. It loads a preview with a separate proof bound to the artifact,
+Readers enable external access through the trusted standalone review shell.
+The shell offers **Connections Off** beside the review toolbar when a grant
+exists. Local and private-network readers can remember their consent for the
+current browser. Signed-in readers can remember it for their account on that
+origin. The shell stores only the review, reader scope, revision, grant ID,
+and approved origins in local storage. Invite links use consent for the current
+visit. A new grant or revision requires new consent. Turning off connections
+reloads the preview and clears the saved choice. Other tabs that used the
+saved choice receive the change through the storage event.
+
+The shell loads a preview with a separate proof bound to the artifact,
 revision, and grant. Authenticated hosting also binds the grant to the
 single-use preview ticket. Guest tickets bind the proof to the scoped
 invite. The preview route checks current approval before it changes

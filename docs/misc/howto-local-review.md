@@ -32,8 +32,12 @@ For optional live API data, declare each exact HTTPS origin with
 `scena:connect` metadata. Run `scena connect FILE --json` to discover the
 requested origins and revision digest. Approve them on `scena open` or
 `scena start` with `--allow-connect ORIGIN`. Use `--expect-revision DIGEST`
-with the digest from discovery to reject a changed revision. Enable external
-access in the review shell.
+with the digest from discovery to reject a changed revision. In the review,
+open **Connections Off** beside the bottom chevron, check the destinations,
+and select **Allow**. Changing access reloads the preview and may discard
+unsaved artifact state. Check **Remember for this version in this browser**
+to reuse your choice on a later visit. Select **Turn off** under
+**Connections On** to clear that choice and reload offline.
 Approval applies to one revision. Revoke approval with
 `scena open --review REVIEW_ID --deny-connect`. See the
 [live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api).

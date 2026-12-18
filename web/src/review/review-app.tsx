@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import type { HostedAccount, ReviewAccessProps } from '../access/hosted-app'
 import { ManageAccess } from '../access/manage-access'
 import { useHostedPreview } from '../access/use-hosted-preview'
+import { authenticated } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
 import { ArtifactPreview, placeSelection } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
@@ -19,8 +20,9 @@ import { Icon, ReviewButton } from '../ui/review-controls'
 import { usePageTitle } from '../use-page-title'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
+import { ConnectionsDialog, useConnections } from './connections'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
-import { canWrite as localCanWrite, readOnly, useReview } from './use-review'
+import { canWrite as localCanWrite, hosted, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
 import type { ReviewDeletion, Thread } from './use-review'
 
@@ -127,6 +129,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const inspectButton = useRef<HTMLButtonElement>(null)
   const nameOpener = useRef<HTMLButtonElement | null>(null)
   const expandButton = useRef<HTMLButtonElement>(null)
+  const connectionsButton = useRef<HTMLButtonElement>(null)
   const focusExpanded = useRef(false)
   const threadsButton = useRef<HTMLButtonElement>(null)
   const optionsButton = useRef<HTMLButtonElement>(null)
@@ -180,11 +183,22 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   })
   const replies = useReplyComposer({ refresh, reportUnavailable, name, write, canWrite, persist, scope })
   const author = !embedded && !account && canWrite && review?.localSubmissions === true
+  let connectionReader: string | undefined
+  if (account) connectionReader = 'account/' + account.session.user.id
+  else if (!authenticated && !guest) {
+    connectionReader = hosted ? 'trusted-network-browser' : author ? 'local-owner' : readOnly ? 'tailnet-reader' : 'local-reader'
+  }
+  const connections = useConnections(embedded ? undefined : review, connectionReader, setNotice)
+  const { grant: connect, online } = connections
+  const previousConnections = useRef({ scope: connections.scope, open: connections.open })
+  useLayoutEffect(() => {
+    if (previousConnections.current.open && previousConnections.current.scope !== connections.scope) {
+      (connectionsButton.current ?? expandButton.current)?.focus({ preventScroll: true })
+    }
+    previousConnections.current = { scope: connections.scope, open: connections.open }
+  }, [connections.scope, connections.open])
   const submission = useFormSubmission(author ? review : undefined, !connection && !state.access &&
-    !(identity.editing && view.page === 'closed'), write)
-  const connect = !embedded ? review?.connect : undefined
-  const [enabledConnect, setEnabledConnect] = useState<string>()
-  const online = !!connect && enabledConnect === connect.id
+    !connections.open && !(identity.editing && view.page === 'closed'), write)
   const preview = usePreviewBridge(revision, geometryTargets, {
     onSubmit: author ? submission.propose : undefined,
     onReset: () => { setPick(null); setReplacement(null); submission.reset() },
@@ -204,11 +218,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         void write('/observations/' + request, { revision, status }).catch(() => {})
       }
     },
-  }, online ? connect.id : undefined)
-  const previewPath = preview.closed ? undefined : online && connect.preview ? connect.preview : review?.preview
+  }, online ? connect?.id : undefined)
+  const previewPath = preview.closed ? undefined : online && connect?.preview ? connect.preview : review?.preview
   const guestPreviewSrc = useGuestPreview(previewPath, preview.generation)
   const session = account?.session ?? embedded?.session
-  const hostedPreviewSrc = useHostedPreview(review?.review, session, revision, previewPath, preview.generation, refresh, online ? connect.id : undefined)
+  const hostedPreviewSrc = useHostedPreview(review?.review, session, revision, previewPath, preview.generation, refresh, online ? connect?.id : undefined)
   const previewSrc = session ? hostedPreviewSrc : guestPreviewSrc
   useLayoutEffect(() => {
     onObserve.current = data => preview.observe(data, review)
@@ -369,7 +383,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     observer.observe(surface)
     for (const element of occluders) observer.observe(element)
     return () => observer.disconnect()
-  }, [trackPins, enabled, scale, drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess, embedded?.panelRight])
+  }, [trackPins, enabled, scale, drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess, !!connect, embedded?.panelRight])
 
   useLayoutEffect(() => {
     const previous = priorView.current
@@ -720,7 +734,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     if (embedded && event.key !== 'Escape' && event.target instanceof Element && event.target.closest('[data-ui]')) {
       event.stopPropagation()
     }
-    if (event.defaultPrevented || showIdentity || submission.open || managingAccess) return
+    if (event.defaultPrevented || showIdentity || submission.open || managingAccess || connections.open) return
     if (activateSelection && event.key.toLowerCase() === 'm' && event.altKey &&
         (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.repeat && !event.nativeEvent.isComposing &&
         event.target instanceof Element && event.target.closest('[data-ui]') &&
@@ -761,29 +775,53 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
 
   const panelStyle = embedded ? { '--review-panel-right': embedded.panelRight + 'px' } as CSSProperties : undefined
   const Stage = embedded ? 'div' : 'main'
+  const toolbar = showToolbar && <div key="review-tools" className="review-dock" data-expanded={controlsOpen} data-connections={!!connect || undefined}>
+    <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
+      inspectButton={inspectButton} expandButton={expandButton}
+      connections={connect && { online, open: connections.open, button: connectionsButton, onOpen: connections.show }}
+      threadsButton={threadsButton} optionsButton={optionsButton} drawer={threadsOpen}
+      composing={!phone && view.page === 'compose' && !isRangePick}
+      openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
+      account={account}
+      embedded={embedded && { toolsId: embeddedId + '-tools', inboxId: inboxId!, review: review?.review ?? '',
+        readonly: !canWrite }}
+      role={review?.role}
+      canManageAccess={canManageAccess}
+      onAccess={() => {
+        if (view.page !== 'closed' || inspecting) closeDrawer()
+        setManagingAccess(true)
+      }}
+      canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose' && view.page !== 'pick-draft'}
+      onExpand={() => {
+        identity.setEditing(false)
+        if (controlsOpen) {
+          if (view.page !== 'closed' || inspecting) closeDrawer()
+          opener.current = null
+          expandButton.current?.focus({ preventScroll: true })
+        } else focusExpanded.current = true
+        setExpanded(!controlsOpen)
+      }}
+      onThreads={() => { if (threadsOpen) closeDrawer(); else openList() }}
+      onIdentity={() => {
+        nameOpener.current = optionsButton.current
+        if (view.page !== 'closed' || inspecting) closeDrawer()
+        identity.setEditing(true)
+      }}
+      onInspect={toggleInspect}
+      selectionAction={selectionBox ? undefined : selectionButton}
+      onText={() => preview.changeMode(preview.mode === 'text' ? 'element' : 'text')}
+      onResume={() => {
+        rememberList()
+        preview.changeMode('browse', false, validPick?.capture)
+        embedded?.onOpenPanel()
+        setView({ page: 'compose' })
+      }} />
+  </div>
   return <div ref={shell} className={'review-shell' + (embedded ? ' review-embedded' : '')}>
     <Stage ref={element => { stage.current = element }} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onKeyDown}>
+      {connect && toolbar}
       <section aria-label="Artifact canvas"
         className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field">
-        {connect && <section aria-label="External API access" className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-solid border-border bg-panel px-3 py-2 text-xs">
-          <div className="min-w-0 flex-1">
-            {online ? <details>
-              <summary className="cursor-pointer font-semibold">External API access enabled</summary>
-              <ul className="mt-1 max-h-24 overflow-auto [overflow-wrap:anywhere]">
-                {connect.origins.map(origin => <li key={origin}>{origin}</li>)}
-              </ul>
-            </details> : <>
-              <p className="font-semibold">External API access available</p>
-              <p className="text-muted">The artifact can send data from your browser to these origins when enabled.</p>
-              <ul className="max-h-24 overflow-auto [overflow-wrap:anywhere]">
-                {connect.origins.map(origin => <li key={origin}>{origin}</li>)}
-              </ul>
-            </>}
-          </div>
-          <ReviewButton onClick={() => setEnabledConnect(online ? undefined : connect.id)}>
-            {online ? 'Disable access' : 'Enable access'}
-          </ReviewButton>
-        </section>}
         <div ref={previewRegion} className="relative min-h-0 flex-1">
           <ArtifactPreview src={previewSrc} title={embedded?.title} inactive={!!embedded && !embedded.active && !inspecting}
             bridge={preview} threads={numbered} activeThread={selected} attachmentOutline={preview.attachmentOutline}
@@ -805,7 +843,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       {author && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
-          const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : expandButton.current)
+          const control = nameOpener.current ?? (controlsOpen ? optionsButton.current : connectionsButton.current ?? expandButton.current)
           nameOpener.current = null
           return control
         }}
@@ -828,47 +866,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</ReviewButton>
       </div>)}
       {enabled && (!phone || !drawer) && feedback}
-      {showToolbar && <div className="review-dock" data-expanded={controlsOpen}>
-        <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
-          inspectButton={inspectButton} expandButton={expandButton}
-          threadsButton={threadsButton} optionsButton={optionsButton} drawer={threadsOpen}
-          composing={!phone && view.page === 'compose' && !isRangePick}
-          openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
-          account={account}
-          embedded={embedded && { toolsId: embeddedId + '-tools', inboxId: inboxId!, review: review?.review ?? '',
-            readonly: !canWrite }}
-          role={review?.role}
-          canManageAccess={canManageAccess}
-          onAccess={() => {
-            if (view.page !== 'closed' || inspecting) closeDrawer()
-            setManagingAccess(true)
-          }}
-          canWrite={canWrite} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose' && view.page !== 'pick-draft'}
-          onExpand={() => {
-            identity.setEditing(false)
-            if (controlsOpen) {
-              if (view.page !== 'closed' || inspecting) closeDrawer()
-              opener.current = null
-              expandButton.current?.focus({ preventScroll: true })
-            } else focusExpanded.current = true
-            setExpanded(!controlsOpen)
-          }}
-          onThreads={() => { if (threadsOpen) closeDrawer(); else openList() }}
-          onIdentity={() => {
-            nameOpener.current = optionsButton.current
-            if (view.page !== 'closed' || inspecting) closeDrawer()
-            identity.setEditing(true)
-          }}
-          onInspect={toggleInspect}
-          selectionAction={selectionBox ? undefined : selectionButton}
-          onText={() => preview.changeMode(preview.mode === 'text' ? 'element' : 'text')}
-          onResume={() => {
-            rememberList()
-            preview.changeMode('browse', false, validPick?.capture)
-            embedded?.onOpenPanel()
-            setView({ page: 'compose' })
-          }} />
-      </div>}
+      {!connect && toolbar}
+      {connect && <ConnectionsDialog key={connections.scope} connections={connections} container={shell} trigger={connectionsButton} />}
       {drawer && pane && panel(<ThreadPanel pane={pane} size={size} modal={phone} id={inboxId} style={panelStyle}
         number={numbered.find(({ thread }) => thread.thread === selected)?.number}
         agentRequest={canWrite && selected === embedded?.agentRequest?.thread ? embedded?.agentRequest?.editor : undefined}
