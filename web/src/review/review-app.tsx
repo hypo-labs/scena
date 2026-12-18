@@ -37,6 +37,7 @@ type ReviewProps = {
 }
 
 type EmbeddedReview = {
+  boardId: string
   onWrite: WriteProgress
   id: string
   active: boolean
@@ -94,7 +95,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const canWrite = embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite
   const canManageThreads = embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && !readOnly
   const canManageAccess = !embedded && review?.capabilities?.manage_access === true
-  const scope = embedded?.id
+  // Browser Back may already have changed the URL while this canvas is saving.
+  const scope = embedded ? '/boards/' + embedded.boardId + '/' + embedded.id : location.pathname
   const embeddedId = useId()
   const inboxId = embedded ? embeddedId + '-inbox' : undefined
   const persist = !account && !embedded?.session && !embedded?.shared

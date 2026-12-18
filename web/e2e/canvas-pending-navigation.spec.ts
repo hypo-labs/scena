@@ -85,3 +85,39 @@ test('browser Back preserves Retry request when the agent request fails', async 
     await expect(comment).toHaveValue('Adjust the margins.')
   })
 })
+
+for (const stage of ['comment', 'context', 'rejected context']) {
+  test(`browser Back during HTML handoff waits for ${stage}`, async ({ page, request }) => {
+    await withBoard(request, async (origin, parent) => {
+      const published = await request.post(origin + '/api/publish', { data: {
+        title: 'Layout', html: '<!doctype html><button id="save" data-scena-anchor>Save</button>',
+      } })
+      const { review_id: review } = await published.json()
+      const child = await enterChild(page, request, origin, parent,
+        { id: 'html', kind: 'artifact', review, x: 0, y: 0, w: 540, h: 380 })
+      const card = page.locator('[data-object="html"]')
+      await card.getByRole('button', { name: 'Comment on artifact' }).click()
+      await expect(card.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-busy', 'false')
+      const save = card.locator('iframe').contentFrame().getByRole('button', { name: 'Save' })
+      await save.focus()
+      await save.press('Enter')
+      const dialog = page.locator('.canvas-review-overlay dialog')
+      await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check the button')
+      await dialog.getByRole('checkbox', { name: 'Send to agent' }).check()
+      const api = origin + '/api/reviews/' + review
+      const queue = origin + '/api/boards/' + child + '/requests'
+      const reject = stage === 'rejected context'
+      await backDuringWrite(page, stage === 'comment' ? api + '/threads' : queue + '/context', 'Post and send', reject)
+      if (reject) {
+        await expect(page).toHaveURL(origin + '/boards/' + child)
+        await expect(dialog.getByRole('button', { name: 'Check again' })).toBeVisible()
+      } else {
+        await expect(page.locator('.canvas-header h1')).toHaveText(parent.title)
+      }
+      const { threads } = await (await request.get(api)).json()
+      expect(threads).toMatchObject([{ body: 'Check the button' }])
+      const { requests } = await (await request.get(queue)).json()
+      expect(requests).toMatchObject(reject ? [] : [{ review_thread: { review, thread: threads[0].thread } }])
+    })
+  })
+}

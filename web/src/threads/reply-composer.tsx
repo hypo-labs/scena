@@ -27,9 +27,9 @@ function parseDrafts(value: unknown): Record<string, ReplyDraft> {
 
 export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, onWrite, persist, name, scope }: {
   refresh: () => Promise<unknown>, reportUnavailable: () => void, canWrite: boolean,
-  write: ReviewWriter, onWrite?: WriteProgress, persist: boolean, name?: string, scope?: string,
+  write: ReviewWriter, onWrite?: WriteProgress, persist: boolean, name?: string, scope: string,
 }) {
-  const [drafts, update] = useDraft(scope ? scope + '/replies' : 'replies', parseDrafts, {}, persist)
+  const [drafts, update] = useDraft(scope + '/replies', parseDrafts, {}, persist)
   const [notices, setNotices] = useState<Record<string, string>>({})
   const [posting, setPosting] = useState<ReadonlySet<string>>(new Set())
   const inFlight = useRef(new Set<string>())

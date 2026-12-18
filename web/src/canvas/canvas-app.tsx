@@ -40,7 +40,7 @@ import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, removesLastPlacement, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
-import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, useAgentReceipts } from './send-to-agent'
+import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionTools } from './selection-tools'
 import { SelectionToolbar } from './selection-toolbar'
@@ -292,9 +292,14 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
     toolChoice('select')
   })
 
+  // Post and send creates an HTML thread first. Keep its editor through the
+  // context check between the thread receipt and the agent request.
+  const forwardDraft = request && drafts.get(request.key)
+  const handoff = request?.automatic && forwardDraft && !forwardDraft.attempt ? forwardDraft : undefined
+  const blocked = handoff && requestReadiness(handoff, sourceMap, artifactStatuses).blocked
   const navigation = useCanvasHistory(visit, navigate, board?.title, { camera: view, selection },
-    !capture && !shared, sync.pending || images.pending,
-    !sync.online || !!sync.access || !!sync.notice || !!images.error, () => {
+    !capture && !shared, sync.pending || images.pending || (!!handoff && !blocked),
+    !sync.online || !!sync.access || !!sync.notice || !!images.error || !!blocked, () => {
       if (editing && document.activeElement instanceof HTMLElement) document.activeElement.blur()
       return sync.hasQueuedEdits()
     })
@@ -812,7 +817,6 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
   const selectedNote = selected.length === 1 ? byId.get(selected[0]!) : undefined
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
   const receipt = agentStatus && <RequestNotice status={agentStatus.status} />
-  const forwardDraft = request && drafts.get(request.key)
   const requestEditor = board && canComment && request && forwardDraft && <AgentRequest key={request.key} board={board} session={session}
     author={name} draft={forwardDraft} update={draft => updateRequest(request.key, typeof draft === 'function'
       ? draft(requestDrafts.current.get(request.key) ?? forwardDraft) : draft)}

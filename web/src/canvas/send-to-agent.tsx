@@ -281,6 +281,19 @@ export function RegionPicker({ view, cancel, choose }: {
   </div>
 }
 
+export function requestReadiness({ context, observed, feedback }: AgentDraft, objects: Map<string, CanvasObject>,
+  previews: Record<string, ArtifactStatus>) {
+  const { selection, context_key } = context
+  const missing = selection.some(id => !objects.has(id))
+  const stale = !context_key || feedback?.kind === 'stale' || observed?.revisions.some(([id, revision]) =>
+    [context.previews[id], previews[id]].some(preview => preview?.displayedRevision && preview.displayedRevision !== revision))
+  const previewReady = observed?.revisions.every(([id, revision]) =>
+    previews[id]?.phase === 'deferred' && !previews[id]?.displayedRevision ||
+    previews[id]?.phase === 'ready' && previews[id]?.revision === revision)
+  const previewUnavailable = observed?.revisions.some(([id]) => previews[id]?.phase === 'unavailable')
+  return { missing, stale, previewReady, previewUnavailable, blocked: !!(missing || stale || previewUnavailable || feedback) }
+}
+
 export function AgentRequest({ board, session, author, post, draft, update, objects, previews, pending, people, reviewSource,
   automatic, publicContext, onClose, onSent, onWorking, onConflict }: {
   author: string
@@ -307,15 +320,9 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const destination = session ? 'My account queue' : shared ? 'Owner’s board queue' : 'Board queue'
   const unavailable = !!target && !receiver
   const retry = feedback?.kind === 'retry'
-  const missing = selection.some(id => !objects.has(id))
+  const { missing, stale, previewReady, previewUnavailable } = requestReadiness(draft, objects, previews)
   const needsLauncher = requestUnavailable(board)
   const delivery = !post || !!draft.sendToAgent
-  const stale = !context_key || feedback?.kind === 'stale' || observed?.revisions.some(([id, revision]) =>
-    [context.previews[id], previews[id]].some(preview => preview?.displayedRevision && preview.displayedRevision !== revision))
-  const previewReady = observed?.revisions.every(([id, revision]) =>
-    previews[id]?.phase === 'deferred' && !previews[id]?.displayedRevision ||
-    previews[id]?.phase === 'ready' && previews[id]?.revision === revision)
-  const previewUnavailable = observed?.revisions.some(([id]) => previews[id]?.phase === 'unavailable')
   const checking = delivery && !!context_key && !needsLauncher && !missing && !pending && !feedback && !observed
   const validComment = !post || !!message.trim() && message.length <= 1000
   const canSend = validComment && !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))

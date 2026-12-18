@@ -60,14 +60,14 @@ type ComposerOptions = {
   write: ReviewWriter
   onWrite?: WriteProgress
   persist: boolean
-  scope?: string
+  scope: string
   canSendToAgent?: boolean
   onHandoff?: (thread: string) => void
 }
 
 export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, onWrite, persist,
   scope, onHandoff, canSendToAgent = !guest && !hosted }: ComposerOptions) {
-  const [{ body, sendToAgent, attempt }, update] = useDraft(scope ? scope + '/comment' : 'comment', parseDraft, emptyDraft, persist)
+  const [{ body, sendToAgent, attempt }, update] = useDraft(scope + '/comment', parseDraft, emptyDraft, persist)
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
   const posting = useRef(false)
