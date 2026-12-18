@@ -123,7 +123,7 @@ confirmation panel. The keys match the keys in `values`. Use short plain
 text labels and keep the actual answers in `values`. Omit `labels` for v0.11.0.
 
 Use Scena v0.11.0 or later in a local author review. Shared submission
-access requires a source build that includes it. For a second device on
+access requires Scena v0.13.0 or later. For a second device on
 Tailscale, use `scena tailnet <review> --submit` on the source machine.
 For trusted LAN HTTP, use `--ip <private-ip> --allow-insecure-submissions`
 only when the user chooses unencrypted transport. To revoke the link, run

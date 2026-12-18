@@ -1,15 +1,20 @@
 # Changelog
 
-## Unreleased
+## v0.13.0
 
-These changes are in development and will be available in a future release.
-
+- Connect HTML artifacts on a canvas and choose **Present** to walk through a slide deck or clickable prototype. At a fork, choose the next screen. **Back** retraces your steps. [Presentation guide](https://scena.marcos.id/docs/canvas/#present-connected-artifacts)
+- Put a canvas inside another canvas. Pick an HTML artifact as its cover, open the canvas in the same tab, then use the back arrow to return. [Canvas guide](https://scena.marcos.id/docs/canvas/#put-a-canvas-inside-another-canvas)
+- Collect form responses from another device with `scena tailnet REVIEW_ID --submit`. On hosted reviews, grant permission to submit and process responses separately. [Form submission guide](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review)
 - Fetch optional live data from HTTPS APIs in a standalone artifact. Approve exact destinations for the current revision, then enable access in the review shell. [Live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api)
-
 - Connect shapes, notes, images and text on a canvas with arrows that follow them as you move them. The target highlights before you release the arrow. Drag either end to reconnect it.
 - Add labels inside rectangles, ellipses and diamonds. Notes and shapes grow as you type, and text boxes fit their content.
 - Read canvas threads and reply on tablets without the discussion being clipped by the drawer.
 - Draw with a pen and navigate the canvas with your finger. Move the toolbar to either side of the screen, or keep a shape tool selected to place several objects in a row. [Canvas guide](https://scena.marcos.id/docs/canvas/#use-a-tablet)
+- Choose **Automatic** to follow your system theme, or select **Light** or **Dark**.
+
+Run `scena update` to update the CLI and eligible copies of the Scena skill. If a skill manager handles your installation, update the skill there. Restart your agent to load the updated skill.
+
+If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.13.0`. Scena updates the database schema at startup. Keep your existing configuration and update the CLI on machines that process responses. [Server maintenance guide](https://scena.marcos.id/docs/operations/)
 
 ## v0.12.0
 
