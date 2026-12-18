@@ -1124,8 +1124,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             } else {
                 let display = terminal::visible(&review.source);
                 println!("Review {id}\n{browser_url}\nSource {display}");
-                println!(
-                    "Review URL {review_url}\nOpen the private launcher above for author access. The Review URL can read and resolve threads."
+                println!("Review URL {review_url}");
+                eprintln!(
+                    "Open the private launcher above for author access. The Review URL can read and resolve threads."
                 );
             }
             std::io::stdout().flush()?;
