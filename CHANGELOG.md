@@ -2,7 +2,10 @@
 
 ## v0.13.0
 
-<video controls playsinline preload="none" poster="/assets/releases/v0.13.0.webp" src="/assets/releases/v0.13.0.mp4" aria-label="Scena v0.13.0 feature demos"></video>
+<video controls playsinline preload="none" poster="/assets/releases/v0.13.0.webp" aria-label="Scena v0.13.0 feature demos">
+  <source src="/assets/releases/v0.13.0.mp4" type="video/mp4">
+  <source src="/assets/releases/v0.13.0.webm" type="video/webm">
+</video>
 
 [Watch the v0.13.0 feature demos](https://scena.marcos.id/assets/releases/v0.13.0.mp4).
 

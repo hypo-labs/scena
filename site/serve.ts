@@ -12,6 +12,7 @@ const types: Record<string, string> = {
   ".png": "image/png",
   ".webp": "image/webp",
   ".mp4": "video/mp4",
+  ".webm": "video/webm",
   ".m3u8": "application/vnd.apple.mpegurl",
   ".m4s": "video/mp4",
   ".vtt": "text/vtt",
@@ -42,7 +43,7 @@ export function serve(port: number, host = "127.0.0.1") {
       }
       const data = readFileSync(file);
       // Mobile video players request byte ranges when they load or seek.
-      if (file.endsWith(".mp4")) {
+      if (file.endsWith(".mp4") || file.endsWith(".webm")) {
         res.setHeader("Accept-Ranges", "bytes");
         const range = videoRange(req.headers.range ?? null, data.length);
         if (range) {
@@ -52,7 +53,7 @@ export function serve(port: number, host = "127.0.0.1") {
             return;
           }
           res.writeHead(206, {
-            "Content-Type": types[".mp4"],
+            "Content-Type": types[extname(file)],
             "Content-Length": range.end - range.start + 1,
           }).end(data.subarray(range.start, range.end + 1));
           return;

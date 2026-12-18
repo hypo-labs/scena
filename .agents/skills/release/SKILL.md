@@ -60,12 +60,13 @@ and save the page video. Keep the raw clips under the QA run directory. Use
 FFmpeg to trim, combine and caption them.
 
 Export an H.264 MP4 with browser-compatible yuv420p pixel format and fast-start
-metadata. Save it under `site/public/assets/releases/vX.Y.Z.mp4`. Keep each
+metadata. Export a VP9 WebM too, for browsers without H.264 support. Save them
+under `site/public/assets/releases/vX.Y.Z.mp4` and `vX.Y.Z.webm`. Keep each
 video below the site's static asset size limit (25 MiB). If needed, split it
 into named clips. Embed the video under its version heading in
 `CHANGELOG.md` using a responsive `<video controls playsinline preload="none">`
-element. Set its source to the site's root-relative asset URL, add a poster,
-and link to the public video for GitHub release readers. Include English
+element. Add `<source>` elements for both formats using root-relative asset
+URLs, add a poster, and link to the public MP4 for GitHub release readers. Include English
 captions in the video or a WebVTT caption track.
 
 Check each segment against the release notes, then verify playback and seeking
