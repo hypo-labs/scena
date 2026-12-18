@@ -80,11 +80,11 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
   const [drafts, setDrafts] = useState(() => new Map<string, AgentDraft>())
   const requestDrafts = useRef(drafts)
   const sendingKeys = useRef(new Set<string>())
-  const [sending, setSending] = useState(false)
   function trackSend(key: string, working: boolean) {
     if (working) sendingKeys.current.add(key)
     else sendingKeys.current.delete(key)
-    setSending(sendingKeys.current.size > 0)
+    // A confirmed receipt clears its draft before the request finishes.
+    navigation.trackWrite(working ? 'pending' : requestDrafts.current.has(key) ? 'failed' : 'saved')
   }
   const activeRequest = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { activeRequest.current = request?.key }, [request?.key])
@@ -293,7 +293,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
   })
 
   const navigation = useCanvasHistory(visit, navigate, board?.title, { camera: view, selection },
-    !capture && !shared, sync.pending || images.pending || sending,
+    !capture && !shared, sync.pending || images.pending,
     !sync.online || !!sync.access || !!sync.notice || !!images.error, () => {
       if (editing && document.activeElement instanceof HTMLElement) document.activeElement.blur()
       return sync.hasQueuedEdits()
@@ -925,6 +925,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
           capture={capture} boardId={id} boardRole={board?.role}
           session={session} scale={focused && openPreview === object.id ? 1 : view.zoom}
           reviewPanel={{
+            onWrite: navigation.trackWrite,
             open: openReview?.artifact === object.id && !picker,
             request: openReview?.artifact === object.id ? openReview.request : undefined,
             overlay: reviewOverlay, inbox: threads,

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
 import { isRecord } from '../preview/preview-protocol'
+import type { WriteProgress } from '../review/use-review'
 import { validBoardId, validCamera } from './model'
 import type { Camera } from './model'
 import { shared } from './share'
@@ -33,10 +34,18 @@ export function readVisit(initial: string, user?: string): CanvasVisit {
 const path = (id: string) => '/boards/' + encodeURIComponent(id)
 
 export function useCanvasHistory(visit: CanvasVisit, navigate: (next: CanvasVisit) => void,
-  title: string | undefined, view: View, enabled: boolean, saving: boolean, failed: boolean, busy: () => boolean) {
+  title: string | undefined, view: View, enabled: boolean, savingBoard: boolean, boardFailed: boolean, busy: () => boolean) {
   const { id, user, parents } = visit
   const [entry] = useState(() => window.navigation?.currentEntry?.key)
-  const [waiting, setWaiting] = useState<Destination>()
+  const [waiting, setWaiting] = useState<Destination & { failed?: boolean }>()
+  const [pendingWrites, setPendingWrites] = useState(0)
+  const saving = savingBoard || pendingWrites > 0
+  const failed = boardFailed || !!waiting?.failed
+  const trackWrite: WriteProgress = state => {
+    setPendingWrites(count => count + (state === 'pending' ? 1 : -1))
+    // A failed receipt cancels just the navigation that was waiting for it.
+    if (state === 'failed') setWaiting(target => target && { ...target, failed: true })
+  }
   const current = { ...visit, view: title === undefined ? visit.view : view }
 
   // Browser Back has no before-pop hook. Save a settled view for Forward
@@ -109,5 +118,5 @@ export function useCanvasHistory(visit: CanvasVisit, navigate: (next: CanvasVisi
     return () => window.removeEventListener('beforeunload', warn)
   }, [saving, enabled])
 
-  return { open, waiting }
+  return { open, waiting, trackWrite }
 }

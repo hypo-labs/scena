@@ -5,7 +5,7 @@ import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
 import { Icon, ReviewButton } from '../ui/review-controls'
 import { hosted } from '../review/use-review'
-import type { ReviewWriter } from '../review/use-review'
+import type { ReviewWriter, WriteProgress } from '../review/use-review'
 import { commentLimit, useDraft } from './draft-storage'
 
 export type Pick = { revision: string, target: Target }
@@ -58,13 +58,14 @@ type ComposerOptions = {
   refresh: () => Promise<unknown>
   reportUnavailable: () => void
   write: ReviewWriter
+  onWrite?: WriteProgress
   persist: boolean
   scope?: string
   canSendToAgent?: boolean
   onHandoff?: (thread: string) => void
 }
 
-export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, persist,
+export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, onWrite, persist,
   scope, onHandoff, canSendToAgent = !guest && !hosted }: ComposerOptions) {
   const [{ body, sendToAgent, attempt }, update] = useDraft(scope ? scope + '/comment' : 'comment', parseDraft, emptyDraft, persist)
   const [notice, setNotice] = useState('')
@@ -84,6 +85,8 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
     setPending(true)
     setNotice('')
     update(() => ({ body, sendToAgent, attempt: payload }))
+    let saved = false
+    onWrite?.('pending')
     try {
       const response = await write('/threads', payload)
       if (response.status === 409) {
@@ -97,6 +100,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
       } else {
         const receipt: unknown = await response.json()
         if (!isRecord(receipt) || typeof receipt.thread !== 'string') throw Error('Invalid comment receipt')
+        saved = true
         update(() => emptyDraft)
         clearPick()
         await refresh().catch(reportUnavailable)
@@ -106,6 +110,7 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
     } catch {
       setNotice('Submission unconfirmed. Retry this comment.')
     } finally {
+      onWrite?.(saved ? 'saved' : 'failed')
       posting.current = false
       setPending(false)
     }

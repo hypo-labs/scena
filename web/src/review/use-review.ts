@@ -111,6 +111,7 @@ export const hosted = authenticated || document.querySelector('meta[name="scena-
 export const canWrite = guest || hosted || !!authority
 export const readOnly = !canWrite && document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'tailnet'
 
+export type WriteProgress = (state: 'pending' | 'saved' | 'failed') => void
 export type ReviewWriter = (path: string, payload?: object) => Promise<Response>
 
 type BoardReview = {
