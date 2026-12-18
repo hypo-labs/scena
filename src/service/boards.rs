@@ -88,6 +88,7 @@ fn shared_routes() -> Router<Arc<BoardServer>> {
 fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
     shared_routes()
         .route("/api/boards", get(list).post(create))
+        .route("/api/boards/{id}/cover", get(cover))
         .route("/api/boards/{id}/events", get(events))
         .route("/api/boards/{id}/access", get(management).post(grant))
         .merge(requests::receiver_routes())
@@ -281,6 +282,15 @@ async fn create(
     let board = db::create(&mut tx, client.0.as_ref(), input).await?;
     tx.commit().await.map_err(StoreError::from)?;
     Ok((StatusCode::CREATED, Json(board)))
+}
+
+async fn cover(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+) -> Result<Json<db::Cover>> {
+    let mut tx = client.read(&app).await?;
+    Ok(Json(db::cover(&mut tx, client.0.as_ref(), &id).await?))
 }
 
 async fn snapshot(

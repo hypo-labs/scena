@@ -182,7 +182,7 @@ export function duplicateSelection(ids: string[], objects: Objects) {
     const parent = containerId(object)
     const offset = parent && clones.has(parent) ? 0 : 28
     if (object.group && (counts.get(object.group) ?? 0) > 1 && !groups.has(object.group)) groups.set(object.group, requestId())
-    return { ...object, id: clones.get(object.id)!, x: object.x + offset, y: object.y + offset,
+    return { ...object, id: clones.get(object.id)!, cover: undefined, x: object.x + offset, y: object.y + offset,
       frame: object.frame && (clones.get(object.frame) ?? object.frame),
       anchor: object.anchor && (clones.get(object.anchor) ?? object.anchor),
       from: object.from && (clones.get(object.from) ?? object.from),

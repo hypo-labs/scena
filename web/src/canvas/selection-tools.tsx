@@ -1,6 +1,6 @@
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, PaintBucket,
-  ChevronDown, SquareDashed } from 'lucide-react'
+  ChevronDown, SquareDashed, Star } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import { movingObjects } from './structure'
 import { visibleBounds } from './geometry'
@@ -19,7 +19,9 @@ export function SelectionTools({ ids, objects, update }: {
 }) {
   const roots = movingObjects(ids, objects)
   const items = ids.flatMap(id => objects.get(id) ?? [])
-  const colored = items.filter(item => !['artifact', 'frame', 'image', 'thread'].includes(item.kind))
+  const artifact = items.length === 1 && items[0]?.kind === 'artifact' ? items[0] : undefined
+  const coverLabel = artifact?.cover ? 'Reset canvas cover' : 'Set as canvas cover'
+  const colored = items.filter(item => !['artifact', 'canvas', 'frame', 'image', 'thread'].includes(item.kind))
   const marks = colored.filter(item => item.kind !== 'note' && item.kind !== 'text')
   const shapes = marks.filter(item => ['ellipse', 'rect', 'diamond'].includes(item.kind))
   const strokes = marks.filter(item => item.kind !== 'draw')
@@ -44,6 +46,12 @@ export function SelectionTools({ ids, objects, update }: {
   }
 
   return <>
+    {artifact && <button className={buttonClass} type="button" aria-label={coverLabel} title={coverLabel}
+      aria-pressed={!!artifact.cover} onClick={() => {
+        const changes: CanvasObject[] = [...objects.values()].filter(item => item.cover).map(item => ({ ...item, cover: undefined }))
+        if (!artifact.cover) changes.push({ ...artifact, cover: true })
+        update(changes)
+      }}><Star fill={artifact.cover ? 'currentColor' : 'none'} /></button>}
     {representative && <label className="canvas-color" title="Color">
       <input type="color" aria-label={representative.kind === 'note' ? 'Sticky note color' : 'Color'}
         value={representative.color ?? (representative.kind === 'note' ? '#ffcf4a' : '#593628')}

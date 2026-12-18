@@ -218,7 +218,9 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           if ([400, 403, 404, 413, 422].includes(response.status)) {
             drafts.finish(patch, true)
             queue.current.shift()
-            setNotice(response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
+            const addedCanvas = applicable.some(change => change.after?.kind === 'canvas' && !change.before)
+            setNotice(addedCanvas && response.status === 400 ? 'Could not add this canvas. Check for a circular link.' :
+              response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
             await snapshot()
             continue
           }

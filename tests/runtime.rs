@@ -2634,6 +2634,10 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
     });
     let (_, body) = get(&host, &api);
     let state: Value = serde_json::from_str(&body).unwrap();
+    let cover: Value = serde_json::from_str(&get(&host, &format!("{api}/cover")).1).unwrap();
+    assert_eq!(cover["title"], "Variants");
+    assert_eq!(cover["review"], registered);
+    assert_eq!(cover["revision"].as_str().unwrap().len(), 64);
     let (status, _) = request_body(
         &host,
         "POST",
@@ -2672,6 +2676,7 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         );
         for path in [
             "/api/boards",
+            &format!("{api}/cover"),
             "/api/reviews",
             "/owner/register",
             &format!("/api{other_path}"),

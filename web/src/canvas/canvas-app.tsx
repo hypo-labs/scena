@@ -13,10 +13,11 @@ import { useReviewTheme } from '../ui/review-theme'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
+import { CanvasCard, canvasHref } from './canvas-card'
 import { CanvasDock, useDockPosition } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
-import type { ReviewChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
+import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
 import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, line, lineEnds, origin, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
@@ -407,12 +408,12 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   function clipFor(object: CanvasObject) {
     return frameClipPath(worldBounds(object, byId), frameFor(object))
   }
-  function inView(object: CanvasObject) {
-    if (!capture) return true
-    const bounds = clippedBounds(object, byId)
+  function inViewport(object: CanvasObject) {
+    const bounds = overrides.has(object.id) ? worldBounds(object, byId) : clippedBounds(object, byId)
     return bounds && intersects(bounds, captureBounds)
   }
-  const visibleArtifacts = artifacts.filter(inView)
+  const visibleCanvases = focused || !size.w || !size.h ? [] : objects.filter(object => object.kind === 'canvas' && inViewport(object))
+  const visibleArtifacts = capture ? artifacts.filter(inViewport) : artifacts
   const artifactLayouts = visibleArtifacts.map(object => {
     const bounds = worldBounds(object, byId)
     const clipped = clipFor(object) ? clippedBounds(object, byId) ?? null : undefined
@@ -422,7 +423,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     const visible = clipped === undefined ? bounds : clipped
     return visible && intersects(visible, captureBounds) ? [visible] : []
   })
-  const visibleImages = objects.filter(object => object.kind === 'image' && inView(object))
+  const visibleImages = objects.filter(object => object.kind === 'image' && (!capture || inViewport(object)))
   const rendered = [...visibleArtifacts, ...visibleImages]
   const captureUnavailable = capture && rendered.some(object => artifactStatuses[object.id]?.phase === 'unavailable')
   const captureReady = capture && !!board && size.w > 0 && size.h > 0 &&
@@ -627,6 +628,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       setEditing({ id: object.id, initial: object.text })
     }
     if (object.kind === 'artifact') setOpenPreview(current => current === object.id ? undefined : object.id)
+    if (object.kind === 'canvas' && object.board && !shared && !capture) window.open(canvasHref(object.board), '_blank', 'noopener,noreferrer')
     if (object.kind === 'thread') showThread(object)
   }
 
@@ -713,16 +715,19 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     }
   }, [])
 
-  function attach(review: ReviewChoice) {
+  function attach(choice: CardChoice) {
     const center = worldPoint({ x: size.w / 2, y: size.h / 2 }, view)
     const w = 480
-    const h = 296
+    const h = choice.kind === 'canvas' ? 340 : 296
     const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h }
-    for (const object of artifacts) {
+    for (const object of objects) {
+      if (object.kind !== 'artifact' && object.kind !== 'canvas') continue
       const other = worldBounds(object, byId)
       if (intersects(bounds, other)) bounds.x = other.x + other.w + 76
     }
-    const object: CanvasObject = { id: requestId(), kind: 'artifact', ...bounds, review: review.review, text: review.title }
+    const object: CanvasObject = choice.kind === 'canvas'
+      ? { id: requestId(), ...bounds, kind: choice.kind, board: choice.board }
+      : { id: requestId(), ...bounds, kind: choice.kind, review: choice.review, text: choice.title }
     sync.update([placeInFrame(object, sourceMap)])
     setSelection([object.id])
     setPicker(false)
@@ -746,9 +751,10 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       const visible = bounds[0]!
       const world = worldBounds(item, byId)
       openComment({ key, selection, opener, keepDraft: true,
-        x: visible.x + visible.w - Math.min(12, visible.w / 2) - world.x,
+        x: visible.x + (item.kind === 'canvas' ? visible.w / 2 : visible.w - Math.min(12, visible.w / 2)) - world.x,
         y: visible.y + Math.min(12, visible.h / 2) - world.y, anchor: item.id,
-        revision: artifactStatuses[item.id]?.revision ?? item.revision, label: item.text || (item.kind === 'artifact' ? 'HTML artifact' : undefined) })
+        revision: artifactStatuses[item.id]?.revision ?? item.revision,
+        label: item.text || (item.kind === 'artifact' ? 'HTML artifact' : item.kind === 'canvas' ? 'Canvas' : undefined) })
     } else {
       const left = Math.min(...bounds.map(box => box.x))
       const top = Math.min(...bounds.map(box => box.y))
@@ -883,6 +889,9 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             selected={selected.includes(object.id)} editing={editing?.id === object.id}
             onEdit={() => activateObject(object)} onCancel={() => setEditing(undefined)} onSave={text => saveText(object, text)} />)}
         {gestures.markDraft?.kind === 'frame' && <FrameCard draft object={gestures.markDraft} bounds={gestures.markDraft} />}
+        {visibleCanvases.map(object => <CanvasCard key={object.id + object.board} object={object} bounds={worldBounds(object, byId)}
+          clipPath={clipFor(object)} scale={view.zoom} selected={selected.includes(object.id) || gestures.connectFrom === object.id}
+          canEdit={canEdit} placeholder={capture || shared} />)}
         {visibleImages.map(object => <ImageCard clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
@@ -1087,7 +1096,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <button ref={inboxButton} className={buttonClass} type="button" aria-label="Threads" title="Threads" aria-expanded={threads && !picker}
           onClick={() => { setPicker(false); setOpenReview(undefined); setThreads(!threads || picker); closeThread() }}><MessagesSquare /></button>
       </div>}
-      {picker && canEdit && <ArtifactPicker onAttach={attach} onClose={() => setPicker(false)} />}
+      {picker && canEdit && <ArtifactPicker board={id} onAttach={attach} onClose={() => setPicker(false)} />}
       {board && threads && !openThread && !threadTarget && <CanvasInbox filters={inboxFilters} board={board} threads={threadObjects} reviewThreads={reviewThreads} agentReceipts={agentReceipts}
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onClose={() => setThreads(false)} />}

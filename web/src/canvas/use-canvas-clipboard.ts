@@ -69,7 +69,7 @@ function cloneAt(entry: Clipboard, position: Point) {
   const remap = (id?: string) => id ? ids.get(id) : undefined
   const items = entry.items.map(object => {
     const root = !containerId(object)
-    return { ...object, id: ids.get(object.id)!,
+    return { ...object, id: ids.get(object.id)!, cover: undefined,
       x: root ? object.x + dx : object.x, y: root ? object.y + dy : object.y,
       anchor: remap(object.anchor), frame: remap(object.frame), from: remap(object.from), to: remap(object.to),
       group: object.group ? groups.get(object.group) : undefined }

@@ -72,6 +72,10 @@ pub(crate) struct Object {
     h: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) review: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cover: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    board: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,6 +114,7 @@ pub(crate) struct Object {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Kind {
     Artifact,
+    Canvas,
     Image,
     Frame,
     Note,
@@ -164,6 +169,8 @@ impl Object {
 
     fn valid(&self) -> bool {
         if !identifier(&self.id)
+            || self.board.is_some() != (self.kind == Kind::Canvas)
+            || (self.cover && self.kind != Kind::Artifact)
             || ![self.x, self.y, self.w, self.h].into_iter().all(coordinate)
             || self.w < 0.0
             || self.h < 0.0
@@ -539,6 +546,51 @@ async fn visible_ids(
         .collect())
 }
 
+#[derive(Serialize)]
+pub(crate) struct Cover {
+    title: String,
+    review: Option<String>,
+    revision: Option<String>,
+}
+
+pub(crate) async fn cover(
+    conn: &mut AnyConnection,
+    principal: Option<&Principal>,
+    id: &str,
+) -> Result<Cover> {
+    authorize(conn, principal, id).await?;
+    let title = sqlx::query_scalar("SELECT title FROM boards WHERE id=$1")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await?;
+    // Apply the same transitive visibility rules as the board, without loading
+    // its discussions, geometry or nested boards. Only true flags are stored.
+    let visible = if principal.is_some() {
+        Some(visible_object_ids(conn, principal, id).await?)
+    } else {
+        None
+    };
+    let candidates: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT o.id, r.review, r.revision FROM board_objects o
+         JOIN registrations r ON r.review=json_extract(o.object,'$.review')
+         WHERE o.board_id=$1 AND json_extract(o.object,'$.kind')='artifact'
+         ORDER BY (json_extract(o.object,'$.cover') IS NOT NULL) DESC, o.rowid",
+    )
+    .bind(id)
+    .fetch_all(conn)
+    .await?;
+    let (review, revision) = candidates
+        .into_iter()
+        .find(|(id, _, _)| visible.as_ref().is_none_or(|ids| ids.contains(id)))
+        .map(|(_, review, revision)| (review, revision))
+        .unzip();
+    Ok(Cover {
+        title,
+        review,
+        revision,
+    })
+}
+
 pub(crate) async fn snapshot(
     conn: &mut AnyConnection,
     principal: Option<&Principal>,
@@ -597,6 +649,9 @@ pub(crate) async fn snapshot(
 }
 
 fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
+    if objects.values().filter(|object| object.cover).count() > 1 {
+        return Err(StoreError::Invalid);
+    }
     fn visit<'a>(
         id: &'a str,
         objects: &HashMap<&str, &'a Object>,
@@ -628,6 +683,35 @@ fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
     let mut finished = HashSet::new();
     for id in objects.keys() {
         visit(id, objects, &mut visiting, &mut finished)?;
+    }
+    Ok(())
+}
+
+// Writes are serialized. Each new edge must leave the parent unreachable
+// from the child, including through boards the editor cannot read.
+async fn validate_child(
+    conn: &mut AnyConnection,
+    principal: Option<&Principal>,
+    parent: &str,
+    child: Uuid,
+) -> Result<()> {
+    let child = child.to_string();
+    authorize(conn, principal, &child).await?;
+    let cycle = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+        "WITH RECURSIVE reachable(id) AS (
+            SELECT CAST($1 AS TEXT)
+            UNION
+            SELECT json_extract(o.object,'$.board') FROM board_objects o
+            JOIN reachable r ON r.id=o.board_id
+            WHERE json_extract(o.object,'$.board') IS NOT NULL
+        ) SELECT EXISTS(SELECT 1 FROM reachable WHERE id=$2)",
+    )
+    .bind(child)
+    .bind(parent)
+    .fetch_one(conn)
+    .await?;
+    if cycle.0 {
+        return Err(StoreError::Invalid);
     }
     Ok(())
 }
@@ -728,10 +812,21 @@ pub(crate) async fn mutate(
     } else {
         None
     };
+    let mut checked_children = HashSet::new();
     for object in &mut mutation.put {
         let before = previous.get(object.id.as_str()).copied();
         if before.is_some_and(|before| before.kind != object.kind) {
             return Err(StoreError::Invalid);
+        }
+        if let Some(child) = object.board
+            && before.and_then(|item| item.board) != Some(child)
+        {
+            if shared_role.is_some() {
+                return Err(StoreError::Forbidden);
+            }
+            if checked_children.insert(child) {
+                validate_child(conn, principal, id, child).await?;
+            }
         }
         if object
             .references()
@@ -1109,6 +1204,67 @@ mod tests {
         let mut line = object("line", "line");
         line.image = Some("a9".repeat(32));
         assert!(!line.valid());
+    }
+
+    #[tokio::test]
+    async fn canvas_edges_check_the_complete_graph_and_scoped_editors_cannot_retarget_them() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let input = |title| serde_json::from_value(json!({"title":title})).unwrap();
+        let a = create(&mut tx, None, input("A")).await.unwrap();
+        let b = create(&mut tx, None, input("B")).await.unwrap();
+        let c = create(&mut tx, None, input("C")).await.unwrap();
+        let put = |version, board: &str| {
+            serde_json::from_value(json!({"version":version,"put":[{
+                "id":"nested","kind":"canvas","x":version,"y":10,"w":100,"h":80,"board":board
+            }]}))
+            .unwrap()
+        };
+        let shared = Some(ArtifactRole::Editor);
+        assert!(matches!(
+            mutate(&mut tx, None, &a.id, put(1, &b.id), shared).await,
+            Err(StoreError::Forbidden)
+        ));
+        mutate(&mut tx, None, &a.id, put(1, &b.id), None)
+            .await
+            .unwrap();
+        mutate(&mut tx, None, &b.id, put(1, &c.id), None)
+            .await
+            .unwrap();
+        for child in [&a.id, &b.id, &c.id] {
+            assert!(matches!(
+                mutate(&mut tx, None, &c.id, put(1, child), None).await,
+                Err(StoreError::Invalid)
+            ));
+        }
+        assert!(matches!(
+            mutate(&mut tx, None, &a.id, put(2, &c.id), shared).await,
+            Err(StoreError::Forbidden)
+        ));
+        mutate(&mut tx, None, &a.id, put(2, &b.id), shared)
+            .await
+            .unwrap();
+        assert!(matches!(
+            mutate(
+                &mut tx,
+                None,
+                &c.id,
+                put(1, &Uuid::new_v4().to_string()),
+                None
+            )
+            .await,
+            Err(StoreError::NotFound)
+        ));
+        let mut invalid = object("note", "note");
+        invalid.board = Some(Uuid::new_v4());
+        assert!(!invalid.valid());
+        invalid.board = None;
+        invalid.cover = true;
+        assert!(!invalid.valid());
+        assert!(!object("card", "canvas").valid());
     }
 
     #[tokio::test]

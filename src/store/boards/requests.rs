@@ -749,6 +749,8 @@ fn discussion_thread(
         revision: target.and_then(|item| item.revision.clone()),
         messages: Some(vec![message]),
         review: None,
+        board: None,
+        cover: false,
         image: None,
         text: None,
         points: None,
