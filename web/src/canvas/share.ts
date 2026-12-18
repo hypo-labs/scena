@@ -1,28 +1,29 @@
 const access = document.querySelector('meta[name="scena-access"]')?.getAttribute('content')
 export const shared = access === 'board-share'
 export const local = !access || access === 'local'
-const boardPage = (shared || local) && location.pathname.startsWith('/boards/')
+const boardPage = (shared || local) && location.pathname.match(/^\/boards\/([a-f0-9-]+)$/)?.[1]
 
 // Keep the scoped credential out of subsequent navigation and clipboard copies.
-const key = 'scena/board' + location.pathname
-export const draftStorageKey = (userId = '') => 'scena/drafts' + location.pathname + '/' + userId
+const credentialKey = (board: string) => 'scena/board/boards/' + encodeURIComponent(board)
+export const draftStorageKey = (board: string, userId = '') => 'scena/drafts/boards/' + encodeURIComponent(board) + '/' + userId
 const fragment = location.hash.slice(1)
 if (boardPage && /^[a-f0-9]{64}$/.test(fragment)) {
+  const key = credentialKey(boardPage)
   if (sessionStorage.getItem(key) !== fragment) {
-    sessionStorage.removeItem(draftStorageKey())
+    sessionStorage.removeItem(draftStorageKey(boardPage))
   }
   sessionStorage.setItem(key, fragment)
   history.replaceState(null, '', location.pathname + location.search)
 }
 
-export function shareHeaders(): Record<string, string> {
-  const token = shared && sessionStorage.getItem(key)
+export function shareHeaders(board: string): Record<string, string> {
+  const token = shared && sessionStorage.getItem(credentialKey(board))
   return token ? { 'X-Scena-Board': token } : {}
 }
 
-export function boardReviewHeaders(review?: string): Record<string, string> {
-  if (!local) return shareHeaders()
-  const token = sessionStorage.getItem(key) || (review && sessionStorage.getItem('/api/reviews/' + encodeURIComponent(review)))
+export function boardReviewHeaders(board: string, review?: string): Record<string, string> {
+  if (!local) return shareHeaders(board)
+  const token = sessionStorage.getItem(credentialKey(board)) || (review && sessionStorage.getItem('/api/reviews/' + encodeURIComponent(review)))
   return token ? { Authorization: 'Bearer ' + token } : {}
 }
 

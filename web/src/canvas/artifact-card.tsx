@@ -92,7 +92,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const focusButton = useRef<HTMLButtonElement>(null)
   const actionMenu = useRef<HTMLButtonElement>(null)
   const observations = useRef<((data: unknown) => void) | null>(null)
-  const headers = useCallback(() => boardReviewHeaders(object.review ?? ''), [object.review])
+  const headers = useCallback(() => boardReviewHeaders(boardId, object.review ?? ''), [boardId, object.review])
   const authorized = !local || !!headers().Authorization
   const inView = !focusMode && clipped !== null && intersects(clipped ?? bounds, viewport)
   const showPreview = capture || active || visited || inView

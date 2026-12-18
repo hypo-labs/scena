@@ -13,7 +13,10 @@ import { ThemeMenu, useReviewTheme } from '../ui/review-theme'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
-import { CanvasCard, canvasHref } from './canvas-card'
+import { CanvasCard } from './canvas-card'
+import { CanvasPath } from './canvas-path'
+import { useCanvasHistory } from './canvas-history'
+import type { CanvasVisit } from './canvas-history'
 import { CanvasDock, useDockPosition } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
@@ -59,7 +62,8 @@ function numberParam(name: string, fallback: number) {
 }
 const captureCamera = { x: numberParam('x', 0), y: numberParam('y', 0), zoom: numberParam('zoom', 1) > 0 ? numberParam('zoom', 1) : 1 }
 
-export function CanvasApp({ id, session, onSessionEnded }: {
+export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
+  visit: CanvasVisit, navigate: (next: CanvasVisit) => void
   id: string, session?: Session, onSessionEnded?: () => void
 }) {
   const { theme } = useReviewTheme()
@@ -76,9 +80,11 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [drafts, setDrafts] = useState(() => new Map<string, AgentDraft>())
   const requestDrafts = useRef(drafts)
   const sendingKeys = useRef(new Set<string>())
+  const [sending, setSending] = useState(false)
   function trackSend(key: string, working: boolean) {
     if (working) sendingKeys.current.add(key)
     else sendingKeys.current.delete(key)
+    setSending(sendingKeys.current.size > 0)
   }
   const activeRequest = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { activeRequest.current = request?.key }, [request?.key])
@@ -88,8 +94,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [panWithFinger, setPanWithFinger] = useState(false)
   const [locked, setLocked] = useState(false)
   const [toolShortcut, setToolShortcut] = useState(0)
-  const [selection, setSelection] = useState<string[]>([])
-  const [camera, setCamera] = useState<Camera>(capture ? captureCamera : origin)
+  const [selection, setSelection] = useState<string[]>(visit.view?.selection ?? [])
+  const [camera, setCamera] = useState<Camera>(capture ? captureCamera : visit.view?.camera ?? origin)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [space, setSpace] = useState(false)
   const [editing, setEditing] = useState<{ id: string, initial?: string, h?: number }>()
@@ -112,7 +118,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
   const [artifactStatuses, setArtifactStatuses] = useState<Record<string, ArtifactStatus>>({})
   const stage = useRef<HTMLElement>(null)
   const pointer = useRef<Point>(undefined)
-  const fitsOnLoad = useRef(false)
+  const fitsOnLoad = useRef(!!visit.view)
   const sourceMap = new Map(source.map(object => [object.id, object]))
   const focused = focus && focus === openPreview && sourceMap.has(focus)
   const selected = selection.filter(id => sourceMap.has(id))
@@ -236,7 +242,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
 
   function inspectComment(objectId: string) {
     setPicker(false)
-    if (local && !boardReviewHeaders(sourceMap.get(objectId)?.review ?? '').Authorization) {
+    if (local && !boardReviewHeaders(id, sourceMap.get(objectId)?.review ?? '').Authorization) {
       sync.setNotice(`To comment on HTML, open this canvas with scena board open ${id}`)
       return
     }
@@ -283,6 +289,13 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     setSelection(items.map(item => item.id))
     toolChoice('select')
   })
+
+  const navigation = useCanvasHistory(visit, navigate, board?.title, { camera: view, selection },
+    !capture && !shared, sync.pending || images.pending || sending,
+    !sync.online || !!sync.access || !!sync.notice || !!images.error, () => {
+      if (editing && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      return sync.hasQueuedEdits()
+    })
 
   const canMovePin = canEdit && !focused && !space && activeTool === 'select'
   const gestures = useCanvasGestures({
@@ -628,7 +641,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
       setEditing({ id: object.id, initial: object.text })
     }
     if (object.kind === 'artifact') setOpenPreview(current => current === object.id ? undefined : object.id)
-    if (object.kind === 'canvas' && object.board && !shared && !capture) window.open(canvasHref(object.board), '_blank', 'noopener,noreferrer')
+    if (object.kind === 'canvas' && object.board && !shared && !capture) navigation.open(object.board)
     if (object.kind === 'thread') showThread(object)
   }
 
@@ -789,7 +802,8 @@ export function CanvasApp({ id, session, onSessionEnded }: {
     backgroundPosition: `${-view.x * view.zoom % gridStep}px ${-view.y * view.zoom % gridStep}px`,
     '--canvas-inverse-zoom': 1 / view.zoom,
   } as CSSProperties
-  const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice || (sync.pending ? 'Saving…' : '')
+  const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice ||
+    (navigation.waiting ? 'Saving before opening canvas…' : sync.pending ? 'Saving…' : '')
   const agentReceipts = useAgentReceipts(board, !capture && (
     threads && inboxFilters.agentsOnly || !!openThread || !!openReview
   ), agentStatus)
@@ -847,7 +861,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         <a href="/" className="canvas-home" aria-label="Scena catalog">
           <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="" width={26} height={22} />
         </a>}
-      <h1 title={board?.title}>{board?.title ?? 'Canvas'}</h1>
+      <CanvasPath parents={visit.parents} title={board?.title || 'Canvas'} open={navigation.open} />
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
       <Participants people={collaborators} width={size.w} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
@@ -892,7 +906,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         {gestures.markDraft?.kind === 'frame' && <FrameCard draft object={gestures.markDraft} bounds={gestures.markDraft} />}
         {visibleCanvases.map(object => <CanvasCard key={object.id + object.board} object={object} bounds={worldBounds(object, byId)}
           clipPath={clipFor(object)} scale={view.zoom} selected={selected.includes(object.id) || gestures.connectFrom === object.id}
-          canEdit={canEdit} placeholder={capture || shared} />)}
+          canEdit={canEdit} placeholder={capture || shared} onOpen={() => activateObject(object)} />)}
         {visibleImages.map(object => <ImageCard clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
@@ -935,7 +949,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
             },
           }}
           commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
-          onSendReview={canComment && (!local || boardReviewHeaders().Authorization) ? (threadId, opener, automatic) => {
+          onSendReview={canComment && (!local || boardReviewHeaders(id).Authorization) ? (threadId, opener, automatic) => {
             if (object.review) startRequest({ type: 'review-thread', thread: threadId, artifact: object.id, review: object.review },
               [object.id], opener, automatic)
           } : undefined}
@@ -1102,7 +1116,7 @@ export function CanvasApp({ id, session, onSessionEnded }: {
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onClose={() => setThreads(false)} />}
       {(openThread || canComment && threadTarget) && <ThreadPanel key={postKey} thread={openThread}
-        onSend={canComment && (!local || boardReviewHeaders().Authorization) ? (thread, opener) => {
+        onSend={canComment && (!local || boardReviewHeaders(id).Authorization) ? (thread, opener) => {
           if (requestEditor && request?.source.type === 'canvas-thread') closeRequest(request)
           else startRequest({ type: 'canvas-thread' }, [thread.id], opener)
         } : undefined}

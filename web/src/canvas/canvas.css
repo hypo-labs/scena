@@ -38,6 +38,27 @@
 .canvas-home { display: grid; flex: none; width: var(--canvas-control); height: var(--canvas-control); place-items: center; border-radius: var(--radius-control); }
 .canvas-home:hover { background: var(--margin-hover); }
 
+.canvas-path {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  container-type: inline-size;
+}
+.canvas-header .canvas-path > h1 { flex: 0 1 auto; min-width: 0; padding-inline: 6px; }
+.canvas-path-catalog, .canvas-ancestor { display: none; }
+@container (min-width: 23rem) {
+  .canvas-ancestor:last-of-type { display: flex; align-items: center; max-width: 32%; }
+}
+@container (min-width: 37rem) {
+  .canvas-ancestor { display: flex; align-items: center; max-width: 24%; }
+  .canvas-ancestor:last-of-type { max-width: 24%; }
+}
+@media (max-width: 480px) {
+  .canvas-header:has(.canvas-path) .canvas-home { display: none; }
+  .canvas-path-catalog { display: flex; }
+}
+
 .canvas-role {
   flex: none;
   font-size: .75rem;

@@ -1,0 +1,105 @@
+import { useEffect, useEffectEvent, useLayoutEffect, useState } from 'react'
+import { isRecord } from '../preview/preview-protocol'
+import { validBoardId, validCamera } from './model'
+import type { Camera } from './model'
+import { shared } from './share'
+
+type View = { camera: Camera, selection: string[] }
+type Level = { id: string, title: string, view: View }
+export type CanvasVisit = { id: string, user?: string, parents: Level[], view?: View }
+
+function validView(value: unknown): value is View {
+  return isRecord(value) && validCamera(value.camera) && Array.isArray(value.selection) &&
+    value.selection.every(id => typeof id === 'string')
+}
+
+function validLevel(value: unknown): value is Level {
+  return isRecord(value) && validBoardId(value.id) && typeof value.title === 'string' && validView(value.view)
+}
+
+// The same canvas can have several parents. Only this visit knows the path taken.
+export function readVisit(initial: string, user?: string): CanvasVisit {
+  const id = location.pathname.match(/^\/boards\/([a-f0-9-]+)$/)?.[1] ?? initial
+  const data: unknown = history.state?.canvas
+  if (!shared && isRecord(data) && data.id === id && data.user === user &&
+      Array.isArray(data.parents) && data.parents.every(validLevel) &&
+      (data.view === undefined || validView(data.view))) {
+    return { id, user, parents: data.parents, view: data.view }
+  }
+  return { id, user, parents: [] }
+}
+
+const path = (id: string) => '/boards/' + encodeURIComponent(id)
+
+export function useCanvasHistory(visit: CanvasVisit, navigate: (next: CanvasVisit) => void,
+  title: string | undefined, view: View, enabled: boolean, saving: boolean, failed: boolean, busy: () => boolean) {
+  const { id, user, parents } = visit
+  const [waiting, setWaiting] = useState<string>()
+  const current = { ...visit, view: title === undefined ? visit.view : view }
+
+  // Browser Back has no before-pop hook. Save a settled view for Forward
+  // without serializing the path on every frame of a pinch or pan.
+  const remember = useEffectEvent(() => {
+    if (location.pathname === path(id)) history.replaceState({ canvas: current }, '')
+  })
+  useEffect(() => {
+    if (!enabled || title === undefined) return
+    const timer = window.setTimeout(() => remember(), 500)
+    return () => clearTimeout(timer)
+  }, [enabled, title, view.camera, view.selection])
+
+  function open(target: string) {
+    if (!enabled || id === target || !validBoardId(target) || location.pathname !== path(id)) return
+    if (busy() || saving) {
+      setWaiting(target)
+      return
+    }
+    const ancestor = parents.findIndex(level => level.id === target)
+    if (ancestor < 0 && title === undefined) return
+    const next: CanvasVisit = ancestor >= 0
+      ? { id: target, user, parents: parents.slice(0, ancestor), view: parents[ancestor]!.view }
+      : { id: target, user, parents: [...parents, { id, title: title || 'Canvas', view }] }
+
+    // A preview iframe can add its own entries. An ancestor is a destination,
+    // never a fixed offset from the current browser history index.
+    history.replaceState({ canvas: current }, '')
+    history.pushState({ canvas: next }, '', path(target))
+    navigate(next)
+  }
+
+  const traverse = useEffectEvent(() => {
+    const next = readVisit(id, user)
+    if (next.id === id) return
+    if (!busy() && !saving) return navigate(next)
+    // popstate cannot be canceled. Keep the editor and its save queue alive.
+    history.pushState({ canvas: current }, '', path(id))
+    setWaiting('history')
+  })
+
+  useLayoutEffect(() => {
+    if (!enabled) return
+    const pop = () => traverse()
+    window.addEventListener('popstate', pop)
+    return () => window.removeEventListener('popstate', pop)
+  }, [enabled])
+
+  const resume = useEffectEvent((target: string) => {
+    if (failed) return
+    if (target === 'history') history.back()
+    else open(target)
+  })
+  useLayoutEffect(() => {
+    if (!waiting || (saving && !failed)) return
+    setWaiting(undefined)
+    resume(waiting)
+  }, [waiting, saving, failed])
+
+  useLayoutEffect(() => {
+    if (!saving || !enabled) return
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [saving, enabled])
+
+  return { open, waiting }
+}

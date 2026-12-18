@@ -64,12 +64,13 @@ function watchCover(board: string) {
   return watcher
 }
 
-export function CanvasCover({ board }: { board: string }) {
+export function CanvasCover({ board, label }: { board: string, label: boolean }) {
   const [result, setResult] = useState<{ board: string, cover: Cover | null }>()
   useEffect(() => (visible.get(board) ?? watchCover(board)).subscribe(cover => setResult({ board, cover })), [board])
   const cover = result?.board === board ? result.cover : undefined
   return <div className="pointer-events-none flex size-full flex-col overflow-hidden bg-panel">
-    <div className="flex h-11 shrink-0 items-center gap-2 ps-3 pe-14 font-semibold">
+    <div className="flex h-11 shrink-0 items-center gap-2 ps-3 font-semibold"
+      style={{ paddingRight: `calc(${label ? 84 : 48}px * var(--canvas-inverse-zoom))` }}>
       <PanelsTopLeft className="shrink-0 text-muted" size={18} aria-hidden="true" />
       <span className="truncate">{cover?.title ?? (cover === null ? 'Canvas unavailable' : 'Canvas')}</span>
     </div>

@@ -65,7 +65,7 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function validCamera(value: unknown): value is Camera {
+export function validCamera(value: unknown): value is Camera {
   return isRecord(value) && finite(value.x) && finite(value.y) && finite(value.zoom) && value.zoom > 0
 }
 

@@ -91,7 +91,7 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
 }
 
 const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
-const requestUnavailable = () => local && !boardReviewHeaders().Authorization
+const requestUnavailable = (board?: Board) => local && (!board || !boardReviewHeaders(board.id).Authorization)
 
 export function RequestProgress({ receipt }: { receipt: Receipt }) {
   const [label, Symbol] = progress[receipt.status]
@@ -131,7 +131,7 @@ export function useAgentReceipts(board: Board | undefined, enabled: boolean, ref
   const [state, setState] = useState<{ board: string, receipts?: Receipt[], error: boolean }>()
   const boardId = board?.id
   const canRead = !!board && (!shared || board.role !== 'viewer')
-  const needsLauncher = requestUnavailable()
+  const needsLauncher = requestUnavailable(board)
   useEffect(() => {
     if (!boardId || !enabled || !canRead || needsLauncher) return
     const id = boardId
@@ -140,7 +140,7 @@ export function useAgentReceipts(board: Board | undefined, enabled: boolean, ref
     async function refresh() {
       try {
         const response = await fetch(requestApi(id) + (shared ? '/mine' : ''), {
-          headers: { ...boardReviewHeaders(), ...(shared && authorHeaders()) }, cache: 'no-store',
+          headers: { ...boardReviewHeaders(id), ...(shared && authorHeaders()) }, cache: 'no-store',
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
         })
         if (!response.ok) {
@@ -308,7 +308,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const unavailable = !!target && !receiver
   const retry = feedback?.kind === 'retry'
   const missing = selection.some(id => !objects.has(id))
-  const needsLauncher = requestUnavailable()
+  const needsLauncher = requestUnavailable(board)
   const delivery = !post || !!draft.sendToAgent
   const stale = !context_key || feedback?.kind === 'stale' || observed?.revisions.some(([id, revision]) =>
     [context.previews[id], previews[id]].some(preview => preview?.displayedRevision && preview.displayedRevision !== revision))
@@ -332,7 +332,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
     async function check() {
       try {
         const response = await fetch(requestApi(board.id) + '/context', {
-          method: 'POST', headers: { ...boardReviewHeaders(), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+          method: 'POST', headers: { ...boardReviewHeaders(board.id), 'Content-Type': 'application/json', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
           body: JSON.stringify({ selection, region, version, context_key }),
         })
@@ -381,7 +381,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
     update({ ...draft, attempt: payload, feedback: unconfirmed })
     try {
       const response = await fetch(requestApi(board.id), {
-        method: 'POST', headers: { ...boardReviewHeaders(), ...authorHeaders(), 'Content-Type': 'application/json',
+        method: 'POST', headers: { ...boardReviewHeaders(board.id), ...authorHeaders(), 'Content-Type': 'application/json',
           ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
         signal: AbortSignal.timeout(12000), body: JSON.stringify(payload),
       })

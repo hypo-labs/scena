@@ -49,7 +49,7 @@ export function useImages(board: string, session: Session | undefined, enabled: 
         const { png, width, height } = await normalize(file)
         const response = await fetch('/api/boards/' + encodeURIComponent(board) + '/images', {
           method: 'POST', body: png, signal: AbortSignal.timeout(20000),
-          headers: { ...shareHeaders(), 'Content-Type': 'image/png', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
+          headers: { ...shareHeaders(board), 'Content-Type': 'image/png', ...(session && { 'X-Scena-CSRF': session.csrf_token }) },
         })
         if (response.status === 413) throw Error('Image storage is full for this canvas.')
         if (!response.ok) throw Error('Upload failed. Check your connection and editing access.')
@@ -99,7 +99,7 @@ export function useImages(board: string, session: Session | undefined, enabled: 
       void add(event.dataTransfer.files, { x: event.clientX, y: event.clientY })
     },
   }
-  return { drop, dragging, pending,
+  return { drop, dragging, pending, error,
     button: <><button className={buttonClass} type="button" disabled={!enabled || pending} title="Add image · Drop or paste" aria-label="Add image"
       onClick={() => input.current?.click()}><ImagePlus /></button>
       <input ref={input} hidden type="file" accept={imageTypes} multiple aria-label="Choose images"
@@ -123,7 +123,7 @@ export function ImageCard({ board, object, bounds, selected, clipPath, saved, on
     const { signal } = controller
     async function load() {
       const response = await fetch('/api/boards/' + encodeURIComponent(board) + '/images/' + object.image,
-        { headers: shareHeaders(), signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
+        { headers: shareHeaders(board), signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
       if (!response.ok) throw Error()
       const bitmap = await createImageBitmap(await response.blob())
       try {
