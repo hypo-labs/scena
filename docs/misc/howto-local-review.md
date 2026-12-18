@@ -158,14 +158,16 @@ request before relaunching. A stopped Scena owner also stops the dispatcher.
 
 ## Receive form submissions from a local review
 
-A local review can queue a form response while an agent is offline. For
-example, a reviewer can rank two rollout priorities and include a budget.
+A standalone review can queue a form response while an agent is offline.
+A reviewer can rank two rollout priorities and include a budget.
 The queue keeps the order of the choices and the revision the reviewer saw.
 
-Scena v0.10.0 includes the queue, HTTP endpoint, and CLI. Use v0.11.0 or later
-to send responses from an artifact button in a standalone local author review.
-Readers, canvases, guest links, Tailnet links, and hosted reviews keep the
-copyable fallback.
+Scena v0.10.0 includes the local queue and CLI. Use v0.11.0 or later to send
+from an artifact button in a local author review. Private network and hosted
+submissions require a source build that includes those commands. Use the
+matching build on the host and the processing agent's machine.
+Standalone files, public links, guest links, and canvases use the copyable
+fallback.
 
 ### Try the rollout form
 
@@ -176,7 +178,8 @@ Use the same profile to open the review and read the response.
 ./target/debug/scena open tests/fixtures/priorities.html
 ```
 
-1. Wait for **Ready**. Change the priority or budget and select **Review response**.
+1. Wait for **Ready**. If Scena asks for a display name, enter one or select
+   **Skip**. Change the priority or budget and select **Review response**.
 2. Check the answers in the Scena panel. Select **Edit** to return to the form.
    On desktop, you can also click the preview to return to the form.
 3. Select **Review response**, then **Send to agent**. When Scena shows
@@ -214,7 +217,7 @@ test the copyable fallback.
       ? await window.scena.submit(form)
       : { status: 'unavailable' }
     const messages = {
-      queued: 'Response saved for your local agent.',
+      queued: 'Response saved.',
       cancelled: 'You can edit your answers and review them again.',
       busy: 'Finish the pending response first.',
       invalid: 'Check the response fields or copy the answers below.',
@@ -246,6 +249,7 @@ plain text labels up to 120 characters. Omit `labels` when targeting Scena
 v0.11.0, which accepts only `formId` and `values`.
 
 Scena saves the approved request in the tab's session storage before sending.
+Open the same review with the same account or private link to resume it.
 If storage fails, free space and try again or cancel. If the receipt gets
 lost, choose **Retry response**. Reloading the tab restores the prompt.
 A failed retry keeps the same attempt. Select **Close** or press Escape to
@@ -256,8 +260,9 @@ Check the queue before starting a new attempt if you discard the retry or close 
 ### Submission API
 
 The shell sends a JSON object to `POST /api/reviews/{review}/submissions`.
-Use the review's bearer credential and the exact loopback origin. Keep the
-credential in the shell. Set `revision` to the digest of the displayed
+The local author shell sends the review bearer and uses the exact loopback
+origin. Shared and hosted shells use the submission access for that review.
+Keep credentials in the shell. Set `revision` to the digest of the displayed
 preview and generate a new UUID for each submission attempt.
 
 ```json
@@ -276,16 +281,59 @@ preview and generate a new UUID for each submission attempt.
   Strings allow up to 8,192 UTF-8 bytes and exclude NUL. Numbers use JavaScript
   precision with an absolute limit of 9,007,199,254,740,991.
 
-If the response gets lost, retry the same request. Scena returns the original
-reference even after an edit or restart. Reusing an attempt with different
-content returns HTTP 409. A new submission also returns 409 if the source
-changed or became unavailable. Refresh the review before submitting again.
+If the response gets lost, retry the same request with the same submission
+access. Scena returns the original reference even after an edit or restart
+while that access remains valid. Reusing an attempt with different content
+returns HTTP 409. A new submission also returns 409 if the source changed
+or became unavailable. Refresh the review before submitting again.
+
+### Send from another device
+
+On the source machine, open the review and use its ID. Run the command
+without `--ip` to select the encrypted Tailscale connection.
+
+```sh
+scena tailnet "$review_id" --submit
+```
+
+Give the full `dns_url` or `ip_url` only to the intended sender. The link
+expires after seven days. Open it on the private network and check the
+destination in the confirmation panel. The response goes to the source
+machine's queue. Run a separate `--write` command if the author also needs
+a link for comments and replies.
+
+For a trusted LAN without Tailscale, use a private IPv4 address assigned
+to the source machine. This option sends the grant and answers over
+unencrypted HTTP.
+
+```sh
+scena tailnet "$review_id" --ip 192.168.1.20 --submit --allow-insecure-submissions
+```
+
+Keep the returned `grant_id` so you can revoke the link on the source machine.
+The link expires when its owner service stops. Create a fresh link after
+restart. Previously queued responses stay available.
+
+```sh
+scena submissions revoke-local "$review_id" "$grant_id"
+```
+
+### Send and process on a hosted review
+
+Grant `submit` to the person who fills out the form. Grant `process` to the
+agent or operator who reads and updates the queue. Follow the steps for
+[authenticated hosting](howto-authenticated-hosting.md#grant-form-submission-access)
+or [trusted private hosting](howto-hosted-review.md#grant-form-submission-access).
+The response stays in the server database. Run queue commands with the
+same hosted app URL and processor access each time.
 
 ### Process a response
 
-Use the same local profile that opened the review. Set `review_id` to its
-ID. The example uses `jq` to extract the reference. Run it when the shell
-has a response to send.
+Use the source machine's profile for local, LAN, or Tailnet submissions.
+Unset `SCENA_REMOTE` for local queue commands. For a hosted submission,
+pass `--remote URL` to each command and use the processor access for that
+server. Set `review_id` to the review ID. These local commands use `jq`
+to extract the reference.
 
 ```sh
 scena submissions list "$review_id" --json
@@ -293,9 +341,23 @@ ref=$(scena submissions watch "$review_id" | jq -er .submission)
 scena submissions start "$ref" && scena submissions show "$ref" --json
 ```
 
-`watch` waits for the oldest queued item and prints one line. If the owner
-restarts, run `scena submissions watch "$review_id"` again. The watch output
-and HTTP receipt have the same shape.
+For an authenticated hosted review, set `APP` to the app origin. Run these
+commands with the processor account's signed-in CLI.
+
+```sh
+scena submissions list "$review_id" --remote "$APP" --json
+ref=$(scena submissions watch "$review_id" --remote "$APP" | jq -er .submission)
+scena submissions start "$ref" --remote "$APP" &&
+  scena submissions show "$ref" --remote "$APP" --json
+```
+
+For a trusted private server, add `--submission-token-file "$TOKEN_FILE"`
+to each of those commands. Use `--allow-insecure-submissions` when that
+server explicitly enables HTTP submission access.
+
+`watch` waits for the oldest queued item and prints one line. If the service
+restarts, run the same watch command again. The watch output and HTTP
+receipt have the same shape.
 
 ```json
 {"schema_version":1,"submission":"<review-id>/<submission-id>"}
@@ -307,12 +369,13 @@ Read the fields from `detail.input.values` and treat them as untrusted data.
 A working item stays visible in `list` and `show`. The next watch skips it.
 
 Run `scena submissions complete "$ref"` after success or
-`scena submissions fail "$ref"` after failure. Either command frees a slot.
+`scena submissions fail "$ref"` after failure. Pass the same remote and
+processor options if you used them to claim the item. Either command frees a slot.
 A review holds up to 64 queued and working items combined. New attempts
 return HTTP 429 while the queue is full.
 
 If an agent stops mid-task, check `show` and any work it already did before
-finishing the item manually. Scena keeps the status and input in the profile
+finishing the item manually. Scena keeps the status and input in the database
 across restarts. Repeating the same terminal command is safe. To page through
 history, pass the last `sequence` from each 100-item page to `list` with `--after`.
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { CanvasApp } from '../canvas/route'
 import { CatalogApp } from '../catalog/catalog-app'
 import { ReviewApp } from '../review/review-app'
+import { clearSubmissionPending } from '../review/use-review'
 import { AccessButton, AccessGate, AccessLink } from './access-gate'
 import { Person } from './access-person'
 import { HostedError, loadSession, loginUrl, redeemInvite, requestStatus, sendRequest, signOut } from './hosted-api'
@@ -30,6 +31,7 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
     try {
       const fresh = await loadSession(signal)
       if (signal?.aborted) return
+      if (!fresh.session) clearSubmissionPending()
       setIdentity(fresh)
       setLoadError(false)
     } catch {
@@ -44,6 +46,7 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
   }, [reloadSession])
 
   function sessionEnded() {
+    clearSubmissionPending()
     setIdentity(previous => previous && { ...previous, session: null })
     void reloadSession()
   }
@@ -54,6 +57,7 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
     setSignOutError(false)
     try {
       await signOut(identity.session)
+      clearSubmissionPending()
       setIdentity({ providers: identity.providers, session: null })
     } catch (error) {
       if (error instanceof HostedError && error.status === 401) sessionEnded()

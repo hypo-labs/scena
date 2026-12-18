@@ -30,13 +30,13 @@ The watcher emits a JSON line containing the thread reference and waits for ackn
 
 ## Read form submissions
 
-A local review shell can queue structured form responses while an agent is
-offline. Give the agent a submission reference and your request. It can read
-the stored values with `scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
+Scena can queue structured form responses while an agent is offline. Give
+the agent the submission reference, the review destination, and your
+request. It reads the stored values with `scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
+For a hosted review, it also needs the server URL and queue access.
 
-Scena v0.10.0 includes the queue and CLI. Starting with v0.11.0, local
-authors can review and send form values from inside an artifact.
-See the [submission workflow and API](/docs/delivery/#receive-form-submissions-from-a-local-review).
+[Add a form button](/docs/artifacts/#send-a-form-response) or
+[set up access and process the queue](/docs/delivery/#receive-form-submissions-from-a-local-review).
 
 ## Run an unattended dispatcher
 
