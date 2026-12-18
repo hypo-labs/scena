@@ -312,6 +312,9 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
     .execute(&mut *tx)
     .await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+    sqlx::query("UPDATE submission_grants SET revoked_at=unixepoch() WHERE revoked_at IS NULL")
+        .execute(&mut *tx)
+        .await?;
     let organization_id = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO hosted_organizations(id, name) VALUES ($1, $2)")
         .bind(&organization_id)
@@ -394,6 +397,10 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
                 "DELETE FROM access_preview_tickets",
             ),
             ("access_observations", "DELETE FROM access_observations"),
+            (
+                "submission_grants",
+                "UPDATE submission_grants SET revoked_at=coalesce(revoked_at,unixepoch())",
+            ),
             ("hosted_public_tickets", "DELETE FROM hosted_public_tickets"),
             (
                 "hosted_publications",

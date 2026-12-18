@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { withBoard } from './canvas-fixture'
 
 const binary = fileURLToPath(new URL('../../target/debug/scena', import.meta.url))
 const fixture = readFileSync(new URL('../../tests/fixtures/proposal.html', import.meta.url), 'utf8')
@@ -45,11 +46,15 @@ function openReview(html: string) {
 }
 
 async function prepareControls(page: Page) {
-  await expect(page.getByRole('status', { includeHidden: true }).filter({ hasText: /^Ready$/ })).toBeAttached()
+  await waitForPreview(page)
   const skip = page.getByRole('dialog', { name: 'Your display name' }).getByRole('button', { name: 'Skip' })
   if (await skip.isVisible()) await skip.click()
   const expand = page.getByRole('button', { name: 'Expand review controls' })
   if (await expand.isVisible()) await expand.click()
+}
+
+async function waitForPreview(page: Page) {
+  await expect(page.getByRole('status', { includeHidden: true }).filter({ hasText: /^Ready$/ })).toBeAttached()
 }
 
 async function openOnlyThread(page: Page) {
@@ -1681,6 +1686,7 @@ test('form submission requires confirmation and the owner CLI sees exactly the a
   })
   try {
     await page.goto(review.launcher)
+    await expect(page.getByRole('dialog', { name: 'Your display name' })).toBeVisible()
     await prepareControls(page)
     const id = new URL(page.url()).pathname.split('/').pop()!
     const list = () => JSON.parse(review.cli('submissions', 'list', id, '--json')).submissions
@@ -1714,7 +1720,7 @@ test('form submission requires confirmation and the owner CLI sees exactly the a
     const queued = list()
     expect(queued).toHaveLength(1)
     const reference = queued[0].submission
-    await expect(frame.getByRole('status')).toHaveText('Response saved for your local agent.')
+    await expect(frame.getByRole('status')).toHaveText('Response saved for your agent.')
     await expect(dialog.getByRole('heading', { name: 'Response saved' })).toBeVisible()
     await expect(dialog).not.toContainText(reference)
     await dialog.getByRole('button', { name: 'Done' }).click()
@@ -1757,7 +1763,14 @@ test('form submission retries the approved attempt after a lost receipt and a ne
     expect(posts).toHaveLength(1)
     writeFileSync(review.source, priorities.replace('RELEASE PLAN', 'UPDATED PLAN'))
     await expect(frame.getByText('UPDATED PLAN')).toBeVisible()
+    let recovering = false
+    await page.route('**/api/reviews/' + id, route => recovering
+      ? route.continue() : route.fulfill({ status: 500 }))
     await page.reload()
+    await expect(page.getByText('Review unavailable', { exact: true })).toBeAttached()
+    expect(await page.evaluate(() => sessionStorage.getItem('scena/drafts/' + location.pathname + '/submission')))
+      .toContain(JSON.parse(posts[0]!).attempt)
+    recovering = true
     await expect(dialog.getByRole('alert')).toContainText('could not confirm')
     expect(posts).toHaveLength(1)
     await dialog.getByRole('button', { name: 'Retry response' }).click()
@@ -1833,6 +1846,114 @@ test('form submission stays unavailable on a writable peer link and an invalid l
       await expect(formDialog(page)).toHaveCount(0)
     }
   } finally { review.dispose() }
+})
+
+test('form submission through a private review link keeps retries scoped to that grant', async ({ page }) => {
+  const review = openReview(priorities)
+  try {
+    const { review_id } = JSON.parse(review.cli('open', '--no-browser', '--json', review.source))
+    const link = () => JSON.parse(review.cli('tailnet', review_id, '--ip', '127.0.0.1',
+      '--submit', '--allow-insecure-submissions'))
+    const first = link()
+    await page.goto(first.ip_url)
+    await waitForPreview(page)
+    await expect(page.getByRole('dialog', { name: 'Your display name' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeVisible()
+    const frame = page.frameLocator('iframe')
+    const submit = frame.getByRole('button', { name: 'Review response' })
+    const dialog = formDialog(page)
+    await frame.getByLabel('Note').fill('First grant response')
+    await page.route('**/submissions', route => route.abort())
+    await submit.click()
+    await dialog.getByRole('button', { name: 'Send to agent' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Response unconfirmed' })).toBeVisible()
+    await page.reload()
+    await waitForPreview(page)
+    await expect(dialog).toContainText('First grant response')
+
+    const second = link()
+    await page.unroute('**/submissions')
+    const loaded = page.waitForEvent('domcontentloaded')
+    await page.goto(second.ip_url)
+    await loaded
+    await waitForPreview(page)
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Resume response' })).toHaveCount(0)
+    await expect.poll(async () => frame.locator('body').evaluate(() =>
+      typeof (window as Window & { scena?: { submit?: unknown } }).scena?.submit)).toBe('function')
+    await frame.getByLabel('Note').fill('Second grant response')
+    await submit.click()
+    await dialog.getByRole('button', { name: 'Send to agent' }).click()
+    await expect(frame.getByRole('status')).toContainText('Response saved')
+    const queued = JSON.parse(review.cli('submissions', 'list', review_id, '--json')).submissions
+    expect(queued).toHaveLength(1)
+    const { detail } = JSON.parse(review.cli('submissions', 'show', queued[0].submission, '--json'))
+    expect(detail.input.values.note).toBe('Second grant response')
+    await dialog.getByRole('button', { name: 'Done' }).click()
+    review.cli('submissions', 'revoke-local', review_id, second.grant_id)
+    await expect.poll(async () => frame.locator('body').evaluate(() =>
+      typeof (window as Window & { scena?: { submit?: unknown } }).scena?.submit), { timeout: 12_000 }).toBe('undefined')
+    await submit.click()
+    await expect(frame.getByRole('status')).toContainText('Copy the response')
+    await expect(dialog).toHaveCount(0)
+  } finally { review.dispose() }
+})
+
+test('form submission opens directly for a signed-in viewer and recovers without expanding controls', async ({ page, request, context }) => {
+  // Use the actual private-hosted preview and shell bundle. Stub the
+  // authenticated session, permission and receipt on the browser boundary.
+  await withBoard(request, async origin => {
+    await context.grantPermissions(['local-network-access'], { origin })
+    const publish = await request.post(origin + '/api/publish', { data: { title: 'Submission QA', html: priorities } })
+    expect(publish.ok()).toBe(true)
+    const { review_id } = await publish.json()
+    const path = origin + '/reviews/' + review_id
+    const api = origin + '/api/reviews/' + review_id
+    const snapshot = await (await request.get(api)).json()
+    const preview = new URL(snapshot.preview)
+    preview.searchParams.set('ticket', 'a'.repeat(64))
+    await page.route(path, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace('content="hosted"', 'content="authenticated"') })
+    })
+    await page.route('**/api/auth/session', route => route.fulfill({ json: {
+      providers: [{ id: 'test', label: 'Test', login_url: '/login' }],
+      authenticated: true,
+      user: { id: 'viewer', name: 'Viewer', email: null },
+      csrf_token: 'test-token',
+    } }))
+    await page.route(api, route => route.fulfill({
+      headers: { 'scena-submissions': 'b'.repeat(64) },
+      json: { ...snapshot, preview: preview.href, role: 'viewer',
+        capabilities: { comment: false, edit: false, manage_access: false } },
+    }))
+    await page.route(api + '/preview-ticket', route => route.fulfill({ json: { url: preview.href } }))
+    const posts: string[] = []
+    await page.route(api + '/submissions', async route => {
+      expect(route.request().headers()['x-scena-csrf']).toBe('test-token')
+      posts.push(route.request().postData()!)
+      if (posts.length === 1) return route.abort()
+      await route.fulfill({ json: {
+        schema_version: 1, submission: review_id + '/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa',
+      } })
+    })
+    await page.goto(path)
+    await waitForPreview(page)
+    await expect(page.getByRole('dialog', { name: 'Your display name' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Expand review controls' })).toBeVisible()
+    const dialog = formDialog(page)
+    const frame = page.frameLocator('iframe')
+    await frame.getByLabel('Note').fill('Signed-in response')
+    await frame.getByRole('button', { name: 'Review response' }).click()
+    await dialog.getByRole('button', { name: 'Send to agent' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Response unconfirmed' })).toBeVisible()
+    await page.reload()
+    await expect(dialog).toContainText('Signed-in response')
+    await dialog.getByRole('button', { name: 'Retry response' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Response saved' })).toBeVisible()
+    expect(posts).toEqual([posts[0], posts[0]])
+    await page.close()
+  })
 })
 
 test('form submission rejects invalid fields and ignores forged documents and generations', async ({ page }) => {

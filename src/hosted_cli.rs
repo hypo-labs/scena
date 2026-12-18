@@ -40,7 +40,7 @@ fn credential_path(profile: &Path, origin: &str) -> PathBuf {
     profile.join(format!("hosted-credential-{digest:x}"))
 }
 
-fn read_token(path: &Path) -> Result<Option<String>> {
+pub(crate) fn read_token(path: &Path) -> Result<Option<String>> {
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(OFlags::NOFOLLOW.bits() as i32)
@@ -59,12 +59,13 @@ fn read_token(path: &Path) -> Result<Option<String>> {
         "hosted CLI credential must be an owner-only file"
     );
     let mut token = String::new();
-    file.take(65).read_to_string(&mut token)?;
-    ensure!(
-        valid_token(&token),
-        "saved hosted CLI credential is invalid"
-    );
-    Ok(Some(token))
+    file.take(67).read_to_string(&mut token)?;
+    let token = token
+        .strip_suffix("\r\n")
+        .or_else(|| token.strip_suffix('\n'))
+        .unwrap_or(&token);
+    ensure!(valid_token(token), "saved hosted CLI credential is invalid");
+    Ok(Some(token.to_owned()))
 }
 
 fn lock_credentials(profile: &Path) -> Result<std::fs::File> {

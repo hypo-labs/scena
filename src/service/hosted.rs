@@ -36,11 +36,13 @@ const PREVIEW_BASE_POLICY: &str = "sandbox allow-scripts; default-src 'none'; sc
 pub(super) struct HostedService {
     pub(super) store: Store,
     updates: broadcast::Sender<String>,
+    pub(super) submission_updates: broadcast::Sender<String>,
+    pub(super) submissions_enabled: bool,
     observe: broadcast::Sender<ObservationRequest>,
     observations: broadcast::Sender<(String, String, Observation)>,
     pub(super) shutdown: watch::Sender<bool>,
     preview_secret: String,
-    app_origin: String,
+    pub(super) app_origin: String,
     app_authority: String,
     preview_origin: String,
     preview_authority: String,
@@ -110,6 +112,9 @@ async fn hosted_admission(State(app): State<HostedApp>, req: Request, next: Next
         return protect_hosted(next.run(req).await, &app.shell_csp);
     }
     let headers = req.headers();
+    if headers.get_all(header::HOST).iter().count() != 1 {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let host = headers
         .get(header::HOST)
         .and_then(|v| v.to_str().ok())
@@ -152,7 +157,12 @@ async fn hosted_admission(State(app): State<HostedApp>, req: Request, next: Next
         }
         return protect_hosted(next.run(req).await, &app.preview_csp);
     }
-    if !host.eq_ignore_ascii_case(&app.app_authority) {
+    if !host.eq_ignore_ascii_case(&app.app_authority)
+        || req
+            .uri()
+            .authority()
+            .is_some_and(|authority| !authority.as_str().eq_ignore_ascii_case(host))
+    {
         return StatusCode::FORBIDDEN.into_response();
     }
     if path.starts_with("/preview/") {
@@ -231,6 +241,8 @@ fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Res
     Ok(Arc::new(HostedService {
         store,
         updates: broadcast::channel(64).0,
+        submission_updates: broadcast::channel(64).0,
+        submissions_enabled: super::submissions::private_enabled(&app_origin),
         observe: broadcast::channel(32).0,
         observations: broadcast::channel(32).0,
         shutdown,
@@ -293,6 +305,7 @@ fn hosted_router(app: HostedApp) -> Router {
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app.clone())
         .merge(publish_route)
+        .merge(super::submissions::private(app.clone()))
         .merge(super::boards::trusted(app.clone()))
         .layer(middleware::from_fn_with_state(app, hosted_admission))
 }
@@ -449,7 +462,23 @@ async fn review(
         Ok(mut review) => {
             review.preview = app.preview_url(&review.artifact, &review.revision);
             ThreadDeletion::browser(browser_author_key(&headers), &id, true).annotate(&mut review);
-            Json(review).into_response()
+            let mut response = Json(review).into_response();
+            if app.submissions_enabled
+                && let Some(token) = super::submissions::token(&headers)
+            {
+                use crate::store::submissions::{Caller, GrantKind};
+                if let Err(error) = super::submissions::advertise(
+                    &mut response,
+                    &app.store,
+                    &id,
+                    Caller::Token(GrantKind::Private, token),
+                )
+                .await
+                {
+                    return error.into_response();
+                }
+            }
+            response
         }
         Err(e) => e.into_response(),
     }

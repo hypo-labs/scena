@@ -503,6 +503,387 @@ async fn cli(store: &Store, user: &str) -> String {
         .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(store.pool()).await.unwrap();
     token
 }
+
+#[tokio::test]
+async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind() {
+    use crate::store::submissions::{Access, Caller};
+    let f = Fixture::new().await;
+    // Reopen a published review from the preceding PostgreSQL schema.
+    if matches!(&f.database, Database::Postgres(_)) {
+        sqlx::raw_sql(
+            "DROP TABLE submission_grants, submission_instance, submissions;
+             UPDATE scena_schema SET version=2;",
+        )
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+        let migrated = f.database.open().await;
+        assert_eq!(
+            sqlx::query_scalar::<_, i32>("SELECT version FROM scena_schema")
+                .fetch_one(migrated.pool())
+                .await
+                .unwrap(),
+            3
+        );
+    }
+    let user = Uuid::new_v4().to_string();
+    let submitter = account(&f.store, &user, false).await;
+    let token = secret();
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, &user, ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE hosted_credentials SET digest=$1 WHERE id=$2")
+        .bind(hosted_auth::credential_digest(&token))
+        .bind(&submitter.credential_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let submitter = f
+        .store
+        .hosted_principal(&token, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let cookie = format!("__Host-scena-session={token}");
+    let csrf = submitter.csrf_token().unwrap();
+    let h = Http::start(&f).await;
+    let manager = cli(&f.store, "owner").await;
+    let worker = cli(&f.store, &user).await;
+    let path = format!("/api/reviews/{}", f.id);
+    let enqueue = format!("{path}/submissions");
+    let grants = format!("{path}/submission-grants");
+    let queue = format!("/api/submission-queue/reviews/{}/submissions", f.id);
+    let snapshot = || h.get(&path).header("cookie", &cookie);
+    let send = || {
+        h.post(&enqueue)
+            .header("cookie", &cookie)
+            .header("origin", "https://app.example.org")
+            .header("x-scena-csrf", csrf)
+    };
+    let input = json!({
+        "schema_version":1, "revision":f.rev, "attempt":Uuid::new_v4(),
+        "form_id":"priorities", "values":{"note":"private response", "budget":15.5}
+    });
+    let create = |access: &str| {
+        h.post(&grants)
+            .bearer_auth(&manager)
+            .json(&json!({"user":user,"access":access,"ttl_days":7}))
+    };
+    assert!(
+        snapshot()
+            .send()
+            .await
+            .unwrap()
+            .headers()
+            .get("scena-submissions")
+            .is_none()
+    );
+    assert_eq!(send().json(&input).send().await.unwrap().status(), 403);
+    assert_eq!(
+        h.post(&queue)
+            .bearer_auth(&worker)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        h.post(&grants)
+            .bearer_auth(&worker)
+            .json(&json!({"user":user,"access":"submit","ttl_days":7}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let producer: Value = create("submit")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let scope = snapshot().send().await.unwrap().headers()["scena-submissions"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        h.get(&path)
+            .bearer_auth(&worker)
+            .send()
+            .await
+            .unwrap()
+            .headers()
+            .get("scena-submissions")
+            .is_none()
+    );
+    assert!(
+        h.get(&format!("{path}?defer_preview=true"))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap()
+            .headers()
+            .get("scena-submissions")
+            .is_none()
+    );
+    assert_eq!(
+        h.post(&enqueue)
+            .header("cookie", &cookie)
+            .header("origin", "https://app.example.org")
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        h.post(&enqueue)
+            .header("cookie", &cookie)
+            .header("origin", "https://preview.example.org")
+            .header("x-scena-csrf", csrf)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(send().json(&input).send().await.unwrap().status(), 403);
+    assert_eq!(
+        h.post(&enqueue)
+            .bearer_auth(&worker)
+            .header("scena-submissions", &scope)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        h.client
+            .post(format!("{}{enqueue}", h.base))
+            .header("host", "preview.example.org")
+            .header("cookie", &cookie)
+            .header("origin", "https://app.example.org")
+            .header("x-scena-csrf", csrf)
+            .header("scena-submissions", &scope)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let approved = || send().header("scena-submissions", &scope).json(&input);
+    let receipt: Value = approved()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        approved()
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(
+        h.post(&queue)
+            .bearer_auth(&worker)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let processor: Value = create("process")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        h.post(&queue)
+            .header("cookie", &cookie)
+            .header("origin", "https://app.example.org")
+            .header("x-scena-csrf", csrf)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let listed: Value = h
+        .post(&queue)
+        .bearer_auth(&worker)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!listed.to_string().contains("private response"));
+    assert_eq!(listed["submissions"].as_array().unwrap().len(), 1);
+    let reference = receipt["submission"].as_str().unwrap();
+    let item = format!("/api/submission-queue/submissions/{reference}");
+    let detail: Value = h
+        .post(&item)
+        .bearer_auth(&worker)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(detail["detail"]["input"], input);
+    let claim = || h.post(&format!("{item}/start")).bearer_auth(&worker).send();
+    let (first, second) = tokio::join!(claim(), claim());
+    let mut statuses = [
+        first.unwrap().status().as_u16(),
+        second.unwrap().status().as_u16(),
+    ];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    let revoke = |grant: &Value| {
+        h.post(&format!(
+            "{grants}/{}/revoke",
+            grant["grant_id"].as_str().unwrap()
+        ))
+        .bearer_auth(&manager)
+    };
+    assert_eq!(revoke(&producer).send().await.unwrap().status(), 204);
+    assert_eq!(approved().send().await.unwrap().status(), 403);
+    assert!(
+        snapshot()
+            .send()
+            .await
+            .unwrap()
+            .headers()
+            .get("scena-submissions")
+            .is_none()
+    );
+    let replacement = f
+        .store
+        .grant_account_submission(&f.owner, &f.id, &user, Access::Submit, 7)
+        .await
+        .unwrap();
+    let new_scope = snapshot().send().await.unwrap().headers()["scena-submissions"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(scope, new_scope);
+    assert_eq!(approved().send().await.unwrap().status(), 403);
+    // A receipt is stable through a grant replacement for the same account.
+    assert_eq!(
+        send()
+            .header("scena-submissions", &new_scope)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap(),
+        receipt
+    );
+    sqlx::query("UPDATE submission_grants SET expires_at=unixepoch()-1 WHERE id=$1")
+        .bind(replacement.grant_id)
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        send()
+            .header("scena-submissions", &new_scope)
+            .json(&input)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        h.post(&format!("{item}/complete"))
+            .bearer_auth(&worker)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let watching = tokio::spawn(
+        h.post(&format!("{queue}/watch"))
+            .bearer_auth(&worker)
+            .send(),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(revoke(&processor).send().await.unwrap().status(), 204);
+    assert_eq!(watching.await.unwrap().unwrap().status(), 403);
+    assert_eq!(
+        h.post(&item)
+            .bearer_auth(&worker)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    // Submission grants cannot keep an artifact readable after base access is revoked.
+    create("process")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    sqlx::query("DELETE FROM artifact_grants WHERE review=$1 AND user_id=$2")
+        .bind(&f.id)
+        .bind(&user)
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        h.post(&item)
+            .bearer_auth(&worker)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let reopened = f.database.open().await;
+    assert_eq!(
+        serde_json::to_value(
+            reopened
+                .submission(&f.id, reference.split_once('/').unwrap().1, Caller::Owner)
+                .await
+                .unwrap()
+        )
+        .unwrap()["status"],
+        "completed"
+    );
+}
 #[tokio::test]
 async fn catalog_thumbnail_requires_view_access_and_issues_one_use_tickets() {
     let f = Fixture::new().await;
