@@ -43,7 +43,7 @@ export async function chooseTool(page: import('@playwright/test').Page, label: s
   const dock = page.getByRole('navigation', { name: 'Canvas tools' })
   await expect(dock).toBeVisible()
   const families: Record<string, string> = {
-    Freehand: 'Draw tools', Eraser: 'Draw tools', Rectangle: 'Shapes tools', Ellipse: 'Shapes tools',
+    Freehand: 'Draw tools', Eraser: 'Draw tools', 'Laser pointer': 'Draw tools', 'Bucket fill': 'Draw tools', 'Draw to shape': 'Draw tools', Rectangle: 'Shapes tools', Ellipse: 'Shapes tools',
     Diamond: 'Shapes tools', Frame: 'Shapes tools', Arrow: 'Connectors tools', Line: 'Connectors tools',
     'Connect objects': 'Connectors tools', Text: 'Text tools', 'Sticky note': 'Text tools', Pan: 'More tools',
   }

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { PDFDocument } from 'pdf-lib'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 import type { Board, CanvasObject } from '../src/canvas/model'
 
 const first: CanvasObject = { id: 'slide-a', kind: 'frame', x: 0, y: 0, w: 640, h: 360, text: 'Opening', slide_order: 0 }
@@ -130,7 +130,7 @@ test('laser pointer is ephemeral and transfers through board presence', async ({
     try {
       await page.goto(url)
       await other.goto(url)
-      await page.getByRole('button', { name: 'Laser pointer' }).click()
+      await chooseTool(page, 'Laser pointer')
       const stage = (await page.getByRole('main', { name: 'Canvas workspace' }).boundingBox())!
       await page.mouse.move(stage.x + 200, stage.y + 120)
       await page.mouse.move(stage.x + 350, stage.y + 220, { steps: 12 })

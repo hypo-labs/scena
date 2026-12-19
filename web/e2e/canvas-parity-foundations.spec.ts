@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Board, CanvasObject } from '../src/canvas/model'
 import { lineEnds, lineRoute, visibleBounds } from '../src/canvas/geometry'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 test('bounds cover multipoint routes, and docks respect rotation', () => {
   const shape: CanvasObject = { id: 'shape', kind: 'rect', x: 0, y: 0, w: 100, h: 20, angle: Math.PI / 2 }
@@ -26,7 +26,7 @@ test('persists multipoint lines and commits vertex insertion as one undoable edi
     const api = origin + '/api/boards/' + board.id
     const objects = async () => ((await (await request.get(api)).json()) as Board).objects
     await page.goto(origin + '/boards/' + board.id)
-    await page.getByRole('button', { name: 'Line', exact: true }).click()
+    await chooseTool(page, 'Line')
     await page.mouse.click(250, 200)
     await page.mouse.click(350, 300)
     await page.mouse.click(520, 220)

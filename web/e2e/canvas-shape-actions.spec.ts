@@ -5,7 +5,7 @@ import { recognizeShape } from '../src/canvas/recognize-shape'
 import { groupSelection, groupPath, ungroupSelection, duplicateSelection } from '../src/canvas/structure'
 import { convertShape, flowchartSibling, pasteAppearance } from '../src/canvas/shape-actions'
 import { lineEnds, fixedPort } from '../src/canvas/geometry'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 function segment(id: string, a: Point, b: Point): CanvasObject {
   const x = Math.min(a.x, b.x)
@@ -85,12 +85,12 @@ test('fills a bounded face and saves a recognized pen shape through normal tools
     await page.goto(origin + '/boards/' + board.id)
     const mark = page.locator('g[data-object="shape"]')
     const box = (await mark.boundingBox())!
-    await page.getByRole('button', { name: 'Fill region' }).click()
+    await chooseTool(page, 'Bucket fill')
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
     await expect.poll(async () => (await state()).objects.find(object => object.closed)).toMatchObject({
       kind: 'line', color: 'transparent', closed: true, style: { background: '#f5cc79', fill: 'solid' },
     })
-    await page.getByRole('button', { name: 'Recognize shape' }).click()
+    await chooseTool(page, 'Draw to shape')
     await page.mouse.move(550, 160)
     await page.mouse.down()
     await page.mouse.move(700, 160, { steps: 12 })
