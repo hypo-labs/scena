@@ -102,11 +102,17 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     to: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    from_port: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to_port: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     anchor: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     frame: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    groups: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -239,6 +245,8 @@ enum Arrowhead {
 struct ObjectStyle {
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     fill: Option<Fill>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -414,7 +422,32 @@ impl Object {
             }),
             _ => self.messages.is_none() && self.resolved.is_none(),
         };
-        valid_review
+        let valid_groups = self.groups.as_ref().is_none_or(|groups| {
+            let mut seen = HashSet::new();
+            !matches!(self.kind, Kind::Frame | Kind::Thread)
+                && !groups.is_empty()
+                && groups.len() <= 32
+                && groups
+                    .iter()
+                    .all(|group| identifier(group) && group != &self.id && seen.insert(group))
+                && groups.last() == self.group.as_ref()
+        });
+        let valid_ports = [
+            (self.from.as_ref(), self.from_port),
+            (self.to.as_ref(), self.to_port),
+        ]
+        .iter()
+        .all(|(reference, port)| {
+            port.is_none_or(|port| {
+                reference.is_some()
+                    && port
+                        .into_iter()
+                        .all(|coordinate| (0.0..=1.0).contains(&coordinate))
+            })
+        });
+        valid_groups
+            && valid_ports
+            && valid_review
             && valid_image
             && valid_frame
             && valid_endpoints
@@ -461,13 +494,9 @@ impl Object {
                 .is_none_or(|link| valid_link(link, self.kind))
             && (self.kind != Kind::Embed || self.link.is_some())
             && self.style.as_ref().is_none_or(|style| {
-                style.background.as_ref().is_none_or(|color| {
-                    color == "transparent"
-                        || color.strip_prefix('#').is_some_and(|hex| {
-                            matches!(hex.len(), 3 | 4 | 6 | 8)
-                                && hex.bytes().all(|b| b.is_ascii_hexdigit())
-                        })
-                }) && style.roughness.is_none_or(|roughness| roughness <= 2)
+                style.background.as_deref().is_none_or(valid_style_color)
+                    && style.text_color.as_deref().is_none_or(valid_style_color)
+                    && style.roughness.is_none_or(|roughness| roughness <= 2)
                     && style
                         .opacity
                         .is_none_or(|opacity| (0.0..=100.0).contains(&opacity))
@@ -482,6 +511,13 @@ impl Object {
                         .is_none_or(|position| (0.0..=1.0).contains(&position))
             })
     }
+}
+
+fn valid_style_color(color: &str) -> bool {
+    color == "transparent"
+        || color.strip_prefix('#').is_some_and(|hex| {
+            matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
 }
 
 fn valid_link(value: &str, kind: Kind) -> bool {
@@ -926,6 +962,24 @@ pub(crate) async fn snapshot(
 fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
     if objects.values().filter(|object| object.cover).count() > 1 {
         return Err(StoreError::Invalid);
+    }
+    let mut parents = HashMap::new();
+    for object in objects.values() {
+        let legacy = object
+            .group
+            .as_ref()
+            .map(std::slice::from_ref)
+            .unwrap_or_default();
+        let groups = object.groups.as_deref().unwrap_or(legacy);
+        for (index, group) in groups.iter().enumerate() {
+            let parent = groups.get(index + 1);
+            if parents
+                .insert(group, parent)
+                .is_some_and(|known| known != parent)
+            {
+                return Err(StoreError::Invalid);
+            }
+        }
     }
     fn visit<'a>(
         id: &'a str,
@@ -1439,6 +1493,40 @@ mod tests {
 
     fn object(id: &str, kind: &str) -> Object {
         serde_json::from_value(json!({"id":id,"kind":kind,"x":0,"y":0,"w":10,"h":10})).unwrap()
+    }
+
+    #[test]
+    fn nested_groups_and_fixed_ports_validate_the_complete_board() {
+        let a: Object = serde_json::from_value(json!({
+            "id":"a","kind":"rect","x":0,"y":0,"w":100,"h":40,
+            "group":"outer","groups":["inner","outer"],"style":{"text_color":"#abcedf"}
+        }))
+        .unwrap();
+        let b: Object = serde_json::from_value(json!({
+            "id":"b","kind":"ellipse","x":120,"y":0,"w":100,"h":40,
+            "group":"outer","groups":["inner","outer"]
+        }))
+        .unwrap();
+        let edge: Object = serde_json::from_value(json!({
+            "id":"edge","kind":"arrow","x":50,"y":20,"w":120,"h":20,
+            "from":"a","to":"b","from_port":[1,0.5],"to_port":[0,0.5]
+        }))
+        .unwrap();
+        assert!(a.valid() && b.valid() && edge.valid());
+        let mut objects = HashMap::from([("a", &a), ("b", &b), ("edge", &edge)]);
+        assert!(validate_references(&objects).is_ok());
+        let mut inconsistent = b.clone();
+        inconsistent.group = Some("other".into());
+        inconsistent.groups = Some(vec!["inner".into(), "other".into()]);
+        objects.insert("b", &inconsistent);
+        assert!(inconsistent.valid());
+        assert!(validate_references(&objects).is_err());
+        let mut orphaned = edge.clone();
+        orphaned.from = None;
+        assert!(!orphaned.valid());
+        let mut invalid = edge.clone();
+        invalid.from_port = Some([1.1, 0.5]);
+        assert!(!invalid.valid());
     }
 
     #[test]

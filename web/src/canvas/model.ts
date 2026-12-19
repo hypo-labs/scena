@@ -15,6 +15,7 @@ export const arrowheads = ['none', 'arrow', 'bar', 'circle', 'circle_outline', '
 export type Arrowhead = typeof arrowheads[number]
 export type ObjectStyle = {
   background?: string
+  text_color?: string
   fill?: 'solid' | 'hachure' | 'cross-hatch' | 'zigzag'
   stroke_style?: 'solid' | 'dashed' | 'dotted'
   roughness?: 0 | 1 | 2
@@ -47,9 +48,12 @@ export type CanvasObject = Bounds & {
   font_size?: number
   from?: string
   to?: string
+  from_port?: [number, number]
+  to_port?: [number, number]
   anchor?: string
   frame?: string
   group?: string
+  groups?: string[]
   revision?: string
   messages?: Message[]
   resolved?: boolean
@@ -141,10 +145,10 @@ function validStyle(value: unknown, kind: unknown) {
   if (!isRecord(value)) return false
   const edge = ['line', 'arrow', 'connection'].includes(String(kind))
   return Object.keys(value).every(key => [
-    'background', 'fill', 'stroke_style', 'roughness', 'seed', 'rounded', 'opacity', 'font', 'align', 'vertical_align',
+    'background', 'text_color', 'fill', 'stroke_style', 'roughness', 'seed', 'rounded', 'opacity', 'font', 'align', 'vertical_align',
     'auto_resize', 'pressure', 'route', 'start_head', 'end_head', 'label_position',
   ].includes(key)) &&
-    (value.background === undefined || typeof value.background === 'string' && /^(transparent|#(?:[a-f0-9]{3}|[a-f0-9]{4}|[a-f0-9]{6}|[a-f0-9]{8}))$/i.test(value.background)) &&
+    [value.background, value.text_color].every(color => color === undefined || typeof color === 'string' && /^(transparent|#(?:[a-f0-9]{3}|[a-f0-9]{4}|[a-f0-9]{6}|[a-f0-9]{8}))$/i.test(color)) &&
     optionalEnum(value.fill, ['solid', 'hachure', 'cross-hatch', 'zigzag']) &&
     optionalEnum(value.stroke_style, ['solid', 'dashed', 'dotted']) &&
     optionalEnum(value.roughness, [0, 1, 2]) &&
@@ -174,6 +178,12 @@ function validAppearance(value: Record<string, unknown>) {
     (value.angle === undefined || transformable && range(value.angle, -Math.PI * 2, Math.PI * 2)) &&
     (transformable || value.flip_x === undefined && value.flip_y === undefined) &&
     [value.flip_x, value.flip_y, value.locked, value.closed].every(item => item === undefined || typeof item === 'boolean') &&
+    (value.groups === undefined || Array.isArray(value.groups) && value.groups.length > 0 && value.groups.length <= 32 &&
+      value.kind !== 'thread' && value.kind !== 'frame' && value.groups.at(-1) === value.group &&
+      value.groups.every(group => typeof group === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(group) && group !== value.id) &&
+      new Set(value.groups).size === value.groups.length) &&
+    (value.from_port === undefined || typeof value.from === 'string' && pair(value.from_port) && value.from_port.every(item => range(item, 0, 1))) &&
+    (value.to_port === undefined || typeof value.to === 'string' && pair(value.to_port) && value.to_port.every(item => range(item, 0, 1))) &&
     (value.layer === undefined || integer(value.layer, -0x80000000, 0x7fffffff)) &&
     (value.closed === undefined || value.kind === 'line' || value.kind === 'draw') &&
     (value.pressures === undefined || value.kind === 'draw' && Array.isArray(value.points) && Array.isArray(value.pressures) &&

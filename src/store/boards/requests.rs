@@ -763,8 +763,11 @@ fn discussion_thread(
         font_size: None,
         from: None,
         to: None,
+        from_port: None,
+        to_port: None,
         frame: None,
         group: None,
+        groups: None,
         resolved: None,
         style: None,
         angle: None,
@@ -891,6 +894,24 @@ fn rotate(point: (f64, f64), origin: (f64, f64), angle: f64) -> (f64, f64) {
     )
 }
 
+fn fixed_port(bounds: Region, object: &Object, [x, y]: [f64; 2]) -> (f64, f64) {
+    let x = if object.flip_x == Some(true) {
+        1.0 - x
+    } else {
+        x
+    };
+    let y = if object.flip_y == Some(true) {
+        1.0 - y
+    } else {
+        y
+    };
+    rotate(
+        (bounds.x + x * bounds.w, bounds.y + y * bounds.h),
+        bounds.center(),
+        object.angle.unwrap_or_default(),
+    )
+}
+
 fn point_region(point: (f64, f64)) -> Region {
     Region {
         x: point.0,
@@ -950,24 +971,32 @@ fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
     let last = points.len() - 1;
     let (a, b) = (points[0], points[last]);
     if let Some((bounds, start)) = from {
-        points[0] = bounds.port(
-            if last > 1 {
-                points[1]
-            } else {
-                to.map_or(b, |(bounds, _)| bounds.center())
-            },
-            start,
-        );
+        points[0] = if let Some(port) = item.from_port {
+            fixed_port(bounds, start, port)
+        } else {
+            bounds.port(
+                if last > 1 {
+                    points[1]
+                } else {
+                    to.map_or(b, |(bounds, _)| bounds.center())
+                },
+                start,
+            )
+        };
     }
     if let Some((bounds, end)) = to {
-        points[last] = bounds.port(
-            if last > 1 {
-                points[last - 1]
-            } else {
-                from.map_or(a, |(bounds, _)| bounds.center())
-            },
-            end,
-        );
+        points[last] = if let Some(port) = item.to_port {
+            fixed_port(bounds, end, port)
+        } else {
+            bounds.port(
+                if last > 1 {
+                    points[last - 1]
+                } else {
+                    from.map_or(a, |(bounds, _)| bounds.center())
+                },
+                end,
+            )
+        };
     }
     // Elbow bends are within the adjacent endpoints' bounding box. Curved
     // routes use the same quadratic subdivision as the browser's geometry.

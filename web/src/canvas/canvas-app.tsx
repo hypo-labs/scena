@@ -21,7 +21,7 @@ import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette,
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, line, lineRoute, lineVertices, origin, routePosition, screenPoint, visibleBounds,
+import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, line, lineRoute, lineVertices, origin, routePosition, transformedPoint, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
@@ -355,9 +355,9 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       const draft = overrides.get(object.id)
       // A drag only owns geometry. Keep live text and replies on the object.
       if (draft && line(object)) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h,
-        points: draft.points, from: draft.from, to: draft.to, frame: draft.frame,
+        points: draft.points, from: draft.from, to: draft.to, from_port: draft.from_port, to_port: draft.to_port, frame: draft.frame,
         angle: draft.angle, flip_x: draft.flip_x, flip_y: draft.flip_y }
-      if (draft) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h, angle: draft.angle, points: draft.points }
+      if (draft) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h, angle: draft.angle, points: draft.points, pie: draft.pie }
       // Grow the object being edited while its text needs more room.
       return editing?.h && editing.id === object.id ? { ...object, h: editing.h } : object
     })
@@ -1231,6 +1231,18 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
                 data-object={object.id} data-bound={(endpoint === 'start' && object.from || endpoint === 'end' && object.to) ? '' : undefined}
                 style={{ ...zoomStyle(view.zoom), left: point.x, top: point.y }} aria-hidden="true" />,
             ]
+          })
+        })()}
+        {!capture && canEdit && !space && activeTool === 'select' && selected.length === 1 && (() => {
+          const object = byId.get(selected[0]!)
+          if (!object || object.kind !== 'ellipse' || !object.pie || object.locked) return
+          const bounds = worldBounds(object, byId)
+          return (['start', 'end'] as const).map(end => {
+            const angle = object.pie![end]
+            const position = transformedPoint({ x: bounds.x + bounds.w / 2 + Math.cos(angle) * bounds.w / 2,
+              y: bounds.y + bounds.h / 2 + Math.sin(angle) * bounds.h / 2 }, bounds, object)
+            return <span key={end} className="canvas-endpoint canvas-pie-angle" data-pie-angle={end} data-object={object.id}
+              style={{ ...zoomStyle(view.zoom), left: position.x, top: position.y }} aria-hidden="true" />
           })
         })()}
         {gestures.eraseDraft.map(id => {

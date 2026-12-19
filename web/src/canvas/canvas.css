@@ -955,3 +955,6 @@
 .canvas-stage[data-tool="select"] .canvas-resize:is([data-resize="n"], [data-resize="s"]) { cursor: ns-resize; }
 .canvas-stage[data-tool="select"] .canvas-resize:is([data-resize="e"], [data-resize="w"]) { cursor: ew-resize; }
 .canvas-stage[data-tool="select"] .canvas-resize:is([data-resize="ne"], [data-resize="sw"]) { cursor: nesw-resize; }
+
+.canvas-stage:is([data-tool="bucket"], [data-tool="auto-shape"]) { cursor: crosshair; }
+.canvas-stage[data-tool="select"] .canvas-pie-angle { cursor: crosshair; }

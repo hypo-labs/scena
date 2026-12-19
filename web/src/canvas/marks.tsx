@@ -71,12 +71,12 @@ function StrokePath({ object, d, closed, native }: { object: CanvasObject, d: st
       object.kind === 'diamond' ? <polygon {...props} points={`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`} /> :
       <ellipse {...props} cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} />
     return <g strokeLinejoin="round">
-      {shape({ stroke: '#fff', strokeWidth: width + 2, strokeDasharray: strokeDash?.join(' '), fill: 'none', strokeOpacity: .8, pointerEvents: 'none' })}
+      {shape({ stroke: color === 'transparent' ? 'none' : '#fff', strokeWidth: width + 2, strokeDasharray: strokeDash?.join(' '), fill: 'none', strokeOpacity: .8, pointerEvents: 'none' })}
       {shape({ stroke: color, strokeWidth: width, strokeDasharray: strokeDash?.join(' '), fill: fill === 'none' ? 'transparent' : fill, fillOpacity })}
     </g>
   }
-  return <g fill="none" strokeLinecap="round" strokeLinejoin="round">
-    <path d={d} fill={closed ? 'transparent' : 'none'} stroke="#fff" strokeWidth={width + 2}
+  return <g fill="none" fillRule="evenodd" strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} fill={closed ? 'transparent' : 'none'} stroke={color === 'transparent' ? 'none' : '#fff'} strokeWidth={width + 2}
       strokeDasharray={strokeDash?.join(' ')} strokeOpacity=".8" />
     {rendered ? rendered.map((path, i) => <path key={i} d={path.d} stroke={path.stroke}
       strokeWidth={path.strokeWidth} fill={path.fill ?? 'none'}
@@ -350,7 +350,7 @@ export const TextCard = memo(function TextCard({ scale, object, x, y, selected, 
     style={{ ...scale && zoomStyle(scale), zIndex: layer, left: x, top: y, width: object.w, height: object.h, clipPath, ...textStyle(object),
       background: object.style?.background,
       ...object.font_size && { '--object-font-size': object.font_size + 'px' },
-      color: !note && object.color ? markColor(object.color) : undefined,
+      color: object.style?.text_color ?? (!note && object.color ? markColor(object.color) : undefined),
       backgroundColor: object.style?.background ?? (note && object.color ? `color-mix(in srgb, ${object.color} 45%, #fff9e9)` : undefined) }}>
     {editor ? <TextEditor label={note ? 'Edit sticky note' : 'Edit text'} initial={object.text}
       {...editor} /> :
@@ -439,7 +439,7 @@ export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel
   return <div className="canvas-shape-label" data-kind={object.kind} data-editing={editing || undefined}
     style={{ zIndex: layer, left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath, padding, ...textStyle(object),
       ...object.font_size && { '--object-font-size': object.font_size + 'px' },
-      color: object.color ? markColor(object.color) : undefined }}>
+      color: object.style?.text_color ?? (object.color ? markColor(object.color) : undefined) }}>
     {editing ? <TextEditor fit label="Edit shape label" initial={object.text}
       onSave={onSave} onCancel={onCancel} onHeight={onHeight} /> :
       <ShapeLabelText text={object.text ?? ''} width={bounds.w} height={bounds.h} inset={inset} fontSize={object.font_size} />}

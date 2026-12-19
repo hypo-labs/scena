@@ -78,6 +78,20 @@ function port(bounds: Bounds, target: Point, object: CanvasObject): Point {
   return rotatePoint(point, mid, object.angle ?? 0)
 }
 
+// Normalize a requested fixed port in the target's local coordinate system.
+export function fixedPort(object: CanvasObject, point: Point, objects: Map<string, CanvasObject>): [number, number] {
+  const bounds = worldBounds(object, objects)
+  const position = port(bounds, point, object)
+  const local = rotatePoint(position, center(bounds), -(object.angle ?? 0))
+  const x = Math.max(0, Math.min(1, (local.x - bounds.x) / Math.max(bounds.w, .0001)))
+  const y = Math.max(0, Math.min(1, (local.y - bounds.y) / Math.max(bounds.h, .0001)))
+  return [object.flip_x ? 1 - x : x, object.flip_y ? 1 - y : y]
+}
+
+function resolvedPort(object: CanvasObject, bounds: Bounds, port: [number, number]) {
+  return transformedPoint({ x: bounds.x + bounds.w * port[0], y: bounds.y + bounds.h * port[1] }, bounds, object)
+}
+
 // Resolve the stored waypoints and live endpoint bindings in world space.
 export function lineVertices(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): Point[] {
   const start = object.from ? objects.get(object.from) : undefined
@@ -87,8 +101,8 @@ export function lineVertices(object: CanvasObject, bounds: Bounds, objects: Map<
   const stored = object.points && object.points.length >= 2 ? object.points : [[0, 0], [bounds.w, bounds.h]]
   const points = stored.map(([x, y]) => transformedPoint({ x: bounds.x + x!, y: bounds.y + y! }, bounds, object))
   const [a, b] = [points[0]!, points.at(-1)!]
-  if (from && start) points[0] = port(from, points.length > 2 ? points[1]! : to ? center(to) : b, start)
-  if (to && end) points[points.length - 1] = port(to, points.length > 2 ? points.at(-2)! : from ? center(from) : a, end)
+  if (from && start) points[0] = object.from_port ? resolvedPort(start, from, object.from_port) : port(from, points.length > 2 ? points[1]! : to ? center(to) : b, start)
+  if (to && end) points[points.length - 1] = object.to_port ? resolvedPort(end, to, object.to_port) : port(to, points.length > 2 ? points.at(-2)! : from ? center(from) : a, end)
   return points
 }
 
@@ -156,8 +170,10 @@ export function visibleBounds(object: CanvasObject, objects: Map<string, CanvasO
   return boundsOfPoints(corners.map(point => rotatePoint(point, mid, object.angle!)))
 }
 
-export function layerOrder(a: Pick<CanvasObject, 'layer'>, b: Pick<CanvasObject, 'layer'>) {
-  return (a.layer ?? 0) - (b.layer ?? 0)
+type Layered = Pick<CanvasObject, 'layer'> & Partial<Pick<CanvasObject, 'kind' | 'closed' | 'color'>>
+export function layerOrder(a: Layered, b: Layered) {
+  const paint = (object: Layered) => object.kind === 'line' && object.closed && object.color === 'transparent'
+  return (a.layer ?? 0) - (b.layer ?? 0) || Number(!!paint(b)) - Number(!!paint(a))
 }
 
 export function clippingFrame(object: CanvasObject, objects: Map<string, CanvasObject>) {

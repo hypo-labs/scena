@@ -1,7 +1,7 @@
 import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
   Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
-  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2,
+  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -15,6 +15,8 @@ export const tools = {
   select: { label: 'Select', icon: MousePointer2, shortcuts: ['V', '1'], permission: 'view' },
   hand: { label: 'Pan', icon: Hand, shortcuts: ['H'], permission: 'view' },
   draw: { label: 'Freehand', icon: Pencil, shortcuts: ['P', 'X', '7'], permission: 'edit', family: 'draw' },
+  'auto-shape': { label: 'Draw to shape', icon: WandSparkles, shortcuts: ['Shift+X'], permission: 'edit', family: 'draw' },
+  bucket: { label: 'Bucket fill', icon: PaintBucket, shortcuts: ['B'], permission: 'edit', family: 'draw' },
   eraser: { label: 'Eraser', icon: Eraser, shortcuts: ['E'], permission: 'edit', family: 'draw' },
   rect: { label: 'Rectangle', icon: Square, shortcuts: ['R', '2'], permission: 'edit', family: 'shapes' },
   ellipse: { label: 'Ellipse', icon: Circle, shortcuts: ['O', '4'], permission: 'edit', family: 'shapes' },
@@ -68,7 +70,7 @@ export type Command = keyof typeof commands
 export const commandIds = Object.keys(commands) as Command[]
 
 export const families: Record<ToolFamily, { label: string, tools: Tool[] }> = {
-  draw: { label: 'Draw', tools: ['draw', 'eraser'] },
+  draw: { label: 'Draw', tools: ['draw', 'eraser', 'auto-shape', 'bucket'] },
   shapes: { label: 'Shapes', tools: ['rect', 'ellipse', 'diamond', 'frame'] },
   connectors: { label: 'Connectors', tools: ['arrow', 'line', 'connection'] },
   text: { label: 'Text', tools: ['text', 'note'] },

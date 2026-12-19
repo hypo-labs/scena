@@ -146,16 +146,38 @@ export function canGroupSelection(ids: string[], objects: Objects) {
     selected.every(object => containingFrame(object, objects)?.id === containingFrame(first, objects)?.id)
 }
 
+export function groupPath(object: CanvasObject) {
+  return object.groups ?? (object.group ? [object.group] : [])
+}
+
+function groupFields(path: string[]) {
+  return { group: path.at(-1), groups: path.length > 1 ? path : undefined }
+}
+
+export function remapGroupPaths(items: CanvasObject[]) {
+  const counts = new Map<string, number>()
+  const remapped = new Map<string, string>()
+  for (const object of items) for (const group of groupPath(object)) {
+    counts.set(group, (counts.get(group) ?? 0) + 1)
+    if (counts.get(group) === 2) remapped.set(group, requestId())
+  }
+  return (object: CanvasObject) => groupFields(groupPath(object).flatMap(group => remapped.get(group) ?? []))
+}
+
 export function groupSelection(ids: string[], objects: Objects): CanvasObject[] {
   const all = [...new Set(ids.flatMap(id => selectionUnit(id, objects)))]
   if (!canGroupSelection(all, objects)) return []
   const group = requestId()
-  return all.map(id => ({ ...objects.get(id)!, group }))
+  if (all.some(id => groupPath(objects.get(id)!).length >= 32)) return []
+  return all.map(id => {
+    const object = objects.get(id)!
+    return { ...object, ...groupFields([...groupPath(object), group]) }
+  })
 }
 
 export function ungroupSelection(ids: string[], objects: Objects): CanvasObject[] {
   const groups = new Set(ids.map(id => objects.get(id)?.group).filter(Boolean))
-  return Array.from(objects.values()).flatMap(object => object.group && groups.has(object.group) ? [{ ...object, group: undefined }] : [])
+  return Array.from(objects.values()).flatMap(object => object.group && groups.has(object.group) ? [{ ...object, ...groupFields(groupPath(object).slice(0, -1)) }] : [])
 }
 
 export function duplicateSelection(ids: string[], objects: Objects, distance = 28) {
@@ -173,21 +195,16 @@ export function duplicateSelection(ids: string[], objects: Objects, distance = 2
     }
   }
   const clones = new Map(originals.map(object => [object.id, requestId()]))
-  const groups = new Map<string, string>()
-  const counts = new Map<string, number>()
-  for (const { group } of originals) {
-    if (group) counts.set(group, (counts.get(group) ?? 0) + 1)
-  }
+  const remapGroups = remapGroupPaths(originals)
   const items = originals.map(object => {
     const parent = containerId(object)
     const offset = parent && clones.has(parent) ? 0 : distance
-    if (object.group && (counts.get(object.group) ?? 0) > 1 && !groups.has(object.group)) groups.set(object.group, requestId())
     return { ...object, id: clones.get(object.id)!, cover: undefined, x: object.x + offset, y: object.y + offset,
       frame: object.frame && (clones.get(object.frame) ?? object.frame),
       anchor: object.anchor && (clones.get(object.anchor) ?? object.anchor),
       from: object.from && (clones.get(object.from) ?? object.from),
       to: object.to && (clones.get(object.to) ?? object.to),
-      group: object.group ? groups.get(object.group) : undefined }
+      ...remapGroups(object), link: object.link?.startsWith('#') && clones.has(object.link.slice(1)) ? '#' + clones.get(object.link.slice(1)) : object.link }
   })
   return { objects: items, selection: ids.flatMap(id => clones.get(id) ?? []) }
 }
