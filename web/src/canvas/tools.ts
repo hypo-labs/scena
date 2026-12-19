@@ -1,7 +1,7 @@
 import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
   Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
-  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles,
+  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FileCode2, Bot, ClipboardCopy, ClipboardPaste, BoxSelect, Unlink,
   Lasso, Map, Grid2X2, Magnet, Settings2, ScanEye, Eye, EyeOff, Keyboard, List,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -44,6 +44,16 @@ export const commands = {
   followLink: { label: 'Open object link', icon: ExternalLink, permission: 'view' },
   copyObjectLink: { label: 'Copy link to object', icon: Link2, permission: 'view' },
   objectLink: { label: 'Edit object link', icon: Link, shortcuts: ['Mod+K'], permission: 'edit' },
+  copyStyle: { label: 'Copy style', icon: ClipboardCopy, shortcuts: ['Mod+Alt+C'], permission: 'view' },
+  pasteStyle: { label: 'Paste style', icon: ClipboardPaste, shortcuts: ['Mod+Alt+V'], permission: 'edit' },
+  flowLeft: { label: 'Create node left', icon: ArrowLeft, shortcuts: ['Mod+ArrowLeft'], permission: 'edit' },
+  flowRight: { label: 'Create node right', icon: ArrowRight, shortcuts: ['Mod+ArrowRight'], permission: 'edit' },
+  flowUp: { label: 'Create node above', icon: ArrowUp, shortcuts: ['Mod+ArrowUp'], permission: 'edit' },
+  flowDown: { label: 'Create node below', icon: ArrowDown, shortcuts: ['Mod+ArrowDown'], permission: 'edit' },
+  selectFrameContents: { label: 'Select frame contents', icon: BoxSelect, permission: 'view' },
+  releaseFrameContents: { label: 'Remove contents from frame', icon: Unlink, permission: 'edit' },
+  generateDiagram: { label: 'Generate diagram with agent', icon: Bot, permission: 'comment' },
+  wireframeToCode: { label: 'Turn wireframe into HTML', icon: FileCode2, permission: 'comment' },
   artifact: { label: 'Add artifact', icon: FilePlus2, permission: 'edit' },
   image: { label: 'Add image', icon: ImagePlus, shortcuts: ['I', '9'], permission: 'edit' },
   undo: { label: 'Undo', icon: Undo2, shortcuts: ['Mod+Z'], permission: 'edit' },

@@ -48,6 +48,8 @@ import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observe
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
 import { SelectionToolbar } from './selection-toolbar'
+import { copyAppearance, pasteAppearance, flowchartSibling, isGeometric } from './shape-actions'
+import type { Appearance } from './shape-actions'
 import { useCanvasClipboard } from './use-canvas-clipboard'
 import { Presentation, presentationGraph } from './presentation'
 import { Minimap, ObjectSearch, ViewPanel, ViewSettings, sceneBounds, useCanvasViewPreferences } from './canvas-navigation-tools'
@@ -1016,8 +1018,40 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     try { await navigator.clipboard.writeText(url.href); sync.setNotice('Object link copied.') }
     catch { sync.setNotice('Clipboard is unavailable. Use the object link in the address bar.'); history.replaceState(null, '', url) }
   }
+  const [copiedAppearance, setCopiedAppearance] = useState<Appearance>()
+  const selectedObject = selected.length === 1 ? sourceMap.get(selected[0]!) : undefined
+  function addFlowNode(direction: 'left' | 'right' | 'up' | 'down') {
+    if (!selectedObject) return
+    const next = flowchartSibling(selectedObject, direction, sourceMap)
+    if (!next) { sync.setNotice('No space for a new flowchart node.'); return }
+    sync.update(next.objects); setSelection(next.selection); setTool('select')
+  }
+  function frameChildren(detach = false) {
+    if (selectedObject?.kind !== 'frame') return
+    const children = source.filter(item => item.frame === selectedObject.id)
+    if (detach) sync.update(children.map(item => ({ ...item, frame: undefined, x: item.x + selectedObject.x, y: item.y + selectedObject.y })))
+    setSelection(children.map(item => item.id))
+  }
+  function openGeneration(wireframe: boolean, opener?: HTMLElement) {
+    if (!board || !canComment) return
+    const selection = selected.filter(id => sourceMap.get(id)?.kind !== 'thread')
+    const point = worldPoint({ x: size.w / 2, y: size.h / 2 }, view)
+    const region = selection.length ? undefined : { x: view.x, y: view.y, w: size.w / view.zoom, h: size.h / view.zoom }
+    const key = requestId()
+    const message = wireframe ? 'Create an interactive HTML artifact from this wireframe. Add the result to this canvas. Requirements: ' : 'Create an editable diagram on this canvas. Use native shapes, labels, and arrows. Describe the flow: '
+    updateRequest(key, { ...newRequestDraft(selection, region, message), sendToAgent: true })
+    openComment({ key, ...point, selection, region, label: wireframe ? 'Turn wireframe into HTML' : 'Generate diagram', opener })
+  }
   const available: Partial<Record<Command, boolean>> = {
     artifact: !shared,
+    copyStyle: !!selectedObject && !['artifact', 'canvas', 'thread', 'frame'].includes(selectedObject.kind),
+    pasteStyle: !!copiedAppearance && nonThreadSelection,
+    flowLeft: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
+    flowRight: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
+    flowUp: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
+    flowDown: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
+    selectFrameContents: selectedObject?.kind === 'frame', releaseFrameContents: selectedObject?.kind === 'frame',
+    generateDiagram: localAuthor, wireframeToCode: localAuthor && nonThreadSelection,
     copyObjectLink: selected.length === 1,
     followLink: selected.length === 1 && !!sourceMap.get(selected[0]!)?.link,
     objectLink: selected.length === 1 && byId.get(selected[0]!)?.kind !== 'thread',
@@ -1041,6 +1075,11 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }
   const actions: Record<Exclude<Command, Tool>, (opener?: HTMLElement) => void> = {
     artifact: togglePicker, image: images.choose,
+    copyStyle: () => { if (selectedObject) { setCopiedAppearance(copyAppearance(selectedObject)); sync.setNotice('Style copied.') } },
+    pasteStyle: () => { if (copiedAppearance) sync.update(selected.flatMap(id => { const item = sourceMap.get(id); return item ? [pasteAppearance(item, copiedAppearance)] : [] })) },
+    flowLeft: () => addFlowNode('left'), flowRight: () => addFlowNode('right'), flowUp: () => addFlowNode('up'), flowDown: () => addFlowNode('down'),
+    selectFrameContents: () => frameChildren(), releaseFrameContents: () => frameChildren(true),
+    generateDiagram: opener => openGeneration(false, opener), wireframeToCode: opener => openGeneration(true, opener),
     importDrawing: opener => transfer.open('import', opener), exportDrawing: opener => transfer.open('export', opener),
     library: opener => transfer.open('library', opener), mermaid: opener => transfer.open('mermaid', opener),
     chart: opener => transfer.open('chart', opener), embed: opener => transfer.open('embed', opener),
@@ -1077,7 +1116,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       id === 'zen' ? zen : id === 'preferences' || id === 'search' || id === 'objects' ? viewPanel === id : undefined,
   }
   useEffect(() => {
-    if (!selected.length || !canEdit || focused || picker || threads || threadTarget || openReview) setInspector(undefined)
+    if ((!selected.length && !creationObject) || !canEdit || focused || picker || threads || threadTarget || openReview) setInspector(undefined)
     if (focused || picker || threads || threadTarget || openReview) setViewPanel(undefined)
   }, [selected.length, canEdit, focused, picker, threads, threadTarget, openReview])
   useEffect(() => {
@@ -1424,7 +1463,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {canComment && <CommandButton id="commentSelection" controls={controls} />}
         {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
         {nonThreadSelection && <CommandChooser label="More selection actions"
-          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
+          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls}><Ellipsis aria-hidden="true" /></CommandChooser>}
       </SelectionToolbar>}
       {inspector && canEdit && (!!selected.length || !!creationObject) && !focused && <SelectionInspector section={inspector} close={closeInspector} controls={controls}>
@@ -1471,7 +1510,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           if (event.key === 'Escape') { event.preventDefault(); setContextMenu(undefined); stage.current?.focus() }
         }}
         style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 248)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 320)) }}>
-        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
+        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
           : ['artifact', 'image', 'selectAll', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls} choose={(id, opener) => controls.run(id, opener)} />
       </div>}

@@ -29,7 +29,7 @@ function transform(object: Styled, bounds: Bounds) {
   const cx = bounds.x + bounds.w / 2, cy = bounds.y + bounds.h / 2
   return `translate(${cx} ${cy}) rotate(${(object.angle ?? 0) * 180 / Math.PI}) scale(${object.flip_x ? -1 : 1} ${object.flip_y ? -1 : 1}) translate(${-cx} ${-cy})`
 }
-function textColor(object: Styled, dark: boolean) { return object.color ?? (dark ? '#f1b18d' : '#593628') }
+function textColor(object: Styled, dark: boolean) { return object.style?.text_color ?? object.color ?? (dark ? '#f1b18d' : '#593628') }
 function textFont(style?: ExportStyle) {
   return style?.font === 'hand' ? 'Kalam, cursive' : style?.font === 'mono' ? 'monospace' : style?.font === 'serif' ? 'Georgia, serif' : 'Arial, sans-serif'
 }

@@ -91,6 +91,7 @@ function drawingStyle(source: RecordValue, label?: RecordValue): DrawingStyle {
   const linear = type === 'line' || type === 'arrow'
   return {
     background: color(source.backgroundColor ?? source.bgColor),
+    text_color: color(label?.strokeColor ?? label?.color),
     fill: choice(source.fillStyle, ['solid', 'hachure', 'cross-hatch', 'zigzag']),
     stroke_style: choice(source.strokeStyle, ['solid', 'dashed', 'dotted']),
     roughness: source.roughness === undefined ? undefined : Math.round(number(source.roughness, 0, 0, 2)) as 0 | 1 | 2,
@@ -153,7 +154,8 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
     const label = (originalId && labels.get(originalId)) || record(source.label)
     const groupIds = Array.isArray(source.groupIds) ? source.groupIds : [source.groupId]
     const originalGroup = [...groupIds].reverse().find((value: unknown) => typeof value === 'string') as string | undefined
-    if (originalGroup && !groups.has(originalGroup)) groups.set(originalGroup, requestId())
+    const groupPath = groupIds.filter((value): value is string => typeof value === 'string')
+    for (const group of groupPath) if (!groups.has(group)) groups.set(group, requestId())
     const link = safeLink(source.link, ids)
     if (kind === 'embed' && (!link || link.startsWith('#'))) { skipped++; continue }
     const style = drawingStyle(source, label)
@@ -171,7 +173,8 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
       dashed: style.stroke_style === 'dashed', stroke: number(source.strokeWidth, 2, .5, 12),
       font_size: labelSize === undefined ? undefined : Math.round(number(labelSize, 18, 8, 128)),
       style, angle: number(source.angle, 0, -tau, tau), locked: source.locked === true || undefined,
-      group: kind !== 'frame' && originalGroup ? groups.get(originalGroup) : undefined, layer: index,
+      group: kind !== 'frame' && originalGroup ? groups.get(originalGroup) : undefined,
+      groups: kind !== 'frame' && groupPath.length ? groupPath.map(group => groups.get(group)!) : undefined, layer: index,
       link,
     }
     if (kind === 'frame') { object.w = Math.max(1, object.w); object.h = Math.max(1, object.h); object.angle = undefined }
@@ -194,6 +197,9 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
         const to = string(record(source.endBinding)?.elementId ?? record(source.end)?.id)
         object.from = from && ids.get(from) || undefined
         object.to = to && ids.get(to) || undefined
+        const fixed = (value: unknown): [number, number] | undefined => Array.isArray(value) && value.length === 2 ? [number(value[0], .5, 0, 1), number(value[1], .5, 0, 1)] : undefined
+        if (object.from) object.from_port = fixed(record(source.startBinding)?.fixedPoint)
+        if (object.to) object.to_port = fixed(record(source.endBinding)?.fixedPoint)
       }
       if (kind === 'draw' && Array.isArray(source.pressures) && source.pressures.length === path.length) {
         object.pressures = source.pressures.map(value => number(value, .5, 0, 1))
@@ -240,11 +246,11 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
   for (const object of output) {
     const frame = object.frame && byId.get(object.frame)
     if (frame && frame.kind !== 'frame') object.frame = undefined
-    if (object.group && groupCounts.get(object.group) === 1) object.group = undefined
+    if (object.group && groupCounts.get(object.group) === 1) { object.group = undefined; object.groups = undefined }
     const bindKinds = ['rect', 'ellipse', 'diamond', 'text', 'note', 'image', 'embed', 'draw']
-    if (object.from && !bindKinds.includes(byId.get(object.from)?.kind ?? '')) object.from = undefined
-    if (object.to && !bindKinds.includes(byId.get(object.to)?.kind ?? '')) object.to = undefined
-    if (object.from && object.to === object.from) object.to = undefined
+    if (object.from && !bindKinds.includes(byId.get(object.from)?.kind ?? '')) { object.from = undefined; object.from_port = undefined }
+    if (object.to && !bindKinds.includes(byId.get(object.to)?.kind ?? '')) { object.to = undefined; object.to_port = undefined }
+    if (object.from && object.to === object.from) { object.to = undefined; object.to_port = undefined }
     if (object.link?.startsWith('#') && !byId.has(object.link.slice(1))) object.link = undefined
   }
   // Frame coordinates in Scena are local; exports use global coordinates.
@@ -296,7 +302,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       strokeColor: object.color ?? '#593628', backgroundColor: style.background ?? (object.filled ? object.color ?? '#593628' : object.kind === 'note' ? '#ffcf4a' : 'transparent'),
       fillStyle: style.fill ?? 'solid', strokeWidth: object.stroke ?? 2.5, strokeStyle: style.stroke_style ?? (object.dashed ? 'dashed' : 'solid'),
       roughness: style.roughness ?? 0, opacity: style.opacity ?? 100,
-      groupIds: object.group ? [object.group] : [], frameId: object.frame && included.has(object.frame) ? object.frame : null,
+      groupIds: object.groups ?? (object.group ? [object.group] : []), frameId: object.frame && included.has(object.frame) ? object.frame : null,
       roundness: style.rounded || style.route === 'curved' ? { type: 3 } : null,
       seed: style.seed ?? 1, version: 1, versionNonce: 1, index: null, isDeleted: false, updated: Date.now(),
       boundElements: [], link: object.link ?? null, locked: object.locked ?? false,
@@ -309,8 +315,8 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       width: Math.max(...vertices.map(p => p.x)) - Math.min(...vertices.map(p => p.x)),
       height: Math.max(...vertices.map(p => p.y)) - Math.min(...vertices.map(p => p.y)),
       points: vertices.map(point => [point.x - start.x, point.y - start.y]), polygon: object.closed ?? false,
-      startBinding: object.from && included.has(object.from) ? { elementId: object.from, fixedPoint: [.5, .5], mode: 'orbit', focus: 0, gap: 4 } : null,
-      endBinding: object.to && included.has(object.to) ? { elementId: object.to, fixedPoint: [.5, .5], mode: 'orbit', focus: 0, gap: 4 } : null,
+      startBinding: object.from && included.has(object.from) ? { elementId: object.from, fixedPoint: object.from_port ?? [.5, .5], mode: 'orbit', focus: 0, gap: 4 } : null,
+      endBinding: object.to && included.has(object.to) ? { elementId: object.to, fixedPoint: object.to_port ?? [.5, .5], mode: 'orbit', focus: 0, gap: 4 } : null,
       startArrowhead: exportHead(style.start_head), endArrowhead: exportHead(style.end_head ?? (type === 'arrow' ? 'arrow' : 'none')), elbowed: style.route === 'elbow',
       })
     }
@@ -342,7 +348,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       const labelH = textFields.fontSize * 1.25 * object.text.split('\n').length
       const labelW = Math.min(w, Math.max(1, ...object.text.split('\n').map(line => line.length)) * textFields.fontSize * .6)
       elements.push({ ...base, ...textFields, id: labelId, type: 'text', x: x + (w - labelW) / 2, y: y + (h - labelH) / 2,
-        width: labelW, height: labelH, containerId: object.id, backgroundColor: 'transparent', boundElements: [], labelPosition: style.label_position ?? .5 })
+        width: labelW, height: labelH, strokeColor: style.text_color ?? object.color ?? '#593628', containerId: object.id, backgroundColor: 'transparent', boundElements: [], labelPosition: style.label_position ?? .5 })
       base.boundElements = [{ id: labelId, type: 'text' }]
     }
   }

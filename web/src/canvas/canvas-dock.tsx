@@ -141,7 +141,7 @@ export function CanvasDock({ tool, controls, position, remembered }: {
     </div>
   }
 
-  const insert: Command[] = ['artifact', 'image', 'embed', 'library', 'mermaid', 'chart', 'importDrawing', 'exportDrawing', ...(compact ? ['text', 'note', 'arrow', 'line', 'connection'] as const : [])]
+  const insert: Command[] = ['artifact', 'image', 'embed', 'library', 'mermaid', 'chart', 'importDrawing', 'exportDrawing', 'generateDiagram', 'wireframeToCode', ...(compact ? ['text', 'note', 'arrow', 'line', 'connection'] as const : [])]
   const more: Command[] = ['hand', 'finger', 'lockTool', ...viewCommands, ...zoomCommands]
   return <nav className="canvas-dock" data-position={position} data-compact={compact || undefined} aria-label="Canvas tools">
     <div className="canvas-dock-strip">

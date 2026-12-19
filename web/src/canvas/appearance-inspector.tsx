@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, FlipHorizontal2, FlipVertical2, Lock, LockOpen, MoveHorizontal, MoveVertical, RotateCcw } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
+import { convertShape, isGeometric } from './shape-actions'
+import type { GeometricKind } from './shape-actions'
 import { layerOrder, visibleBounds, worldBounds } from './geometry'
 import { arrowheads } from './model'
 import type { CanvasObject, ObjectStyle } from './model'
@@ -38,13 +40,13 @@ function NumberField({ label, value, min = -10_000_000, max = 10_000_000, step =
       if (event.key === 'Escape') { event.preventDefault(); setDraft(value === undefined ? '' : String(value)); event.currentTarget.blur() }
     }}/></label>
 }
-function BackgroundField({ value, change }: { value?: string, change: (value: string) => void }) {
+function BackgroundField({ value, change, name = 'Background' }: { value?: string, change: (value: string) => void, name?: string }) {
   const [draft, setDraft] = useState(value ?? '')
   useEffect(() => setDraft(value ?? ''), [value])
   const color = value?.match(/^#[a-f\d]{6}$/i) ? value : '#ffcf4a'
-  return <div className="canvas-property-color"><label className="canvas-property"><span>Background</span><input aria-label="Background color" type="color" value={color} onChange={event => change(event.target.value)} /></label>
-    <div className="canvas-property-swatches">{['transparent', ...palette].map(item => <button type="button" key={item} aria-label={`Background ${item}`} title={item} aria-pressed={item === value} style={{ background: item }} data-transparent={item === 'transparent' || undefined} onClick={() => change(item)} />)}</div>
-    <label className="canvas-property"><span>Hex / alpha</span><input aria-label="Background hex with alpha" value={draft} placeholder="Mixed" onChange={event => setDraft(event.target.value)} onBlur={() => {
+  return <div className="canvas-property-color"><label className="canvas-property"><span>{name}</span><input aria-label={name + " color"} type="color" value={color} onChange={event => change(event.target.value)} /></label>
+    <div className="canvas-property-swatches">{['transparent', ...palette].map(item => <button type="button" key={item} aria-label={`${name} ${item}`} title={item} aria-pressed={item === value} style={{ background: item }} data-transparent={item === 'transparent' || undefined} onClick={() => change(item)} />)}</div>
+    <label className="canvas-property"><span>Hex / alpha</span><input aria-label={name + " hex with alpha"} value={draft} placeholder="Mixed" onChange={event => setDraft(event.target.value)} onBlur={() => {
       if (/^(?:transparent|#[a-f0-9]{3}|#[a-f0-9]{4}|#[a-f0-9]{6}|#[a-f0-9]{8})$/i.test(draft)) change(draft)
       else setDraft(value ?? '')
     }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}/></label>
@@ -63,7 +65,9 @@ export function AppearanceInspector({ items, update }: { items: CanvasObject[], 
   function setStyle<K extends keyof ObjectStyle>(targets: CanvasObject[], field: K, value: ObjectStyle[K]) {
     update(targets.map(item => ({ ...item, style: { ...item.style, [field]: value } })))
   }
+  const geometric = colored.filter(isGeometric)
   return <>
+    {!!geometric.length && <section className="canvas-inspector-section"><h3>Shape</h3><SelectField label="Shape type" value={equalValue(geometric, item => item.kind)} options={[["rect", "Rectangle"], ["ellipse", "Ellipse"], ["diamond", "Diamond"]]} change={value => update(geometric.map(item => convertShape(item, value as GeometricKind)))}/></section>}
     {!!filled.length && <section className="canvas-inspector-section"><h3>Fill</h3>
       <BackgroundField value={equalValue(filled, item => item.style?.background ?? (item.filled ? item.color ?? '#593628' : item.kind === 'note' ? item.color ?? '#ffcf4a' : 'transparent'))} change={value => setStyle(filled, 'background', value)}/>
       <SelectField label="Fill pattern" value={equalValue(filled, item => item.style?.fill ?? 'solid')}
@@ -84,6 +88,7 @@ export function AppearanceInspector({ items, update }: { items: CanvasObject[], 
       <NumberField label="Label position (%)" value={equalValue(arrows, item => (item.style?.label_position ?? .5) * 100)} min={0} max={100} change={value => setStyle(arrows, 'label_position', value / 100)}/>
     </section>}
     {!!text.length && <section className="canvas-inspector-section"><h3>Typography</h3>
+      <BackgroundField name="Text" value={equalValue(text, item => item.style?.text_color ?? item.color ?? '#593628')} change={value => setStyle(text, 'text_color', value)}/>
       <SelectField label="Font family" value={equalValue(text, item => item.style?.font ?? 'sans')} options={[["hand", "Handwriting"], ["sans", "Sans serif"], ["serif", "Serif"], ["mono", "Monospace"]]} change={value => setStyle(text, 'font', value as ObjectStyle['font'])}/>
       <NumberField label="Text size" value={equalValue(text, item => item.font_size ?? 18)} min={8} max={128} change={value => update(text.map(item => ({ ...item, font_size: Math.round(value) })))}/>
       <SelectField label="Text alignment" value={equalValue(text, item => item.style?.align ?? (item.kind === 'text' ? 'left' : 'center'))} options={[["left", "Left"], ["center", "Center"], ["right", "Right"]]} change={value => setStyle(text, 'align', value as ObjectStyle['align'])}/>
