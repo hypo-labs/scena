@@ -13,4 +13,3 @@ export function imageData(asset: DrawingAsset): Blob {
   if (content.byteLength > maximumBytes) throw Error('The drawing contains an oversized image.')
   return new Blob([content], { type: asset.mimeType })
 }
-
