@@ -51,7 +51,7 @@ Presence reports listening, current selection and recent activity separately. Th
 
 ## Drawing formats and presentation
 
-Keep vector appearance, geometry, grouping, binding and slide metadata on the saved object. Older boards omit optional properties and use the original defaults. Store the board background in the versioned board record, with SQLite and PostgreSQL schema version 5. Apply a background change and its drawing import in the same write transaction. Undo tracks both object and background changes.
+Keep vector appearance, geometry, grouping, binding and slide metadata on the saved object. Older boards omit optional properties and use the original defaults. Store the board background in the versioned board record. Schema version 5 introduced the background field. Apply a background change and its drawing import in the same write transaction. Undo tracks both object and background changes.
 
 The editor uses the same resolved geometry for display, selection and export. The Rust renderer resolves geometry for CLI capture. Use deterministic Rough.js strokes in the browser and keep pressure samples with the underlying path. Cull objects outside the viewport while preserving shared state. Normalize uploaded images once, then use smaller decoded previews at ordinary zoom levels. Cropping changes placement metadata.
 
@@ -62,6 +62,8 @@ Keep pending drawing changes in tab storage, scoped to the current board and act
 A web embed renders through a separate preview document on the preview origin. The provider broker serves only allowlisted provider destinations. Loading a third-party frame requires an explicit activation. Keep the app's preview content policy and the existing artifact sandbox in place. Portable drawing data carries public links, never a local launcher or board capability.
 
 Frame presentations use saved frame order, reveal steps and layout metadata. They coexist with the connected HTML prototype graph. A synchronized session carries its slide position and temporary controls through authorized presence. Notes stay in the presenter's browser. The slide export renders the chosen frame sequence without conversation data or personal notes. Live HTML content enters the export through an explicit tab capture. A web embed exports its provider card.
+
+Schema version 6 adds a separate slide publication. A board manager can explicitly publish one revision as an ordered set of rasterized slides and reveal steps. The server stores the PNG data apart from board objects. The public reader uses a dedicated token and route. It exposes no original board, review, discussion or artifact identifiers. Issuing a new link replaces the previous publication. Revocation and expiry invalidate subsequent reads and the viewer rechecks access while open. The publication expires after 30 days. Download controls follow its recorded preference. Local authors use their board launcher for management. Published snapshots use the normal server listener and its reachability.
 
 ## Resource deletion
 

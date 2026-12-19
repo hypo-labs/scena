@@ -61,11 +61,13 @@ function Label({ object, bounds, dark, shape }: { object: Styled, bounds: Bounds
   const inset = shape ? object.kind === 'diamond' ? .5 : object.kind === 'ellipse' ? .7 : .92 : .95
   const box = { ...bounds, w: bounds.w * inset, x: bounds.x + bounds.w * (1 - inset) / 2 }
   const lines = labelLines(object.text, box, size, font)
-  const align = style?.align ?? (shape ? 'center' : 'left')
-  const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle'
+  const firstLetter = object.text.match(/\p{L}/u)?.[0] ?? ''
+  const rtl = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(firstLetter)
+  const align = style?.align ?? (shape ? 'center' : rtl ? 'right' : 'left')
+  const anchor = align === 'center' ? 'middle' : (align === 'left') !== rtl ? 'start' : 'end'
   const x = align === 'left' ? box.x : align === 'right' ? box.x + box.w : box.x + box.w / 2
   const top = style?.vertical_align === 'bottom' ? box.y + box.h - lines.length * size * 1.25 : style?.vertical_align === 'top' || !shape ? box.y : box.y + (box.h - lines.length * size * 1.25) / 2
-  return <text x={x} y={top + size} fill={textColor(object, dark)} textAnchor={anchor} fontSize={size} fontFamily={font}>
+  return <text x={x} y={top + size} fill={textColor(object, dark)} textAnchor={anchor} direction={rtl ? "rtl" : "ltr"} unicodeBidi="plaintext" fontSize={size} fontFamily={font}>
     {lines.map((line, i) => <tspan key={i} x={x} dy={i ? size * 1.25 : 0}>{line}</tspan>)}
   </text>
 }

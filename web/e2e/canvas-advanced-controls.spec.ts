@@ -182,3 +182,24 @@ test('clears drawings with confirmation and preserves previews and locked object
     await expect.poll(read).toContain('drawing')
   })
 })
+
+test('uses the authored text direction for multilingual editing and display', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    await page.goto(origin + '/boards/' + initial.id)
+    await chooseTool(page, 'Text')
+    await page.mouse.click(440, 300)
+    const editor = page.getByRole('textbox', { name: 'Edit text' })
+    await editor.fill('مرحبا بالعالم — שלום')
+    await expect(editor).toHaveCSS('direction', 'rtl')
+    await editor.press('Control+Enter')
+    await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects[0]?.text).toBe('مرحبا بالعالم — שלום')
+    await page.reload()
+    await expect(page.locator('.canvas-text-content')).toHaveCSS('direction', 'rtl')
+    await page.locator('[data-kind="text"]').dblclick()
+    await editor.fill('日本語 中文 한글')
+    await expect(editor).toHaveCSS('direction', 'ltr')
+    await editor.press('Control+Enter')
+    await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects[0]?.text).toBe('日本語 中文 한글')
+  })
+})

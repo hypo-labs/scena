@@ -319,7 +319,7 @@ function TextEditor({ label, initial, fit, caret, sticky, onSave, onCancel, onHe
     done.current = true
     onSave(element.value)
   }
-  return <textarea ref={field} data-ui aria-label={label} autoFocus maxLength={16_384} spellCheck={false}
+  return <textarea ref={field} dir="auto" data-ui aria-label={label} autoFocus maxLength={16_384} spellCheck={false}
     defaultValue={initial} onInput={event => { event.currentTarget.setCustomValidity(''); measure() }}
     onFocus={event => {
       const end = Math.min(caret ?? event.currentTarget.value.length, event.currentTarget.value.length)
@@ -437,7 +437,7 @@ function fitLabel(element: HTMLDivElement, floor = 12) {
 function NoteContent({ object, fit, title }: { object: CanvasObject, fit: boolean, title?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (fit && ref.current) fitLabel(ref.current, 8) }, [object.text, object.w, object.h, object.font_size, object.style?.font, fit])
-  return <div ref={ref} className="canvas-text-content" title={title}>{object.text || (fit ? 'Sticky note' : 'Text')}</div>
+  return <div ref={ref} dir="auto" className="canvas-text-content" title={title}>{object.text || (fit ? 'Sticky note' : 'Text')}</div>
 }
 
 function ShapeLabelText({ text, width, height, inset, fontSize }: {
@@ -453,7 +453,7 @@ function ShapeLabelText({ text, width, height, inset, fontSize }: {
     }
     return () => { active = false }
   }, [text, width, height, inset, fontSize])
-  return <div ref={field}>{text}</div>
+  return <div ref={field} dir="auto">{text}</div>
 }
 
 export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel, onHeight, movable, caret }: {

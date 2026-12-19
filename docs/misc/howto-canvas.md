@@ -165,7 +165,9 @@ Select a wireframe and choose **Turn wireframe into HTML** to request an interac
 
 Create frames and choose **Add slide** to make a frame sequence. Open the slide list to arrange, rename, duplicate or skip slides. Select a frame before starting to begin there. Use reveal steps to introduce objects in sequence. Presenter notes stay in the current browser.
 
-Start a frame presentation to navigate slides and reveals. Share the presentation with authorized viewers, or pair a phone remote using the displayed QR code. Use the laser pointer to highlight an area temporarily. The slide list also supports PDF and PowerPoint exports. Live HTML requires a tab capture before it can appear in an exported slide. Web embeds export as provider cards.
+Start a frame presentation to navigate slides and reveals. Pair a phone remote using the displayed QR code, or sync authorized participants during a live session. Use the laser pointer to highlight an area temporarily. The slide list also supports PDF and PowerPoint exports. Live HTML requires a tab capture before it can appear in an exported slide. Web embeds export as provider cards.
+
+Publish a presentation to create a separate read-only link. The published copy contains the pixels of the ordered slides and reveal steps. It excludes skipped slides, templates, private notes, conversations and nested boards. Choose whether to offer PDF or PowerPoint downloads. Live HTML requires an explicit capture of the current tab. The local author needs to open the canvas through its private launcher to publish or revoke a link. The link is available on the server's listener and expires after 30 days. Publishing again replaces the previous link. Revoke the published presentation from the presentation controls or Canvas options.
 
 Connected HTML presentations remain available through the prototype player.
 
