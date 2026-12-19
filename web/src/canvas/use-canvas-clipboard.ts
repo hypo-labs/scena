@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { requestId } from '../request-id'
-import { lineEnds, visibleBounds, worldBounds } from './geometry'
+import { lineVertices, visibleBounds, worldBounds } from './geometry'
 import type { CanvasObject, Point } from './model'
 import { shared } from './share'
-import { containerId, deletionChanges, placeInFrame, removesLastPlacement } from './structure'
+import { containerId, deletionChanges, placeInFrame, removesLastPlacement, remapGroupPaths } from './structure'
 
 const clipboardType = 'application/x-scena-canvas'
 const maxTextBytes = 16_384
@@ -38,12 +38,14 @@ function collect(selection: string[], objects: Map<string, CanvasObject>, remove
     const frame = included(object.frame) ? object.frame : undefined
     const from = included(object.from) ? object.from : undefined
     const to = included(object.to) ? object.to : undefined
-    const points: CanvasObject['points'] = from !== object.from || to !== object.to
-      ? lineEnds(object, bounds, objects).map(end => [end.x - bounds.x, end.y - bounds.y])
+    const detached = from !== object.from || to !== object.to
+    const points: CanvasObject['points'] = detached
+      ? lineVertices(object, bounds, objects).map(point => [point.x - bounds.x, point.y - bounds.y])
       : object.points
     return { ...object, x: parentCopied ? object.x : bounds.x, y: parentCopied ? object.y : bounds.y,
       kind: object.kind === 'connection' && (!from || !to) ? 'arrow' as const : object.kind,
-      anchor, frame, from, to, points, revision: anchor || from ? object.revision : undefined }
+      anchor, frame, from, to, from_port: from ? object.from_port : undefined, to_port: to ? object.to_port : undefined, points, angle: detached ? undefined : object.angle, flip_x: detached ? undefined : object.flip_x,
+      flip_y: detached ? undefined : object.flip_y, revision: anchor || from ? object.revision : undefined }
   })
 }
 
@@ -59,20 +61,14 @@ function cloneAt(entry: Clipboard, position: Point) {
   entry.lastPosition = position
   const dx = position.x - centerX + entry.offset
   const dy = position.y - centerY + entry.offset
-  const groupCounts = new Map<string, number>()
-  const groups = new Map<string, string>()
-  for (const { group } of entry.items) {
-    if (!group) continue
-    groupCounts.set(group, (groupCounts.get(group) ?? 0) + 1)
-    if (groupCounts.get(group) === 2) groups.set(group, requestId())
-  }
+  const remapGroups = remapGroupPaths(entry.items)
   const remap = (id?: string) => id ? ids.get(id) : undefined
   const items = entry.items.map(object => {
     const root = !containerId(object)
-    return { ...object, id: ids.get(object.id)!, cover: undefined,
+    return { ...object, id: ids.get(object.id)!, cover: undefined, created_at: object.kind === 'note' ? Date.now() : undefined,
       x: root ? object.x + dx : object.x, y: root ? object.y + dy : object.y,
       anchor: remap(object.anchor), frame: remap(object.frame), from: remap(object.from), to: remap(object.to),
-      group: object.group ? groups.get(object.group) : undefined }
+      ...remapGroups(object), link: object.link?.startsWith('#') && ids.has(object.link.slice(1)) ? '#' + ids.get(object.link.slice(1)) : object.link }
   })
   return { items, selection: selection.length ? selection : items.map(object => object.id) }
 }
@@ -92,7 +88,7 @@ function fitText(text: string) {
   return new TextDecoder().decode(bytes.subarray(0, end))
 }
 
-export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit, position, update, setSelection }: {
+export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit, position, update, setSelection, pasteDrawing }: {
   board: string
   objects: Map<string, CanvasObject>
   selection: string[]
@@ -101,6 +97,7 @@ export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit
   position: () => Point
   update: (put: CanvasObject[], remove?: string[]) => void
   setSelection: (ids: string[]) => void
+  pasteDrawing?: (text: string) => boolean
 }) {
   const saved = useRef<Clipboard>(undefined)
   const [notice, setNotice] = useState('')
@@ -144,9 +141,10 @@ export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit
       setNotice('')
       return
     }
-    const text = data?.getData('text/plain')
+    const text = data?.getData('application/vnd.excalidraw+json') || data?.getData('text/plain') || data?.getData('text/uri-list')
     if (!text?.trim()) return
     event.preventDefault()
+    if (pasteDrawing?.(text)) return
     const point = position()
     const content = fitText(text)
     const lines = content.split(/\r?\n/)

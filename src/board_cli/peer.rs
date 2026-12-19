@@ -112,7 +112,7 @@ impl Peer {
         let client = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(30))
             .build()?;
         Ok(Self {
             board: link.board,
@@ -192,7 +192,7 @@ impl Peer {
             return Ok((status, Vec::new()));
         }
         let mut bytes = Vec::new();
-        const LIMIT: usize = 32 * 1024 * 1024;
+        const LIMIT: usize = 64 * 1024 * 1024;
         while let Some(chunk) = response.chunk().await? {
             ensure!(
                 bytes.len() + chunk.len() <= LIMIT,

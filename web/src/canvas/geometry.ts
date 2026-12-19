@@ -3,7 +3,12 @@ import type { Bounds, Camera, CanvasObject, Point } from './model'
 export const origin: Camera = { x: 0, y: 0, zoom: 1 }
 
 export function clampZoom(zoom: number) {
-  return Math.max(0.05, Math.min(4, zoom))
+  return Math.max(0.00005, Math.min(30, zoom))
+}
+
+export function formatZoom(zoom: number) {
+  const percent = zoom * 100
+  return (percent >= 1 ? Math.round(percent) : Number(percent.toPrecision(2))) + '%'
 }
 
 export function worldPoint(point: Point, camera: Camera): Point {
@@ -40,33 +45,343 @@ export function worldBounds(object: CanvasObject, objects: Map<string, CanvasObj
   return { x, y, w: object.w, h: object.h }
 }
 
-function center(bounds: Bounds): Point {
+export function center(bounds: Bounds): Point {
   return { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }
 }
 
-function port(bounds: Bounds, target: Point, kind?: CanvasObject['kind']): Point {
-  const mid = center(bounds)
-  const dx = target.x - mid.x
-  const dy = target.y - mid.y
-  const xRadius = Math.max(bounds.w / 2, 1)
-  const yRadius = Math.max(bounds.h / 2, 1)
-  const x = Math.abs(dx / xRadius)
-  const y = Math.abs(dy / yRadius)
-  const factor = kind === 'ellipse' ? Math.hypot(x, y) : kind === 'diamond' ? x + y : Math.max(x, y)
-  return factor ? { x: mid.x + dx / factor, y: mid.y + dy / factor } : mid
+export function rotatePoint(point: Point, origin: Point, angle: number): Point {
+  const dx = point.x - origin.x
+  const dy = point.y - origin.y
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  return { x: origin.x + dx * cos - dy * sin, y: origin.y + dx * sin + dy * cos }
 }
 
-export function lineEnds(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): [Point, Point] {
+export function transformedPoint(point: Point, bounds: Bounds, object: CanvasObject): Point {
+  const mid = center(bounds)
+  return rotatePoint({
+    x: object.flip_x ? 2 * mid.x - point.x : point.x,
+    y: object.flip_y ? 2 * mid.y - point.y : point.y,
+  }, mid, object.angle ?? 0)
+}
+
+export function boundsOfPoints(points: Point[]): Bounds {
+  const x = Math.min(...points.map(point => point.x))
+  const y = Math.min(...points.map(point => point.y))
+  return { x, y, w: Math.max(...points.map(point => point.x)) - x, h: Math.max(...points.map(point => point.y)) - y }
+}
+
+function port(bounds: Bounds, target: Point, object: CanvasObject): Point {
+  const mid = center(bounds)
+  const local = rotatePoint(target, mid, -(object.angle ?? 0))
+  const dx = local.x - mid.x
+  const dy = local.y - mid.y
+  const x = Math.abs(dx / Math.max(bounds.w / 2, 1))
+  const y = Math.abs(dy / Math.max(bounds.h / 2, 1))
+  const factor = object.kind === 'ellipse' ? Math.hypot(x, y) : object.kind === 'diamond' ? x + y : Math.max(x, y)
+  const point = factor ? { x: mid.x + dx / factor, y: mid.y + dy / factor } : mid
+  return rotatePoint(point, mid, object.angle ?? 0)
+}
+
+// Normalize a requested fixed port in the target's local coordinate system.
+export function fixedPort(object: CanvasObject, point: Point, objects: Map<string, CanvasObject>): [number, number] {
+  const bounds = worldBounds(object, objects)
+  const local = rotatePoint(point, center(bounds), -(object.angle ?? 0))
+  const x = Math.max(0, Math.min(1, (local.x - bounds.x) / Math.max(bounds.w, .0001)))
+  const y = Math.max(0, Math.min(1, (local.y - bounds.y) / Math.max(bounds.h, .0001)))
+  return [object.flip_x ? 1 - x : x, object.flip_y ? 1 - y : y]
+}
+
+function resolvedPort(object: CanvasObject, bounds: Bounds, port: [number, number]) {
+  return transformedPoint({ x: bounds.x + bounds.w * port[0], y: bounds.y + bounds.h * port[1] }, bounds, object)
+}
+
+// Resolve the stored waypoints and live endpoint bindings in world space.
+export function lineVertices(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): Point[] {
   const start = object.from ? objects.get(object.from) : undefined
   const end = object.to ? objects.get(object.to) : undefined
   const from = start ? worldBounds(start, objects) : undefined
   const to = end ? worldBounds(end, objects) : undefined
-  const [a, b] = object.points ?? []
-  const fixedA = { x: bounds.x + (a?.[0] ?? 0), y: bounds.y + (a?.[1] ?? 0) }
-  const fixedB = { x: bounds.x + (b?.[0] ?? bounds.w), y: bounds.y + (b?.[1] ?? bounds.h) }
-  const startPoint = from ? port(from, to ? center(to) : fixedB, start?.kind) : fixedA
-  const endPoint = to ? port(to, from ? center(from) : fixedA, end?.kind) : fixedB
-  return [startPoint, endPoint]
+  const stored = object.points && object.points.length >= 2 ? object.points : [[0, 0], [bounds.w, bounds.h]]
+  const points = stored.map(([x, y]) => transformedPoint({ x: bounds.x + x!, y: bounds.y + y! }, bounds, object))
+  const [a, b] = [points[0]!, points.at(-1)!]
+  if (from && start) points[0] = object.from_port ? resolvedPort(start, from, object.from_port) : port(from, points.length > 2 ? points[1]! : to ? center(to) : b, start)
+  if (to && end) points[points.length - 1] = object.to_port ? resolvedPort(end, to, object.to_port) : port(to, points.length > 2 ? points.at(-2)! : from ? center(from) : a, end)
+  return points
+}
+
+export function lineEnds(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): [Point, Point] {
+  const points = lineVertices(object, bounds, objects)
+  return [points[0]!, points.at(-1)!]
+}
+
+const elbowClearance = 14
+
+function elbowObstacles(object: CanvasObject, objects: Map<string, CanvasObject>) {
+  return [...objects.values()].filter(item => item.id !== object.id && item.id !== object.from && item.id !== object.to &&
+    bindable(item)).map(item => {
+    const bounds = visibleBounds(item, objects)
+    return { x: bounds.x - elbowClearance, y: bounds.y - elbowClearance,
+      w: bounds.w + elbowClearance * 2, h: bounds.h + elbowClearance * 2 }
+  })
+}
+
+function inside(point: Point, bounds: Bounds) {
+  return point.x > bounds.x && point.x < bounds.x + bounds.w && point.y > bounds.y && point.y < bounds.y + bounds.h
+}
+
+function crosses(a: Point, b: Point, obstacle: Bounds) {
+  if (a.x === b.x) {
+    return a.x > obstacle.x && a.x < obstacle.x + obstacle.w &&
+      Math.min(a.y, b.y) < obstacle.y + obstacle.h && Math.max(a.y, b.y) > obstacle.y
+  }
+  return a.y > obstacle.y && a.y < obstacle.y + obstacle.h &&
+    Math.min(a.x, b.x) < obstacle.x + obstacle.w && Math.max(a.x, b.x) > obstacle.x
+}
+
+function compactRoute(points: Point[]) {
+  const result: Point[] = []
+  for (const point of points) {
+    const previous = result.at(-1)
+    const earlier = result.at(-2)
+    if (previous?.x === point.x && previous.y === point.y) continue
+    // Remove a redundant bend only when it lies between the neighboring
+    // vertices. A reversal may be a fixed waypoint or a port stub.
+    if (earlier && previous && (earlier.x === previous.x && previous.x === point.x &&
+      (previous.y - earlier.y) * (point.y - previous.y) >= 0 ||
+      earlier.y === previous.y && previous.y === point.y && (previous.x - earlier.x) * (point.x - previous.x) >= 0)) {
+      result[result.length - 1] = point
+    } else result.push(point)
+  }
+  return result
+}
+
+// The corridor candidates handle the usual diagram. If every short route
+// is blocked, search the rectilinear intersection grid for a longer detour.
+// Bound the search so a dense board cannot stall a pointer gesture.
+function gridDetour(a: Point, b: Point, xs: number[], ys: number[], obstacles: Bounds[]) {
+  const columns = [...new Set(xs)].sort((a, b) => a - b)
+  const rows = [...new Set(ys)].sort((a, b) => a - b)
+  const width = columns.length
+  const size = width * rows.length
+  if (size > 16384) return
+  const indexOf = (point: Point) => rows.indexOf(point.y) * width + columns.indexOf(point.x)
+  const pointAt = (index: number) => ({ x: columns[index % width]!, y: rows[Math.floor(index / width)]! })
+  const start = indexOf(a)
+  const finish = indexOf(b)
+  const parents = new Int32Array(size).fill(-2)
+  parents[start] = -1
+  const queue = [start]
+  for (let cursor = 0; cursor < queue.length && parents[finish] === -2; cursor++) {
+    const current = queue[cursor]!
+    const column = current % width
+    const row = Math.floor(current / width)
+    const neighbors = [column + 1 < width ? current + 1 : -1, column > 0 ? current - 1 : -1,
+      row + 1 < rows.length ? current + width : -1, row > 0 ? current - width : -1]
+    const first = pointAt(current)
+    for (const next of neighbors) {
+      if (next < 0 || parents[next] !== -2) continue
+      const last = pointAt(next)
+      if (obstacles.some(obstacle => inside(last, obstacle) || crosses(first, last, obstacle))) continue
+      parents[next] = current
+      queue.push(next)
+    }
+  }
+  if (parents[finish] === -2) return
+  const result = []
+  for (let current = finish; current !== -1; current = parents[current]!) result.push(pointAt(current))
+  return compactRoute(result.reverse())
+}
+
+function elbowBetween(a: Point, b: Point, all: Bounds[]) {
+  const padding = Math.max(40, Math.min(512, Math.hypot(b.x - a.x, b.y - a.y)))
+  const search = { x: Math.min(a.x, b.x) - padding, y: Math.min(a.y, b.y) - padding,
+    w: Math.abs(a.x - b.x) + 2 * padding, h: Math.abs(a.y - b.y) + 2 * padding }
+  const obstacles = all.filter(bounds => intersects(search, bounds) && !inside(a, bounds) && !inside(b, bounds))
+  const xs = [(a.x + b.x) / 2, a.x, b.x, ...obstacles.flatMap(bounds => [bounds.x, bounds.x + bounds.w]).sort((a, b) => a - b)]
+  const ys = [(a.y + b.y) / 2, a.y, b.y, ...obstacles.flatMap(bounds => [bounds.y, bounds.y + bounds.h]).sort((a, b) => a - b)]
+  let best: Point[] | undefined
+  let score = Infinity
+  const consider = (candidate: Point[]) => {
+    const route = compactRoute(candidate)
+    let length = 0
+    for (let i = 1; i < route.length; i++) {
+      const start = route[i - 1]!
+      const end = route[i]!
+      if (obstacles.some(obstacle => crosses(start, end, obstacle))) return
+      length += Math.abs(start.x - end.x) + Math.abs(start.y - end.y)
+    }
+    const cost = length + Math.max(0, route.length - 2) * 8
+    if (cost < score) { score = cost; best = route }
+  }
+  // Try each unobstructed horizontal or vertical corridor first. The sorted
+  // obstacle edges and strict improvement rule are deterministic across clients.
+  if (a.x === b.x || a.y === b.y) consider([a, b])
+  for (const x of xs) consider([a, { x, y: a.y }, { x, y: b.y }, b])
+  for (const y of ys) consider([a, { x: a.x, y }, { x: b.x, y }, b])
+  if (!best && obstacles.length) {
+    // An additional bend can leave a narrow corridor before following the
+    // outer boundary of a collection of obstacles.
+    const extremesX = [Math.min(...xs), Math.max(...xs)]
+    const extremesY = [Math.min(...ys), Math.max(...ys)]
+    for (const x of extremesX) for (const y of extremesY) {
+      consider([a, { x, y: a.y }, { x, y }, { x: b.x, y }, b])
+      consider([a, { x: a.x, y }, { x, y }, { x, y: b.y }, b])
+    }
+  }
+  return best ?? gridDetour(a, b, xs, ys, obstacles) ?? compactRoute([a, { x: xs[0]!, y: a.y }, { x: xs[0]!, y: b.y }, b])
+}
+
+function portStub(point: Point, target: CanvasObject | undefined, objects: Map<string, CanvasObject>) {
+  if (!target) return point
+  const bounds = worldBounds(target, objects)
+  const mid = center(bounds)
+  const dx = point.x - mid.x
+  const dy = point.y - mid.y
+  return Math.abs(dx) / Math.max(1, bounds.w) >= Math.abs(dy) / Math.max(1, bounds.h)
+    ? { x: point.x + (dx >= 0 ? elbowClearance : -elbowClearance), y: point.y }
+    : { x: point.x, y: point.y + (dy >= 0 ? elbowClearance : -elbowClearance) }
+}
+
+export type ElbowSegment = { a: Point, b: Point, span: number, fixed: boolean, stub?: boolean }
+
+export function elbowSegments(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): ElbowSegment[] {
+  if (object.style?.route !== 'elbow') return []
+  const points = lineVertices(object, bounds, objects)
+  const obstacles = elbowObstacles(object, objects)
+  const from = object.from ? objects.get(object.from) : undefined
+  const to = object.to ? objects.get(object.to) : undefined
+  const first = points[0]!
+  const last = points.at(-1)!
+  const start = portStub(first, from, objects)
+  const end = portStub(last, to, objects)
+  const waypoints = [start, ...points.slice(1, -1), end]
+  const result: ElbowSegment[] = []
+  const append = (a: Point, b: Point, span: number, fixed: boolean, stub = false) => {
+    if (a.x !== b.x || a.y !== b.y) result.push({ a, b, span, fixed, stub })
+  }
+  append(first, start, 0, false, true)
+  for (let i = 1; i < waypoints.length; i++) {
+    const a = waypoints[i - 1]!
+    const b = waypoints[i]!
+    const fixed = !!object.fixed_segments?.includes(i - 1) && (Math.abs(a.x - b.x) < 1e-7 || Math.abs(a.y - b.y) < 1e-7)
+    const route = fixed ? [a, b] : elbowBetween(a, b, obstacles)
+    for (let j = 1; j < route.length; j++) append(route[j - 1]!, route[j]!, i - 1, fixed)
+  }
+  append(end, last, waypoints.length - 2, false, true)
+  return result
+}
+
+export function segmentAt(point: Point, segments: ElbowSegment[], tolerance: number) {
+  let nearest: ElbowSegment | undefined
+  let gap = tolerance
+  for (const segment of segments) {
+    if (segment.stub) continue
+    const { a, b } = segment
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const length = dx * dx + dy * dy
+    if (!length) continue
+    const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length))
+    const distance = Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy)
+    if (distance < gap) { nearest = segment; gap = distance }
+  }
+  return nearest
+}
+
+// Render, hit testing, labels and capture use the same resolved polyline.
+export function lineRoute(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): Point[] {
+  const points = lineVertices(object, bounds, objects)
+  if (object.style?.route === 'elbow') {
+    const segments = elbowSegments(object, bounds, objects)
+    return segments.length ? [segments[0]!.a, ...segments.map(segment => segment.b)] : [points[0]!, points.at(-1)!]
+  }
+  if (object.style?.route !== 'curved' || points.length < 3) return points
+  const result = [points[0]!]
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i]!
+    const next = points[i + 1]!
+    const stop = i === points.length - 2 ? next : { x: (p.x + next.x) / 2, y: (p.y + next.y) / 2 }
+    const start = result.at(-1)!
+    for (let n = 1; n <= 12; n++) {
+      const t = n / 12
+      const u = 1 - t
+      result.push({ x: u * u * start.x + 2 * u * t * p.x + t * t * stop.x,
+        y: u * u * start.y + 2 * u * t * p.y + t * t * stop.y })
+    }
+  }
+  return result
+}
+
+export function routePosition(points: Point[], position = .5) {
+  const lengths = points.slice(1).map((point, index) => Math.hypot(point.x - points[index]!.x, point.y - points[index]!.y))
+  let remaining = lengths.reduce((sum, length) => sum + length, 0) * position
+  for (let i = 0; i < lengths.length; i++) {
+    const length = lengths[i]!
+    if (remaining <= length && length > 0) {
+      const a = points[i]!
+      const b = points[i + 1]!
+      const t = remaining / length
+      return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }
+    }
+    remaining -= length
+  }
+  return points.at(-1)!
+}
+
+export function labelBounds(object: CanvasObject, objects: Map<string, CanvasObject>): Bounds {
+  const bounds = worldBounds(object, objects)
+  if (object.kind === 'ellipse' && object.pie) {
+    const sweep = object.pie.end - object.pie.start
+    const magnitude = Math.abs(sweep)
+    if (magnitude > .001 && magnitude < 2 * Math.PI) {
+      const angle = object.pie.start + sweep / 2
+      const radius = 4 * Math.sin(magnitude / 2) / (3 * magnitude)
+      const position = transformedPoint({
+        x: bounds.x + bounds.w / 2 + radius * bounds.w / 2 * Math.cos(angle),
+        y: bounds.y + bounds.h / 2 + radius * bounds.h / 2 * Math.sin(angle),
+      }, bounds, object)
+      const fraction = Math.max(.12, Math.min(.65, Math.sin(Math.min(Math.PI, magnitude) / 2) * .75))
+      const w = bounds.w * fraction
+      const h = bounds.h * fraction
+      return { x: position.x - w / 2, y: position.y - h / 2, w, h }
+    }
+  }
+  if (!line(object)) return bounds
+  const points = lineRoute(object, bounds, objects)
+  const position = object.style?.label_position ?? .5
+  const center = routePosition(points, position)
+  const a = routePosition(points, Math.max(0, position - .001))
+  const b = routePosition(points, Math.min(1, position + .001))
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const length = Math.hypot(dx, dy) || 1
+  const side = dx >= 0 ? 1 : -1
+  const offset = 24 + (object.stroke ?? 2.5) / 2
+  return { x: center.x + side * dy / length * offset - 100,
+    y: center.y - side * dx / length * offset - 24, w: 200, h: 48 }
+}
+
+export function routeFraction(points: Point[], target: Point) {
+  let passed = 0
+  let nearest = Infinity
+  let position = 0
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!
+    const b = points[i]!
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const length = Math.hypot(dx, dy)
+    if (!length) continue
+    const t = Math.max(0, Math.min(1, ((target.x - a.x) * dx + (target.y - a.y) * dy) / (length * length)))
+    const gap = Math.hypot(target.x - a.x - t * dx, target.y - a.y - t * dy)
+    if (gap < nearest) {
+      nearest = gap
+      position = passed + length * t
+    }
+    passed += length
+  }
+  return passed ? position / passed : .5
 }
 
 export function line(object: CanvasObject) {
@@ -75,7 +390,18 @@ export function line(object: CanvasObject) {
 
 export function visibleBounds(object: CanvasObject, objects: Map<string, CanvasObject>) {
   const bounds = worldBounds(object, objects)
-  return line(object) ? rectFrom(...lineEnds(object, bounds, objects)) : bounds
+  if (line(object)) return boundsOfPoints(lineRoute(object, bounds, objects))
+  if (!object.angle) return bounds
+  const mid = center(bounds)
+  const corners = [{ x: bounds.x, y: bounds.y }, { x: bounds.x + bounds.w, y: bounds.y },
+    { x: bounds.x + bounds.w, y: bounds.y + bounds.h }, { x: bounds.x, y: bounds.y + bounds.h }]
+  return boundsOfPoints(corners.map(point => rotatePoint(point, mid, object.angle!)))
+}
+
+type Layered = Pick<CanvasObject, 'layer'> & Partial<Pick<CanvasObject, 'kind' | 'closed' | 'color'>>
+export function layerOrder(a: Layered, b: Layered) {
+  const paint = (object: Layered) => object.kind === 'line' && object.closed && object.color === 'transparent'
+  return (a.layer ?? 0) - (b.layer ?? 0) || Number(!!paint(b)) - Number(!!paint(a))
 }
 
 export function clippingFrame(object: CanvasObject, objects: Map<string, CanvasObject>) {
@@ -103,17 +429,29 @@ export function clippedBounds(object: CanvasObject, objects: Map<string, CanvasO
     h: Math.min(bounds.y + bounds.h, frame.y + frame.h) - y }
 }
 
-export function frameClipPath(bounds: Bounds, frame?: Bounds) {
-  if (!frame || bounds.x >= frame.x && bounds.y >= frame.y &&
-    bounds.x + bounds.w <= frame.x + frame.w && bounds.y + bounds.h <= frame.y + frame.h) return
+export function frameClipPath(bounds: Bounds, frame?: Bounds, object?: CanvasObject) {
+  if (!frame) return
   const left = frame.x - bounds.x
   const top = frame.y - bounds.y
   const right = left + frame.w
   const bottom = top + frame.h
+  const transform = object && !line(object) && (object.angle || object.flip_x || object.flip_y)
+  if (!transform && left <= 0 && top <= 0 && right >= bounds.w && bottom >= bounds.h) return
+  if (transform) {
+    // The CSS clip is applied in the object's coordinate system. Invert the
+    // object's transform so the clipped edges stay aligned with the frame.
+    const mid = { x: bounds.w / 2, y: bounds.h / 2 }
+    const corners = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
+    const local = corners.map(point => {
+      const rotated = rotatePoint(point, mid, -(object.angle ?? 0))
+      return { x: object.flip_x ? bounds.w - rotated.x : rotated.x, y: object.flip_y ? bounds.h - rotated.y : rotated.y }
+    })
+    return `polygon(${local.map(point => `${point.x}px ${point.y}px`).join(', ')})`
+  }
   return `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`
 }
 
-const bindableKinds: ReadonlySet<CanvasObject['kind']> = new Set(['artifact', 'canvas', 'image', 'note', 'text', 'rect', 'ellipse', 'diamond', 'draw'])
+const bindableKinds: ReadonlySet<CanvasObject['kind']> = new Set(['artifact', 'canvas', 'image', 'embed', 'note', 'text', 'rect', 'ellipse', 'diamond', 'draw'])
 
 export function bindable(object: CanvasObject) {
   return bindableKinds.has(object.kind)
@@ -129,9 +467,12 @@ export function bindTarget(point: Point, objects: Map<string, CanvasObject>, mar
     if (!bindable(object) || exclude.has(object.id)) continue
     const bounds = clippedBounds(object, objects)
     if (!bounds) continue
-    const mid = center(bounds)
-    const dx = Math.abs(point.x - mid.x) / Math.max(bounds.w / 2 + margin, 1)
-    const dy = Math.abs(point.y - mid.y) / Math.max(bounds.h / 2 + margin, 1)
+    if (!intersects(bounds, { x: point.x - margin, y: point.y - margin, w: margin * 2, h: margin * 2 })) continue
+    const localBounds = worldBounds(object, objects)
+    const mid = center(localBounds)
+    const local = rotatePoint(point, mid, -(object.angle ?? 0))
+    const dx = Math.abs(local.x - mid.x) / Math.max(localBounds.w / 2 + margin, 1)
+    const dy = Math.abs(local.y - mid.y) / Math.max(localBounds.h / 2 + margin, 1)
     let inside = object.kind === 'ellipse' ? Math.hypot(dx, dy) <= 1 : object.kind === 'diamond' ? dx + dy <= 1 : dx <= 1 && dy <= 1
     if (inside && kind === 'arrow' && (object.kind === 'artifact' || object.kind === 'canvas' || object.kind === 'image')) {
       const band = margin * 2.5
@@ -168,7 +509,7 @@ export function dependentIds(objects: CanvasObject[], ids: string[]) {
     added = false
     for (const object of objects) {
       if (removed.has(object.id)) continue
-      if ([object.anchor, object.frame, object.from, object.to].some(id => id && removed.has(id))) {
+      if ([object.anchor, object.frame, ...(object.kind === 'connection' ? [object.from, object.to] : [])].some(id => id && removed.has(id))) {
         removed.add(object.id)
         added = true
       }

@@ -194,7 +194,7 @@ test('follows authored links and explicit branch choices for a viewer, with cycl
       ? route.fulfill({ json: { ...seeded, role: 'viewer' } }) : route.continue())
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(origin + '/boards/' + board.id)
-    await expect(page.getByRole('button', { name: 'Delete selection' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Shapes tools' })).toBeDisabled()
     await page.getByRole('button', { name: 'Present' }).click()
     const player = page.getByRole('dialog', { name: 'Canvas presentation' })
     await page.setViewportSize({ width: 320, height: 568 })

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import type { Board, CanvasObject } from '../src/canvas/model'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 async function bounds(locator: Locator) {
   await expect(locator).toBeVisible()
@@ -32,12 +32,13 @@ test('creates a named frame around a group and keeps its children through editin
     const b = await bounds(other)
     await item.click()
     await other.click({ modifiers: ['Shift'] })
+    await page.getByRole('button', { name: 'More selection actions' }).click()
     await page.getByRole('button', { name: 'Group', exact: true }).click()
     await expect.poll(async () => (await snapshot()).filter(object => object.group).length).toBe(2)
     const groupId = (await snapshot()).find(object => object.id === shape.id)?.group
     expect(groupId).toBeTruthy()
 
-    await page.getByRole('button', { name: 'Frame', exact: true }).click()
+    await chooseTool(page, 'Frame')
     await drag(page, a.x - 75, a.y - 90, b.x + b.width - a.x + 195, a.height + 160)
     const frame = page.locator('[data-kind="frame"][data-object]')
     await expect(frame).toHaveCount(1)
@@ -69,12 +70,14 @@ test('creates a named frame around a group and keeps its children through editin
     expect((await snapshot()).find(object => object.id === shape.id)).toEqual(previousItem)
     expect((await bounds(item)).x - beforeMove.x).toBeCloseTo(66, 0)
 
+    await page.getByRole('button', { name: 'More selection actions' }).click()
     await page.getByRole('button', { name: 'Duplicate selection' }).click()
     await expect.poll(async () => (await snapshot()).length).toBe(8)
     const duplicate = (await snapshot()).find(object => object.kind === 'frame' && object.id !== frameId)!
     const duplicateChildren = (await snapshot()).filter(object => object.frame === duplicate.id)
     expect(duplicateChildren).toHaveLength(3)
     expect(duplicateChildren.find(object => object.kind === 'rect')?.group).not.toBe(groupId)
+    await page.getByRole('button', { name: 'More selection actions' }).click()
     await page.getByRole('button', { name: 'Delete selection' }).click()
     await expect.poll(async () => (await snapshot()).length).toBe(4)
     await page.getByRole('button', { name: 'Undo', exact: true }).click()
@@ -105,6 +108,7 @@ test('moves a group across frames and ignores clipped marks during hit testing',
     await drag(page, shape.x + shape.width / 2, shape.y + shape.height / 2, to.x - from.x, 0)
     await expect.poll(async () => (await snapshot()).filter(object => object.group === 'pair').map(object => object.frame))
       .toEqual(['target', 'target'])
+    await page.getByRole('button', { name: 'More selection actions' }).click()
     await page.getByRole('button', { name: 'Ungroup', exact: true }).click()
     await expect.poll(async () => (await snapshot()).some(object => object.group === 'pair')).toBe(false)
   })

@@ -27,8 +27,8 @@ pub(super) async fn upload(
     // Recheck access, board state and quota after releasing the SQL connection for upload.
     let mut tx = loop {
         let mut tx = client.write(&app).await?;
-        let board = db::snapshot(&mut tx, client.0.as_ref(), &id).await?;
-        if client.1.unwrap_or(board.role) != ArtifactRole::Editor {
+        let access = db::authorize(&mut tx, client.0.as_ref(), &id).await?;
+        if client.1.unwrap_or(access.role) != ArtifactRole::Editor {
             return Err(StoreError::Forbidden.into());
         }
 
@@ -43,7 +43,7 @@ pub(super) async fn upload(
         .fetch_one(&mut *tx)
         .await
         .map_err(StoreError::from)?;
-        if used + body.len() as i64 > 64 * 1024 * 1024 || count >= 1024 {
+        if used + body.len() as i64 > 128 * 1024 * 1024 || count >= db::MAX_OBJECTS as i64 {
             return Ok(StatusCode::PAYLOAD_TOO_LARGE.into_response());
         }
         if artifacts.is_external() && !uploaded {

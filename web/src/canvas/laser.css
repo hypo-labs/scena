@@ -1,0 +1,15 @@
+.canvas-laser-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 15;
+  pointer-events: none;
+  overflow: hidden;
+  stroke: #e33531;
+  fill: #e33531;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 2px #ffffff);
+}
+.canvas-stage[data-tool="laser"] { cursor: crosshair; }

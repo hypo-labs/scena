@@ -3181,6 +3181,13 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
             .as_bool()
             .unwrap()
     };
+    let export = format!("/api/boards/{id}{review}/export");
+    assert!(put(&export, &local, "").0.starts_with("HTTP/1.1 403"));
+    let (status, source) = put(&export, &author, "");
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+    assert_eq!(source, fs::read_to_string(profile.fixture()).unwrap());
+    let unplaced = format!("/api/boards/{id}/reviews/unplaced/export");
+    assert!(put(&unplaced, &author, "").0.starts_with("HTTP/1.1 404"));
     assert!(local_write(&board_review_api, &author));
     assert!(local_write(&board_review_api, &review_author));
     assert!(!local_write(&board_review_api, &local));
@@ -3239,6 +3246,8 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
         let send = |path: &str, body: &Value| {
             request_body(peer, "POST", path, peer, &headers, &body.to_string())
         };
+        let (status, _) = send(&export, &json!({}));
+        assert!(!status.starts_with("HTTP/1.1 200"), "{role}: {status}");
         let attempt = payload("Comment from a shared board");
         let (status, body) = send(&route, &attempt);
         assert_eq!(
@@ -4117,4 +4126,90 @@ fn wait_for_listener_to_close(address: &str) {
         thread::sleep(Duration::from_millis(20));
     }
     panic!("listener still accepts connections at {address}");
+}
+
+#[test]
+fn slide_capability_uses_only_its_local_board_listener() {
+    let profile = Profile::new();
+    let (host, _) = url(profile.open(&profile.fixture()));
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let auth = format!(
+        "Authorization: Bearer {}\r\nOrigin: http://{host}\r\nContent-Type: application/json\r\n",
+        owner["token"].as_str().unwrap()
+    );
+    let make_board = || {
+        let (head, body) = request_body(
+            &host,
+            "POST",
+            "/api/boards",
+            &host,
+            &auth,
+            r#"{"title":"Private slideshow","objects":[{"id":"frame","kind":"frame","x":0,"y":0,"w":640,"h":360}]}"#,
+        );
+        assert!(head.starts_with("HTTP/1.1 201"), "{head} {body}");
+        let board: Value = serde_json::from_str(&body).unwrap();
+        board["id"].as_str().unwrap().to_owned()
+    };
+    let board = make_board();
+    let other = make_board();
+    let expose = |board: &str| {
+        let (head, body) = request_body(
+            &host,
+            "POST",
+            &format!("/owner/boards/{board}/tailnet?role=viewer"),
+            &host,
+            &auth,
+            r#"{"ip":"127.0.0.1"}"#,
+        );
+        assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
+        let link: Value = serde_json::from_str(&body).unwrap();
+        url::Url::parse(link["url"].as_str().unwrap()).unwrap()
+    };
+    let peer = expose(&board);
+    let unrelated = expose(&other);
+    let api = format!("/api/boards/{board}");
+    let manager = format!("{api}/slides");
+    let snapshot: Value = serde_json::from_str(&get(&host, &api).1).unwrap();
+    let data = json!({"version":snapshot["version"],"context_key":snapshot["context_key"],"deck":{"slides":[["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII="]]}}).to_string();
+    let (head, body) = request_body(&host, "POST", &manager, &host, &auth, &data);
+    assert!(head.starts_with("HTTP/1.1 200"), "{head} {body}");
+    let publication: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        publication["origin"],
+        format!("http://{}", peer.authority())
+    );
+    let path = format!("/api/slides/{}", publication["id"].as_str().unwrap());
+    let token = format!(
+        "X-Scena-Slides: {}\r\n",
+        publication["token"].as_str().unwrap()
+    );
+    let read = |peer: &url::Url, path: &str| {
+        request(peer.authority(), "GET", path, peer.authority(), &token).0
+    };
+    assert!(read(&peer, &path).starts_with("HTTP/1.1 200"));
+    assert!(read(&unrelated, &path).starts_with("HTTP/1.1 404"));
+    assert!(read(&peer, &api).starts_with("HTTP/1.1 403"));
+    let board_token = format!(
+        "X-Scena-Board: {}\r\nOrigin: http://{}\r\nContent-Type: application/json\r\n",
+        peer.fragment().unwrap(),
+        peer.authority()
+    );
+    assert!(
+        request_body(
+            peer.authority(),
+            "POST",
+            &manager,
+            peer.authority(),
+            &board_token,
+            &data
+        )
+        .0
+        .starts_with("HTTP/1.1 404")
+    );
+    assert!(
+        request(&host, "DELETE", &manager, &host, &auth)
+            .0
+            .starts_with("HTTP/1.1 204")
+    );
+    assert!(read(&peer, &path).starts_with("HTTP/1.1 404"));
 }

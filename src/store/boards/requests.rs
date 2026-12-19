@@ -1,5 +1,5 @@
 use super::{
-    ArtifactRole, Kind, Message, Mutation, Object, Principal, Result, StoreError, access,
+    ArtifactRole, Kind, Message, Mutation, Object, Principal, Result, Route, StoreError, access,
     authorize, coordinate, identifier, mutate, objects, valid_revision, visible_objects,
 };
 use serde::{Deserialize, Serialize};
@@ -16,10 +16,10 @@ const ACKNOWLEDGED_HISTORY: i64 = 32;
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Region {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
 }
 
 impl Region {
@@ -52,14 +52,16 @@ impl Region {
         Self { x, y, w, h }
     }
 
-    fn port(self, target: (f64, f64), kind: Kind) -> (f64, f64) {
+    fn port(self, target: (f64, f64), item: &Object) -> (f64, f64) {
         let (x, y) = self.center();
+        let angle = item.angle.unwrap_or_default();
+        let target = rotate(target, (x, y), -angle);
         let (dx, dy) = (target.0 - x, target.1 - y);
         let (scaled_x, scaled_y) = (
             (dx / (self.w / 2.0).max(1.0)).abs(),
             (dy / (self.h / 2.0).max(1.0)).abs(),
         );
-        let factor = match kind {
+        let factor = match item.kind {
             Kind::Ellipse => scaled_x.hypot(scaled_y),
             Kind::Diamond => scaled_x + scaled_y,
             _ => scaled_x.max(scaled_y),
@@ -67,7 +69,7 @@ impl Region {
         if factor == 0.0 {
             (x, y)
         } else {
-            (x + dx / factor, y + dy / factor)
+            rotate((x + dx / factor, y + dy / factor), (x, y), angle)
         }
     }
 }
@@ -639,6 +641,7 @@ pub(crate) async fn send(
                 local_management: false,
                 agent_allowed: false,
                 version,
+                background: None,
                 put: vec![thread],
                 remove: vec![],
             },
@@ -753,17 +756,38 @@ fn discussion_thread(
         cover: false,
         image: None,
         text: None,
+        created_at: None,
         points: None,
+        fixed_segments: None,
         color: None,
         filled: None,
         dashed: None,
         stroke: None,
         font_size: None,
+        slide_order: None,
+        slide_skip: None,
+        slide_template: None,
+        slide_no_download: None,
+        reveal_step: None,
         from: None,
         to: None,
+        from_port: None,
+        to_port: None,
         frame: None,
         group: None,
+        groups: None,
         resolved: None,
+        style: None,
+        angle: None,
+        flip_x: None,
+        flip_y: None,
+        locked: None,
+        closed: None,
+        layer: None,
+        pressures: None,
+        crop: None,
+        pie: None,
+        link: None,
     })
 }
 
@@ -868,41 +892,562 @@ fn capture<'a>(
         .collect())
 }
 
-fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
-    let region = world_bounds(item, objects);
-    if !matches!(item.kind, Kind::Line | Kind::Arrow | Kind::Connection) {
-        return region;
-    }
-    let target = |id: Option<&str>| {
-        let object = objects.get(id?)?;
-        Some((world_bounds(object, objects), object.kind))
+fn rotate(point: (f64, f64), origin: (f64, f64), angle: f64) -> (f64, f64) {
+    let dx = point.0 - origin.0;
+    let dy = point.1 - origin.1;
+    let (sin, cos) = angle.sin_cos();
+    (
+        origin.0 + dx * cos - dy * sin,
+        origin.1 + dx * sin + dy * cos,
+    )
+}
+
+fn fixed_port(bounds: Region, object: &Object, [x, y]: [f64; 2]) -> (f64, f64) {
+    let x = if object.flip_x == Some(true) {
+        1.0 - x
+    } else {
+        x
     };
-    let from = target(item.from.as_deref());
-    let to = target(item.to.as_deref());
-    let points = item.points.as_deref().unwrap_or_default();
-    let a = points.first().copied().unwrap_or([0.0, 0.0]);
-    let b = points.get(1).copied().unwrap_or([region.w, region.h]);
-    let fixed_start = (region.x + a[0], region.y + a[1]);
-    let fixed_end = (region.x + b[0], region.y + b[1]);
-    let start = from.map_or(fixed_start, |(bounds, kind)| {
-        bounds.port(to.map_or(fixed_end, |(bounds, _)| bounds.center()), kind)
-    });
-    let end = to.map_or(fixed_end, |(bounds, kind)| {
-        bounds.port(
-            from.map_or(fixed_start, |(bounds, _)| bounds.center()),
-            kind,
-        )
-    });
+    let y = if object.flip_y == Some(true) {
+        1.0 - y
+    } else {
+        y
+    };
+    rotate(
+        (bounds.x + x * bounds.w, bounds.y + y * bounds.h),
+        bounds.center(),
+        object.angle.unwrap_or_default(),
+    )
+}
+
+fn point_region(point: (f64, f64)) -> Region {
     Region {
-        x: start.0.min(end.0),
-        y: start.1.min(end.1),
-        w: (start.0 - end.0).abs(),
-        h: (start.1 - end.1).abs(),
+        x: point.0,
+        y: point.1,
+        w: 0.0,
+        h: 0.0,
     }
 }
 
-fn visible_bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Option<Region> {
+const ELBOW_CLEARANCE: f64 = 14.0;
+type Waypoint = (f64, f64);
+
+fn rotated_region(region: Region, angle: f64) -> Region {
+    if angle == 0.0 {
+        return region;
+    }
+    let center = region.center();
+    [
+        (region.x, region.y),
+        (region.x + region.w, region.y),
+        (region.x + region.w, region.y + region.h),
+        (region.x, region.y + region.h),
+    ]
+    .into_iter()
+    .map(|point| point_region(rotate(point, center, angle)))
+    .reduce(Region::cover)
+    .unwrap()
+}
+
+fn inside_region((x, y): Waypoint, region: Region) -> bool {
+    x > region.x && x < region.x + region.w && y > region.y && y < region.y + region.h
+}
+
+fn crosses_region(a: Waypoint, b: Waypoint, obstacle: Region) -> bool {
+    if a.0 == b.0 {
+        a.0 > obstacle.x
+            && a.0 < obstacle.x + obstacle.w
+            && a.1.min(b.1) < obstacle.y + obstacle.h
+            && a.1.max(b.1) > obstacle.y
+    } else {
+        a.1 > obstacle.y
+            && a.1 < obstacle.y + obstacle.h
+            && a.0.min(b.0) < obstacle.x + obstacle.w
+            && a.0.max(b.0) > obstacle.x
+    }
+}
+
+fn compact_route(points: impl IntoIterator<Item = Waypoint>) -> Vec<Waypoint> {
+    let mut result: Vec<Waypoint> = Vec::new();
+    for point in points {
+        if result.last() == Some(&point) {
+            continue;
+        }
+        let n = result.len();
+        if n >= 2 {
+            let earlier = result[n - 2];
+            let previous = result[n - 1];
+            if (earlier.0 == previous.0
+                && previous.0 == point.0
+                && (previous.1 - earlier.1) * (point.1 - previous.1) >= 0.0)
+                || (earlier.1 == previous.1
+                    && previous.1 == point.1
+                    && (previous.0 - earlier.0) * (point.0 - previous.0) >= 0.0)
+            {
+                result[n - 1] = point;
+                continue;
+            }
+        }
+        result.push(point);
+    }
+    result
+}
+
+fn grid_detour(
+    a: Waypoint,
+    b: Waypoint,
+    xs: &[f64],
+    ys: &[f64],
+    obstacles: &[Region],
+) -> Option<Vec<Waypoint>> {
+    let mut columns = xs.to_vec();
+    let mut rows = ys.to_vec();
+    columns.sort_by(f64::total_cmp);
+    columns.dedup();
+    rows.sort_by(f64::total_cmp);
+    rows.dedup();
+    let width = columns.len();
+    let size = width * rows.len();
+    if size > 16384 {
+        return None;
+    }
+    let index_of = |point: Waypoint| {
+        rows.iter().position(|y| *y == point.1).unwrap() * width
+            + columns.iter().position(|x| *x == point.0).unwrap()
+    };
+    let point_at = |index: usize| (columns[index % width], rows[index / width]);
+    let start = index_of(a);
+    let finish = index_of(b);
+    let unseen = usize::MAX;
+    let mut parents = vec![unseen; size];
+    parents[start] = start;
+    let mut queue = std::collections::VecDeque::from([start]);
+    while let Some(current) = queue.pop_front() {
+        if parents[finish] != unseen {
+            break;
+        }
+        let column = current % width;
+        let row = current / width;
+        let neighbors = [
+            (column + 1 < width).then_some(current + 1),
+            (column > 0).then(|| current - 1),
+            (row + 1 < rows.len()).then_some(current + width),
+            (row > 0).then(|| current - width),
+        ];
+        let first = point_at(current);
+        for next in neighbors.into_iter().flatten() {
+            if parents[next] != unseen {
+                continue;
+            }
+            let last = point_at(next);
+            if obstacles.iter().any(|obstacle| {
+                inside_region(last, *obstacle) || crosses_region(first, last, *obstacle)
+            }) {
+                continue;
+            }
+            parents[next] = current;
+            queue.push_back(next);
+        }
+    }
+    if parents[finish] == unseen {
+        return None;
+    }
+    let mut result = vec![point_at(finish)];
+    let mut current = finish;
+    while current != start {
+        current = parents[current];
+        result.push(point_at(current));
+    }
+    result.reverse();
+    Some(compact_route(result))
+}
+
+fn elbow_between(a: Waypoint, b: Waypoint, all: &[Region]) -> Vec<Waypoint> {
+    let padding = (b.0 - a.0).hypot(b.1 - a.1).clamp(40.0, 512.0);
+    let search = Region {
+        x: a.0.min(b.0) - padding,
+        y: a.1.min(b.1) - padding,
+        w: (a.0 - b.0).abs() + 2.0 * padding,
+        h: (a.1 - b.1).abs() + 2.0 * padding,
+    };
+    let obstacles: Vec<_> = all
+        .iter()
+        .copied()
+        .filter(|bounds| {
+            search.intersection(*bounds).is_some()
+                && !inside_region(a, *bounds)
+                && !inside_region(b, *bounds)
+        })
+        .collect();
+    let mut xs = vec![(a.0 + b.0) / 2.0, a.0, b.0];
+    let mut ys = vec![(a.1 + b.1) / 2.0, a.1, b.1];
+    let mut x_edges: Vec<_> = obstacles
+        .iter()
+        .flat_map(|bounds| [bounds.x, bounds.x + bounds.w])
+        .collect();
+    let mut y_edges: Vec<_> = obstacles
+        .iter()
+        .flat_map(|bounds| [bounds.y, bounds.y + bounds.h])
+        .collect();
+    x_edges.sort_by(f64::total_cmp);
+    y_edges.sort_by(f64::total_cmp);
+    xs.extend(x_edges);
+    ys.extend(y_edges);
+    let mut best: Option<Vec<Waypoint>> = None;
+    let mut score = f64::INFINITY;
+    fn consider(
+        candidate: &[Waypoint],
+        obstacles: &[Region],
+        best: &mut Option<Vec<Waypoint>>,
+        score: &mut f64,
+    ) {
+        let route = compact_route(candidate.iter().copied());
+        let mut length = 0.0;
+        for pair in route.windows(2) {
+            let start = pair[0];
+            let end = pair[1];
+            if obstacles
+                .iter()
+                .any(|bounds| crosses_region(start, end, *bounds))
+            {
+                return;
+            }
+            length += (start.0 - end.0).abs() + (start.1 - end.1).abs();
+        }
+        let cost = length + route.len().saturating_sub(2) as f64 * 8.0;
+        if cost < *score {
+            *score = cost;
+            *best = Some(route);
+        }
+    }
+    if a.0 == b.0 || a.1 == b.1 {
+        consider(&[a, b], &obstacles, &mut best, &mut score);
+    }
+    for x in &xs {
+        consider(
+            &[a, (*x, a.1), (*x, b.1), b],
+            &obstacles,
+            &mut best,
+            &mut score,
+        );
+    }
+    for y in &ys {
+        consider(
+            &[a, (a.0, *y), (b.0, *y), b],
+            &obstacles,
+            &mut best,
+            &mut score,
+        );
+    }
+    if best.is_none() && !obstacles.is_empty() {
+        let extremes_x = [
+            xs.iter().copied().reduce(f64::min).unwrap(),
+            xs.iter().copied().reduce(f64::max).unwrap(),
+        ];
+        let extremes_y = [
+            ys.iter().copied().reduce(f64::min).unwrap(),
+            ys.iter().copied().reduce(f64::max).unwrap(),
+        ];
+        for x in extremes_x {
+            for y in extremes_y {
+                consider(
+                    &[a, (x, a.1), (x, y), (b.0, y), b],
+                    &obstacles,
+                    &mut best,
+                    &mut score,
+                );
+                consider(
+                    &[a, (a.0, y), (x, y), (x, b.1), b],
+                    &obstacles,
+                    &mut best,
+                    &mut score,
+                );
+            }
+        }
+    }
+    best.or_else(|| grid_detour(a, b, &xs, &ys, &obstacles))
+        .unwrap_or_else(|| compact_route([a, (xs[0], a.1), (xs[0], b.1), b]))
+}
+
+fn stub(point: Waypoint, target: Option<(Region, &Object)>) -> Waypoint {
+    let Some((bounds, _)) = target else {
+        return point;
+    };
+    let center = bounds.center();
+    let dx = point.0 - center.0;
+    let dy = point.1 - center.1;
+    if dx.abs() / bounds.w.max(1.0) >= dy.abs() / bounds.h.max(1.0) {
+        (
+            point.0
+                + if dx >= 0.0 {
+                    ELBOW_CLEARANCE
+                } else {
+                    -ELBOW_CLEARANCE
+                },
+            point.1,
+        )
+    } else {
+        (
+            point.0,
+            point.1
+                + if dy >= 0.0 {
+                    ELBOW_CLEARANCE
+                } else {
+                    -ELBOW_CLEARANCE
+                },
+        )
+    }
+}
+
+fn elbow_route(
+    points: &[Waypoint],
+    item: &Object,
+    from: Option<(Region, &Object)>,
+    to: Option<(Region, &Object)>,
+    objects: &HashMap<&str, &Object>,
+) -> Vec<Waypoint> {
+    // Keep this route selection in sync with geometry.ts. Captures use the
+    // exact same deterministic corridor and fixed endpoint positions.
+    let obstacles: Vec<_> = objects
+        .values()
+        .filter(|object| {
+            object.id != item.id
+                && item.from.as_ref() != Some(&object.id)
+                && item.to.as_ref() != Some(&object.id)
+                && matches!(
+                    object.kind,
+                    Kind::Artifact
+                        | Kind::Canvas
+                        | Kind::Image
+                        | Kind::Embed
+                        | Kind::Note
+                        | Kind::Text
+                        | Kind::Rect
+                        | Kind::Ellipse
+                        | Kind::Diamond
+                        | Kind::Draw
+                )
+        })
+        .map(|object| {
+            let bounds = rotated_region(
+                world_bounds(object, objects),
+                object.angle.unwrap_or_default(),
+            );
+            Region {
+                x: bounds.x - ELBOW_CLEARANCE,
+                y: bounds.y - ELBOW_CLEARANCE,
+                w: bounds.w + 2.0 * ELBOW_CLEARANCE,
+                h: bounds.h + 2.0 * ELBOW_CLEARANCE,
+            }
+        })
+        .collect();
+    let first = points[0];
+    let last = *points.last().unwrap();
+    let mut waypoints = points.to_vec();
+    waypoints[0] = stub(first, from);
+    *waypoints.last_mut().unwrap() = stub(last, to);
+    let mut result = vec![first];
+    for (index, pair) in waypoints.windows(2).enumerate() {
+        if item
+            .fixed_segments
+            .as_ref()
+            .is_some_and(|segments| segments.contains(&index))
+            && ((pair[0].0 - pair[1].0).abs() < 1e-7 || (pair[0].1 - pair[1].1).abs() < 1e-7)
+        {
+            result.extend_from_slice(pair);
+        } else {
+            result.extend(elbow_between(pair[0], pair[1], &obstacles));
+        }
+    }
+    result.push(last);
+    result.dedup();
+    result
+}
+
+fn edge_targets<'a>(
+    item: &Object,
+    objects: &HashMap<&str, &'a Object>,
+) -> (Option<(Region, &'a Object)>, Option<(Region, &'a Object)>) {
+    let target = |id: Option<&str>| {
+        let object = objects.get(id?)?;
+        Some((world_bounds(object, objects), *object))
+    };
+    let from = target(item.from.as_deref());
+    let to = target(item.to.as_deref());
+    (from, to)
+}
+
+fn line_vertices(
+    item: &Object,
+    objects: &HashMap<&str, &Object>,
+    from: Option<(Region, &Object)>,
+    to: Option<(Region, &Object)>,
+) -> Vec<Waypoint> {
+    let region = world_bounds(item, objects);
+    let center = region.center();
+    let angle = item.angle.unwrap_or_default();
+    let fallback = [[0.0, 0.0], [region.w, region.h]];
+    let stored = item
+        .points
+        .as_deref()
+        .filter(|points| points.len() >= 2)
+        .unwrap_or(&fallback);
+    let mut points: Vec<_> = stored
+        .iter()
+        .map(|[x, y]| {
+            let x = if item.flip_x == Some(true) {
+                region.w - x
+            } else {
+                *x
+            };
+            let y = if item.flip_y == Some(true) {
+                region.h - y
+            } else {
+                *y
+            };
+            rotate((region.x + x, region.y + y), center, angle)
+        })
+        .collect();
+    let last = points.len() - 1;
+    let (a, b) = (points[0], points[last]);
+    if let Some((bounds, start)) = from {
+        points[0] = if let Some(port) = item.from_port {
+            fixed_port(bounds, start, port)
+        } else {
+            bounds.port(
+                if last > 1 {
+                    points[1]
+                } else {
+                    to.map_or(b, |(bounds, _)| bounds.center())
+                },
+                start,
+            )
+        };
+    }
+    if let Some((bounds, end)) = to {
+        points[last] = if let Some(port) = item.to_port {
+            fixed_port(bounds, end, port)
+        } else {
+            bounds.port(
+                if last > 1 {
+                    points[last - 1]
+                } else {
+                    from.map_or(a, |(bounds, _)| bounds.center())
+                },
+                end,
+            )
+        };
+    }
+    points
+}
+
+fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
+    if !matches!(item.kind, Kind::Line | Kind::Arrow | Kind::Connection) {
+        return rotated_region(world_bounds(item, objects), item.angle.unwrap_or_default());
+    }
+    let (from, to) = edge_targets(item, objects);
+    let mut points = line_vertices(item, objects, from, to);
+    let last = points.len() - 1;
+    // Curved routes use the same quadratic subdivision as the browser's geometry.
+    if item.style.as_ref().and_then(|style| style.route) == Some(Route::Elbow) {
+        points = elbow_route(&points, item, from, to, objects);
+    } else if item.style.as_ref().and_then(|style| style.route) == Some(Route::Curved) && last > 1 {
+        let mut sampled = vec![points[0]];
+        for i in 1..last {
+            let p = points[i];
+            let next = points[i + 1];
+            let stop = if i == last - 1 {
+                next
+            } else {
+                ((p.0 + next.0) / 2.0, (p.1 + next.1) / 2.0)
+            };
+            let start = *sampled.last().unwrap();
+            for n in 1..=12 {
+                let t = f64::from(n) / 12.0;
+                let u = 1.0 - t;
+                sampled.push((
+                    u * u * start.0 + 2.0 * u * t * p.0 + t * t * stop.0,
+                    u * u * start.1 + 2.0 * u * t * p.1 + t * t * stop.1,
+                ));
+            }
+        }
+        points = sampled;
+    }
+    points
+        .into_iter()
+        .map(point_region)
+        .reduce(Region::cover)
+        .unwrap()
+}
+
+pub(crate) fn geometry(
+    item: &Object,
+    objects: &HashMap<&str, &Object>,
+) -> (Region, Option<Region>) {
     let bounds = bounds(item, objects);
+    (bounds, clip_bounds(item, bounds, objects))
+}
+
+pub(crate) fn detach_arrow(
+    item: &Object,
+    objects: &HashMap<&str, &Object>,
+    removed: &HashSet<String>,
+) -> Option<Object> {
+    if item.kind != Kind::Arrow {
+        return None;
+    }
+    let from = item
+        .from
+        .as_ref()
+        .filter(|id| !removed.contains(*id))
+        .cloned();
+    let to = item
+        .to
+        .as_ref()
+        .filter(|id| !removed.contains(*id))
+        .cloned();
+    if from == item.from && to == item.to {
+        return None;
+    }
+    let (start, stop) = edge_targets(item, objects);
+    let points = line_vertices(item, objects, start, stop);
+    let bounds = points
+        .iter()
+        .copied()
+        .map(point_region)
+        .reduce(Region::cover)
+        .unwrap();
+    let world = world_bounds(item, objects);
+    let mut detached = item.clone();
+    detached.x = bounds.x - (world.x - item.x);
+    detached.y = bounds.y - (world.y - item.y);
+    detached.w = bounds.w;
+    detached.h = bounds.h;
+    detached.angle = None;
+    detached.flip_x = None;
+    detached.flip_y = None;
+    detached.from = from;
+    detached.to = to;
+    if detached.from.is_none() {
+        detached.from_port = None;
+    }
+    if detached.to.is_none() {
+        detached.to_port = None;
+    }
+    detached.points = Some(
+        points
+            .into_iter()
+            .map(|(x, y)| [x - bounds.x, y - bounds.y])
+            .collect(),
+    );
+    Some(detached)
+}
+
+fn visible_bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Option<Region> {
+    clip_bounds(item, bounds(item, objects), objects)
+}
+
+fn clip_bounds(item: &Object, bounds: Region, objects: &HashMap<&str, &Object>) -> Option<Region> {
     if matches!(item.kind, Kind::Thread | Kind::Connection)
         || item.from.is_some()
         || item.to.is_some()
@@ -1225,6 +1770,67 @@ pub(crate) async fn pending(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capture_retains_manually_fixed_elbow_segments() {
+        let arrow: Object = serde_json::from_value(serde_json::json!({
+            "id":"arrow","kind":"arrow","x":0,"y":0,"w":200,"h":10,
+            "points":[[0,0],[40,10],[160,10],[200,0]],
+            "fixed_segments":[1],"style":{"route":"elbow"}
+        }))
+        .unwrap();
+        let obstacle: Object = serde_json::from_value(serde_json::json!({
+            "id":"obstacle","kind":"rect","x":75,"y":-10,"w":50,"h":40
+        }))
+        .unwrap();
+        let map = HashMap::from([("arrow", &arrow), ("obstacle", &obstacle)]);
+        let (from, to) = edge_targets(&arrow, &map);
+        let points = line_vertices(&arrow, &map, from, to);
+        let route = elbow_route(&points, &arrow, from, to, &map);
+        assert!(
+            route
+                .windows(2)
+                .any(|pair| pair == [(40.0, 10.0), (160.0, 10.0)])
+        );
+        assert_eq!(
+            bounds(&arrow, &map),
+            Region {
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 10.0
+            }
+        );
+        assert!(arrow.valid());
+        let mut invalid = arrow.clone();
+        invalid.fixed_segments = Some(vec![0]);
+        assert!(!invalid.valid());
+        invalid.fixed_segments = Some(vec![1, 1]);
+        assert!(!invalid.valid());
+    }
+
+    #[test]
+    fn capture_bounds_follow_obstacle_avoiding_elbows() {
+        let arrow: Object = serde_json::from_value(serde_json::json!({
+            "id":"route", "kind":"arrow", "x":0, "y":0, "w":200, "h":0,
+            "points":[[0,0],[200,0]], "style":{"route":"elbow"}
+        }))
+        .unwrap();
+        let obstacle: Object = serde_json::from_value(serde_json::json!({
+            "id":"obstacle", "kind":"rect", "x":70, "y":-20, "w":60, "h":40
+        }))
+        .unwrap();
+        let objects = HashMap::from([("route", &arrow), ("obstacle", &obstacle)]);
+        assert_eq!(
+            bounds(&arrow, &objects),
+            Region {
+                x: 0.0,
+                y: -34.0,
+                w: 200.0,
+                h: 34.0
+            }
+        );
+    }
+
     use super::*;
     use crate::{portable, store::Store};
     use serde_json::json;

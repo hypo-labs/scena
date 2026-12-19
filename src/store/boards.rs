@@ -11,8 +11,11 @@ use sqlx::FromRow;
 use std::collections::{HashMap, HashSet};
 
 pub(super) const SCHEMA: &str = include_str!("boards.sql");
-pub(crate) const MAX_OBJECTS: usize = 512;
-const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
+pub(super) const SETTINGS_SCHEMA: &str = include_str!("board-settings.sql");
+pub(super) const SLIDE_SCHEMA: &str = include_str!("slide-publications.sql");
+pub(crate) const MAX_OBJECTS: usize = 4096;
+pub(crate) const MAX_CONTENT_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_MUTATION_BYTES: usize = 20 * 1024 * 1024;
 
 #[derive(Clone, FromRow, Serialize)]
 pub(crate) struct Summary {
@@ -35,8 +38,48 @@ pub(crate) struct Snapshot {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     cover_locked: bool,
     pub(crate) objects: Vec<Object>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<String>,
     pub(crate) context_key: String,
     pub(crate) screenshots: Vec<String>,
+}
+
+impl Snapshot {
+    // Match frame playback's parent traversal. Published frames exclude
+    // skipped slides, templates, nested canvases and discussion pins.
+    pub(crate) fn published_reviews(&self) -> HashSet<&str> {
+        let objects: HashMap<_, _> = self
+            .objects
+            .iter()
+            .filter(|object| !matches!(object.kind, Kind::Canvas | Kind::Thread))
+            .map(|object| (object.id.as_str(), object))
+            .collect();
+        let mut reviews = HashSet::new();
+        for object in objects.values() {
+            let Some(review) = object.review.as_deref() else {
+                continue;
+            };
+            let mut parent = object.anchor.as_deref().or(object.frame.as_deref());
+            let mut visited = HashSet::new();
+            while let Some(id) = parent {
+                if !visited.insert(id) {
+                    break;
+                }
+                let Some(container) = objects.get(id) else {
+                    break;
+                };
+                if container.kind == Kind::Frame {
+                    if container.slide_template != Some(true) && container.slide_skip != Some(true)
+                    {
+                        reviews.insert(review);
+                    }
+                    break;
+                }
+                parent = container.anchor.as_deref().or(container.frame.as_deref());
+            }
+        }
+        reviews
+    }
 }
 
 #[derive(Deserialize)]
@@ -44,6 +87,7 @@ pub(crate) struct Snapshot {
 pub(crate) struct Create {
     title: String,
     organization_id: Option<String>,
+    background: Option<String>,
     #[serde(default)]
     objects: Vec<Object>,
 }
@@ -60,6 +104,7 @@ pub(crate) struct Mutation {
     #[serde(skip)]
     pub(crate) agent_allowed: bool,
     pub(crate) version: i64,
+    background: Option<String>,
     #[serde(default)]
     put: Vec<Object>,
     #[serde(default)]
@@ -86,7 +131,11 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    created_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     points: Option<Vec<[f64; 2]>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fixed_segments: Option<Vec<usize>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -98,9 +147,23 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     font_size: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    slide_order: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) slide_skip: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) slide_template: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) slide_no_download: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reveal_step: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    from_port: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to_port: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     anchor: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -108,11 +171,35 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     group: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    groups: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     revision: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     messages: Option<Vec<Message>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     resolved: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<ObjectStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    angle: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flip_x: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flip_y: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    locked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    layer: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pressures: Option<Vec<f64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crop: Option<Crop>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pie: Option<Pie>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -121,6 +208,7 @@ pub(crate) enum Kind {
     Artifact,
     Canvas,
     Image,
+    Embed,
     Frame,
     Note,
     Text,
@@ -132,6 +220,140 @@ pub(crate) enum Kind {
     Arrow,
     Connection,
     Thread,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Fill {
+    Solid,
+    Hachure,
+    CrossHatch,
+    Zigzag,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum StrokeStyle {
+    Solid,
+    Dashed,
+    Dotted,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum MarkFont {
+    Hand,
+    Sans,
+    Mono,
+    Serif,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum VerticalAlign {
+    Top,
+    Middle,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Pressure {
+    Constant,
+    Variable,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Route {
+    Straight,
+    Curved,
+    Elbow,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Arrowhead {
+    None,
+    Arrow,
+    Bar,
+    Circle,
+    CircleOutline,
+    Triangle,
+    TriangleOutline,
+    Diamond,
+    DiamondOutline,
+    CardinalityOne,
+    CardinalityMany,
+    CardinalityOneOrMany,
+    CardinalityExactlyOne,
+    CardinalityZeroOrOne,
+    CardinalityZeroOrMany,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct ObjectStyle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fill: Option<Fill>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stroke_style: Option<StrokeStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    roughness: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seed: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rounded: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opacity: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font: Option<MarkFont>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    align: Option<TextAlign>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vertical_align: Option<VerticalAlign>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auto_resize: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pressure: Option<Pressure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    route: Option<Route>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_head: Option<Arrowhead>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end_head: Option<Arrowhead>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label_position: Option<f64>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Crop {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Pie {
+    start: f64,
+    end: f64,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -190,6 +412,15 @@ impl Object {
             || self
                 .font_size
                 .is_some_and(|size| !(8..=128).contains(&size))
+            || self
+                .slide_order
+                .is_some_and(|order| self.kind != Kind::Frame || order > 512)
+            || self.slide_skip.is_some() && self.kind != Kind::Frame
+            || self.slide_template.is_some() && self.kind != Kind::Frame
+            || self.slide_no_download.is_some() && self.kind != Kind::Frame
+            || self.reveal_step.is_some_and(|step| {
+                matches!(self.kind, Kind::Frame | Kind::Thread) || !(1..=512).contains(&step)
+            })
             || self.color.as_ref().is_some_and(|color| !valid_color(color))
             || self.revision.as_ref().is_some_and(|revision| {
                 revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -261,8 +492,165 @@ impl Object {
             }),
             _ => self.messages.is_none() && self.resolved.is_none(),
         };
-        valid_review && valid_image && valid_frame && valid_endpoints && valid_thread
+        let valid_groups = self.groups.as_ref().is_none_or(|groups| {
+            let mut seen = HashSet::new();
+            !matches!(self.kind, Kind::Frame | Kind::Thread)
+                && !groups.is_empty()
+                && groups.len() <= 32
+                && groups
+                    .iter()
+                    .all(|group| identifier(group) && group != &self.id && seen.insert(group))
+                && groups.last() == self.group.as_ref()
+        });
+        let valid_ports = [
+            (self.from.as_ref(), self.from_port),
+            (self.to.as_ref(), self.to_port),
+        ]
+        .iter()
+        .all(|(reference, port)| {
+            port.is_none_or(|port| {
+                reference.is_some()
+                    && port
+                        .into_iter()
+                        .all(|coordinate| (0.0..=1.0).contains(&coordinate))
+            })
+        });
+        valid_groups
+            && valid_ports
+            && valid_review
+            && valid_image
+            && valid_frame
+            && valid_endpoints
+            && valid_thread
+            && self.valid_appearance()
     }
+    fn valid_appearance(&self) -> bool {
+        let edge = matches!(self.kind, Kind::Line | Kind::Arrow | Kind::Connection);
+        let transformable = !matches!(
+            self.kind,
+            Kind::Thread | Kind::Frame | Kind::Artifact | Kind::Canvas
+        );
+        self.created_at
+            .is_none_or(|time| self.kind == Kind::Note && time <= 9_007_199_254_740_991)
+            && self.angle.is_none_or(|angle| {
+                transformable && (-std::f64::consts::TAU..=std::f64::consts::TAU).contains(&angle)
+            })
+            && (transformable || self.flip_x.is_none() && self.flip_y.is_none())
+            && (self.closed.is_none() || matches!(self.kind, Kind::Line | Kind::Draw))
+            && self.fixed_segments.as_ref().is_none_or(|segments| {
+                let mut seen = HashSet::new();
+                edge && !segments.is_empty()
+                    && self.points.as_ref().is_some_and(|points| {
+                        points.len() >= 4
+                            && segments.iter().all(|&index| {
+                                index >= 1 && index <= points.len() - 3 && seen.insert(index)
+                            })
+                    })
+            })
+            && self.pressures.as_ref().is_none_or(|pressures| {
+                self.kind == Kind::Draw
+                    && self
+                        .points
+                        .as_ref()
+                        .is_some_and(|points| points.len() == pressures.len())
+                    && pressures
+                        .iter()
+                        .all(|pressure| (0.0..=1.0).contains(pressure))
+            })
+            && self.crop.as_ref().is_none_or(|crop| {
+                self.kind == Kind::Image
+                    && [crop.x, crop.y].iter().all(|v| (0.0..=1.0).contains(v))
+                    && crop.w > 0.0
+                    && crop.h > 0.0
+                    && crop.x + crop.w <= 1.0
+                    && crop.y + crop.h <= 1.0
+            })
+            && self.pie.as_ref().is_none_or(|pie| {
+                self.kind == Kind::Ellipse
+                    && [pie.start, pie.end].iter().all(|angle| {
+                        (-std::f64::consts::TAU..=std::f64::consts::TAU).contains(angle)
+                    })
+            })
+            && self
+                .link
+                .as_ref()
+                .is_none_or(|link| valid_link(link, self.kind))
+            && (self.kind != Kind::Embed || self.link.is_some())
+            && self.style.as_ref().is_none_or(|style| {
+                style.background.as_deref().is_none_or(valid_style_color)
+                    && style.text_color.as_deref().is_none_or(valid_style_color)
+                    && style.font_name.as_deref().is_none_or(|name| {
+                        !name.trim().is_empty()
+                            && name.chars().count() <= 80
+                            && name.chars().all(|ch| {
+                                ch.is_alphanumeric() || matches!(ch, ' ' | '.' | '-' | '_')
+                            })
+                    })
+                    && style.roughness.is_none_or(|roughness| roughness <= 2)
+                    && style
+                        .opacity
+                        .is_none_or(|opacity| (0.0..=100.0).contains(&opacity))
+                    && (style.pressure.is_none() || self.kind == Kind::Draw)
+                    && ((style.route.is_none()
+                        && style.start_head.is_none()
+                        && style.end_head.is_none()
+                        && style.label_position.is_none())
+                        || edge)
+                    && style
+                        .label_position
+                        .is_none_or(|position| (0.0..=1.0).contains(&position))
+            })
+    }
+}
+
+fn valid_style_color(color: &str) -> bool {
+    color == "transparent"
+        || color.strip_prefix('#').is_some_and(|hex| {
+            matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+}
+
+fn valid_link(value: &str, kind: Kind) -> bool {
+    value.len() <= 2048
+        && !value.chars().any(char::is_control)
+        && (kind != Kind::Embed && value.strip_prefix('#').is_some_and(identifier)
+            || url::Url::parse(value).is_ok_and(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.host().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && !contains_scena_link_secret(&url)
+            }))
+}
+
+// Navigation credentials must never enter a shared drawing snapshot or request.
+fn contains_scena_link_secret(url: &url::Url) -> bool {
+    let path = url.path().to_ascii_lowercase();
+    if !["/boards/", "/reviews/", "/preview/", "/slides/"]
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+    {
+        return false;
+    }
+    url.fragment().is_some_and(|fragment| {
+        fragment.len() == 64 && fragment.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }) || url.query_pairs().any(|(key, _)| {
+        matches!(
+            key.to_ascii_lowercase().as_str(),
+            "token"
+                | "access_token"
+                | "credential"
+                | "grant"
+                | "reload"
+                | "connect"
+                | "proof"
+                | "key"
+                | "ticket"
+                | "remote"
+                | "pair"
+                | "submission"
+        )
+    })
 }
 
 fn valid_color(value: &str) -> bool {
@@ -403,7 +791,7 @@ pub(crate) async fn create(
         access::audit(conn, principal, &board, "board_create", &board).await?;
     }
     summary.can_delete = true;
-    if input.objects.is_empty() {
+    if input.objects.is_empty() && input.background.is_none() {
         return Ok(summary);
     }
     // Import the initial graph in the same transaction as its grants.
@@ -414,6 +802,7 @@ pub(crate) async fn create(
         local_management: false,
         agent_allowed: false,
         put: input.objects,
+        background: input.background,
         remove: vec![],
     };
     Ok(mutate(conn, principal, &board, mutation, None)
@@ -559,20 +948,20 @@ fn visible_dependencies<'a>(
     objects: Vec<ObjectAccess<'a>>,
     mut hidden: HashSet<&'a str>,
 ) -> HashSet<String> {
-    loop {
-        let previous = hidden.len();
-        for object in &objects {
-            if object
-                .links
-                .into_iter()
-                .flatten()
-                .any(|reference| hidden.contains(reference))
-            {
-                hidden.insert(object.id);
-            }
+    let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
+    for object in &objects {
+        for reference in object.links.into_iter().flatten() {
+            dependents.entry(reference).or_default().push(object.id);
         }
-        if previous == hidden.len() {
-            break;
+    }
+    let mut pending: Vec<_> = hidden.iter().copied().collect();
+    while let Some(id) = pending.pop() {
+        if let Some(items) = dependents.get(id) {
+            for &dependent in items {
+                if hidden.insert(dependent) {
+                    pending.push(dependent);
+                }
+            }
         }
     }
     objects
@@ -680,6 +1069,11 @@ pub(crate) async fn snapshot(
     } else {
         None
     };
+    let background: Option<String> =
+        sqlx::query_scalar("SELECT background FROM board_settings WHERE board_id=$1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
     Ok(Snapshot {
         summary,
         organization_id,
@@ -687,28 +1081,38 @@ pub(crate) async fn snapshot(
         manage_access: access.manage,
         cover_locked,
         objects,
+        background,
         context_key,
         screenshots,
     })
 }
 
-fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
+pub(crate) fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
     if objects.values().filter(|object| object.cover).count() > 1 {
         return Err(StoreError::Invalid);
     }
-    fn visit<'a>(
-        id: &'a str,
-        objects: &HashMap<&str, &'a Object>,
-        visiting: &mut HashSet<&'a str>,
-        finished: &mut HashSet<&'a str>,
-    ) -> Result<()> {
-        if finished.contains(id) {
-            return Ok(());
+    let mut parents = HashMap::new();
+    for object in objects.values() {
+        let legacy = object
+            .group
+            .as_ref()
+            .map(std::slice::from_ref)
+            .unwrap_or_default();
+        let groups = object.groups.as_deref().unwrap_or(legacy);
+        for (index, group) in groups.iter().enumerate() {
+            let parent = groups.get(index + 1);
+            if parents
+                .insert(group, parent)
+                .is_some_and(|known| known != parent)
+            {
+                return Err(StoreError::Invalid);
+            }
         }
-        if !visiting.insert(id) {
-            return Err(StoreError::Invalid);
-        }
-        let object = objects.get(id).ok_or(StoreError::Invalid)?;
+    }
+    let mut remaining = HashMap::new();
+    let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut ready = Vec::new();
+    for (&id, object) in objects {
         if let Some(frame) = object.frame.as_deref()
             && !objects
                 .get(frame)
@@ -716,17 +1120,34 @@ fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
         {
             return Err(StoreError::Invalid);
         }
+        let mut count = 0;
         for reference in object.references() {
-            visit(reference, objects, visiting, finished)?;
+            if !objects.contains_key(reference) {
+                return Err(StoreError::Invalid);
+            }
+            dependents.entry(reference).or_default().push(id);
+            count += 1;
         }
-        visiting.remove(id);
-        finished.insert(id);
-        Ok(())
+        if count == 0 {
+            ready.push(id);
+        }
+        remaining.insert(id, count);
     }
-    let mut visiting = HashSet::new();
-    let mut finished = HashSet::new();
-    for id in objects.keys() {
-        visit(id, objects, &mut visiting, &mut finished)?;
+    let mut finished = 0;
+    while let Some(id) = ready.pop() {
+        finished += 1;
+        if let Some(items) = dependents.get(id) {
+            for dependent in items {
+                let count = remaining.get_mut(dependent).unwrap();
+                *count -= 1;
+                if *count == 0 {
+                    ready.push(dependent);
+                }
+            }
+        }
+    }
+    if finished != objects.len() {
+        return Err(StoreError::Invalid);
     }
     Ok(())
 }
@@ -773,7 +1194,8 @@ pub(crate) async fn mutate(
     }
     if grant.role == ArtifactRole::Viewer
         || (grant.role == ArtifactRole::Commenter
-            && mutation.put.iter().any(|o| o.kind != Kind::Thread))
+            && (mutation.background.is_some()
+                || mutation.put.iter().any(|o| o.kind != Kind::Thread)))
     {
         return Err(StoreError::Forbidden);
     }
@@ -784,7 +1206,15 @@ pub(crate) async fn mutate(
     if version != mutation.version {
         return Err(StoreError::Stale);
     }
-    if mutation.put.len() + mutation.remove.len() > MAX_OBJECTS {
+    if mutation.background.as_deref().is_some_and(|value| {
+        !value.is_empty()
+            && (value.len() != 7
+                || !value.starts_with('#')
+                || !value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit))
+    }) {
+        return Err(StoreError::Invalid);
+    }
+    if mutation.put.len() > MAX_OBJECTS || mutation.remove.len() > MAX_OBJECTS {
         return Err(StoreError::Invalid);
     }
     let mut touched = HashSet::new();
@@ -964,6 +1394,28 @@ pub(crate) async fn mutate(
         }
     }
     let mut changed = false;
+    if let Some(background) = mutation.background {
+        if background.is_empty() {
+            changed |= sqlx::query("DELETE FROM board_settings WHERE board_id=$1")
+                .bind(id)
+                .execute(&mut *conn)
+                .await?
+                .rows_affected()
+                > 0;
+        } else {
+            changed |= sqlx::query(
+                "INSERT INTO board_settings(board_id,background) VALUES($1,$2)
+                 ON CONFLICT(board_id) DO UPDATE SET background=excluded.background
+                 WHERE board_settings.background<>excluded.background",
+            )
+            .bind(id)
+            .bind(background)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected()
+                > 0;
+        }
+    }
     for removed in &mutation.remove {
         changed |= sqlx::query("DELETE FROM board_objects WHERE board_id=$1 AND id=$2")
             .bind(id)
@@ -1211,6 +1663,137 @@ mod tests {
     }
 
     #[test]
+    fn validates_the_largest_supported_reference_chain_without_recursion() {
+        let mut chain = (0..MAX_OBJECTS)
+            .map(|index| {
+                let mut item = object(&format!("item-{index}"), "rect");
+                if index > 0 {
+                    item.anchor = Some(format!("item-{}", index - 1));
+                }
+                item
+            })
+            .collect::<Vec<_>>();
+        let map: HashMap<_, _> = chain.iter().map(|item| (item.id.as_str(), item)).collect();
+        assert!(validate_references(&map).is_ok());
+        chain[0].anchor = Some(format!("item-{}", MAX_OBJECTS - 1));
+        let map: HashMap<_, _> = chain.iter().map(|item| (item.id.as_str(), item)).collect();
+        assert!(validate_references(&map).is_err());
+    }
+
+    #[test]
+    fn drawing_links_reject_scena_capabilities_and_pairing_credentials() {
+        let secret = "a".repeat(64);
+        for link in [
+            format!("https://scena.example/boards/id#{secret}"),
+            format!("https://scena.example/preview/id?Ticket={secret}"),
+            "https://scena.example/boards/id?remote=peer&pair=id#key".into(),
+        ] {
+            assert!(!valid_link(&link, Kind::Rect));
+        }
+        assert!(valid_link(
+            "https://scena.example/boards/id?object=box",
+            Kind::Rect
+        ));
+    }
+
+    #[test]
+    fn nested_groups_and_fixed_ports_validate_the_complete_board() {
+        let a: Object = serde_json::from_value(json!({
+            "id":"a","kind":"rect","x":0,"y":0,"w":100,"h":40,
+            "group":"outer","groups":["inner","outer"],"style":{"text_color":"#abcedf"}
+        }))
+        .unwrap();
+        let b: Object = serde_json::from_value(json!({
+            "id":"b","kind":"ellipse","x":120,"y":0,"w":100,"h":40,
+            "group":"outer","groups":["inner","outer"]
+        }))
+        .unwrap();
+        let edge: Object = serde_json::from_value(json!({
+            "id":"edge","kind":"arrow","x":50,"y":20,"w":120,"h":20,
+            "from":"a","to":"b","from_port":[1,0.5],"to_port":[0,0.5]
+        }))
+        .unwrap();
+        assert!(a.valid() && b.valid() && edge.valid());
+        let mut objects = HashMap::from([("a", &a), ("b", &b), ("edge", &edge)]);
+        assert!(validate_references(&objects).is_ok());
+        let mut inconsistent = b.clone();
+        inconsistent.group = Some("other".into());
+        inconsistent.groups = Some(vec!["inner".into(), "other".into()]);
+        objects.insert("b", &inconsistent);
+        assert!(inconsistent.valid());
+        assert!(validate_references(&objects).is_err());
+        let mut orphaned = edge.clone();
+        orphaned.from = None;
+        assert!(!orphaned.valid());
+        let mut invalid = edge.clone();
+        invalid.from_port = Some([1.1, 0.5]);
+        assert!(!invalid.valid());
+    }
+
+    #[test]
+    fn appearance_validates_ranges_and_kind_constraints() {
+        let mut value = json!({
+            "id":"ink","kind":"draw","x":10.0,"y":20.0,"w":40.0,"h":40.0,
+            "points":[[0.0,0.0],[20.0,30.0]], "pressures":[0.2,0.8], "angle":1.0, "flip_x":true,
+            "locked":true,"closed":true,"layer":-4,
+            "style":{"background":"#aabbcc88","fill":"cross-hatch","stroke_style":"dotted",
+                "roughness":2,"seed":4294967295u32,"opacity":70.0,"pressure":"variable"}
+        });
+        let parsed: Object = serde_json::from_value(value.clone()).unwrap();
+        assert!(parsed.valid());
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), value);
+        for (field, invalid) in [
+            ("angle", json!(7.0)),
+            ("pressures", json!([0.4])),
+            ("pressures", json!([0.5, 1.1])),
+            ("crop", json!({"x":0.0,"y":0.0,"w":1.0,"h":1.0})),
+            ("pie", json!({"start":0.0,"end":1.0})),
+            ("style", json!({"background":"url(evil)"})),
+            ("style", json!({"roughness":3})),
+            ("style", json!({"opacity":101})),
+            ("style", json!({"route":"elbow"})),
+            ("link", json!("javascript:alert(1)")),
+        ] {
+            let old = value[field].clone();
+            value[field] = invalid;
+            assert!(
+                !serde_json::from_value::<Object>(value.clone())
+                    .unwrap()
+                    .valid()
+            );
+            value[field] = old;
+        }
+        value["style"] = json!({"typo":true});
+        assert!(serde_json::from_value::<Object>(value).is_err());
+        assert!(object("legacy", "rect").valid());
+    }
+
+    #[tokio::test]
+    async fn appearance_survives_a_saved_snapshot_and_an_atomic_update() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let item = json!({
+            "id":"route","kind":"arrow","x":0.0,"y":0.0,"w":80.0,"h":60.0,"points":[[0.0,0.0],[15.0,60.0],[80.0,20.0]],
+            "style":{"route":"curved","end_head":"diamond_outline","label_position":0.25}, "text":"Flow"
+        });
+        let input = serde_json::from_value(json!({"title":"Routes","objects":[item]})).unwrap();
+        let board = create(&mut tx, None, input).await.unwrap();
+        let saved = objects(&mut tx, &board.id).await.unwrap();
+        assert_eq!(serde_json::to_value(&saved[0]).unwrap(), item);
+        let mut changed = item.clone();
+        changed["style"]["route"] = json!("elbow");
+        let update =
+            serde_json::from_value(json!({"version":board.version,"put":[changed]})).unwrap();
+        let snapshot = mutate(&mut tx, None, &board.id, update, None)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(&snapshot.objects[0]).unwrap(), changed);
+    }
+
+    #[test]
     fn canvas_content_must_be_readable_by_both_json_engines() {
         let mut item = object("a", "line");
         item.text = Some("before\0after".into());
@@ -1241,6 +1824,29 @@ mod tests {
         let mut nested = object("nested", "frame");
         nested.frame = Some(frame.id);
         assert!(!nested.valid());
+    }
+
+    #[test]
+    fn slide_metadata_is_scoped_to_frame_and_reveal_objects() {
+        let mut frame = object("slide", "frame");
+        frame.slide_order = Some(1);
+        frame.slide_skip = Some(false);
+        frame.slide_template = Some(true);
+        frame.slide_no_download = Some(true);
+        assert!(frame.valid());
+        frame.reveal_step = Some(1);
+        assert!(!frame.valid());
+        frame.reveal_step = None;
+        frame.slide_order = Some(513);
+        assert!(!frame.valid());
+        let mut shape = object("shape", "rect");
+        shape.reveal_step = Some(1);
+        assert!(shape.valid());
+        shape.slide_skip = Some(true);
+        assert!(!shape.valid());
+        shape.slide_skip = None;
+        shape.reveal_step = Some(0);
+        assert!(!shape.valid());
     }
 
     #[test]

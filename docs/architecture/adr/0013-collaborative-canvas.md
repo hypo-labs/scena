@@ -49,6 +49,22 @@ A canvas message belongs to its authenticated account or a browser identified by
 
 Presence reports listening, current selection and recent activity separately. The recipient reports when work starts and how it ends. Completion and failure release the queue. A plain acknowledgment records no outcome. A heartbeat cannot prove that an agent is doing work.
 
+## Drawing formats and presentation
+
+Keep vector appearance, geometry, grouping, binding and slide metadata on the saved object. Older boards omit optional properties and use the original defaults. Store the board background in the versioned board record. Schema version 5 introduced the background field. Apply a background change and its drawing import in the same write transaction. Undo tracks both object and background changes.
+
+The editor uses the same resolved geometry for display, selection and export. The Rust renderer resolves geometry for CLI capture. Use deterministic Rough.js strokes in the browser and keep pressure samples with the underlying path. Cull objects outside the viewport while preserving shared state. Normalize uploaded images once, then use smaller decoded previews at ordinary zoom levels. Cropping changes placement metadata.
+
+Drawing exchange uses Excalidraw-compatible JSON and an optional embedded drawing payload in PNG or SVG. Adapt file data at the import boundary. Strip private capability links and remap object IDs and references before writing. A drawing import cannot remove HTML placements or discussions. Store reusable drawings in a local browser library. A native file handle lets the editor save to a selected file where the browser supports it.
+
+Keep pending drawing changes in tab storage, scoped to the current board and actor. On reconnect, compare the saved versions of affected objects with the authorized snapshot before retrying. The browser shows conflicting or denied changes for recovery. Do not recover comment or agent submissions as drawing edits.
+
+A web embed renders through a separate preview document on the preview origin. The provider broker serves only allowlisted provider destinations. Loading a third-party frame requires an explicit activation. Keep the app's preview content policy and the existing artifact sandbox in place. Portable drawing data carries public links, never a local launcher or board capability.
+
+Frame presentations use saved frame order, reveal steps and layout metadata. They coexist with the connected HTML prototype graph. A synchronized session carries its slide position and temporary controls through authorized presence. Notes stay in the presenter's browser. The slide export renders the chosen frame sequence without conversation data or personal notes. Live HTML content enters the export through an explicit tab capture. A web embed exports its provider card.
+
+Schema version 6 adds a separate slide publication. A board manager can explicitly publish one revision as an ordered set of rasterized slides and reveal steps. The server stores the PNG data apart from board objects. The public reader uses a dedicated token and route. It exposes no original board, review, discussion or artifact identifiers. Publication of live HTML requires management access to every included review. Record those review dependencies so deleting a source review revokes its publications. Issuing a new link replaces the previous publication. Revocation and expiry invalidate subsequent reads and the viewer rechecks access while open. The publication expires after 30 days. Download controls follow its recorded preference. Local authors use their board launcher for management. Hosted snapshots use the normal server listener. A local board can publish through an already exposed scoped listener. That listener checks the publication belongs to its board and keeps the slide credential independent of board credentials.
+
 ## Resource deletion
 
 The catalog and canvas expose deletion to resource managers. The local private
@@ -68,7 +84,7 @@ can register a deleted source again.
 
 We considered Yjs and Yrs. A server already owns each board and validates individual changes against review permissions. Versioned operations keep that decision in one transaction. Revisit a CRDT for offline writers or character-level collaboration. A separate sync host would also require a second authority for local files.
 
-A published board is an independent copy. Artifact uploads, graph creation and screenshot uploads can fail separately. The CLI reports partial publication. V1 excludes bidirectional workspace replication, live source coediting and MCP. A board holds up to 512 objects and 2 MiB of serialized object data. Screenshots have a 4 MiB limit per image and 64 MiB in total.
+A published board is an independent copy. Artifact uploads, graph creation and screenshot uploads can fail separately. The CLI reports partial publication. V1 excludes bidirectional workspace replication, live source coediting and MCP. A board holds up to 4,096 objects and 16 MiB of serialized object data. Image placements share their PNG bytes. The board can store up to 128 MiB of image data, with a 4 MiB limit per image and dimensions up to 4,096 × 4,096 pixels. Screenshots have a separate 64 MiB quota and a 4 MiB limit per image. Agent requests accept up to 64 selected object IDs and 512 KiB of saved object context.
 
 ## Verification
 

@@ -93,6 +93,10 @@ pub(crate) async fn delete(
                 "DELETE FROM board_context WHERE EXISTS(SELECT 1 FROM json_each(board_context.reviews) AS r WHERE r.value=$1) RETURNING board_id",
             ).bind(id).fetch_all(&mut *conn).await?;
             affected.extend(screenshots);
+            let publications: Vec<String> = sqlx::query_scalar(
+                "DELETE FROM slide_publications WHERE id IN (SELECT publication_id FROM slide_publication_reviews WHERE review_id=$1) RETURNING board_id",
+            ).bind(id).fetch_all(&mut *conn).await?;
+            affected.extend(publications);
             delete_review_rows(conn, principal, id).await?;
         }
         Resource::Board => {

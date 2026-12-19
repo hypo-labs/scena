@@ -3,6 +3,7 @@ import { Frame } from 'lucide-react'
 import { ResizeHandle } from './marks'
 import type { CanvasObject } from './model'
 import { zoomStyle } from './zoom-style'
+import { useObjectLayer } from './layers'
 import './frames.css'
 
 export const FrameCard = memo(function FrameCard({ scale, object, selected, canEdit, editing, onEdit, onSave, onCancel, draft }: {
@@ -16,6 +17,7 @@ export const FrameCard = memo(function FrameCard({ scale, object, selected, canE
   onCancel?: () => void
   draft?: boolean
 }) {
+  const layer = useObjectLayer(object.id)
   const title = object.text?.trim() || 'Frame'
   // Use whole device pixels so small zoom deltas do not invalidate every border.
   const pixels = window.devicePixelRatio
@@ -25,7 +27,7 @@ export const FrameCard = memo(function FrameCard({ scale, object, selected, canE
   const save = (value: string) => onSave?.(value.trim() || 'Frame')
   return <div className="canvas-frame" data-object={draft ? undefined : object.id} data-kind="frame"
     data-draft={draft || undefined} data-selected={selected || undefined}
-    style={{ ...selected && zoomStyle(scale), left: object.x, top: object.y, width: object.w, height: object.h }}>
+    style={{ ...selected && zoomStyle(scale), zIndex: layer, left: object.x, top: object.y, width: object.w, height: object.h }}>
     <div className="canvas-frame-border" aria-hidden="true" style={{ borderWidth }}>
       <svg width="100%" height="100%" overflow="visible">
         <rect width="100%" height="100%" fill="none" stroke="transparent" strokeWidth={9}
@@ -46,6 +48,6 @@ export const FrameCard = memo(function FrameCard({ scale, object, selected, canE
         title={`${title} · Double-click to rename`} onClick={event => { if (event.detail === 0) onEdit?.(object) }}>
       {label}
     </button> : <span className="canvas-frame-title" style={titleStyle} title={title}>{label}</span>}
-    {selected && canEdit && !editing && <ResizeHandle />}
+    {selected && canEdit && !editing && !object.locked && <ResizeHandle />}
   </div>
 })

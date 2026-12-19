@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 test('follows an agent selection and sends shared selection and area comments', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
@@ -242,13 +242,14 @@ test('supports constrained shapes, styles, keyboard nudge and alignment', async 
     const snapshot = async () => (await (await request.get(api)).json()).objects
     await page.goto(origin + '/boards/' + board.id)
     const tool = (name: string) => page.getByRole('button', { name, exact: true })
-    await tool('Diamond').click()
+    await chooseTool(page, 'Diamond')
     await page.keyboard.down('Shift')
     await page.mouse.move(250, 240)
     await page.mouse.down()
     await page.mouse.move(390, 315, { steps: 4 })
     await page.mouse.up()
     await page.keyboard.up('Shift')
+    await tool('Style').click()
     await tool('Fill shape').click()
     await tool('Dashed stroke').click()
     await page.getByLabel('Stroke width').selectOption('5')
@@ -260,6 +261,7 @@ test('supports constrained shapes, styles, keyboard nudge and alignment', async 
     await page.keyboard.press('Control+d')
     await expect.poll(snapshot).toHaveLength(2)
     await page.keyboard.press('Control+a')
+    await tool('Arrange').click()
     await tool('Align left').click()
     await expect.poll(async () => new Set((await snapshot()).map((i: { x: number }) => i.x)).size).toBe(1)
     await page.reload()

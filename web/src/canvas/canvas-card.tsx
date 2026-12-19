@@ -5,12 +5,14 @@ import { CanvasCover, useCanvasCover } from './canvas-cover'
 import { ResizeHandle } from './marks'
 import type { Bounds, CanvasObject } from './model'
 import { zoomStyle } from './zoom-style'
+import { useObjectLayer } from './layers'
 
 export function CanvasCard({ object, bounds, clipPath, scale, selected, canEdit, placeholder, onOpen, onDelete }: {
   object: CanvasObject, bounds: Bounds, clipPath?: string, scale: number, selected: boolean, canEdit: boolean, placeholder: boolean,
   onOpen: () => void
   onDelete?: (resource: DeleteResource) => void
 }) {
+  const layer = useObjectLayer(object.id)
   const width = bounds.w * scale
   const height = bounds.h * scale
   const thumbnail = width >= 140 && height >= 90
@@ -20,7 +22,7 @@ export function CanvasCard({ object, bounds, clipPath, scale, selected, canEdit,
   const controlScale = Math.min(1, width / (canDelete ? 88 : 44), height / 44) / scale
   return <article className="canvas-object rounded-surface bg-panel shadow-lift"
     data-object={object.id} data-kind="canvas" data-selected={selected || undefined}
-    style={{ ...zoomStyle(scale), left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
+    style={{ ...zoomStyle(scale), zIndex: layer, left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
     {placeholder || !object.board ?
       <div className="canvas-artifact-placeholder"><span className="flex items-center gap-2"><PanelsTopLeft size={20} />Canvas</span></div> :
       <>
@@ -38,6 +40,6 @@ export function CanvasCard({ object, bounds, clipPath, scale, selected, canEdit,
           {label && 'Open'}<ChevronRight aria-hidden="true" size={18} />
         </button>
       </>}
-    {selected && canEdit && <ResizeHandle />}
+    {selected && canEdit && !object.locked && <ResizeHandle />}
   </article>
 }

@@ -1068,8 +1068,14 @@ fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<(Vec<Value>,
     while index < remove.len() {
         let id = remove[index].clone();
         for item in items {
-            let attached = ["from", "to", "anchor", "frame"]
+            let attached = ["anchor", "frame"]
                 .iter()
+                .chain(
+                    (item["kind"] == "connection")
+                        .then_some(["from", "to"].as_slice())
+                        .into_iter()
+                        .flatten(),
+                )
                 .any(|key| item[key].as_str() == Some(&id));
             if attached
                 && let Some(dependent) = item["id"].as_str()
@@ -1084,6 +1090,8 @@ fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<(Vec<Value>,
         }
         index += 1;
     }
+    let removed = remove.iter().cloned().collect();
+    detach.extend(inspect::detach_arrows(snapshot, &removed)?);
     Ok((detach, remove))
 }
 
@@ -1153,7 +1161,7 @@ async fn publish(
             .post(
                 "/api/boards",
                 json!({
-                    "title":title, "organization_id":organization, "objects":objects,
+                    "title":title, "organization_id":organization, "objects":objects, "background":snapshot["background"],
                 }),
             )
             .await?;
