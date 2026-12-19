@@ -651,14 +651,30 @@ async fn review(
             }
             let access = if let Some(Extension(role)) = shared {
                 board_reviews::shared_deletion(role, &headers, &id)
-            } else if can_write(&app, &id, &headers)
-                || query.board.is_some_and(|board| {
-                    can_write(&app, &format!("board-author/{board}"), &headers)
-                })
-            {
-                ThreadDeletion::local_author()
             } else {
-                ThreadDeletion::default()
+                let mut local_write = can_write(&app, &id, &headers)
+                    || query.board.is_some_and(|board| {
+                        can_write(&app, &format!("board-author/{board}"), &headers)
+                    });
+                if local_write && let Some(board) = query.board {
+                    let mut conn = match app.store.pool().acquire().await {
+                        Ok(conn) => conn,
+                        Err(error) => return StoreError::from(error).into_response(),
+                    };
+                    local_write =
+                        match board_reviews::placed_artifact(&mut conn, &board.to_string(), &id)
+                            .await
+                        {
+                            Ok(placed) => placed,
+                            Err(error) => return error.into_response(),
+                        };
+                }
+                review.local_write = Some(local_write);
+                if local_write {
+                    ThreadDeletion::local_author()
+                } else {
+                    ThreadDeletion::default()
+                }
             };
             access.annotate(&mut review);
             let mut response = Json(review).into_response();

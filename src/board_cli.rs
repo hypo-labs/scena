@@ -3,7 +3,7 @@ mod inspect;
 mod peer;
 mod requests;
 
-use crate::{owner, remote::Remote, terminal};
+use crate::{browser_link, owner, remote::Remote, terminal};
 use anyhow::{Context, Result, ensure};
 use axum::http::{Method, StatusCode};
 use clap::{Args, Subcommand, ValueEnum};
@@ -321,6 +321,46 @@ impl Client {
         format!("{}/boards/{board}", self.origin())
     }
 
+    fn browser_link(
+        &self,
+        profile: &Path,
+        board: Uuid,
+        output: &mut Value,
+        role: Option<&str>,
+    ) -> Result<Option<PathBuf>> {
+        let url = self.board_url(board);
+        output["board_url"] = json!(url);
+        match self {
+            Self::Local(owner) => {
+                let path = owner.publish_board_handoff(profile, board)?;
+                let link = url::Url::from_file_path(&path)
+                    .map_err(|_| anyhow::anyhow!("invalid board launcher path"))?;
+                output["launcher_url"] = json!(link.as_str());
+                output["browser_url"] = json!(link.as_str());
+                output["browser_access"] = browser_link::board("editor", true);
+                output["board_url_access"] = browser_link::board("editor", false);
+                Ok(Some(path))
+            }
+            Self::Peer(peer) => {
+                let role = role.context("missing shared board role")?;
+                ensure!(
+                    matches!(role, "editor" | "commenter" | "viewer"),
+                    "invalid shared board role"
+                );
+                let link = peer.browser_url(&url);
+                output["board_url"] = json!(link);
+                output["browser_url"] = json!(link);
+                output["browser_access"] = browser_link::board(role, true);
+                Ok(None)
+            }
+            Self::Hosted(_) => {
+                output["browser_url"] = json!(url);
+                output["browser_access"] = browser_link::hosted();
+                Ok(None)
+            }
+        }
+    }
+
     async fn request(&self, method: Method, path: &str, input: Option<Value>) -> Result<Vec<u8>> {
         let (status, bytes) = match self {
             Self::Local(owner) => owner.api_request(method, path, input).await?,
@@ -382,13 +422,18 @@ impl Client {
         Ok(snapshot)
     }
 
-    async fn create(&self, title: &str, organization: Option<Uuid>) -> Result<Value> {
+    async fn create(
+        &self,
+        profile: &Path,
+        title: &str,
+        organization: Option<Uuid>,
+    ) -> Result<Value> {
         let mut input = json!({"title": title});
         if let Some(organization) = organization {
             input["organization_id"] = json!(organization);
         }
         let mut board = self.post("/api/boards", input).await?;
-        board["board_url"] = json!(self.board_url(board_id(&board)?));
+        self.browser_link(profile, board_id(&board)?, &mut board, None)?;
         Ok(board)
     }
 
@@ -633,12 +678,39 @@ impl BoardCommand {
                         serde_json::to_value(node)?,
                     )
                     .await?;
-                serde_json::from_str(&response)?
+                let mut output: Value = serde_json::from_str(&response)?;
+                let ip = output["ip_url"]
+                    .as_str()
+                    .context("missing shared board IP URL")?;
+                let peer = Client::Peer(peer::Peer::connect(ip).await?);
+                let state = peer.read(board).await?;
+                ensure!(
+                    state["role"] == role.as_str(),
+                    "owner did not issue the requested board role"
+                );
+                let ip = url::Url::parse(ip)
+                    .map_err(|_| anyhow::anyhow!("invalid shared board IP URL"))?;
+                let primary = output["url"].as_str().context("missing shared board URL")?;
+                ensure!(
+                    url::Url::parse(primary)
+                        .ok()
+                        .is_some_and(|link| link.fragment() == ip.fragment()
+                            && link.path() == ip.path()
+                            && link.port() == ip.port()),
+                    "shared board URLs disagree; run scena stop and retry"
+                );
+                // An older owner may omit the DNS field.
+                if output.get("dns_url").is_none() && primary != ip.as_str() {
+                    output["dns_url"] = json!(primary);
+                }
+                output["browser_url"] = output["url"].clone();
+                output["browser_access"] = browser_link::board(role.as_str(), true);
+                output
             }
             Self::Create {
                 title,
                 organization,
-            } => client.create(&title, organization).await?,
+            } => client.create(profile, &title, organization).await?,
             Self::List => match &client {
                 Client::Peer(peer) => {
                     let board = client.read(peer.board).await?;
@@ -649,16 +721,9 @@ impl BoardCommand {
             Self::Open { board, no_browser } => {
                 let state = client.read(board).await?;
                 let url = client.board_url(board);
-                let mut output = json!({"id": board, "title": state["title"], "board_url": url});
-                let launcher = if let Client::Local(owner) = &client {
-                    let path = owner.publish_board_handoff(profile, board)?;
-                    let link = url::Url::from_file_path(&path)
-                        .map_err(|_| anyhow::anyhow!("invalid board launcher path"))?;
-                    output["launcher_url"] = json!(link.as_str());
-                    Some(path)
-                } else {
-                    None
-                };
+                let mut output = json!({"id": board, "title": state["title"]});
+                let launcher =
+                    client.browser_link(profile, board, &mut output, state["role"].as_str())?;
                 print_json(&output)?;
                 if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
                     let destination = match &client {
@@ -1130,7 +1195,7 @@ async fn publish(
                 })?;
             result = destination.read(id).await?;
         }
-        result["board_url"] = json!(destination.board_url(id));
+        destination.browser_link(profile, id, &mut result, None)?;
         result["published_reviews"] = json!(published_reviews);
         Ok(result)
     }

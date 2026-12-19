@@ -121,6 +121,8 @@ pub struct Review {
     pub source_status: String,
     pub preview: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_write: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect: Option<crate::connect::Grant>,
     pub threads: Vec<SnapshotThread>,
 }
@@ -1469,6 +1471,7 @@ async fn snapshot_in(conn: &mut AnyConnection, id: &str) -> Result<Review> {
         title: row.try_get("title")?,
         preview: format!("/preview/{artifact}/{revision}"),
         connect: None,
+        local_write: None,
         artifact,
         review: id.to_owned(),
         revision,

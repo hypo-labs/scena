@@ -22,7 +22,7 @@ import { ReviewToolbar, statusText } from './review-toolbar'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
 import { ConnectionsDialog, useConnections } from './connections'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
-import { canWrite as localCanWrite, hosted, legacyLocalRetry, readOnly, useReview } from './use-review'
+import { canWrite as localCanWrite, hosted, legacyLocalRetry, localReview, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
 import type { ReviewDeletion, Thread, WriteProgress } from './use-review'
 
@@ -93,11 +93,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const { review, connection, refresh, reportUnavailable, write, writeSubmission } = state
   const session = account?.session ?? embedded?.session
   const enabled = !embedded || embedded.active || embedded.panelOpen
-  const canEditIdentity = !session && !guest && !readOnly && !embedded?.shared
+  const canWrite = embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite && review?.local_write !== false
+  const canEditIdentity = !session && !guest && (localReview || hosted || canWrite || !!embedded && !readOnly) && !embedded?.shared
   const identity = useReviewIdentity(!embedded && canEditIdentity)
   const name = session ? undefined : identity.name
-  const canWrite = embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite
-  const canManageThreads = embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && !readOnly
+  const canManageThreads = embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && (localReview || hosted || canWrite)
   const canManageAccess = !embedded && review?.capabilities?.manage_access === true
   // Browser Back may already have changed the URL while this canvas is saving.
   const scope = embedded ? '/boards/' + embedded.boardId + '/' + embedded.id : location.pathname
@@ -273,6 +273,9 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const controlsOpen = showToolbar && expanded && (view.page !== 'list' || !!review)
   const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
+  const accessNotice = !embedded && !account && !guest && review && !canWrite && !review.submissionScope
+    ? localReview ? `Read-only comments. You can resolve existing threads. To post, run scena open --review ${review.review} and open the private launcher.`
+      : 'Read-only access. Ask the owner for a private comment link.' : undefined
   const recoverPreview = !connection && review?.source_status === 'available' &&
     (preview.closed || preview.phase.state === 'timeout')
   const phase = connection || state.access || review?.source_status === 'unavailable' ||
@@ -848,10 +851,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             onOpenThread={openThread} onPinLost={() => focusToolbar(true)} />
         </div>
       </section>
-      {enabled && <div data-ui data-review-occluder={status !== 'Ready' || undefined}
-        className={status === 'Ready' ? 'sr-only' :
+      {enabled && <div data-ui data-review-occluder={status !== 'Ready' || !!accessNotice || undefined}
+        className={status === 'Ready' && !accessNotice ? 'sr-only' :
           'absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-x-2 rounded-surface border border-solid border-border bg-panel px-3 text-xs text-muted shadow-lift [overflow-wrap:anywhere]'}>
         <span role="status" className="py-2">{status}</span>
+        {accessNotice && <span className="py-2">{accessNotice}</span>}
         {recoverPreview && <ReviewButton className="text-sm" onClick={() => {
           preview.reload()
           focusToolbar(true)

@@ -137,7 +137,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       base.current = undefined
       publishParticipants([])
       publish()
-      setAccess(status === 401 ? 'Sign in to open this board.' : 'This board is unavailable.')
+      setAccess(status === 401 ? 'Sign in to open this board.' : shared ? 'Board access unavailable. Ask the owner for a fresh full share link.' : 'This board is unavailable.')
       if (status === 401) sessionEnded()
     }
 

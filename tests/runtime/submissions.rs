@@ -342,6 +342,10 @@ fn private_network_submission_links_are_scoped_and_revocable() {
             .success()
     );
     let link = create();
+    assert!(link["browser_url"] == link["ip_url"]);
+    assert_eq!(link["browser_access"]["role"], "submitter");
+    assert_eq!(link["browser_access"]["submit"], true);
+    assert_eq!(link["browser_access"]["artifact_comment"], false);
     let peer_url = url::Url::parse(link["ip_url"].as_str().unwrap()).unwrap();
     let peer = peer_url.authority();
     let token = peer_url

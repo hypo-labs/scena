@@ -75,6 +75,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
   const source = board?.objects ?? empty
   const canEdit = !capture && board?.role === 'editor'
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
+  const localAuthor = !local || (board?.local_author ?? !!boardReviewHeaders(id).Authorization)
+  const authorNotice = `Canvas editing and comments are available. For HTML comments, run scena board open ${id} and open the private launcher.`
   const [request, setRequest] = useState<ForwardRequest>()
   const [areaPicker, setAreaPicker] = useState<HTMLButtonElement>()
   const [agentStatus, setAgentStatus] = useState<{ status: RequestStatus, modal?: Element | null }>()
@@ -245,8 +247,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
 
   function inspectComment(objectId: string) {
     setPicker(false)
-    if (local && !boardReviewHeaders(id, sourceMap.get(objectId)?.review ?? '').Authorization) {
-      sync.setNotice(`To comment on HTML, open this canvas with scena board open ${id}`)
+    if (local && !(reviewSnapshots[objectId]?.local_write ?? localAuthor)) {
+      sync.setNotice(authorNotice)
       return
     }
     interruptFollow()
@@ -833,7 +835,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
     '--canvas-inverse-zoom': 1 / view.zoom,
   } as CSSProperties
   const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice ||
-    (navigation.waiting ? 'Saving before opening canvas…' : sync.pending ? 'Saving…' : '')
+    (navigation.waiting ? 'Saving before opening canvas…' : sync.pending ? 'Saving…' : local && board && !localAuthor ? authorNotice : '')
   const agentReceipts = useAgentReceipts(board, !capture && (
     threads && inboxFilters.agentsOnly || !!openThread || !!openReview
   ), agentStatus)
@@ -982,7 +984,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
             },
           }}
           commentRequest={commentRequest?.id === object.id ? commentRequest.nonce : undefined}
-          onSendReview={canComment && (!local || boardReviewHeaders(id).Authorization) ? (threadId, opener, automatic) => {
+          onSendReview={canComment && localAuthor ? (threadId, opener, automatic) => {
             if (object.review) startRequest({ type: 'review-thread', thread: threadId, artifact: object.id, review: object.review },
               [object.id], opener, automatic)
           } : undefined}
@@ -1149,7 +1151,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onClose={() => setThreads(false)} />}
       {(openThread || canComment && threadTarget) && <ThreadPanel key={postKey} thread={openThread}
-        onSend={canComment && (!local || boardReviewHeaders(id).Authorization) ? (thread, opener) => {
+        onSend={canComment && localAuthor ? (thread, opener) => {
           if (requestEditor && request?.source.type === 'canvas-thread') closeRequest(request)
           else startRequest({ type: 'canvas-thread' }, [thread.id], opener)
         } : undefined}

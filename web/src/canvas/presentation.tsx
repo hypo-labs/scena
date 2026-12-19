@@ -56,7 +56,7 @@ function PlayerPreview({ object, boardId, reads, session, active, size, onNaviga
   size: { width: number, height: number }, onNavigate: (destination: string) => void, onExit: () => void,
   onSnapshot: (id: string, snapshot?: Snapshot) => void,
 }) {
-  const headers = useCallback(() => boardReviewHeaders(object.review ?? ''), [object.review])
+  const headers = useCallback(() => boardReviewHeaders(boardId, object.review ?? ''), [boardId, object.review])
   const state = useReview(() => {}, session, {
     id: boardId, review: object.review ?? '', readKey: object.review ?? '', reads, headers, shared,
     priority: active ? 'active' : 'offscreen', active, capture: false,

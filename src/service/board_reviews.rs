@@ -85,23 +85,31 @@ impl Access {
             return Err(StoreError::Forbidden);
         }
         let mut tx = app.store.access_tx().await?;
-        let placed: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
-            "SELECT EXISTS(
-                 SELECT 1 FROM board_objects WHERE board_id=$1
-                 AND json_extract(object, '$.kind')='artifact'
-                 AND json_extract(object, '$.review')=$2
-             )",
-        )
-        .bind(board)
-        .bind(review)
-        .fetch_one(&mut *tx)
-        .await?
-        .0;
+        let placed = placed_artifact(&mut tx, board, review).await?;
         if !placed {
             return Err(StoreError::NotFound);
         }
         Ok(tx)
     }
+}
+
+pub(super) async fn placed_artifact(
+    conn: &mut sqlx::AnyConnection,
+    board: &str,
+    review: &str,
+) -> Result<bool, StoreError> {
+    let placed = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+        "SELECT EXISTS(
+             SELECT 1 FROM board_objects WHERE board_id=$1
+             AND json_extract(object, '$.kind')='artifact'
+             AND json_extract(object, '$.review')=$2
+         )",
+    )
+    .bind(board)
+    .bind(review)
+    .fetch_one(conn)
+    .await?;
+    Ok(placed.0)
 }
 
 async fn create(

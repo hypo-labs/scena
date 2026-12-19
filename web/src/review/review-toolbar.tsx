@@ -8,7 +8,7 @@ import { menuItem, menuPopup } from '../ui/menu'
 import { buttonClass, Icon, IconButton } from '../ui/review-controls'
 import { ThemeOptions } from '../ui/review-theme'
 import { guest } from './guest-access'
-import { hosted, readOnly } from './use-review'
+import { hosted, localReview } from './use-review'
 import type { Snapshot } from './use-review'
 
 type ReviewToolbarProps = {
@@ -96,11 +96,11 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                 {account ? <div className="access-menu-account">
                   <strong>{account.session.user.name || account.session.user.email}</strong>
                   {role && <span>{roleLabels[role]}</span>}
-                </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : readOnly ? 'Read-only access' : 'Reviewer access'}</div>}
+                </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : 'Read-only access'}</div>}
                 {canManageAccess && <Menu.Item className={menuItem} onClick={onAccess}>Manage access</Menu.Item>}
                 <ThemeOptions />
                 <Menu.Separator className="my-1 h-px bg-border" />
-                {!account && !guest && !readOnly && !embedded?.readonly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
+                {!account && !guest && (canWrite || localReview || hosted) && !embedded?.readonly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
                 {hosted && <Menu.Item className={menuItem} onClick={() => {
                   location.href = (embedded ? '/api/reviews/' + encodeURIComponent(embedded.review) : '/api' + location.pathname) + '/export'
                 }}>Download HTML</Menu.Item>}
