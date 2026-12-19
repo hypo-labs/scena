@@ -11,3 +11,7 @@
 .canvas-property-grid label { flex-direction: column; align-items: stretch; }
 .canvas-property-grid input { width: 100%; }
 @media (any-pointer: coarse) { .canvas-property > :is(input,select) { min-height: 44px; font-size: 1rem; } .canvas-property-swatches { grid-template-columns: repeat(5, 1fr); } .canvas-property-swatches button { min-height: 36px; } }
+
+.canvas-property-color-top { display: flex; align-items: center; gap: 4px; }
+.canvas-property-color-top label { flex: 1; }
+.canvas-property-caption { display: block; font-size: .75rem; color: var(--margin-muted); margin: 8px 0 4px; }

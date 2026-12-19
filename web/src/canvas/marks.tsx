@@ -271,10 +271,12 @@ function contentHeight(element: HTMLTextAreaElement) {
 
 // One editor for notes, text and shape labels. It reports the height its
 // content needs so the object can grow while the person types.
-function TextEditor({ label, initial, fit, onSave, onCancel, onHeight }: {
+function TextEditor({ label, initial, fit, caret, sticky, onSave, onCancel, onHeight }: {
   label: string
   initial?: string
   fit?: boolean
+  caret?: number
+  sticky?: boolean
   onSave: (text: string) => void
   onCancel: () => void
   onHeight?: (height: number) => void
@@ -284,24 +286,38 @@ function TextEditor({ label, initial, fit, onSave, onCancel, onHeight }: {
   function measure() {
     const element = field.current
     if (!element) return
-    const height = contentHeight(element)
+    let height = contentHeight(element)
+    if (sticky) {
+      element.style.fontSize = ''
+      const chosen = parseFloat(getComputedStyle(element).fontSize)
+      const available = element.clientHeight
+      height = contentHeight(element)
+      if (height > available) {
+        let low = Math.min(8, chosen), high = chosen
+        for (let i = 0; i < 8; i++) { const middle = (low + high) / 2; element.style.fontSize = middle + 'px'; if (contentHeight(element) <= available) low = middle; else high = middle }
+        element.style.fontSize = low + 'px'
+        height = contentHeight(element)
+      }
+    }
     if (fit) element.style.height = height + 'px'
     onHeight?.(height)
   }
   useLayoutEffect(measure, [])
   function save(element: HTMLTextAreaElement) {
     if (done.current) return
+    if (new TextEncoder().encode(element.value).length > 16_384) { element.setCustomValidity('Text exceeds the 16 KB limit. Shorten it to save.'); element.reportValidity(); return }
     done.current = true
     onSave(element.value)
   }
-  return <textarea ref={field} data-ui aria-label={label} autoFocus maxLength={4000} spellCheck={false}
-    defaultValue={initial} onInput={measure}
+  return <textarea ref={field} data-ui aria-label={label} autoFocus maxLength={16_384} spellCheck={false}
+    defaultValue={initial} onInput={event => { event.currentTarget.setCustomValidity(''); measure() }}
     onFocus={event => {
-      const end = event.currentTarget.value.length
+      const end = Math.min(caret ?? event.currentTarget.value.length, event.currentTarget.value.length)
       event.currentTarget.setSelectionRange(end, end)
     }}
     onBlur={event => save(event.currentTarget)}
     onKeyDown={event => {
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
       if (event.key === 'Escape') {
         event.preventDefault()
         if (event.shiftKey) { done.current = true; onCancel() } else save(event.currentTarget)
@@ -342,7 +358,7 @@ export const TextCard = memo(function TextCard({ scale, object, x, y, selected, 
   staleRevision: boolean
   canEdit: boolean
   clipPath?: string
-  editor?: { onSave: (text: string) => void, onCancel: () => void, onHeight: (height: number) => void }
+  editor?: { caret?: number, onSave: (text: string) => void, onCancel: () => void, onHeight: (height: number) => void }
 }) {
   const layer = useObjectLayer(object.id)
   const note = object.kind === 'note'
@@ -353,9 +369,9 @@ export const TextCard = memo(function TextCard({ scale, object, x, y, selected, 
       ...object.font_size && { '--object-font-size': object.font_size + 'px' },
       color: object.style?.text_color ?? (!note && object.color ? markColor(object.color) : undefined),
       backgroundColor: object.style?.background ?? (note && object.color ? `color-mix(in srgb, ${object.color} 45%, #fff9e9)` : undefined) }}>
-    {editor ? <TextEditor label={note ? 'Edit sticky note' : 'Edit text'} initial={object.text}
+    {editor ? <TextEditor label={note ? 'Edit sticky note' : 'Edit text'} initial={object.text} sticky={note}
       {...editor} /> :
-      <div className="canvas-text-content" title={staleRevision ? 'Created on an earlier artifact revision' : canEdit ? 'Double-click to edit' : undefined}>{object.text || (note ? 'Sticky note' : 'Text')}</div>}
+      <NoteContent object={object} fit={note} title={staleRevision ? 'Created on an earlier artifact revision' : canEdit ? 'Double-click to edit' : undefined}/>}
     {selected && canEdit && !editor && !object.locked && <><ResizeHandle /><RotationHandle /></>}
   </article>
 })
@@ -371,7 +387,7 @@ export function shapeHeight(object: CanvasObject, content: number) {
 
 // Older or manually resized shapes may have less room than their text needs.
 // Fit their display font without changing the chosen font or persisted geometry.
-function fitLabel(element: HTMLDivElement) {
+function fitLabel(element: HTMLDivElement, floor = 12) {
   element.style.fontSize = ''
   element.style.removeProperty('--label-lines')
   element.style.removeProperty('--label-marker-size')
@@ -380,7 +396,7 @@ function fitLabel(element: HTMLDivElement) {
   if (fits()) return
 
   const chosen = parseFloat(getComputedStyle(element).fontSize)
-  const minimum = Math.min(12, chosen)
+  const minimum = Math.min(floor, chosen)
   element.style.fontSize = minimum + 'px'
   if (fits()) {
     // A bounded search minimizes layout reads, even for a very large font.
@@ -408,6 +424,12 @@ function fitLabel(element: HTMLDivElement) {
   }
 }
 
+function NoteContent({ object, fit, title }: { object: CanvasObject, fit: boolean, title?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (fit && ref.current) fitLabel(ref.current, 8) }, [object.text, object.w, object.h, object.font_size, object.style?.font, fit])
+  return <div ref={ref} className="canvas-text-content" title={title}>{object.text || (fit ? 'Sticky note' : 'Text')}</div>
+}
+
 function ShapeLabelText({ text, width, height, inset, fontSize }: {
   text: string, width: number, height: number, inset: number, fontSize?: number
 }) {
@@ -424,10 +446,11 @@ function ShapeLabelText({ text, width, height, inset, fontSize }: {
   return <div ref={field}>{text}</div>
 }
 
-export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel, onHeight, movable }: {
+export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel, onHeight, movable, caret }: {
   object: CanvasObject
   bounds: Bounds
   editing: boolean
+  caret?: number
   movable?: boolean
   clipPath?: string
   onSave: (text: string) => void
@@ -442,7 +465,7 @@ export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel
     style={{ zIndex: layer, left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath, padding, ...textStyle(object),
       ...object.font_size && { '--object-font-size': object.font_size + 'px' },
       color: object.style?.text_color ?? (object.color ? markColor(object.color) : undefined) }}>
-    {editing ? <TextEditor fit label="Edit shape label" initial={object.text}
+    {editing ? <TextEditor fit label="Edit shape label" initial={object.text} caret={caret}
       onSave={onSave} onCancel={onCancel} onHeight={onHeight} /> :
       <ShapeLabelText text={object.text ?? ''} width={bounds.w} height={bounds.h} inset={inset} fontSize={object.font_size} />}
   </div>

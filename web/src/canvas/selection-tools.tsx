@@ -2,6 +2,7 @@ import { Popover } from '@base-ui/react/popover'
 import { useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
+import { useCanvasLanguage } from './canvas-language'
 import { CommandButton } from './canvas-dock'
 import type { Command, CommandControls } from './tools'
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
@@ -9,9 +10,9 @@ import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizonta
   ChevronDown, SquareDashed, Star, BookOpenText } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import { movingObjects } from './structure'
-import { visibleBounds } from './geometry'
+import { alignObjects, arrangementCount } from './arrangement'
 import type { CanvasObject } from './model'
-import { AppearanceInspector, GeometryInspector } from './appearance-inspector'
+import { AppearanceInspector, ColorField, GeometryInspector } from './appearance-inspector'
 
 const widths = [[1, 'Thin'], [2.5, 'Medium'], [5, 'Thick']] as const
 
@@ -56,23 +57,12 @@ export function SelectionTools({ ids, objects, update, coverLocked, section }: {
   const strokes = marks.filter(item => item.kind !== 'draw')
   const text = colored.filter(item => item.kind === 'text' || item.kind === 'note')
   const representative = colored[0]
+  const samples = [...objects.values()].flatMap(item => [item.color, item.style?.background, item.style?.text_color].filter((value): value is string => !!value))
   const stroke = marks[0]?.stroke ?? 2.5
   const fontSize = text[0]?.font_size ?? 18
   const fill = shapes[0]?.filled ?? false
   const dashed = strokes[0]?.dashed ?? false
-  const alignable = roots.length > 1 && roots.every(item => !item.group && !item.from && !item.to && item.kind !== 'thread')
-
-  function align(axis: 'x' | 'y', fraction: number) {
-    const size = axis === 'x' ? 'w' : 'h'
-    const boxes = roots.map(item => visibleBounds(item, objects))
-    const lower = Math.min(...boxes.map(box => box[axis]))
-    const upper = Math.max(...boxes.map(box => box[axis] + box[size]))
-    const target = lower + (upper - lower) * fraction
-    update(roots.map((item, i) => {
-      const bounds = boxes[i]!
-      return { ...item, [axis]: item[axis] + target - bounds[axis] - bounds[size] * fraction }
-    }))
-  }
+  const alignable = arrangementCount(ids, objects) > 1
 
   if (section === 'arrange') return <>
     <GeometryInspector items={roots} objects={objects} update={update}/>
@@ -80,7 +70,7 @@ export function SelectionTools({ ids, objects, update, coverLocked, section }: {
       <h3>Alignment</h3>
       <div className="canvas-inspector-options">
         {axes.map(([axis, fraction, label, Icon]) => <button className={buttonClass} key={label} type="button" aria-label={label}
-          title={label} onClick={() => align(axis, fraction)}><Icon /></button>)}
+          title={label} onClick={() => update(alignObjects(ids, objects, axis, fraction))}><Icon /></button>)}
       </div>
     </div>}
   </>
@@ -92,11 +82,7 @@ export function SelectionTools({ ids, objects, update, coverLocked, section }: {
         if (!artifact.cover) changes.push({ ...artifact, cover: true })
         update(changes)
       }}><Star fill={artifact.cover ? 'currentColor' : 'none'} /><span>{coverLabel}</span></button>}
-    {representative && <label className="canvas-inspector-field" title="Color"><span>Color</span><span className="canvas-color">
-      <input type="color" aria-label={representative.kind === 'note' ? 'Sticky note color' : 'Color'}
-        value={representative.color ?? (representative.kind === 'note' ? '#ffcf4a' : '#593628')}
-        onChange={event => update(colored.map(item => ({ ...item, color: event.target.value })))} /></span>
-    </label>}
+    {representative && <section className="canvas-inspector-section"><h3>{representative.kind === 'note' ? 'Sticky note' : 'Ink'}</h3><ColorField samples={samples} name={representative.kind === 'note' ? 'Sticky note' : 'Stroke'} inputName={representative.kind === 'note' ? 'Sticky note color' : 'Color'} value={colored.every(item => item.color === representative.color) ? representative.color ?? (representative.kind === 'note' ? '#ffcf4a' : '#593628') : undefined} change={value => update(colored.map(item => ({ ...item, color: value })))} /></section>}
     {!!marks.length && <label className="canvas-inspector-field" title={`Stroke width · ${widths.find(([n]) => n === stroke)?.[1] ?? stroke}`}>
       <span>Stroke width</span><span className="canvas-style-choice"><svg aria-hidden="true" width="18" height="10" viewBox="0 0 18 10">
         <path d="M3 5H15" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" />
@@ -119,13 +105,14 @@ export function SelectionTools({ ids, objects, update, coverLocked, section }: {
       onClick={() => update(shapes.map(item => ({ ...item, filled: !fill })))}><PaintBucket /><span>Fill shape</span></button>}
     {!!strokes.length && <button className={buttonClass} type="button" aria-label="Dashed stroke" title="Dashed stroke" aria-pressed={dashed}
       onClick={() => update(strokes.map(item => ({ ...item, dashed: !dashed })))}><SquareDashed /><span>Dashed stroke</span></button>}
-    <AppearanceInspector items={items} update={update}/>
+    <AppearanceInspector items={items} update={update} samples={samples}/>
   </>
 }
 
-export function SelectionInspector({ section, close, controls, children }: {
-  section: 'style' | 'arrange', close: () => void, controls: CommandControls, children: ReactNode
+export function SelectionInspector({ section, close, controls, children, creation }: {
+  section: 'style' | 'arrange', close: () => void, controls: CommandControls, children: ReactNode, creation?: boolean
 }) {
+  const { t, dir } = useCanvasLanguage()
   const panel = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const viewport = window.visualViewport
@@ -140,13 +127,13 @@ export function SelectionInspector({ section, close, controls, children }: {
     return () => { viewport.removeEventListener('resize', resize); viewport.removeEventListener('scroll', resize) }
   }, [])
   const arrange: Command[] = ['group', 'ungroup', 'wrap', 'rename', 'objectLink', 'duplicate', 'delete']
-  return <section ref={panel} className="canvas-panel canvas-inspector" aria-label="Selection inspector">
+  return <section ref={panel} className="canvas-panel canvas-inspector" aria-label={t(creation ? "Next drawing style" : "Selection inspector")} dir={dir}>
     <header>
-      <div role="group" aria-label="Inspector section">
-        <CommandButton id="style" controls={controls} label />
-        <CommandButton id="arrange" controls={controls} label />
+      <div role="group" aria-label={t("Inspector section")}>
+        {creation ? <CommandButton id="styleNext" controls={controls} label /> : <><CommandButton id="style" controls={controls} label />
+        <CommandButton id="arrange" controls={controls} label /></>}
       </div>
-      <button type="button" aria-label="Close inspector" className={buttonClass} onClick={close}><X aria-hidden="true" /></button>
+      <button type="button" aria-label={t("Close inspector")} className={buttonClass} onClick={close}><X aria-hidden="true" /></button>
     </header>
     <div className="canvas-inspector-body">
       {children}

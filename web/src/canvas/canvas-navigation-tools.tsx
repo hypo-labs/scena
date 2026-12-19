@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { ChevronDown, ChevronUp, Maximize, X } from 'lucide-react'
+import { setCanvasLanguage, useCanvasLanguage } from './canvas-language'
+import type { CanvasLanguage } from './canvas-language'
 import { buttonClass, PanelSearch } from '../ui/review-controls'
 import { clippedBounds, zoomAt } from './geometry'
 import type { Bounds, Camera, CanvasObject, Point } from './model'
@@ -16,12 +18,13 @@ export type ViewPreferences = {
   binding: boolean
   selection: 'overlap' | 'contain'
   wheel: 'zoom' | 'pan'
+  keymap: 'scena' | 'excalidraw'
 }
 
 const defaults: ViewPreferences = {
   grid: true, gridSize: 24, snap: false, snapSize: 24,
   align: false, midpoints: false, equalGaps: false, binding: true,
-  selection: 'overlap', wheel: 'zoom',
+  selection: 'overlap', wheel: 'zoom', keymap: 'scena',
 }
 
 const steps = [8, 12, 16, 24, 32, 48, 64, 96]
@@ -38,6 +41,7 @@ export function useCanvasViewPreferences(board: string) {
       if (steps.includes(saved.snapSize)) valid.snapSize = saved.snapSize
       if (saved.selection === 'contain') valid.selection = 'contain'
       if (saved.wheel === 'pan') valid.wheel = 'pan'
+      if (saved.keymap === 'excalidraw') valid.keymap = 'excalidraw'
       return valid
     } catch { return defaults }
   })
@@ -52,6 +56,7 @@ export function useCanvasViewPreferences(board: string) {
 }
 
 export function ViewPanel({ label, close, children }: { label: string, close: () => void, children: ReactNode }) {
+  const { t, dir } = useCanvasLanguage()
   const panel = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const viewport = window.visualViewport
@@ -65,10 +70,10 @@ export function ViewPanel({ label, close, children }: { label: string, close: ()
     viewport.addEventListener('scroll', update)
     return () => { viewport.removeEventListener('resize', update); viewport.removeEventListener('scroll', update) }
   }, [])
-  return <section ref={panel} className="canvas-panel canvas-view-panel" aria-label={label} onKeyDown={event => {
+  return <section ref={panel} className="canvas-panel canvas-view-panel" dir={dir} aria-label={t(label)} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() }
   }}>
-    <header><h2>{label}</h2><button type="button" className={buttonClass} aria-label={'Close ' + label.toLowerCase()}
+    <header><h2>{t(label)}</h2><button type="button" className={buttonClass} aria-label={'Close ' + label.toLowerCase()}
       onClick={close}><X aria-hidden="true" /></button></header>
     <div className="canvas-view-content">{children}</div>
   </section>
@@ -78,12 +83,13 @@ export function ViewSettings({ settings, update, count, dimensions, background, 
   settings: ViewPreferences, update: (change: Partial<ViewPreferences>) => void, count: number, dimensions: Bounds,
   background: string, setBackground?: (color: string) => void,
 }) {
+  const { t, locale } = useCanvasLanguage()
   const toggles = [
     ['grid', 'Show grid'], ['snap', 'Snap to grid'], ['align', 'Align objects to edges'],
     ['midpoints', 'Align object centers'], ['equalGaps', 'Snap to equal gaps'], ['binding', 'Bind arrows to objects'],
   ] as const
   function step(name: 'gridSize' | 'snapSize', label: string) {
-    return <label className="canvas-view-field"><span>{label}</span><select aria-label={label} value={settings[name]}
+    return <label className="canvas-view-field"><span>{t(label)}</span><select aria-label={t(label)} value={settings[name]}
       onChange={event => update({ [name]: Number(event.target.value) })}>
       {steps.map(value => <option key={value} value={value}>{value} px</option>)}
     </select></label>
@@ -91,25 +97,27 @@ export function ViewSettings({ settings, update, count, dimensions, background, 
   return <>
     <div className="canvas-view-settings">
       {toggles.map(([name, label]) => <label key={name} className="canvas-view-check">
-        <input type="checkbox" checked={settings[name]} onChange={event => update({ [name]: event.target.checked })} />{label}
+        <input type="checkbox" checked={settings[name]} onChange={event => update({ [name]: event.target.checked })} />{t(label)}
       </label>)}
       {step('gridSize', 'Grid spacing')}
       {step('snapSize', 'Snap step')}
-      <label className="canvas-view-field"><span>Board background</span>
-        <input type="color" aria-label="Canvas background" value={background || '#faf9f6'} disabled={!setBackground}
+      <label className="canvas-view-field"><span>{t("Board background")}</span>
+        <input type="color" aria-label={t("Canvas background")} value={background || '#faf9f6'} disabled={!setBackground}
           onChange={event => setBackground?.(event.target.value)} />
       </label>
-      <button type="button" className={buttonClass} disabled={!setBackground || !background} onClick={() => setBackground?.('')}>Use theme background</button>
-      <label className="canvas-view-field"><span>Marquee selection</span>
-        <select value={settings.selection} aria-label="Marquee selection" onChange={event => update({ selection: event.target.value as ViewPreferences['selection'] })}>
-          <option value="overlap">Overlap</option><option value="contain">Contain</option>
+      <button type="button" className={buttonClass} disabled={!setBackground || !background} onClick={() => setBackground?.('')}>{t("Use theme background")}</button>
+      <label className="canvas-view-field"><span>{t("Marquee selection")}</span>
+        <select value={settings.selection} aria-label={t("Marquee selection")} onChange={event => update({ selection: event.target.value as ViewPreferences['selection'] })}>
+          <option value="overlap">{t("Overlap")}</option><option value="contain">{t("Contain")}</option>
         </select>
       </label>
-      <label className="canvas-view-field"><span>Mouse wheel</span>
-        <select value={settings.wheel} aria-label="Mouse wheel" onChange={event => update({ wheel: event.target.value as ViewPreferences['wheel'] })}>
-          <option value="zoom">Zoom</option><option value="pan">Pan</option>
+      <label className="canvas-view-field"><span>{t("Mouse wheel")}</span>
+        <select value={settings.wheel} aria-label={t("Mouse wheel")} onChange={event => update({ wheel: event.target.value as ViewPreferences['wheel'] })}>
+          <option value="zoom">{t("Zoom")}</option><option value="pan">{t("Pan")}</option>
         </select>
       </label>
+      <label className="canvas-view-field"><span>{t("Keyboard shortcuts")}</span><select aria-label={t("Keyboard layout")} value={settings.keymap} onChange={event => update({ keymap: event.target.value as ViewPreferences['keymap'] })}><option value="scena">Scena (0 fits)</option><option value="excalidraw">Excalidraw (0 erases)</option></select></label>
+      <label className="canvas-view-field"><span>{t('Language')}</span><select aria-label={t('Language')} value={locale} onChange={event => setCanvasLanguage(event.target.value as CanvasLanguage)}><option value="en">English</option><option value="pt-BR">Português (Brasil)</option><option value="es">Español</option><option value="ar">العربية</option></select></label>
     </div>
     <div className="canvas-view-stats">
       <span>{count} {count === 1 ? 'object' : 'objects'}</span>

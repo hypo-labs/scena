@@ -45,7 +45,7 @@ test('shows the toolbar beside new objects and follows drag, zoom and pan', asyn
     await stroke.selectOption('1')
     await expect(inspector.locator('svg[viewBox="0 0 18 10"] path')).toHaveAttribute('stroke-width', '1')
     await stroke.selectOption('2.5')
-    await expect(inspector.getByLabel('Color')).toBeVisible()
+    await expect(inspector.getByLabel('Color', { exact: true })).toBeVisible()
     await inspector.getByRole('button', { name: 'Close inspector' }).click()
     const comment = toolbar.getByRole('button', { name: 'Comment on selection' })
     await expect(comment).toHaveAttribute('title', 'Comment on selection')

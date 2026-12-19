@@ -49,6 +49,7 @@ type Gesture = {
 type GestureOptions = {
   camera: Camera
   snapSettings: ViewPreferences
+  bucketColor?: string
   setCamera: (camera: Camera) => void
   objects: Map<string, CanvasObject>
   selection: string[]
@@ -58,7 +59,7 @@ type GestureOptions = {
   canComment: boolean
   space: boolean
   panWithFinger: boolean
-  addText: (kind: 'note' | 'text', point: Point, attachment?: Attachment) => void
+  addText: (kind: 'note' | 'text', point: Point, attachment?: Attachment, size?: Pick<Bounds, 'w' | 'h'>) => void
   addThread: (point: Point, object?: CanvasObject) => void
   moveThread: (object: CanvasObject, position: Point) => void
   commit: (objects: CanvasObject[]) => void
@@ -67,7 +68,7 @@ type GestureOptions = {
   interrupt: () => void
   revision: (id: string) => string | undefined
   conflict: () => void
-  activate: (object: CanvasObject) => void
+  activate: (object: CanvasObject, caret?: number) => void
   created: (tool: Tool) => void
 }
 
@@ -375,7 +376,7 @@ function dragThreshold(pointerType: string) {
 
 export function useCanvasGestures(options: GestureOptions) {
   const { camera, setCamera, objects, selection, setSelection, tool, canEdit, canComment,
-    space, snapSettings, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, activate, created } = options
+    space, snapSettings, bucketColor, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, activate, created } = options
   const gesture = useRef<Gesture>(undefined)
   const lastClick = useRef<{ id?: string, at: number, point: Point, pointerType: string }>(undefined)
   const pendingLine = useRef<{ ink: Extract<Gesture, { kind: 'ink' }>, at: number, screen: Point }>(undefined)
@@ -627,7 +628,8 @@ export function useCanvasGestures(options: GestureOptions) {
     const wasMoved = active.moved
     active.moved ||= distance(point, active.screenStart) > dragThreshold(active.pointerType)
     if (!active.moved && active.kind !== 'ink' && active.kind !== 'erase') return
-    if (active.kind === 'add-text' || active.kind === 'add-thread' || active.kind === 'pick' || active.kind === 'connection-click' || active.kind === 'bucket') return
+    if (active.kind === 'add-text') { if (active.moved) setMarquee(rectFrom(active.start, world)); return }
+    if (active.kind === 'add-thread' || active.kind === 'pick' || active.kind === 'connection-click' || active.kind === 'bucket') return
     setDragging(true)
     switch (active.kind) {
       case 'pan':
@@ -805,8 +807,11 @@ export function useCanvasGestures(options: GestureOptions) {
       if (previous && previous.pointerType === active.pointerType && previous.id === id &&
           at - previous.at < 475 && distance(point, previous.point) < (touch ? 12 : 7)) {
         lastClick.current = undefined
-        if (object) activate(object)
-        else if (canEdit && tool === 'select') addText('text', active.start)
+        if (object) {
+          const range = document.caretRangeFromPoint?.(event.clientX, event.clientY)
+          const text = range?.startContainer.parentElement?.closest('.canvas-text-content, .canvas-shape-label')
+          activate(object, text && range ? range.startOffset : undefined)
+        } else if (canEdit && tool === 'select') addText('text', active.start)
       } else lastClick.current = { id, at, point, pointerType: active.pointerType }
     } else lastClick.current = undefined
     if (active.kind === 'transform-selection') {
@@ -825,6 +830,7 @@ export function useCanvasGestures(options: GestureOptions) {
             for (const item of changes) all.set(item.id, item)
             commit(reparentMoved(changes, all))
             setSelection(active.duplicate.selection)
+            if (active.duplicate.selection.length === 1) { const copy = changes.find(item => item.id === active.duplicate!.selection[0]); if (copy && (copy.kind === 'text' || copy.kind === 'note')) activate(copy) }
           } else conflict()
           clearGesture()
           return
@@ -846,7 +852,7 @@ export function useCanvasGestures(options: GestureOptions) {
       }
     } else if (active.kind === 'bucket') {
       if (!active.moved) {
-        const fill = bucketFill(end, objects, camera.zoom)
+        const fill = bucketFill(end, objects, camera.zoom, bucketColor)
         if (fill) { commit([fill]); setSelection([fill.id]); created('bucket') }
       }
     } else if (active.kind === 'label-position') {
@@ -894,6 +900,7 @@ export function useCanvasGestures(options: GestureOptions) {
       if (current) activate(current)
     } else if (active.kind === 'add-text') {
       if (!active.moved) addText(active.tool, active.start, active.attachment)
+      else { const bounds = rectFrom(active.start, end); addText(active.tool, bounds, active.attachment, { w: Math.max(40, bounds.w), h: Math.max(40, bounds.h) }) }
     } else if (active.kind === 'add-thread') {
       if (!active.moved) addThread(active.start, active.object)
     } else if ((active.kind === 'marquee' || active.kind === 'lasso') && active.moved) {

@@ -1,7 +1,7 @@
 import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
   Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
-  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FileCode2, Bot, ClipboardCopy, ClipboardPaste, BoxSelect, Unlink,
+  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FileCode2, Bot, ClipboardCopy, ClipboardPaste, BoxSelect, Unlink, FlipHorizontal2, FlipVertical2, LockOpen, AlignHorizontalJustifyStart, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyEnd, MoveHorizontal, MoveVertical, ArrowUpToLine, ArrowDownToLine,
   Lasso, Map, Grid2X2, Magnet, Settings2, ScanEye, Eye, EyeOff, Keyboard, List,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -51,6 +51,21 @@ export const commands = {
   flowRight: { label: 'Create node right', icon: ArrowRight, shortcuts: ['Mod+ArrowRight'], permission: 'edit' },
   flowUp: { label: 'Create node above', icon: ArrowUp, shortcuts: ['Mod+ArrowUp'], permission: 'edit' },
   flowDown: { label: 'Create node below', icon: ArrowDown, shortcuts: ['Mod+ArrowDown'], permission: 'edit' },
+  toggleLock: { label: 'Lock or unlock selection', icon: LockOpen, shortcuts: ['Mod+Shift+L'], permission: 'edit' },
+  flipHorizontal: { label: 'Flip horizontal', icon: FlipHorizontal2, shortcuts: ['Shift+H'], permission: 'edit' },
+  flipVertical: { label: 'Flip vertical', icon: FlipVertical2, shortcuts: ['Shift+V'], permission: 'edit' },
+  sendBackward: { label: 'Send backward', icon: ArrowDown, shortcuts: ['Mod+['], permission: 'edit' },
+  bringForward: { label: 'Bring forward', icon: ArrowUp, shortcuts: ['Mod+]'], permission: 'edit' },
+  sendBack: { label: 'Send to back', icon: ArrowDownToLine, shortcuts: ['Mod+Shift+[', 'Mod+Shift+BracketLeft'], permission: 'edit' },
+  bringFront: { label: 'Bring to front', icon: ArrowUpToLine, shortcuts: ['Mod+Shift+]', 'Mod+Shift+BracketRight'], permission: 'edit' },
+  alignLeft: { label: 'Align left', icon: AlignHorizontalJustifyStart, shortcuts: ['Mod+Shift+ArrowLeft'], permission: 'edit' },
+  alignRight: { label: 'Align right', icon: AlignHorizontalJustifyEnd, shortcuts: ['Mod+Shift+ArrowRight'], permission: 'edit' },
+  alignTop: { label: 'Align top', icon: AlignVerticalJustifyStart, shortcuts: ['Mod+Shift+ArrowUp'], permission: 'edit' },
+  alignBottom: { label: 'Align bottom', icon: AlignVerticalJustifyEnd, shortcuts: ['Mod+Shift+ArrowDown'], permission: 'edit' },
+  distributeHorizontal: { label: 'Distribute horizontally', icon: MoveHorizontal, shortcuts: ['Alt+H'], permission: 'edit' },
+  distributeVertical: { label: 'Distribute vertically', icon: MoveVertical, shortcuts: ['Alt+V'], permission: 'edit' },
+  wrapText: { label: 'Wrap or unwrap text', icon: Square, shortcuts: ['W'], permission: 'edit' },
+  autoResizeText: { label: 'Toggle automatic text sizing', icon: Type, shortcuts: ['Alt+W'], permission: 'edit' },
   addSlide: { label: 'Add slide', icon: Frame, shortcuts: ['Alt+A'], permission: 'edit' },
   selectFrameContents: { label: 'Select frame contents', icon: BoxSelect, permission: 'view' },
   releaseFrameContents: { label: 'Remove contents from frame', icon: Unlink, permission: 'edit' },
@@ -76,6 +91,7 @@ export const commands = {
   commentArea: { label: 'Comment area', icon: MessageSquarePlus, permission: 'comment' },
   lockTool: { label: 'Keep tool selected', icon: Lock, permission: 'edit' },
   finger: { label: 'Pan with finger', icon: Pointer, permission: 'edit' },
+  styleNext: { label: 'Next drawing style', icon: PaintBucket, permission: 'edit' },
   style: { label: 'Style', icon: PaintBucket, permission: 'edit' },
   arrange: { label: 'Arrange', icon: Layers, permission: 'edit' },
   palette: { label: 'Command palette', icon: Search, shortcuts: ['Mod+/', 'Mod+Shift+P'], permission: 'view' },
@@ -116,8 +132,9 @@ export function shortcutLabel(id: Command) {
   const { shortcuts } = commands[id] as CommandDefinition
   return shortcuts?.[0]?.replace('Mod', /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl').replace('Digit', '')
 }
-export function commandForKey(event: KeyboardEvent) {
+export function commandForKey(event: KeyboardEvent, keymap: 'scena' | 'excalidraw' = 'scena') {
   const mod = event.ctrlKey || event.metaKey
+  if (keymap === 'excalidraw' && event.key === '0' && !mod && !event.altKey && !event.shiftKey) return 'eraser'
   const prefix = (mod ? 'Mod+' : '') + (event.altKey ? 'Alt+' : '')
   const key = event.key.length === 1 ? event.key.toUpperCase() : event.key
   const chord = prefix + (event.shiftKey && key !== '+' && key !== '?' ? 'Shift+' : '') + key

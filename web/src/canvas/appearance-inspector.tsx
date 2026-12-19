@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, FlipHorizontal2, FlipVertical2, Lock, LockOpen, MoveHorizontal, MoveVertical, RotateCcw } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, FlipHorizontal2, FlipVertical2, Lock, LockOpen, MoveHorizontal, MoveVertical, RotateCcw, Pipette, Star } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import { convertShape, isGeometric } from './shape-actions'
 import type { GeometricKind } from './shape-actions'
-import { layerOrder, visibleBounds, worldBounds } from './geometry'
+import { worldBounds } from './geometry'
+import { distributeObjects, flipObjects, reorderLayers } from './arrangement'
 import { arrowheads } from './model'
 import type { CanvasObject, ObjectStyle } from './model'
 import './appearance-inspector.css'
@@ -42,20 +43,43 @@ function NumberField({ label, value, min = -10_000_000, max = 10_000_000, step =
       if (event.key === 'Escape') { event.preventDefault(); cancelled.current = true; setDraft(value === undefined ? '' : String(value)); event.currentTarget.blur() }
     }}/></label>
 }
-function BackgroundField({ value, change, name = 'Background' }: { value?: string, change: (value: string) => void, name?: string }) {
+const favoriteKey = 'scena.canvas.favorite-colors'
+const validHex = /^(?:transparent|#[a-f0-9]{3}|#[a-f0-9]{4}|#[a-f0-9]{6}|#[a-f0-9]{8})$/i
+function favoriteColors() {
+  try { const values: unknown = JSON.parse(localStorage.getItem(favoriteKey) ?? '[]'); return Array.isArray(values) ? values.filter((value): value is string => typeof value === 'string' && validHex.test(value)).slice(0, 24) : [] } catch { return [] }
+}
+export function ColorField({ value, change, name = 'Background', samples = [], inputName }: { value?: string, change: (value: string) => void, name?: string, samples?: string[], inputName?: string }) {
   const [draft, setDraft] = useState(value ?? '')
+  const [favorites, setFavorites] = useState(favoriteColors)
+  const [error, setError] = useState('')
   useEffect(() => setDraft(value ?? ''), [value])
+  useEffect(() => { const update = () => setFavorites(favoriteColors()); window.addEventListener('scena-color-favorites', update); return () => window.removeEventListener('scena-color-favorites', update) }, [])
   const color = value?.match(/^#[a-f\d]{6}$/i) ? value : '#ffcf4a'
-  return <div className="canvas-property-color"><label className="canvas-property"><span>{name}</span><input aria-label={name + " color"} type="color" value={color} onChange={event => change(event.target.value)} /></label>
-    <div className="canvas-property-swatches">{['transparent', ...palette].map(item => <button type="button" key={item} aria-label={`${name} ${item}`} title={item} aria-pressed={item === value} style={{ background: item }} data-transparent={item === 'transparent' || undefined} onClick={() => change(item)} />)}</div>
-    <label className="canvas-property"><span>Hex / alpha</span><input aria-label={name + " hex with alpha"} value={draft} placeholder="Mixed" onChange={event => setDraft(event.target.value)} onBlur={() => {
-      if (/^(?:transparent|#[a-f0-9]{3}|#[a-f0-9]{4}|#[a-f0-9]{6}|#[a-f0-9]{8})$/i.test(draft)) change(draft)
+  const EyeDropper = (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper
+  function favorite() {
+    if (!value || !validHex.test(value)) return
+    const next = favorites.includes(value) ? favorites.filter(item => item !== value) : [value, ...favorites].slice(0, 24)
+    setFavorites(next)
+    try { localStorage.setItem(favoriteKey, JSON.stringify(next)); window.dispatchEvent(new Event('scena-color-favorites')) } catch { /* Session preference. */ }
+  }
+  function swatches(items: string[]) {
+    return <div className="canvas-property-swatches">{items.map(item => <button type="button" key={item} aria-label={`${name} ${item}`} title={item} aria-pressed={item === value} style={{ background: item }} data-transparent={item === 'transparent' || undefined} onClick={() => change(item)} />)}</div>
+  }
+  const boardColors = [...new Set(samples.filter(item => validHex.test(item) && !palette.includes(item) && !favorites.includes(item) && item !== 'transparent'))].slice(0, 18)
+  return <div className="canvas-property-color"><div className="canvas-property-color-top"><label className="canvas-property"><span>{name}</span><input aria-label={inputName ?? name + ' color'} type="color" value={color} onChange={event => change(event.target.value)} /></label>
+    <button type="button" className={buttonClass} aria-label={`Favorite ${name.toLowerCase()} color`} title="Favorite color" aria-pressed={!!value && favorites.includes(value)} disabled={!value || !validHex.test(value)} onClick={favorite}><Star fill={value && favorites.includes(value) ? 'currentColor' : 'none'} /></button>
+    {EyeDropper && <button type="button" className={buttonClass} aria-label={`Pick ${name.toLowerCase()} color from screen`} title="Eyedropper" onClick={() => { setError(''); void new EyeDropper().open().then(result => change(result.sRGBHex)).catch(error => { if (error?.name !== 'AbortError') setError('Eyedropper unavailable.') }) }}><Pipette/></button>}</div>
+    {swatches(['transparent', ...palette])}
+    {!!favorites.length && <><span className="canvas-property-caption">Favorites</span>{swatches(favorites.filter(value => !palette.includes(value) && value !== 'transparent'))}</>}
+    {!!boardColors.length && <><span className="canvas-property-caption">On this canvas</span>{swatches(boardColors)}</>}
+    <label className="canvas-property"><span>Hex / alpha</span><input aria-label={name + ' hex with alpha'} value={draft} placeholder="Mixed" onChange={event => setDraft(event.target.value)} onBlur={() => {
+      if (validHex.test(draft)) change(draft)
       else setDraft(value ?? '')
-    }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}/></label>
+    }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}/></label>{error && <p role="status">{error}</p>}
   </div>
 }
 
-export function AppearanceInspector({ items, update }: { items: CanvasObject[], update: (put: CanvasObject[]) => void }) {
+export function AppearanceInspector({ items, update, samples }: { items: CanvasObject[], samples: string[], update: (put: CanvasObject[]) => void }) {
   const colored = items.filter(item => !item.locked && styles.includes(item.kind))
   const filled = colored.filter(item => shapes.includes(item.kind) || item.closed)
   const marks = colored.filter(item => item.kind !== 'text' && item.kind !== 'note')
@@ -71,7 +95,7 @@ export function AppearanceInspector({ items, update }: { items: CanvasObject[], 
   return <>
     {!!geometric.length && <section className="canvas-inspector-section"><h3>Shape</h3><SelectField label="Shape type" value={equalValue(geometric, item => item.kind)} options={[["rect", "Rectangle"], ["ellipse", "Ellipse"], ["diamond", "Diamond"]]} change={value => update(geometric.map(item => convertShape(item, value as GeometricKind)))}/></section>}
     {!!filled.length && <section className="canvas-inspector-section"><h3>Fill</h3>
-      <BackgroundField value={equalValue(filled, item => item.style?.background ?? (item.filled ? item.color ?? '#593628' : item.kind === 'note' ? item.color ?? '#ffcf4a' : 'transparent'))} change={value => setStyle(filled, 'background', value)}/>
+      <ColorField samples={samples} value={equalValue(filled, item => item.style?.background ?? (item.filled ? item.color ?? '#593628' : item.kind === 'note' ? item.color ?? '#ffcf4a' : 'transparent'))} change={value => setStyle(filled, 'background', value)}/>
       <SelectField label="Fill pattern" value={equalValue(filled, item => item.style?.fill ?? 'solid')}
         options={[["solid", "Solid"], ["hachure", "Hachure"], ["cross-hatch", "Cross hatch"], ["zigzag", "Zigzag"]]} change={value => setStyle(filled, 'fill', value as ObjectStyle['fill'])}/>
     </section>}
@@ -90,7 +114,7 @@ export function AppearanceInspector({ items, update }: { items: CanvasObject[], 
       <NumberField label="Label position (%)" value={equalValue(arrows, item => (item.style?.label_position ?? .5) * 100)} min={0} max={100} change={value => setStyle(arrows, 'label_position', value / 100)}/>
     </section>}
     {!!text.length && <section className="canvas-inspector-section"><h3>Typography</h3>
-      <BackgroundField name="Text" value={equalValue(text, item => item.style?.text_color ?? item.color ?? '#593628')} change={value => setStyle(text, 'text_color', value)}/>
+      <ColorField samples={samples} name="Text" value={equalValue(text, item => item.style?.text_color ?? item.color ?? '#593628')} change={value => setStyle(text, 'text_color', value)}/>
       <SelectField label="Font family" value={equalValue(text, item => item.style?.font ?? 'sans')} options={[["hand", "Handwriting"], ["sans", "Sans serif"], ["serif", "Serif"], ["mono", "Monospace"]]} change={value => setStyle(text, 'font', value as ObjectStyle['font'])}/>
       <NumberField label="Text size" value={equalValue(text, item => item.font_size ?? 18)} min={8} max={128} change={value => update(text.map(item => ({ ...item, font_size: Math.round(value) })))}/>
       <SelectField label="Text alignment" value={equalValue(text, item => item.style?.align ?? (item.kind === 'text' ? 'left' : 'center'))} options={[["left", "Left"], ["center", "Center"], ["right", "Right"]]} change={value => setStyle(text, 'align', value as ObjectStyle['align'])}/>
@@ -110,30 +134,7 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
   const image = single?.kind === 'image' ? single : undefined
   const ellipse = single?.kind === 'ellipse' ? single : undefined
   const [aspect, setAspect] = useState(true)
-  const selected = new Set(movable.map(item => item.id))
-  function layer(direction: 'front' | 'back' | 'raise' | 'lower') {
-    const ordered = [...objects.values()].filter(item => !['frame', 'thread'].includes(item.kind)).sort(layerOrder)
-    if (direction === 'front' || direction === 'back') {
-      const moving = ordered.filter(item => selected.has(item.id)), rest = ordered.filter(item => !selected.has(item.id))
-      ordered.splice(0, ordered.length, ...(direction === 'front' ? [...rest, ...moving] : [...moving, ...rest]))
-    } else {
-      const reverse = direction === 'raise'
-      for (let i = reverse ? ordered.length - 2 : 1; reverse ? i >= 0 : i < ordered.length; i += reverse ? -1 : 1) {
-        const target = i + (reverse ? 1 : -1)
-        if (selected.has(ordered[i]!.id) && !selected.has(ordered[target]!.id)) [ordered[i], ordered[target]] = [ordered[target]!, ordered[i]!]
-      }
-    }
-    update(ordered.flatMap((item, i) => item.layer === i ? [] : [{ ...item, layer: i }]))
-  }
-  function distribute(axis: 'x' | 'y') {
-    const size = axis === 'x' ? 'w' : 'h'
-    const order = movable.map(item => ({ item, bounds: visibleBounds(item, objects) })).sort((a, b) => a.bounds[axis] - b.bounds[axis])
-    const end = order.at(-1)!.bounds[axis] + order.at(-1)!.bounds[size]
-    const gap = (end - order[0]!.bounds[axis] - order.reduce((sum, entry) => sum + entry.bounds[size], 0)) / (order.length - 1)
-    let index = order[0]!.bounds[axis]
-    const next = order.map(({ item, bounds }) => { const delta = index - bounds[axis]; index += bounds[size] + gap; return { ...item, [axis]: item[axis] + delta } })
-    update(next)
-  }
+  const ids = all.map(item => item.id)
   function dimension(item: CanvasObject, axis: 'w' | 'h', value: number) {
     const other = axis === 'w' ? 'h' : 'w'
     const next = { ...item, [axis]: value, [other]: aspect && item[axis] > 0 ? item[other] * value / item[axis] : item[other] }
@@ -151,9 +152,9 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
     </section>}
     {!!all.length && <section className="canvas-inspector-section"><h3>Object</h3><div className="canvas-inspector-options">
       <button className={buttonClass} aria-label={all.every(item => item.locked) ? 'Unlock objects' : 'Lock objects'} title={all.every(item => item.locked) ? 'Unlock objects' : 'Lock objects'} onClick={() => update(all.map(item => ({ ...item, locked: !all.every(entry => entry.locked) })))}>{all.every(item => item.locked) ? <LockOpen/> : <Lock/>}</button>
-      {!!transformable.length && <><button className={buttonClass} aria-label="Flip horizontal" title="Flip horizontal" onClick={() => update(transformable.map(item => ({ ...item, flip_x: !item.flip_x })))}><FlipHorizontal2/></button><button className={buttonClass} aria-label="Flip vertical" title="Flip vertical" onClick={() => update(transformable.map(item => ({ ...item, flip_y: !item.flip_y })))}><FlipVertical2/></button></>}
-      </div><h3>Layer</h3><div className="canvas-inspector-options">{([['back', 'Send to back', ArrowDownToLine], ['lower', 'Send backward', ChevronDown], ['raise', 'Bring forward', ChevronUp], ['front', 'Bring to front', ArrowUpToLine]] as const).map(([direction, label, Icon]) => <button className={buttonClass} key={direction} aria-label={label} title={label} disabled={!movable.length} onClick={() => layer(direction)}><Icon/></button>)}</div>
-      {movable.length >= 3 && <><h3>Distribute</h3><div className="canvas-inspector-options"><button className={buttonClass} aria-label="Distribute horizontally" title="Distribute horizontally" onClick={() => distribute('x')}><MoveHorizontal/></button><button className={buttonClass} aria-label="Distribute vertically" title="Distribute vertically" onClick={() => distribute('y')}><MoveVertical/></button></div></>}
+      {!!transformable.length && <><button className={buttonClass} aria-label="Flip horizontal" title="Flip horizontal" onClick={() => update(flipObjects(ids, objects, 'x'))}><FlipHorizontal2/></button><button className={buttonClass} aria-label="Flip vertical" title="Flip vertical" onClick={() => update(flipObjects(ids, objects, 'y'))}><FlipVertical2/></button></>}
+      </div><h3>Layer</h3><div className="canvas-inspector-options">{([['back', 'Send to back', ArrowDownToLine], ['lower', 'Send backward', ChevronDown], ['raise', 'Bring forward', ChevronUp], ['front', 'Bring to front', ArrowUpToLine]] as const).map(([direction, label, Icon]) => <button className={buttonClass} key={direction} aria-label={label} title={label} disabled={!movable.length} onClick={() => update(reorderLayers(ids, objects, direction))}><Icon/></button>)}</div>
+      {movable.length >= 3 && <><h3>Distribute</h3><div className="canvas-inspector-options"><button className={buttonClass} aria-label="Distribute horizontally" title="Distribute horizontally" onClick={() => update(distributeObjects(ids, objects, 'x'))}><MoveHorizontal/></button><button className={buttonClass} aria-label="Distribute vertically" title="Distribute vertically" onClick={() => update(distributeObjects(ids, objects, 'y'))}><MoveVertical/></button></div></>}
     </section>}
     {ellipse && <section className="canvas-inspector-section"><h3>Ellipse</h3>
       <button className={buttonClass} onClick={() => update([{ ...ellipse, pie: ellipse.pie ? undefined : { start: 0, end: 2 * Math.PI * .35 } }])}>{ellipse.pie ? 'Restore full ellipse' : 'Convert to pie slice'}</button>

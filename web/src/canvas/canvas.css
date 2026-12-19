@@ -1091,3 +1091,12 @@
 
 .canvas-shape-label[data-label-position] { pointer-events: auto; cursor: move; }
 .canvas-endpoint[data-selected-vertex] { background: var(--canvas-mark); box-shadow: 0 0 0 calc(2px * var(--canvas-inverse-zoom)) var(--canvas-panel); }
+
+.canvas-command-ungrouped { display: contents; }
+.canvas-command-section { display: grid; gap: 3px; padding: 0 0 6px; border-bottom: 1px solid var(--margin-border); }
+.canvas-command-section:last-child { border-bottom: 0; padding-bottom: 0; }
+.canvas-command-section h3 { font-size: .75rem; font-weight: 600; color: var(--margin-muted); padding: 5px 8px 3px; margin: 0; }
+.canvas-dock .canvas-chooser-trigger[data-active] { background: var(--margin-active); }
+
+.canvas-note .canvas-text-content[data-overflow=clamped] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--label-lines); }
+.canvas-note .canvas-text-content[data-overflow=marker]::before { content: '…'; font-size: var(--label-marker-size); line-height: 1; }
