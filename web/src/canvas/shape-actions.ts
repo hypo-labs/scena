@@ -14,6 +14,24 @@ export function convertShape(object: CanvasObject, kind: GeometricKind): CanvasO
   return { ...object, kind, pie: kind === 'ellipse' ? object.pie : undefined }
 }
 
+// Text lives inside its container in the native board model. Convert the
+// placement in place so any arrows bound to the original ID remain attached.
+export function wrapText(object: CanvasObject, kind: GeometricKind): CanvasObject {
+  if (object.kind !== 'text' || object.locked) return object
+  const pad = kind === 'diamond' ? 40 : kind === 'ellipse' ? 28 : 12
+  return { ...object, kind, x: object.x - pad, y: object.y - pad, w: object.w + 2 * pad, h: object.h + 2 * pad,
+    style: { ...object.style, align: object.style?.align ?? 'center', vertical_align: object.style?.vertical_align ?? 'middle' } }
+}
+
+export function unwrapText(object: CanvasObject): CanvasObject {
+  if (!isGeometric(object) || !object.text || object.locked) return object
+  const style = object.style
+  return { ...object, kind: 'text', pie: undefined, filled: undefined, dashed: undefined, stroke: undefined,
+    color: style?.text_color ?? object.color,
+    style: { font: style?.font, align: style?.align, vertical_align: style?.vertical_align,
+      text_color: style?.text_color, opacity: style?.opacity, auto_resize: style?.auto_resize } }
+}
+
 export type Appearance = Pick<CanvasObject, 'color' | 'filled' | 'dashed' | 'stroke' | 'font_size' | 'style'>
 
 export function copyAppearance(object: CanvasObject): Appearance {

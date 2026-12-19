@@ -1086,3 +1086,8 @@
 }
 
 @media (max-width: 360px) { .canvas-zoom > [aria-label="Zoom presets"] { display: none; } }
+.canvas-world:has([data-group-transform]) :is(.canvas-resize, .canvas-rotate):not([data-group-transform] *) { display: none; }
+.canvas-group-transform { border-style: dashed; }
+
+.canvas-shape-label[data-label-position] { pointer-events: auto; cursor: move; }
+.canvas-endpoint[data-selected-vertex] { background: var(--canvas-mark); box-shadow: 0 0 0 calc(2px * var(--canvas-inverse-zoom)) var(--canvas-panel); }

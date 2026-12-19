@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test'
 import type { Board, CanvasObject, Point } from '../src/canvas/model'
 import { enclosedRegion } from '../src/canvas/bucket-fill'
 import { recognizeShape } from '../src/canvas/recognize-shape'
-import { groupSelection, groupPath, ungroupSelection, duplicateSelection } from '../src/canvas/structure'
-import { convertShape, flowchartSibling, pasteAppearance } from '../src/canvas/shape-actions'
-import { lineEnds, fixedPort } from '../src/canvas/geometry'
+import { groupSelection, groupPath, ungroupSelection, duplicateSelection, detachFromFrame, selectFrameChildren } from '../src/canvas/structure'
+import { convertShape, flowchartSibling, pasteAppearance, wrapText, unwrapText } from '../src/canvas/shape-actions'
+import { lineEnds, lineRoute, fixedPort } from '../src/canvas/geometry'
 import { chooseTool, withBoard } from './canvas-fixture'
 
 function segment(id: string, a: Point, b: Point): CanvasObject {
@@ -99,5 +99,99 @@ test('fills a bounded face and saves a recognized pen shape through normal tools
     await page.mouse.move(550, 160, { steps: 12 })
     await page.mouse.up()
     await expect.poll(async () => (await state()).objects.filter(object => object.kind === 'rect').length).toBe(2)
+  })
+})
+
+test('routes elbows around an obstacle while keeping every stored waypoint', () => {
+  const arrow: CanvasObject = { id: 'route', kind: 'arrow', x: 0, y: 0, w: 200, h: 0,
+    points: [[0, 0], [200, 0]], style: { route: 'elbow' } }
+  const obstacle: CanvasObject = { id: 'obstacle', kind: 'rect', x: 70, y: -20, w: 60, h: 40 }
+  const map = new Map([[arrow.id, arrow], [obstacle.id, obstacle]])
+  const route = lineRoute(arrow, arrow, map)
+  expect(route).toEqual([{ x: 0, y: 0 }, { x: 0, y: -34 }, { x: 200, y: -34 }, { x: 200, y: 0 }])
+  const bent = { ...arrow, points: [[0, 0], [45, 60], [200, 0]] as [number, number][] }
+  const points = lineRoute(bent, bent, map)
+  expect(points).toContainEqual({ x: 45, y: 60 })
+})
+
+test('wraps text, increments numbered labels and detaches frame members', () => {
+  const text: CanvasObject = { id: 'txt', kind: 'text', x: 20, y: 20, w: 80, h: 45, text: 'Step 09' }
+  const shape = wrapText(text, 'diamond')
+  expect(shape).toMatchObject({ kind: 'diamond', text: text.text, id: text.id })
+  expect(unwrapText(shape)).toMatchObject({ kind: 'text', text: text.text, id: text.id })
+  const frame: CanvasObject = { id: 'frame', kind: 'frame', x: 80, y: 120, w: 400, h: 300 }
+  const child = { ...text, frame: frame.id }
+  const map = new Map([[frame.id, frame], [child.id, child]])
+  expect(selectFrameChildren(frame.id, map)).toEqual([child.id])
+  expect(detachFromFrame([child.id], map)[0]).toMatchObject({ x: 100, y: 140, frame: undefined })
+  expect(duplicateSelection([child.id], map, 28, true).objects[0]?.text).toBe('Step 10')
+})
+
+test('resizes and rotates a multi-selection atomically', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const state = async () => ((await (await request.get(api)).json()) as Board)
+    const items: CanvasObject[] = [
+      { id: 'a', kind: 'rect', x: 200, y: 220, w: 100, h: 80 },
+      { id: 'b', kind: 'ellipse', x: 400, y: 220, w: 100, h: 80 },
+    ]
+    expect((await request.post(api, { data: { version: board.version, put: items } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('.canvas-stage').focus()
+    await page.keyboard.press('Control+a')
+    const group = page.locator('[data-group-transform]')
+    await expect(group).toBeVisible()
+    const resize = (await group.locator('[data-resize="se"]').boundingBox())!
+    await page.mouse.move(resize.x + resize.width / 2, resize.y + resize.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(resize.x + resize.width / 2 + 150, resize.y + resize.height / 2 + 40)
+    await page.mouse.up()
+    await expect.poll(async () => (await state()).objects.map(object => object.w)).toEqual([150, 150])
+    const rotate = (await group.locator('[data-rotate]').boundingBox())!
+    const bounds = (await group.boundingBox())!
+    await page.mouse.move(rotate.x + rotate.width / 2, rotate.y + rotate.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(bounds.x + bounds.width / 2 + 100, bounds.y + bounds.height / 2)
+    await page.mouse.up()
+    await expect.poll(async () => (await state()).objects.map(object => Math.round((object.angle ?? 0) * 10))).toEqual([16, 16])
+    await page.keyboard.press('Control+z')
+    await expect.poll(async () => (await state()).objects.every(object => object.angle === undefined)).toBe(true)
+    await page.keyboard.press('Control+z')
+    await expect.poll(async () => (await state()).objects.map(object => object.w)).toEqual([100, 100])
+  })
+})
+
+test('edits multiple polygon vertices and drags an arrow label', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const state = async () => ((await (await request.get(api)).json()) as Board)
+    const items: CanvasObject[] = [
+      { id: 'polygon', kind: 'line', x: 180, y: 170, w: 200, h: 180, closed: true,
+        points: [[20, 0], [180, 0], [200, 80], [100, 180], [0, 80]] },
+      { id: 'arrow', kind: 'arrow', x: 450, y: 190, w: 240, h: 0,
+        points: [[0, 0], [240, 0]], text: 'Move this' },
+    ]
+    expect((await request.post(api, { data: { version: board.version, put: items } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    const polygon = page.locator('g[data-kind="line"]')
+    const box = (await polygon.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    const vertex = (index: number) => page.locator(`[data-object="polygon"][data-vertex="${index}"]:not([data-midpoint])`)
+    await vertex(1).click()
+    await vertex(3).click({ modifiers: ['Shift'] })
+    await expect(page.locator('[data-selected-vertex]')).toHaveCount(2)
+    await page.keyboard.press('Delete')
+    await expect.poll(async () => (await state()).objects.find(item => item.id === 'polygon')?.points?.length).toBe(3)
+    const arrow = page.locator('g[data-kind="arrow"]')
+    const arrowBox = (await arrow.boundingBox())!
+    await page.mouse.click(arrowBox.x + arrowBox.width * .25, arrowBox.y + arrowBox.height / 2)
+    const label = page.locator('[data-label-position]')
+    await expect(label).toBeVisible()
+    const handle = (await label.boundingBox())!
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(handle.x + handle.width / 2 + 60, handle.y + handle.height / 2, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(async () => (await state()).objects.find(item => item.id === 'arrow')?.style?.label_position).toBeCloseTo(.75, 1)
   })
 })

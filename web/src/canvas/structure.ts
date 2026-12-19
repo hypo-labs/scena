@@ -88,7 +88,7 @@ export function reparentMoved(moved: CanvasObject[], objects: Objects) {
     if (!canEnterFrame(object)) return object
     const unit = members(object.id, latest)
     const roots = movingObjects(unit.map(item => item.id), latest)
-    if (roots.some(item => !movedIds.has(item.id) || !canEnterFrame(item) || item.frame !== object.frame)) return object
+    if (unit.some(item => item.locked) || roots.some(item => !movedIds.has(item.id) || !canEnterFrame(item) || item.frame !== object.frame)) return object
     const key = object.group ? `group:${object.group}` : `object:${object.id}`
     if (!targets.has(key)) {
       const bounds = union(unit.map(item => visibleBounds(item, latest)))!
@@ -180,7 +180,27 @@ export function ungroupSelection(ids: string[], objects: Objects): CanvasObject[
   return Array.from(objects.values()).flatMap(object => object.group && groups.has(object.group) ? [{ ...object, ...groupFields(groupPath(object).slice(0, -1)) }] : [])
 }
 
-export function duplicateSelection(ids: string[], objects: Objects, distance = 28) {
+export function incrementLabel(text?: string) {
+  if (!text) return text
+  const match = /^(.*?)(\d+)(\s*)$/s.exec(text)
+  if (!match || match[2]!.length > 128) return text
+  const number = (BigInt(match[2]!) + 1n).toString().padStart(match[2]!.length, '0')
+  return match[1]! + number + match[3]!
+}
+
+export function detachFromFrame(ids: string[], objects: Objects) {
+  const selected = [...new Set(ids.flatMap(id => selectionUnit(id, objects)))]
+  return movingObjects(selected, objects).filter(object => object.frame && canEnterFrame(object) &&
+    !members(object.id, objects).some(item => item.locked)).map(object => setFrame(object, undefined, objects))
+}
+
+export function selectFrameChildren(id: string, objects: Objects) {
+  if (objects.get(id)?.kind !== 'frame') return []
+  return [...objects.values()].filter(object => object.kind !== 'thread' &&
+    ancestors(object, objects).some(parent => parent.id === id)).map(object => object.id)
+}
+
+export function duplicateSelection(ids: string[], objects: Objects, distance = 28, increment = false) {
   const selected = new Set(ids)
   const originals = Array.from(objects.values()).filter(object => object.kind !== 'thread' &&
     (selected.has(object.id) || ancestors(object, objects).some(parent => parent.kind === 'frame' && selected.has(parent.id))))
@@ -199,7 +219,7 @@ export function duplicateSelection(ids: string[], objects: Objects, distance = 2
   const items = originals.map(object => {
     const parent = containerId(object)
     const offset = parent && clones.has(parent) ? 0 : distance
-    return { ...object, id: clones.get(object.id)!, cover: undefined, x: object.x + offset, y: object.y + offset,
+    return { ...object, id: clones.get(object.id)!, cover: undefined, text: increment ? incrementLabel(object.text) : object.text, x: object.x + offset, y: object.y + offset,
       frame: object.frame && (clones.get(object.frame) ?? object.frame),
       anchor: object.anchor && (clones.get(object.anchor) ?? object.anchor),
       from: object.from && (clones.get(object.from) ?? object.from),

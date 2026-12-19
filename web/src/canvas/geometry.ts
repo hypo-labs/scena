@@ -111,17 +111,116 @@ export function lineEnds(object: CanvasObject, bounds: Bounds, objects: Map<stri
   return [points[0]!, points.at(-1)!]
 }
 
+const elbowClearance = 14
+
+function elbowObstacles(object: CanvasObject, objects: Map<string, CanvasObject>) {
+  return [...objects.values()].filter(item => item.id !== object.id && item.id !== object.from && item.id !== object.to &&
+    bindable(item)).map(item => {
+    const bounds = visibleBounds(item, objects)
+    return { x: bounds.x - elbowClearance, y: bounds.y - elbowClearance,
+      w: bounds.w + elbowClearance * 2, h: bounds.h + elbowClearance * 2 }
+  })
+}
+
+function inside(point: Point, bounds: Bounds) {
+  return point.x > bounds.x && point.x < bounds.x + bounds.w && point.y > bounds.y && point.y < bounds.y + bounds.h
+}
+
+function crosses(a: Point, b: Point, obstacle: Bounds) {
+  if (a.x === b.x) {
+    return a.x > obstacle.x && a.x < obstacle.x + obstacle.w &&
+      Math.min(a.y, b.y) < obstacle.y + obstacle.h && Math.max(a.y, b.y) > obstacle.y
+  }
+  return a.y > obstacle.y && a.y < obstacle.y + obstacle.h &&
+    Math.min(a.x, b.x) < obstacle.x + obstacle.w && Math.max(a.x, b.x) > obstacle.x
+}
+
+function compactRoute(points: Point[]) {
+  const result: Point[] = []
+  for (const point of points) {
+    const previous = result.at(-1)
+    const earlier = result.at(-2)
+    if (previous?.x === point.x && previous.y === point.y) continue
+    // Remove a redundant bend only when it lies between the neighboring
+    // vertices. A reversal may be a fixed waypoint or a port stub.
+    if (earlier && previous && (earlier.x === previous.x && previous.x === point.x &&
+      (previous.y - earlier.y) * (point.y - previous.y) >= 0 ||
+      earlier.y === previous.y && previous.y === point.y && (previous.x - earlier.x) * (point.x - previous.x) >= 0)) {
+      result[result.length - 1] = point
+    } else result.push(point)
+  }
+  return result
+}
+
+function elbowBetween(a: Point, b: Point, all: Bounds[]) {
+  const padding = Math.max(40, Math.min(512, Math.hypot(b.x - a.x, b.y - a.y)))
+  const search = { x: Math.min(a.x, b.x) - padding, y: Math.min(a.y, b.y) - padding,
+    w: Math.abs(a.x - b.x) + 2 * padding, h: Math.abs(a.y - b.y) + 2 * padding }
+  const obstacles = all.filter(bounds => intersects(search, bounds) && !inside(a, bounds) && !inside(b, bounds))
+  const xs = [(a.x + b.x) / 2, a.x, b.x, ...obstacles.flatMap(bounds => [bounds.x, bounds.x + bounds.w]).sort((a, b) => a - b)]
+  const ys = [(a.y + b.y) / 2, a.y, b.y, ...obstacles.flatMap(bounds => [bounds.y, bounds.y + bounds.h]).sort((a, b) => a - b)]
+  let best: Point[] | undefined
+  let score = Infinity
+  const consider = (candidate: Point[]) => {
+    const route = compactRoute(candidate)
+    let length = 0
+    for (let i = 1; i < route.length; i++) {
+      const start = route[i - 1]!
+      const end = route[i]!
+      if (obstacles.some(obstacle => crosses(start, end, obstacle))) return
+      length += Math.abs(start.x - end.x) + Math.abs(start.y - end.y)
+    }
+    const cost = length + Math.max(0, route.length - 2) * 8
+    if (cost < score) { score = cost; best = route }
+  }
+  // Try each unobstructed horizontal or vertical corridor first. The sorted
+  // obstacle edges and strict improvement rule are deterministic across clients.
+  if (a.x === b.x || a.y === b.y) consider([a, b])
+  for (const x of xs) consider([a, { x, y: a.y }, { x, y: b.y }, b])
+  for (const y of ys) consider([a, { x: a.x, y }, { x: b.x, y }, b])
+  if (!best && obstacles.length) {
+    // An additional bend can leave a narrow corridor before following the
+    // outer boundary of a collection of obstacles.
+    const extremesX = [Math.min(...xs), Math.max(...xs)]
+    const extremesY = [Math.min(...ys), Math.max(...ys)]
+    for (const x of extremesX) for (const y of extremesY) {
+      consider([a, { x, y: a.y }, { x, y }, { x: b.x, y }, b])
+      consider([a, { x: a.x, y }, { x, y }, { x, y: b.y }, b])
+    }
+  }
+  return best ?? compactRoute([a, { x: xs[0]!, y: a.y }, { x: xs[0]!, y: b.y }, b])
+}
+
+function portStub(point: Point, target: CanvasObject | undefined, objects: Map<string, CanvasObject>) {
+  if (!target) return point
+  const bounds = worldBounds(target, objects)
+  const mid = center(bounds)
+  const dx = point.x - mid.x
+  const dy = point.y - mid.y
+  return Math.abs(dx) / Math.max(1, bounds.w) >= Math.abs(dy) / Math.max(1, bounds.h)
+    ? { x: point.x + (dx >= 0 ? elbowClearance : -elbowClearance), y: point.y }
+    : { x: point.x, y: point.y + (dy >= 0 ? elbowClearance : -elbowClearance) }
+}
+
 // Render, hit testing, labels and capture use the same resolved polyline.
 export function lineRoute(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): Point[] {
   const points = lineVertices(object, bounds, objects)
   if (object.style?.route === 'elbow') {
-    return points.flatMap((point, index) => {
-      if (!index) return [point]
-      const previous = points[index - 1]!
-      if (point.x === previous.x || point.y === previous.y) return [point]
-      const middle = (point.x + previous.x) / 2
-      return [{ x: middle, y: previous.y }, { x: middle, y: point.y }, point]
-    })
+    const obstacles = elbowObstacles(object, objects)
+    const from = object.from ? objects.get(object.from) : undefined
+    const to = object.to ? objects.get(object.to) : undefined
+    const first = points[0]!
+    const last = points.at(-1)!
+    const start = portStub(first, from, objects)
+    const end = portStub(last, to, objects)
+    const waypoints = [start, ...points.slice(1, -1), end]
+    const result = [first]
+    for (let i = 1; i < waypoints.length; i++) {
+      result.push(...elbowBetween(waypoints[i - 1]!, waypoints[i]!, obstacles))
+    }
+    result.push(last)
+    const route = result.filter((point, index) => !index || point.x !== result[index - 1]!.x || point.y !== result[index - 1]!.y)
+    return route.length < 2 ? [first, last] : route
   }
   if (object.style?.route !== 'curved' || points.length < 3) return points
   const result = [points[0]!]
@@ -154,6 +253,45 @@ export function routePosition(points: Point[], position = .5) {
     remaining -= length
   }
   return points.at(-1)!
+}
+
+export function labelBounds(object: CanvasObject, objects: Map<string, CanvasObject>): Bounds {
+  const bounds = worldBounds(object, objects)
+  if (!line(object)) return bounds
+  const points = lineRoute(object, bounds, objects)
+  const position = object.style?.label_position ?? .5
+  const center = routePosition(points, position)
+  const a = routePosition(points, Math.max(0, position - .001))
+  const b = routePosition(points, Math.min(1, position + .001))
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const length = Math.hypot(dx, dy) || 1
+  const side = dx >= 0 ? 1 : -1
+  const offset = 24 + (object.stroke ?? 2.5) / 2
+  return { x: center.x + side * dy / length * offset - 100,
+    y: center.y - side * dx / length * offset - 24, w: 200, h: 48 }
+}
+
+export function routeFraction(points: Point[], target: Point) {
+  let passed = 0
+  let nearest = Infinity
+  let position = 0
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!
+    const b = points[i]!
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const length = Math.hypot(dx, dy)
+    if (!length) continue
+    const t = Math.max(0, Math.min(1, ((target.x - a.x) * dx + (target.y - a.y) * dy) / (length * length)))
+    const gap = Math.hypot(target.x - a.x - t * dx, target.y - a.y - t * dy)
+    if (gap < nearest) {
+      nearest = gap
+      position = passed + length * t
+    }
+    passed += length
+  }
+  return passed ? position / passed : .5
 }
 
 export function line(object: CanvasObject) {
@@ -201,13 +339,25 @@ export function clippedBounds(object: CanvasObject, objects: Map<string, CanvasO
     h: Math.min(bounds.y + bounds.h, frame.y + frame.h) - y }
 }
 
-export function frameClipPath(bounds: Bounds, frame?: Bounds) {
-  if (!frame || bounds.x >= frame.x && bounds.y >= frame.y &&
-    bounds.x + bounds.w <= frame.x + frame.w && bounds.y + bounds.h <= frame.y + frame.h) return
+export function frameClipPath(bounds: Bounds, frame?: Bounds, object?: CanvasObject) {
+  if (!frame) return
   const left = frame.x - bounds.x
   const top = frame.y - bounds.y
   const right = left + frame.w
   const bottom = top + frame.h
+  const transform = object && !line(object) && (object.angle || object.flip_x || object.flip_y)
+  if (!transform && left <= 0 && top <= 0 && right >= bounds.w && bottom >= bounds.h) return
+  if (transform) {
+    // The CSS clip is applied in the object's coordinate system. Invert the
+    // object's transform so the clipped edges stay aligned with the frame.
+    const mid = { x: bounds.w / 2, y: bounds.h / 2 }
+    const corners = [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }]
+    const local = corners.map(point => {
+      const rotated = rotatePoint(point, mid, -(object.angle ?? 0))
+      return { x: object.flip_x ? bounds.w - rotated.x : rotated.x, y: object.flip_y ? bounds.h - rotated.y : rotated.y }
+    })
+    return `polygon(${local.map(point => `${point.x}px ${point.y}px`).join(', ')})`
+  }
   return `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`
 }
 

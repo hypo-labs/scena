@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { requestId } from '../request-id'
-import { bindTarget, boundsOfPoints, center, clampZoom, clippedBounds, fixedPort, intersects, line, lineVertices, rectFrom, rotatePoint, worldBounds, worldPoint } from './geometry'
+import { bindTarget, boundsOfPoints, center, clampZoom, clippedBounds, fixedPort, intersects, line, lineRoute, lineVertices, rectFrom, rotatePoint, routeFraction, worldBounds, worldPoint } from './geometry'
 import { sameObject, type Bounds, type Camera, type CanvasObject, type Point } from './model'
 import { containerId, duplicateSelection, frameContents, movingObjects, placeInFrame, reparentMoved, selectionUnit } from './structure'
 import type { Tool } from './tools'
 import { recognizeShape } from './recognize-shape'
 import { bucketFill } from './bucket-fill'
 import type { ViewPreferences } from './canvas-navigation-tools'
+import { canRotate, resizeSelection, rotateSelection, transformBounds, transformRoots } from './transforms'
 
 export type Attachment = { id: string, point: Point, revision?: string }
 const inkTools = ['draw', 'auto-shape', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'frame'] as const
@@ -27,10 +28,12 @@ type Gesture = {
   | { kind: 'pan', camera: Camera, tap?: { kind: 'blank' } | { kind: 'pin', id: string } }
   | { kind: 'move', objects: CanvasObject[], target: string, selected?: string[], duplicate?: ReturnType<typeof duplicateSelection>, cycleFrom?: string }
   | { kind: 'move-pin', object: CanvasObject }
+  | { kind: 'transform-selection', objects: CanvasObject[], bounds: Bounds, direction: string, rotate: boolean }
   | { kind: 'pick', target: string, selected?: string[], cycleFrom?: string }
   | { kind: 'resize', object: CanvasObject, direction: string }
   | { kind: 'endpoint', object: CanvasObject, end: 'start' | 'end' }
-  | { kind: 'vertex', object: CanvasObject, index: number, insert: boolean }
+  | { kind: 'vertex', object: CanvasObject, index: number, insert: boolean, indices: number[] }
+  | { kind: 'label-position', object: CanvasObject }
   | { kind: 'rotate', object: CanvasObject, center: Point }
   | { kind: 'pie-angle', object: CanvasObject, end: 'start' | 'end' }
   | { kind: 'bucket' }
@@ -100,10 +103,23 @@ export function moveEnd(object: CanvasObject, end: 'start' | 'end', point: Point
   }, points, objects, from, to)
 }
 
-function moveVertex(object: CanvasObject, index: number, insert: boolean, point: Point, objects: Map<string, CanvasObject>) {
-  const points = lineVertices(object, worldBounds(object, objects), objects)
-  points.splice(index, insert ? 0 : 1, point)
-  return withVertices(object, points, objects)
+function moveVertex(active: Extract<Gesture, { kind: 'vertex' }>, point: Point, objects: Map<string, CanvasObject>) {
+  const points = lineVertices(active.object, worldBounds(active.object, objects), objects)
+  if (active.insert) points.splice(active.index, 0, point)
+  else {
+    const dx = point.x - active.start.x
+    const dy = point.y - active.start.y
+    for (const index of active.indices) {
+      const vertex = points[index]
+      if (vertex) points[index] = { x: vertex.x + dx, y: vertex.y + dy }
+    }
+  }
+  return withVertices(active.object, points, objects)
+}
+
+function moveLabel(object: CanvasObject, point: Point, objects: Map<string, CanvasObject>) {
+  const label_position = routeFraction(lineRoute(object, worldBounds(object, objects), objects), point)
+  return { ...object, style: { ...object.style, label_position } }
 }
 
 function localPoint(event: ReactPointerEvent<HTMLElement>): Point {
@@ -198,6 +214,18 @@ function draftMove(gesture: Extract<Gesture, { kind: 'move' | 'resize' }>, end: 
     })
   }
   return gesture.objects.map(object => ({ ...object, x: object.x + dx, y: object.y + dy }))
+}
+
+function draftSelection(active: Extract<Gesture, { kind: 'transform-selection' }>, end: Point, objects: Map<string, CanvasObject>, shift: boolean, alt: boolean) {
+  if (active.rotate) {
+    const pivot = center(active.bounds)
+    let angle = Math.atan2(end.y - pivot.y, end.x - pivot.x) -
+      Math.atan2(active.start.y - pivot.y, active.start.x - pivot.x)
+    if (shift) angle = Math.round(angle / (Math.PI / 12)) * Math.PI / 12
+    return rotateSelection(active.objects, active.bounds, angle, objects)
+  }
+  return resizeSelection(active.objects, active.bounds, active.direction,
+    { x: end.x - active.start.x, y: end.y - active.start.y }, objects, shift, alt)
 }
 
 function draftPie(active: Extract<Gesture, { kind: 'pie-angle' }>, point: Point, objects: Map<string, CanvasObject>, shift: boolean) {
@@ -362,6 +390,7 @@ export function useCanvasGestures(options: GestureOptions) {
   const [eraseDraft, setEraseDraft] = useState<string[]>([])
   const [dragging, setDragging] = useState(false)
   const [bindHint, setBindHint] = useState<string>()
+  const [vertexSelection, setVertexSelection] = useState<{ id: string, indices: number[] }>()
 
   function clearGesture() {
     gesture.current = undefined
@@ -377,6 +406,7 @@ export function useCanvasGestures(options: GestureOptions) {
 
   function reset() {
     pendingLine.current = undefined
+    setVertexSelection(undefined)
     clearGesture()
     lastClick.current = undefined
     setConnectFrom(undefined)
@@ -470,11 +500,29 @@ export function useCanvasGestures(options: GestureOptions) {
     const handled = handle && objects.get(handle.dataset.object ?? '')
     const vertex = event.button === 0 && canEdit && !pan && !fingerPan ? event.target.closest<HTMLElement>('[data-vertex]') : null
     const vertObject = vertex && objects.get(vertex.dataset.object ?? '')
-    if (handled && !handled.locked && line(handled)) {
+    if (!vertex || vertexSelection?.id !== vertObject?.id) setVertexSelection(undefined)
+    const groupHandle = event.button === 0 && canEdit && !pan && !fingerPan && event.target.closest('[data-group-transform]')
+    if (groupHandle && event.target.closest('[data-resize], [data-rotate]')) {
+      const items = transformRoots(selection, objects)
+      const bounds = transformBounds(items, objects)
+      const rotate = !!event.target.closest('[data-rotate]')
+      if (bounds && (!rotate || canRotate(items))) {
+        gesture.current = { ...base, kind: 'transform-selection', objects: items, bounds,
+          direction: event.target.closest<HTMLElement>('[data-resize]')?.dataset.resize || 'se', rotate }
+      }
+    } else if (handled && !handled.locked && line(handled)) {
       const end = handle.dataset.endpoint === 'start' ? 'start' : 'end'
       gesture.current = { ...base, kind: 'endpoint', object: handled, end }
     } else if (vertex && vertObject && !vertObject.locked && line(vertObject)) {
-      gesture.current = { ...base, kind: 'vertex', object: vertObject, index: Number(vertex.dataset.vertex), insert: vertex.hasAttribute('data-midpoint') }
+      const index = Number(vertex.dataset.vertex)
+      const insert = vertex.hasAttribute('data-midpoint')
+      const previous = vertexSelection?.id === vertObject.id ? vertexSelection.indices : []
+      const indices = insert ? [index] : event.shiftKey ? previous.includes(index) ? previous.filter(i => i !== index) : [...previous, index] :
+        previous.includes(index) ? previous : [index]
+      setVertexSelection({ id: vertObject.id, indices })
+      gesture.current = { ...base, kind: 'vertex', object: vertObject, index, insert, indices: indices.length ? indices : [index] }
+    } else if (object && line(object) && !object.locked && canEdit && !pan && !fingerPan && event.target.closest('[data-label-position]')) {
+      gesture.current = { ...base, kind: 'label-position', object }
     } else if (object && object.kind === 'ellipse' && !object.locked && canEdit && !pan && !fingerPan && event.target.closest('[data-pie-angle]')) {
       const handle = event.target.closest<HTMLElement>('[data-pie-angle]')
       gesture.current = { ...base, kind: 'pie-angle', object, end: handle?.dataset.pieAngle === 'start' ? 'start' : 'end' }
@@ -587,6 +635,9 @@ export function useCanvasGestures(options: GestureOptions) {
         setCamera({ x: active.camera.x - (point.x - active.screenStart.x) / active.camera.zoom,
           y: active.camera.y - (point.y - active.screenStart.y) / active.camera.zoom, zoom: active.camera.zoom })
         break
+      case 'transform-selection':
+        setObjectDraft(draftSelection(active, world, objects, event.shiftKey, event.altKey))
+        break
       case 'move':
       case 'resize': {
         const snap = !event.ctrlKey && !event.metaKey && (snapSettings.snap || snapSettings.align || snapSettings.midpoints || snapSettings.equalGaps)
@@ -606,8 +657,11 @@ export function useCanvasGestures(options: GestureOptions) {
       case 'rotate':
         setObjectDraft([draftRotation(active, world, event.shiftKey)])
         break
+      case 'label-position':
+        setObjectDraft([moveLabel(active.object, world, objects)])
+        break
       case 'vertex':
-        setObjectDraft([moveVertex(active.object, active.index, active.insert, world, objects)])
+        setObjectDraft([moveVertex(active, world, objects)])
         break
       case 'endpoint': {
         const { object, end } = active
@@ -700,6 +754,18 @@ export function useCanvasGestures(options: GestureOptions) {
     return true
   }
 
+  function deleteVertices() {
+    if (!vertexSelection || selection.length !== 1 || !selection.includes(vertexSelection.id) || !vertexSelection.indices.length) return false
+    const object = objects.get(vertexSelection.id)
+    if (!object || object.locked || !line(object)) return false
+    const vertices = lineVertices(object, worldBounds(object, objects), objects)
+    const remaining = vertices.filter((_, i) => !vertexSelection.indices.includes(i))
+    const minimum = object.closed ? 3 : 2
+    if (remaining.length >= minimum) commit([withVertices(object, remaining, objects)])
+    setVertexSelection(undefined)
+    return true
+  }
+
   function finish(event: ReactPointerEvent<HTMLElement>) {
     endTouch(event.pointerId)
     const active = gesture.current
@@ -743,7 +809,13 @@ export function useCanvasGestures(options: GestureOptions) {
         else if (canEdit && tool === 'select') addText('text', active.start)
       } else lastClick.current = { id, at, point, pointerType: active.pointerType }
     } else lastClick.current = undefined
-    if (active.kind === 'move' || active.kind === 'resize') {
+    if (active.kind === 'transform-selection') {
+      if (active.moved) {
+        if (active.objects.every(object => sameObject(object, objects.get(object.id)))) {
+          commit(draftSelection(active, end, objects, event.shiftKey, event.altKey))
+        } else conflict()
+      }
+    } else if (active.kind === 'move' || active.kind === 'resize') {
       if (active.moved) {
         const original = active.kind === 'move' ? active.objects : [active.object]
         const changes = draftMove(active, end, event.shiftKey, event.altKey)
@@ -777,22 +849,35 @@ export function useCanvasGestures(options: GestureOptions) {
         const fill = bucketFill(end, objects, camera.zoom)
         if (fill) { commit([fill]); setSelection([fill.id]); created('bucket') }
       }
+    } else if (active.kind === 'label-position') {
+      const current = objects.get(active.object.id)
+      if (current && !current.locked) {
+        if (active.moved) {
+          if (!sameObject(current, active.object)) conflict()
+          else commit([moveLabel(active.object, end, objects)])
+        } else activate(current)
+      }
     } else if (active.kind === 'pie-angle' || active.kind === 'rotate' || active.kind === 'vertex') {
       const current = objects.get(active.object.id)
       if (active.kind === 'vertex' && !active.insert && !active.moved && event.altKey && current && !current.locked &&
         sameObject(current, active.object) && (current.points?.length ?? 0) > (current.closed ? 3 : 2)) {
         const points = lineVertices(current, worldBounds(current, objects), objects)
-        points.splice(active.index, 1)
-        commit([withVertices(current, points, objects)])
+        const remaining = points.filter((_, i) => !active.indices.includes(i))
+        if (remaining.length >= (current.closed ? 3 : 2)) commit([withVertices(current, remaining, objects)])
+        setVertexSelection(undefined)
       } else if (active.moved && current && !current.locked) {
         if (!sameObject(current, active.object)) conflict()
         else commit([active.kind === 'rotate' ? draftRotation(active, end, event.shiftKey) :
           active.kind === 'pie-angle' ? draftPie(active, end, objects, event.shiftKey) :
-          moveVertex(active.object, active.index, active.insert, end, objects)])
+          moveVertex(active, end, objects)])
       }
     } else if (active.kind === 'endpoint') {
       const current = objects.get(active.object.id)
-      if (active.moved && current && !current.locked) {
+      if (!active.moved && event.altKey && current && !current.locked) {
+        const field = active.end === 'start' ? 'start_head' : 'end_head'
+        const head = current.style?.[field] ?? (active.end === 'end' && current.kind !== 'line' ? 'arrow' : 'none')
+        commit([{ ...current, style: { ...current.style, [field]: head === 'none' ? 'arrow' : 'none' } }])
+      } else if (active.moved && current && !current.locked) {
         if (!sameObject(current, active.object)) { conflict(); clearGesture(); return }
         const other = active.end === 'start' ? current.to : current.from
         const target = bindsEnds(current.kind) ? edgeTarget(end, current.kind, current.id, other)?.id : undefined
@@ -882,5 +967,5 @@ export function useCanvasGestures(options: GestureOptions) {
     }
   }
 
-  return { start, move, finish, cancel, reset, finalizeLine, lasso, snapGuides, markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
+  return { start, move, finish, cancel, reset, finalizeLine, lasso, snapGuides, vertexSelection, deleteVertices, labelDragging: gesture.current?.kind === 'label-position', markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
 }

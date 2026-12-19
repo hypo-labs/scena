@@ -927,24 +927,268 @@ fn point_region(point: (f64, f64)) -> Region {
     }
 }
 
+const ELBOW_CLEARANCE: f64 = 14.0;
+type Waypoint = (f64, f64);
+
+fn rotated_region(region: Region, angle: f64) -> Region {
+    if angle == 0.0 {
+        return region;
+    }
+    let center = region.center();
+    [
+        (region.x, region.y),
+        (region.x + region.w, region.y),
+        (region.x + region.w, region.y + region.h),
+        (region.x, region.y + region.h),
+    ]
+    .into_iter()
+    .map(|point| point_region(rotate(point, center, angle)))
+    .reduce(Region::cover)
+    .unwrap()
+}
+
+fn inside_region((x, y): Waypoint, region: Region) -> bool {
+    x > region.x && x < region.x + region.w && y > region.y && y < region.y + region.h
+}
+
+fn crosses_region(a: Waypoint, b: Waypoint, obstacle: Region) -> bool {
+    if a.0 == b.0 {
+        a.0 > obstacle.x
+            && a.0 < obstacle.x + obstacle.w
+            && a.1.min(b.1) < obstacle.y + obstacle.h
+            && a.1.max(b.1) > obstacle.y
+    } else {
+        a.1 > obstacle.y
+            && a.1 < obstacle.y + obstacle.h
+            && a.0.min(b.0) < obstacle.x + obstacle.w
+            && a.0.max(b.0) > obstacle.x
+    }
+}
+
+fn compact_route(points: impl IntoIterator<Item = Waypoint>) -> Vec<Waypoint> {
+    let mut result: Vec<Waypoint> = Vec::new();
+    for point in points {
+        if result.last() == Some(&point) {
+            continue;
+        }
+        let n = result.len();
+        if n >= 2 {
+            let earlier = result[n - 2];
+            let previous = result[n - 1];
+            if (earlier.0 == previous.0
+                && previous.0 == point.0
+                && (previous.1 - earlier.1) * (point.1 - previous.1) >= 0.0)
+                || (earlier.1 == previous.1
+                    && previous.1 == point.1
+                    && (previous.0 - earlier.0) * (point.0 - previous.0) >= 0.0)
+            {
+                result[n - 1] = point;
+                continue;
+            }
+        }
+        result.push(point);
+    }
+    result
+}
+
+fn elbow_between(a: Waypoint, b: Waypoint, all: &[Region]) -> Vec<Waypoint> {
+    let padding = (b.0 - a.0).hypot(b.1 - a.1).clamp(40.0, 512.0);
+    let search = Region {
+        x: a.0.min(b.0) - padding,
+        y: a.1.min(b.1) - padding,
+        w: (a.0 - b.0).abs() + 2.0 * padding,
+        h: (a.1 - b.1).abs() + 2.0 * padding,
+    };
+    let obstacles: Vec<_> = all
+        .iter()
+        .copied()
+        .filter(|bounds| {
+            search.intersection(*bounds).is_some()
+                && !inside_region(a, *bounds)
+                && !inside_region(b, *bounds)
+        })
+        .collect();
+    let mut xs = vec![(a.0 + b.0) / 2.0, a.0, b.0];
+    let mut ys = vec![(a.1 + b.1) / 2.0, a.1, b.1];
+    let mut x_edges: Vec<_> = obstacles
+        .iter()
+        .flat_map(|bounds| [bounds.x, bounds.x + bounds.w])
+        .collect();
+    let mut y_edges: Vec<_> = obstacles
+        .iter()
+        .flat_map(|bounds| [bounds.y, bounds.y + bounds.h])
+        .collect();
+    x_edges.sort_by(f64::total_cmp);
+    y_edges.sort_by(f64::total_cmp);
+    xs.extend(x_edges);
+    ys.extend(y_edges);
+    let mut best: Option<Vec<Waypoint>> = None;
+    let mut score = f64::INFINITY;
+    fn consider(
+        candidate: &[Waypoint],
+        obstacles: &[Region],
+        best: &mut Option<Vec<Waypoint>>,
+        score: &mut f64,
+    ) {
+        let route = compact_route(candidate.iter().copied());
+        let mut length = 0.0;
+        for pair in route.windows(2) {
+            let start = pair[0];
+            let end = pair[1];
+            if obstacles
+                .iter()
+                .any(|bounds| crosses_region(start, end, *bounds))
+            {
+                return;
+            }
+            length += (start.0 - end.0).abs() + (start.1 - end.1).abs();
+        }
+        let cost = length + route.len().saturating_sub(2) as f64 * 8.0;
+        if cost < *score {
+            *score = cost;
+            *best = Some(route);
+        }
+    }
+    if a.0 == b.0 || a.1 == b.1 {
+        consider(&[a, b], &obstacles, &mut best, &mut score);
+    }
+    for x in &xs {
+        consider(
+            &[a, (*x, a.1), (*x, b.1), b],
+            &obstacles,
+            &mut best,
+            &mut score,
+        );
+    }
+    for y in &ys {
+        consider(
+            &[a, (a.0, *y), (b.0, *y), b],
+            &obstacles,
+            &mut best,
+            &mut score,
+        );
+    }
+    if best.is_none() && !obstacles.is_empty() {
+        let extremes_x = [
+            xs.iter().copied().reduce(f64::min).unwrap(),
+            xs.iter().copied().reduce(f64::max).unwrap(),
+        ];
+        let extremes_y = [
+            ys.iter().copied().reduce(f64::min).unwrap(),
+            ys.iter().copied().reduce(f64::max).unwrap(),
+        ];
+        for x in extremes_x {
+            for y in extremes_y {
+                consider(
+                    &[a, (x, a.1), (x, y), (b.0, y), b],
+                    &obstacles,
+                    &mut best,
+                    &mut score,
+                );
+                consider(
+                    &[a, (a.0, y), (x, y), (x, b.1), b],
+                    &obstacles,
+                    &mut best,
+                    &mut score,
+                );
+            }
+        }
+    }
+    best.unwrap_or_else(|| compact_route([a, (xs[0], a.1), (xs[0], b.1), b]))
+}
+
+fn stub(point: Waypoint, target: Option<(Region, &Object)>) -> Waypoint {
+    let Some((bounds, _)) = target else {
+        return point;
+    };
+    let center = bounds.center();
+    let dx = point.0 - center.0;
+    let dy = point.1 - center.1;
+    if dx.abs() / bounds.w.max(1.0) >= dy.abs() / bounds.h.max(1.0) {
+        (
+            point.0
+                + if dx >= 0.0 {
+                    ELBOW_CLEARANCE
+                } else {
+                    -ELBOW_CLEARANCE
+                },
+            point.1,
+        )
+    } else {
+        (
+            point.0,
+            point.1
+                + if dy >= 0.0 {
+                    ELBOW_CLEARANCE
+                } else {
+                    -ELBOW_CLEARANCE
+                },
+        )
+    }
+}
+
+fn elbow_route(
+    points: &[Waypoint],
+    item: &Object,
+    from: Option<(Region, &Object)>,
+    to: Option<(Region, &Object)>,
+    objects: &HashMap<&str, &Object>,
+) -> Vec<Waypoint> {
+    // Keep this route selection in sync with geometry.ts. Captures use the
+    // exact same deterministic corridor and fixed endpoint positions.
+    let obstacles: Vec<_> = objects
+        .values()
+        .filter(|object| {
+            object.id != item.id
+                && item.from.as_ref() != Some(&object.id)
+                && item.to.as_ref() != Some(&object.id)
+                && matches!(
+                    object.kind,
+                    Kind::Artifact
+                        | Kind::Canvas
+                        | Kind::Image
+                        | Kind::Embed
+                        | Kind::Note
+                        | Kind::Text
+                        | Kind::Rect
+                        | Kind::Ellipse
+                        | Kind::Diamond
+                        | Kind::Draw
+                )
+        })
+        .map(|object| {
+            let bounds = rotated_region(
+                world_bounds(object, objects),
+                object.angle.unwrap_or_default(),
+            );
+            Region {
+                x: bounds.x - ELBOW_CLEARANCE,
+                y: bounds.y - ELBOW_CLEARANCE,
+                w: bounds.w + 2.0 * ELBOW_CLEARANCE,
+                h: bounds.h + 2.0 * ELBOW_CLEARANCE,
+            }
+        })
+        .collect();
+    let first = points[0];
+    let last = *points.last().unwrap();
+    let mut waypoints = points.to_vec();
+    waypoints[0] = stub(first, from);
+    *waypoints.last_mut().unwrap() = stub(last, to);
+    let mut result = vec![first];
+    for pair in waypoints.windows(2) {
+        result.extend(elbow_between(pair[0], pair[1], &obstacles));
+    }
+    result.push(last);
+    result.dedup();
+    result
+}
+
 fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
     let region = world_bounds(item, objects);
     let center = region.center();
     let angle = item.angle.unwrap_or_default();
     if !matches!(item.kind, Kind::Line | Kind::Arrow | Kind::Connection) {
-        if angle == 0.0 {
-            return region;
-        }
-        return [
-            (region.x, region.y),
-            (region.x + region.w, region.y),
-            (region.x + region.w, region.y + region.h),
-            (region.x, region.y + region.h),
-        ]
-        .into_iter()
-        .map(|point| point_region(rotate(point, center, angle)))
-        .reduce(Region::cover)
-        .unwrap();
+        return rotated_region(region, angle);
     }
     let target = |id: Option<&str>| {
         let object = objects.get(id?)?;
@@ -1004,9 +1248,10 @@ fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
             )
         };
     }
-    // Elbow bends are within the adjacent endpoints' bounding box. Curved
-    // routes use the same quadratic subdivision as the browser's geometry.
-    if item.style.as_ref().and_then(|style| style.route) == Some(Route::Curved) && last > 1 {
+    // Curved routes use the same quadratic subdivision as the browser's geometry.
+    if item.style.as_ref().and_then(|style| style.route) == Some(Route::Elbow) {
+        points = elbow_route(&points, item, from, to, objects);
+    } else if item.style.as_ref().and_then(|style| style.route) == Some(Route::Curved) && last > 1 {
         let mut sampled = vec![points[0]];
         for i in 1..last {
             let p = points[i];
@@ -1359,6 +1604,29 @@ pub(crate) async fn pending(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capture_bounds_follow_obstacle_avoiding_elbows() {
+        let arrow: Object = serde_json::from_value(serde_json::json!({
+            "id":"route", "kind":"arrow", "x":0, "y":0, "w":200, "h":0,
+            "points":[[0,0],[200,0]], "style":{"route":"elbow"}
+        }))
+        .unwrap();
+        let obstacle: Object = serde_json::from_value(serde_json::json!({
+            "id":"obstacle", "kind":"rect", "x":70, "y":-20, "w":60, "h":40
+        }))
+        .unwrap();
+        let objects = HashMap::from([("route", &arrow), ("obstacle", &obstacle)]);
+        assert_eq!(
+            bounds(&arrow, &objects),
+            Region {
+                x: 0.0,
+                y: -34.0,
+                w: 200.0,
+                h: 34.0
+            }
+        );
+    }
+
     use super::*;
     use crate::{portable, store::Store};
     use serde_json::json;

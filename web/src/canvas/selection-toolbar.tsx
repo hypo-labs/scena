@@ -5,7 +5,7 @@ import type { Bounds, Camera, Point } from './model'
 
 const gap = 10
 const chrome = ':scope > :is(.canvas-dock, .canvas-zoom, .canvas-status, .canvas-follow, .canvas-connect-hint, .canvas-recovery, .canvas-discussion, .canvas-picker, .canvas-inspector, .canvas-minimap, .canvas-view-panel, .canvas-view-exit, .canvas-zen-exit), ' +
-  ':scope > .canvas-review-overlay > .inbox-drawer, .canvas-artifact-label, .canvas-frame-title, .canvas-rotate, .canvas-resize, .canvas-endpoint, .canvas-library-panel, .canvas-pin, [aria-label="Thread pins"] button'
+  ':scope > .canvas-review-overlay > .inbox-drawer, .canvas-artifact-label, .canvas-frame-title, .canvas-rotate, .canvas-resize, .canvas-endpoint, .canvas-library-panel, .canvas-pin, [aria-label="Thread pins"] button, .canvas-shape-label[data-label-position]'
 
 function overlap(a: Bounds, b: Bounds) {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)

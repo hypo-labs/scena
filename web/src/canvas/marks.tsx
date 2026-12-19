@@ -6,6 +6,7 @@ import { clippedBounds, clippingFrame, layerOrder, line, lineRoute, worldBounds 
 import type { Arrowhead, Bounds, CanvasObject, Point, Presence } from './model'
 import { zoomStyle } from './zoom-style'
 import { useLayerMap, useObjectLayer } from './layers'
+import { canRotate, transformBounds, transformRoots } from './transforms'
 
 const defaultColor = 'var(--margin-action)'
 
@@ -423,10 +424,11 @@ function ShapeLabelText({ text, width, height, inset, fontSize }: {
   return <div ref={field}>{text}</div>
 }
 
-export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel, onHeight }: {
+export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel, onHeight, movable }: {
   object: CanvasObject
   bounds: Bounds
   editing: boolean
+  movable?: boolean
   clipPath?: string
   onSave: (text: string) => void
   onCancel: () => void
@@ -436,7 +438,7 @@ export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel
   if (!editing && !object.text) return null
   const inset = shapeInsets[object.kind] ?? 1
   const padding = inset < 1 ? `${bounds.h * (1 - inset) / 2}px ${bounds.w * (1 - inset) / 2}px` : undefined
-  return <div className="canvas-shape-label" data-kind={object.kind} data-editing={editing || undefined}
+  return <div className="canvas-shape-label" data-kind={object.kind} data-editing={editing || undefined} data-object={movable && !editing ? object.id : undefined} data-label-position={movable && !editing || undefined}
     style={{ zIndex: layer, left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath, padding, ...textStyle(object),
       ...object.font_size && { '--object-font-size': object.font_size + 'px' },
       color: object.style?.text_color ?? (object.color ? markColor(object.color) : undefined) }}>
@@ -470,6 +472,8 @@ export function SelectionMarks({ scale, selected, collaborators, objects, canRes
   scale: number
   selected: string[], collaborators: Presence[], objects: Map<string, CanvasObject>, canResize: boolean
 }) {
+  const roots = transformRoots(selected, objects)
+  const group = canResize ? transformBounds(roots, objects) : undefined
   function outlines(ids: string[], person?: Presence) {
     return ids.flatMap(id => {
       const object = objects.get(id)
@@ -480,11 +484,15 @@ export function SelectionMarks({ scale, selected, collaborators, objects, canRes
       const style = { ...zoomStyle(scale), left: bounds.x - 3, top: bounds.y - 3, width: bounds.w + 6, height: bounds.h + 6,
         '--collaborator': color, transformOrigin: 'center', transform: !person && !line(object) ? objectTransform(object) : undefined } as CSSProperties
       return [<div key={id} data-object={id} className={person ? 'canvas-remote-selection' : 'canvas-selection'} style={style}>
-        {!person && canResize && !object.locked && ['rect', 'ellipse', 'diamond', 'draw'].includes(object.kind) && <><ResizeHandle /><RotationHandle /></>}
+        {!person && canResize && !group && !object.locked && ['rect', 'ellipse', 'diamond', 'draw'].includes(object.kind) && <><ResizeHandle /><RotationHandle /></>}
       </div>]
     })
   }
   return <>{collaborators.map(person => <div key={person.session}>{outlines(person.selection ?? [], person)}</div>)}
     {outlines(selected)}
+    {group && <div className="canvas-selection canvas-group-transform" data-group-transform
+      style={{ ...zoomStyle(scale), left: group.x - 3, top: group.y - 3, width: group.w + 6, height: group.h + 6 }}>
+      <ResizeHandle />{canRotate(roots) && <RotationHandle />}
+    </div>}
   </>
 }

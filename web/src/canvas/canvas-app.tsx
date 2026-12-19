@@ -21,7 +21,7 @@ import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette,
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, line, lineRoute, lineVertices, origin, routePosition, transformedPoint, screenPoint, visibleBounds,
+import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
@@ -413,13 +413,14 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       // A drag only owns geometry. Keep live text and replies on the object.
       if (draft && line(object)) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h,
         points: draft.points, from: draft.from, to: draft.to, from_port: draft.from_port, to_port: draft.to_port, frame: draft.frame,
-        angle: draft.angle, flip_x: draft.flip_x, flip_y: draft.flip_y }
+        angle: draft.angle, flip_x: draft.flip_x, flip_y: draft.flip_y,
+        style: gestures.labelDragging ? { ...object.style, label_position: draft.style?.label_position } : object.style }
       if (draft) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h, angle: draft.angle, points: draft.points, pie: draft.pie }
       // Grow the object being edited while its text needs more room.
       return editing?.h && editing.id === object.id ? { ...object, h: editing.h } : object
     })
     return [...updated, ...objectDraft.filter(object => !sourceMap.has(object.id))]
-  }, [source, sourceMap, overrides, objectDraft, editing])
+  }, [source, sourceMap, overrides, objectDraft, editing, gestures.labelDragging])
   const byId = useMemo(() => objects === source ? sourceMap : new Map(objects.map(object => [object.id, object])),
     [objects, source, sourceMap])
   const layers = useLayers(objects)
@@ -582,7 +583,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     return clippingFrame(object, byId)
   }
   function clipFor(object: CanvasObject) {
-    return frameClipPath(worldBounds(object, byId), frameFor(object))
+    return frameClipPath(worldBounds(object, byId), frameFor(object), object)
   }
   function inViewport(object: CanvasObject) {
     const bounds = overrides.has(object.id) ? worldBounds(object, byId) : clippedBounds(object, byId)
@@ -940,6 +941,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       if (!gestures.finalizeLine() && !command) editSelected()
     } else if (event.altKey && !command && pressed.startsWith('ARROW') && selected.length === 1) followDirectionalLink(pressed)
     else if (!command && !event.altKey && pressed.startsWith('ARROW') && canEdit && selected.length) nudge(pressed, event.shiftKey ? 10 : 1)
+    else if (!command && canEdit && (pressed === 'DELETE' || pressed === 'BACKSPACE') && gestures.deleteVertices()) { /* The selected vertices were removed. */ }
     else {
       const choice = commandForKey(event)
       if (!choice || !controls.enabled(choice)) return
@@ -1361,12 +1363,9 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
         {!clean && <MarkLayer objects={displayed} byId={byId} moving={overrides} draft={gestures.markDraft && applyCreationStyle(gestures.markDraft)} staleRevision={staleRevision} />}
         {!clean && displayed.filter(object => shapeLabel(object) && (object.text || editing?.id === object.id)).map(object => <ShapeLabel key={object.id} object={object}
-          bounds={line(object) ? (() => {
-            const position = routePosition(lineRoute(object, worldBounds(object, byId), byId), object.style?.label_position)
-            return { x: position.x - 100, y: position.y - 24, w: 200, h: 48 }
-          })() : worldBounds(object, byId)} clipPath={clipFor(object)} editing={canEdit && editing?.id === object.id}
+          bounds={labelBounds(object, byId)} clipPath={frameClipPath(labelBounds(object, byId), frameFor(object), object)} editing={canEdit && editing?.id === object.id}
           onCancel={() => setEditing(undefined)} onSave={text => saveText(object, text)}
-          onHeight={content => fitText(object, content)} />)}
+          onHeight={content => fitText(object, content)} movable={canEdit && selected.length === 1 && selected.includes(object.id) && line(object) && !object.locked} />)}
         {artifactLayouts.map(({ object, bounds, clipped, frame }) => <ArtifactCard clipped={clipped}
           frame={frame} neighbors={artifactSurfaces} actionSlot={actionSlot}
           key={object.id + (object.review ?? '')} object={object}
@@ -1440,7 +1439,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
             onCancel: () => setEditing(undefined), onSave: (text: string) => saveText(object, text),
             onHeight: (content: number) => fitText(object, content),
           } : undefined
-          return <TextCard key={object.id} object={object} x={bounds.x} y={bounds.y} clipPath={frameClipPath(bounds, frameFor(object))}
+          return <TextCard key={object.id} object={object} x={bounds.x} y={bounds.y} clipPath={frameClipPath(bounds, frameFor(object), object)}
             scale={chosen || editor ? view.zoom : undefined} selected={chosen} editor={editor} staleRevision={staleRevision(object)} canEdit={canEdit} />
         })}
         {!clean && threadObjects.map((object, index) => <ThreadPin scale={view.zoom} key={object.id} object={object}
@@ -1459,14 +1458,16 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           if (!object || object.locked || !line(object)) return null
           const points = lineVertices(object, worldBounds(object, byId), byId)
           return points.flatMap((point, index) => {
-            const endpoint = index === 0 ? 'start' : index === points.length - 1 ? 'end' : undefined
-            const previous = points[index - 1]
+            const endpoint = object.closed ? undefined : index === 0 ? 'start' : index === points.length - 1 ? 'end' : undefined
+            const previous = points[index - 1] ?? (object.closed ? points.at(-1) : undefined)
             return [
               ...(previous && points.length < 2048 ? [<span key={`mid-${index}`} className="canvas-endpoint" data-midpoint
-                data-vertex={index} data-object={object.id} style={{ ...zoomStyle(view.zoom), left: (previous.x + point.x) / 2,
+                data-vertex={index} data-object={object.id} title="Insert vertex" style={{ ...zoomStyle(view.zoom), left: (previous.x + point.x) / 2,
                   top: (previous.y + point.y) / 2 }} aria-hidden="true" />] : []),
               <span key={index} className="canvas-endpoint" data-endpoint={endpoint} data-vertex={endpoint ? undefined : index}
-                data-object={object.id} data-bound={(endpoint === 'start' && object.from || endpoint === 'end' && object.to) ? '' : undefined}
+                data-object={object.id} data-selected-vertex={gestures.vertexSelection?.id === object.id && gestures.vertexSelection.indices.includes(index) || undefined}
+                title={endpoint ? 'Drag endpoint · Alt-click to toggle arrowhead' : 'Drag vertex · Shift-click to select · Alt-click to remove'}
+                data-bound={(endpoint === 'start' && object.from || endpoint === 'end' && object.to) ? '' : undefined}
                 style={{ ...zoomStyle(view.zoom), left: point.x, top: point.y }} aria-hidden="true" />,
             ]
           })
