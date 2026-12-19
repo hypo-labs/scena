@@ -10,7 +10,7 @@ import type { Board, CanvasObject, Laser, Point, Presence, SlidePlayback } from 
 import { FrameSlide } from './frame-slide'
 import { orderedSlides, revealSteps, slideContents, slideTitle } from './slide-model'
 import { personName } from './marks'
-import { shareHeaders } from './share'
+import { publicationRequest, publishedSlidesChanged, usePublishedSlides, type IssuedPublication } from './slide-publication'
 import QRCode from 'qrcode'
 import { cloneLayout, SlideTemplates } from './slide-templates'
 import { LaserLayer, useLaser } from './laser'
@@ -88,6 +88,9 @@ export function FramePresentation(props: Props) {
   const pairKey = pair?.key
   const [pairQr, setPairQr] = useState('')
   const [shareLink, setShareLink] = useState('')
+  const published = usePublishedSlides(board, session)
+  const [publishing, setPublishing] = useState<Board>()
+  const [publicationStep, setPublicationStep] = useState(0)
   const seenCommands = useRef(new Set<string>())
   const pairLink = pair ? location.origin + '/boards/' + board.id + '?remote=' + presenceId + '&pair=' + pair.id + '#' + pair.key : ''
   useEffect(() => {
@@ -364,7 +367,69 @@ export function FramePresentation(props: Props) {
     }
   }
 
-  const exportFrame = slides.find(item => item.id === exporting)
+  async function publishDeck() {
+    if (!published.allowed || exporting || publishing) return
+    // Publish only the explicitly rendered deck. Nested boards and discussions
+    // must never contribute pixels, metadata, or live content to the snapshot.
+    const snapshot = { ...board, objects: board.objects.filter(item => item.kind !== 'canvas' && item.kind !== 'thread') }
+    const frames = orderedSlides(snapshot.objects)
+    const sequence = frames.map(item => [0, ...revealSteps(slideContents(item, snapshot.objects))])
+    if (sequence.reduce((total, steps) => total + steps.length, 0) > 128) {
+      setExportError('Publish up to 128 slides and reveal steps at a time.')
+      return
+    }
+    const controller = new AbortController()
+    exportAbort.current = controller
+    setAutoplay(false)
+    setExportError('')
+    setPublishing(snapshot)
+    let capture: Awaited<ReturnType<typeof openSlideCapture>> | undefined
+    try {
+      if (frames.some(item => slideContents(item, snapshot.objects).some(object => object.kind === 'artifact'))) capture = await openSlideCapture()
+      const deck: string[][] = []
+      let bytes = 0
+      for (const [at, item] of frames.entries()) {
+        const pages: string[] = []
+        for (const reveal of sequence[at]!) {
+          controller.signal.throwIfAborted()
+          setExporting(item.id)
+          setPublicationStep(reveal)
+          const deadline = Date.now() + 15000
+          await new Promise(resolve => window.setTimeout(resolve, 200))
+          const selector = '[data-slide="' + item.id + '"]'
+          while ((!exportStage.current?.querySelector(selector) || exportStage.current.querySelector('.presentation-preview-status, [data-slide-loading]')) && Date.now() < deadline) {
+            controller.signal.throwIfAborted()
+            await new Promise(resolve => window.setTimeout(resolve, 200))
+          }
+          const element = exportStage.current?.querySelector<HTMLElement>(selector)
+          if (!element || element.matches('[data-slide-loading], [data-slide-failed]') || element.querySelector('.presentation-preview-status')) throw Error('A slide preview could not load. Try publishing again.')
+          await document.fonts.ready
+          const data = capture ? await capture.capture(element) : await rasterizeSlide(element)
+          bytes += data.length
+          if (bytes > 31 * 1024 * 1024) throw Error('This published deck exceeds 32 MB. Use fewer slides or reveals.')
+          pages.push(data)
+        }
+        deck.push(pages)
+      }
+      controller.signal.throwIfAborted()
+      const response = await publicationRequest(board.id, session, 'POST', { version: snapshot.version, context_key: snapshot.context_key, deck: { slides: deck } }, controller.signal)
+      if (response.status === 409) throw Error('The canvas changed during capture. Publish the updated presentation again.')
+      if (!response.ok) throw Error('Could not publish the presentation. Check its size and your access.')
+      const result = await response.json() as IssuedPublication
+      setShareLink(result.origin + '/slides/' + result.id + '#' + result.token)
+      publishedSlidesChanged()
+    } catch (error) {
+      if (!controller.signal.aborted) setExportError(error instanceof Error ? error.message : 'Could not publish the presentation.')
+    } finally {
+      capture?.close()
+      exportAbort.current = undefined
+      setExporting(undefined)
+      setPublishing(undefined)
+      setPublicationStep(0)
+    }
+  }
+
+  const exportFrame = orderedSlides((publishing ?? board).objects).find(item => item.id === exporting)
   const label = frame ? slideTitle(frame) + ', slide ' + (index + 1) + ' of ' + slides.length : 'No active slides'
   return <dialog ref={dialog} className="canvas-presentation frame-presentation" aria-label="Frame presentation"
     data-controls-hidden={hidden || undefined} onCancel={event => { event.preventDefault(); dismiss() }}
@@ -511,14 +576,19 @@ export function FramePresentation(props: Props) {
               {pairLink && <div className="frame-pair">{pairQr && <img src={pairQr} alt="QR code to pair a phone remote" />}
                 <span>Open on a phone with board access.</span><input aria-label="Pairing link" readOnly value={pairLink} onFocus={event => event.currentTarget.select()} />
               </div>}
-              <button className={buttonClass} disabled={!frame} onClick={() => {
-                const url = new URL('/boards/' + board.id, location.origin)
-                url.searchParams.set('slide', frame!.id)
-                const token = board.role === 'viewer' && shareHeaders(board.id)['X-Scena-Board']
-                if (token) url.hash = token
-                setShareLink(url.href)
-              }}>Share slide link</button>
-              {shareLink && <div className="frame-pair"><label>Link for readers with board access<input readOnly value={shareLink} onFocus={event => event.currentTarget.select()} /></label></div>}
+              {published.allowed && <div className="frame-pair">
+                <p>Publish a read-only snapshot of included slides. Live HTML requires tab capture. Web embeds appear as provider cards. The link expires after 30 days.</p>
+                {published.publication && <p>Published snapshot active. Publishing again revokes the previous link.</p>}
+                <button className={buttonClass} disabled={!slides.length || !!exporting || !!publishing || printing} onClick={() => void publishDeck()}>{published.publication ? 'Replace published slides' : 'Publish slide link'}</button>
+                {published.publication && <button className={buttonClass} disabled={!!publishing} onClick={() => {
+                  void published.revoke().then(() => setShareLink('')).catch(error => setExportError(error.message))
+                }}>Revoke slide link</button>}
+                {published.publication && shareLink.includes('/slides/' + published.publication.id + '#') && <>
+                  <label>Read-only slide link<input readOnly value={shareLink} onFocus={event => event.currentTarget.select()} /></label>
+                  <button className={buttonClass} onClick={() => void navigator.clipboard.writeText(shareLink).catch(() => {})}>Copy link</button>
+                  <label>Embed code<input readOnly value={'<iframe src="' + shareLink + '" title="Presentation" allowfullscreen></iframe>'} onFocus={event => event.currentTarget.select()} /></label>
+                </>}
+              </div>}
               <label>Follow live presenter <select value={follow ?? ''} disabled={broadcast} onChange={event => { setFollow(event.target.value || undefined); setAutoplay(false) }}>
                 <option value="">Off</option>{participants.filter(person => person.presentation).map(person => <option key={person.session} value={person.session}>{personName(person)}</option>)}
               </select></label>
@@ -541,7 +611,7 @@ export function FramePresentation(props: Props) {
       </footer>}
     {exportFrame && <div className="frame-export-stage" ref={exportStage} role="status" aria-label="Exporting presentation">
       <button className={buttonClass + ' frame-export-cancel'} onClick={() => exportAbort.current?.abort()} aria-label="Cancel export"><X /></button>
-      <FrameSlide board={board} frame={exportFrame} step={512} size={{ width: window.innerWidth - 48, height: window.innerHeight - 96 }}
+      <FrameSlide key={publishing ? exportFrame.id + '/' + publicationStep : exportFrame.id} board={publishing ?? board} frame={exportFrame} step={publishing ? publicationStep : 512} size={{ width: window.innerWidth - 48, height: window.innerHeight - 96 }}
         reads={reads} session={session} onSnapshot={onSnapshot} onExit={onExit} />
     </div>}
     {printing && <div className="frame-print-deck" aria-hidden="true">

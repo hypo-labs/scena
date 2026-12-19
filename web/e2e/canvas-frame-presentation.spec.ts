@@ -212,3 +212,68 @@ test('frame slides preserve the authored viewport and render interactive HTML th
     await expect(player.locator('.frame-slide-list iframe')).toHaveAttribute('inert', '')
   })
 })
+
+test('publishes a separate, revocable slide-only snapshot with a download preference', async ({ browser, page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const hidden: CanvasObject = { id: 'skipped-private-slide', kind: 'frame', x: 1480, y: 0, w: 640, h: 360, slide_skip: true, text: 'Private slide' }
+    expect((await request.post(api, { data: { version: board.version,
+      put: [{ ...first, slide_no_download: true }, second, hidden, ...content,
+        { id: 'private-thread', kind: 'thread', x: 4, y: 4, w: 24, h: 24, messages: [{ name: 'Owner', text: 'private comment' }] }] } })).ok()).toBeTruthy()
+    await page.setViewportSize({ width: 1200, height: 800 })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Present', exact: true }).click()
+    const player = page.getByRole('dialog', { name: 'Frame presentation' })
+    await player.getByText('More', { exact: true }).click()
+    await player.getByRole('button', { name: 'Publish slide link' }).click()
+    const link = player.getByLabel('Read-only slide link')
+    await expect(link).toBeVisible({ timeout: 30_000 })
+    const address = new URL(await link.inputValue())
+    expect(address.pathname).toMatch(/^\/slides\/[a-f0-9-]+$/)
+    expect(address.hash).toMatch(/^#[a-f0-9]{64}$/)
+    const headers = { 'X-Scena-Slides': address.hash.slice(1) }
+    const published = origin + '/api' + address.pathname
+    expect((await request.get(published)).status()).toBe(404)
+    const response = await request.get(published, { headers })
+    expect(response.ok()).toBeTruthy()
+    expect(response.headers()['cache-control']).toBe('no-store')
+    const data = await response.json() as { deck: { slides: string[][] }, allow_download: boolean }
+    expect(data.allow_download).toBe(false)
+    expect(data.deck.slides.map(slide => slide.length)).toEqual([2, 1])
+    expect(data.deck.slides[0]![0]).not.toBe(data.deck.slides[0]![1])
+    expect(JSON.stringify(data)).not.toContain('private comment')
+    expect(JSON.stringify(data)).not.toContain(hidden.id)
+    expect((await request.delete(api + '/slides')).status()).toBe(403)
+    const guest = await browser.newContext()
+    try {
+      const viewer = await guest.newPage()
+      const reads: string[] = []
+      viewer.on('request', event => reads.push(event.url()))
+      await viewer.goto(address.href)
+      const image = viewer.locator('.published-slide-image img')
+      await expect(image).toBeVisible()
+      await expect(image).toHaveAttribute('src', data.deck.slides[0]![0]!)
+      await viewer.getByRole('button', { name: 'Next' }).click()
+      await expect(image).toHaveAttribute('src', data.deck.slides[0]![1]!)
+      await viewer.getByRole('button', { name: 'Next' }).click()
+      await expect(image).toHaveAttribute('src', data.deck.slides[1]![0]!)
+      await expect(viewer.getByRole('button', { name: 'Next' })).toBeDisabled()
+      await expect(viewer.getByRole('button', { name: 'Export PDF' })).toHaveCount(0)
+      expect(reads.some(url => /\/api\/(boards|reviews)\//.test(url))).toBe(false)
+      await player.getByRole('button', { name: 'Revoke slide link' }).click()
+      await expect(viewer.getByRole('status')).toContainText('unavailable', { timeout: 12_000 })
+      expect((await request.get(published, { headers })).status()).toBe(404)
+      await expect(image).toHaveCount(0)
+      await player.getByLabel('Allow viewers to export').check()
+      await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects.some(item => item.slide_no_download)).toBe(false)
+      await player.getByRole('button', { name: 'Publish slide link' }).click()
+      await expect(link).toBeVisible({ timeout: 30_000 })
+      await viewer.goto(await link.inputValue())
+      const downloading = viewer.waitForEvent('download')
+      await viewer.getByRole('button', { name: 'Export PDF' }).click()
+      const downloaded = await downloading
+      const pdf = await PDFDocument.load(await readFile((await downloaded.path())!))
+      expect(pdf.getPageCount()).toBe(2)
+    } finally { await guest.close() }
+  })
+})

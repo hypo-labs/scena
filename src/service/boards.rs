@@ -19,6 +19,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
+pub(super) use slides::ScopedPublicationBoard;
 use std::{
     collections::{HashMap, HashSet},
     convert::Infallible,
@@ -53,6 +54,7 @@ pub(super) fn authenticated(app: Arc<HostedAuth>) -> Router {
 
 pub(super) fn scoped_local<S: Clone + Send + Sync + 'static>(app: App) -> Router<S> {
     shared_routes()
+        .merge(slides::public_routes())
         .route("/api/boards/{id}/requests/mine", get(requests::mine))
         .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
         .with_state(board_server(Mode::Local(app)))

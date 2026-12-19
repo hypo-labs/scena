@@ -7,7 +7,7 @@ import { boardReviewHeaders, local, shared } from './share'
 import { menuItem } from '../ui/menu'
 
 type Publication = { id: string, expires_at: number, allow_download: boolean }
-export type IssuedPublication = Publication & { token: string }
+export type IssuedPublication = Publication & { token: string, origin: string }
 export function mayPublishSlides(board: Board, session?: Session) {
   return !shared && (session ? board.manage_access === true : !local || board.local_author === true)
 }

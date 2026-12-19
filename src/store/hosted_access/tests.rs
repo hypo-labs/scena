@@ -568,7 +568,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 6);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())
@@ -636,7 +636,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            4
+            6
         );
     }
     let user = Uuid::new_v4().to_string();
@@ -3462,5 +3462,180 @@ async fn board_background_is_versioned_and_only_editors_can_change_it() {
     assert_eq!(
         serde_json::to_value(retained).unwrap()["background"],
         "#112233"
+    );
+}
+
+#[tokio::test]
+async fn slide_publication_capability_is_read_only_and_revocable() {
+    let f = Fixture::new().await;
+    let http = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let member = cli(&f.store, "member").await;
+    let board: Value = http.post("/api/boards").bearer_auth(&owner).json(&json!({
+        "title":"Private board", "objects":[
+            {"id":"first", "kind":"frame", "x":0,"y":0,"w":640,"h":360,"slide_no_download":true},
+            {"id":"secret", "kind":"frame", "x":700,"y":0,"w":640,"h":360,"slide_skip":true}
+        ]
+    })).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let api = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let manage = format!("{api}/slides");
+    let snapshot: Value = http
+        .get(&api)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=";
+    let payload = json!({"version":snapshot["version"],"context_key":snapshot["context_key"],"deck":{"slides":[[png]]}});
+    let issue = |auth| {
+        http.post(&manage)
+            .bearer_auth(auth)
+            .header("Origin", "https://app.example.org")
+            .json(&payload)
+    };
+    assert_eq!(
+        http.post(&format!("{api}/access"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":"member","role":"editor"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(issue(&member).send().await.unwrap().status(), 403);
+    assert_eq!(
+        http.post(&manage)
+            .bearer_auth(&owner)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let publication: Value = issue(&owner)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(publication["allow_download"], false);
+    let id = publication["id"].as_str().unwrap();
+    let token = publication["token"].as_str().unwrap();
+    let route = format!("/api/slides/{id}");
+    let link = format!("/slides/{id}");
+    assert_eq!(http.get(&route).send().await.unwrap().status(), 404);
+    assert_eq!(
+        http.get(&route)
+            .header("x-scena-slides", "f".repeat(64))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let page = http.get(&link).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(
+        page.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors http: https:")
+    );
+    let response = http
+        .get(&route)
+        .header("x-scena-slides", token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"deck":{"slides":[[png]]},"allow_download":false})
+    );
+    assert_eq!(
+        http.get(&api)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        http.post(&api)
+            .header("x-scena-slides", token)
+            .json(&json!({"version":snapshot["version"],"remove":["first"]}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        http.get(&format!("/api/reviews/{}", f.id))
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    let replacement: Value = issue(&owner)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_ne!(publication["id"], replacement["id"]);
+    assert_eq!(
+        http.get(&route)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let route = format!("/api/slides/{}", replacement["id"].as_str().unwrap());
+    let token = replacement["token"].as_str().unwrap();
+    drop(http);
+    let http = Http::start(&f).await;
+    assert_eq!(
+        http.get(&route)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let revoke = |auth| {
+        http.client
+            .delete(format!("{}{manage}", http.base))
+            .header("Host", "app.example.org")
+            .header("Origin", "https://app.example.org")
+            .bearer_auth(auth)
+    };
+    assert_eq!(revoke(&member).send().await.unwrap().status(), 403);
+    assert_eq!(revoke(&owner).send().await.unwrap().status(), 204);
+    assert_eq!(
+        http.get(&route)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
     );
 }
