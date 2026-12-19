@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test'
 import type { Board, CanvasObject, Point } from '../src/canvas/model'
 import { enclosedRegion } from '../src/canvas/bucket-fill'
 import { recognizeShape } from '../src/canvas/recognize-shape'
-import { groupSelection, groupPath, ungroupSelection, duplicateSelection, detachFromFrame, selectFrameChildren } from '../src/canvas/structure'
+import { groupSelection, groupPath, ungroupSelection, duplicateSelection, detachFromFrame, selectFrameChildren, deletionChanges } from '../src/canvas/structure'
 import { convertShape, flowchartSibling, pasteAppearance, wrapText, unwrapText } from '../src/canvas/shape-actions'
-import { lineEnds, lineRoute, fixedPort } from '../src/canvas/geometry'
+import { lineEnds, lineRoute, lineVertices, fixedPort } from '../src/canvas/geometry'
 import { chooseTool, withBoard } from './canvas-fixture'
 
 function segment(id: string, a: Point, b: Point): CanvasObject {
@@ -151,7 +151,7 @@ test('resizes and rotates a multi-selection atomically', async ({ page, request 
     const bounds = (await group.boundingBox())!
     await page.mouse.move(rotate.x + rotate.width / 2, rotate.y + rotate.height / 2)
     await page.mouse.down()
-    await page.mouse.move(bounds.x + bounds.width / 2 + 100, bounds.y + bounds.height / 2)
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 + 100)
     await page.mouse.up()
     await expect.poll(async () => (await state()).objects.map(object => Math.round((object.angle ?? 0) * 10))).toEqual([16, 16])
     await page.keyboard.press('Control+z')
@@ -194,4 +194,19 @@ test('edits multiple polygon vertices and drags an arrow label', async ({ page, 
     await page.mouse.up()
     await expect.poll(async () => (await state()).objects.find(item => item.id === 'arrow')?.style?.label_position).toBeCloseTo(.75, 1)
   })
+})
+
+test('deleting a bound shape detaches its annotation arrow and deletes its presentation link', () => {
+  const left: CanvasObject = { id: 'left', kind: 'rect', x: 0, y: 0, w: 100, h: 100 }
+  const right: CanvasObject = { ...left, id: 'right', x: 300 }
+  const arrow: CanvasObject = { id: 'arrow', kind: 'arrow', x: 50, y: 50, w: 300, h: 100,
+    from: left.id, to: right.id, from_port: [1, .5], points: [[0, 0], [150, 100], [300, 0]] }
+  const connection: CanvasObject = { ...arrow, id: 'connection', kind: 'connection' }
+  const objects = new Map([left, right, arrow, connection].map(item => [item.id, item]))
+  const change = deletionChanges([left.id], objects)
+  expect(change.remove).toEqual([left.id, connection.id])
+  expect(change.put).toHaveLength(1)
+  const detached = change.put[0]!
+  expect(detached).toMatchObject({ id: arrow.id, from: undefined, from_port: undefined, to: right.id })
+  expect(lineVertices(detached, detached, objects)).toEqual(lineVertices(arrow, arrow, objects))
 })

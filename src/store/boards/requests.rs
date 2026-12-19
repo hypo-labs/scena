@@ -991,6 +991,75 @@ fn compact_route(points: impl IntoIterator<Item = Waypoint>) -> Vec<Waypoint> {
     result
 }
 
+fn grid_detour(
+    a: Waypoint,
+    b: Waypoint,
+    xs: &[f64],
+    ys: &[f64],
+    obstacles: &[Region],
+) -> Option<Vec<Waypoint>> {
+    let mut columns = xs.to_vec();
+    let mut rows = ys.to_vec();
+    columns.sort_by(f64::total_cmp);
+    columns.dedup();
+    rows.sort_by(f64::total_cmp);
+    rows.dedup();
+    let width = columns.len();
+    let size = width * rows.len();
+    if size > 16384 {
+        return None;
+    }
+    let index_of = |point: Waypoint| {
+        rows.iter().position(|y| *y == point.1).unwrap() * width
+            + columns.iter().position(|x| *x == point.0).unwrap()
+    };
+    let point_at = |index: usize| (columns[index % width], rows[index / width]);
+    let start = index_of(a);
+    let finish = index_of(b);
+    let unseen = usize::MAX;
+    let mut parents = vec![unseen; size];
+    parents[start] = start;
+    let mut queue = std::collections::VecDeque::from([start]);
+    while let Some(current) = queue.pop_front() {
+        if parents[finish] != unseen {
+            break;
+        }
+        let column = current % width;
+        let row = current / width;
+        let neighbors = [
+            (column + 1 < width).then_some(current + 1),
+            (column > 0).then(|| current - 1),
+            (row + 1 < rows.len()).then_some(current + width),
+            (row > 0).then(|| current - width),
+        ];
+        let first = point_at(current);
+        for next in neighbors.into_iter().flatten() {
+            if parents[next] != unseen {
+                continue;
+            }
+            let last = point_at(next);
+            if obstacles.iter().any(|obstacle| {
+                inside_region(last, *obstacle) || crosses_region(first, last, *obstacle)
+            }) {
+                continue;
+            }
+            parents[next] = current;
+            queue.push_back(next);
+        }
+    }
+    if parents[finish] == unseen {
+        return None;
+    }
+    let mut result = vec![point_at(finish)];
+    let mut current = finish;
+    while current != start {
+        current = parents[current];
+        result.push(point_at(current));
+    }
+    result.reverse();
+    Some(compact_route(result))
+}
+
 fn elbow_between(a: Waypoint, b: Waypoint, all: &[Region]) -> Vec<Waypoint> {
     let padding = (b.0 - a.0).hypot(b.1 - a.1).clamp(40.0, 512.0);
     let search = Region {
@@ -1094,7 +1163,8 @@ fn elbow_between(a: Waypoint, b: Waypoint, all: &[Region]) -> Vec<Waypoint> {
             }
         }
     }
-    best.unwrap_or_else(|| compact_route([a, (xs[0], a.1), (xs[0], b.1), b]))
+    best.or_else(|| grid_detour(a, b, &xs, &ys, &obstacles))
+        .unwrap_or_else(|| compact_route([a, (xs[0], a.1), (xs[0], b.1), b]))
 }
 
 fn stub(point: Waypoint, target: Option<(Region, &Object)>) -> Waypoint {

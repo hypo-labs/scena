@@ -885,9 +885,9 @@
 }
 .canvas-rotate {
   position: absolute;
-  left: 50%;
-  top: calc(-26px * var(--canvas-inverse-zoom));
-  transform: translateX(-50%);
+  right: calc(-26px * var(--canvas-inverse-zoom));
+  top: 50%;
+  transform: translateY(-50%);
   width: calc(12px * var(--canvas-inverse-zoom));
   height: calc(12px * var(--canvas-inverse-zoom));
   border: calc(1.5px * var(--canvas-inverse-zoom)) solid var(--canvas-mark);
@@ -899,10 +899,10 @@
 .canvas-rotate::after {
   content: '';
   position: absolute;
-  top: 100%;
-  left: 50%;
-  width: calc(1px * var(--canvas-inverse-zoom));
-  height: calc(12px * var(--canvas-inverse-zoom));
+  right: 100%;
+  top: 50%;
+  width: calc(12px * var(--canvas-inverse-zoom));
+  height: calc(1px * var(--canvas-inverse-zoom));
   background: var(--canvas-mark);
 }
 .canvas-stage[data-tool="select"] [data-vertex] { cursor: move; }

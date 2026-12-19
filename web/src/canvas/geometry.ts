@@ -152,6 +152,43 @@ function compactRoute(points: Point[]) {
   return result
 }
 
+// The corridor candidates handle the usual diagram. If every short route
+// is blocked, search the rectilinear intersection grid for a longer detour.
+// Bound the search so a dense board cannot stall a pointer gesture.
+function gridDetour(a: Point, b: Point, xs: number[], ys: number[], obstacles: Bounds[]) {
+  const columns = [...new Set(xs)].sort((a, b) => a - b)
+  const rows = [...new Set(ys)].sort((a, b) => a - b)
+  const width = columns.length
+  const size = width * rows.length
+  if (size > 16384) return
+  const indexOf = (point: Point) => rows.indexOf(point.y) * width + columns.indexOf(point.x)
+  const pointAt = (index: number) => ({ x: columns[index % width]!, y: rows[Math.floor(index / width)]! })
+  const start = indexOf(a)
+  const finish = indexOf(b)
+  const parents = new Int32Array(size).fill(-2)
+  parents[start] = -1
+  const queue = [start]
+  for (let cursor = 0; cursor < queue.length && parents[finish] === -2; cursor++) {
+    const current = queue[cursor]!
+    const column = current % width
+    const row = Math.floor(current / width)
+    const neighbors = [column + 1 < width ? current + 1 : -1, column > 0 ? current - 1 : -1,
+      row + 1 < rows.length ? current + width : -1, row > 0 ? current - width : -1]
+    const first = pointAt(current)
+    for (const next of neighbors) {
+      if (next < 0 || parents[next] !== -2) continue
+      const last = pointAt(next)
+      if (obstacles.some(obstacle => inside(last, obstacle) || crosses(first, last, obstacle))) continue
+      parents[next] = current
+      queue.push(next)
+    }
+  }
+  if (parents[finish] === -2) return
+  const result = []
+  for (let current = finish; current !== -1; current = parents[current]!) result.push(pointAt(current))
+  return compactRoute(result.reverse())
+}
+
 function elbowBetween(a: Point, b: Point, all: Bounds[]) {
   const padding = Math.max(40, Math.min(512, Math.hypot(b.x - a.x, b.y - a.y)))
   const search = { x: Math.min(a.x, b.x) - padding, y: Math.min(a.y, b.y) - padding,
@@ -188,7 +225,7 @@ function elbowBetween(a: Point, b: Point, all: Bounds[]) {
       consider([a, { x: a.x, y }, { x, y }, { x, y: b.y }, b])
     }
   }
-  return best ?? compactRoute([a, { x: xs[0]!, y: a.y }, { x: xs[0]!, y: b.y }, b])
+  return best ?? gridDetour(a, b, xs, ys, obstacles) ?? compactRoute([a, { x: xs[0]!, y: a.y }, { x: xs[0]!, y: b.y }, b])
 }
 
 function portStub(point: Point, target: CanvasObject | undefined, objects: Map<string, CanvasObject>) {
@@ -419,7 +456,7 @@ export function dependentIds(objects: CanvasObject[], ids: string[]) {
     added = false
     for (const object of objects) {
       if (removed.has(object.id)) continue
-      if ([object.anchor, object.frame, object.from, object.to].some(id => id && removed.has(id))) {
+      if ([object.anchor, object.frame, ...(object.kind === 'connection' ? [object.from, object.to] : [])].some(id => id && removed.has(id))) {
         removed.add(object.id)
         added = true
       }

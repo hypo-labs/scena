@@ -1,5 +1,5 @@
 import { requestId } from '../request-id'
-import { dependentIds, intersects, visibleBounds, worldBounds } from './geometry'
+import { boundsOfPoints, dependentIds, intersects, lineVertices, visibleBounds, worldBounds } from './geometry'
 import type { Bounds, CanvasObject, Point } from './model'
 
 type Objects = Map<string, CanvasObject>
@@ -244,10 +244,24 @@ export function deletionChanges(ids: string[], objects: Objects) {
   const items = Array.from(objects.values())
   const removable = ids.filter(id => objects.get(id) && !objects.get(id)?.locked && objects.get(id)?.kind !== 'thread')
   const remove = dependentIds(items.filter(object => object.kind !== 'thread'), removable)
-  const put = items.flatMap(object => {
-    if (object.kind !== 'thread' || !object.anchor || !remove.includes(object.anchor)) return []
-    const { x, y } = worldBounds(object, objects)
-    return [{ ...object, anchor: undefined, x, y }]
+  const removed = new Set(remove)
+  const put = items.flatMap<CanvasObject>(object => {
+    if (removed.has(object.id)) return []
+    if (object.kind === 'thread' && object.anchor && removed.has(object.anchor)) {
+      const { x, y } = worldBounds(object, objects)
+      return [{ ...object, anchor: undefined, x, y }]
+    }
+    if (object.kind !== 'arrow') return []
+    const from = object.from && !removed.has(object.from) ? object.from : undefined
+    const to = object.to && !removed.has(object.to) ? object.to : undefined
+    if (from === object.from && to === object.to) return []
+    const world = worldBounds(object, objects)
+    const points = lineVertices(object, world, objects)
+    const bounds = boundsOfPoints(points)
+    return [{ ...object, ...bounds, x: bounds.x - (world.x - object.x), y: bounds.y - (world.y - object.y),
+      angle: undefined, flip_x: undefined, flip_y: undefined, from, to,
+      from_port: from ? object.from_port : undefined, to_port: to ? object.to_port : undefined,
+      points: points.map(point => [point.x - bounds.x, point.y - bounds.y] as [number, number]) }]
   })
   return { put, remove }
 }

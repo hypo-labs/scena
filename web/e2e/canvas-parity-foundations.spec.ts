@@ -92,7 +92,7 @@ test('rotates and resizes a shape, then skips its locked geometry', async ({ pag
     const handle = (await rotate.boundingBox())!
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
     await page.mouse.down()
-    await page.mouse.move(center.x + 80, center.y)
+    await page.mouse.move(center.x, center.y + 80)
     await page.mouse.up()
     await expect.poll(async () => (await saved()).objects[0]?.angle).toBeCloseTo(Math.PI / 2, 1)
     const resize = page.locator('[data-resize="se"]')
