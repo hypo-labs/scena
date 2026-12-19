@@ -817,6 +817,35 @@ export function useCanvasGestures(options: GestureOptions) {
     return true
   }
 
+  function duplicateVertices() {
+    if (!vertexSelection || selection.length !== 1 || selection[0] !== vertexSelection.id || !vertexSelection.indices.length) return false
+    const object = objects.get(vertexSelection.id)
+    if (!object || object.locked || !line(object)) return false
+    const points = lineVertices(object, worldBounds(object, objects), objects)
+    const marked = new Set(vertexSelection.indices)
+    if (points.length + marked.size > 2048) return true
+    const next: Point[] = []
+    const indices: number[] = []
+    const fixed: number[] = []
+    for (const [index, point] of points.entries()) {
+      const span = next.length
+      next.push(point)
+      if (object.fixed_segments?.includes(index)) fixed.push(span)
+      if (!marked.has(index)) continue
+      const following = points[index + 1] ?? (object.closed ? points[0] : undefined)
+      if (following) {
+        indices.push(next.length)
+        next.push({ x: (point.x + following.x) / 2, y: (point.y + following.y) / 2 })
+        if (object.fixed_segments?.includes(index)) fixed.push(span + 1)
+      }
+    }
+    if (indices.length) {
+      commit([withVertices({ ...object, fixed_segments: fixed.length ? fixed : undefined }, next, objects)])
+      setVertexSelection({ id: object.id, indices })
+    }
+    return true
+  }
+
   function deleteVertices() {
     if (!vertexSelection || selection.length !== 1 || !selection.includes(vertexSelection.id) || !vertexSelection.indices.length) return false
     const object = objects.get(vertexSelection.id)
@@ -1046,5 +1075,5 @@ export function useCanvasGestures(options: GestureOptions) {
     }
   }
 
-  return { start, move, finish, cancel, reset, finalizeLine, linePending: !!pendingLine.current, lasso, snapGuides, vertexSelection, deleteVertices, labelDragging: gesture.current?.kind === 'label-position', markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
+  return { start, move, finish, cancel, reset, finalizeLine, linePending: !!pendingLine.current, lasso, snapGuides, vertexSelection, duplicateVertices, deleteVertices, labelDragging: gesture.current?.kind === 'label-position', markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
 }

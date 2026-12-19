@@ -714,7 +714,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }, [])
 
   function duplicate() {
-    if (!canEdit || !selected.length) return
+    if (!canEdit || !selected.length || gestures.duplicateVertices()) return
     const copy = duplicateSelection(selected, sourceMap)
     sync.update(copy.objects)
     setSelection(copy.selection)
@@ -1009,6 +1009,14 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       const choice = commandForKey(event, viewSettings.keymap)
       if (!choice || !controls.enabled(choice)) return
       if (isTool(choice) && event.repeat) return
+      if (choice === 'arrow' && activeTool === 'arrow' && pressed === 'A' && !command) {
+        const routes = ['straight', 'curved', 'elbow'] as const
+        const route = routes[(routes.indexOf(creationStyles.arrow?.style?.route ?? 'straight') + 1) % routes.length]!
+        setCreationStyles(current => ({ ...current, arrow: { ...current.arrow, style: { ...current.arrow?.style, route } } }))
+        sync.setNotice('Arrow route: ' + (route === 'elbow' ? 'orthogonal' : route) + '.')
+        event.preventDefault()
+        return
+      }
       controls.run(choice, !isTool(choice) && event.target instanceof HTMLElement ? event.target : undefined)
     }
     event.preventDefault()

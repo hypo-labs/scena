@@ -203,3 +203,19 @@ test('uses the authored text direction for multilingual editing and display', as
     await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects[0]?.text).toBe('日本語 中文 한글')
   })
 })
+
+
+test('cycles new arrow routing with repeated A presses', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.getByRole('main', { name: 'Canvas workspace' }).focus()
+    await page.keyboard.press('a')
+    await page.keyboard.press('a')
+    await expect(page.getByText('Arrow route: curved.')).toBeVisible()
+    await page.keyboard.press('a')
+    await expect(page.getByText('Arrow route: orthogonal.')).toBeVisible()
+    await page.mouse.move(300, 200); await page.mouse.down(); await page.mouse.move(560, 350, { steps: 4 }); await page.mouse.up()
+    await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects[0]?.style?.route).toBe('elbow')
+  })
+})
