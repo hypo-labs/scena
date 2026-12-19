@@ -1,6 +1,7 @@
-import { Check, ChevronDown, Ellipsis, PanelBottom, PanelLeft, PanelRight, Plus, Search } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Ellipsis, PanelBottom, PanelLeft, PanelRight, Plus, Search, X } from 'lucide-react'
 import { Popover } from '@base-ui/react/popover'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { buttonClass } from '../ui/review-controls'
 import { commandIds, commands, families, shortcutLabel, viewCommands, zoomCommands } from './tools'
 import { useCanvasLanguage } from './canvas-language'
@@ -10,7 +11,7 @@ type Position = 'bottom' | 'left' | 'right'
 const preference = 'scena.canvas.dock'
 const tablet = '(any-pointer: coarse) and (min-width: 600px) and (min-height: 480px)'
 
-export function useDockPosition() {
+export function useDockPosition(hasParticipants = false) {
   const [position, setPosition] = useState<Position>(() => {
     try {
       const saved = localStorage.getItem(preference)
@@ -19,6 +20,7 @@ export function useDockPosition() {
     return 'bottom'
   })
   const [wide, setWide] = useState(() => matchMedia(tablet).matches)
+  const shortWithParticipants = useMedia('(max-width: 850px) and (max-height: 523px)') && hasParticipants
   useLayoutEffect(() => {
     const query = matchMedia(tablet)
     const update = () => setWide(query.matches)
@@ -28,8 +30,8 @@ export function useDockPosition() {
 
   const Icon = position === 'bottom' ? PanelBottom : position === 'left' ? PanelLeft : PanelRight
   return {
-    position: wide ? position : 'bottom' as const,
-    control: wide && <label className="canvas-dock-position" title="Toolbar position">
+    position: wide && !shortWithParticipants ? position : 'bottom' as const,
+    control: wide && !shortWithParticipants && <label className="canvas-dock-position" title="Toolbar position">
       <Icon aria-hidden="true" />
       <select aria-label="Toolbar position" value={position} onChange={event => {
         const next = event.target.value as Position
@@ -107,7 +109,48 @@ export function CommandChooser({ label, ids, controls, side = 'top', children, g
 }) {
   const { t, dir } = useCanvasLanguage()
   const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
+  const sheet = useRef<HTMLDialogElement>(null)
+  const compact = useMedia(compactQuery)
+  useLayoutEffect(() => {
+    const dialog = sheet.current
+    if (!compact || !open || !dialog) return
+    dialog.showModal()
+    return () => { dialog.close() }
+  }, [compact, open])
+
+  function dismiss() {
+    sheet.current?.close()
+    setOpen(false)
+    trigger.current?.focus({ preventScroll: true })
+  }
+  function choose(id: Command) {
+    if (compact) dismiss()
+    else setOpen(false)
+    controls.run(id, trigger.current ?? undefined)
+  }
+  if (compact) return <>
+    <button ref={trigger} type="button" className={buttonClass + ' canvas-chooser-trigger'} aria-label={t(label)} title={t(label)}
+      aria-haspopup="dialog" aria-expanded={open} disabled={disabled} data-active={active || undefined}
+      onClick={() => { setExpanded(false); setOpen(true) }}>{children}</button>
+    {open && createPortal(<dialog ref={sheet} className={'canvas-command-popup canvas-command-sheet' + (grid ? ' canvas-tool-grid' : '')}
+      data-expanded={expanded || undefined} dir={dir} aria-label={t(label)}
+      onCancel={event => { event.preventDefault(); dismiss() }}
+      onClick={event => {
+        if (event.target !== event.currentTarget) return
+        const box = event.currentTarget.getBoundingClientRect()
+        if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dismiss()
+      }}>
+      <header>
+        <h2>{t(label)}</h2>
+        <button type="button" className={buttonClass} aria-label={t(expanded ? 'Collapse tools' : 'Expand tools')}
+          aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? <ChevronDown /> : <ChevronUp />}</button>
+        <button type="button" className={buttonClass} aria-label={t("Close tools")} autoFocus onClick={dismiss}><X /></button>
+      </header>
+      <CommandList ids={ids} groups={groups} controls={controls} choose={choose} />
+    </dialog>, document.body)}
+  </>
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger ref={trigger} className={buttonClass + ' canvas-chooser-trigger'} aria-label={t(label)} title={t(label)}
       disabled={disabled} data-active={active || undefined}>{children}</Popover.Trigger>
@@ -115,10 +158,7 @@ export function CommandChooser({ label, ids, controls, side = 'top', children, g
       <Popover.Positioner side={side} sideOffset={10} className="canvas-command-positioner">
         <Popover.Popup className={'canvas-command-popup' + (grid ? ' canvas-tool-grid' : '')} dir={dir} aria-label={t(label)}>
           <h2>{t(label)}</h2>
-          <CommandList ids={ids} groups={groups} controls={controls} choose={id => {
-            setOpen(false)
-            controls.run(id, trigger.current ?? undefined)
-          }} />
+          <CommandList ids={ids} groups={groups} controls={controls} choose={choose} />
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>
@@ -157,6 +197,7 @@ export function CanvasDock({ tool, controls, position, remembered }: {
   const insert = insertGroups.flatMap(group => group.ids)
   const moreGroups: { label: string, ids: Command[] }[] = [
     { label: 'Tools', ids: ['hand', 'finger', 'lockTool', 'styleNext', 'lasso'] },
+    { label: 'History', ids: ['undo', 'redo'] },
     { label: 'Navigate', ids: ['search', 'objects', 'minimap', ...zoomCommands] },
     { label: 'View', ids: ['grid', 'snap', 'preferences', 'viewMode', 'zen', 'shortcuts', 'palette'] },
   ]

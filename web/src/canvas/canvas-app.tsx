@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import { Menu } from '@base-ui/react/menu'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Ellipsis, Focus, Lock, LockOpen, MessagesSquare, MessageSquarePlus, Pointer, Eye, EyeOff, Settings2,
@@ -8,16 +9,17 @@ import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
-import { ThemeMenu, useReviewTheme } from '../ui/review-theme'
+import { ThemeMenu, ThemeOptions, useReviewTheme } from '../ui/review-theme'
+import { menuItem, menuPopup } from '../ui/menu'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
-import { DeleteResourceDialog, ResourceMenu, type DeleteResource } from '../ui/delete-resource'
+import { DeleteResourceDialog, DeleteResourceItem, ResourceMenu, type DeleteResource } from '../ui/delete-resource'
 import { CanvasCard } from './canvas-card'
 import { CanvasPath } from './canvas-path'
 import { useCanvasHistory } from './canvas-history'
 import type { CanvasView, CanvasVisit } from './canvas-history'
-import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette, useDockPosition } from './canvas-dock'
+import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette, useDockPosition, useMedia } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
@@ -81,6 +83,9 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   id: string, session?: Session, onSessionEnded?: () => void
 }) {
   const { theme } = useReviewTheme()
+  const compactHeader = useMedia('(max-width: 599px)')
+  const smallHeader = useMedia('(max-width: 360px)')
+  const optionsButton = useRef<HTMLButtonElement>(null)
   const [reviewReads] = useState(() => new BoardReviewSync<Snapshot>())
   const sync = useBoard(id, capture, session, onSessionEnded, () => reviewReads.revalidate())
   const { board } = sync
@@ -112,7 +117,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   useLayoutEffect(() => { activeRequest.current = request?.key }, [request?.key])
   const activePost = useRef<string | undefined>(undefined)
   const [tool, setTool] = useState<Tool>('select')
-  const dock = useDockPosition()
+  const dock = useDockPosition(!!sync.participants.length)
   const [panWithFinger, setPanWithFinger] = useState(false)
   const [locked, setLocked] = useState(false)
   const [remembered, setRemembered] = useState<Record<ToolFamily, Tool>>({ draw: 'draw', shapes: 'rect', connectors: 'arrow', text: 'text' })
@@ -1372,11 +1377,23 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           aria-label="Present" title="Present" onClick={startPresentation}><Play aria-hidden="true" /><span>Present</span></button>}
         {focused && <button ref={exitFocusButton} type="button" className={buttonClass} data-ui
           aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
-        {!focused && <ThemeMenu />}
-        {canComment && !focused && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
+        {!focused && !compactHeader && <ThemeMenu />}
+        {canComment && !focused && !smallHeader && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
           aria-expanded={!!(areaPicker || area)} onClick={event => controls.run('commentArea', event.currentTarget)}><MessageSquarePlus /></button>}
-        {!shared && !focused && board && (!session || board.manage_access) && <ResourceMenu
+        {!shared && !focused && !compactHeader && board && (!session || board.manage_access) && <ResourceMenu
           resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options" />}
+        {!focused && compactHeader && <Menu.Root>
+          <Menu.Trigger ref={optionsButton} className={buttonClass + ' grid place-items-center'} aria-label="Canvas options" title="Canvas options">
+            <Ellipsis aria-hidden="true" />
+          </Menu.Trigger>
+          <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
+            <Menu.Popup className={menuPopup}>
+              {canComment && smallHeader && <Menu.Item className={menuItem + ' gap-2'} onClick={() => controls.run('commentArea', optionsButton.current ?? undefined)}><MessageSquarePlus size={16} />Comment area</Menu.Item>}
+              <ThemeOptions />
+              {!shared && board && (!session || board.manage_access) && <DeleteResourceItem kind="canvas" onClick={() => setDeleting({ kind: 'canvas', id, title: board.title })} />}
+            </Menu.Popup>
+          </Menu.Positioner></Menu.Portal>
+        </Menu.Root>}
         {board?.manage_access && session && <CanvasAccess board={id} session={session} />}
         {!focused && !shared && <button type="button"
           className={buttonClass + ' canvas-primary review-button-primary'} disabled={!controls.enabled('artifact')} aria-label="Add artifact" title="Add artifact"
@@ -1507,7 +1524,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           }}
           onActivate={() => { setOpenPreview(openPreview === object.id ? undefined : object.id); setTool('select'); setSelection([object.id]) }}
           onPhase={onPhase} onSnapshot={onSnapshot}>
-          {canEdit && selected.includes(object.id) && !object.locked && <ResizeHandle />}
+          {canEdit && selected.includes(object.id) && !object.locked && openPreview !== object.id && <ResizeHandle cornerOnly />}
         </ArtifactCard>)}
         {displayed.filter(object => (object.kind === 'note' || object.kind === 'text') &&
           (view.zoom >= .01 || Math.max(object.w, object.h) * view.zoom >= 1.5)).map(object => {

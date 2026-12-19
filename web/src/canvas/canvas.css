@@ -443,7 +443,28 @@
 .canvas-command-row > svg { width: 18px; height: 18px; flex: none; stroke-width: 1.7; }
 .canvas-command-row > span { flex: 1; }
 .canvas-command-row kbd { color: var(--margin-muted); font: inherit; font-size: .75rem; white-space: nowrap; }
+.canvas-command-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  max-height: 60dvh;
+  padding: 0 max(8px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(8px, env(safe-area-inset-left));
+  border-radius: 14px 14px 0 0;
+  overflow: hidden;
+}
+.canvas-command-sheet[open] { display: flex; flex-direction: column; }
+.canvas-command-sheet[data-expanded] { max-height: 90dvh; }
+.canvas-command-sheet::backdrop { background: var(--margin-scrim); }
+.canvas-command-sheet > header { display: flex; align-items: center; gap: 4px; padding: 4px; border-bottom: 1px solid var(--margin-border); }
+.canvas-command-sheet > header h2 { flex: 1; margin: 4px; font-size: 1rem; }
+.canvas-command-sheet > header button { display: grid; place-items: center; min-width: 44px; min-height: 44px; }
+.canvas-command-sheet > header svg { width: 18px; height: 18px; }
+.canvas-command-sheet .canvas-command-list { max-height: none; min-height: 0; padding: 8px 0; overscroll-behavior: contain; }
+.canvas-command-sheet .canvas-command-row { min-height: 44px; }
 .canvas-tool-grid { width: 270px; }
+.canvas-tool-grid.canvas-command-sheet { width: 100%; }
 .canvas-tool-grid .canvas-command-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .canvas-tool-grid .canvas-command-row {
   position: relative;
@@ -872,6 +893,12 @@
 @media (any-pointer: coarse) and (min-width: 600px) {
   .canvas-zoom button span { display: inline; }
 }
+@media (any-pointer: coarse) and (max-width: 850px) {
+  .canvas-zoom button span:not(.canvas-zoom-percent) { display: none; }
+}
+@media (any-pointer: coarse) and (max-width: 650px) {
+  .canvas-zoom > [aria-label="Command palette"] { display: none; }
+}
 
 @media (max-width: 599px), (max-height: 479px) {
   .canvas-zoom { right: max(8px, env(safe-area-inset-right)); bottom: calc(var(--canvas-bottom) + 68px); }
@@ -1086,6 +1113,9 @@
 }
 
 @media (max-width: 360px) { .canvas-zoom > [aria-label="Zoom presets"] { display: none; } }
+@media (max-width: 360px) {
+  .canvas-zoom:has(> [aria-label="Style"]) > :is([aria-label="Undo"], [aria-label="Redo"]) { display: none; }
+}
 .canvas-world:has([data-group-transform]) :is(.canvas-resize, .canvas-rotate):not([data-group-transform] *) { display: none; }
 .canvas-group-transform { border-style: dashed; }
 

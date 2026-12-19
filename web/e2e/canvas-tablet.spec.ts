@@ -24,6 +24,18 @@ test('keeps the chosen side and reveals tools across rotation and split view', a
       await expect(dock.getByRole('button', { name: 'Comment', exact: true })).toBeInViewport({ ratio: 1 })
     }
     await expect(dock.getByRole('button', { name: 'Select', exact: true })).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize({ width: 600, height: 480 })
+    await chooseTool(page, 'Freehand')
+    const view = page.getByRole('group', { name: 'View controls' })
+    for (const side of ['left', 'right', 'bottom']) {
+      await position.selectOption(side)
+      await expect(view).toBeInViewport({ ratio: 1 })
+      await expect(dock).toBeInViewport({ ratio: 1 })
+      const a = (await view.boundingBox())!
+      const b = (await dock.boundingBox())!
+      expect(a.x >= b.x + b.width || b.x >= a.x + a.width || a.y >= b.y + b.height || b.y >= a.y + a.height).toBe(true)
+    }
+    await position.selectOption('right')
     await page.setViewportSize({ width: 390, height: 800 })
     await expect(dock).toHaveAttribute('data-position', 'bottom')
     await expect(position).toHaveCount(0)

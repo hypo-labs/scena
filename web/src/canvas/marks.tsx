@@ -263,8 +263,9 @@ export function RotationHandle() {
   return <span className="canvas-rotate" data-rotate aria-hidden="true" />
 }
 
-export function ResizeHandle() {
-  return <>{['se', 's', 'sw', 'w', 'nw', 'n', 'ne', 'e'].map(direction =>
+export function ResizeHandle({ cornerOnly = false }: { cornerOnly?: boolean }) {
+  const directions = cornerOnly ? ['se'] : ['se', 's', 'sw', 'w', 'nw', 'n', 'ne', 'e']
+  return <>{directions.map(direction =>
     <span key={direction} className="canvas-resize" data-resize={direction} aria-hidden="true" />)}</>
 }
 
