@@ -1,4 +1,9 @@
 import { Popover } from '@base-ui/react/popover'
+import { useLayoutEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
+import { X } from 'lucide-react'
+import { CommandButton } from './canvas-dock'
+import type { Command, CommandControls } from './tools'
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, PaintBucket,
   ChevronDown, SquareDashed, Star, BookOpenText } from 'lucide-react'
@@ -34,7 +39,8 @@ export function ShapeLabelReader({ labels }: { labels: CanvasObject[] }) {
   </Popover.Root>
 }
 
-export function SelectionTools({ ids, objects, update, coverLocked }: {
+export function SelectionTools({ ids, objects, update, coverLocked, section }: {
+  section: 'style' | 'arrange',
   coverLocked?: boolean
   ids: string[], objects: Map<string, CanvasObject>, update: (objects: CanvasObject[]) => void
 }) {
@@ -67,42 +73,81 @@ export function SelectionTools({ ids, objects, update, coverLocked }: {
     }))
   }
 
+  if (section === 'arrange') return <>
+    {alignable && <div className="canvas-inspector-section">
+      <h3>Alignment</h3>
+      <div className="canvas-inspector-options">
+        {axes.map(([axis, fraction, label, Icon]) => <button className={buttonClass} key={label} type="button" aria-label={label}
+          title={label} onClick={() => align(axis, fraction)}><Icon /></button>)}
+      </div>
+    </div>}
+  </>
+
   return <>
     {artifact && <button className={buttonClass} type="button" aria-label={coverLabel} title={coverLabel}
       disabled={coverLocked} aria-pressed={!!artifact.cover} onClick={() => {
         const changes: CanvasObject[] = [...objects.values()].filter(item => item.cover).map(item => ({ ...item, cover: undefined }))
         if (!artifact.cover) changes.push({ ...artifact, cover: true })
         update(changes)
-      }}><Star fill={artifact.cover ? 'currentColor' : 'none'} /></button>}
-    {representative && <label className="canvas-color" title="Color">
+      }}><Star fill={artifact.cover ? 'currentColor' : 'none'} /><span>{coverLabel}</span></button>}
+    {representative && <label className="canvas-inspector-field" title="Color"><span>Color</span><span className="canvas-color">
       <input type="color" aria-label={representative.kind === 'note' ? 'Sticky note color' : 'Color'}
         value={representative.color ?? (representative.kind === 'note' ? '#ffcf4a' : '#593628')}
-        onChange={event => update(colored.map(item => ({ ...item, color: event.target.value })))} />
+        onChange={event => update(colored.map(item => ({ ...item, color: event.target.value })))} /></span>
     </label>}
-    {!!marks.length && <label className="canvas-style-choice" title={`Stroke width · ${widths.find(([n]) => n === stroke)?.[1] ?? stroke}`}>
-      <svg aria-hidden="true" width="18" height="10" viewBox="0 0 18 10">
+    {!!marks.length && <label className="canvas-inspector-field" title={`Stroke width · ${widths.find(([n]) => n === stroke)?.[1] ?? stroke}`}>
+      <span>Stroke width</span><span className="canvas-style-choice"><svg aria-hidden="true" width="18" height="10" viewBox="0 0 18 10">
         <path d="M3 5H15" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" />
       </svg>
       <ChevronDown aria-hidden="true" size={11} />
       <select aria-label="Stroke width" value={stroke}
         onChange={event => update(marks.map(item => ({ ...item, stroke: Number(event.target.value) })))}>
         {widths.map(([n, label]) => <option key={n} value={n}>{label}</option>)}
-      </select>
+      </select></span>
     </label>}
-    {!!text.length && <label className="canvas-style-choice" title={`Font size · ${fontSize} px`}>
-      <span aria-hidden="true">{fontSize}</span>
+    {!!text.length && <label className="canvas-inspector-field" title={`Font size · ${fontSize} px`}>
+      <span>Font size</span><span className="canvas-style-choice"><span aria-hidden="true">{fontSize}</span>
       <ChevronDown aria-hidden="true" size={11} />
       <select aria-label="Font size" value={fontSize}
         onChange={event => update(text.map(item => ({ ...item, font_size: Number(event.target.value) })))}>
         {[14, 18, 24, 32, 48].map(size => <option value={size} key={size}>{size} px</option>)}
-      </select>
+      </select></span>
     </label>}
     {!!shapes.length && <button className={buttonClass} type="button" aria-label="Fill shape" title="Fill shape" aria-pressed={fill}
-      onClick={() => update(shapes.map(item => ({ ...item, filled: !fill })))}><PaintBucket /></button>}
+      onClick={() => update(shapes.map(item => ({ ...item, filled: !fill })))}><PaintBucket /><span>Fill shape</span></button>}
     {!!strokes.length && <button className={buttonClass} type="button" aria-label="Dashed stroke" title="Dashed stroke" aria-pressed={dashed}
-      onClick={() => update(strokes.map(item => ({ ...item, dashed: !dashed })))}><SquareDashed /></button>}
-    {alignable && <div className="canvas-divider" aria-hidden="true" />}
-    {alignable && axes.map(([axis, fraction, label, Icon]) => <button className={buttonClass} key={label} type="button" aria-label={label}
-      title={label} onClick={() => align(axis, fraction)}><Icon /></button>)}
+      onClick={() => update(strokes.map(item => ({ ...item, dashed: !dashed })))}><SquareDashed /><span>Dashed stroke</span></button>}
   </>
+}
+
+export function SelectionInspector({ section, close, controls, children }: {
+  section: 'style' | 'arrange', close: () => void, controls: CommandControls, children: ReactNode
+}) {
+  const panel = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const resize = () => {
+      panel.current?.style.setProperty('--inspector-keyboard', Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px')
+      panel.current?.style.setProperty('--inspector-height', viewport.height * .6 + 'px')
+    }
+    resize()
+    viewport.addEventListener('resize', resize)
+    viewport.addEventListener('scroll', resize)
+    return () => { viewport.removeEventListener('resize', resize); viewport.removeEventListener('scroll', resize) }
+  }, [])
+  const arrange: Command[] = ['group', 'ungroup', 'wrap', 'rename', 'duplicate', 'delete']
+  return <section ref={panel} className="canvas-panel canvas-inspector" aria-label="Selection inspector">
+    <header>
+      <div role="group" aria-label="Inspector section">
+        <CommandButton id="style" controls={controls} label />
+        <CommandButton id="arrange" controls={controls} label />
+      </div>
+      <button type="button" aria-label="Close inspector" className={buttonClass} onClick={close}><X aria-hidden="true" /></button>
+    </header>
+    <div className="canvas-inspector-body">
+      {children}
+      {section === 'arrange' && arrange.filter(controls.enabled).map(id => <CommandButton key={id} id={id} controls={controls} label />)}
+    </div>
+  </section>
 }

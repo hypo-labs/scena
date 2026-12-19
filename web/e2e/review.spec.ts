@@ -1838,7 +1838,7 @@ test('switches canvas roles when a new Tailnet link opens in the same tab', asyn
     const editor = share('editor')
     const viewer = share('viewer')
     await page.goto(editor)
-    const note = page.getByRole('button', { name: 'Sticky note', exact: true })
+    const note = page.getByRole('button', { name: 'Text tools', exact: true })
     await expect(note).toBeEnabled()
     await page.goto(viewer)
     await expect(page.getByText('View only', { exact: true })).toBeVisible()

@@ -4,8 +4,8 @@ import { screenPoint } from './geometry'
 import type { Bounds, Camera, Point } from './model'
 
 const gap = 10
-const chrome = ':scope > :is(.canvas-dock, .canvas-zoom, .canvas-status, .canvas-follow, .canvas-connect-hint, .canvas-recovery, .canvas-discussion, .canvas-picker), ' +
-  ':scope > .canvas-review-overlay > .inbox-drawer, .canvas-artifact[data-selected] .canvas-artifact-label, .canvas-frame[data-selected] .canvas-frame-title'
+const chrome = ':scope > :is(.canvas-dock, .canvas-zoom, .canvas-status, .canvas-follow, .canvas-connect-hint, .canvas-recovery, .canvas-discussion, .canvas-picker, .canvas-inspector), ' +
+  ':scope > .canvas-review-overlay > .inbox-drawer, .canvas-artifact-label, .canvas-frame-title'
 
 function overlap(a: Bounds, b: Bounds) {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
@@ -34,7 +34,7 @@ function place(selection: Bounds, viewport: Bounds, { w, h }: Pick<Bounds, 'w' |
     const x = Math.max(viewport.x + gap, Math.min(point.x, viewport.x + viewport.w - w - gap))
     const y = Math.max(viewport.y + gap, Math.min(point.y, viewport.y + viewport.h - h - gap))
     const candidate = { x, y, w, h }
-    const covered = overlap(candidate, selection) + obstructions.reduce((sum, box) => sum + overlap(candidate, box), 0)
+    const covered = overlap(candidate, selection) + 4 * obstructions.reduce((sum, box) => sum + overlap(candidate, box), 0)
     if (!covered) return candidate
     if (covered < bestOverlap) {
       best = candidate
@@ -58,7 +58,7 @@ export function SelectionToolbar({ selection, view, stage, children }: {
     const surface = stage.current
     const app = surface?.parentElement
     if (!element || !surface || !app || !selection.length) return
-    const obstructions = Array.from(app.querySelectorAll(chrome))
+    let obstructions = Array.from(app.querySelectorAll(chrome))
     const boxes = selection.map(box => ({ ...screenPoint(box, view), w: box.w * view.zoom, h: box.h * view.zoom }))
     const x = Math.min(...boxes.map(box => box.x))
     const y = Math.min(...boxes.map(box => box.y))
@@ -82,8 +82,16 @@ export function SelectionToolbar({ selection, view, stage, children }: {
 
     update()
     const resize = new ResizeObserver(update)
-    for (const item of [element, surface, ...obstructions]) resize.observe(item)
-    return () => resize.disconnect()
+    function observe() {
+      resize.disconnect()
+      obstructions = Array.from(app!.querySelectorAll(chrome))
+      for (const item of [element!, surface!, ...obstructions]) resize.observe(item)
+      update()
+    }
+    observe()
+    const mutation = new MutationObserver(observe)
+    mutation.observe(app, { childList: true })
+    return () => { resize.disconnect(); mutation.disconnect() }
   }, [selection, stage, view])
 
   return <div ref={toolbar} className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">{children}</div>

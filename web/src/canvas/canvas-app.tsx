@@ -1,8 +1,8 @@
 import { createPortal } from 'react-dom'
-import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Copy, Focus, Frame, Group, Lock, LockOpen, Maximize, MessagesSquare, MessageSquarePlus, Minus, Pencil, Pointer,
-  Minimize2, Play, Plus, Redo2, Trash2, Undo2, Ungroup, X,
+  Ellipsis, Focus, Lock, LockOpen, MessagesSquare, MessageSquarePlus, Pointer,
+  Minimize2, Play, Plus, X,
 } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
@@ -17,7 +17,7 @@ import { CanvasCard } from './canvas-card'
 import { CanvasPath } from './canvas-path'
 import { useCanvasHistory } from './canvas-history'
 import type { CanvasView, CanvasVisit } from './canvas-history'
-import { CanvasDock, useDockPosition } from './canvas-dock'
+import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette, useDockPosition } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
@@ -27,8 +27,8 @@ import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
 import type { Bounds, Camera, CanvasObject, Point } from './model'
 import { zoomStyle } from './zoom-style'
-import { tools } from './tools'
-import type { Tool } from './tools'
+import { commandForKey, families, isTool, permitted } from './tools'
+import type { Command, CommandControls, Tool, ToolFamily } from './tools'
 import { useBoard } from './use-board'
 import { BoardReviewSync } from '../review/board-review-sync'
 import { phoneReviewLayout } from '../review/review-app'
@@ -43,7 +43,7 @@ import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
 import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
-import { SelectionTools, ShapeLabelReader } from './selection-tools'
+import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
 import { SelectionToolbar } from './selection-toolbar'
 import { useCanvasClipboard } from './use-canvas-clipboard'
 import { Presentation, presentationGraph } from './presentation'
@@ -80,7 +80,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const authorNotice = `Canvas editing and comments are available. For HTML comments, run scena board open ${id} and open the private launcher.`
   const [deleting, setDeleting] = useState<DeleteResource>()
   const [request, setRequest] = useState<ForwardRequest>()
-  const [areaPicker, setAreaPicker] = useState<HTMLButtonElement>()
+  const [areaPicker, setAreaPicker] = useState<HTMLElement>()
   const [agentStatus, setAgentStatus] = useState<{ status: RequestStatus, modal?: Element | null }>()
   const [drafts, setDrafts] = useState(() => new Map<string, AgentDraft>())
   const requestDrafts = useRef(drafts)
@@ -98,7 +98,10 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const dock = useDockPosition()
   const [panWithFinger, setPanWithFinger] = useState(false)
   const [locked, setLocked] = useState(false)
-  const [toolShortcut, setToolShortcut] = useState(0)
+  const [remembered, setRemembered] = useState<Record<ToolFamily, Tool>>({ draw: 'draw', shapes: 'rect', connectors: 'arrow', text: 'text' })
+  const [inspector, setInspector] = useState<'style' | 'arrange'>()
+  const [palette, setPalette] = useState<{ opener?: HTMLElement }>()
+  const [contextMenu, setContextMenu] = useState<Point>()
   const [selection, setSelection] = useState<string[]>(visit.view?.selection ?? [])
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : visit.view?.camera ?? origin)
   const [size, setSize] = useState({ w: 0, h: 0 })
@@ -147,8 +150,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     }
   }, [reviewReads])
 
-  const activeTool = tool === 'thread' && !canComment || tool !== 'select' && tool !== 'hand' && tool !== 'thread' && !canEdit
-    ? 'select' : tool
+  const activeTool = permitted(tool, canEdit, canComment) ? tool : 'select'
 
   useEffect(() => {
     if (canComment) return
@@ -230,6 +232,9 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   function toolChoice(next: Tool) {
     setLocked(false)
     setTool(next)
+    const family = (Object.keys(families) as ToolFamily[]).find(id => families[id].tools.includes(next))
+    if (family) setRemembered(current => ({ ...current, [family]: next }))
+    setInspector(undefined)
     setOpenPreview(undefined)
     gestures.reset()
   }
@@ -705,7 +710,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }
 
   const key = useEffectEvent((event: KeyboardEvent) => {
-    if (capture || presentation || event.defaultPrevented || event.target instanceof HTMLElement &&
+    if (capture || presentation || event.isComposing || event.defaultPrevented || event.target instanceof HTMLElement &&
       (event.target.closest('dialog, [role="dialog"], [role="menu"], [data-agent-panel]') || event.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName))) return
     if (event.key === 'Escape' && request) {
       event.preventDefault()
@@ -722,6 +727,12 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     const pressed = event.key.toUpperCase()
     const command = event.ctrlKey || event.metaKey
     if (pressed === 'ESCAPE') {
+      if (contextMenu || inspector) {
+        setContextMenu(undefined)
+        setInspector(undefined)
+        event.preventDefault()
+        return
+      }
       setEditing(undefined)
       setFocus(undefined)
       setOpenPreview(undefined)
@@ -734,36 +745,13 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       interruptFollow()
     } else if (pressed === ' ' && !(event.target instanceof HTMLButtonElement)) {
       setSpace(true)
-    } else if (command && pressed === 'Z') {
-      if (!canEdit) return
-      sync.travel(event.shiftKey ? 'redo' : 'undo')
-    } else if (command && pressed === 'Y') {
-      if (!canEdit) return
-      sync.travel('redo')
-    } else if (command && pressed === 'G' && canEdit && selected.length) {
-      group(event.shiftKey)
-    } else if (command && event.altKey && pressed === 'F' && canEdit) {
-      wrap()
-    } else if (command && pressed === 'D') {
-      if (!canEdit) return
-      duplicate()
-    } else if (command && pressed === 'A') {
-      if (!board) return
-      setSelection(source.map(object => object.id))
-    } else if (command || event.altKey) return
-    else if (pressed === 'DELETE' || pressed === 'BACKSPACE') remove()
-    else if (pressed === 'ENTER' && event.target === stage.current) editSelected()
-    else if (pressed.startsWith('ARROW') && canEdit && selected.length) nudge(pressed, event.shiftKey ? 10 : 1)
-    else if (event.shiftKey && event.code === 'Digit2' && selected.length) zoomSelection()
-    else if (pressed === '0' || (event.shiftKey && event.code === 'Digit1')) fit()
-    else if (pressed === '+' || pressed === '=') zoom(1.25)
-    else if (pressed === '-') zoom(.8)
+    } else if (!command && !event.altKey && pressed === 'ENTER' && event.target === stage.current) editSelected()
+    else if (!command && !event.altKey && pressed.startsWith('ARROW') && canEdit && selected.length) nudge(pressed, event.shiftKey ? 10 : 1)
     else {
-      const choice = tools.find(tool => tool.key === pressed)
-      if (!choice || choice.id === 'thread' && !canComment || !['select', 'hand', 'thread'].includes(choice.id) && !canEdit) return
-      if (event.repeat) return
-      toolChoice(choice.id)
-      setToolShortcut(count => count + 1)
+      const choice = commandForKey(event)
+      if (!choice || !controls.enabled(choice)) return
+      if (isTool(choice) && event.repeat) return
+      controls.run(choice, !isTool(choice) && event.target instanceof HTMLElement ? event.target : undefined)
     }
     event.preventDefault()
   })
@@ -802,7 +790,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     setFollow(undefined)
   }
 
-  function commentOnSelection(opener: HTMLButtonElement) {
+  function commentOnSelection(opener?: HTMLElement) {
     gestures.reset()
     const selection = [...selected].sort()
     const key = JSON.stringify(['selection', selection])
@@ -876,6 +864,75 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     return object && shapeLabel(object) && object.text && editing?.id !== id ? [object] : []
   })
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
+  function openArea(opener?: HTMLElement) {
+    interruptFollow()
+    setOpenPreview(undefined)
+    setOpenReview(undefined)
+    setPicker(false)
+    closeThread()
+    gestures.reset()
+    setAreaPicker(opener ?? stage.current ?? undefined)
+  }
+
+  function togglePicker() { setPicker(!picker); setOpenPreview(undefined) }
+  function toggleThreads() { setPicker(false); setOpenReview(undefined); setThreads(!threads || picker); closeThread() }
+
+  const available: Partial<Record<Command, boolean>> = {
+    artifact: !shared,
+    image: !images.pending,
+    undo: !!sync.history.undo,
+    redo: !!sync.history.redo,
+    duplicate: nonThreadSelection,
+    delete: !!selected.length,
+    group: canGroupSelection(selected, byId),
+    ungroup: selected.some(id => byId.get(id)?.group),
+    wrap: canWrap(selected, byId),
+    rename: selectedNote?.kind === 'frame',
+    selectAll: !!board,
+    zoomSelection: !!selected.length,
+    commentSelection: !!selected.length,
+    lockTool: repeatable,
+    finger: matchMedia('(any-pointer: coarse)').matches,
+    style: selected.some(id => !['canvas', 'frame', 'image', 'thread'].includes(byId.get(id)!.kind)),
+    arrange: nonThreadSelection,
+  }
+  const actions: Record<Exclude<Command, Tool>, (opener?: HTMLElement) => void> = {
+    artifact: togglePicker, image: images.choose,
+    undo: () => sync.travel('undo'), redo: () => sync.travel('redo'),
+    duplicate, delete: () => remove(), group: () => group(), ungroup: () => group(true), wrap, rename: editSelected,
+    selectAll: () => setSelection(source.map(object => object.id)), zoomSelection, fit,
+    zoomIn: () => zoom(1.25), zoomOut: () => zoom(.8), threads: toggleThreads,
+    commentSelection: commentOnSelection, commentArea: openArea,
+    lockTool: () => setLocked(value => !value), finger: () => setPanWithFinger(value => !value),
+    style: () => setInspector('style'), arrange: () => setInspector('arrange'),
+    palette: opener => setPalette({ opener }),
+  }
+  const controls: CommandControls = {
+    enabled: id => !!board && permitted(id, canEdit, canComment) && available[id] !== false,
+    run: (id, opener) => {
+      if (!controls.enabled(id)) return
+      setContextMenu(undefined)
+      if (isTool(id)) {
+        if (repeatable && activeTool === id && opener instanceof HTMLButtonElement) setLocked(value => !value)
+        else toolChoice(id)
+      } else actions[id](opener)
+    },
+    pressed: id => isTool(id) ? id === activeTool : id === 'lockTool' ? locked : id === 'finger' ? panWithFinger :
+      id === 'style' || id === 'arrange' ? inspector === id : undefined,
+  }
+  useEffect(() => {
+    if (!selected.length || !canEdit || focused || picker || threads || threadTarget || openReview) setInspector(undefined)
+  }, [selected.length, canEdit, focused, picker, threads, threadTarget, openReview])
+  useEffect(() => {
+    if (!contextMenu) return
+    const close = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest('.canvas-context-menu'))) setContextMenu(undefined)
+    }
+    document.querySelector<HTMLButtonElement>('.canvas-context-menu button:not(:disabled)')?.focus()
+    window.addEventListener('pointerdown', close)
+    return () => window.removeEventListener('pointerdown', close)
+  }, [contextMenu])
+
   const receipt = agentStatus && <RequestNotice status={agentStatus.status} />
   const requestEditor = board && canComment && request && forwardDraft && <AgentRequest key={request.key} board={board} session={session}
     author={name} draft={forwardDraft} update={draft => updateRequest(request.key, typeof draft === 'function'
@@ -962,20 +1019,14 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
         {!focused && <ThemeMenu />}
         {canComment && !focused && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
-          aria-expanded={!!(areaPicker || area)} onClick={event => {
-            interruptFollow()
-            setOpenPreview(undefined)
-            setOpenReview(undefined)
-            setPicker(false)
-            closeThread()
-            gestures.reset()
-            setAreaPicker(event.currentTarget)
-          }}><MessageSquarePlus /></button>}
+          aria-expanded={!!(areaPicker || area)} onClick={event => controls.run('commentArea', event.currentTarget)}><MessageSquarePlus /></button>}
         {!shared && !focused && board && (!session || board.manage_access) && <ResourceMenu
           resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options" />}
         {board?.manage_access && session && <CanvasAccess board={id} session={session} />}
-        {!focused && !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
-          aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
+        {!focused && !shared && <button type="button"
+          className={buttonClass + ' canvas-primary review-button-primary'} disabled={!controls.enabled('artifact')} aria-label="Add artifact" title="Add artifact"
+          aria-expanded={picker} onClick={event => controls.run('artifact', event.currentTarget)}><Plus /><span>Artifact</span></button>}
+
       </div>
     </header>}
 
@@ -988,6 +1039,15 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           stage.current?.focus({ preventScroll: true })
         }
         gestures.start(event)
+      }}
+      onContextMenu={capture || focused ? undefined : event => {
+        if (!(event.target instanceof Element) || event.target.closest('[data-ui], input, textarea, [contenteditable]')) return
+        if (!board) return
+        event.preventDefault()
+        const object = event.target.closest<HTMLElement>('[data-object]')?.dataset.object
+        if (object && !selected.includes(object)) setSelection([object])
+        else if (!object) setSelection([])
+        setContextMenu({ x: event.clientX, y: event.clientY })
       }}
       onPointerMove={capture ? undefined : gestures.move} onPointerUp={capture ? undefined : gestures.finish}
       onPointerCancel={gestures.cancel} onPointerLeave={() => setCursor()} onLostPointerCapture={gestures.cancel}
@@ -1159,60 +1219,52 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           const object = byId.get(id)!
           return clippedBounds(object, byId) ?? visibleBounds(object, byId)
         })}>
-        {canComment && <button type="button" aria-label="Comment on selection" title="Comment on selection" className={buttonClass}
-          onClick={event => commentOnSelection(event.currentTarget)}><MessageSquarePlus aria-hidden="true" /></button>}
-        {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
         {canEdit && nonThreadSelection && <>
-        <div className="canvas-divider" aria-hidden="true" />
-        <SelectionTools coverLocked={board?.cover_locked} ids={selected} objects={byId} update={sync.update} />
-        {canGroupSelection(selected, byId) && <button className={buttonClass} type="button" aria-label="Group" title="Group (Ctrl+G)" onClick={() => group()}><Group /></button>}
-        {selected.some(id => byId.get(id)?.group) && <button className={buttonClass} type="button" aria-label="Ungroup" title="Ungroup (Ctrl+Shift+G)" onClick={() => group(true)}><Ungroup /></button>}
-        {selectedNote?.kind === 'frame' ? <button className={buttonClass} type="button" aria-label="Rename frame" title="Rename frame" onClick={editSelected}><Pencil /></button> :
-          canWrap(selected, byId) &&
-          <button className={buttonClass} type="button" aria-label="Frame selection" title="Frame selection" onClick={wrap}><Frame /></button>}
+          <CommandButton id="style" controls={controls} />
+          <CommandButton id="arrange" controls={controls} />
         </>}
+        {canComment && <CommandButton id="commentSelection" controls={controls} />}
+        {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
+        {canEdit && nonThreadSelection && <CommandChooser label="More selection actions"
+          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
+          controls={controls}><Ellipsis aria-hidden="true" /></CommandChooser>}
       </SelectionToolbar>}
-      {board && <CanvasDock position={dock.position} tool={activeTool} shortcut={toolShortcut}>
-        {tools.map(({ id, label, icon: Icon, key }) => {
-          const disabled = id === 'thread' ? !canComment : id !== 'select' && id !== 'hand' && !canEdit
-          return <Fragment key={id}>
-            {(id === 'note' || id === 'rect' || id === 'thread') && <div className="canvas-divider" aria-hidden="true" />}
-            <button className={buttonClass} type="button" disabled={disabled} aria-label={label} title={`${label} (${key})`}
-              aria-pressed={activeTool === id} onClick={() => {
-                if (repeatable && id === activeTool) setLocked(value => !value)
-                else toolChoice(id)
-              }}><Icon /></button>
-          </Fragment>
-        })}
-        {canEdit && images.button}
-        <div className="canvas-divider" aria-hidden="true" />
-        <button className={buttonClass} type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canEdit || !sync.history.undo}
-          onClick={() => sync.travel('undo')}><Undo2 /></button>
-        <button className={buttonClass} type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canEdit || !sync.history.redo}
-          onClick={() => sync.travel('redo')}><Redo2 /></button>
-        <button className={buttonClass} type="button" aria-label="Duplicate selection" title="Duplicate selection (Ctrl+D)" disabled={!canEdit || !nonThreadSelection}
-          onClick={duplicate}><Copy /></button>
-        <button className={buttonClass} type="button" aria-label="Delete selection" title="Delete selection" disabled={!canEdit || !nonThreadSelection}
-          onClick={() => remove()}><Trash2 /></button>
-      </CanvasDock>}
+      {inspector && canEdit && !!selected.length && !focused && <SelectionInspector section={inspector} close={() => setInspector(undefined)} controls={controls}>
+        <SelectionTools coverLocked={board?.cover_locked} ids={selected} objects={byId} update={sync.update} section={inspector} />
+      </SelectionInspector>}
+      {board && <CanvasDock position={dock.position} tool={activeTool} controls={controls} remembered={remembered} />}
+      {images.input}
       {board && <div className="canvas-zoom" role="group" aria-label="View controls">
         {dock.control}
         {canEdit && <button className={buttonClass + ' canvas-finger'} type="button" aria-label="Pan with finger"
-          aria-pressed={panWithFinger} title="Pan with finger" onClick={() => setPanWithFinger(value => !value)}>
+          aria-pressed={panWithFinger} title="Pan with finger" onClick={event => controls.run('finger', event.currentTarget)}>
           <Pointer /><span>Pan with finger</span>
         </button>}
         {repeatable && <button className={buttonClass} type="button" aria-label="Keep tool selected"
-          aria-pressed={locked} title="Keep tool selected" onClick={() => setLocked(value => !value)}>
+          aria-pressed={locked} title="Keep tool selected" onClick={event => controls.run('lockTool', event.currentTarget)}>
           {locked ? <Lock /> : <LockOpen />}<span>Keep tool</span>
         </button>}
-        <button className={buttonClass} type="button" aria-label="Zoom out" title="Zoom out (−)" onClick={() => zoom(.8)}><Minus /></button>
+        <CommandButton id="undo" controls={controls} />
+        <CommandButton id="redo" controls={controls} />
+        <div className="canvas-divider" aria-hidden="true" />
+        <CommandButton id="zoomOut" controls={controls} />
         <span>{Math.round(view.zoom * 100)}%</span>
-        <button className={buttonClass} type="button" aria-label="Zoom in" title="Zoom in (+)" onClick={() => zoom(1.25)}><Plus /></button>
-        <button className={buttonClass} type="button" aria-label="Fit canvas" title="Fit canvas (0)" onClick={fit}><Maximize /></button>
+        <CommandButton id="zoomIn" controls={controls} />
+        <CommandButton id="fit" controls={controls} />
         <div className="canvas-divider" aria-hidden="true" />
         <button ref={inboxButton} className={buttonClass} type="button" aria-label="Threads" title="Threads" aria-expanded={threads && !picker}
-          onClick={() => { setPicker(false); setOpenReview(undefined); setThreads(!threads || picker); closeThread() }}><MessagesSquare /></button>
+          onClick={event => controls.run('threads', event.currentTarget)}><MessagesSquare /></button>
+        <CommandButton id="palette" controls={controls} />
       </div>}
+      {contextMenu && <div className="canvas-command-popup canvas-context-menu" role="dialog" aria-label="Canvas actions" onKeyDown={event => {
+          if (event.key === 'Escape') { event.preventDefault(); setContextMenu(undefined); stage.current?.focus() }
+        }}
+        style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 248)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 320)) }}>
+        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'zoomSelection']
+          : ['artifact', 'image', 'selectAll', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
+          controls={controls} choose={(id, opener) => controls.run(id, opener)} />
+      </div>}
+      {palette && <CommandPalette controls={controls} close={() => setPalette(undefined)} opener={palette.opener} />}
       {picker && canEdit && <ArtifactPicker board={id} onAttach={attach} onClose={() => setPicker(false)} />}
       {board && threads && !openThread && !threadTarget && <CanvasInbox filters={inboxFilters} board={board} threads={threadObjects} reviewThreads={reviewThreads} agentReceipts={agentReceipts}
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}

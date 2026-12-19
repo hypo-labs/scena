@@ -1,22 +1,96 @@
 import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
-  Square, StickyNote, Type, Workflow,
+  Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
+  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 
-export const tools = [
-  { id: 'select', label: 'Select', icon: MousePointer2, key: 'V' },
-  { id: 'hand', label: 'Pan', icon: Hand, key: 'H' },
-  { id: 'note', label: 'Sticky note', icon: StickyNote, key: 'N' },
-  { id: 'text', label: 'Text', icon: Type, key: 'T' },
-  { id: 'draw', label: 'Freehand', icon: Pencil, key: 'P' },
-  { id: 'eraser', label: 'Eraser', icon: Eraser, key: 'E' },
-  { id: 'rect', label: 'Rectangle', icon: Square, key: 'R' },
-  { id: 'ellipse', label: 'Ellipse', icon: Circle, key: 'O' },
-  { id: 'diamond', label: 'Diamond', icon: Diamond, key: 'D' },
-  { id: 'line', label: 'Line', icon: Minus, key: 'L' },
-  { id: 'arrow', label: 'Arrow', icon: MoveUpRight, key: 'A' },
-  { id: 'connection', label: 'Connect objects', icon: Workflow, key: 'C' },
-  { id: 'frame', label: 'Frame', icon: Frame, key: 'F' },
-  { id: 'thread', label: 'Comment', icon: MessageCircle, key: 'M' },
-] as const
-export type Tool = typeof tools[number]['id']
+export type Permission = 'view' | 'comment' | 'edit'
+export type ToolFamily = 'draw' | 'shapes' | 'connectors' | 'text'
+type CommandDefinition = {
+  label: string, icon: LucideIcon, permission: Permission, shortcuts?: readonly string[], family?: ToolFamily
+}
+
+export const tools = {
+  select: { label: 'Select', icon: MousePointer2, shortcuts: ['V', '1'], permission: 'view' },
+  hand: { label: 'Pan', icon: Hand, shortcuts: ['H'], permission: 'view' },
+  draw: { label: 'Freehand', icon: Pencil, shortcuts: ['P', 'X', '7'], permission: 'edit', family: 'draw' },
+  eraser: { label: 'Eraser', icon: Eraser, shortcuts: ['E'], permission: 'edit', family: 'draw' },
+  rect: { label: 'Rectangle', icon: Square, shortcuts: ['R', '2'], permission: 'edit', family: 'shapes' },
+  ellipse: { label: 'Ellipse', icon: Circle, shortcuts: ['O', '4'], permission: 'edit', family: 'shapes' },
+  diamond: { label: 'Diamond', icon: Diamond, shortcuts: ['D', '3'], permission: 'edit', family: 'shapes' },
+  frame: { label: 'Frame', icon: Frame, shortcuts: ['F'], permission: 'edit', family: 'shapes' },
+  line: { label: 'Line', icon: Minus, shortcuts: ['L', '6'], permission: 'edit', family: 'connectors' },
+  arrow: { label: 'Arrow', icon: MoveUpRight, shortcuts: ['A', '5'], permission: 'edit', family: 'connectors' },
+  connection: { label: 'Connect objects', icon: Workflow, shortcuts: ['C'], permission: 'edit', family: 'connectors' },
+  text: { label: 'Text', icon: Type, shortcuts: ['T', '8'], permission: 'edit', family: 'text' },
+  note: { label: 'Sticky note', icon: StickyNote, shortcuts: ['N'], permission: 'edit', family: 'text' },
+  thread: { label: 'Comment', icon: MessageCircle, shortcuts: ['M'], permission: 'comment' },
+} as const satisfies Record<string, CommandDefinition>
+export type Tool = keyof typeof tools
+
+export const commands = {
+  ...tools,
+  artifact: { label: 'Add artifact', icon: FilePlus2, permission: 'edit' },
+  image: { label: 'Add image', icon: ImagePlus, shortcuts: ['I', '9'], permission: 'edit' },
+  undo: { label: 'Undo', icon: Undo2, shortcuts: ['Mod+Z'], permission: 'edit' },
+  redo: { label: 'Redo', icon: Redo2, shortcuts: ['Mod+Shift+Z', 'Mod+Y'], permission: 'edit' },
+  duplicate: { label: 'Duplicate selection', icon: Copy, shortcuts: ['Mod+D'], permission: 'edit' },
+  delete: { label: 'Delete selection', icon: Trash2, shortcuts: ['Delete', 'Backspace'], permission: 'edit' },
+  group: { label: 'Group', icon: Group, shortcuts: ['Mod+G'], permission: 'edit' },
+  ungroup: { label: 'Ungroup', icon: Ungroup, shortcuts: ['Mod+Shift+G'], permission: 'edit' },
+  wrap: { label: 'Frame selection', icon: Frame, shortcuts: ['Mod+Alt+F'], permission: 'edit' },
+  rename: { label: 'Rename frame', icon: Pencil, permission: 'edit' },
+  selectAll: { label: 'Select all', icon: Scan, shortcuts: ['Mod+A'], permission: 'view' },
+  zoomSelection: { label: 'Zoom to selection', icon: Scan, shortcuts: ['Shift+Digit2'], permission: 'view' },
+  fit: { label: 'Fit canvas', icon: Maximize, shortcuts: ['0', 'Shift+Digit1'], permission: 'view' },
+  zoomIn: { label: 'Zoom in', icon: Plus, shortcuts: ['+', '='], permission: 'view' },
+  zoomOut: { label: 'Zoom out', icon: Minus, shortcuts: ['-'], permission: 'view' },
+  threads: { label: 'Threads', icon: MessagesSquare, permission: 'view' },
+  commentSelection: { label: 'Comment on selection', icon: MessageSquarePlus, permission: 'comment' },
+  commentArea: { label: 'Comment area', icon: MessageSquarePlus, permission: 'comment' },
+  lockTool: { label: 'Keep tool selected', icon: Lock, permission: 'edit' },
+  finger: { label: 'Pan with finger', icon: Pointer, permission: 'edit' },
+  style: { label: 'Style', icon: PaintBucket, permission: 'edit' },
+  arrange: { label: 'Arrange', icon: Layers, permission: 'edit' },
+  palette: { label: 'Command palette', icon: Search, shortcuts: ['Mod+/', 'Mod+Shift+P', '?'], permission: 'view' },
+} as const satisfies Record<string, CommandDefinition>
+export type Command = keyof typeof commands
+export const commandIds = Object.keys(commands) as Command[]
+
+export const families: Record<ToolFamily, { label: string, tools: Tool[] }> = {
+  draw: { label: 'Draw', tools: ['draw', 'eraser'] },
+  shapes: { label: 'Shapes', tools: ['rect', 'ellipse', 'diamond', 'frame'] },
+  connectors: { label: 'Connectors', tools: ['arrow', 'line', 'connection'] },
+  text: { label: 'Text', tools: ['text', 'note'] },
+}
+export function permitted(id: Command, canEdit: boolean, canComment: boolean) {
+  const permission = commands[id].permission
+  return permission === 'view' || (permission === 'comment' ? canComment : canEdit)
+}
+export function isTool(id: Command): id is Tool { return Object.hasOwn(tools, id) }
+
+export function shortcutLabel(id: Command) {
+  const { shortcuts } = commands[id] as CommandDefinition
+  return shortcuts?.[0]?.replace('Mod', /Mac|iPhone|iPad/.test(navigator.platform) ? 'Cmd' : 'Ctrl').replace('Digit', '')
+}
+export function commandForKey(event: KeyboardEvent) {
+  const mod = event.ctrlKey || event.metaKey
+  const prefix = (mod ? 'Mod+' : '') + (event.altKey ? 'Alt+' : '')
+  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key
+  const chord = prefix + (event.shiftKey && key !== '+' && key !== '?' ? 'Shift+' : '') + key
+  const code = prefix + (event.shiftKey ? 'Shift+' : '') + event.code
+  const exact = commandIds.find(id => {
+    const shortcuts = (commands[id] as CommandDefinition).shortcuts
+    return shortcuts?.includes(chord) || shortcuts?.includes(code)
+  })
+  return exact ?? (!mod && !event.altKey
+    ? commandIds.find(id => isTool(id) && (commands[id] as CommandDefinition).shortcuts?.includes(key))
+    : undefined)
+}
+
+export type CommandControls = {
+  enabled: (id: Command) => boolean
+  run: (id: Command, opener?: HTMLElement) => void
+  pressed: (id: Command) => boolean | undefined
+}
