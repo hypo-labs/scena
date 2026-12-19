@@ -23,7 +23,8 @@ test.describe('canvas controls on a phone', () => {
       expect(seed.ok()).toBe(true)
       await page.goto(origin + '/boards/' + board.id)
 
-      await expect(page.getByRole('group', { name: 'View controls' })).toContainText('22%')
+      // Fit the visible clipped previews, including their containing frames.
+      await expect(page.getByRole('group', { name: 'View controls' })).toContainText('24%')
       const left = page.locator('article[data-object="first"]')
       const right = page.locator('article[data-object="second"]')
       const leftActions = left.getByRole('button', { name: 'Artifact actions for Prototype' })
@@ -94,7 +95,7 @@ test.describe('canvas controls on a phone', () => {
       const dock = page.getByRole('navigation', { name: 'Canvas tools' })
       const comment = dock.getByRole('button', { name: 'Comment', exact: true })
       const workspace = page.getByRole('main', { name: 'Canvas workspace' })
-      await expect(dock.getByRole('button')).toHaveCount(6)
+      await expect(dock.getByRole('group', { name: 'Drawing tools' }).getByRole('button')).toHaveCount(6)
       expect(await dock.getByRole('button').evaluateAll(buttons => buttons.every(button => {
         const box = button.getBoundingClientRect()
         return box.width >= 44 && box.height >= 44 && box.x >= 0 && box.right <= 320
@@ -137,7 +138,7 @@ test.describe('canvas controls on a phone', () => {
       await page.keyboard.press('Escape')
 
       await page.setViewportSize({ width: 1280, height: 844 })
-      await expect(dock.getByRole('button')).toHaveCount(8)
+      await expect(dock.getByRole('group', { name: 'Drawing tools' }).getByRole('button')).toHaveCount(8)
       await expect(dock.getByRole('button', { name: 'Shapes tools' }).locator('svg.lucide-diamond')).toBeVisible()
       await expect(dock).toBeInViewport({ ratio: 1 })
     })
@@ -187,14 +188,19 @@ test('keeps focus on active artifact controls across zoom without taking it from
     await interact.press('Enter')
     const exit = page.getByRole('button', { name: 'Exit preview' })
     await expect(exit).toBeFocused()
-    await page.keyboard.press('=')
-    const menu = page.getByRole('button', { name: 'Artifact actions for Tall' })
+    // The fitted camera reserves the dock, so zoom until neither edge has room for actions.
+    const menu = page.locator('.canvas-header').getByRole('button', { name: 'Artifact actions for Tall' })
+    let zoomSteps = 0
+    do {
+      await page.keyboard.press('=')
+      zoomSteps++
+    } while (!(await menu.isVisible()) && zoomSteps < 4)
     await expect(menu).toBeFocused()
-    await page.keyboard.press('-')
+    for (let i = 0; i < zoomSteps; i++) await page.keyboard.press('-')
     await expect(exit).toBeFocused()
     const workspace = page.getByRole('main', { name: 'Canvas workspace' })
     await workspace.focus()
-    await page.keyboard.press('=')
+    for (let i = 0; i < zoomSteps; i++) await page.keyboard.press('=')
     await expect(menu).toBeVisible()
     await expect(workspace).toBeFocused()
   })

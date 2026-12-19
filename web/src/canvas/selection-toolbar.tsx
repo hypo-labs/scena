@@ -4,7 +4,7 @@ import { screenPoint } from './geometry'
 import type { Bounds, Camera, Point } from './model'
 
 const gap = 10
-const chrome = ':scope > :is(.canvas-dock, .canvas-zoom, .canvas-status, .canvas-follow, .canvas-connect-hint, .canvas-path-actions, .canvas-recovery, .canvas-discussion, .canvas-picker, .canvas-inspector, .canvas-minimap, .canvas-view-panel, .canvas-view-exit, .canvas-zen-exit), ' +
+const chrome = ':scope .canvas-dock, :scope > :is(.canvas-status, .canvas-follow, .canvas-connect-hint, .canvas-path-actions, .canvas-recovery, .canvas-discussion, .canvas-picker, .canvas-inspector, .canvas-minimap, .canvas-view-panel, .canvas-view-exit, .canvas-zen-exit, .canvas-transfer-export-job), ' +
   ':scope > .canvas-review-overlay > .inbox-drawer, .canvas-artifact-label, .canvas-frame-title, .canvas-rotate, .canvas-resize, .canvas-endpoint, .canvas-library-panel, .canvas-pin, [aria-label="Thread pins"] button, .canvas-shape-label[data-label-position]'
 
 function overlap(a: Bounds, b: Bounds) {
@@ -69,12 +69,24 @@ export function SelectionToolbar({ selection, view, stage, children }: {
     const update = () => {
       const parent = app.getBoundingClientRect()
       const viewport = bounds(surface, parent)
+      const visual = window.visualViewport
+      if (visual) {
+        const top = Math.max(viewport.y, visual.offsetTop - parent.top)
+        const left = Math.max(viewport.x, visual.offsetLeft - parent.left)
+        viewport.h = Math.max(0, Math.min(viewport.y + viewport.h, visual.offsetTop + visual.height - parent.top) - top)
+        viewport.w = Math.max(0, Math.min(viewport.x + viewport.w, visual.offsetLeft + visual.width - parent.left) - left)
+        viewport.x = left; viewport.y = top
+      }
       const chromeBounds = obstructions.flatMap(item => {
         if (getComputedStyle(item).visibility === 'hidden') return []
         const box = bounds(item, parent)
         return box.w && box.h ? [box] : []
       })
-      const anchor = { ...projected, x: projected.x + viewport.x, y: projected.y + viewport.y }
+      const stageBounds = bounds(surface, parent)
+      const projectedLeft = projected.x + stageBounds.x, projectedTop = projected.y + stageBounds.y
+      const anchor = { x: Math.max(projectedLeft, viewport.x), y: Math.max(projectedTop, viewport.y),
+        w: Math.max(0, Math.min(projectedLeft + projected.w, viewport.x + viewport.w) - Math.max(projectedLeft, viewport.x)),
+        h: Math.max(0, Math.min(projectedTop + projected.h, viewport.y + viewport.h) - Math.max(projectedTop, viewport.y)) }
       const size = element.getBoundingClientRect()
       const point = place(anchor, viewport, { w: size.width, h: size.height }, chromeBounds)
       element.style.translate = `${point.x}px ${point.y}px`
@@ -90,8 +102,10 @@ export function SelectionToolbar({ selection, view, stage, children }: {
     }
     observe()
     const mutation = new MutationObserver(observe)
-    mutation.observe(app, { childList: true })
-    return () => { resize.disconnect(); mutation.disconnect() }
+    mutation.observe(app, { childList: true, subtree: true })
+    window.visualViewport?.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('scroll', update)
+    return () => { resize.disconnect(); mutation.disconnect(); window.visualViewport?.removeEventListener('resize', update); window.visualViewport?.removeEventListener('scroll', update) }
   }, [selection, stage, view])
 
   return <div ref={toolbar} className="canvas-panel canvas-arrange" role="group" aria-label="Selection tools">{children}</div>

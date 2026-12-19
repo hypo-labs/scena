@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { CDPSession, Locator, Page } from '@playwright/test'
 import type { Board, CanvasObject, Point } from '../src/canvas/model'
-import { chooseTool, withBoard } from './canvas-fixture'
+import { chooseTool, openMore, withBoard } from './canvas-fixture'
 
 const note: CanvasObject = { id: 'note', kind: 'note', x: 100, y: 100, w: 160, h: 100, text: 'Planning' }
 const other: CanvasObject = { ...note, id: 'other', x: 450, text: 'Delivery' }
@@ -90,7 +90,7 @@ test('uses fingers for navigation and keeps pen strokes with a resting palm', as
     await page.goto(origin + '/boards/' + board.id)
     const card = page.locator('article[data-object="note"]')
     await expect(card).toBeVisible()
-    await page.getByRole('button', { name: 'Pan with finger' }).click()
+    await (await openMore(page)).getByRole('button', { name: 'Pan with finger' }).click()
     await page.touchscreen.tap(180, 180)
     await page.touchscreen.tap(180, 180)
     await expect(page.getByRole('textbox', { name: 'Edit text' })).toHaveCount(0)

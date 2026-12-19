@@ -141,13 +141,13 @@ Grant access to each canvas and its HTML reviews separately. A scoped Tailnet li
 
 The toolbar groups drawing tools, shapes, connectors and text. The arrow beside a tool opens its family. The toolbar remembers your last choice in each family. Open **Insert** for images, artifacts, diagrams, web embeds, libraries and drawing files.
 
-Select one or more objects to open their editing controls. Use **Style** for stroke, fill, font and opacity. Use **Arrange** for position, size, rotation, layers and groups. To set the style of the next mark, open **Next drawing style**. Choose **Canvas preferences** for the grid, snapping, language and keyboard layout.
+Select one or more objects to open their editing controls. Use **Style** for stroke, fill, font and opacity. Use **Arrange** for position, size, rotation, layers and groups. To set the style of the next mark, open **Next drawing style** in the active tool family or **More tools**. Open **More tools** and choose **Canvas preferences** for the grid, snapping, language and keyboard layout.
 
 Select a text object and an unlabeled shape or arrow, then choose **Bind text to shape**. Choose **Unbind text from shape** to separate the label and keep the drawing. For ellipses, open Arrange, convert to a pie slice and set the start and sweep angles in percent or degrees. Use **Lock all objects** or **Unlock all objects** from command search to change the board's drawing locks together.
 
 Press Ctrl+/ (Cmd+/ on macOS) to search commands. Choose **Keyboard shortcuts** to see the active keymap. Open **Canvas objects** to find and select an object by name. Use **Search canvas** to find text in notes, shapes and frames. Open the minimap to recover content outside the viewport.
 
-On phones the toolbar shows Select, Draw, Shapes, Insert, Comment and More tools. Tool sheets open from the bottom. Expand a sheet to see all its actions. Press Esc or close the sheet to return to drawing. Tablet layouts support the side and bottom toolbar positions.
+The centered toolbar keeps Undo, Redo, zoom and Fit canvas available as the drawing tools change. When space is limited, the toolbar moves some zoom controls into the percentage menu or uses two rows. On phones, the lower row shows Select, Draw, Shapes, Insert, Comment and More tools. Open More tools to find Threads and the command palette. Tool sheets open from the bottom. Expand a sheet to see all its actions. Press Esc or close the sheet to return to drawing. Tablet layouts support the side and bottom toolbar positions.
 
 ## Move drawings between files
 
@@ -177,11 +177,11 @@ Connected HTML presentations remain available through the prototype player.
 
 With **Select** active, drag empty space with one finger to move the board. Drag an object to move it. Double-tap empty space to type. Pinch to zoom.
 
-To annotate with a pen, turn on **Pan with finger** beside the zoom controls. Choose **Freehand**, draw with the pen and drag with your finger to see another part of the board. Turn the option off to edit with your finger again.
+To annotate with a pen, turn on **Pan with finger** in **More tools** or **Draw tools**. Choose **Freehand**, draw with the pen and drag with your finger to see another part of the board. Turn the option off to edit with your finger again.
 
-Tap **Rectangle** twice to place several rectangles in a row. The closed lock means the tool stays active. Tap **Keep tool selected** to release it, or choose another tool. This also works for ellipses, diamonds, lines, arrows, connectors and frames.
+Tap **Rectangle** twice to place several rectangles in a row. The closed lock means the tool stays active. Open the active tool family and tap **Keep tool selected** to release it, or choose another tool. This also works for ellipses, diamonds, lines, arrows, connectors and frames.
 
-Use **Toolbar position** beside the zoom controls to choose **Left**, **Right** or **Bottom**. The browser remembers the position. In a narrow or short window the toolbar returns to the bottom until there is room again.
+Open **More tools** and use **Toolbar position** to choose **Left**, **Right** or **Bottom**. History, zoom and discussions stay at the bottom. The browser remembers the position. In a narrow or short window the toolbar returns to the bottom until there is room again.
 
 See the [touch and pen comparison](canvas-tablet-benchmark.md) for the gesture choices and device checks.
 
