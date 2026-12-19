@@ -48,6 +48,7 @@ import { FrameCard } from './frame-card'
 import { ImageCropEditor } from './image-crop-editor'
 import { ImageCard, useImages } from './images'
 import { useCanvasTransfer } from './canvas-transfer'
+import { PublishedSlidesAccess } from './slide-publication'
 import { WebEmbed, safeWebAddress } from './web-embed'
 import { portableLink } from './portable-link'
 import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
@@ -1409,7 +1410,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {canComment && !focused && !smallHeader && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
           aria-expanded={!!(areaPicker || area)} onClick={event => controls.run('commentArea', event.currentTarget)}><MessageSquarePlus /></button>}
         {!shared && !focused && !compactHeader && board && (!session || board.manage_access) && <ResourceMenu
-          resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options" />}
+          resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options"><PublishedSlidesAccess board={board} session={session} /></ResourceMenu>}
         {!focused && compactHeader && <Menu.Root>
           <Menu.Trigger ref={optionsButton} className={buttonClass + ' grid place-items-center'} aria-label="Canvas options" title="Canvas options">
             <Ellipsis aria-hidden="true" />
@@ -1418,6 +1419,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
             <Menu.Popup className={menuPopup}>
               {canComment && smallHeader && <Menu.Item className={menuItem + ' gap-2'} onClick={() => controls.run('commentArea', optionsButton.current ?? undefined)}><MessageSquarePlus size={16} />Comment area</Menu.Item>}
               <ThemeOptions />
+              {board && <PublishedSlidesAccess board={board} session={session} />}
               {!shared && board && (!session || board.manage_access) && <DeleteResourceItem kind="canvas" onClick={() => setDeleting({ kind: 'canvas', id, title: board.title })} />}
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>

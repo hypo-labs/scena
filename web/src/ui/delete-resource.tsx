@@ -14,9 +14,9 @@ export function DeleteResourceItem({ kind, onClick }: { kind: DeleteResource['ki
   </Menu.Item>
 }
 
-export function ResourceMenu({ resource, onDelete, triggerClass, style, label }: {
+export function ResourceMenu({ resource, onDelete, triggerClass, style, label, children }: {
   resource: DeleteResource, onDelete: (resource: DeleteResource) => void,
-  triggerClass?: string, style?: React.CSSProperties, label?: string,
+  triggerClass?: string, style?: React.CSSProperties, label?: string, children?: React.ReactNode,
 }) {
   return <Menu.Root>
     <Menu.Trigger data-ui aria-label={label ?? 'Options for ' + resource.title} className={triggerClass ?? buttonClass + ' relative grid place-items-center px-0'} style={style}>
@@ -24,6 +24,7 @@ export function ResourceMenu({ resource, onDelete, triggerClass, style, label }:
     </Menu.Trigger>
     <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
       <Menu.Popup className={menuPopup}>
+        {children}
         <DeleteResourceItem kind={resource.kind} onClick={() => onDelete(resource)} />
       </Menu.Popup>
     </Menu.Positioner></Menu.Portal>
