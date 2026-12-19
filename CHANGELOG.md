@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.14.0
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.14.0.webp" aria-label="Scena v0.14.0 feature demos">
+  <source src="/assets/releases/v0.14.0.webm" type="video/webm">
+  <source src="/assets/releases/v0.14.0.mp4" type="video/mp4">
+</video>
+
+[Watch the v0.14.0 feature demos](https://scena.marcos.id/assets/releases/v0.14.0.mp4).
+
+- Draw and edit with a centered toolbar that keeps history, zoom and drawing tools together. On phones, open Insert and More tools to reach the remaining commands. Fit the canvas above the toolbar and beside open panels.
+- Set stroke, fill, font, opacity and drawing style. Rotate, resize, align, group, lock and reorder objects. Edit polygon vertices, route arrows around obstacles, bind text to shapes and adjust pie slices. Crop images, fill enclosed regions, convert pen strokes to shapes and restore marks during an eraser gesture.
+- Find objects by name or text, navigate with the minimap, and use the command palette to search for tools. Customize the grid, snapping, language and keyboard layout. Canvas navigation preserves the view and selection when you return from a nested canvas. Pan and zoom are smoother on large drawings.
+- Insert Mermaid diagrams and charts from tabular data as editable drawings. Open Excalidraw files, save reusable drawings in a personal library, and export selections or frames as PNG, SVG or Excalidraw files. Embed editable drawing data in images and keep drawing while a large PNG export runs.
+- Insert supported web embeds and explicitly activate the provider before loading external content. Add links to drawings and ask an agent to generate a diagram or turn a wireframe into HTML. Copy the HTML source of an artifact when your access permits it.
+- Arrange frames into slides, reveal objects in steps, keep presenter notes, and navigate with a phone remote or a live audience. Use the laser pointer to highlight details. Export PDF and PowerPoint, or publish a read-only presentation link with optional downloads.
+- Delete artifacts and canvases from the catalog or canvas. Use the private `browser_url` from the CLI to comment on HTML in a local canvas. The plain board URL supports canvas edits and discussion. Agents now return an accessible link before agreeing on which feedback to monitor.
+
+[Canvas guide](https://scena.marcos.id/docs/canvas/) · [Local review guide](https://scena.marcos.id/docs/delivery/)
+
+Run `scena update` to update the CLI and eligible copies of the Scena skill. Update manager-owned skills through their skill manager. Restart your agent to load the updated skill.
+
+If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.14.0`. Scena updates its schema at startup and fixes an authenticated SQLite upgrade failure. Keep your existing storage and configuration. [Server maintenance guide](https://scena.marcos.id/docs/operations/)
+
 ## v0.13.0
 
 <video controls playsinline preload="none" poster="/assets/releases/v0.13.0.webp" aria-label="Scena v0.13.0 feature demos">
