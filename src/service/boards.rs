@@ -1,6 +1,7 @@
 mod context;
 mod images;
 mod requests;
+mod slides;
 use super::{App, hosted::HostedApp, hosted_auth::HostedAuth};
 use crate::store::{
     Store, StoreError, boards as db,
@@ -103,6 +104,7 @@ fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
         .route("/api/reviews/{id}/delete", post(delete_review))
         .route("/api/boards/{id}/events", get(events))
         .route("/api/boards/{id}/access", get(management).post(grant))
+        .merge(slides::routes())
         .merge(requests::receiver_routes())
         .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
         .with_state(board_server(mode))

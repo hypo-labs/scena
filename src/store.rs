@@ -681,6 +681,9 @@ impl Store {
         sqlx::raw_sql(boards::SETTINGS_SCHEMA)
             .execute(&mut *tx)
             .await?;
+        sqlx::raw_sql(boards::SLIDE_SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         payload::migrate_sqlite(&mut tx).await?;
         // Pre-Inspect databases keep their original attempt payload untouched.
         let upgraded: bool = sqlx::query_scalar::<_,crate::store::backend::Flag>(

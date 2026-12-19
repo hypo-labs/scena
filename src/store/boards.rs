@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) const SCHEMA: &str = include_str!("boards.sql");
 pub(super) const SETTINGS_SCHEMA: &str = include_str!("board-settings.sql");
+pub(super) const SLIDE_SCHEMA: &str = include_str!("slide-publications.sql");
 pub(crate) const MAX_OBJECTS: usize = 4096;
 pub(crate) const MAX_CONTENT_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_MUTATION_BYTES: usize = 20 * 1024 * 1024;
@@ -110,11 +111,11 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     slide_order: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    slide_skip: Option<bool>,
+    pub(crate) slide_skip: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    slide_template: Option<bool>,
+    pub(crate) slide_template: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    slide_no_download: Option<bool>,
+    pub(crate) slide_no_download: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reveal_step: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
