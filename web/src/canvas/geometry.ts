@@ -3,7 +3,7 @@ import type { Bounds, Camera, CanvasObject, Point } from './model'
 export const origin: Camera = { x: 0, y: 0, zoom: 1 }
 
 export function clampZoom(zoom: number) {
-  return Math.max(0.05, Math.min(4, zoom))
+  return Math.max(0.05, Math.min(30, zoom))
 }
 
 export function worldPoint(point: Point, camera: Camera): Point {
@@ -40,33 +40,106 @@ export function worldBounds(object: CanvasObject, objects: Map<string, CanvasObj
   return { x, y, w: object.w, h: object.h }
 }
 
-function center(bounds: Bounds): Point {
+export function center(bounds: Bounds): Point {
   return { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }
 }
 
-function port(bounds: Bounds, target: Point, kind?: CanvasObject['kind']): Point {
-  const mid = center(bounds)
-  const dx = target.x - mid.x
-  const dy = target.y - mid.y
-  const xRadius = Math.max(bounds.w / 2, 1)
-  const yRadius = Math.max(bounds.h / 2, 1)
-  const x = Math.abs(dx / xRadius)
-  const y = Math.abs(dy / yRadius)
-  const factor = kind === 'ellipse' ? Math.hypot(x, y) : kind === 'diamond' ? x + y : Math.max(x, y)
-  return factor ? { x: mid.x + dx / factor, y: mid.y + dy / factor } : mid
+export function rotatePoint(point: Point, origin: Point, angle: number): Point {
+  const dx = point.x - origin.x
+  const dy = point.y - origin.y
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  return { x: origin.x + dx * cos - dy * sin, y: origin.y + dx * sin + dy * cos }
 }
 
-export function lineEnds(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): [Point, Point] {
+export function transformedPoint(point: Point, bounds: Bounds, object: CanvasObject): Point {
+  const mid = center(bounds)
+  return rotatePoint({
+    x: object.flip_x ? 2 * mid.x - point.x : point.x,
+    y: object.flip_y ? 2 * mid.y - point.y : point.y,
+  }, mid, object.angle ?? 0)
+}
+
+export function boundsOfPoints(points: Point[]): Bounds {
+  const x = Math.min(...points.map(point => point.x))
+  const y = Math.min(...points.map(point => point.y))
+  return { x, y, w: Math.max(...points.map(point => point.x)) - x, h: Math.max(...points.map(point => point.y)) - y }
+}
+
+function port(bounds: Bounds, target: Point, object: CanvasObject): Point {
+  const mid = center(bounds)
+  const local = rotatePoint(target, mid, -(object.angle ?? 0))
+  const dx = local.x - mid.x
+  const dy = local.y - mid.y
+  const x = Math.abs(dx / Math.max(bounds.w / 2, 1))
+  const y = Math.abs(dy / Math.max(bounds.h / 2, 1))
+  const factor = object.kind === 'ellipse' ? Math.hypot(x, y) : object.kind === 'diamond' ? x + y : Math.max(x, y)
+  const point = factor ? { x: mid.x + dx / factor, y: mid.y + dy / factor } : mid
+  return rotatePoint(point, mid, object.angle ?? 0)
+}
+
+// Resolve the stored waypoints and live endpoint bindings in world space.
+export function lineVertices(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): Point[] {
   const start = object.from ? objects.get(object.from) : undefined
   const end = object.to ? objects.get(object.to) : undefined
   const from = start ? worldBounds(start, objects) : undefined
   const to = end ? worldBounds(end, objects) : undefined
-  const [a, b] = object.points ?? []
-  const fixedA = { x: bounds.x + (a?.[0] ?? 0), y: bounds.y + (a?.[1] ?? 0) }
-  const fixedB = { x: bounds.x + (b?.[0] ?? bounds.w), y: bounds.y + (b?.[1] ?? bounds.h) }
-  const startPoint = from ? port(from, to ? center(to) : fixedB, start?.kind) : fixedA
-  const endPoint = to ? port(to, from ? center(from) : fixedA, end?.kind) : fixedB
-  return [startPoint, endPoint]
+  const stored = object.points && object.points.length >= 2 ? object.points : [[0, 0], [bounds.w, bounds.h]]
+  const points = stored.map(([x, y]) => transformedPoint({ x: bounds.x + x!, y: bounds.y + y! }, bounds, object))
+  const [a, b] = [points[0]!, points.at(-1)!]
+  if (from && start) points[0] = port(from, points.length > 2 ? points[1]! : to ? center(to) : b, start)
+  if (to && end) points[points.length - 1] = port(to, points.length > 2 ? points.at(-2)! : from ? center(from) : a, end)
+  return points
+}
+
+export function lineEnds(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): [Point, Point] {
+  const points = lineVertices(object, bounds, objects)
+  return [points[0]!, points.at(-1)!]
+}
+
+// Render, hit testing, labels and capture use the same resolved polyline.
+export function lineRoute(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): Point[] {
+  const points = lineVertices(object, bounds, objects)
+  if (object.style?.route === 'elbow') {
+    return points.flatMap((point, index) => {
+      if (!index) return [point]
+      const previous = points[index - 1]!
+      if (point.x === previous.x || point.y === previous.y) return [point]
+      const middle = (point.x + previous.x) / 2
+      return [{ x: middle, y: previous.y }, { x: middle, y: point.y }, point]
+    })
+  }
+  if (object.style?.route !== 'curved' || points.length < 3) return points
+  const result = [points[0]!]
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i]!
+    const next = points[i + 1]!
+    const stop = i === points.length - 2 ? next : { x: (p.x + next.x) / 2, y: (p.y + next.y) / 2 }
+    const start = result.at(-1)!
+    for (let n = 1; n <= 12; n++) {
+      const t = n / 12
+      const u = 1 - t
+      result.push({ x: u * u * start.x + 2 * u * t * p.x + t * t * stop.x,
+        y: u * u * start.y + 2 * u * t * p.y + t * t * stop.y })
+    }
+  }
+  return result
+}
+
+export function routePosition(points: Point[], position = .5) {
+  const lengths = points.slice(1).map((point, index) => Math.hypot(point.x - points[index]!.x, point.y - points[index]!.y))
+  let remaining = lengths.reduce((sum, length) => sum + length, 0) * position
+  for (let i = 0; i < lengths.length; i++) {
+    const length = lengths[i]!
+    if (remaining <= length && length > 0) {
+      const a = points[i]!
+      const b = points[i + 1]!
+      const t = remaining / length
+      return { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) }
+    }
+    remaining -= length
+  }
+  return points.at(-1)!
 }
 
 export function line(object: CanvasObject) {
@@ -75,7 +148,16 @@ export function line(object: CanvasObject) {
 
 export function visibleBounds(object: CanvasObject, objects: Map<string, CanvasObject>) {
   const bounds = worldBounds(object, objects)
-  return line(object) ? rectFrom(...lineEnds(object, bounds, objects)) : bounds
+  if (line(object)) return boundsOfPoints(lineRoute(object, bounds, objects))
+  if (!object.angle) return bounds
+  const mid = center(bounds)
+  const corners = [{ x: bounds.x, y: bounds.y }, { x: bounds.x + bounds.w, y: bounds.y },
+    { x: bounds.x + bounds.w, y: bounds.y + bounds.h }, { x: bounds.x, y: bounds.y + bounds.h }]
+  return boundsOfPoints(corners.map(point => rotatePoint(point, mid, object.angle!)))
+}
+
+export function layerOrder(a: Pick<CanvasObject, 'layer'>, b: Pick<CanvasObject, 'layer'>) {
+  return (a.layer ?? 0) - (b.layer ?? 0)
 }
 
 export function clippingFrame(object: CanvasObject, objects: Map<string, CanvasObject>) {
@@ -113,7 +195,7 @@ export function frameClipPath(bounds: Bounds, frame?: Bounds) {
   return `polygon(${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px)`
 }
 
-const bindableKinds: ReadonlySet<CanvasObject['kind']> = new Set(['artifact', 'canvas', 'image', 'note', 'text', 'rect', 'ellipse', 'diamond', 'draw'])
+const bindableKinds: ReadonlySet<CanvasObject['kind']> = new Set(['artifact', 'canvas', 'image', 'embed', 'note', 'text', 'rect', 'ellipse', 'diamond', 'draw'])
 
 export function bindable(object: CanvasObject) {
   return bindableKinds.has(object.kind)
@@ -129,9 +211,12 @@ export function bindTarget(point: Point, objects: Map<string, CanvasObject>, mar
     if (!bindable(object) || exclude.has(object.id)) continue
     const bounds = clippedBounds(object, objects)
     if (!bounds) continue
-    const mid = center(bounds)
-    const dx = Math.abs(point.x - mid.x) / Math.max(bounds.w / 2 + margin, 1)
-    const dy = Math.abs(point.y - mid.y) / Math.max(bounds.h / 2 + margin, 1)
+    if (!intersects(bounds, { x: point.x - margin, y: point.y - margin, w: margin * 2, h: margin * 2 })) continue
+    const localBounds = worldBounds(object, objects)
+    const mid = center(localBounds)
+    const local = rotatePoint(point, mid, -(object.angle ?? 0))
+    const dx = Math.abs(local.x - mid.x) / Math.max(localBounds.w / 2 + margin, 1)
+    const dy = Math.abs(local.y - mid.y) / Math.max(localBounds.h / 2 + margin, 1)
     let inside = object.kind === 'ellipse' ? Math.hypot(dx, dy) <= 1 : object.kind === 'diamond' ? dx + dy <= 1 : dx <= 1 && dy <= 1
     if (inside && kind === 'arrow' && (object.kind === 'artifact' || object.kind === 'canvas' || object.kind === 'image')) {
       const band = margin * 2.5

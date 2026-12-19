@@ -6,9 +6,31 @@ export type Point = { x: number, y: number }
 export type Bounds = Point & { w: number, h: number }
 export type Camera = Point & { zoom: number }
 
-export const kinds = ['artifact', 'canvas', 'image', 'frame', 'note', 'text', 'draw', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'thread'] as const
+export const kinds = ['artifact', 'canvas', 'image', 'embed', 'frame', 'note', 'text', 'draw', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'thread'] as const
 export type Kind = typeof kinds[number]
 export type Message = { agent?: boolean, deleted?: boolean, id?: string, name: string, text: string }
+export const arrowheads = ['none', 'arrow', 'bar', 'circle', 'circle_outline', 'triangle', 'triangle_outline',
+  'diamond', 'diamond_outline', 'cardinality_one', 'cardinality_many', 'cardinality_one_or_many',
+  'cardinality_exactly_one', 'cardinality_zero_or_one', 'cardinality_zero_or_many'] as const
+export type Arrowhead = typeof arrowheads[number]
+export type ObjectStyle = {
+  background?: string
+  fill?: 'solid' | 'hachure' | 'cross-hatch' | 'zigzag'
+  stroke_style?: 'solid' | 'dashed' | 'dotted'
+  roughness?: 0 | 1 | 2
+  seed?: number
+  rounded?: boolean
+  opacity?: number
+  font?: 'hand' | 'sans' | 'mono' | 'serif'
+  align?: 'left' | 'center' | 'right'
+  vertical_align?: 'top' | 'middle' | 'bottom'
+  auto_resize?: boolean
+  pressure?: 'constant' | 'variable'
+  route?: 'straight' | 'curved' | 'elbow'
+  start_head?: Arrowhead
+  end_head?: Arrowhead
+  label_position?: number
+}
 export type CanvasObject = Bounds & {
   id: string
   kind: Kind
@@ -31,6 +53,17 @@ export type CanvasObject = Bounds & {
   revision?: string
   messages?: Message[]
   resolved?: boolean
+  style?: ObjectStyle
+  angle?: number
+  flip_x?: boolean
+  flip_y?: boolean
+  locked?: boolean
+  closed?: boolean
+  layer?: number
+  pressures?: number[]
+  crop?: Bounds
+  pie?: { start: number, end: number }
+  link?: string
 }
 export type Presence = {
   session: string
@@ -83,7 +116,75 @@ export function validBoardId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)
 }
 
-function validObject(value: unknown): value is CanvasObject {
+function optionalEnum(value: unknown, values: readonly unknown[]) {
+  return value === undefined || values.includes(value)
+}
+
+function range(value: unknown, min: number, max: number) {
+  return finite(value) && value >= min && value <= max
+}
+
+function integer(value: unknown, min: number, max: number) {
+  return range(value, min, max) && Number.isInteger(value)
+}
+
+function validLink(value: unknown, kind: unknown) {
+  if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value)) return false
+  if (kind !== 'embed' && /^#[a-zA-Z0-9_-]{1,128}$/.test(value)) return true
+  try {
+    const url = new URL(value)
+    return ['http:', 'https:'].includes(url.protocol) && !!url.hostname && !url.username && !url.password
+  } catch { return false }
+}
+
+function validStyle(value: unknown, kind: unknown) {
+  if (!isRecord(value)) return false
+  const edge = ['line', 'arrow', 'connection'].includes(String(kind))
+  return Object.keys(value).every(key => [
+    'background', 'fill', 'stroke_style', 'roughness', 'seed', 'rounded', 'opacity', 'font', 'align', 'vertical_align',
+    'auto_resize', 'pressure', 'route', 'start_head', 'end_head', 'label_position',
+  ].includes(key)) &&
+    (value.background === undefined || typeof value.background === 'string' && /^(transparent|#(?:[a-f0-9]{3}|[a-f0-9]{4}|[a-f0-9]{6}|[a-f0-9]{8}))$/i.test(value.background)) &&
+    optionalEnum(value.fill, ['solid', 'hachure', 'cross-hatch', 'zigzag']) &&
+    optionalEnum(value.stroke_style, ['solid', 'dashed', 'dotted']) &&
+    optionalEnum(value.roughness, [0, 1, 2]) &&
+    (value.seed === undefined || integer(value.seed, 0, 0xffffffff)) &&
+    [value.rounded, value.auto_resize].every(item => item === undefined || typeof item === 'boolean') &&
+    (value.opacity === undefined || range(value.opacity, 0, 100)) &&
+    optionalEnum(value.font, ['hand', 'sans', 'mono', 'serif']) &&
+    optionalEnum(value.align, ['left', 'center', 'right']) &&
+    optionalEnum(value.vertical_align, ['top', 'middle', 'bottom']) &&
+    (value.pressure === undefined || kind === 'draw' && optionalEnum(value.pressure, ['constant', 'variable'])) &&
+    (edge || [value.route, value.start_head, value.end_head, value.label_position].every(item => item === undefined)) &&
+    optionalEnum(value.route, ['straight', 'curved', 'elbow']) &&
+    optionalEnum(value.start_head, arrowheads) && optionalEnum(value.end_head, arrowheads) &&
+    (value.label_position === undefined || range(value.label_position, 0, 1))
+}
+
+function validCrop(value: unknown): value is Bounds {
+  if (!isRecord(value)) return false
+  const { x, y, w, h } = value
+  return Object.keys(value).length === 4 && finite(x) && finite(y) && finite(w) && finite(h) &&
+    x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1 && y + h <= 1
+}
+
+function validAppearance(value: Record<string, unknown>) {
+  const transformable = !['thread', 'frame', 'artifact', 'canvas'].includes(String(value.kind))
+  return (value.style === undefined || validStyle(value.style, value.kind)) &&
+    (value.angle === undefined || transformable && range(value.angle, -Math.PI * 2, Math.PI * 2)) &&
+    (transformable || value.flip_x === undefined && value.flip_y === undefined) &&
+    [value.flip_x, value.flip_y, value.locked, value.closed].every(item => item === undefined || typeof item === 'boolean') &&
+    (value.layer === undefined || integer(value.layer, -0x80000000, 0x7fffffff)) &&
+    (value.closed === undefined || value.kind === 'line' || value.kind === 'draw') &&
+    (value.pressures === undefined || value.kind === 'draw' && Array.isArray(value.points) && Array.isArray(value.pressures) &&
+      value.points.length === value.pressures.length && value.pressures.every(item => range(item, 0, 1))) &&
+    (value.crop === undefined || value.kind === 'image' && validCrop(value.crop)) &&
+    (value.pie === undefined || value.kind === 'ellipse' && isRecord(value.pie) && Object.keys(value.pie).length === 2 &&
+      range(value.pie.start, -Math.PI * 2, Math.PI * 2) && range(value.pie.end, -Math.PI * 2, Math.PI * 2)) &&
+    (value.link === undefined ? value.kind !== 'embed' : validLink(value.link, value.kind))
+}
+
+export function validObject(value: unknown): value is CanvasObject {
   return isRecord(value) && typeof value.id === 'string' && kinds.some(kind => kind === value.kind) &&
     finite(value.x) && finite(value.y) && finite(value.w) && finite(value.h) && value.w >= 0 && value.h >= 0 &&
     [value.review, value.text, value.color, value.from, value.to, value.anchor, value.frame, value.group, value.revision]
@@ -96,7 +197,7 @@ function validObject(value: unknown): value is CanvasObject {
     (value.stroke === undefined || finite(value.stroke)) && (value.font_size === undefined || finite(value.font_size)) &&
     (value.points === undefined || Array.isArray(value.points) && value.points.every(pair)) &&
     (value.messages === undefined || Array.isArray(value.messages) && value.messages.every(message)) &&
-    (value.resolved === undefined || typeof value.resolved === 'boolean')
+    (value.resolved === undefined || typeof value.resolved === 'boolean') && validAppearance(value)
 }
 
 export function validPresence(value: unknown): value is Presence {
@@ -127,8 +228,11 @@ export function applyChanges(objects: CanvasObject[], changes: Change[]) {
   return Array.from(next.values())
 }
 
-function comparable(object: CanvasObject) {
-  return Object.entries(object).filter(([, value]) => value !== undefined).sort(([a], [b]) => a.localeCompare(b))
+function comparable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(comparable)
+  if (!isRecord(value)) return value
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, comparable(item)]))
 }
 
 export function sameObject(a?: CanvasObject, b?: CanvasObject) {

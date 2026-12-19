@@ -5,9 +5,10 @@ import { buttonClass } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import { requestId } from '../request-id'
 import { shareHeaders } from './share'
-import { ResizeHandle } from './marks'
+import { objectTransform, ResizeHandle, RotationHandle } from './marks'
 import type { Bounds, CanvasObject, Point } from './model'
 import { zoomStyle } from './zoom-style'
+import { useObjectLayer } from './layers'
 
 import { imageTypes, normalizeImage, uploadImage } from './image-assets'
 export { imageTypes } from './image-assets'
@@ -90,6 +91,7 @@ export function ImageCard({ scale, board, object, bounds, selected, clipPath, sa
   clipPath?: string
   board: string, object: CanvasObject, bounds: Bounds, selected: boolean, saved: boolean, onPhase: (ready: boolean) => void
 }) {
+  const layer = useObjectLayer(object.id)
   const node = useRef<HTMLCanvasElement>(null)
   const [failed, setFailed] = useState(false)
   const phase = useEffectEvent(onPhase)
@@ -106,18 +108,20 @@ export function ImageCard({ scale, board, object, bounds, selected, clipPath, sa
       try {
         if (signal.aborted || !node.current) return
         const canvas = node.current
-        canvas.width = bitmap.width
-        canvas.height = bitmap.height
-        canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+        const crop = object.crop ?? { x: 0, y: 0, w: 1, h: 1 }
+        canvas.width = Math.max(1, Math.round(bitmap.width * crop.w))
+        canvas.height = Math.max(1, Math.round(bitmap.height * crop.h))
+        canvas.getContext('2d')!.drawImage(bitmap, bitmap.width * crop.x, bitmap.height * crop.y,
+          bitmap.width * crop.w, bitmap.height * crop.h, 0, 0, canvas.width, canvas.height)
         phase(true)
       } finally { bitmap.close() }
     }
     void load().catch(() => { if (!signal.aborted) { setFailed(true); phase(false) } })
     return () => controller.abort()
-  }, [board, object.image, saved])
+  }, [board, object.image, saved, object.crop?.x, object.crop?.y, object.crop?.w, object.crop?.h])
   return <div className="canvas-object canvas-image" data-object={object.id} data-kind="image" data-selected={selected || undefined}
-    style={{ ...zoomStyle(scale), left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
+    style={{ ...zoomStyle(scale), zIndex: layer, left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath, transform: objectTransform(object), transformOrigin: 'center', opacity: (object.style?.opacity ?? 100) / 100 }}>
     {failed ? 'Image unavailable' : <canvas ref={node} role="img" aria-label="Canvas image" />}
-    {selected && <ResizeHandle />}
+    {selected && !object.locked && <><ResizeHandle /><RotationHandle /></>}
   </div>
 }

@@ -75,7 +75,7 @@ export function movingObjects(ids: string[], objects: Objects) {
   const selected = new Set(ids)
   return ids.flatMap(id => {
     const object = objects.get(id)
-    return object && !ancestors(object, objects).some(parent => selected.has(parent.id)) ? [object] : []
+    return object && !object.locked && !ancestors(object, objects).some(parent => selected.has(parent.id)) ? [object] : []
   })
 }
 
@@ -104,7 +104,7 @@ export function reparentMoved(moved: CanvasObject[], objects: Objects) {
 export function frameContents(frame: CanvasObject, objects: Objects) {
   const contents = new Map<string, CanvasObject>()
   for (const object of objects.values()) {
-    if (!canEnterFrame(object) || object.frame || contents.has(object.id)) continue
+    if (!canEnterFrame(object) || object.locked || object.frame || contents.has(object.id)) continue
     const unit = members(object.id, objects)
     const roots = movingObjects(unit.map(item => item.id), objects)
     if (roots.some(item => !canEnterFrame(item) || item.frame) ||
@@ -158,7 +158,7 @@ export function ungroupSelection(ids: string[], objects: Objects): CanvasObject[
   return Array.from(objects.values()).flatMap(object => object.group && groups.has(object.group) ? [{ ...object, group: undefined }] : [])
 }
 
-export function duplicateSelection(ids: string[], objects: Objects) {
+export function duplicateSelection(ids: string[], objects: Objects, distance = 28) {
   const selected = new Set(ids)
   const originals = Array.from(objects.values()).filter(object => object.kind !== 'thread' &&
     (selected.has(object.id) || ancestors(object, objects).some(parent => parent.kind === 'frame' && selected.has(parent.id))))
@@ -180,7 +180,7 @@ export function duplicateSelection(ids: string[], objects: Objects) {
   }
   const items = originals.map(object => {
     const parent = containerId(object)
-    const offset = parent && clones.has(parent) ? 0 : 28
+    const offset = parent && clones.has(parent) ? 0 : distance
     if (object.group && (counts.get(object.group) ?? 0) > 1 && !groups.has(object.group)) groups.set(object.group, requestId())
     return { ...object, id: clones.get(object.id)!, cover: undefined, x: object.x + offset, y: object.y + offset,
       frame: object.frame && (clones.get(object.frame) ?? object.frame),
@@ -205,7 +205,7 @@ export function removesLastPlacement(ids: string[], objects: Objects) {
 
 export function deletionChanges(ids: string[], objects: Objects) {
   const items = Array.from(objects.values())
-  const removable = ids.filter(id => objects.get(id) && objects.get(id)?.kind !== 'thread')
+  const removable = ids.filter(id => objects.get(id) && !objects.get(id)?.locked && objects.get(id)?.kind !== 'thread')
   const remove = dependentIds(items.filter(object => object.kind !== 'thread'), removable)
   const put = items.flatMap(object => {
     if (object.kind !== 'thread' || !object.anchor || !remove.includes(object.anchor)) return []

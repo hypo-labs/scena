@@ -113,6 +113,28 @@ pub(crate) struct Object {
     messages: Option<Vec<Message>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     resolved: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<ObjectStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    angle: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flip_x: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    flip_y: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    locked: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    closed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    layer: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pressures: Option<Vec<f64>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    crop: Option<Crop>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pie: Option<Pie>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -121,6 +143,7 @@ pub(crate) enum Kind {
     Artifact,
     Canvas,
     Image,
+    Embed,
     Frame,
     Note,
     Text,
@@ -132,6 +155,136 @@ pub(crate) enum Kind {
     Arrow,
     Connection,
     Thread,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Fill {
+    Solid,
+    Hachure,
+    CrossHatch,
+    Zigzag,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum StrokeStyle {
+    Solid,
+    Dashed,
+    Dotted,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum MarkFont {
+    Hand,
+    Sans,
+    Mono,
+    Serif,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum VerticalAlign {
+    Top,
+    Middle,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Pressure {
+    Constant,
+    Variable,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Route {
+    Straight,
+    Curved,
+    Elbow,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum Arrowhead {
+    None,
+    Arrow,
+    Bar,
+    Circle,
+    CircleOutline,
+    Triangle,
+    TriangleOutline,
+    Diamond,
+    DiamondOutline,
+    CardinalityOne,
+    CardinalityMany,
+    CardinalityOneOrMany,
+    CardinalityExactlyOne,
+    CardinalityZeroOrOne,
+    CardinalityZeroOrMany,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct ObjectStyle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fill: Option<Fill>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stroke_style: Option<StrokeStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    roughness: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    seed: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rounded: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opacity: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font: Option<MarkFont>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    align: Option<TextAlign>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vertical_align: Option<VerticalAlign>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    auto_resize: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pressure: Option<Pressure>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    route: Option<Route>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start_head: Option<Arrowhead>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end_head: Option<Arrowhead>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label_position: Option<f64>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Crop {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Pie {
+    start: f64,
+    end: f64,
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
@@ -261,8 +414,86 @@ impl Object {
             }),
             _ => self.messages.is_none() && self.resolved.is_none(),
         };
-        valid_review && valid_image && valid_frame && valid_endpoints && valid_thread
+        valid_review
+            && valid_image
+            && valid_frame
+            && valid_endpoints
+            && valid_thread
+            && self.valid_appearance()
     }
+    fn valid_appearance(&self) -> bool {
+        let edge = matches!(self.kind, Kind::Line | Kind::Arrow | Kind::Connection);
+        let transformable = !matches!(
+            self.kind,
+            Kind::Thread | Kind::Frame | Kind::Artifact | Kind::Canvas
+        );
+        self.angle.is_none_or(|angle| {
+            transformable && (-std::f64::consts::TAU..=std::f64::consts::TAU).contains(&angle)
+        }) && (transformable || self.flip_x.is_none() && self.flip_y.is_none())
+            && (self.closed.is_none() || matches!(self.kind, Kind::Line | Kind::Draw))
+            && self.pressures.as_ref().is_none_or(|pressures| {
+                self.kind == Kind::Draw
+                    && self
+                        .points
+                        .as_ref()
+                        .is_some_and(|points| points.len() == pressures.len())
+                    && pressures
+                        .iter()
+                        .all(|pressure| (0.0..=1.0).contains(pressure))
+            })
+            && self.crop.as_ref().is_none_or(|crop| {
+                self.kind == Kind::Image
+                    && [crop.x, crop.y].iter().all(|v| (0.0..=1.0).contains(v))
+                    && crop.w > 0.0
+                    && crop.h > 0.0
+                    && crop.x + crop.w <= 1.0
+                    && crop.y + crop.h <= 1.0
+            })
+            && self.pie.as_ref().is_none_or(|pie| {
+                self.kind == Kind::Ellipse
+                    && [pie.start, pie.end].iter().all(|angle| {
+                        (-std::f64::consts::TAU..=std::f64::consts::TAU).contains(angle)
+                    })
+            })
+            && self
+                .link
+                .as_ref()
+                .is_none_or(|link| valid_link(link, self.kind))
+            && (self.kind != Kind::Embed || self.link.is_some())
+            && self.style.as_ref().is_none_or(|style| {
+                style.background.as_ref().is_none_or(|color| {
+                    color == "transparent"
+                        || color.strip_prefix('#').is_some_and(|hex| {
+                            matches!(hex.len(), 3 | 4 | 6 | 8)
+                                && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                }) && style.roughness.is_none_or(|roughness| roughness <= 2)
+                    && style
+                        .opacity
+                        .is_none_or(|opacity| (0.0..=100.0).contains(&opacity))
+                    && (style.pressure.is_none() || self.kind == Kind::Draw)
+                    && ((style.route.is_none()
+                        && style.start_head.is_none()
+                        && style.end_head.is_none()
+                        && style.label_position.is_none())
+                        || edge)
+                    && style
+                        .label_position
+                        .is_none_or(|position| (0.0..=1.0).contains(&position))
+            })
+    }
+}
+
+fn valid_link(value: &str, kind: Kind) -> bool {
+    value.len() <= 2048
+        && !value.chars().any(char::is_control)
+        && (kind != Kind::Embed && value.strip_prefix('#').is_some_and(identifier)
+            || url::Url::parse(value).is_ok_and(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.host().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+            }))
 }
 
 fn valid_color(value: &str) -> bool {
@@ -1208,6 +1439,69 @@ mod tests {
 
     fn object(id: &str, kind: &str) -> Object {
         serde_json::from_value(json!({"id":id,"kind":kind,"x":0,"y":0,"w":10,"h":10})).unwrap()
+    }
+
+    #[test]
+    fn appearance_validates_ranges_and_kind_constraints() {
+        let mut value = json!({
+            "id":"ink","kind":"draw","x":10.0,"y":20.0,"w":40.0,"h":40.0,
+            "points":[[0.0,0.0],[20.0,30.0]], "pressures":[0.2,0.8], "angle":1.0, "flip_x":true,
+            "locked":true,"closed":true,"layer":-4,
+            "style":{"background":"#aabbcc88","fill":"cross-hatch","stroke_style":"dotted",
+                "roughness":2,"seed":4294967295u32,"opacity":70.0,"pressure":"variable"}
+        });
+        let parsed: Object = serde_json::from_value(value.clone()).unwrap();
+        assert!(parsed.valid());
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), value);
+        for (field, invalid) in [
+            ("angle", json!(7.0)),
+            ("pressures", json!([0.4])),
+            ("pressures", json!([0.5, 1.1])),
+            ("crop", json!({"x":0.0,"y":0.0,"w":1.0,"h":1.0})),
+            ("pie", json!({"start":0.0,"end":1.0})),
+            ("style", json!({"background":"url(evil)"})),
+            ("style", json!({"roughness":3})),
+            ("style", json!({"opacity":101})),
+            ("style", json!({"route":"elbow"})),
+            ("link", json!("javascript:alert(1)")),
+        ] {
+            let old = value[field].clone();
+            value[field] = invalid;
+            assert!(
+                !serde_json::from_value::<Object>(value.clone())
+                    .unwrap()
+                    .valid()
+            );
+            value[field] = old;
+        }
+        value["style"] = json!({"typo":true});
+        assert!(serde_json::from_value::<Object>(value).is_err());
+        assert!(object("legacy", "rect").valid());
+    }
+
+    #[tokio::test]
+    async fn appearance_survives_a_saved_snapshot_and_an_atomic_update() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let item = json!({
+            "id":"route","kind":"arrow","x":0.0,"y":0.0,"w":80.0,"h":60.0,"points":[[0.0,0.0],[15.0,60.0],[80.0,20.0]],
+            "style":{"route":"curved","end_head":"diamond_outline","label_position":0.25}, "text":"Flow"
+        });
+        let input = serde_json::from_value(json!({"title":"Routes","objects":[item]})).unwrap();
+        let board = create(&mut tx, None, input).await.unwrap();
+        let saved = objects(&mut tx, &board.id).await.unwrap();
+        assert_eq!(serde_json::to_value(&saved[0]).unwrap(), item);
+        let mut changed = item.clone();
+        changed["style"]["route"] = json!("elbow");
+        let update =
+            serde_json::from_value(json!({"version":board.version,"put":[changed]})).unwrap();
+        let snapshot = mutate(&mut tx, None, &board.id, update, None)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(&snapshot.objects[0]).unwrap(), changed);
     }
 
     #[test]

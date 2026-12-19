@@ -1,5 +1,5 @@
 use super::{
-    ArtifactRole, Kind, Message, Mutation, Object, Principal, Result, StoreError, access,
+    ArtifactRole, Kind, Message, Mutation, Object, Principal, Result, Route, StoreError, access,
     authorize, coordinate, identifier, mutate, objects, valid_revision, visible_objects,
 };
 use serde::{Deserialize, Serialize};
@@ -52,14 +52,16 @@ impl Region {
         Self { x, y, w, h }
     }
 
-    fn port(self, target: (f64, f64), kind: Kind) -> (f64, f64) {
+    fn port(self, target: (f64, f64), item: &Object) -> (f64, f64) {
         let (x, y) = self.center();
+        let angle = item.angle.unwrap_or_default();
+        let target = rotate(target, (x, y), -angle);
         let (dx, dy) = (target.0 - x, target.1 - y);
         let (scaled_x, scaled_y) = (
             (dx / (self.w / 2.0).max(1.0)).abs(),
             (dy / (self.h / 2.0).max(1.0)).abs(),
         );
-        let factor = match kind {
+        let factor = match item.kind {
             Kind::Ellipse => scaled_x.hypot(scaled_y),
             Kind::Diamond => scaled_x + scaled_y,
             _ => scaled_x.max(scaled_y),
@@ -67,7 +69,7 @@ impl Region {
         if factor == 0.0 {
             (x, y)
         } else {
-            (x + dx / factor, y + dy / factor)
+            rotate((x + dx / factor, y + dy / factor), (x, y), angle)
         }
     }
 }
@@ -764,6 +766,17 @@ fn discussion_thread(
         frame: None,
         group: None,
         resolved: None,
+        style: None,
+        angle: None,
+        flip_x: None,
+        flip_y: None,
+        locked: None,
+        closed: None,
+        layer: None,
+        pressures: None,
+        crop: None,
+        pie: None,
+        link: None,
     })
 }
 
@@ -868,37 +881,123 @@ fn capture<'a>(
         .collect())
 }
 
+fn rotate(point: (f64, f64), origin: (f64, f64), angle: f64) -> (f64, f64) {
+    let dx = point.0 - origin.0;
+    let dy = point.1 - origin.1;
+    let (sin, cos) = angle.sin_cos();
+    (
+        origin.0 + dx * cos - dy * sin,
+        origin.1 + dx * sin + dy * cos,
+    )
+}
+
+fn point_region(point: (f64, f64)) -> Region {
+    Region {
+        x: point.0,
+        y: point.1,
+        w: 0.0,
+        h: 0.0,
+    }
+}
+
 fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
     let region = world_bounds(item, objects);
+    let center = region.center();
+    let angle = item.angle.unwrap_or_default();
     if !matches!(item.kind, Kind::Line | Kind::Arrow | Kind::Connection) {
-        return region;
+        if angle == 0.0 {
+            return region;
+        }
+        return [
+            (region.x, region.y),
+            (region.x + region.w, region.y),
+            (region.x + region.w, region.y + region.h),
+            (region.x, region.y + region.h),
+        ]
+        .into_iter()
+        .map(|point| point_region(rotate(point, center, angle)))
+        .reduce(Region::cover)
+        .unwrap();
     }
     let target = |id: Option<&str>| {
         let object = objects.get(id?)?;
-        Some((world_bounds(object, objects), object.kind))
+        Some((world_bounds(object, objects), *object))
     };
     let from = target(item.from.as_deref());
     let to = target(item.to.as_deref());
-    let points = item.points.as_deref().unwrap_or_default();
-    let a = points.first().copied().unwrap_or([0.0, 0.0]);
-    let b = points.get(1).copied().unwrap_or([region.w, region.h]);
-    let fixed_start = (region.x + a[0], region.y + a[1]);
-    let fixed_end = (region.x + b[0], region.y + b[1]);
-    let start = from.map_or(fixed_start, |(bounds, kind)| {
-        bounds.port(to.map_or(fixed_end, |(bounds, _)| bounds.center()), kind)
-    });
-    let end = to.map_or(fixed_end, |(bounds, kind)| {
-        bounds.port(
-            from.map_or(fixed_start, |(bounds, _)| bounds.center()),
-            kind,
-        )
-    });
-    Region {
-        x: start.0.min(end.0),
-        y: start.1.min(end.1),
-        w: (start.0 - end.0).abs(),
-        h: (start.1 - end.1).abs(),
+    let fallback = [[0.0, 0.0], [region.w, region.h]];
+    let stored = item
+        .points
+        .as_deref()
+        .filter(|points| points.len() >= 2)
+        .unwrap_or(&fallback);
+    let mut points: Vec<_> = stored
+        .iter()
+        .map(|[x, y]| {
+            let x = if item.flip_x == Some(true) {
+                region.w - x
+            } else {
+                *x
+            };
+            let y = if item.flip_y == Some(true) {
+                region.h - y
+            } else {
+                *y
+            };
+            rotate((region.x + x, region.y + y), center, angle)
+        })
+        .collect();
+    let last = points.len() - 1;
+    let (a, b) = (points[0], points[last]);
+    if let Some((bounds, start)) = from {
+        points[0] = bounds.port(
+            if last > 1 {
+                points[1]
+            } else {
+                to.map_or(b, |(bounds, _)| bounds.center())
+            },
+            start,
+        );
     }
+    if let Some((bounds, end)) = to {
+        points[last] = bounds.port(
+            if last > 1 {
+                points[last - 1]
+            } else {
+                from.map_or(a, |(bounds, _)| bounds.center())
+            },
+            end,
+        );
+    }
+    // Elbow bends are within the adjacent endpoints' bounding box. Curved
+    // routes use the same quadratic subdivision as the browser's geometry.
+    if item.style.as_ref().and_then(|style| style.route) == Some(Route::Curved) && last > 1 {
+        let mut sampled = vec![points[0]];
+        for i in 1..last {
+            let p = points[i];
+            let next = points[i + 1];
+            let stop = if i == last - 1 {
+                next
+            } else {
+                ((p.0 + next.0) / 2.0, (p.1 + next.1) / 2.0)
+            };
+            let start = *sampled.last().unwrap();
+            for n in 1..=12 {
+                let t = f64::from(n) / 12.0;
+                let u = 1.0 - t;
+                sampled.push((
+                    u * u * start.0 + 2.0 * u * t * p.0 + t * t * stop.0,
+                    u * u * start.1 + 2.0 * u * t * p.1 + t * t * stop.1,
+                ));
+            }
+        }
+        points = sampled;
+    }
+    points
+        .into_iter()
+        .map(point_region)
+        .reduce(Region::cover)
+        .unwrap()
 }
 
 fn visible_bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Option<Region> {
