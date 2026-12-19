@@ -15,7 +15,7 @@ async function loadBitmap(blob: Blob) {
       image.src = url
       await image.decode()
       const { naturalWidth, naturalHeight } = image
-      const scale = Math.min(1, 4000 / Math.max(naturalWidth, naturalHeight))
+      const scale = Math.min(1, 4096 / Math.max(naturalWidth, naturalHeight))
       const canvas = document.createElement('canvas')
       canvas.width = Math.max(1, Math.round(naturalWidth * scale))
       canvas.height = Math.max(1, Math.round(naturalHeight * scale))
@@ -33,7 +33,7 @@ export async function normalizeImage(file: Blob) {
   try {
     const canvas = document.createElement('canvas')
     const context = canvas.getContext('2d')!
-    for (const extent of [4000, 3072, 2048, 1536, 1024]) {
+    for (const extent of [4096, 3072, 2048, 1536, 1024]) {
       const scale = Math.min(1, extent / Math.max(bitmap.width, bitmap.height))
       canvas.width = Math.max(1, Math.round(bitmap.width * scale))
       canvas.height = Math.max(1, Math.round(bitmap.height * scale))

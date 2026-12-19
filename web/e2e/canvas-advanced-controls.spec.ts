@@ -59,7 +59,9 @@ test('uses the localized command registry and Excalidraw keymap', async ({ page,
 test('crops an image without changing its stored bytes', async ({ page, request }) => {
   await withBoard(request, async (origin, initial) => {
     const api = origin + '/api/boards/' + initial.id
-    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
+    await page.goto(origin + '/boards/' + initial.id)
+    const png = await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 400; canvas.height = 300; const context = canvas.getContext('2d')!; context.fillStyle = '#dd9966'; context.fillRect(0, 0, 400, 300); return canvas.toDataURL('image/png').split(',')[1]! })
+    const image = Buffer.from(png, 'base64')
     const uploaded = await request.post(api + '/images', { data: image, headers: { 'content-type': 'image/png' } })
     expect(uploaded.ok()).toBe(true)
     const digest = (await uploaded.json()).image
@@ -70,6 +72,7 @@ test('crops an image without changing its stored bytes', async ({ page, request 
     await command(page, 'Crop image')
     const crop = page.getByRole('dialog', { name: 'Crop image' })
     await expect(crop.locator('.canvas-crop-surface img')).toBeVisible()
+    await expect.poll(() => crop.locator('.canvas-crop-surface img').evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(400)
     const handle = crop.locator('[data-crop-handle="se"]')
     const box = (await handle.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 90, box.y - 90, { steps: 5 }); await page.mouse.up()
@@ -101,5 +104,57 @@ test('keeps web providers offline until the embed is activated by the user', asy
     await broker.getByRole('link', { name: 'Load www.youtube-nocookie.com' }).click()
     await expect.poll(() => requests).toBe(1)
     await expect(broker.frameLocator('iframe').getByText('Provider video')).toBeVisible()
+  })
+})
+
+test('queues explicit diagram and wireframe requests and opens the returned HTML', async ({ page, request, context }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+    await page.goto(origin + '/boards/' + initial.id)
+    await command(page, 'Generate diagram with agent')
+    const comment = page.getByRole('textbox', { name: 'Comment', exact: true })
+    await expect(comment).toHaveValue(/Create an editable diagram/)
+    await comment.fill('Create an editable sign-in flow diagram.')
+    const send = page.getByRole('button', { name: 'Post and send' })
+    expect((await (await request.get(api + '/requests')).json()).requests).toHaveLength(0)
+    await send.click()
+    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    const { requests: [diagramRequest] } = await (await request.get(api + '/requests')).json()
+    expect(diagramRequest).toMatchObject({ region: expect.any(Object) })
+    const progress = (id: string, value: string) => request.post(api + '/requests/' + id + '/progress', { data: JSON.stringify(value), headers: { 'Content-Type': 'application/json' } })
+    expect((await progress(diagramRequest.id, 'working')).ok()).toBe(true)
+    const drawing = [{ id: 'signin', kind: 'rect', text: 'Sign in', x: 100, y: 100, w: 200, h: 100 }, { id: 'continue', kind: 'rect', text: 'Continue', x: 440, y: 100, w: 200, h: 100 }]
+    const current = await (await request.get(api)).json() as Board
+    expect((await request.post(api, { data: { version: current.version, put: drawing } })).ok()).toBe(true)
+    expect((await progress(diagramRequest.id, 'completed')).ok()).toBe(true)
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    await expect(page.locator('[data-object="signin"]')).toBeVisible()
+    await page.locator('[data-object="signin"]').click()
+    await command(page, 'Turn wireframe into HTML')
+    await expect(comment).toHaveValue(/Create an interactive HTML artifact/)
+    await comment.fill('Create an interactive sign-in button.')
+    await send.click()
+    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    const { requests } = await (await request.get(api + '/requests')).json()
+    const wireframeRequest = requests.find((item: { id: string }) => item.id !== diagramRequest.id)
+    expect(wireframeRequest).toMatchObject({ selection: ['signin'] })
+    const html = '<!doctype html><button onclick="this.textContent=\'Signed in\'">Sign in</button>'
+    const published = await request.post(origin + '/api/publish', { data: { title: 'Generated sign-in', html } })
+    expect(published.ok()).toBe(true)
+    const { review_id: review } = await published.json()
+    const before = await (await request.get(api)).json() as Board
+    expect((await request.post(api, { data: { version: before.version, put: [{ id: 'generated', kind: 'artifact', review, x: 100, y: 330, w: 360, h: 180 }] } })).ok()).toBe(true)
+    expect((await progress(wireframeRequest.id, 'completed')).ok()).toBe(true)
+    await page.getByRole('button', { name: 'Close thread', exact: true }).click()
+    const artifact = page.locator('[data-object="generated"]')
+    await expect(artifact).toBeVisible()
+    await artifact.locator('.canvas-artifact-clip').click()
+    await command(page, 'Copy HTML source')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(html)
+    await artifact.getByRole('button', { name: /Artifact actions/ }).click()
+    await page.getByRole('menuitem', { name: 'Interact with preview' }).click()
+    await artifact.frameLocator('iframe').getByRole('button', { name: 'Sign in' }).click()
+    await expect(artifact.frameLocator('iframe').getByRole('button', { name: 'Signed in' })).toBeVisible()
   })
 })

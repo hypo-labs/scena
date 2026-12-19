@@ -1158,6 +1158,17 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     try { await navigator.clipboard.writeText(url.href); sync.setNotice('Object link copied.') }
     catch { sync.setNotice('Clipboard is unavailable. Use the object link in the address bar.'); history.replaceState(null, '', url) }
   }
+  async function copyHtmlSource() {
+    const review = selectedObject?.review
+    if (!review || shared || !localAuthor) return
+    try {
+      const path = local ? '/api/boards/' + encodeURIComponent(id) + '/reviews/' + encodeURIComponent(review) + '/export' : '/api/reviews/' + encodeURIComponent(review) + '/export'
+      const response = await fetch(path, { ...(local && { method: 'POST', headers: boardReviewHeaders(id, review) }), signal: AbortSignal.timeout(15000) })
+      if (!response.ok) throw Error()
+      await navigator.clipboard.writeText(await response.text())
+      sync.setNotice('HTML source copied.')
+    } catch { sync.setNotice('Could not copy HTML source. Check your access and clipboard permissions.') }
+  }
   const [copiedAppearance, setCopiedAppearance] = useState<Appearance>()
   const selectedObject = selected.length === 1 ? sourceMap.get(selected[0]!) : undefined
   function addFlowNode(direction: 'left' | 'right' | 'up' | 'down') {
@@ -1193,6 +1204,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     autoResizeText: editableSelection && selected.some(id => !!sourceMap.get(id)?.text || sourceMap.get(id)?.kind === 'text'),
     cropImage: selectedObject?.kind === 'image' && !selectedObject.locked,
     artifact: !shared,
+    copyHtml: selectedObject?.kind === 'artifact' && !!selectedObject.review && !shared && localAuthor,
     copyStyle: !!selectedObject && !['artifact', 'canvas', 'thread', 'frame'].includes(selectedObject.kind),
     pasteStyle: !!copiedAppearance && nonThreadSelection,
     flowLeft: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
@@ -1227,6 +1239,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const actions: Record<Exclude<Command, Tool>, (opener?: HTMLElement) => void> = {
     cropImage: () => { if (selectedObject?.kind === 'image') setCropEditor(selectedObject) },
     artifact: togglePicker, image: images.choose,
+    copyHtml: () => { void copyHtmlSource() },
     copyStyle: () => { if (selectedObject) { setCopiedAppearance(copyAppearance(selectedObject)); sync.setNotice('Style copied.') } },
     pasteStyle: () => { if (copiedAppearance) sync.update(selected.flatMap(id => { const item = sourceMap.get(id); return item ? [pasteAppearance(item, copiedAppearance)] : [] })) },
     flowLeft: () => addFlowNode('left'), flowRight: () => addFlowNode('right'), flowUp: () => addFlowNode('up'), flowDown: () => addFlowNode('down'),
@@ -1662,7 +1675,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {canComment && <CommandButton id="commentSelection" controls={controls} />}
         {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
         {nonThreadSelection && (canEdit || selected.some(id => !!byId.get(id)?.link)) && <CommandChooser label="More selection actions"
-          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'cropImage', 'wrapText', 'toggleLock', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
+          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'cropImage', 'wrapText', 'toggleLock', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls}><Ellipsis aria-hidden="true" /></CommandChooser>}
       </SelectionToolbar>}
       {inspector && canEdit && (!!selected.length || !!creationObject) && !focused && <SelectionInspector section={inspector} close={closeInspector} controls={controls} creation={creationInspector}>
@@ -1710,7 +1723,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           if (event.key === 'Escape') { event.preventDefault(); setContextMenu(undefined); stage.current?.focus() }
         }}
         style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 248)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 320)) }}>
-        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
+        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
           : ['artifact', 'image', 'selectAll', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls} choose={(id, opener) => controls.run(id, opener)} />
       </div>}

@@ -41,7 +41,7 @@ export function ImageCropEditor({ board, object, save, close }: { board: string,
     <header><h2>Crop image</h2><button className={buttonClass} aria-label="Close crop editor" onClick={close}><X/></button></header>
     <div className="canvas-transfer-body">
       <p>Drag the crop area or its handles. The original image stays available.</p>
-      {src && <div className="canvas-crop-surface" ref={surface} style={{ aspectRatio: ratio }} onPointerDown={event => {
+      {src && <div className="canvas-crop-surface" ref={surface} style={{ aspectRatio: ratio, maxWidth: `calc(48dvh * ${ratio})` }} onPointerDown={event => {
         if (!(event.target instanceof HTMLElement) || event.button !== 0) return
         const handle = event.target.dataset.cropHandle ?? 'move'
         event.preventDefault(); drag.current = { pointer: event.pointerId, start: point(event), crop, handle }; event.currentTarget.setPointerCapture(event.pointerId)

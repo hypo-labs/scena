@@ -66,7 +66,7 @@ export function CommandButton({ id, controls, label }: { id: Command, controls: 
   const { label: rawName, icon: Icon } = commands[id]
   const name = t(rawName)
   const shortcut = shortcutLabel(id)
-  return <button type="button" className={buttonClass} aria-label={name} title={name + (shortcut ? ' (' + shortcut + ')' : '')}
+  return <button type="button" className={buttonClass} data-command={id} aria-label={name} title={name + (shortcut ? ' (' + shortcut + ')' : '')}
     disabled={!controls.enabled(id)} draggable={controls.enabled(id) && draggableTool(id)} onDragStart={event => { if (draggableTool(id)) beginToolDrag(event, id) }} aria-pressed={controls.pressed(id)} onClick={event => controls.run(id, event.currentTarget)}>
     <Icon aria-hidden="true" />{label && <span>{name}</span>}
   </button>

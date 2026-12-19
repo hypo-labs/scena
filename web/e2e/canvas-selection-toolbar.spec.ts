@@ -87,7 +87,7 @@ test('shows the toolbar beside new objects and follows drag, zoom and pan', asyn
     await page.mouse.click(800, 390)
     await expect(page.getByRole('textbox', { name: 'Edit sticky note' })).toBeFocused()
     await toolbar.getByRole('button', { name: 'Style' }).click()
-    await expect(inspector.getByLabel('Sticky note color')).toBeVisible()
+    await expect(inspector.getByLabel('Sticky note color', { exact: true })).toBeVisible()
     const note = await bounds(page.locator('[data-kind="note"]'))
     const font = inspector.getByRole('combobox', { name: 'Font size' })
     await font.selectOption('24')

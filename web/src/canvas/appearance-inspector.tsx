@@ -165,7 +165,7 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
   const angle = (value: number) => value * Math.PI / 180
   const degrees = (value: number) => value * 180 / Math.PI
   return <>
-    {single?.kind === 'note' && single.created_at !== undefined && <p className="canvas-property-caption">Created {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(single.created_at)}</p>}
+    {single?.kind === 'note' && single.created_at !== undefined && Number.isFinite(new Date(single.created_at).getTime()) && <p className="canvas-property-caption">Created {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(single.created_at)}</p>}
     {single && <section className="canvas-inspector-section"><h3>Position &amp; size</h3><div className="canvas-property-grid">
       {(['x', 'y'] as const).map(axis => <NumberField key={axis} label={axis.toUpperCase()} value={worldBounds(single, objects)[axis]} change={value => update([{ ...single, [axis]: single[axis] + value - worldBounds(single, objects)[axis] }])}/>)}
       {(['w', 'h'] as const).map(axis => <NumberField key={axis} label={axis === 'w' ? 'Width' : 'Height'} value={single[axis]} min={1} change={value => dimension(single, axis, value)}/>)}</div>

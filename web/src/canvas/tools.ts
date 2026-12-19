@@ -46,6 +46,7 @@ export const commands = {
   followLink: { label: 'Open object link', icon: ExternalLink, permission: 'view' },
   copyObjectLink: { label: 'Copy link to object', icon: Link2, permission: 'view' },
   objectLink: { label: 'Edit object link', icon: Link, shortcuts: ['Mod+K'], permission: 'edit' },
+  copyHtml: { label: 'Copy HTML source', icon: FileCode2, permission: 'view' },
   copyStyle: { label: 'Copy style', icon: ClipboardCopy, shortcuts: ['Mod+Alt+C'], permission: 'view' },
   pastePlain: { label: 'Paste as plain text', icon: ClipboardPaste, shortcuts: ['Mod+Shift+V'], permission: 'edit' },
   pasteStyle: { label: 'Paste style', icon: ClipboardPaste, shortcuts: ['Mod+Alt+V'], permission: 'edit' },

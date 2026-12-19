@@ -1114,7 +1114,7 @@
 
 @media (max-width: 360px) { .canvas-zoom > [aria-label="Zoom presets"] { display: none; } }
 @media (max-width: 360px) {
-  .canvas-zoom:has(> [aria-label="Style"]) > :is([aria-label="Undo"], [aria-label="Redo"]) { display: none; }
+  .canvas-zoom:has(> [data-command="styleNext"]) > :is([data-command="undo"], [data-command="redo"]) { display: none; }
 }
 .canvas-world:has([data-group-transform]) :is(.canvas-resize, .canvas-rotate):not([data-group-transform] *) { display: none; }
 .canvas-group-transform { border-style: dashed; }

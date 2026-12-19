@@ -9,7 +9,7 @@ Use Canvas to compare HTML artifacts side by side. You can also open one prototy
 3. Add the same review again. Drag the cards side by side and resize one by dragging a corner. Press **0** to fit both on screen.
 4. Choose **Interact with preview** on one card and try a control. Choose **Exit preview** to return to the canvas.
 
-When you zoom out, narrow cards group their commands in the **…** menu on each preview card. When the controls would cover an active preview, look for that menu in the canvas header. If a card is too small for the menu, select the card first. Use the arrows at the ends of the tool strip to reach tools outside the window.
+When you zoom out, narrow cards group their commands in the **…** menu on each preview card. When the controls would cover an active preview, look for that menu in the canvas header. If a card is too small for the menu, select the card first. Open a tool family to choose a different drawing tool. On phones, use **Insert** and **More tools** to reach the rest of the commands.
 
 If **Add artifact** fails to load, choose **Try again**. The picker keeps your search and returns focus to the search field.
 
@@ -137,6 +137,32 @@ Grant access to each canvas and its HTML reviews separately. A scoped Tailnet li
 - **Discuss.** Add a pin, reply and resolve in Threads. Switching conversations or reloading the same tab keeps each reply with its thread. If a collaborator deletes the thread, look for the reply in **Unsaved draft**. If you move a new comment to another target, copy the original text from **Unsaved draft**. After a network failure, reopen the board in the same tab with the same account or link. Scena checks which posts reached the server and offers the remaining text for manual recovery. It never resubmits those posts on reload.
 - **Follow.** Choose a participant or agent by name. Follow tracks the shared camera, selection or cursor. Stop following to return to independent navigation.
 
+## Find drawing commands
+
+The toolbar groups drawing tools, shapes, connectors and text. The arrow beside a tool opens its family. The toolbar remembers your last choice in each family. Open **Insert** for images, artifacts, diagrams, web embeds, libraries and drawing files.
+
+Select one or more objects to open their editing controls. Use **Style** for stroke, fill, font and opacity. Use **Arrange** for position, size, rotation, layers and groups. To set the style of the next mark, open **Next drawing style**. Choose **Canvas preferences** for the grid, snapping, language and keyboard layout.
+
+Press Ctrl+/ (Cmd+/ on macOS) to search commands. Choose **Keyboard shortcuts** to see the active keymap. Open **Canvas objects** to find and select an object by name. Use **Search canvas** to find text in notes, shapes and frames. Open the minimap to recover content outside the viewport.
+
+On phones the toolbar shows Select, Draw, Shapes, Insert, Comment and More tools. Tool sheets open from the bottom. Expand a sheet to see all its actions. Press Esc or close the sheet to return to drawing. Tablet layouts support the side and bottom toolbar positions.
+
+## Move drawings between files
+
+- Choose **Import drawing** to open an Excalidraw drawing. Insert its objects into the current canvas or create a separate canvas. Confirm before replacing drawings on a board. The import preserves unrelated artifact placements and discussions.
+- Choose **Export drawing** to save an Excalidraw file or export PNG or SVG. Select the whole board, a frame or the current selection. Set the scale, padding and background. Enable embedded drawing data to reopen the drawing from its image. Large PNG exports show progress and offer cancellation.
+- Open **Drawing library** to save reusable drawings. Select items to insert or export, or drag an item onto the board. Import a library file to use it again. Your personal library belongs to this browser.
+- Choose **Mermaid diagram** to preview source and insert a supported diagram. Source-only diagrams retain the Mermaid text. Choose **Data chart** to turn tabular data into editable bar, line or radar charts.
+- Use **Web embed** to add a supported HTTPS provider. Activate the card and choose its provider link to load it. An unsupported address stays a link. Use **Edit object link** to put a web or canvas object link on a drawing.
+
+## Present a drawing
+
+Create frames and choose **Add slide** to make a frame sequence. Open the slide list to arrange, rename, duplicate or skip slides. Select a frame before starting to begin there. Use reveal steps to introduce objects in sequence. Presenter notes stay in the current browser.
+
+Start a frame presentation to navigate slides and reveals. Share the presentation with authorized viewers, or pair a phone remote using the displayed QR code. Use the laser pointer to highlight an area temporarily. The slide list also supports PDF and PowerPoint exports. Live HTML or web content requires a tab capture before it can appear in an exported slide.
+
+Connected HTML presentations remain available through the prototype player.
+
 ## Use a tablet
 
 With **Select** active, drag empty space with one finger to move the board. Drag an object to move it. Double-tap empty space to type. Pinch to zoom.
@@ -154,7 +180,7 @@ See the [touch and pen comparison](canvas-tablet-benchmark.md) for the gesture c
 - Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review and linked canvas.
 - Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
 - Press Shift+2 to zoom to a selection. Use the arrow keys to nudge objects. The toolbar follows your selection and offers alignment, color, stroke width, dashes, fill and font size where applicable. Use E for the eraser.
-- Drop, paste or choose PNG, JPEG or WebP files up to 16 MiB each. Scena resizes and stores them as PNG. Drag an image to move it around the canvas.
+- Drop, paste or choose images, including PNG, JPEG, WebP and SVG. Scena converts supported image files to PNG, up to 4,096 pixels on either side and 4 MiB of stored PNG data. Select an image and choose **Crop image** to change its visible area. The source image stays available for resetting the crop.
 
 ## Follow a discussion
 
