@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { PDFDocument } from 'pdf-lib'
 import { chooseTool, withBoard } from './canvas-fixture'
 import type { Board, CanvasObject } from '../src/canvas/model'
@@ -260,6 +262,21 @@ test('publishes a separate, revocable slide-only snapshot with a download prefer
       await expect(viewer.getByRole('button', { name: 'Next' })).toBeDisabled()
       await expect(viewer.getByRole('button', { name: 'Export PDF' })).toHaveCount(0)
       expect(reads.some(url => /\/api\/(boards|reviews)\//.test(url))).toBe(false)
+      const host = createServer((_, response) => {
+        response.setHeader('Content-Type', 'text/html')
+        response.end('<iframe src="' + address.href + '" title="Embedded presentation" allowfullscreen></iframe>')
+      }).listen(0, '127.0.0.1')
+      await once(host, 'listening')
+      const listening = host.address()
+      if (!listening || typeof listening === 'string') throw Error('No embed host')
+      const embedder = await guest.newPage()
+      try {
+        await embedder.goto('http://127.0.0.1:' + listening.port)
+        const embedded = embedder.frameLocator('iframe')
+        await expect(embedded.locator('.published-slide-image img')).toBeVisible()
+        await embedded.getByRole('button', { name: 'Next' }).click()
+        await expect(embedded.locator('.published-slide-image img')).toHaveAttribute('src', data.deck.slides[0]![1]!)
+      } finally { await embedder.close(); host.close() }
       await player.getByRole('button', { name: 'Revoke slide link' }).click()
       await expect(viewer.getByRole('status')).toContainText('unavailable', { timeout: 12_000 })
       expect((await request.get(published, { headers })).status()).toBe(404)
