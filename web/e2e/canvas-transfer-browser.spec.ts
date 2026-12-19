@@ -225,3 +225,60 @@ test('exports exact frame bounds independently of the active selection', async (
     expect(svg).not.toContain('Outside')
   })
 })
+
+test('inserting a native drawing file does not make its source the active save destination', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'showOpenFilePicker', { configurable: true, value: async () => {
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle('source.excalidraw', { create: true })
+        const writer = await handle.createWritable()
+        await writer.write(JSON.stringify({ type: 'excalidraw', version: 2, elements: [{ id: 'imported', type: 'rectangle', x: 0, y: 0, width: 100, height: 80 }] }))
+        await writer.close()
+        return [handle]
+      } })
+    })
+    const api = origin + '/api/boards/' + initial.id
+    expect((await request.post(api, { data: { version: initial.version, put: [{ id: 'original', kind: 'rect', x: 20, y: 20, w: 100, h: 80 }] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Import drawing', exact: true }).click()
+    const importer = page.getByRole('dialog', { name: 'Import drawing' })
+    await importer.getByRole('button', { name: 'Choose drawing file' }).click()
+    await importer.getByRole('button', { name: 'Insert drawing' }).click()
+    await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects.length).toBe(2)
+    await expect(importer).toBeHidden()
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects.length).toBe(1)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Export drawing', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Save active file' })).toHaveCount(0)
+    const original = await page.evaluate(async () => JSON.parse(await (await (await navigator.storage.getDirectory()).getFileHandle('source.excalidraw')).getFile().then(file => file.text())))
+    expect(original.elements[0].id).toBe('imported')
+  })
+})
+
+test('keeps a new canvas when a concurrent edit wins during import', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    let createdApi: string | undefined
+    await page.route(origin + '/api/boards/*', async route => {
+      if (route.request().method() !== 'POST' || route.request().url().endsWith(initial.id)) return route.continue()
+      createdApi = route.request().url()
+      const snapshot = await (await request.get(createdApi)).json() as Board
+      expect((await request.post(createdApi, { data: { version: snapshot.version, put: [{ id: 'collaborator', kind: 'rect', x: 0, y: 0, w: 100, h: 80 }] } })).ok()).toBe(true)
+      return route.fulfill({ status: 409, body: 'Version conflict' })
+    })
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Import drawing', exact: true }).click()
+    const importer = page.getByRole('dialog', { name: 'Import drawing' })
+    await importer.getByLabel('Drawing JSON').fill(JSON.stringify({ type: 'excalidraw', version: 2, elements: [{ id: 'box', type: 'rectangle', x: 0, y: 0, width: 100, height: 80 }] }))
+    await importer.getByLabel('Open in').selectOption('new')
+    await importer.getByLabel('Canvas name').fill('Concurrent import')
+    await importer.getByRole('button', { name: 'Open new canvas' }).click()
+    await expect(importer.getByRole('alert')).toContainText('Could not confirm the import')
+    expect(createdApi).toBeDefined()
+    const saved = await request.get(createdApi!)
+    expect(saved.ok()).toBe(true)
+    expect((await saved.json()).objects).toMatchObject([{ id: 'collaborator' }])
+  })
+})

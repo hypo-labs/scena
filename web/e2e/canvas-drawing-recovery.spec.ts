@@ -111,3 +111,21 @@ test('clears pending drawing recovery if the board role changes to viewer', asyn
     expect(writesAfterReload).toBe(0)
   })
 })
+
+test('quarantines drawing edits after authentication expires and restores manual recovery', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    let expired = false
+    await page.route(api, route => route.request().method() === 'POST' && expired ? route.fulfill({ status: 401, body: 'Authentication expired' }) : route.continue())
+    await page.goto(origin + '/boards/' + board.id)
+    await chooseTool(page, 'Rectangle')
+    expired = true
+    await page.mouse.click(350, 240)
+    await expect.poll(() => page.evaluate(id => JSON.parse(sessionStorage.getItem('scena/drafts/boards/' + id + '//drawing') ?? 'null')?.conflicts?.length, board.id)).toBe(1)
+    expired = false
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Unsaved drawing edits' })).toBeVisible()
+    expect((await (await request.get(api)).json()).objects).toHaveLength(0)
+    await expect(page.locator('[data-kind="rect"]')).toHaveCount(0)
+  })
+})

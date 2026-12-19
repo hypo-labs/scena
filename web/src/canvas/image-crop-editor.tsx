@@ -2,9 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RotateCcw, X } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import type { Bounds, CanvasObject, Point } from './model'
-import { readDrawingAsset } from './image-assets'
+import { cropImagePlacement, fullCrop, readDrawingAsset } from './image-assets'
 import './image-crop-editor.css'
-const full: Bounds = { x: 0, y: 0, w: 1, h: 1 }
 const handles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const
 function clamp(value: number, min: number, max: number) { return Math.max(min, Math.min(max, value)) }
 
@@ -13,7 +12,7 @@ export function ImageCropEditor({ board, object, save, close }: { board: string,
   const surface = useRef<HTMLDivElement>(null)
   const [src, setSrc] = useState('')
   const [ratio, setRatio] = useState(1)
-  const [crop, setCrop] = useState<Bounds>(object.crop ?? full)
+  const [crop, setCrop] = useState<Bounds>(object.crop ?? fullCrop)
   const [error, setError] = useState('')
   const drag = useRef<{ start: Point, crop: Bounds, handle: string, pointer: number } | undefined>(undefined)
   useLayoutEffect(() => {
@@ -31,10 +30,7 @@ export function ImageCropEditor({ board, object, save, close }: { board: string,
     return { x: (event.clientX - bounds.x) / bounds.width, y: (event.clientY - bounds.y) / bounds.height }
   }
   function apply() {
-    const before = object.crop ?? full, width = object.w / before.w, height = object.h / before.h
-    save({ ...object, crop: crop.x === 0 && crop.y === 0 && crop.w === 1 && crop.h === 1 ? undefined : crop,
-      x: object.x + (crop.x - before.x) * width, y: object.y + (crop.y - before.y) * height,
-      w: Math.max(1, crop.w * width), h: Math.max(1, crop.h * height) })
+    save(cropImagePlacement(object, crop))
     close()
   }
   return <dialog ref={dialog} className="canvas-transfer canvas-image-crop" aria-label="Crop image" onCancel={event => { event.preventDefault(); close() }}>
@@ -65,7 +61,7 @@ export function ImageCropEditor({ board, object, save, close }: { board: string,
         </div>
       </div>}
       {!src && !error && <p role="status">Loading image…</p>}{error && <p role="alert">{error}</p>}
-      <div className="canvas-transfer-row"><button className="canvas-transfer-action" onClick={() => setCrop(full)}><RotateCcw/> Reset crop</button><button className="canvas-transfer-primary" disabled={!src} onClick={apply}>Apply crop</button></div>
+      <div className="canvas-transfer-row"><button className="canvas-transfer-action" onClick={() => setCrop(fullCrop)}><RotateCcw/> Reset crop</button><button className="canvas-transfer-primary" disabled={!src} onClick={apply}>Apply crop</button></div>
     </div>
   </dialog>
 }

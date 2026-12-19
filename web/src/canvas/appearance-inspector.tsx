@@ -4,6 +4,7 @@ import { buttonClass } from '../ui/review-controls'
 import { convertShape, isGeometric } from './shape-actions'
 import type { GeometricKind } from './shape-actions'
 import { worldBounds } from './geometry'
+import { cropImagePlacement, fullCrop } from './image-assets'
 import { distributeObjects, flipObjects, reorderLayers } from './arrangement'
 import { arrowheads } from './model'
 import type { CanvasObject, ObjectStyle } from './model'
@@ -183,8 +184,8 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
       {ellipse.pie && <><NumberField label="Start angle (°)" value={degrees(ellipse.pie.start)} min={-360} max={360} change={value => update([{ ...ellipse, pie: { ...ellipse.pie!, start: angle(value) } }])}/><NumberField label="End angle (°)" value={degrees(ellipse.pie.end)} min={-360} max={360} change={value => update([{ ...ellipse, pie: { ...ellipse.pie!, end: angle(value) } }])}/></>}
     </section>}
     {image && <section className="canvas-inspector-section"><h3>Image crop</h3>
-      {(['x', 'y', 'w', 'h'] as const).map(field => { const crop = image.crop ?? { x: 0, y: 0, w: 1, h: 1 }; const labels = { x: 'Left crop (%)', y: 'Top crop (%)', w: 'Visible width (%)', h: 'Visible height (%)' }; return <NumberField key={field} label={labels[field]} min={field === 'w' || field === 'h' ? 1 : 0} max={field === 'w' ? (1 - crop.x) * 100 : field === 'h' ? (1 - crop.y) * 100 : field === 'x' ? (1 - crop.w) * 100 : (1 - crop.h) * 100} value={crop[field] * 100} change={value => update([{ ...image, crop: { ...crop, [field]: value / 100 } }])}/> })}
-      <button className={buttonClass} onClick={() => update([{ ...image, crop: undefined }])}><RotateCcw/> Reset crop</button>
+      {(['x', 'y', 'w', 'h'] as const).map(field => { const crop = image.crop ?? fullCrop; const labels = { x: 'Left crop (%)', y: 'Top crop (%)', w: 'Visible width (%)', h: 'Visible height (%)' }; return <NumberField key={field} label={labels[field]} min={field === 'w' || field === 'h' ? 1 : 0} max={field === 'w' ? (1 - crop.x) * 100 : field === 'h' ? (1 - crop.y) * 100 : field === 'x' ? (1 - crop.w) * 100 : (1 - crop.h) * 100} value={crop[field] * 100} change={value => update([cropImagePlacement(image, { ...crop, [field]: value / 100 })])}/> })}
+      <button className={buttonClass} onClick={() => update([cropImagePlacement(image, fullCrop)])}><RotateCcw/> Reset crop</button>
     </section>}
   </>
 }

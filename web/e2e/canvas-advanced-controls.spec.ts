@@ -153,9 +153,32 @@ test('queues explicit diagram and wireframe requests and opens the returned HTML
     await artifact.locator('.canvas-artifact-clip').click()
     await command(page, 'Copy HTML source')
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(html)
-    await artifact.getByRole('button', { name: /Artifact actions/ }).click()
-    await page.getByRole('menuitem', { name: 'Interact with preview' }).click()
+    await artifact.getByRole('button', { name: 'Interact with preview' }).click()
     await artifact.frameLocator('iframe').getByRole('button', { name: 'Sign in' }).click()
     await expect(artifact.frameLocator('iframe').getByRole('button', { name: 'Signed in' })).toBeVisible()
+  })
+})
+
+test('clears drawings with confirmation and preserves previews and locked objects', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    const published = await request.post(origin + '/api/publish', { data: { title: 'Preview', html: '<!doctype html><p>Keep this preview</p>' } })
+    const { review_id: review } = await published.json()
+    const put = [{ id: 'frame', kind: 'frame', x: 0, y: 0, w: 600, h: 400 },
+      { id: 'preview', kind: 'artifact', review, frame: 'frame', x: 10, y: 20, w: 360, h: 180 },
+      { id: 'locked', kind: 'rect', locked: true, x: 650, y: 0, w: 100, h: 80 },
+      { id: 'drawing', kind: 'ellipse', x: 700, y: 250, w: 100, h: 100 }]
+    const read = async () => (await (await request.get(api)).json() as Board).objects.map(item => item.id)
+    expect((await request.post(api, { data: { version: initial.version, put } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + initial.id)
+    await command(page, 'Clear drawing')
+    const dialog = page.getByRole('dialog', { name: 'Clear drawing?' })
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    expect(await read()).toHaveLength(4)
+    await command(page, 'Clear drawing')
+    await dialog.getByRole('button', { name: 'Clear drawing' }).click()
+    await expect.poll(read).toEqual(['frame', 'preview', 'locked'])
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(read).toContain('drawing')
   })
 })

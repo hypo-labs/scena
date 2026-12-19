@@ -190,6 +190,14 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           recovery.current.push(...queue.current.filter(drawingOnly))
           queue.current = []
           persistDrawingQueue()
+        } else {
+          const saved = readDrawingDrafts(drawingKey, actor)
+          if (saved) {
+            recovery.current = [...saved.conflicts, ...saved.pending]
+            restoredDrawing.current = true
+            setDrawingRecovery(recovery.current.length)
+            setDrawingStorageFailed(!saveDrawingDrafts(drawingKey, actor, saved.version, [], recovery.current))
+          }
         }
       } else {
         queue.current = []

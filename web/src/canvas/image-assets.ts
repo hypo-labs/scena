@@ -1,9 +1,25 @@
 import type { Session } from '../access/hosted-api'
 import type { DrawingAsset } from './interchange'
 import { shareHeaders } from './share'
+import { transformedPoint } from './geometry'
+import type { Bounds, CanvasObject } from './model'
 
 export { imageTypes, imageData } from './drawing-data'
 import { imageTypes, imageData, maximumBytes } from './drawing-data'
+
+export const fullCrop: Bounds = { x: 0, y: 0, w: 1, h: 1 }
+
+export function cropImagePlacement(object: CanvasObject, crop: Bounds): CanvasObject {
+  const before = object.crop ?? fullCrop
+  const fullWidth = object.w / before.w
+  const fullHeight = object.h / before.h
+  const width = crop.w * fullWidth
+  const height = crop.h * fullHeight
+  const center = transformedPoint({ x: object.x + (crop.x - before.x) * fullWidth + width / 2,
+    y: object.y + (crop.y - before.y) * fullHeight + height / 2 }, object, object)
+  return { ...object, crop: crop.x === 0 && crop.y === 0 && crop.w === 1 && crop.h === 1 ? undefined : crop,
+    x: center.x - width / 2, y: center.y - height / 2, w: width, h: height }
+}
 
 async function loadBitmap(blob: Blob) {
   try { return await createImageBitmap(blob) } catch {
