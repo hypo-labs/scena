@@ -172,6 +172,14 @@ test('recovers the active file handle after reload and saves changes with permis
     const saved = await page.evaluate(async () => JSON.parse(await (await (await navigator.storage.getDirectory()).getFileHandle('session.excalidraw')).getFile().then(file => file.text())))
     expect(saved.elements).toHaveLength(1)
     expect(saved.elements[0].id).toBe('box')
+    await page.evaluate(() => {
+      Object.defineProperty(FileSystemFileHandle.prototype, 'queryPermission', { configurable: true, value: async () => 'denied' })
+      Object.defineProperty(FileSystemFileHandle.prototype, 'requestPermission', { configurable: true, value: async () => 'denied' })
+    })
+    const fallback = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Save active file' }).click()
+    expect((await fallback).suggestedFilename()).toBe('session.excalidraw')
+    await expect(dialog.getByText('Downloaded a copy of the active file.')).toBeVisible()
   })
 })
 
@@ -207,7 +215,7 @@ test('exports exact frame bounds independently of the active selection', async (
     const dialog = page.getByRole('dialog', { name: 'Export drawing' })
     await dialog.getByLabel('Format').selectOption('svg')
     await dialog.getByLabel('Area').selectOption('frame')
-    await dialog.getByLabel('Frame', { exact: true }).selectOption('frame')
+    await dialog.getByRole('combobox', { name: 'Frame', exact: true }).selectOption('frame')
     await dialog.getByLabel('Padding').fill('0')
     await expect(dialog.getByText('300 × 200 px')).toBeVisible()
     const download = page.waitForEvent('download')
