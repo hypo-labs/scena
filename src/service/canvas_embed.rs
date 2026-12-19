@@ -166,7 +166,9 @@ fn allowed(url: &Url) -> Option<Provider> {
         {
             Some(Provider::YouTube)
         }
-        ("www.youtube-nocookie.com", ["embed", video]) if empty && id(video, 160) => {
+        ("www.youtube-nocookie.com", ["embed", video])
+            if empty && *video != "videoseries" && id(video, 160) =>
+        {
             Some(Provider::YouTube)
         }
         ("player.vimeo.com", ["video", video]) if empty && number(video) => Some(Provider::Direct),
@@ -246,14 +248,16 @@ fn allowed(url: &Url) -> Option<Provider> {
         {
             Some(Provider::Opaque)
         }
-        ("forms.microsoft.com" | "forms.office.com", ["Pages", "ResponsePage.aspx"])
-            if keys(&query, &["id", "embed"])
-                && value("embed") == Some("true")
-                && value("id").is_some_and(|id_value| id(id_value, 512)) =>
+        (
+            "forms.microsoft.com" | "forms.office.com" | "forms.cloud.microsoft",
+            ["Pages", "ResponsePage.aspx"],
+        ) if keys(&query, &["id", "embed"])
+            && value("embed") == Some("true")
+            && value("id").is_some_and(|id_value| id(id_value, 512)) =>
         {
             Some(Provider::Forms)
         }
-        ("forms.microsoft.com" | "forms.office.com", ["r", form])
+        ("forms.microsoft.com" | "forms.office.com" | "forms.cloud.microsoft", ["r", form])
             if id(form, 160) && keys(&query, &["embed"]) && value("embed") == Some("true") =>
         {
             Some(Provider::Forms)
@@ -348,7 +352,7 @@ pub(super) async fn page(Query(query): Query<EmbedQuery>) -> Response {
         }
         Provider::Opaque => sandbox = "allow-scripts allow-presentation",
         Provider::Forms => {
-            frame_sources = "https://forms.microsoft.com https://forms.office.com".to_owned();
+            frame_sources = "https://forms.microsoft.com https://forms.office.com https://forms.cloud.microsoft".to_owned();
             sandbox = "allow-scripts allow-same-origin allow-forms allow-presentation";
         }
         Provider::SimplePdf => {
@@ -395,7 +399,7 @@ mod tests {
             "https://www.figma.com/embed?embed_host=scena&url=https%3A%2F%2Fwww.figma.com%2Fdesign%2FfileID%2FDrawing%3Fnode-id%3D1%253A2",
             "https://www.instagram.com/p/abc/embed/",
             "https://platform.twitter.com/embed/Tweet.html?id=123&dnt=true",
-            "https://giphy.com/embed/ICOgUNjpvO0PC",
+            "https://giphy.com/embed/YsTs5ltWtEhnq",
             "https://stackblitz.com/edit/angular?embed=1",
             "https://stackblitz.com/github/astro-js/astro-theme-starter?embed=1",
             "https://www.val.town/embed/user.val",
@@ -405,6 +409,7 @@ mod tests {
             "https://company.simplepdf.eu/editor?open=https%3A%2F%2Fcdn.simplepdf.com%2Fsimple-pdf%2Fassets%2Fexample_en.pdf",
             "https://forms.microsoft.com/Pages/ResponsePage.aspx?id=abc&embed=true",
             "https://forms.office.com/r/abc?embed=true",
+            "https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=abc&embed=true",
             "https://embed.reddit.com/r/redditdev/comments/16tqlth/post_title/?embed=true",
             "https://gist.github.com/user/abcd1234.js",
             "https://link.excalidraw.com/p/readonly/abc",
@@ -418,6 +423,7 @@ mod tests {
             "https://www.youtube-nocookie.com:8443/embed/abc",
             "http://www.youtube-nocookie.com/embed/abc",
             "https://www.youtube-nocookie.com/watch?v=abc",
+            "https://www.youtube-nocookie.com/embed/videoseries",
             "https://www.youtube-nocookie.com/embed/abc?next=https://evil.example",
             "https://www.figma.com/embed?embed_host=scena&url=https://evil.example/design/abc/Drawing",
             "https://www.figma.com/embed?embed_host=scena&url=https://www.figma.com.evil.example/design/abc/Drawing",

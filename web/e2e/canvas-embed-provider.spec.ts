@@ -3,7 +3,7 @@ import { provider } from '../src/canvas/web-embed-provider'
 import { withBoard } from './canvas-fixture'
 
 const mappings = [
-  ['https://giphy.com/gifs/good-day-ICOgUNjpvO0PC', 'https://giphy.com/embed/ICOgUNjpvO0PC'],
+  ['https://giphy.com/gifs/confused-flying-YsTs5ltWtEhnq', 'https://giphy.com/embed/YsTs5ltWtEhnq'],
   ['https://stackblitz.com/edit/angular?file=src/main.ts', 'https://stackblitz.com/edit/angular?embed=1'],
   ['https://stackblitz.com/github/astro-js/astro-theme-starter', 'https://stackblitz.com/github/astro-js/astro-theme-starter?embed=1'],
   ['https://val.town/v/user.val', 'https://www.val.town/embed/user.val'],
@@ -12,10 +12,12 @@ const mappings = [
   ['https://company.simplepdf.com/en/documents/a-b-c', 'https://company.simplepdf.com/en/documents/a-b-c'],
   ['https://forms.microsoft.com/Pages/ResponsePage.aspx?id=abc', 'https://forms.microsoft.com/Pages/ResponsePage.aspx?id=abc&embed=true'],
   ['https://forms.office.com/r/abc', 'https://forms.office.com/r/abc?embed=true'],
+  ['https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=abc', 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=abc&embed=true'],
   ['https://www.reddit.com/r/redditdev/comments/16tqlth/updating_api_user_setting_fields/', 'https://embed.reddit.com/r/redditdev/comments/16tqlth/updating_api_user_setting_fields/?embed=true'],
   ['https://gist.github.com/octocat/6cad326836d38bd3a7ae', 'https://gist.github.com/octocat/6cad326836d38bd3a7ae.js'],
   ['https://link.excalidraw.com/readonly/abc', 'https://link.excalidraw.com/p/readonly/abc'],
   ['https://youtu.be/dQw4w9WgXcQ', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'],
+  ['https://www.youtube.com/embed/videoseries?list=abc', 'https://www.youtube-nocookie.com/embed/videoseries?list=abc'],
   ['https://vimeo.com/76979871', 'https://player.vimeo.com/video/76979871'],
   ['https://drive.google.com/file/d/abc/view', 'https://drive.google.com/file/d/abc/preview'],
   ['https://docs.google.com/document/d/abc/edit', 'https://docs.google.com/document/d/abc/preview'],
@@ -53,7 +55,9 @@ test('broker allows only canonical provider paths and leaves the shell policy is
     for (const [, target] of mappings) {
       const response = await broker(target)
       expect(response.ok(), target).toBe(true)
-      expect(response.headers()['content-security-policy']).toContain("default-src 'none'")
+      const policy = response.headers()['content-security-policy']
+      expect(policy).toContain("default-src 'none'")
+      if (target.includes('forms.office.com')) expect(policy).toContain('https://forms.cloud.microsoft')
       expect(await response.text()).toContain('target="external"')
     }
     for (const target of [...rejected,

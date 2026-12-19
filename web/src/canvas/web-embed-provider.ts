@@ -28,7 +28,7 @@ export function provider(link: string | undefined): Embed | undefined {
   if (host === 'youtube.com' || host === 'youtu.be' || host === 'youtube-nocookie.com') {
     const video = safeId(host === 'youtu.be' ? first : url.searchParams.get('v') ?? (['embed', 'shorts', 'live'].includes(first ?? '') ? second : undefined))
     const list = safeId(url.searchParams.get('list'))
-    if (video) return { title: 'YouTube', src: `https://www.youtube-nocookie.com/embed/${video}` }
+    if (video && video !== 'videoseries') return { title: 'YouTube', src: `https://www.youtube-nocookie.com/embed/${video}` }
     if (list) return { title: 'YouTube playlist', src: `https://www.youtube-nocookie.com/embed/videoseries?list=${list}` }
   }
   if (host === 'vimeo.com' || host === 'player.vimeo.com') {
@@ -66,8 +66,8 @@ export function provider(link: string | undefined): Embed | undefined {
   }
   if (host === 'stackblitz.com') {
     const edit = first === 'edit' && path.length === 2 && safeId(second)
-    const github = first === 'github' && path.length >= 3 && safeId(second) && safeSegment(third) && path.slice(3).every(safeSegment) && path.length <= 16
-    if (edit || github) return { title: 'StackBlitz', src: `https://stackblitz.com/${path.join('/')}?embed=1` }
+    const github = (first === 'github' || first === 'github.com') && path.length >= 3 && safeId(second) && safeSegment(third) && path.slice(3).every(safeSegment) && path.length <= 16
+    if (edit || github) return { title: 'StackBlitz', src: `https://stackblitz.com/${github ? ['github', ...path.slice(1)].join('/') : path.join('/')}?embed=1` }
   }
   if (host === 'val.town') {
     const route = first === 'embed' ? path.slice(1) : path
@@ -88,7 +88,7 @@ export function provider(link: string | undefined): Embed | undefined {
       return { title: 'SimplePDF', src: target.href, forms: true }
     }
   }
-  if (host === 'forms.microsoft.com' || host === 'forms.office.com') {
+  if (host === 'forms.microsoft.com' || host === 'forms.office.com' || host === 'forms.cloud.microsoft') {
     const response = first === 'Pages' && second?.toLowerCase() === 'responsepage.aspx' && path.length === 2 && safeId(url.searchParams.get('id'), 512)
     if (response) return { title: 'Microsoft Forms', src: `https://${host}/Pages/ResponsePage.aspx?id=${response}&embed=true`, forms: true }
     if (first === 'r' && path.length === 2 && safeId(second)) return { title: 'Microsoft Forms', src: `https://${host}/r/${second}?embed=true`, forms: true }
