@@ -98,6 +98,16 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     font_size: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    slide_order: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slide_skip: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slide_template: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slide_no_download: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reveal_step: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     to: Option<String>,
@@ -351,6 +361,15 @@ impl Object {
             || self
                 .font_size
                 .is_some_and(|size| !(8..=128).contains(&size))
+            || self
+                .slide_order
+                .is_some_and(|order| self.kind != Kind::Frame || order > 512)
+            || self.slide_skip.is_some() && self.kind != Kind::Frame
+            || self.slide_template.is_some() && self.kind != Kind::Frame
+            || self.slide_no_download.is_some() && self.kind != Kind::Frame
+            || self.reveal_step.is_some_and(|step| {
+                matches!(self.kind, Kind::Frame | Kind::Thread) || !(1..=512).contains(&step)
+            })
             || self.color.as_ref().is_some_and(|color| !valid_color(color))
             || self.revision.as_ref().is_some_and(|revision| {
                 revision.len() != 64 || !revision.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -1623,6 +1642,29 @@ mod tests {
         let mut nested = object("nested", "frame");
         nested.frame = Some(frame.id);
         assert!(!nested.valid());
+    }
+
+    #[test]
+    fn slide_metadata_is_scoped_to_frame_and_reveal_objects() {
+        let mut frame = object("slide", "frame");
+        frame.slide_order = Some(1);
+        frame.slide_skip = Some(false);
+        frame.slide_template = Some(true);
+        frame.slide_no_download = Some(true);
+        assert!(frame.valid());
+        frame.reveal_step = Some(1);
+        assert!(!frame.valid());
+        frame.reveal_step = None;
+        frame.slide_order = Some(513);
+        assert!(!frame.valid());
+        let mut shape = object("shape", "rect");
+        shape.reveal_step = Some(1);
+        assert!(shape.valid());
+        shape.slide_skip = Some(true);
+        assert!(!shape.valid());
+        shape.slide_skip = None;
+        shape.reveal_step = Some(0);
+        assert!(!shape.valid());
     }
 
     #[test]

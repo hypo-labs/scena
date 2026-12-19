@@ -46,6 +46,11 @@ export type CanvasObject = Bounds & {
   dashed?: boolean
   stroke?: number
   font_size?: number
+  slide_order?: number
+  slide_skip?: boolean
+  slide_template?: boolean
+  slide_no_download?: boolean
+  reveal_step?: number
   from?: string
   to?: string
   from_port?: [number, number]
@@ -69,6 +74,9 @@ export type CanvasObject = Bounds & {
   pie?: { start: number, end: number }
   link?: string
 }
+export type Laser = { id: string, points: [number, number, number][] }
+export type SlidePlayback = { frame: string, step: number, pair_key?: string, pair_id?: string }
+export type SlideCommand = { id: string, target: string, pair_key?: string, action: 'next' | 'back' | 'restart' }
 export type Presence = {
   session: string
   name?: string
@@ -82,6 +90,10 @@ export type Presence = {
   can_receive?: boolean
   busy?: boolean
   activity?: string
+  laser?: Laser
+  presentation?: SlidePlayback
+  controller?: SlideCommand
+  reaction?: { id: string, kind: "applause" | "hand" | "like" }
 }
 export type Board = {
   id: string
@@ -205,6 +217,11 @@ export function validObject(value: unknown): value is CanvasObject {
     (value.filled === undefined || typeof value.filled === 'boolean') &&
     (value.dashed === undefined || typeof value.dashed === 'boolean') &&
     (value.stroke === undefined || finite(value.stroke)) && (value.font_size === undefined || finite(value.font_size)) &&
+    (value.slide_order === undefined || value.kind === 'frame' && Number.isInteger(value.slide_order) && Number(value.slide_order) >= 0 && Number(value.slide_order) <= 512) &&
+    (value.slide_skip === undefined || value.kind === 'frame' && typeof value.slide_skip === 'boolean') &&
+    (value.slide_template === undefined || value.kind === 'frame' && typeof value.slide_template === 'boolean') &&
+    (value.slide_no_download === undefined || value.kind === 'frame' && typeof value.slide_no_download === 'boolean') &&
+    (value.reveal_step === undefined || !['frame', 'thread'].includes(String(value.kind)) && Number.isInteger(value.reveal_step) && Number(value.reveal_step) > 0 && Number(value.reveal_step) <= 512) &&
     (value.points === undefined || Array.isArray(value.points) && value.points.every(pair)) &&
     (value.messages === undefined || Array.isArray(value.messages) && value.messages.every(message)) &&
     (value.resolved === undefined || typeof value.resolved === 'boolean') && validAppearance(value)
@@ -217,6 +234,16 @@ export function validPresence(value: unknown): value is Presence {
     (value.x === undefined || finite(value.x)) && (value.y === undefined || finite(value.y)) &&
     (value.selection === undefined || Array.isArray(value.selection) && value.selection.every(id => typeof id === 'string')) &&
     (value.camera === undefined || validCamera(value.camera)) &&
+    (value.laser === undefined || isRecord(value.laser) && typeof value.laser.id === 'string' &&
+      Array.isArray(value.laser.points) && value.laser.points.length <= 128 &&
+      value.laser.points.every(point => Array.isArray(point) && point.length === 3 && point.every(finite))) &&
+    (value.presentation === undefined || isRecord(value.presentation) && typeof value.presentation.frame === 'string' &&
+      (value.presentation.pair_id === undefined || typeof value.presentation.pair_id === 'string') &&
+      Number.isInteger(value.presentation.step) && Number(value.presentation.step) >= 0 && Number(value.presentation.step) <= 512) &&
+    (value.controller === undefined || isRecord(value.controller) && typeof value.controller.id === 'string' &&
+      typeof value.controller.target === 'string' && ['next', 'back', 'restart'].includes(String(value.controller.action))) &&
+    (value.reaction === undefined || isRecord(value.reaction) && typeof value.reaction.id === 'string' &&
+      ['applause', 'hand', 'like'].includes(String(value.reaction.kind))) &&
     (value.busy === undefined || typeof value.busy === 'boolean') &&
     (value.activity === undefined || typeof value.activity === 'string')
 }

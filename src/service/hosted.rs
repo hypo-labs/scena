@@ -239,7 +239,7 @@ fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Res
         "--preview-origin must be a different host/origin from --public-url"
     );
     let shell_csp = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin} https://www.youtube-nocookie.com https://player.vimeo.com https://drive.google.com https://docs.google.com https://www.figma.com https://www.instagram.com https://platform.twitter.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
     let preview_csp = format!("{PREVIEW_BASE_POLICY}; frame-ancestors {app_origin}");
     let (shutdown, _) = watch::channel(false);
@@ -282,6 +282,7 @@ fn hosted_router(app: HostedApp) -> Router {
             get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
         )
         .route("/assets/{name}", get(asset))
+        .route("/preview/embed-provider", get(super::canvas_embed::page))
         .route("/preview/{artifact}/{revision}", get(preview))
         .route("/api/reviews", get(list_reviews))
         .route("/api/reviews/{id}", get(review))

@@ -549,6 +549,14 @@ struct Presence {
     #[serde(skip_serializing_if = "Option::is_none")]
     activity: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    laser: Option<Laser>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    presentation: Option<SlidePlayback>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    controller: Option<Controller>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reaction: Option<Reaction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     busy: Option<bool>,
     // Short operations (inspect, edit) can end while a larger request is still active.
     #[serde(skip_serializing)]
@@ -565,6 +573,57 @@ struct Camera {
     x: f64,
     y: f64,
     zoom: f64,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Laser {
+    id: String,
+    points: Vec<[f64; 3]>,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct SlidePlayback {
+    frame: String,
+    step: u16,
+    #[serde(skip_serializing)]
+    pair_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pair_id: Option<String>,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Controller {
+    id: String,
+    target: String,
+    #[serde(skip_serializing)]
+    pair_key: String,
+    action: ControllerAction,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum ControllerAction {
+    Next,
+    Back,
+    Restart,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Reaction {
+    id: String,
+    kind: ReactionKind,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum ReactionKind {
+    Applause,
+    Hand,
+    Like,
 }
 
 impl Presence {
@@ -584,6 +643,40 @@ impl Presence {
                     && db::coordinate(camera.y)
                     && (0.01..=100.0).contains(&camera.zoom)
             })
+            && self.laser.as_ref().is_none_or(|laser| {
+                db::identifier(&laser.id)
+                    && !laser.points.is_empty()
+                    && laser.points.len() <= 128
+                    && laser
+                        .points
+                        .windows(2)
+                        .all(|points| points[0][2] <= points[1][2])
+                    && laser.points.last().unwrap()[2] - laser.points[0][2] <= 3000.0
+                    && laser.points.iter().all(|point| {
+                        db::coordinate(point[0])
+                            && db::coordinate(point[1])
+                            && (0.0..=9_000_000_000_000.0).contains(&point[2])
+                    })
+            })
+            && self.presentation.as_ref().is_none_or(|slide| {
+                db::identifier(&slide.frame)
+                    && slide.step <= 512
+                    && slide.pair_key.is_some() == slide.pair_id.is_some()
+                    && slide.pair_id.as_ref().is_none_or(|id| db::identifier(id))
+                    && slide
+                        .pair_key
+                        .as_ref()
+                        .is_none_or(|key| uuid::Uuid::parse_str(key).is_ok())
+            })
+            && self.controller.as_ref().is_none_or(|controller| {
+                db::identifier(&controller.id)
+                    && db::identifier(&controller.target)
+                    && uuid::Uuid::parse_str(&controller.pair_key).is_ok()
+            })
+            && self
+                .reaction
+                .as_ref()
+                .is_none_or(|reaction| db::identifier(&reaction.id))
             && self.activity.as_ref().is_none_or(|activity| {
                 activity.len() <= 120 && !activity.chars().any(char::is_control)
             })
@@ -671,6 +764,20 @@ impl BoardServer {
             return Err(StoreError::RateLimited.into());
         }
         let room = rooms.entry(board).or_default();
+        if let Some(controller) = &update.controller {
+            let paired = room.get(&controller.target).is_some_and(|host| {
+                host.updated.elapsed() < PRESENCE_TTL
+                    && host
+                        .participant
+                        .presentation
+                        .as_ref()
+                        .and_then(|slide| slide.pair_key.as_ref())
+                        == Some(&controller.pair_key)
+            });
+            if !paired || controller.target == update.session {
+                return Err(StoreError::Forbidden.into());
+            }
+        }
         if let Some(connection) = room.get_mut(&update.session) {
             let credential =
                 |principal: &Option<Principal>| principal.as_ref().map(|p| p.credential_id.clone());
@@ -749,7 +856,11 @@ impl BoardServer {
         for mut entry in connections {
             if entry.principal.is_some() {
                 match db::authorize(conn, entry.principal.as_ref(), board).await {
-                    Ok(_) => {}
+                    Ok(access) => {
+                        if access.role != ArtifactRole::Editor {
+                            entry.participant.presentation = None;
+                        }
+                    }
                     Err(
                         StoreError::NotFound | StoreError::Forbidden | StoreError::Unauthorized,
                     ) => continue,
@@ -763,22 +874,50 @@ impl BoardServer {
                 entry.participant.busy = None;
                 entry.participant.activity = None;
             }
+            if entry.updated.elapsed() > Duration::from_secs(4) {
+                entry.participant.laser = None;
+                entry.participant.reaction = None;
+                entry.participant.controller = None;
+            }
             entry.participant.can_receive = entry.can_receive().then_some(true);
             entry.participant.listening = entry.listening().then_some(true);
             presence.push(entry.participant);
         }
-        if presence
-            .iter()
-            .any(|person| person.selection.as_ref().is_some_and(|ids| !ids.is_empty()))
-        {
+        if presence.iter().any(|person| {
+            person.presentation.is_some()
+                || person.selection.as_ref().is_some_and(|ids| !ids.is_empty())
+        }) {
             let visible: HashSet<_> = match objects {
                 Some(objects) => objects.iter().map(|object| object.id.clone()).collect(),
                 None => db::visible_object_ids(conn, principal, board).await?,
             };
             for person in &mut presence {
+                if person
+                    .presentation
+                    .as_ref()
+                    .is_some_and(|slide| !visible.contains(&slide.frame))
+                {
+                    person.presentation = None;
+                }
                 if let Some(selection) = &mut person.selection {
                     selection.retain(|id| visible.contains(id));
                 }
+            }
+        }
+        let paired: HashMap<_, _> = presence
+            .iter()
+            .filter_map(|person| {
+                let key = person.presentation.as_ref()?.pair_key.as_ref()?;
+                Some((person.session.clone(), key.clone()))
+            })
+            .collect();
+        for person in &mut presence {
+            if person
+                .controller
+                .as_ref()
+                .is_some_and(|command| paired.get(&command.target) != Some(&command.pair_key))
+            {
+                person.controller = None;
             }
         }
         presence.sort_unstable_by(|left, right| left.session.cmp(&right.session));
@@ -821,7 +960,10 @@ async fn apply_presence(
         return Err(StoreError::Invalid.into());
     }
     let mut tx = client.read(app).await?;
-    db::authorize(&mut tx, client.0.as_ref(), &id).await?;
+    let access = db::authorize(&mut tx, client.0.as_ref(), &id).await?;
+    if update.presentation.is_some() && client.1.unwrap_or(access.role) != ArtifactRole::Editor {
+        return Err(StoreError::Forbidden.into());
+    }
     if let Some(principal) = &client.0 {
         let name: String = sqlx::query_scalar("SELECT display_name FROM hosted_users WHERE id=$1")
             .bind(&principal.user_id)

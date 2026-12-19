@@ -9,6 +9,7 @@ import { objectTransform } from './marks'
 import './web-embed.css'
 
 type Embed = { title: string, src: string }
+const previewOrigin = document.querySelector('meta[name="scena-preview-origin"]')?.getAttribute('content') || location.origin
 const safeId = (value: string | null | undefined) => value && /^[\w-]{1,160}$/.test(value) ? value : undefined
 
 export function provider(link: string | undefined): Embed | undefined {
@@ -68,7 +69,7 @@ export function WebEmbed({ object, bounds, scale, selected, canEdit, interactive
   const title = supported?.title ?? object.text ?? (url ? new URL(url).hostname : 'Web embed')
   return <article className="canvas-object canvas-web-embed" data-object={object.id} data-kind="embed" data-selected={selected || undefined}
     style={{ ...zoomStyle(scale), left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath, zIndex: layer, transform: objectTransform(object), ...style }}>
-    {visible ? <iframe title={title} src={supported.src} loading="lazy" referrerPolicy="no-referrer"
+    {visible ? <iframe title={title} src={previewOrigin + "/preview/embed-provider?url=" + encodeURIComponent(supported.src)} loading="lazy" referrerPolicy="no-referrer"
       sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen; encrypted-media; picture-in-picture" allowFullScreen /> :
       <div className="canvas-embed-placeholder"><Globe aria-hidden="true"/><strong>{title}</strong>{url && <span>{new URL(url).hostname}</span>}</div>}
     <div className="canvas-embed-controls" data-ui>

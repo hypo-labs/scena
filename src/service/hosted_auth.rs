@@ -86,7 +86,7 @@ impl HostedAuth {
         );
         let app_origin = app.origin().ascii_serialization();
         let preview_origin = preview.origin().ascii_serialization();
-        let shell_csp = format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin} https://www.youtube-nocookie.com https://player.vimeo.com https://drive.google.com https://docs.google.com https://www.figma.com https://www.instagram.com https://platform.twitter.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'").parse()?;
+        let shell_csp = format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'").parse()?;
         let preview_csp = format!("{PREVIEW_CSP}; frame-ancestors {app_origin}").parse()?;
         Ok(Self {
             store,
@@ -264,6 +264,7 @@ pub(crate) fn auth_router(app: Arc<HostedAuth>) -> Router {
         .route("/healthz", get(async || "ok"))
         .route("/readyz", get(ready))
         .route("/assets/{name}", get(super::asset))
+        .route("/preview/embed-provider", get(super::canvas_embed::page))
         .route("/", get(shell))
         .route("/reviews/{id}", get(shell))
         .route("/boards/{id}", get(shell))

@@ -51,7 +51,7 @@ function linearPath(start: string, outgoing: Map<string, Set<string>>) {
   return path
 }
 
-function PlayerPreview({ object, boardId, reads, session, active, size, onNavigate, onExit, onSnapshot }: {
+export function PlayerPreview({ object, boardId, reads, session, active, size, onNavigate, onExit, onSnapshot }: {
   object: CanvasObject, boardId: string, reads: BoardReviewSync<Snapshot>, session?: Session, active: boolean,
   size: { width: number, height: number }, onNavigate: (destination: string) => void, onExit: () => void,
   onSnapshot: (id: string, snapshot?: Snapshot) => void,

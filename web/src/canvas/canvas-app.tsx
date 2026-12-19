@@ -25,7 +25,7 @@ import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, lin
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
-import type { Bounds, Camera, CanvasObject, Point } from './model'
+import type { Bounds, Camera, CanvasObject, Laser, Point, Presence, SlideCommand, SlidePlayback } from './model'
 import { zoomStyle } from './zoom-style'
 import { commandForKey, families, isTool, permitted, viewCommands, zoomCommands } from './tools'
 import type { Command, CommandControls, Tool, ToolFamily } from './tools'
@@ -53,6 +53,10 @@ import type { Appearance } from './shape-actions'
 import { useCanvasClipboard } from './use-canvas-clipboard'
 import { Presentation, presentationGraph } from './presentation'
 import { Minimap, ObjectSearch, ViewPanel, ViewSettings, sceneBounds, useCanvasViewPreferences } from './canvas-navigation-tools'
+import { FramePresentation } from './frame-presentation'
+import { orderedSlides, slideContainer } from './slide-model'
+import { LaserLayer, useLaser } from './laser'
+import { PresentationRemote, type Pairing } from './presentation-remote'
 import './canvas.css'
 
 const params = new URLSearchParams(location.search)
@@ -125,6 +129,17 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const [commentRequest, setCommentRequest] = useState<{ id: string, nonce: string }>()
   const [focus, setFocus] = useState<string>()
   const [presentation, setPresentation] = useState<string>()
+  const [framePresentation, setFramePresentation] = useState(false)
+  const [pairing, setPairing] = useState<Pairing | undefined>(() => {
+    const target = params.get('remote')
+    const key = location.hash.slice(1)
+    const id = params.get('pair')
+    return target && id && /^[a-f0-9-]{36}$/i.test(id) && /^[a-f0-9-]{36}$/i.test(target) && /^[a-f0-9-]{36}$/i.test(key) ? { target, key, id } : undefined
+  })
+  useEffect(() => {
+    if (pairing && location.hash.slice(1) === pairing.key) history.replaceState(null, '', location.pathname + location.search)
+  }, [pairing])
+  const openedInitial = useRef(false)
   const presentButton = useRef<HTMLButtonElement>(null)
   const [openPreview, setOpenPreview] = useState<string>()
   const [openReview, setOpenReview] = useState<{ artifact: string, request?: { thread: string, nonce: string }, fromInbox?: boolean }>()
@@ -143,6 +158,12 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const [artifactStatuses, setArtifactStatuses] = useState<Record<string, ArtifactStatus>>({})
   const stage = useRef<HTMLElement>(null)
   const pointer = useRef<Point>(undefined)
+  const laserState = useRef<Laser>(undefined)
+  const playbackState = useRef<SlidePlayback>(undefined)
+  const commandState = useRef<SlideCommand>(undefined)
+  const commandTimer = useRef(0)
+  const reactionState = useRef<Presence['reaction']>(undefined)
+  const reactionTimer = useRef(0)
   const fitsOnLoad = useRef(!!visit.view)
   const sourceMap = useMemo(() => new Map(source.map(object => [object.id, object])), [source])
   const focused = focus && focus === openPreview && sourceMap.has(focus)
@@ -177,13 +198,38 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   function announce() {
     if (capture) return
     sync.announce({ name, x: pointer.current?.x, y: pointer.current?.y,
-      selection: selected, camera: view, activity: openPreview && sourceMap.has(openPreview) ? 'Previewing an artifact' : undefined })
+      selection: selected, camera: view, laser: laserState.current, presentation: playbackState.current, controller: commandState.current, reaction: reactionState.current, activity: openPreview && sourceMap.has(openPreview) ? 'Previewing an artifact' : undefined })
   }
 
   function setCursor(point?: Point) {
     pointer.current = point
     announce()
   }
+
+  const laser = useLaser(!capture && !presentation && activeTool === 'laser', (trail, position) => {
+    laserState.current = trail
+    if (position) pointer.current = position
+    announce()
+  })
+  function updatePlayback(playback?: SlidePlayback) {
+    playbackState.current = playback
+    announce()
+  }
+  function sendRemoteCommand(command: SlideCommand) {
+    commandState.current = command
+    announce()
+    window.clearTimeout(commandTimer.current)
+    commandTimer.current = window.setTimeout(() => { commandState.current = undefined; announce() }, 1000)
+  }
+  useEffect(() => () => window.clearTimeout(commandTimer.current), [])
+
+  function updateReaction(reaction: Presence['reaction']) {
+    reactionState.current = reaction
+    announce()
+    window.clearTimeout(reactionTimer.current)
+    reactionTimer.current = window.setTimeout(() => { reactionState.current = undefined; announce() }, 4000)
+  }
+  useEffect(() => () => window.clearTimeout(reactionTimer.current), [])
 
   function interruptFollow() {
     if (followingView) setCamera(followingView)
@@ -256,7 +302,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     const family = (Object.keys(families) as ToolFamily[]).find(id => families[id].tools.includes(next))
     if (family) setRemembered(current => ({ ...current, [family]: next }))
     setInspector(undefined)
-    setOpenPreview(undefined)
+    if (next !== 'laser') setOpenPreview(undefined)
     setActiveEmbed(undefined)
     gestures.reset()
   }
@@ -380,12 +426,44 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const artifacts = objects.filter(object => object.kind === 'artifact')
   function startPresentation() {
     const selectedArtifact = selected.length === 1 && sourceMap.get(selected[0]!)?.kind === 'artifact' ? selected[0] : undefined
-    const initial = selectedArtifact ?? presentationGraph(source).start
+    const selectedFrame = selected.length === 1 && sourceMap.get(selected[0]!)
+    const frame = selectedFrame && slideContainer(selectedFrame, sourceMap)
+    const initial = selectedFrame && selectedFrame.kind === 'artifact' ? selectedArtifact :
+      frame && !frame.slide_skip && !frame.slide_template ? frame.id : orderedSlides(source)[0]?.id ?? orderedSlides(source, true)[0]?.id ?? presentationGraph(source).start
     if (!initial) return
+    setFramePresentation(sourceMap.get(initial)?.kind === 'frame')
     setPresentation(initial)
     setSpace(false)
     gestures.reset()
   }
+
+  function addSlide() {
+    if (!canEdit || source.length >= 512) return
+    const slides = orderedSlides(source, true)
+    const last = [...source].filter(item => item.kind === 'frame').sort((a, b) => a.x + a.w - b.x - b.w).at(-1)
+    const point = worldPoint({ x: size.w / 2, y: size.h / 2 }, view)
+    const slide: CanvasObject = { id: requestId(), kind: 'frame', text: 'Slide ' + (slides.length + 1),
+      x: last ? last.x + last.w + 96 : point.x - 480, y: last?.y ?? point.y - 270,
+      w: 960, h: 540, slide_order: slides.length, slide_no_download: slides.some(item => item.slide_no_download) || undefined }
+    sync.update([...slides.map((item, slide_order) => ({ ...item, slide_order })), slide])
+    setSelection([slide.id])
+    interruptFollow()
+    setCamera(fitCamera([slide], size.w, size.h))
+  }
+
+  const startLinkedPresentation = useEffectEvent(() => {
+    const requested = params.get('slide')
+    const slide = requested && sourceMap.get(requested)
+    if (slide && slide.kind === 'frame' && !slide.slide_skip && !slide.slide_template) {
+      setFramePresentation(true)
+      setPresentation(slide.id)
+    }
+  })
+  useEffect(() => {
+    if (!board || capture || openedInitial.current) return
+    openedInitial.current = true
+    startLinkedPresentation()
+  }, [board])
 
   function exitPresentation() {
     setPresentation(undefined)
@@ -1209,7 +1287,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       <Participants people={collaborators} width={size.w} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
         <div ref={setActionSlot} className="contents" />
-        {!!artifacts.length && <button ref={presentButton} type="button" className={buttonClass + ' canvas-primary'} data-ui
+        {(!!artifacts.length || source.some(object => object.kind === 'frame' && !object.slide_template)) && <button ref={presentButton} type="button" className={buttonClass + ' canvas-primary'} data-ui
           aria-label="Present" title="Present" onClick={startPresentation}><Play aria-hidden="true" /><span>Present</span></button>}
         {focused && <button ref={exitFocusButton} type="button" className={buttonClass} data-ui
           aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
@@ -1236,7 +1314,13 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         }
         if (event.button === 2) rightPress.current = { start: { x: event.clientX, y: event.clientY }, moved: false,
           object: event.target instanceof Element ? event.target.closest<HTMLElement>('[data-object]')?.dataset.object : undefined }
+        if (activeTool === 'laser' && !space && event.button === 0) { laser.point(event, view); return }
         gestures.start(event)
+      }}
+      onDoubleClick={capture || activeTool !== 'laser' ? undefined : event => {
+        const target = event.target instanceof Element && event.target.closest<HTMLElement>('[data-kind="artifact"],[data-kind="canvas"],[data-kind="embed"]')
+        const object = target && sourceMap.get(target.dataset.object ?? '')
+        if (object) activateObject(object)
       }}
       onContextMenu={capture || focused ? undefined : event => {
         if (!(event.target instanceof Element) || event.target.closest('[data-ui], input, textarea, [contenteditable]')) return
@@ -1246,7 +1330,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       onPointerMove={capture ? undefined : event => {
         const right = rightPress.current
         if (right) right.moved ||= Math.hypot(event.clientX - right.start.x, event.clientY - right.start.y) > 3
-        gestures.move(event)
+        if (activeTool === 'laser' && !space && !(event.buttons & 6)) laser.point(event, view)
+        else gestures.move(event)
       }}
       onPointerUp={capture ? undefined : event => {
         gestures.finish(event)
@@ -1408,6 +1493,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           <polygon points={gestures.lasso.map(point => `${point.x},${point.y}`).join(' ')} vectorEffect="non-scaling-stroke" />
         </svg>}
       </div></LayerProvider>
+      {!capture && <LaserLayer local={laser.laser} collaborators={collaborators} camera={view} />}
       {!capture && collaborators.map(person => {
         if (person.x === undefined || person.y === undefined) return null
         return <RemoteCursor key={person.session} person={person} x={person.x} y={person.y} view={view} size={size} />
@@ -1561,7 +1647,12 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         }}
         onResolve={() => openThread && sync.update([{ ...openThread, resolved: !openThread.resolved }], [], false)} />}
     </>}
-    {presentation && board && <Presentation board={board} initial={presentation} reads={reviewReads}
-      snapshots={reviewSnapshots} session={session} onExit={exitPresentation} onSnapshot={onSnapshot} />}
+    {pairing && board && <PresentationRemote board={board} people={collaborators} pairing={pairing} send={sendRemoteCommand} close={() => setPairing(undefined)} />}
+    {presentation && board && (framePresentation
+      ? <FramePresentation board={board} initial={presentation} reads={reviewReads} session={session}
+        presenceId={sync.presenceId} participants={collaborators} onUpdate={sync.update} onPlayback={updatePlayback} onReaction={updateReaction}
+        onExit={exitPresentation} onSnapshot={onSnapshot} />
+      : <Presentation board={board} initial={presentation} reads={reviewReads}
+        snapshots={reviewSnapshots} session={session} onExit={exitPresentation} onSnapshot={onSnapshot} />)}
   </div>
 }

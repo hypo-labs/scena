@@ -19,6 +19,7 @@ export const tools = {
   draw: { label: 'Freehand', icon: Pencil, shortcuts: ['P', 'X', '7'], permission: 'edit', family: 'draw' },
   'auto-shape': { label: 'Draw to shape', icon: WandSparkles, shortcuts: ['Shift+X'], permission: 'edit', family: 'draw' },
   bucket: { label: 'Bucket fill', icon: PaintBucket, shortcuts: ['B'], permission: 'edit', family: 'draw' },
+  laser: { label: 'Laser pointer', icon: Pointer, shortcuts: ['K'], permission: 'view', family: 'draw' },
   eraser: { label: 'Eraser', icon: Eraser, shortcuts: ['E'], permission: 'edit', family: 'draw' },
   rect: { label: 'Rectangle', icon: Square, shortcuts: ['R', '2'], permission: 'edit', family: 'shapes' },
   ellipse: { label: 'Ellipse', icon: Circle, shortcuts: ['O', '4'], permission: 'edit', family: 'shapes' },
@@ -99,7 +100,7 @@ export const zoomCommands: Command[] = ['zoom25', 'zoom50', 'resetZoom', 'zoom20
 export const viewCommands: Command[] = ['lasso', 'search', 'objects', 'minimap', 'grid', 'snap', 'preferences', 'viewMode', 'zen', 'shortcuts', 'palette']
 
 export const families: Record<ToolFamily, { label: string, tools: Tool[] }> = {
-  draw: { label: 'Draw', tools: ['draw', 'eraser', 'auto-shape', 'bucket'] },
+  draw: { label: 'Draw', tools: ['draw', 'eraser', 'auto-shape', 'bucket', 'laser'] },
   shapes: { label: 'Shapes', tools: ['rect', 'ellipse', 'diamond', 'frame'] },
   connectors: { label: 'Connectors', tools: ['arrow', 'line', 'connection'] },
   text: { label: 'Text', tools: ['text', 'note'] },

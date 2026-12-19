@@ -1,0 +1,146 @@
+import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { PDFDocument } from 'pdf-lib'
+import { withBoard } from './canvas-fixture'
+import type { Board, CanvasObject } from '../src/canvas/model'
+
+const first: CanvasObject = { id: 'slide-a', kind: 'frame', x: 0, y: 0, w: 640, h: 360, text: 'Opening', slide_order: 0 }
+const second: CanvasObject = { id: 'slide-b', kind: 'frame', x: 740, y: 0, w: 640, h: 360, text: 'Closing', slide_order: 1 }
+const content: CanvasObject[] = [
+  { id: 'opening', kind: 'text', x: 40, y: 40, w: 300, h: 80, text: 'Opening statement', frame: first.id, font_size: 24 },
+  { id: 'reveal', kind: 'note', x: 280, y: 140, w: 220, h: 120, text: 'A revealed note', frame: first.id, reveal_step: 2 },
+  { id: 'ending', kind: 'rect', x: 50, y: 50, w: 400, h: 240, text: 'Final slide', frame: second.id, filled: true, color: '#ae421e' },
+]
+
+test('presents native frames, reveals, notes, and downloadable PowerPoint', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    expect((await request.post(api, { data: { version: board.version, put: [first, second, ...content] } })).ok()).toBeTruthy()
+    await page.setViewportSize({ width: 1200, height: 800 })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Present', exact: true }).click()
+    const player = page.getByRole('dialog', { name: 'Frame presentation' })
+    const stage = player.locator('.presentation-fit')
+    await expect(stage.getByText('Opening statement')).toBeVisible()
+    await player.getByRole('button', { name: 'Fullscreen', exact: true }).click()
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false)
+    await expect(player).toBeVisible()
+    await expect(stage.getByText('A revealed note')).toHaveCount(0)
+    await player.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(stage.getByText('A revealed note')).toBeVisible()
+    await player.getByRole('button', { name: 'Next', exact: true }).click()
+    await expect(stage.locator('.canvas-shape-label').getByText('Final slide')).toBeVisible()
+    await player.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(stage.getByText('A revealed note')).toBeVisible()
+    await player.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(stage.getByText('A revealed note')).toHaveCount(0)
+    await player.getByRole('button', { name: 'Presenter notes', exact: true }).click()
+    await player.getByRole('textbox', { name: 'Private notes' }).fill('Do not export me')
+    const stored = await (await request.get(api)).json() as Board
+    expect(JSON.stringify(stored)).not.toContain('Do not export me')
+    await player.getByRole('button', { name: 'Close presenter notes' }).click()
+    await player.getByText('More', { exact: true }).click()
+    const download = page.waitForEvent('download')
+    await player.getByRole('button', { name: 'Export PPTX' }).click()
+    const file = await download
+    expect(file.suggestedFilename()).toBe('Canvas QA.pptx')
+    expect(await file.failure()).toBeNull()
+    await expect(player.locator('.frame-export-stage')).toHaveCount(0)
+    const powerpoint = await readFile((await file.path())!)
+    expect(powerpoint.subarray(0, 2).toString()).toBe('PK')
+    expect(powerpoint.length).toBeGreaterThan(10000)
+    const pdfDownload = page.waitForEvent('download')
+    await player.getByRole('button', { name: 'Export PDF' }).click()
+    const pdf = await pdfDownload
+    expect(pdf.suggestedFilename()).toBe('Canvas QA.pdf')
+    const pdfDocument = await PDFDocument.load(await readFile((await pdf.path())!))
+    expect(pdfDocument.getPageCount()).toBe(2)
+    await expect(player.locator('.frame-export-stage')).toHaveCount(0)
+    await player.getByText('More', { exact: true }).click()
+    await player.getByRole('button', { name: 'Slides', exact: true }).click()
+    await player.getByRole('button', { name: 'Move slides down' }).click()
+    await expect.poll(async () => {
+      const saved = await (await request.get(api)).json() as Board
+      return saved.objects.find(item => item.id === first.id)?.slide_order
+    }).toBe(1)
+    await player.getByRole('button', { name: 'Exit presentation' }).click()
+    await page.keyboard.press('Alt+a')
+    await expect.poll(async () => {
+      const saved = await (await request.get(api)).json() as Board
+      return saved.objects.filter(item => item.kind === 'frame').length
+    }).toBe(3)
+    await page.getByRole('button', { name: 'Present', exact: true }).click()
+    await player.getByRole('button', { name: 'Slides', exact: true }).click()
+    await player.getByRole('button', { name: 'Layouts', exact: true }).click()
+    await player.getByRole('button', { name: /Two-column comparison/ }).click()
+    await expect(stage.locator('.canvas-text-content').getByText('Compare two approaches')).toBeVisible()
+    await player.getByRole('button', { name: 'Layouts', exact: true }).click()
+    await player.getByRole('button', { name: 'Save personal layout' }).click()
+    await expect(player.getByLabel('Layout category')).toHaveValue('Personal')
+    await player.getByRole('button', { name: 'Save shared layout' }).click()
+    await expect(player.getByLabel('Layout category')).toHaveValue('Shared')
+    await expect.poll(async () => {
+      const saved = await (await request.get(api)).json() as Board
+      return saved.objects.filter(item => item.kind === 'frame' && item.slide_template).length
+    }).toBe(1)
+  })
+})
+
+test('synchronizes slides, rejects unpaired controls and uses a paired phone remote', async ({ browser, page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    expect((await request.post(api, { data: { version: board.version, put: [first, second, ...content] } })).ok()).toBeTruthy()
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Present', exact: true }).click()
+    const player = page.getByRole('dialog', { name: 'Frame presentation' })
+    await player.getByText('More', { exact: true }).click()
+    await player.getByRole('button', { name: 'Start live presentation' }).click()
+    await player.getByRole('button', { name: 'Pair phone remote' }).click()
+    const link = await player.getByRole('textbox', { name: 'Pairing link' }).inputValue()
+    const url = new URL(link)
+    const target = url.searchParams.get('remote')!
+    await expect.poll(async () => {
+      const people = await (await request.get(api + '/presence')).json()
+      return people.find((person: { session: string }) => person.session === target)?.presentation?.pair_id
+    }).toBe(url.searchParams.get('pair'))
+    const presence = await (await request.get(api + '/presence')).json()
+    expect(JSON.stringify(presence)).not.toContain(url.hash.slice(1))
+    expect((await request.post(api + '/presence', { data: { session: 'unpaired', controller: { id: 'bad-command', target, pair_key: '00000000-0000-4000-8000-000000000000', action: 'next' } } })).status()).toBe(403)
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+    try {
+      await phone.goto(link)
+      await phone.getByRole('button', { name: 'Next slide or reveal' }).click()
+      await expect(player.locator('.presentation-fit').getByText('A revealed note')).toBeVisible()
+      await phone.getByRole('button', { name: 'Next slide or reveal' }).click()
+      await expect(player.locator('.presentation-fit').locator('.canvas-shape-label').getByText('Final slide')).toBeVisible()
+      await player.getByRole('button', { name: 'Disconnect phone remote' }).click()
+      await expect(player.getByRole('textbox', { name: 'Pairing link' })).toHaveCount(0)
+      await expect(phone.getByRole('button', { name: 'Next slide or reveal' })).toBeDisabled()
+      await expect.poll(async () => (await request.post(api + '/presence', { data: { session: 'old-pair', controller: { id: 'old-command', target, pair_key: url.hash.slice(1), action: 'back' } } })).status()).toBe(403)
+    } finally { await phone.close() }
+  })
+})
+
+test('laser pointer is ephemeral and transfers through board presence', async ({ browser, page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const url = origin + '/boards/' + board.id
+    const other = await browser.newPage()
+    try {
+      await page.goto(url)
+      await other.goto(url)
+      await page.getByRole('button', { name: 'Laser pointer' }).click()
+      const stage = (await page.getByRole('main', { name: 'Canvas workspace' }).boundingBox())!
+      await page.mouse.move(stage.x + 200, stage.y + 120)
+      await page.mouse.move(stage.x + 350, stage.y + 220, { steps: 12 })
+      await expect(page.locator('.canvas-laser-layer circle')).toBeVisible()
+      await expect(other.locator('.canvas-laser-layer circle')).toBeVisible()
+      await expect(page.locator('.canvas-laser-layer circle')).toHaveCount(0, { timeout: 3000 })
+      await expect(other.locator('.canvas-laser-layer circle')).toHaveCount(0, { timeout: 3000 })
+      const saved = await (await request.get(origin + '/api/boards/' + board.id)).json() as Board
+      expect(saved.version).toBe(board.version)
+      expect(saved.objects).toEqual([])
+    } finally { await other.close() }
+  })
+})
