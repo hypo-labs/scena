@@ -70,6 +70,7 @@ type GestureOptions = {
   interrupt: () => void
   revision: (id: string) => string | undefined
   conflict: () => void
+  notice: (message: string) => void
   activate: (object: CanvasObject, caret?: number) => void
   created: (tool: Tool) => void
 }
@@ -411,7 +412,7 @@ function dragThreshold(pointerType: string) {
 
 export function useCanvasGestures(options: GestureOptions) {
   const { camera, setCamera, objects, selection, setSelection, tool, canEdit, canComment,
-    space, snapSettings, bucketColor, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, activate, created } = options
+    space, snapSettings, bucketColor, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, notice, activate, created } = options
   const gesture = useRef<Gesture>(undefined)
   const lastClick = useRef<{ id?: string, at: number, point: Point, pointerType: string }>(undefined)
   const lastEndpoint = useRef<{ id: string, end: 'start' | 'end', at: number }>(undefined)
@@ -945,6 +946,7 @@ export function useCanvasGestures(options: GestureOptions) {
       if (!active.moved) {
         const fill = bucketFill(end, objects, camera.zoom, bucketColor)
         if (fill) { commit([fill]); setSelection([fill.id]); created('bucket') }
+        else notice('Choose an unlocked, enclosed region with a simpler outline.')
       }
     } else if (active.kind === 'elbow-segment') {
       const current = objects.get(active.object.id)

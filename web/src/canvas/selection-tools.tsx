@@ -126,7 +126,7 @@ export function SelectionInspector({ section, close, controls, children, creatio
     viewport.addEventListener('scroll', resize)
     return () => { viewport.removeEventListener('resize', resize); viewport.removeEventListener('scroll', resize) }
   }, [])
-  const arrange: Command[] = ['group', 'ungroup', 'wrap', 'rename', 'bindText', 'unbindText', 'cropImage', 'objectLink', 'duplicate', 'delete']
+  const arrange: Command[] = ['group', 'ungroup', 'wrap', 'rename', 'closePath', 'openPath', 'bindText', 'unbindText', 'cropImage', 'objectLink', 'duplicate', 'delete']
   return <section ref={panel} className="canvas-panel canvas-inspector" aria-label={t(creation ? "Next drawing style" : "Selection inspector")} dir={dir}>
     <header>
       <div role="group" aria-label={t("Inspector section")}>

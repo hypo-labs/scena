@@ -69,6 +69,8 @@ export const commands = {
   alignBottom: { label: 'Align bottom', icon: AlignVerticalJustifyEnd, shortcuts: ['Mod+Shift+ArrowDown'], permission: 'edit' },
   distributeHorizontal: { label: 'Distribute horizontally', icon: MoveHorizontal, shortcuts: ['Alt+H'], permission: 'edit' },
   distributeVertical: { label: 'Distribute vertically', icon: MoveVertical, shortcuts: ['Alt+V'], permission: 'edit' },
+  closePath: { label: 'Close polygon', icon: Square, permission: 'edit' },
+  openPath: { label: 'Open polygon', icon: Unlink, permission: 'edit' },
   bindText: { label: 'Bind text to shape', icon: Link, permission: 'edit' },
   unbindText: { label: 'Unbind text from shape', icon: Unlink, permission: 'edit' },
   wrapText: { label: 'Wrap or unwrap text', icon: Square, shortcuts: ['W'], permission: 'edit' },

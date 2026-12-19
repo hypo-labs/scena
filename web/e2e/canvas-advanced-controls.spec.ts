@@ -277,3 +277,26 @@ test('edits ellipse wedge start and sweep in percent and degrees', async ({ page
     await expect.poll(read).toBeUndefined()
   })
 })
+
+
+test('opens and closes an existing polygon without discarding its points', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    const points = [[0, 0], [200, 0], [120, 140]]
+    expect((await request.post(api, { data: { version: initial.version, put: [{ id: 'polygon', kind: 'line', x: 100, y: 100, w: 200, h: 140, points, closed: true }] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + initial.id)
+    const path = page.locator('g[data-object="polygon"]')
+    await path.click()
+    const read = async () => ((await (await request.get(api)).json()) as Board).objects[0]!
+    await command(page, 'Open polygon')
+    await expect.poll(async () => (await read()).closed).toBeUndefined()
+    await command(page, 'Close polygon')
+    await expect.poll(async () => (await read()).closed).toBe(true)
+    expect((await read()).points).toEqual(points)
+    await command(page, 'Open polygon')
+    await expect.poll(async () => (await read()).closed).toBeUndefined()
+    await chooseTool(page, 'Bucket fill')
+    await page.mouse.click(600, 360)
+    await expect(page.getByText('Choose an unlocked, enclosed region with a simpler outline.')).toBeVisible()
+  })
+})
