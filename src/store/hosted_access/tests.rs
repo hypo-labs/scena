@@ -3643,6 +3643,9 @@ async fn slide_publication_capability_is_read_only_and_revocable() {
 #[tokio::test]
 async fn slide_publication_requires_management_of_included_reviews() {
     let f = Fixture::new().await;
+    crate::store::hosted_publication::install(f.store.pool())
+        .await
+        .unwrap();
     let http = Http::start(&f).await;
     let member = cli(&f.store, "member").await;
     let mut tx = f.store.access_tx().await.unwrap();
@@ -3740,15 +3743,14 @@ async fn slide_publication_requires_management_of_included_reviews() {
         200
     );
     let owner = cli(&f.store, "owner").await;
-    assert_eq!(
-        http.post(&format!("/api/reviews/{}/delete", f.id))
-            .bearer_auth(&owner)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        204
-    );
+    let deletion = http
+        .post(&format!("/api/reviews/{}/delete", f.id))
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap();
+    let status = deletion.status();
+    assert_eq!(status, 204, "{}", deletion.text().await.unwrap());
     assert_eq!(
         http.get(&path)
             .header("x-scena-slides", token)
