@@ -152,7 +152,7 @@ export function CanvasDock({ tool, controls, position, remembered }: {
     ...(compact ? [{ label: 'Drawing', ids: ['text', 'note', 'arrow', 'line', 'connection'] as Command[] }] : []),
     { label: 'Canvas content', ids: ['artifact', 'image', 'embed', 'library'] },
     { label: 'Generate', ids: ['mermaid', 'chart', 'generateDiagram', 'wireframeToCode'] },
-    { label: 'Files', ids: ['importDrawing', 'exportDrawing'] },
+    { label: 'Files', ids: ['importDrawing', 'exportDrawing', 'pastePlain'] },
   ]
   const insert = insertGroups.flatMap(group => group.ids)
   const moreGroups: { label: string, ids: Command[] }[] = [

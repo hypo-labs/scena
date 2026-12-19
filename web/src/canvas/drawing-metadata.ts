@@ -5,7 +5,7 @@ const mime = 'application/vnd.excalidraw+json'
 const maxBytes = 96 * 1024 * 1024
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
-const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10]
+export const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10]
 
 function binary(bytes: Uint8Array) {
   let output = ''
@@ -61,13 +61,24 @@ export async function embedSvgDrawing(svg: string, scene: unknown) {
   return svg.slice(0, end) + metadata + svg.slice(end)
 }
 
+const crcTable = Uint32Array.from({ length: 256 }, (_, byte) => {
+  let checksum = byte
+  for (let bit = 0; bit < 8; bit++) checksum = (checksum >>> 1) ^ (checksum & 1 ? 0xedb88320 : 0)
+  return checksum
+})
 function crc(data: Uint8Array) {
   let checksum = 0xffffffff
-  for (const byte of data) {
-    checksum ^= byte
-    for (let bit = 0; bit < 8; bit++) checksum = (checksum >>> 1) ^ (checksum & 1 ? 0xedb88320 : 0)
-  }
+  for (const byte of data) checksum = (checksum >>> 8) ^ crcTable[(checksum ^ byte) & 255]!
   return (checksum ^ 0xffffffff) >>> 0
+}
+export function pngChunk(type: string, data: Uint8Array<ArrayBufferLike>) {
+  const chunk = new Uint8Array(data.length + 12)
+  const view = new DataView(chunk.buffer)
+  view.setUint32(0, data.length)
+  chunk.set(encoder.encode(type), 4)
+  chunk.set(data, 8)
+  view.setUint32(chunk.length - 4, crc(chunk.subarray(4, -4)))
+  return chunk
 }
 
 function pngChunks(data: Uint8Array<ArrayBuffer>) {
@@ -99,15 +110,11 @@ export async function pngDrawing(blob: Blob) {
 }
 
 export async function embedPngDrawing(blob: Blob, scene: unknown) {
-  const image = new Uint8Array(await blob.arrayBuffer())
-  const chunks = pngChunks(image)
-  const data = bytes(mime + '\0' + await encodePayload(scene))
-  const chunk = new Uint8Array(data.length + 12)
-  const view = new DataView(chunk.buffer)
-  view.setUint32(0, data.length)
-  chunk.set(encoder.encode('tEXt'), 4)
-  chunk.set(data, 8)
-  view.setUint32(chunk.length - 4, crc(chunk.subarray(4, -4)))
-  const end = chunks[chunks.length - 1]!.offset
+  const signature = new Uint8Array(await blob.slice(0, 8).arrayBuffer())
+  if (!pngSignature.every((byte, index) => signature[index] === byte)) throw Error('Invalid PNG signature.')
+  const end = blob.size - 12
+  const tail = new Uint8Array(await blob.slice(end).arrayBuffer())
+  if (tail.length !== 12 || binary(tail.subarray(4, 8)) !== 'IEND') throw Error('PNG end chunk is missing.')
+  const chunk = pngChunk('tEXt', bytes(mime + '\0' + await encodePayload(scene)))
   return new Blob([blob.slice(0, end), chunk, blob.slice(end)], { type: 'image/png' })
 }

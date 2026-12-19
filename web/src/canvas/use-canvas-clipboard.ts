@@ -141,7 +141,7 @@ export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit
       setNotice('')
       return
     }
-    const text = data?.getData('text/plain')
+    const text = data?.getData('application/vnd.excalidraw+json') || data?.getData('text/plain') || data?.getData('text/uri-list')
     if (!text?.trim()) return
     event.preventDefault()
     if (pasteDrawing?.(text)) return

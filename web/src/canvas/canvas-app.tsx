@@ -383,8 +383,14 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }
 
   const transfer = useCanvasTransfer({ board: id, title: board?.title ?? 'Drawing', session, objects: sourceMap, selection: selected,
-    canEdit: canEdit && !focused && !presentation, position: () => pointer.current ?? worldPoint({ x: size.w / 2, y: size.h / 2 }, view),
-    insert: items => { sync.update(items); setSelection(items.map(item => item.id)); toolChoice('select') } })
+    canEdit: canEdit && !focused && !presentation, background: board?.background, organization: board?.organization_id, saving: sync.pending, themeBackground: theme === 'dark' ? '#211e1b' : '#faf9f6', position: () => pointer.current ?? worldPoint({ x: size.w / 2, y: size.h / 2 }, view),
+    insert: (items, background) => { sync.update(items, [], true, background); setSelection(items.map(item => item.id)); toolChoice('select') },
+    newBoard: imported => {
+      const map = new Map(imported.objects.map(object => [object.id, object]))
+      const next: CanvasVisit = { id: imported.id, visitId: requestId(), user: visit.user, parents: [], view: { camera: fitCamera(imported.objects.map(object => visibleBounds(object, map)), size.w, size.h), selection: [] } }
+      history.pushState({ canvas: next }, '', '/boards/' + imported.id)
+      navigate(next)
+    } })
   const [linkEditor, setLinkEditor] = useState<{ id: string, value: string }>()
   const [activeEmbed, setActiveEmbed] = useState<string>()
   const images = useImages(id, session, canEdit && !focused && !presentation, point => {
@@ -1227,7 +1233,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     generateDiagram: opener => openGeneration(false, opener), wireframeToCode: opener => openGeneration(true, opener),
     importDrawing: opener => transfer.open('import', opener), exportDrawing: opener => transfer.open('export', opener),
     library: opener => transfer.open('library', opener), mermaid: opener => transfer.open('mermaid', opener),
-    chart: opener => transfer.open('chart', opener), embed: opener => transfer.open('embed', opener),
+    chart: opener => transfer.open('chart', opener), embed: opener => transfer.open('embed', opener), pastePlain: opener => { void transfer.pastePlain(opener) },
     followLink: followObjectLink, copyObjectLink: () => { void copyObjectLink() },
     objectLink: () => { const object = byId.get(selected[0]!) as (CanvasObject & { link?: string }) | undefined; if (object) setLinkEditor({ id: object.id, value: object.link ?? '' }) },
     undo: () => sync.travel('undo'), redo: () => sync.travel('redo'),

@@ -68,3 +68,36 @@ test('edits bar, line and radar charts created from multiple numeric series', ()
   }
   expect(() => parseChart('Name,Value\nMissing,bad')).toThrow()
 })
+
+test('preserves image bytes, background, layer order, and dynamic bindings', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII='
+  const digest = 'a'.repeat(64)
+  const image = { dataURL: png, mimeType: 'image/png' }
+  const input = {
+    ...scene, appState: { viewBackgroundColor: '#eeddcc' }, files: { photo: image },
+    elements: [...scene.elements, { id: 'photo', type: 'image', x: 0, y: 0, width: 20, height: 20, fileId: 'photo', customData: { scena: { mermaidSource: 'pie\n  "A" : 2' } } }],
+  }
+  const first = await importDrawing(input, point, async value => { expect(value).toEqual(image); return digest })
+  expect(first.background).toBe('#eeddcc')
+  const exported = await exportDrawing(first.objects, async id => { expect(id).toBe(digest); return image }, first.background)
+  expect(exported.files[digest]).toMatchObject(image)
+  const again = await importDrawing(exported, point, async () => digest)
+  expect(again.background).toBe(first.background)
+  expect(again.objects.map(item => item.kind)).toEqual(first.objects.map(item => item.kind))
+  const arrow = again.objects.find(item => item.kind === 'arrow')!
+  expect(arrow.from).toBe(again.objects.find(item => item.kind === 'rect')!.id)
+  expect(arrow.to).toBe(again.objects.find(item => item.kind === 'ellipse')!.id)
+  expect(arrow.from_port).toBeUndefined()
+  expect(arrow.to_port).toBeUndefined()
+  expect(again.objects.at(-1)).toMatchObject({ kind: 'image', image: digest, text: 'pie\n  "A" : 2' })
+})
+
+test('validates the entire scene before uploading an image', async () => {
+  let uploads = 0
+  await expect(importDrawing({ elements: [
+    { id: 'image', type: 'image', fileId: 'file' },
+    { id: 'bad', type: 'line', points: [[0, 0], ['invalid', 2]] },
+  ], files: { file: { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' } } }, point, async () => { uploads++; return 'a'.repeat(64) })).rejects.toThrow(/invalid path/)
+  expect(uploads).toBe(0)
+  await expect(importDrawing({ elements: [{ id: 'a', type: 'rectangle' }, { id: 'a', type: 'arrow' }] }, point, upload)).rejects.toThrow(/duplicate/)
+})

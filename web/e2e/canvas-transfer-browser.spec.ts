@@ -74,3 +74,74 @@ test('edits independent stroke and fill, creates a library item, and inserts a c
     await expect.poll(async () => (await current()).objects.some(item => item.text === 'Actual')).toBe(true)
   })
 })
+
+test('opens a drawing in a new canvas and undoes objects and background together', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const sourceApi = origin + '/api/boards/' + initial.id
+    await request.post(sourceApi, { data: { version: initial.version, put: [{ id: 'original', kind: 'text', x: 0, y: 0, w: 100, h: 40, text: 'Original' }] } })
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Import drawing', exact: true }).click()
+    const importer = page.getByRole('dialog', { name: 'Import drawing' })
+    const drawing = { type: 'excalidraw', version: 2, appState: { viewBackgroundColor: '#eeddcc' }, elements: [{ id: 'box', type: 'rectangle', x: 0, y: 0, width: 200, height: 140 }] }
+    await importer.locator('input[type=file]').setInputFiles({ name: 'separate.excalidraw', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(drawing)) })
+    await importer.getByLabel('Open in').selectOption('new')
+    await importer.getByRole('button', { name: 'Open new canvas' }).click()
+    await expect(page).not.toHaveURL(origin + '/boards/' + initial.id)
+    const newId = new URL(page.url()).pathname.split('/').at(-1)
+    const snapshot = async () => (await (await request.get(origin + '/api/boards/' + newId)).json()) as Board
+    await expect.poll(async () => (await snapshot()).background).toBe('#eeddcc')
+    expect((await snapshot()).objects).toHaveLength(1)
+    expect(((await (await request.get(sourceApi)).json()) as Board).objects[0]?.id).toBe('original')
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(async () => (await snapshot()).objects.length).toBe(0)
+    expect((await snapshot()).background).toBeUndefined()
+  })
+})
+
+test('renders a real tiled PNG above forty megapixels with its board background', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    expect((await request.post(api, { data: { version: initial.version, background: '#eeddcc', put: [{ id: 'box', kind: 'rect', x: 0, y: 0, w: 6600, h: 6200, color: '#ff0000', stroke: 6 }] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Export drawing', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Export drawing' })
+    await dialog.getByLabel('Format').selectOption('png')
+    await dialog.getByLabel('Padding').fill('0')
+    const download = page.waitForEvent('download', { timeout: 60_000 })
+    await dialog.getByRole('button', { name: 'Download', exact: true }).click()
+    const bytes = await readFile((await (await download).path())!)
+    expect(bytes.readUInt32BE(16)).toBeGreaterThanOrEqual(6600)
+    expect(bytes.readUInt32BE(20)).toBeGreaterThanOrEqual(6200)
+    expect(bytes.readUInt32BE(16) * bytes.readUInt32BE(20)).toBeGreaterThan(40_000_000)
+    const pixel = await page.evaluate(async base64 => {
+      const image = new Image(); image.src = 'data:image/png;base64,' + base64; await image.decode()
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 3300, 3100, 1, 1, 0, 0, 1, 1)
+      return Array.from(context.getImageData(0, 0, 1, 1).data)
+    }, bytes.toString('base64'))
+    expect(pixel).toEqual([238, 221, 204, 255])
+  })
+})
+
+test('previews an image-based Mermaid diagram locally and keeps its source on insertion', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    let uploads = 0
+    page.on('request', req => { if (req.method() === 'POST' && req.url().endsWith('/images')) uploads++ })
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Mermaid diagram', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+    const source = 'pie title Work\n  "Design" : 2\n  "Build" : 5'
+    await dialog.getByLabel('Mermaid source').fill(source)
+    await dialog.getByRole('button', { name: 'Preview' }).click()
+    await expect(dialog.getByText(/image-based diagrams/)).toBeVisible({ timeout: 20_000 })
+    await expect(dialog.locator('.canvas-transfer-preview image')).toBeVisible()
+    expect(uploads).toBe(0)
+    await dialog.getByRole('button', { name: 'Insert diagram' }).click()
+    await expect.poll(async () => ((await (await request.get(origin + '/api/boards/' + initial.id)).json()) as Board).objects.find(item => item.kind === 'image')?.text).toBe(source)
+    expect(uploads).toBe(1)
+  })
+})

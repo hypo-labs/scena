@@ -46,6 +46,7 @@ export const commands = {
   copyObjectLink: { label: 'Copy link to object', icon: Link2, permission: 'view' },
   objectLink: { label: 'Edit object link', icon: Link, shortcuts: ['Mod+K'], permission: 'edit' },
   copyStyle: { label: 'Copy style', icon: ClipboardCopy, shortcuts: ['Mod+Alt+C'], permission: 'view' },
+  pastePlain: { label: 'Paste as plain text', icon: ClipboardPaste, shortcuts: ['Mod+Shift+V'], permission: 'edit' },
   pasteStyle: { label: 'Paste style', icon: ClipboardPaste, shortcuts: ['Mod+Alt+V'], permission: 'edit' },
   flowLeft: { label: 'Create node left', icon: ArrowLeft, shortcuts: ['Mod+ArrowLeft'], permission: 'edit' },
   flowRight: { label: 'Create node right', icon: ArrowRight, shortcuts: ['Mod+ArrowRight'], permission: 'edit' },

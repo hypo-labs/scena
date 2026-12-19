@@ -8,8 +8,8 @@ import type { DrawingAsset } from './interchange'
 import { portableLink } from './portable-link'
 import { embedPngDrawing, embedSvgDrawing } from './drawing-metadata'
 
-export type ImageExportOptions = { background: boolean, backgroundColor?: string, dark: boolean, padding: number, scale: number, scene?: unknown }
-const maxPixels = 40_000_000
+export type ImageExportOptions = { background: boolean, backgroundColor?: string, dark: boolean, padding: number, scale: number, scene?: unknown, watermark?: boolean } & ExportProgress
+import { clipboardMaxPixels, tiledPng, type ExportProgress } from './tiled-png'
 const vectorKinds = new Set(['rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'draw'])
 const exportableKinds = new Set([...vectorKinds, 'note', 'text', 'frame', 'image', 'embed'])
 type ExportStyle = ObjectStyle
@@ -114,15 +114,19 @@ export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<st
   }
   const font = items.some(object => object.style?.font === 'hand') ? await fetch(kalamUrl).then(response => response.blob()).then(blob => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(blob) })) : undefined
   const svg = renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width={width} height={height} viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} style={{ '--margin-action': foreground } as React.CSSProperties}>
-    {font && <style>{`@font-face{font-family:Kalam;src:url(${font}) format('woff2');font-weight:400}`}</style>}{defs}{options.background && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill={background}/ >}{elements}
+    {font && <style>{`@font-face{font-family:Kalam;src:url(${font}) format('woff2');font-weight:400}`}</style>}{defs}{options.background && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill={background}/ >}{elements}{options.watermark && <text x={bounds.x + bounds.w - 12} y={bounds.y + bounds.h - 12} fontSize="12" fontFamily="Arial, sans-serif" textAnchor="end" fill={foreground}>Scena</text>}
   </svg>)
-  return { svg, width, height }
+  return { svg, width, height, bounds }
 }
 
 export async function drawingImage(objects: CanvasObject[], universe: Map<string, CanvasObject>, assets: (digest: string) => Promise<DrawingAsset>, options: ImageExportOptions, format: 'svg' | 'png') {
-  const { svg, width, height } = await renderDrawingSvg(objects, universe, assets, options)
+  const { svg, width, height, bounds } = await renderDrawingSvg(objects, universe, assets, options)
+  options.signal?.throwIfAborted()
   if (format === 'svg') return new Blob([options.scene ? await embedSvgDrawing(svg, options.scene) : svg], { type: 'image/svg+xml' })
-  if (width * height > maxPixels || width > 16_384 || height > 16_384) throw Error('This PNG exceeds 40 megapixels. Reduce the scale or export to SVG.')
+  if (width * height > clipboardMaxPixels || width > 16_384 || height > 16_384) {
+    const blob = await tiledPng(svg, bounds, width, height, options)
+    return options.scene ? embedPngDrawing(blob, options.scene) : blob
+  }
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
   try {
     const image = new Image()
@@ -133,6 +137,8 @@ export async function drawingImage(objects: CanvasObject[], universe: Map<string
     canvas.getContext('2d')!.drawImage(image, 0, 0, width, height)
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
     if (!blob) throw Error('Could not create the PNG. Try a smaller scale.')
+    options.signal?.throwIfAborted()
+    options.progress?.(1)
     return options.scene ? embedPngDrawing(blob, options.scene) : blob
   } finally { URL.revokeObjectURL(url) }
 }

@@ -27,9 +27,8 @@ export type AccessOverview = {
 
 export const roleLabels: Record<Role, string> = { viewer: 'Viewer', commenter: 'Commenter', editor: 'Editor' }
 
-export function validRole(value: unknown): value is Role {
-  return value === 'viewer' || value === 'commenter' || value === 'editor'
-}
+export { validRole } from './roles'
+import { validRole } from './roles'
 function validOrganizationRole(value: unknown): value is OrganizationRole {
   return value === 'viewer' || value === 'commenter'
 }

@@ -7,6 +7,7 @@ import { requestId } from '../request-id'
 import { confirmedCreation, useBoardDrafts } from './board-drafts'
 import { drawingOnly, readDrawingDrafts, saveDrawingDrafts } from './drawing-drafts'
 import { applyChanges, MAX_BOARD_OBJECTS, rebaseThread, sameObject, validBoard, validPresence } from './model'
+import { initialImportEdit } from './import-board'
 import type { Board, BoardEdit, CanvasObject, Change, Point, Presence } from './model'
 
 const pollDelay = 2000
@@ -231,6 +232,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         restoredDrawing.current = true
       }
       if (initial) {
+        const imported = !capture && initialImportEdit(next)
+        if (imported) { undo.current = [imported]; setHistory({ undo: 1, redo: 0 }) }
         publishParticipants(next.presence)
         schedulePresence()
       }
@@ -451,7 +454,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     if (before !== after) applyEdit([], true, { before, after })
   }
 
-  function update(put: CanvasObject[], remove: string[] = [], record = true) {
+  function update(put: CanvasObject[], remove: string[] = [], record = true, background?: string) {
+    const beforeBackground = visible.current?.background ?? ''
     const objects = new Map(visible.current?.objects.map(object => [object.id, object]))
     const count = objects.size + put.filter(object => !objects.has(object.id)).length - remove.filter(id => objects.has(id)).length
     if (count > MAX_BOARD_OBJECTS) {
@@ -468,7 +472,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         return { id: after.id, before, after, threadIntent }
       }),
       ...remove.map(id => ({ id, before: objects.get(id), after: undefined })),
-    ], record)
+    ], record, background !== undefined && background !== beforeBackground && visible.current?.role === 'editor' ? { before: beforeBackground, after: background } : undefined)
   }
 
   function moveThread(before: CanvasObject, position: Point) {

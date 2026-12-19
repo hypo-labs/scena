@@ -1,6 +1,8 @@
 import { requestId } from '../request-id'
+import { validObject, validBackground, MAX_BOARD_OBJECTS, MAX_BOARD_CONTENT_BYTES } from './model'
 import type { Arrowhead, CanvasObject, ObjectStyle, Point } from './model'
 import { fixedPort, layerOrder, lineVertices, worldBounds } from './geometry'
+import { imageData } from './drawing-data'
 import { portableLink } from './portable-link'
 import { pngDrawing, svgDrawing } from './drawing-metadata'
 
@@ -14,7 +16,7 @@ export type DrawingFile = { type: 'excalidraw', version: 2, source: string, elem
 export type DrawingAsset = { dataURL: string, mimeType: string }
 export type DrawingLibrary = { id: string, name: string, elements: RecordValue[], files?: Record<string, RecordValue> }
 export type ImportedDrawing = { objects: CanvasObject[], skipped: number, background?: string }
-const maxObjects = 512
+const maxObjects = MAX_BOARD_OBJECTS
 const maxCoordinate = 10_000_000
 const maxFileSize = 96 * 1024 * 1024
 const tau = Math.PI * 2
@@ -112,10 +114,28 @@ export function parseDrawing(raw: unknown): { elements: RecordValue[], files: Re
   const source = record(raw)
   if (!source || !Array.isArray(source.elements)) throw Error('Choose a valid Excalidraw drawing.')
   if (source.elements.length > 10_000) throw Error('This drawing has too many elements.')
-  return { elements: records(source.elements), files: record(source.files) ?? {}, background: color(record(source.appState)?.viewBackgroundColor) }
+  return { elements: records(source.elements), files: record(source.files) ?? {}, background: (() => { const value = record(source.appState)?.viewBackgroundColor; return validBackground(value) ? value : undefined })() }
 }
 
-export async function importDrawing(raw: unknown, at: Point, upload: (asset: DrawingAsset) => Promise<string>): Promise<ImportedDrawing> {
+export type StagedDrawing = ImportedDrawing & { assets: Map<string, DrawingAsset> }
+
+export function validateDrawing(items: CanvasObject[], existing: CanvasObject[] = []) {
+  const objects = [...existing, ...items]
+  if (objects.length > MAX_BOARD_OBJECTS) throw Error(`This canvas would contain ${objects.length} objects. The limit is ${MAX_BOARD_OBJECTS}.`)
+  if (new TextEncoder().encode(JSON.stringify(objects)).length > MAX_BOARD_CONTENT_BYTES) throw Error('This drawing exceeds the canvas content limit.')
+  const parents = new Map<string, string | undefined>()
+  for (const object of items) {
+    if (!validObject(object) || [object.x, object.y, object.w, object.h, ...(object.points?.flat() ?? [])].some(value => Math.abs(value) > maxCoordinate)) throw Error('The drawing has an invalid or oversized element.')
+    const groups = object.groups ?? (object.group ? [object.group] : [])
+    groups.forEach((group, index) => {
+      const parent = groups[index + 1]
+      if (parents.has(group) && parents.get(group) !== parent) throw Error('The drawing contains inconsistent nested groups.')
+      parents.set(group, parent)
+    })
+  }
+}
+
+export function stageDrawing(raw: unknown, at: Point): StagedDrawing {
   const { elements, files, background } = parseDrawing(raw)
   const active = elements.filter(element => element.isDeleted !== true)
   const sources = new Map<string, RecordValue>()
@@ -131,7 +151,7 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
     const parent = container && sources.get(container)
     return !(element.type === 'text' && parent && ['rectangle', 'ellipse', 'diamond', 'arrow', 'stickyNote', 'stickynote'].includes(String(parent.type)))
   })
-  if (candidates.length > maxObjects) throw Error('The drawing exceeds the canvas object limit (512).')
+  if (candidates.length > maxObjects) throw Error(`The drawing exceeds the canvas object limit (${maxObjects}).`)
   const ids = new Map<string, string>()
   for (const element of candidates) {
     const id = string(element.id)
@@ -141,7 +161,8 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
     }
   }
   const groups = new Map<string, string>()
-  const uploaded = new Map<string, string>()
+  const fileDigests = new Map<string, string>()
+  const assets = new Map<string, DrawingAsset>()
   const output: DrawingObject[] = []
   let skipped = 0
   for (const [index, source] of candidates.entries()) {
@@ -218,8 +239,13 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
       const dataURL = file && string(file.dataURL)
       const mimeType = file && string(file.mimeType)
       if (!fileId || !dataURL || !mimeType) { skipped++; continue }
-      if (!uploaded.has(fileId)) uploaded.set(fileId, await upload({ dataURL, mimeType }))
-      object.image = uploaded.get(fileId)
+      if (!fileDigests.has(fileId)) {
+        const digest = requestId().replaceAll('-', '').padEnd(64, '0')
+        fileDigests.set(fileId, digest)
+        assets.set(digest, { dataURL, mimeType })
+      }
+      object.image = fileDigests.get(fileId)
+      object.text = text(record(record(source.customData)?.scena)?.mermaidSource) ?? object.text
       const scale = source.scale
       if (Array.isArray(scale)) { object.flip_x = Number(scale[0]) < 0 || undefined; object.flip_y = Number(scale[1]) < 0 || undefined }
       const crop = record(source.crop)
@@ -238,7 +264,7 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
   const byId = new Map(output.map(object => [object.id, object]))
   const groupCounts = new Map<string, number>()
   for (const object of output) if (object.group) groupCounts.set(object.group, (groupCounts.get(object.group) ?? 0) + 1)
-  if (!output.length) return { objects: [], skipped, background }
+  if (!output.length) return { objects: [], skipped, background, assets }
   const left = Math.min(...output.map(item => item.x)), top = Math.min(...output.map(item => item.y))
   const right = Math.max(...output.map(item => item.x + item.w)), bottom = Math.max(...output.map(item => item.y + item.h))
   const dx = at.x - (left + right) / 2, dy = at.y - (top + bottom) / 2
@@ -262,7 +288,20 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
     // Omit unset nested properties for stable conflict comparisons.
     if (object.style && Object.values(object.style).every(value => value === undefined)) delete object.style
   }
-  return { objects: output, skipped, background }
+  validateDrawing(output)
+  let assetBytes = 0
+  for (const image of assets.values()) {
+    assetBytes += imageData(image).size
+    if (assetBytes > maxFileSize || assets.size > 1024) throw Error('The drawing exceeds the image payload limit.')
+  }
+  return { objects: output, skipped, background, assets }
+}
+
+export async function importDrawing(raw: unknown, at: Point, upload: (asset: DrawingAsset) => Promise<string>): Promise<ImportedDrawing> {
+  const result = stageDrawing(raw, at)
+  const digests = new Map<string, string>()
+  for (const [id, asset] of result.assets) digests.set(id, await upload(asset))
+  return { ...result, objects: result.objects.map(object => object.image ? { ...object, image: digests.get(object.image)! } : object) }
 }
 
 export async function readDrawingFile(file: File) {
@@ -272,11 +311,14 @@ export async function readDrawingFile(file: File) {
   try { return JSON.parse(await file.text()) as unknown } catch { throw Error('Choose a valid Excalidraw JSON file.') }
 }
 
-export async function convertMermaid(definition: string, at: Point, upload: (asset: DrawingAsset) => Promise<string>, elbow = true) {
+export async function convertMermaid(definition: string, at: Point, elbow = true) {
   if (!definition.trim()) throw Error('Enter a Mermaid diagram.')
   const { parseMermaidToExcalidraw } = await import('@excalidraw/mermaid-to-excalidraw')
   const result = await parseMermaidToExcalidraw(definition, { elbow, maxEdges: 500, maxTextSize: 50_000 })
-  return importDrawing(result, at, upload)
+  const staged = stageDrawing(result, at)
+  for (const item of staged.objects) if (item.kind === 'image') item.text = text(definition)
+  validateDrawing(staged.objects)
+  return staged
 }
 
 function exportFont(value: DrawingStyle['font']) {
@@ -329,6 +371,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
     if (type === 'image' && object.image) {
       const digest = object.image
       if (!files[digest]) files[digest] = { ...await assets(digest), id: digest, created: Date.now() }
+      if (object.text) base.customData = { scena: { mermaidSource: object.text } }
       Object.assign(base, { fileId: digest, status: 'saved', scale: [object.flip_x ? -1 : 1, object.flip_y ? -1 : 1], crop: null })
       if (object.crop) {
         const data = files[digest]!
@@ -343,9 +386,9 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
     const textFields = { text: object.text ?? '', originalText: object.text ?? '', fontSize: object.font_size ?? 18,
       fontFamily: exportFont(style.font), textAlign: style.align ?? (object.kind === 'text' ? 'left' : 'center'),
       verticalAlign: style.vertical_align ?? 'middle', lineHeight: 1.25, autoResize: style.auto_resize ?? true }
-    if (type === 'text') Object.assign(base, textFields, { containerId: null })
+    if (type === 'text') Object.assign(base, textFields, { containerId: null, strokeColor: style.text_color ?? base.strokeColor })
     elements.push(base)
-    if (type !== 'text' && type !== 'frame' && object.text) {
+    if (type !== 'text' && type !== 'frame' && type !== 'image' && object.text) {
       const labelId = requestId()
       const labelH = textFields.fontSize * 1.25 * object.text.split('\n').length
       const labelW = Math.min(w, Math.max(1, ...object.text.split('\n').map(line => line.length)) * textFields.fontSize * .6)

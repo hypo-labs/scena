@@ -2,8 +2,8 @@ import type { Session } from '../access/hosted-api'
 import type { DrawingAsset } from './interchange'
 import { shareHeaders } from './share'
 
-export const imageTypes = 'image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/bmp,image/x-icon,image/vnd.microsoft.icon,image/avif'
-const maximumBytes = 16 * 1024 * 1024
+export { imageTypes, imageData } from './drawing-data'
+import { imageTypes, imageData, maximumBytes } from './drawing-data'
 
 async function loadBitmap(blob: Blob) {
   try { return await createImageBitmap(blob) } catch {
@@ -43,16 +43,6 @@ export async function normalizeImage(file: Blob) {
     }
     throw Error('Choose a smaller image.')
   } finally { bitmap.close() }
-}
-
-export function imageData(asset: DrawingAsset): Blob {
-  if (!imageTypes.split(',').includes(asset.mimeType) || asset.dataURL.length > maximumBytes * 2) throw Error('The drawing contains an unsupported or oversized image.')
-  const separator = asset.dataURL.indexOf(',')
-  const prefix = asset.dataURL.slice(0, separator)
-  if (separator === -1 || !prefix.startsWith('data:' + asset.mimeType)) throw Error('The drawing has an invalid image data URL.')
-  const data = asset.dataURL.slice(separator + 1)
-  const content = prefix.endsWith(';base64') ? Uint8Array.from(atob(data), byte => byte.charCodeAt(0)) : new TextEncoder().encode(decodeURIComponent(data))
-  return new Blob([content], { type: asset.mimeType })
 }
 
 export async function uploadImage(board: string, session: Session | undefined, png: Blob) {

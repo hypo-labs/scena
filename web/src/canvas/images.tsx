@@ -29,7 +29,7 @@ export function useImages(board: string, session: Session | undefined, enabled: 
     setError('')
     try {
       for (const file of Array.from(files)) {
-        if (importFile && /\.(excalidraw|json|png|svg)$/i.test(file.name) && await importFile(file)) continue
+        if (importFile && /\.(excalidraw|json|png|svg)$/i.test(file.name) && await importFile(file)) break
         const { png, width, height } = await normalizeImage(file)
         const image = await uploadImage(board, session, png)
         const scale = Math.min(1, 480 / Math.max(width, height))

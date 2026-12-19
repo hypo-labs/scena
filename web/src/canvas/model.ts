@@ -1,4 +1,4 @@
-import { validRole } from '../access/hosted-api'
+import { validRole } from '../access/roles'
 import type { Role } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
 
@@ -105,6 +105,7 @@ export type Presence = {
 export type Board = {
   id: string
   title: string
+  organization_id?: string
   version: number
   role: Role
   context_key: string
