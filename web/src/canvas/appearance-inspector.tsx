@@ -182,6 +182,7 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
   const image = single?.kind === 'image' ? single : undefined
   const ellipse = single?.kind === 'ellipse' ? single : undefined
   const [aspect, setAspect] = useState(true)
+  const [pieUnits, setPieUnits] = useState<'degrees' | 'percent'>('percent')
   const ids = all.map(item => item.id)
   function dimension(item: CanvasObject, axis: 'w' | 'h', value: number) {
     const other = axis === 'w' ? 'h' : 'w'
@@ -207,7 +208,23 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
     </section>}
     {ellipse && <section className="canvas-inspector-section"><h3>Ellipse</h3>
       <button className={buttonClass} onClick={() => update([{ ...ellipse, pie: ellipse.pie ? undefined : { start: 0, end: 2 * Math.PI * .35 } }])}>{ellipse.pie ? 'Restore full ellipse' : 'Convert to pie slice'}</button>
-      {ellipse.pie && <><NumberField label="Start angle (°)" value={degrees(ellipse.pie.start)} min={-360} max={360} change={value => update([{ ...ellipse, pie: { ...ellipse.pie!, start: angle(value) } }])}/><NumberField label="End angle (°)" value={degrees(ellipse.pie.end)} min={-360} max={360} change={value => update([{ ...ellipse, pie: { ...ellipse.pie!, end: angle(value) } }])}/></>}
+      {ellipse.pie && <>
+        <SelectField label="Pie angle units" value={pieUnits} options={[["percent", "Percent"], ["degrees", "Degrees"]]} change={value => setPieUnits(value as typeof pieUnits)}/>
+        {(() => {
+          const tau = Math.PI * 2
+          const unit = pieUnits === 'percent' ? 100 : 360
+          const suffix = pieUnits === 'percent' ? '%' : '°'
+          const start = ((ellipse.pie.start % tau) + tau) % tau
+          const sweep = Math.max(-tau, Math.min(tau, ellipse.pie.end - ellipse.pie.start))
+          const changePie = (startAngle: number, sweepAngle: number) => {
+            let normalized = ((startAngle % tau) + tau) % tau
+            if (normalized + sweepAngle > tau) normalized -= tau
+            update([{ ...ellipse, pie: Math.abs(sweepAngle) >= tau ? undefined : { start: normalized, end: normalized + sweepAngle } }])
+          }
+          return <><NumberField label={`Start angle (${suffix})`} value={start / tau * unit} min={0} max={unit} step={.01} change={value => changePie(value / unit * tau, sweep)}/>
+            <NumberField label={`Sweep (${suffix})`} value={sweep / tau * unit} min={-unit} max={unit} step={.01} change={value => changePie(start, value / unit * tau)}/></>
+        })()}
+      </>}
     </section>}
     {image && <section className="canvas-inspector-section"><h3>Image crop</h3>
       {(['x', 'y', 'w', 'h'] as const).map(field => { const crop = image.crop ?? fullCrop; const labels = { x: 'Left crop (%)', y: 'Top crop (%)', w: 'Visible width (%)', h: 'Visible height (%)' }; return <NumberField key={field} label={labels[field]} min={field === 'w' || field === 'h' ? 1 : 0} max={field === 'w' ? (1 - crop.x) * 100 : field === 'h' ? (1 - crop.y) * 100 : field === 'x' ? (1 - crop.w) * 100 : (1 - crop.h) * 100} value={crop[field] * 100} change={value => update([cropImagePlacement(image, { ...crop, [field]: value / 100 })])}/> })}

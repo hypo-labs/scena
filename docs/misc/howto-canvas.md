@@ -143,6 +143,8 @@ The toolbar groups drawing tools, shapes, connectors and text. The arrow beside 
 
 Select one or more objects to open their editing controls. Use **Style** for stroke, fill, font and opacity. Use **Arrange** for position, size, rotation, layers and groups. To set the style of the next mark, open **Next drawing style**. Choose **Canvas preferences** for the grid, snapping, language and keyboard layout.
 
+Select a text object and an unlabeled shape or arrow, then choose **Bind text to shape**. Choose **Unbind text from shape** to separate the label and keep the drawing. For ellipses, open Arrange, convert to a pie slice and set the start and sweep angles in percent or degrees. Use **Lock all objects** or **Unlock all objects** from command search to change the board's drawing locks together.
+
 Press Ctrl+/ (Cmd+/ on macOS) to search commands. Choose **Keyboard shortcuts** to see the active keymap. Open **Canvas objects** to find and select an object by name. Use **Search canvas** to find text in notes, shapes and frames. Open the minimap to recover content outside the viewport.
 
 On phones the toolbar shows Select, Draw, Shapes, Insert, Comment and More tools. Tool sheets open from the bottom. Expand a sheet to see all its actions. Press Esc or close the sheet to return to drawing. Tablet layouts support the side and bottom toolbar positions.

@@ -19,6 +19,10 @@ const pt: Record<string, string> = {
   "Expand tools": "Expandir ferramentas",
   "Collapse tools": "Recolher ferramentas",
   "Close tools": "Fechar ferramentas",
+  "Bind text to shape": "Vincular texto à forma",
+  "Unbind text from shape": "Desvincular texto da forma",
+  "Unlock all objects": "Desbloquear todos os objetos",
+  "Lock all objects": "Bloquear todos os objetos",
 }
 const es: Record<string, string> = {
   'Canvas tools': 'Herramientas del lienzo', Select: 'Seleccionar', 'Lasso selection': 'Selección libre', Pan: 'Desplazar', Freehand: 'Dibujo libre', Eraser: 'Borrador', 'Draw to shape': 'Convertir dibujo en forma', 'Bucket fill': 'Rellenar región', 'Laser pointer': 'Puntero láser', Rectangle: 'Rectángulo', Ellipse: 'Elipse', Diamond: 'Rombo', Frame: 'Marco', Line: 'Línea', Arrow: 'Flecha', 'Connect objects': 'Conectar objetos', Text: 'Texto', 'Sticky note': 'Nota adhesiva', Comment: 'Comentar', 'Draw tools': 'Dibujo', 'Shapes tools': 'Formas', 'Connectors tools': 'Conectores', 'Text tools': 'Texto', Insert: 'Insertar', 'More tools': 'Más herramientas', Drawing: 'Dibujo', 'Canvas content': 'Contenido', Generate: 'Generar', Files: 'Archivos', Tools: 'Herramientas', Navigate: 'Navegación', View: 'Vista', 'Import drawing': 'Importar dibujo', 'Export drawing': 'Exportar dibujo', 'Drawing library': 'Biblioteca de formas', 'Mermaid diagram': 'Diagrama Mermaid', 'Data chart': 'Gráfico de datos', 'Web embed': 'Contenido web', 'Open object link': 'Abrir enlace del objeto', 'Copy link to object': 'Copiar enlace del objeto', 'Edit object link': 'Editar enlace del objeto', 'Copy style': 'Copiar estilo', 'Paste style': 'Pegar estilo', 'Add slide': 'Añadir diapositiva', 'Add artifact': 'Añadir artefacto', 'Add image': 'Añadir imagen', Undo: 'Deshacer', Redo: 'Rehacer', 'Duplicate selection': 'Duplicar selección', 'Delete selection': 'Eliminar selección', Group: 'Agrupar', Ungroup: 'Desagrupar', 'Frame selection': 'Enmarcar selección', 'Rename frame': 'Renombrar marco', 'Select all': 'Seleccionar todo', 'Zoom to selection': 'Ajustar a selección', 'Fit canvas': 'Ajustar lienzo', 'Zoom in': 'Acercar', 'Zoom out': 'Alejar', Threads: 'Conversaciones', 'Comment on selection': 'Comentar selección', 'Comment area': 'Comentar área', 'Keep tool selected': 'Mantener herramienta activa', 'Pan with finger': 'Desplazar con el dedo', Style: 'Estilo', Arrange: 'Organizar', 'Command palette': 'Paleta de comandos', 'Keyboard shortcuts': 'Atajos de teclado', 'Search canvas': 'Buscar en lienzo', 'Canvas objects': 'Objetos del lienzo', Minimap: 'Minimapa', 'Show grid': 'Mostrar cuadrícula', 'Snap to grid': 'Ajustar a cuadrícula', 'Canvas preferences': 'Preferencias del lienzo', 'View mode': 'Modo de vista', 'Zen mode': 'Modo zen', 'More selection actions': 'Más acciones de selección', 'Canvas view options': 'Opciones de vista', 'Zoom presets': 'Niveles de zoom', 'Search commands': 'Buscar comandos', 'Search commands…': 'Buscar comandos…', 'No matching commands': 'No hay comandos', 'Selection inspector': 'Propiedades de selección', 'Close inspector': 'Cerrar propiedades', 'View controls': 'Controles de vista', Language: 'Idioma', 'Keyboard layout': 'Distribución de atajos', Close: 'Cerrar',
@@ -74,6 +78,10 @@ const es: Record<string, string> = {
   "Collapse tools": "Contraer herramientas",
   "Close tools": "Cerrar herramientas",
   "Inspector section": "Sección de propiedades",
+  "Bind text to shape": "Vincular texto a forma",
+  "Unbind text from shape": "Desvincular texto de forma",
+  "Unlock all objects": "Desbloquear todos los objetos",
+  "Lock all objects": "Bloquear todos los objetos",
 }
 const ar: Record<string, string> = {
   'Canvas tools': 'أدوات اللوحة', Select: 'تحديد', 'Lasso selection': 'تحديد حر', Pan: 'تحريك اللوحة', Freehand: 'رسم حر', Eraser: 'ممحاة', 'Draw to shape': 'تحويل الرسم إلى شكل', 'Bucket fill': 'تعبئة المنطقة', 'Laser pointer': 'مؤشر ليزر', Rectangle: 'مستطيل', Ellipse: 'قطع ناقص', Diamond: 'معين', Frame: 'إطار', Line: 'خط', Arrow: 'سهم', 'Connect objects': 'ربط العناصر', Text: 'نص', 'Sticky note': 'ملاحظة لاصقة', Comment: 'تعليق', 'Draw tools': 'أدوات الرسم', 'Shapes tools': 'الأشكال', 'Connectors tools': 'الموصلات', 'Text tools': 'أدوات النص', Insert: 'إدراج', 'More tools': 'المزيد من الأدوات', Drawing: 'رسم', 'Canvas content': 'محتوى اللوحة', Generate: 'إنشاء', Files: 'الملفات', Tools: 'الأدوات', Navigate: 'التنقل', View: 'عرض', 'Import drawing': 'استيراد رسم', 'Export drawing': 'تصدير رسم', 'Drawing library': 'مكتبة الأشكال', 'Mermaid diagram': 'مخطط Mermaid', 'Data chart': 'مخطط بيانات', 'Web embed': 'تضمين ويب', 'Add slide': 'إضافة شريحة', 'Add artifact': 'إضافة مستند', 'Add image': 'إضافة صورة', Undo: 'تراجع', Redo: 'إعادة', 'Duplicate selection': 'تكرار التحديد', 'Delete selection': 'حذف التحديد', Group: 'تجميع', Ungroup: 'فك التجميع', 'Frame selection': 'إحاطة التحديد', 'Select all': 'تحديد الكل', 'Zoom to selection': 'تكبير التحديد', 'Fit canvas': 'ملاءمة اللوحة', 'Zoom in': 'تكبير', 'Zoom out': 'تصغير', Threads: 'المحادثات', 'Comment on selection': 'تعليق على التحديد', 'Comment area': 'تعليق على منطقة', 'Keep tool selected': 'إبقاء الأداة محددة', 'Pan with finger': 'التحريك بالإصبع', Style: 'النمط', Arrange: 'ترتيب', 'Command palette': 'لوحة الأوامر', 'Keyboard shortcuts': 'اختصارات لوحة المفاتيح', 'Search canvas': 'بحث في اللوحة', 'Canvas objects': 'عناصر اللوحة', Minimap: 'خريطة مصغرة', 'Show grid': 'إظهار الشبكة', 'Snap to grid': 'محاذاة للشبكة', 'Canvas preferences': 'تفضيلات اللوحة', 'View mode': 'وضع العرض', 'Zen mode': 'وضع التركيز', 'More selection actions': 'المزيد من إجراءات التحديد', 'Canvas view options': 'خيارات العرض', 'Zoom presets': 'مستويات التكبير', 'Search commands': 'بحث عن أوامر', 'Search commands…': 'بحث عن أوامر…', 'No matching commands': 'لا توجد أوامر مطابقة', 'Selection inspector': 'خصائص التحديد', 'Close inspector': 'إغلاق الخصائص', 'View controls': 'عناصر التحكم بالعرض', Language: 'اللغة', 'Keyboard layout': 'تخطيط الاختصارات', Close: 'إغلاق',
@@ -135,6 +143,10 @@ const ar: Record<string, string> = {
   "Collapse tools": "طي الأدوات",
   "Close tools": "إغلاق الأدوات",
   "Inspector section": "قسم الخصائص",
+  "Bind text to shape": "ربط النص بالشكل",
+  "Unbind text from shape": "فصل النص عن الشكل",
+  "Unlock all objects": "إلغاء قفل جميع العناصر",
+  "Lock all objects": "قفل جميع العناصر",
 }
 const dictionaries: Partial<Record<CanvasLanguage, Record<string, string>>> = { 'pt-BR': pt, es, ar }
 function current(): CanvasLanguage {

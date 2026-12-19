@@ -55,7 +55,7 @@ import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observe
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
 import { SelectionToolbar } from './selection-toolbar'
-import { copyAppearance, pasteAppearance, flowchartNext, flowchartSibling, isGeometric, wrapText, unwrapText } from './shape-actions'
+import { bindTextToShape, unbindShapeText, copyAppearance, pasteAppearance, flowchartNext, flowchartSibling, isGeometric, wrapText, unwrapText } from './shape-actions'
 import { alignObjects, arrangementCount, distributeObjects, flipObjects, reorderLayers } from './arrangement'
 import type { Appearance } from './shape-actions'
 import { draggableTool, toolDrag } from './tool-drag'
@@ -1202,7 +1202,12 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }
   const editableSelection = selected.some(id => { const item = sourceMap.get(id); return item && !item.locked && item.kind !== 'thread' })
   const arrangableCount = arrangementCount(selected, sourceMap)
+  const textBinding = selected.length === 2 ? bindTextToShape(selected.flatMap(id => sourceMap.get(id) ?? []), sourceMap) : undefined
   const available: Partial<Record<Command, boolean>> = {
+    bindText: !!textBinding,
+    unbindText: !!selectedObject && !selectedObject.locked && !!selectedObject.text && (isGeometric(selectedObject) || line(selectedObject)),
+    unlockAll: source.some(item => item.kind !== 'thread' && item.locked),
+    lockAll: source.some(item => item.kind !== 'thread' && !item.locked),
     toggleLock: nonThreadSelection, flipHorizontal: editableSelection, flipVertical: editableSelection,
     sendBackward: editableSelection, bringForward: editableSelection, sendBack: editableSelection, bringFront: editableSelection,
     alignLeft: arrangableCount > 1, alignRight: arrangableCount > 1, alignTop: arrangableCount > 1, alignBottom: arrangableCount > 1,
@@ -1258,6 +1263,10 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     alignLeft: () => sync.update(alignObjects(selected, sourceMap, 'x', 0)), alignRight: () => sync.update(alignObjects(selected, sourceMap, 'x', 1)),
     alignTop: () => sync.update(alignObjects(selected, sourceMap, 'y', 0)), alignBottom: () => sync.update(alignObjects(selected, sourceMap, 'y', 1)),
     distributeHorizontal: () => sync.update(distributeObjects(selected, sourceMap, 'x')), distributeVertical: () => sync.update(distributeObjects(selected, sourceMap, 'y')),
+    bindText: () => { if (textBinding) { sync.update(textBinding.put, textBinding.remove); setSelection(textBinding.selection) } },
+    unbindText: () => { if (selectedObject) { const patch = unbindShapeText(selectedObject, sourceMap); if (patch) { sync.update(patch.put); setSelection(patch.selection) } } },
+    unlockAll: () => sync.update(source.filter(item => item.kind !== 'thread' && item.locked).map(item => ({ ...item, locked: false }))),
+    lockAll: () => sync.update(source.filter(item => item.kind !== 'thread' && !item.locked).map(item => ({ ...item, locked: true }))),
     wrapText: () => { if (selectedObject) sync.update([selectedObject.kind === 'text' ? wrapText(selectedObject, 'rect') : unwrapText(selectedObject)]) },
     autoResizeText: () => { const items = selected.flatMap(id => sourceMap.get(id) ?? []).filter(item => !item.locked && (item.kind === 'text' || !!item.text)); sync.update(items.map(item => ({ ...item, style: { ...item.style, auto_resize: !items.every(entry => entry.style?.auto_resize !== false) } }))) },
     addSlide, selectFrameContents: () => frameChildren(), releaseFrameContents: () => frameChildren(true),
@@ -1694,7 +1703,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {canComment && <CommandButton id="commentSelection" controls={controls} />}
         {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
         {nonThreadSelection && (canEdit || selected.some(id => !!byId.get(id)?.link)) && <CommandChooser label="More selection actions"
-          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'cropImage', 'wrapText', 'toggleLock', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
+          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'cropImage', 'bindText', 'unbindText', 'wrapText', 'toggleLock', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls}><Ellipsis aria-hidden="true" /></CommandChooser>}
       </SelectionToolbar>}
       {inspector && canEdit && (!!selected.length || !!creationObject) && !focused && <SelectionInspector section={inspector} close={closeInspector} controls={controls} creation={creationInspector}>
@@ -1742,8 +1751,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           if (event.key === 'Escape') { event.preventDefault(); setContextMenu(undefined); stage.current?.focus() }
         }}
         style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 248)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 320)) }}>
-        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
-          : ['artifact', 'image', 'selectAll', 'clearDrawing', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
+        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'bindText', 'unbindText', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
+          : ['artifact', 'image', 'selectAll', 'lockAll', 'unlockAll', 'clearDrawing', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls} choose={(id, opener) => controls.run(id, opener)} />
       </div>}
       {clearDrawing && <Dialog.Root open onOpenChange={open => { if (!open) setClearDrawing(false) }}>

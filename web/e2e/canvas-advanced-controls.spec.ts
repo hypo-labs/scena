@@ -227,3 +227,53 @@ test('cycles new arrow routing with repeated A presses', async ({ page, request 
     await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects[0]?.style?.route).toBe('elbow')
   })
 })
+
+
+test('binds existing text, separates it again and keeps the shape', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    const items = [{ id: 'shape', kind: 'rect', x: 100, y: 100, w: 200, h: 140 },
+      { id: 'label', kind: 'text', x: 450, y: 100, w: 150, h: 60, text: 'Decision', font_size: 24 }]
+    expect((await request.post(api, { data: { version: initial.version, put: items } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.locator('g[data-object="shape"]').click()
+    await page.locator('article[data-object="label"]').click({ modifiers: ['Shift'] })
+    await command(page, 'Bind text to shape')
+    const read = async () => ((await (await request.get(api)).json()) as Board).objects
+    await expect.poll(read).toMatchObject([{ id: 'shape', kind: 'rect', text: 'Decision', font_size: 24 }])
+    await command(page, 'Unbind text from shape')
+    await expect.poll(async () => (await read()).length).toBe(2)
+    expect((await read()).find(item => item.id === 'shape')?.text).toBeUndefined()
+    expect((await read()).find(item => item.kind === 'text')?.text).toBe('Decision')
+    await command(page, 'Lock all objects')
+    await expect.poll(async () => (await read()).every(item => item.locked)).toBe(true)
+    await command(page, 'Unlock all objects')
+    await expect.poll(async () => (await read()).every(item => !item.locked)).toBe(true)
+    await page.reload()
+    await expect(page.getByText('Decision')).toBeVisible()
+  })
+})
+
+test('edits ellipse wedge start and sweep in percent and degrees', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    expect((await request.post(api, { data: { version: initial.version, put: [{ id: 'shape', kind: 'ellipse', x: 100, y: 100, w: 260, h: 220 }] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.locator('g[data-object="shape"]').click()
+    await command(page, 'Arrange')
+    const panel = page.getByRole('region', { name: 'Selection inspector' })
+    await panel.getByRole('button', { name: 'Convert to pie slice' }).click()
+    const sweep = panel.getByLabel('Sweep (%)', { exact: true })
+    await expect(sweep).toHaveValue('35')
+    await sweep.fill('25'); await sweep.press('Enter')
+    const start = panel.getByLabel('Start angle (%)', { exact: true })
+    await start.fill('75'); await start.press('Enter')
+    const read = async () => ((await (await request.get(api)).json()) as Board).objects[0]!.pie
+    await expect.poll(async () => (await read())?.start).toBeCloseTo(Math.PI * 1.5)
+    await expect.poll(async () => (await read())!.end - (await read())!.start).toBeCloseTo(Math.PI / 2)
+    await panel.getByLabel('Pie angle units').selectOption('degrees')
+    await expect(panel.getByLabel('Sweep (°)', { exact: true })).toHaveValue('90')
+    await panel.getByRole('button', { name: 'Restore full ellipse' }).click()
+    await expect.poll(read).toBeUndefined()
+  })
+})

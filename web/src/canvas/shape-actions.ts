@@ -1,7 +1,7 @@
-import { clippedBounds, intersects, line, visibleBounds, worldBounds } from './geometry'
+import { clippedBounds, intersects, labelBounds, line, visibleBounds, worldBounds } from './geometry'
 import type { CanvasObject, ObjectStyle } from './model'
 import { requestId } from '../request-id'
-import { placeInFrame } from './structure'
+import { deletionChanges, placeInFrame } from './structure'
 
 const geometricKinds = ['rect', 'ellipse', 'diamond'] as const
 export type GeometricKind = typeof geometricKinds[number]
@@ -30,6 +30,43 @@ export function unwrapText(object: CanvasObject): CanvasObject {
     color: style?.text_color ?? object.color,
     style: { font: style?.font, font_name: style?.font_name, align: style?.align, vertical_align: style?.vertical_align,
       text_color: style?.text_color, opacity: style?.opacity, auto_resize: style?.auto_resize } }
+}
+
+function labelStyle(object: CanvasObject): ObjectStyle {
+  const style = object.style
+  return { font: style?.font, font_name: style?.font_name, text_color: style?.text_color ?? object.color,
+    align: style?.align, vertical_align: style?.vertical_align, auto_resize: style?.auto_resize }
+}
+
+export function bindTextToShape(items: CanvasObject[], objects: Map<string, CanvasObject>) {
+  if (items.length !== 2 || items.some(item => item.locked)) return
+  const text = items.find(item => item.kind === 'text')
+  const shape = items.find(item => isGeometric(item) || line(item))
+  if (!text?.text || !shape || shape.text || text.link && shape.link && text.link !== shape.link) return
+  const patch = deletionChanges([text.id], objects)
+  // Any additional dependent drawing would be deleted by a normal removal.
+  // Keep it and require its attachment to be resolved before merging IDs.
+  if (patch.remove.length !== 1) return
+  const linked = new Map(patch.put.map(item => [item.id, item]))
+  for (const item of objects.values()) {
+    if (item.id !== text.id && item.id !== shape.id && item.link === '#' + text.id) {
+      linked.set(item.id, { ...linked.get(item.id) ?? item, link: '#' + shape.id })
+    }
+  }
+  const bound: CanvasObject = { ...linked.get(shape.id) ?? shape, text: text.text, font_size: text.font_size,
+    link: shape.link === '#' + text.id ? undefined : shape.link ?? text.link,
+    style: { ...shape.style, ...labelStyle(text), align: text.style?.align ?? 'center', vertical_align: text.style?.vertical_align ?? 'middle' } }
+  if (bound.link === '#' + bound.id || bound.link === '#' + text.id) bound.link = undefined
+  linked.delete(shape.id)
+  return { put: [bound, ...linked.values()], remove: [text.id], selection: [bound.id] }
+}
+
+export function unbindShapeText(shape: CanvasObject, objects: Map<string, CanvasObject>) {
+  if (shape.locked || !shape.text || !(isGeometric(shape) || line(shape))) return
+  const bounds = labelBounds(shape, objects)
+  const text = placeInFrame({ id: requestId(), kind: 'text', ...bounds, w: Math.max(40, bounds.w), h: Math.max(40, bounds.h),
+    text: shape.text, font_size: shape.font_size, style: labelStyle(shape), reveal_step: shape.reveal_step }, objects)
+  return { put: [{ ...shape, text: undefined }, text], selection: [text.id] }
 }
 
 export type Appearance = Pick<CanvasObject, 'color' | 'filled' | 'dashed' | 'stroke' | 'font_size' | 'style'>
