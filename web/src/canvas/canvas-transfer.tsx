@@ -207,7 +207,7 @@ export function useCanvasTransfer(props: Props) {
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw Error('Enter a valid HTTPS web address.')
     const at = props.position()
     const item = { id: requestId(), kind: 'embed', link: parsed.href, text: parsed.hostname, x: at.x - 220, y: at.y - 140, w: 440, h: 280 }
-    insert([item as unknown as CanvasObject])
+    insert([item as CanvasObject])
   }
   const heading = mode === 'import' ? 'Import drawing' : mode === 'export' ? 'Export drawing' : mode === 'library' ? 'Drawing library' : mode === 'mermaid' ? 'Mermaid diagram' : mode === 'chart' ? 'Data chart' : 'Web embed'
   const panel = mode && <dialog ref={dialog} className="canvas-transfer" aria-label={heading} onCancel={event => { event.preventDefault(); close() }}>

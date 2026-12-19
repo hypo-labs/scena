@@ -73,7 +73,7 @@ export function chartObjects(data: ChartData, type: ChartType, at: Point): Canva
     const left = Math.min(...path.map(p => p.x)), top = Math.min(...path.map(p => p.y))
     const line = { kind: 'line', x: left, y: top, w: Math.max(...path.map(p => p.x)) - left,
       h: Math.max(...path.map(p => p.y)) - top, points: path.map(p => [p.x - left, p.y - top] as [number, number]), color, stroke, closed }
-    add(line as Omit<CanvasObject, 'id' | 'group'>)
+    add({ ...line, kind: 'line' })
   }
   const all = data.series.flatMap(series => series.values)
   const max = Math.max(0, ...all), min = Math.min(0, ...all), span = max - min || 1

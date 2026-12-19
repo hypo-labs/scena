@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
-import { MarkLayer } from './marks'
-import { clippedBounds, clippingFrame, visibleBounds, worldBounds } from './geometry'
-import type { Bounds, CanvasObject } from './model'
+import { Mark, markProps } from './marks'
+import kalamUrl from '@fontsource/kalam/files/kalam-latin-400-normal.woff2?url'
+import { clippedBounds, clippingFrame, line, lineRoute, routePosition, worldBounds } from './geometry'
+import type { Bounds, CanvasObject, ObjectStyle } from './model'
 import type { DrawingAsset } from './interchange'
 import { embedPngDrawing, embedSvgDrawing } from './drawing-metadata'
 
@@ -10,8 +11,8 @@ export type ImageExportOptions = { background: boolean, dark: boolean, padding: 
 const maxPixels = 40_000_000
 const vectorKinds = new Set(['rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'draw'])
 const exportableKinds = new Set([...vectorKinds, 'note', 'text', 'frame', 'image', 'embed'])
-type ExportStyle = { font?: string, align?: string, vertical_align?: string, opacity?: number, background?: string, label_position?: number }
-type Styled = CanvasObject & { style?: ExportStyle, angle?: number, flip_x?: boolean, flip_y?: boolean, crop?: { x: number, y: number, w: number, h: number }, link?: string, layer?: number }
+type ExportStyle = ObjectStyle
+type Styled = CanvasObject
 
 export function exportable(objects: CanvasObject[]) { return objects.filter(object => exportableKinds.has(object.kind)) }
 
@@ -30,7 +31,7 @@ function transform(object: Styled, bounds: Bounds) {
 }
 function textColor(object: Styled, dark: boolean) { return object.color ?? (dark ? '#f1b18d' : '#593628') }
 function textFont(style?: ExportStyle) {
-  return style?.font === 'hand' ? 'Comic Sans MS, cursive' : style?.font === 'mono' ? 'monospace' : style?.font === 'serif' ? 'Georgia, serif' : 'Arial, sans-serif'
+  return style?.font === 'hand' ? 'Kalam, cursive' : style?.font === 'mono' ? 'monospace' : style?.font === 'serif' ? 'Georgia, serif' : 'Arial, sans-serif'
 }
 function labelLines(text: string, bounds: Bounds, size: number, font: string) {
   const measure = document.createElement('canvas').getContext('2d')!
@@ -85,9 +86,10 @@ export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<st
     const clip = clippingFrame(object, universe)
     let content: ReactNode
     if (vectorKinds.has(object.kind)) {
-      const raw = renderToStaticMarkup(<MarkLayer objects={[...frames, object]} byId={universe} moving={new Map()} staleRevision={() => false} />)
-      const markup = raw.slice(raw.indexOf('>') + 1, raw.lastIndexOf('</svg>'))
-      content = <><g dangerouslySetInnerHTML={{ __html: markup }} />{object.text && <g transform={transform(object, box)} opacity={(object.style?.opacity ?? 100) / 100}><Label object={object} bounds={visibleBounds(object, universe)} dark={options.dark} shape /></g>}</>
+      const edge = line(object)
+      const center = edge ? routePosition(lineRoute(object, box, universe), object.style?.label_position) : undefined
+      const labelBox = center ? { x: center.x - 100, y: center.y - 22, w: 200, h: 44 } : box
+      content = <><Mark {...markProps(object, universe)} />{object.text && <g transform={edge ? undefined : transform(object, box)} opacity={(object.style?.opacity ?? 100) / 100}><Label object={object} bounds={labelBox} dark={options.dark} shape /></g>}</>
     } else if (object.kind === 'image' && object.image) {
       const image = await assets(object.image)
       const crop = object.crop
@@ -100,7 +102,7 @@ export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<st
       </g>
     } else if (object.kind === 'frame') {
       content = <><rect x={box.x} y={box.y} width={box.w} height={box.h} fill="none" stroke={foreground} strokeWidth="1" opacity=".4" /><text x={box.x + 6} y={box.y + 18} fill={foreground} fontSize="14" fontFamily="Arial, sans-serif">{object.text ?? 'Frame'}</text></>
-    } else if (String(object.kind) === 'embed') {
+    } else if (object.kind === 'embed') {
       content = <g transform={transform(object, box)}><rect x={box.x} y={box.y} width={box.w} height={box.h} fill={background} stroke={foreground} /><text x={box.x + 12} y={box.y + 28} fontSize="16" fill={foreground}>Web embed</text><Label object={{ ...object, text: object.link }} bounds={{ ...box, y: box.y + 32 }} dark={options.dark}/></g>
     } else {
       content = <g transform={transform(object, box)} opacity={(object.style?.opacity ?? 100) / 100}>
@@ -109,8 +111,9 @@ export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<st
     }
     elements.push(<g key={object.id} clipPath={clip && `url(#export-frame-${clip.id})`}>{content}</g>)
   }
+  const font = items.some(object => object.style?.font === 'hand') ? await fetch(kalamUrl).then(response => response.blob()).then(blob => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(blob) })) : undefined
   const svg = renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width={width} height={height} viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} style={{ '--margin-action': foreground } as React.CSSProperties}>
-    {defs}{options.background && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill={background}/ >}{elements}
+    {font && <style>{`@font-face{font-family:Kalam;src:url(${font}) format('woff2');font-weight:400}`}</style>}{defs}{options.background && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill={background}/ >}{elements}
   </svg>)
   return { svg, width, height }
 }

@@ -1,7 +1,7 @@
 import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
   Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
-  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link,
+  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -37,6 +37,8 @@ export const commands = {
   mermaid: { label: 'Mermaid diagram', icon: Workflow, permission: 'edit' },
   chart: { label: 'Data chart', icon: ChartNoAxesColumn, permission: 'edit' },
   embed: { label: 'Web embed', icon: Globe, permission: 'edit' },
+  followLink: { label: 'Open object link', icon: ExternalLink, permission: 'view' },
+  copyObjectLink: { label: 'Copy link to object', icon: Link2, permission: 'view' },
   objectLink: { label: 'Edit object link', icon: Link, shortcuts: ['Mod+K'], permission: 'edit' },
   artifact: { label: 'Add artifact', icon: FilePlus2, permission: 'edit' },
   image: { label: 'Add image', icon: ImagePlus, shortcuts: ['I', '9'], permission: 'edit' },

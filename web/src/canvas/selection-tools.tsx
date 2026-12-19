@@ -11,6 +11,7 @@ import { buttonClass } from '../ui/review-controls'
 import { movingObjects } from './structure'
 import { visibleBounds } from './geometry'
 import type { CanvasObject } from './model'
+import { AppearanceInspector, GeometryInspector } from './appearance-inspector'
 
 const widths = [[1, 'Thin'], [2.5, 'Medium'], [5, 'Thick']] as const
 
@@ -49,7 +50,7 @@ export function SelectionTools({ ids, objects, update, coverLocked, section }: {
   const artifact = items.length === 1 && items[0]?.kind === 'artifact' ? items[0] : undefined
   const coverLabel = coverLocked ? 'You need access to the current cover to change it' :
     artifact?.cover ? 'Reset canvas cover' : 'Set as canvas cover'
-  const colored = items.filter(item => !['artifact', 'canvas', 'frame', 'image', 'thread'].includes(item.kind))
+  const colored = items.filter(item => !['artifact', 'canvas', 'frame', 'image', 'embed', 'thread'].includes(item.kind))
   const marks = colored.filter(item => item.kind !== 'note' && item.kind !== 'text')
   const shapes = marks.filter(item => ['ellipse', 'rect', 'diamond'].includes(item.kind))
   const strokes = marks.filter(item => item.kind !== 'draw')
@@ -74,6 +75,7 @@ export function SelectionTools({ ids, objects, update, coverLocked, section }: {
   }
 
   if (section === 'arrange') return <>
+    <GeometryInspector items={roots} objects={objects} update={update}/>
     {alignable && <div className="canvas-inspector-section">
       <h3>Alignment</h3>
       <div className="canvas-inspector-options">
@@ -117,6 +119,7 @@ export function SelectionTools({ ids, objects, update, coverLocked, section }: {
       onClick={() => update(shapes.map(item => ({ ...item, filled: !fill })))}><PaintBucket /><span>Fill shape</span></button>}
     {!!strokes.length && <button className={buttonClass} type="button" aria-label="Dashed stroke" title="Dashed stroke" aria-pressed={dashed}
       onClick={() => update(strokes.map(item => ({ ...item, dashed: !dashed })))}><SquareDashed /><span>Dashed stroke</span></button>}
+    <AppearanceInspector items={items} update={update}/>
   </>
 }
 
@@ -136,7 +139,7 @@ export function SelectionInspector({ section, close, controls, children }: {
     viewport.addEventListener('scroll', resize)
     return () => { viewport.removeEventListener('resize', resize); viewport.removeEventListener('scroll', resize) }
   }, [])
-  const arrange: Command[] = ['group', 'ungroup', 'wrap', 'rename', 'duplicate', 'delete']
+  const arrange: Command[] = ['group', 'ungroup', 'wrap', 'rename', 'objectLink', 'duplicate', 'delete']
   return <section ref={panel} className="canvas-panel canvas-inspector" aria-label="Selection inspector">
     <header>
       <div role="group" aria-label="Inspector section">

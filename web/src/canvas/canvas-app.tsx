@@ -102,6 +102,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const [panWithFinger, setPanWithFinger] = useState(false)
   const [locked, setLocked] = useState(false)
   const [remembered, setRemembered] = useState<Record<ToolFamily, Tool>>({ draw: 'draw', shapes: 'rect', connectors: 'arrow', text: 'text' })
+  const [creationStyles, setCreationStyles] = useState<Partial<Record<Tool, Pick<CanvasObject, 'style' | 'color' | 'stroke' | 'filled' | 'dashed' | 'font_size'>>>>({})
   const [inspector, setInspector] = useState<'style' | 'arrange'>()
   const [palette, setPalette] = useState<{ opener?: HTMLElement }>()
   const [contextMenu, setContextMenu] = useState<Point>()
@@ -230,6 +231,12 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     return () => window.clearTimeout(timer)
   }, [agentStatus])
 
+  const defaultKind = ['draw', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'note', 'text'].includes(activeTool) ? activeTool as CanvasObject['kind'] : undefined
+  const creationObject: CanvasObject | undefined = defaultKind ? { id: 'next-mark', kind: defaultKind, x: 0, y: 0, w: 160, h: 100, ...creationStyles[activeTool] } : undefined
+  function applyCreationStyle(item: CanvasObject) {
+    const preference = creationStyles[item.kind as Tool]
+    return preference ? { ...item, ...preference, style: { ...item.style, ...preference.style } } : item
+  }
   const repeatable = isInkTool(activeTool) && activeTool !== 'draw'
 
   function toolChoice(next: Tool) {
@@ -239,16 +246,17 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     if (family) setRemembered(current => ({ ...current, [family]: next }))
     setInspector(undefined)
     setOpenPreview(undefined)
+    setActiveEmbed(undefined)
     gestures.reset()
   }
 
   function addText(kind: 'note' | 'text', point: Point, attachment?: Attachment) {
     if (attachment && !sourceMap.has(attachment.id)) return sync.reportConflict()
-    const object: CanvasObject = {
+    const object: CanvasObject = applyCreationStyle({
       id: requestId(), kind, x: point.x - (attachment?.point.x ?? 0), y: point.y - (attachment?.point.y ?? 0),
       w: kind === 'note' ? 196 : 228, h: kind === 'note' ? 146 : 86, text: '',
       anchor: attachment?.id, revision: attachment?.revision,
-    }
+    })
     sync.update([placeInFrame(object, sourceMap, point)])
     setSelection([object.id])
     setEditing({ id: object.id, initial: object.text })
@@ -327,7 +335,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const canMovePin = canEdit && !focused && !space && activeTool === 'select'
   const gestures = useCanvasGestures({
     panWithFinger, camera: view, setCamera, objects: sourceMap, selection: selected, setSelection, tool: activeTool, canEdit, canComment, space,
-    addText, addThread, moveThread: sync.moveThread, erase: remove, commit: sync.update, cursor: setCursor,
+    addText, addThread, moveThread: sync.moveThread, erase: remove, commit: put => sync.update(put.map(item => sourceMap.has(item.id) ? item : applyCreationStyle(item))), cursor: setCursor,
     interrupt: () => { interruptFollow(); setOpenPreview(undefined) },
     revision: object => artifactStatuses[object]?.revision, conflict: sync.reportConflict,
     activate: object => activateObject(object),
@@ -712,6 +720,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     }
     if (object.kind === 'artifact') setOpenPreview(current => current === object.id ? undefined : object.id)
     if (object.kind === 'canvas' && object.board && !shared && !capture) navigation.open(object.board)
+    if (object.kind === 'embed') setActiveEmbed(object.id)
     if (object.kind === 'thread') showThread(object)
   }
 
@@ -889,8 +898,34 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   function togglePicker() { setPicker(!picker); setOpenPreview(undefined) }
   function toggleThreads() { setPicker(false); setOpenReview(undefined); setThreads(!threads || picker); closeThread() }
 
+  function revealLinkedObject(target: string) {
+    const object = sourceMap.get(target)
+    if (!object) { sync.setNotice('The linked object is unavailable.'); return }
+    const bounds = clippedBounds(object, sourceMap) ?? visibleBounds(object, sourceMap)
+    interruptFollow(); setSelection([target]); setCamera(fitCamera([bounds], size.w, size.h)); setTool('select')
+  }
+  const openedObjectLink = useRef(false)
+  useEffect(() => {
+    const target = params.get('object')
+    if (!board || !size.w || !target || openedObjectLink.current || capture) return
+    openedObjectLink.current = true; revealLinkedObject(target)
+  }, [board, size.w, size.h])
+  function followObjectLink() {
+    const link = sourceMap.get(selected[0]!)?.link
+    if (!link) return
+    if (link.startsWith('#')) revealLinkedObject(link.slice(1))
+    else { const url = safeWebAddress(link); if (url) window.open(url, '_blank', 'noopener,noreferrer') }
+  }
+  async function copyObjectLink() {
+    if (!selected[0]) return
+    const url = new URL(location.pathname, location.origin); url.searchParams.set('object', selected[0])
+    try { await navigator.clipboard.writeText(url.href); sync.setNotice('Object link copied.') }
+    catch { sync.setNotice('Clipboard is unavailable. Use the object link in the address bar.'); history.replaceState(null, '', url) }
+  }
   const available: Partial<Record<Command, boolean>> = {
     artifact: !shared,
+    copyObjectLink: selected.length === 1,
+    followLink: selected.length === 1 && !!sourceMap.get(selected[0]!)?.link,
     objectLink: selected.length === 1 && byId.get(selected[0]!)?.kind !== 'thread',
     image: !images.pending,
     undo: !!sync.history.undo,
@@ -906,7 +941,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     commentSelection: !!selected.length,
     lockTool: repeatable,
     finger: matchMedia('(any-pointer: coarse)').matches,
-    style: selected.some(id => !['canvas', 'frame', 'image', 'thread'].includes(byId.get(id)!.kind)),
+    style: selected.some(id => !['canvas', 'frame', 'thread', 'embed'].includes(byId.get(id)!.kind)) || !!creationObject,
     arrange: nonThreadSelection,
   }
   const actions: Record<Exclude<Command, Tool>, (opener?: HTMLElement) => void> = {
@@ -914,6 +949,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     importDrawing: opener => transfer.open('import', opener), exportDrawing: opener => transfer.open('export', opener),
     library: opener => transfer.open('library', opener), mermaid: opener => transfer.open('mermaid', opener),
     chart: opener => transfer.open('chart', opener), embed: opener => transfer.open('embed', opener),
+    followLink: followObjectLink, copyObjectLink: () => { void copyObjectLink() },
     objectLink: () => { const object = byId.get(selected[0]!) as (CanvasObject & { link?: string }) | undefined; if (object) setLinkEditor({ id: object.id, value: object.link ?? '' }) },
     undo: () => sync.travel('undo'), redo: () => sync.travel('redo'),
     duplicate, delete: () => remove(), group: () => group(), ungroup: () => group(true), wrap, rename: editSelected,
@@ -1085,7 +1121,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {visibleImages.map(object => <ImageCard scale={view.zoom} clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
-        {!clean && <MarkLayer objects={displayed} byId={byId} moving={overrides} draft={gestures.markDraft} staleRevision={staleRevision} />}
+        {!clean && <MarkLayer objects={displayed} byId={byId} moving={overrides} draft={gestures.markDraft && applyCreationStyle(gestures.markDraft)} staleRevision={staleRevision} />}
         {!clean && displayed.filter(object => shapeLabel(object) && (object.text || editing?.id === object.id)).map(object => <ShapeLabel key={object.id} object={object}
           bounds={line(object) ? (() => {
             const position = routePosition(lineRoute(object, worldBounds(object, byId), byId), object.style?.label_position)
@@ -1248,7 +1284,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
-      {(canComment || !!selectedLabels.length) && !focused && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
+      {(canComment || !!selectedLabels.length || selected.some(id => !!byId.get(id)?.link)) && !focused && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
         selection={selected.map(id => {
           const object = byId.get(id)!
           return clippedBounds(object, byId) ?? visibleBounds(object, byId)
@@ -1259,17 +1295,18 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         </>}
         {canComment && <CommandButton id="commentSelection" controls={controls} />}
         {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
-        {canEdit && nonThreadSelection && <CommandChooser label="More selection actions"
-          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
+        {nonThreadSelection && <CommandChooser label="More selection actions"
+          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls}><Ellipsis aria-hidden="true" /></CommandChooser>}
       </SelectionToolbar>}
-      {inspector && canEdit && !!selected.length && !focused && <SelectionInspector section={inspector} close={() => setInspector(undefined)} controls={controls}>
-        <SelectionTools coverLocked={board?.cover_locked} ids={selected} objects={byId} update={sync.update} section={inspector} />
+      {inspector && canEdit && (!!selected.length || !!creationObject) && !focused && <SelectionInspector section={inspector} close={() => setInspector(undefined)} controls={controls}>
+        {selected.length ? <SelectionTools coverLocked={board?.cover_locked} ids={selected} objects={byId} update={sync.update} section={inspector} /> : creationObject && <SelectionTools ids={[creationObject.id]} objects={new Map([[creationObject.id, creationObject]])} update={items => { const item = items[0]; if (item) setCreationStyles(current => ({ ...current, [activeTool]: { style: item.style, color: item.color, stroke: item.stroke, filled: item.filled, dashed: item.dashed, font_size: item.font_size } })) }} section="style"/>}
       </SelectionInspector>}
       {board && <CanvasDock position={dock.position} tool={activeTool} controls={controls} remembered={remembered} />}
       {images.input}
       {board && <div className="canvas-zoom" role="group" aria-label="View controls">
         {dock.control}
+        {creationObject && !selected.length && <CommandButton id="style" controls={controls} />}
         {canEdit && <button className={buttonClass + ' canvas-finger'} type="button" aria-label="Pan with finger"
           aria-pressed={panWithFinger} title="Pan with finger" onClick={event => controls.run('finger', event.currentTarget)}>
           <Pointer /><span>Pan with finger</span>
@@ -1294,20 +1331,20 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           if (event.key === 'Escape') { event.preventDefault(); setContextMenu(undefined); stage.current?.focus() }
         }}
         style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 248)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 320)) }}>
-        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'zoomSelection']
+        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
           : ['artifact', 'image', 'selectAll', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls} choose={(id, opener) => controls.run(id, opener)} />
       </div>}
-      {linkEditor && <dialog open className="canvas-transfer canvas-link-dialog" aria-label="Edit object link" data-ui>
+      {linkEditor && <dialog open className="canvas-transfer canvas-link-dialog" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setLinkEditor(undefined) } }} aria-label="Edit object link" data-ui>
         <header><h2>Edit object link</h2><button className={buttonClass} aria-label="Close" onClick={() => setLinkEditor(undefined)}>×</button></header>
         <form className="canvas-transfer-body" onSubmit={event => {
           event.preventDefault(); const object = byId.get(linkEditor.id); if (!object || !canEdit) return
           const value = linkEditor.value.trim(); const link = value.startsWith('#') && byId.has(value.slice(1)) ? value : safeWebAddress(value)
           if (value && !link) { const field = event.currentTarget.querySelector('input'); field?.setCustomValidity('Enter a valid web address or #object-id.'); field?.reportValidity(); return }
-          sync.update([{ ...object, link } as CanvasObject]); setLinkEditor(undefined)
+          if (object.kind === 'embed' && !link) return; sync.update([{ ...object, link }]); setLinkEditor(undefined)
         }}>
           <label>Web address or object ID<input autoFocus value={linkEditor.value} placeholder="https://… or #object-id" onChange={event => { event.target.setCustomValidity(''); setLinkEditor({ ...linkEditor, value: event.target.value }) }}/></label>
-          <div className="canvas-transfer-row"><button type="submit" className="canvas-transfer-primary">Save link</button><button type="button" className="canvas-transfer-action" onClick={() => { const object = byId.get(linkEditor.id); if (object && canEdit) sync.update([{ ...object, link: undefined } as CanvasObject]); setLinkEditor(undefined) }}>Remove link</button></div>
+          <div className="canvas-transfer-row"><button type="submit" className="canvas-transfer-primary">Save link</button><button type="button" className="canvas-transfer-action" onClick={() => { const object = byId.get(linkEditor.id); if (object && canEdit && object.kind !== 'embed') sync.update([{ ...object, link: undefined }]); setLinkEditor(undefined) }}>Remove link</button></div>
         </form>
       </dialog>}
       {palette && <CommandPalette controls={controls} close={() => setPalette(undefined)} opener={palette.opener} />}

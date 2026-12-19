@@ -1,5 +1,5 @@
 import { requestId } from '../request-id'
-import type { CanvasObject, Point } from './model'
+import type { Arrowhead, CanvasObject, ObjectStyle, Point } from './model'
 import { worldBounds } from './geometry'
 import { pngDrawing, svgDrawing } from './drawing-metadata'
 
@@ -7,21 +7,8 @@ import { pngDrawing, svgDrawing } from './drawing-metadata'
 // Never accept review IDs, board IDs, thread data or other private Scena references
 // from a drawing file. All imported IDs are generated for the destination board.
 type RecordValue = Record<string, unknown>
-type Arrowhead = 'none' | 'arrow' | 'bar' | 'circle' | 'circle_outline' | 'triangle' | 'triangle_outline' | 'diamond' | 'diamond_outline' | 'cardinality_one' | 'cardinality_many' | 'cardinality_one_or_many' | 'cardinality_exactly_one' | 'cardinality_zero_or_one' | 'cardinality_zero_or_many'
-type DrawingStyle = {
-  background?: string, fill?: 'solid' | 'hachure' | 'cross-hatch' | 'zigzag',
-  stroke_style?: 'solid' | 'dashed' | 'dotted', roughness?: 0 | 1 | 2, seed?: number,
-  rounded?: boolean, opacity?: number, font?: 'hand' | 'sans' | 'mono' | 'serif',
-  align?: 'left' | 'center' | 'right', vertical_align?: 'top' | 'middle' | 'bottom',
-  auto_resize?: boolean, pressure?: 'constant' | 'variable', route?: 'straight' | 'curved' | 'elbow',
-  start_head?: Arrowhead, end_head?: Arrowhead, label_position?: number,
-}
-type DrawingObject = Omit<CanvasObject, 'kind'> & {
-  kind: CanvasObject['kind'] | 'embed', style?: DrawingStyle, angle?: number,
-  flip_x?: boolean, flip_y?: boolean, locked?: boolean, closed?: boolean, layer?: number,
-  pressures?: number[], crop?: { x: number, y: number, w: number, h: number },
-  pie?: { start: number, end: number }, link?: string,
-}
+type DrawingStyle = ObjectStyle
+type DrawingObject = CanvasObject
 export type DrawingFile = { type: 'excalidraw', version: 2, source: string, elements: RecordValue[], appState: RecordValue, files: Record<string, RecordValue> }
 export type DrawingAsset = { dataURL: string, mimeType: string }
 export type DrawingLibrary = { id: string, name: string, elements: RecordValue[] }
@@ -217,7 +204,7 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
       if (arc) {
         const start = number(arc.start, 0, 0, tau)
         const sweep = number(arc.sweep, tau, 0, tau)
-        if (sweep > 0 && sweep < tau) object.pie = { start, end: (start + sweep) % tau }
+        if (sweep > 0 && sweep < tau) object.pie = start + sweep <= tau ? { start, end: start + sweep } : { start: start - tau, end: start + sweep - tau }
       }
     }
     if (kind === 'image') {
@@ -270,7 +257,7 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
     // Omit unset nested properties for stable conflict comparisons.
     if (object.style && Object.values(object.style).every(value => value === undefined)) delete object.style
   }
-  return { objects: output as CanvasObject[], skipped }
+  return { objects: output, skipped }
 }
 
 export async function readDrawingFile(file: File) {
@@ -298,9 +285,9 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
   const byId = new Map(objects.map(object => [object.id, object]))
   const included = new Set(objects.map(object => object.id))
   const supported = new Set(['rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'draw', 'text', 'note', 'frame', 'image', 'embed'])
-  for (const object of objects as DrawingObject[]) {
+  for (const object of objects) {
     if (!supported.has(object.kind)) continue
-    const { x, y, w, h } = worldBounds(object as CanvasObject, byId)
+    const { x, y, w, h } = worldBounds(object, byId)
     const style = object.style ?? {}
     const linear = ['arrow', 'connection', 'line'].includes(object.kind)
     const type = object.kind === 'rect' ? 'rectangle' : object.kind === 'draw' ? 'freedraw' : object.kind === 'note' ? 'stickynote' : object.kind === 'connection' ? 'arrow' : object.kind === 'embed' ? 'embeddable' : object.kind
