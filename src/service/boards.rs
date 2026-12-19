@@ -400,8 +400,8 @@ async fn delete_board(
     client: BoardClient,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<StatusCode> {
-    delete_resource(&app, client, &headers, db::deletion::Resource::Board, &id).await
+) -> Response {
+    delete_resource(app, client, &headers, db::deletion::Resource::Board, id).await
 }
 
 async fn delete_review(
@@ -409,20 +409,19 @@ async fn delete_review(
     client: BoardClient,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<StatusCode> {
-    delete_resource(&app, client, &headers, db::deletion::Resource::Review, &id).await
+) -> Response {
+    delete_resource(app, client, &headers, db::deletion::Resource::Review, id).await
 }
 
 async fn delete_resource(
-    app: &BoardServer,
+    app: Arc<BoardServer>,
     client: BoardClient,
     headers: &HeaderMap,
     resource: db::deletion::Resource,
-    id: &str,
-) -> Result<StatusCode> {
-    use db::deletion::Resource;
+    id: String,
+) -> Response {
     if client.1.is_some() {
-        return Err(StoreError::Forbidden.into());
+        return StoreError::Forbidden.into_response();
     }
     // Local catalog users have access through the private listener. Require
     // the browser's exact Origin, as for authenticated management writes.
@@ -438,9 +437,30 @@ async fn delete_resource(
             .is_some_and(|value| value.as_bytes() == origin.as_bytes())
             || origins.next().is_some()
         {
-            return Err(StoreError::Forbidden.into());
+            return StoreError::Forbidden.into_response();
         }
     }
+    // Once authorized, complete the transaction and local cleanup even if the
+    // HTTP request is cancelled while waiting for the database commit.
+    match tokio::spawn(async move { delete_owned_resource(&app, client, resource, &id).await })
+        .await
+    {
+        Ok(Ok(status)) => status.into_response(),
+        Ok(Err(error)) => error.into_response(),
+        Err(error) => {
+            eprintln!("Resource deletion task: {error}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn delete_owned_resource(
+    app: &BoardServer,
+    client: BoardClient,
+    resource: db::deletion::Resource,
+    id: &str,
+) -> Result<StatusCode> {
+    use db::deletion::Resource;
     let affected = if let (Mode::Local(owner), Resource::Review) = (&app.mode, resource) {
         owner.sources.delete_review(&owner.store, id).await?
     } else {
@@ -451,23 +471,6 @@ async fn delete_resource(
     };
     for board in affected {
         app.notify(&board);
-    }
-    if let Mode::Local(owner) = &app.mode {
-        let owner = owner.clone();
-        let id = id.to_owned();
-        // Retire listeners even if the browser closes while a tunnel is starting.
-        tokio::spawn(async move {
-            let key = match resource {
-                Resource::Board => format!("board:{id}"),
-                Resource::Review => id.clone(),
-            };
-            if let Some(link) = owner.tailnet_links.lock().await.remove(&key) {
-                link.retire();
-            }
-            if matches!(resource, Resource::Review) {
-                owner.shares.stop_review(&id).await;
-            }
-        });
     }
     match resource {
         Resource::Board => app.notify(id),
@@ -481,6 +484,18 @@ async fn delete_resource(
                 let _ = host.submission_updates.send(id.to_owned());
             }
         },
+    }
+    if let Mode::Local(owner) = &app.mode {
+        let key = match resource {
+            Resource::Board => format!("board:{id}"),
+            Resource::Review => id.to_owned(),
+        };
+        if let Some(link) = owner.tailnet_links.lock().await.remove(&key) {
+            link.retire();
+        }
+        if matches!(resource, Resource::Review) {
+            owner.shares.stop_review(id).await;
+        }
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -936,5 +951,84 @@ impl Subscription {
                 Err(_) => return None,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod deletion_tests {
+    use super::*;
+    use crate::{owner::Owner, sources::Sources};
+
+    #[tokio::test]
+    async fn cancelling_delete_request_does_not_cancel_local_cleanup() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("profile");
+        let store = Store::open_directory(&directory).await.unwrap();
+        let source = temp.path().join("test.html");
+        std::fs::write(&source, "<p>Original</p>").unwrap();
+        let (updates, _) = broadcast::channel(4);
+        let (sources, _) = Sources::new(updates.clone());
+        let (review, _) = sources.register(&store, source.clone()).await.unwrap();
+        let owner = Arc::new(super::super::Service {
+            directory,
+            owner: Owner {
+                port: 12345,
+                token: "test-owner".into(),
+            },
+            store,
+            sources,
+            updates,
+            submission_updates: broadcast::channel(4).0,
+            observe: broadcast::channel(4).0,
+            observations: broadcast::channel(4).0,
+            shutdown: watch::channel(false).0,
+            tailnet_links: Default::default(),
+            shares: Default::default(),
+            board_presence: Default::default(),
+        });
+        let app = board_server(Mode::Local(owner.clone()));
+        let mut notifications = owner.updates.subscribe();
+        let tx = owner.store.access_tx().await.unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::ORIGIN,
+            owner.owner.origin().parse().unwrap(),
+        );
+        let mut response = Box::pin(delete_resource(
+            app,
+            BoardClient(None, None),
+            &headers,
+            db::deletion::Resource::Review,
+            review.clone(),
+        ));
+        // Block the deletion transaction, poll the request until its owned task
+        // is waiting, and discard the response future before releasing storage.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), &mut response)
+                .await
+                .is_err()
+        );
+        drop(response);
+        tx.commit().await.unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(3), notifications.recv())
+                .await
+                .unwrap()
+                .unwrap(),
+            review
+        );
+        assert!(
+            owner
+                .sources
+                .reconcile(&owner.store, &review, true)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            owner.store.preview_revision(&review).await,
+            Err(StoreError::NotFound)
+        ));
+        assert!(source.is_file());
     }
 }
