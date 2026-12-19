@@ -65,6 +65,19 @@ function getLibrary(key: string) {
   try { return readLibrary(JSON.parse(localStorage.getItem(key) ?? 'null')) } catch { return [] }
 }
 
+const exportPreferenceKey = 'scena.canvas.export-preferences'
+function exportPreferences(themeBackground: string) {
+  const defaults = { format: 'excalidraw' as 'excalidraw' | 'png' | 'svg', background: true, dark: themeBackground === '#211e1b', embedded: false, watermark: false, scale: 1, padding: 20 }
+  try {
+    const saved = JSON.parse(localStorage.getItem(exportPreferenceKey) ?? '{}')
+    if (['excalidraw', 'png', 'svg'].includes(saved.format)) defaults.format = saved.format
+    for (const key of ['background', 'dark', 'embedded', 'watermark'] as const) if (typeof saved[key] === 'boolean') defaults[key] = saved[key]
+    if ([.5, 1, 2, 3, 4].includes(saved.scale)) defaults.scale = saved.scale
+    if (Number.isFinite(saved.padding) && saved.padding >= 0 && saved.padding <= 200) defaults.padding = saved.padding
+  } catch { /* Apply the defaults when browser storage is unavailable. */ }
+  return defaults
+}
+
 export function useCanvasTransfer(props: Props) {
   const [mode, setMode] = useState<Mode>()
   const [source, setSource] = useState('')
@@ -84,7 +97,8 @@ export function useCanvasTransfer(props: Props) {
   const [splitText, setSplitText] = useState(false)
   const [progress, setProgress] = useState<number>()
   const exportController = useRef<AbortController>(undefined)
-  const [watermark, setWatermark] = useState(false)
+  const [savedExport] = useState(() => exportPreferences(props.themeBackground))
+  const [watermark, setWatermark] = useState(savedExport.watermark)
   const [exportPreview, setExportPreview] = useState('')
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -105,15 +119,15 @@ export function useCanvasTransfer(props: Props) {
   const [chartType, setChartType] = useState<ChartType>('bar')
   const [transpose, setTranspose] = useState(false)
   const [elbow, setElbow] = useState(true)
-  const [format, setFormat] = useState<'excalidraw' | 'png' | 'svg'>('excalidraw')
+  const [format, setFormat] = useState(savedExport.format)
   const [scope, setScope] = useState<'all' | 'selection' | 'frame'>('all')
   const [frameId, setFrameId] = useState('')
   const [name, setName] = useState(props.title)
-  const [background, setBackground] = useState(true)
-  const [dark, setDark] = useState(props.themeBackground === '#211e1b')
-  const [embedded, setEmbedded] = useState(false)
-  const [scale, setScale] = useState(1)
-  const [padding, setPadding] = useState(20)
+  const [background, setBackground] = useState(savedExport.background)
+  const [dark, setDark] = useState(savedExport.dark)
+  const [embedded, setEmbedded] = useState(savedExport.embedded)
+  const [scale, setScale] = useState(savedExport.scale)
+  const [padding, setPadding] = useState(savedExport.padding)
   const [preview, setPreview] = useState<StagedDrawing>()
   const [previewSvg, setPreviewSvg] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
@@ -123,6 +137,9 @@ export function useCanvasTransfer(props: Props) {
   current.current = props
   const activeBoard = useRef(props.board)
   activeBoard.current = props.board
+  useEffect(() => {
+    try { localStorage.setItem(exportPreferenceKey, JSON.stringify({ format, background, dark, embedded, watermark, scale, padding })) } catch { /* Keep the settings in this session. */ }
+  }, [format, background, dark, embedded, watermark, scale, padding])
   useEffect(() => setLibrary(getLibrary(libraryKey)), [libraryKey])
   useEffect(() => { try { localStorage.setItem(libraryKey + '.pinned', String(pinned)) } catch { /* Storage may be unavailable. */ } }, [libraryKey, pinned])
   useEffect(() => () => exportController.current?.abort(), [])

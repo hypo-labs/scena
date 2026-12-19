@@ -147,3 +147,19 @@ test('persists grid preferences and snaps a shape while leaving normal selection
     await expect(page.getByRole('group', { name: 'Selection tools' })).toBeVisible()
   })
 })
+
+
+test('navigates to the nearest visible flowchart node even without a binding', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const nodes = [{ id: 'start', kind: 'rect', x: 0, y: 0, w: 100, h: 80 }, { id: 'near', kind: 'diamond', x: 240, y: 0, w: 100, h: 80 }, { id: 'far', kind: 'rect', x: 620, y: 0, w: 100, h: 80 }]
+    expect((await request.post(api, { data: { version: board.version, put: [...nodes, { id: 'linked', kind: 'arrow', from: 'start', to: 'far', x: 100, y: 40, w: 520, h: 0, points: [[0, 0], [520, 0]] }] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    await page.locator('[data-object="start"]').click()
+    await page.getByRole('main', { name: 'Canvas workspace' }).focus()
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect(page.locator('.canvas-selection[data-object="near"]')).toHaveCount(1)
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect(page.locator('.canvas-selection[data-object="far"]')).toHaveCount(1)
+  })
+})

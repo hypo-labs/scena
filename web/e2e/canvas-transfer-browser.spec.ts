@@ -223,6 +223,11 @@ test('exports exact frame bounds independently of the active selection', async (
     const svg = await readFile((await (await download).path())!, 'utf8')
     expect(svg).toContain('viewBox="10 20 300 200"')
     expect(svg).not.toContain('Outside')
+    await page.reload()
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Export drawing', exact: true }).click()
+    await expect(dialog.getByLabel('Format')).toHaveValue('svg')
+    await expect(dialog.getByLabel('Padding')).toHaveValue('0')
   })
 })
 

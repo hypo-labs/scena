@@ -55,7 +55,7 @@ import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observe
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
 import { SelectionToolbar } from './selection-toolbar'
-import { copyAppearance, pasteAppearance, flowchartSibling, isGeometric, wrapText, unwrapText } from './shape-actions'
+import { copyAppearance, pasteAppearance, flowchartNext, flowchartSibling, isGeometric, wrapText, unwrapText } from './shape-actions'
 import { alignObjects, arrangementCount, distributeObjects, flipObjects, reorderLayers } from './arrangement'
 import type { Appearance } from './shape-actions'
 import { draggableTool, toolDrag } from './tool-drag'
@@ -750,20 +750,9 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     const id = selected[0]
     const node = id && sourceMap.get(id)
     if (!node) return
-    const start = visibleBounds(node, sourceMap)
-    const x = key === 'ARROWLEFT' ? -1 : key === 'ARROWRIGHT' ? 1 : 0
-    const y = key === 'ARROWUP' ? -1 : key === 'ARROWDOWN' ? 1 : 0
-    const candidates = source.flatMap(edge => {
-      const target = edge.from === id ? edge.to : edge.to === id ? edge.from : undefined
-      const object = target && sourceMap.get(target)
-      if (!object) return []
-      const next = visibleBounds(object, sourceMap)
-      const dx = next.x + next.w / 2 - start.x - start.w / 2
-      const dy = next.y + next.h / 2 - start.y - start.h / 2
-      const direction = x * dx + y * dy
-      return direction > 0 ? [{ id: object.id, score: direction / Math.max(1, Math.hypot(dx, dy)) }] : []
-    }).sort((a, b) => b.score - a.score)
-    if (candidates[0]) revealObject(candidates[0].id)
+    const direction = key === 'ARROWLEFT' ? 'left' : key === 'ARROWRIGHT' ? 'right' : key === 'ARROWUP' ? 'up' : 'down'
+    const next = flowchartNext(node, direction, sourceMap)
+    if (next) revealObject(next)
   }
 
   function closeInspector() {

@@ -1,4 +1,4 @@
-import { intersects, line, visibleBounds, worldBounds } from './geometry'
+import { clippedBounds, intersects, line, visibleBounds, worldBounds } from './geometry'
 import type { CanvasObject, ObjectStyle } from './model'
 import { requestId } from '../request-id'
 import { placeInFrame } from './structure'
@@ -50,6 +50,34 @@ export function pasteAppearance(object: CanvasObject, appearance: Appearance): C
     delete style.label_position
   }
   return { ...object, ...appearance, style }
+}
+
+export function flowchartNext(source: CanvasObject, direction: 'left' | 'right' | 'up' | 'down', objects: Map<string, CanvasObject>) {
+  const start = visibleBounds(source, objects)
+  const horizontal = direction === 'left' || direction === 'right'
+  const sign = direction === 'left' || direction === 'up' ? -1 : 1
+  const linked = new Set<string>()
+  for (const edge of objects.values()) {
+    if (edge.from === source.id && edge.to) linked.add(edge.to)
+    if (edge.to === source.id && edge.from) linked.add(edge.from)
+  }
+  const candidates = [...objects.values()].flatMap(item => {
+    if (item.id === source.id || item.locked || (!isGeometric(item) && !linked.has(item.id))) return []
+    const next = clippedBounds(item, objects)
+    if (!next) return []
+    const dx = next.x + next.w / 2 - start.x - start.w / 2
+    const dy = next.y + next.h / 2 - start.y - start.h / 2
+    const along = sign * (horizontal ? dx : dy)
+    const across = Math.abs(horizontal ? dy : dx)
+    if (along <= 0) return []
+    const inLine = across < (horizontal ? start.h + next.h : start.w + next.w) / 2
+    const beyond = along >= (horizontal ? start.w : start.h) / 2
+    const connected = linked.has(item.id)
+    const tier = inLine ? 0 : connected && beyond ? 1 : across <= along ? 2 : beyond ? 3 : 4
+    return tier === 4 ? [] : [{ id: item.id, tier, distance: Math.hypot(dx, dy), across, connected, x: next.x, y: next.y }]
+  })
+  candidates.sort((a, b) => a.tier - b.tier || Math.round(a.distance / 2) - Math.round(b.distance / 2) || Number(b.connected) - Number(a.connected) || a.across - b.across || a.y - b.y || a.x - b.x)
+  return candidates[0]?.id
 }
 
 export function flowchartSibling(source: CanvasObject, direction: 'left' | 'right' | 'up' | 'down', objects: Map<string, CanvasObject>) {
