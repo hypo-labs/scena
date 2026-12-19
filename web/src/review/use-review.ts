@@ -282,8 +282,9 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       return
     }
     if (read < appliedRead.current) return
-    if ((session || boardHeaders) && (response.status === 401 || response.status === 403 || response.status === 404)) {
+    if (response.status === 404 || ((session || boardHeaders) && (response.status === 401 || response.status === 403))) {
       clearAccess(response.status === 401 ? 'signed-out' : heldAccess.current ? 'revoked' : 'denied')
+      if (!session && !boardHeaders) setConnection('Review unavailable')
       return
     }
     if (!response.ok) throw Error()
@@ -357,9 +358,8 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
 
   useEffect(() => {
     if (boardHeaders) return
-    if (session && access) return
+    if (access) return
     if (guest) {
-      if (access) return
       let stopped = false
       let retry: number | undefined
       async function poll() {
@@ -417,10 +417,15 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
           reconnect = window.setTimeout(() => { events = connect() }, 3000)
         }
       }
-      if (session) {
-        source.addEventListener('access', sync)
-        source.addEventListener('revoked', revalidate)
-      }
+      if (session) source.addEventListener('access', sync)
+      source.addEventListener('revoked', () => {
+        if (session) revalidate()
+        else {
+          clearAccess('revoked')
+          setConnection('Review unavailable')
+          source.close()
+        }
+      })
       return source
     }
     let events = connect()
@@ -437,7 +442,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       events.close()
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [refresh, access, session, boardHeaders])
+  }, [refresh, access, session, boardHeaders, clearAccess])
 
   useEffect(() => {
     if (!activeBoard || capturingBoard || sharedBoard || access) return

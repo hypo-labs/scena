@@ -1,5 +1,6 @@
 import { Menu } from '@base-ui/react/menu'
 import { Download, Eye, MessageCircle } from 'lucide-react'
+import { DeleteResourceItem, type DeleteResource } from '../ui/delete-resource'
 import { menuItem, menuPopup } from '../ui/menu'
 import { buttonClass, Icon } from '../ui/review-controls'
 import { ArtifactThumbnail } from './artifact-thumbnail'
@@ -18,7 +19,7 @@ export function formatTime(iso: string) {
   })
 }
 
-export function ArtifactItem({ item, view }: { item: ReviewSummary, view: 'gallery' | 'list' | 'reviews' }) {
+export function ArtifactItem({ item, view, onDelete }: { item: ReviewSummary, onDelete: (resource: DeleteResource) => void, view: 'gallery' | 'list' | 'reviews' }) {
   const { review, revision, title, open_threads: open, total_threads: total } = item
   const id = encodeURIComponent(review)
   const artifact = '/reviews/' + id
@@ -55,6 +56,7 @@ export function ArtifactItem({ item, view }: { item: ReviewSummary, view: 'galle
             {!local && <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = '/api' + artifact + '/export' }}>
               <Download size={16} />Download HTML
             </Menu.Item>}
+            {item.can_delete && <DeleteResourceItem kind="artifact" onClick={() => onDelete({ kind: 'artifact', id: review, title })} />}
             <div className="border-0 border-t border-solid border-border px-2.5 py-2 text-xs text-muted">
               <div title={revision}>Revision {revision.slice(0, 8)}</div>
               <div title={review}>Review {review.slice(0, 8)}</div>

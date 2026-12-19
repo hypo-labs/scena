@@ -2335,6 +2335,7 @@ exec sleep 120
         post(&format!("{api}/submissions"), &headers, json!({})),
         404,
     );
+    check(post(&format!("{api}/delete"), &headers, json!({})), 404);
     let comment: Value = serde_json::from_str(&check(post(&format!("{api}/threads"), &headers, json!({
         "attempt":"guest-comment","revision":snapshot["revision"],"body":"Guest feedback",
         "name":"Author","send_to_agent":true,
@@ -2479,9 +2480,25 @@ exec sleep 120
     start();
     let restarted = fs::read_to_string(&record).unwrap();
     let (new_pid, new_address) = restarted.trim().split_once(' ').unwrap();
-    cli(&["stop"]);
+    check(
+        request(
+            &owner,
+            "POST",
+            &format!("{api}/delete"),
+            &owner,
+            &format!("Origin: http://{owner}\r\n"),
+        ),
+        204,
+    );
+    wait_for_listener_to_close(new_address);
+    for _ in 0..100 {
+        if dead(new_pid) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
     assert!(dead(new_pid));
-    assert!(TcpStream::connect(new_address).is_err());
+    cli(&["stop"]);
 }
 
 #[test]
@@ -2763,6 +2780,13 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         let (_, body) = request(peer, "GET", &api, peer, &headers);
         let state: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["role"], role);
+        for path in [format!("{api}/delete"), format!("/api{review}/delete")] {
+            assert!(
+                request(peer, "POST", &path, peer, &headers)
+                    .0
+                    .starts_with("HTTP/1.1 404")
+            );
+        }
         // A peer can use the printed link in a new browser tab. The shell
         // transfers the fragment to the API header on its first read.
         let opened = profile
@@ -3957,4 +3981,140 @@ fn board_cli_places_a_child_and_changes_its_cover() {
     assert_eq!(saved["objects"][0]["kind"], "canvas");
     let reset = run(&["board", "cover", child, "--reset"]);
     assert!(reset["objects"][0].get("cover").is_none());
+}
+
+#[test]
+fn deleting_local_review_preserves_the_source_and_old_registration_stays_deleted() {
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let api = format!("/api{path}");
+    let review = path.strip_prefix("/reviews/").unwrap();
+    let link = p
+        .cmd()
+        .args(["tailnet", review, "--ip", "127.0.0.1"])
+        .output()
+        .unwrap();
+    assert!(link.status.success());
+    let link: Value = serde_json::from_slice(&link.stdout).unwrap();
+    let peer = url::Url::parse(link["ip_url"].as_str().unwrap()).unwrap();
+    let mut events = connect_events(peer.authority(), &path);
+    let board = p
+        .cmd()
+        .args(["board", "create", "Disposable board"])
+        .output()
+        .unwrap();
+    assert!(board.status.success());
+    let board: Value = serde_json::from_slice(&board.stdout).unwrap();
+    let board_id = board["id"].as_str().unwrap();
+    let owner: Value = serde_json::from_slice(&fs::read(p.record()).unwrap()).unwrap();
+    let shared = request_body(
+        &host,
+        "POST",
+        &format!("/owner/boards/{board_id}/tailnet?role=editor"),
+        &host,
+        &format!(
+            "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+            owner["token"].as_str().unwrap()
+        ),
+        r#"{"ip":"127.0.0.1"}"#,
+    );
+    assert!(shared.0.starts_with("HTTP/1.1 200"));
+    let shared: Value = serde_json::from_str(&shared.1).unwrap();
+    let board_peer = url::Url::parse(shared["ip_url"].as_str().unwrap()).unwrap();
+    assert!(TcpStream::connect(board_peer.authority()).is_ok());
+    assert!(
+        request(
+            &host,
+            "POST",
+            &format!("/api/boards/{board_id}/delete"),
+            &host,
+            &format!("Origin: http://{host}\r\n")
+        )
+        .0
+        .starts_with("HTTP/1.1 204")
+    );
+    wait_for_listener_to_close(board_peer.authority());
+    let delete = format!("{api}/delete");
+    assert!(
+        request(&host, "POST", &delete, &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(
+            &host,
+            "POST",
+            &delete,
+            &host,
+            "Origin: https://wrong.example\r\n"
+        )
+        .0
+        .starts_with("HTTP/1.1 403")
+    );
+    let metadata: Value = serde_json::from_str(&get(&host, &api).1).unwrap();
+    assert!(
+        request(
+            &host,
+            "POST",
+            &delete,
+            &host,
+            &format!("Origin: http://{host}\r\n")
+        )
+        .0
+        .starts_with("HTTP/1.1 204")
+    );
+    let mut event = String::new();
+    loop {
+        event.clear();
+        assert_ne!(events.read_line(&mut event).unwrap(), 0);
+        if event.trim_end() == "event: revoked" {
+            break;
+        }
+    }
+    drop(events);
+    wait_for_listener_to_close(peer.authority());
+    assert!(source.is_file());
+    fs::write(&source, "<!doctype html><p>Saved after deletion</p>").unwrap();
+    assert!(
+        request(&host, "GET", &api, &host, "")
+            .0
+            .starts_with("HTTP/1.1 404")
+    );
+    assert!(
+        request(
+            &host,
+            "GET",
+            metadata["preview"].as_str().unwrap(),
+            &host,
+            "Sec-Fetch-Dest: iframe\r\nSec-Fetch-Site: same-origin\r\n"
+        )
+        .0
+        .starts_with("HTTP/1.1 404")
+    );
+    thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        serde_json::from_str::<Value>(&get(&host, "/api/reviews").1).unwrap(),
+        json!([])
+    );
+    assert!(p.cmd().arg("stop").output().unwrap().status.success());
+    let (host, new_path) = url(p.open(&source));
+    assert_ne!(new_path, path);
+    let catalog: Value = serde_json::from_str(&get(&host, "/api/reviews").1).unwrap();
+    assert_eq!(catalog.as_array().unwrap().len(), 1);
+    assert!(
+        request(&host, "GET", &api, &host, "")
+            .0
+            .starts_with("HTTP/1.1 404")
+    );
+}
+
+fn wait_for_listener_to_close(address: &str) {
+    for _ in 0..100 {
+        if TcpStream::connect(address).is_err() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    panic!("listener still accepts connections at {address}");
 }

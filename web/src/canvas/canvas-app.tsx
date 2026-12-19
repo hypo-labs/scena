@@ -13,6 +13,7 @@ import { ThemeMenu, useReviewTheme } from '../ui/review-theme'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
+import { DeleteResourceDialog, ResourceMenu, type DeleteResource } from '../ui/delete-resource'
 import { CanvasCard } from './canvas-card'
 import { CanvasPath } from './canvas-path'
 import { useCanvasHistory } from './canvas-history'
@@ -77,6 +78,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
   const canComment = !capture && (board?.role === 'commenter' || board?.role === 'editor')
   const localAuthor = !local || (board?.local_author ?? !!boardReviewHeaders(id).Authorization)
   const authorNotice = `Canvas editing and comments are available. For HTML comments, run scena board open ${id} and open the private launcher.`
+  const [deleting, setDeleting] = useState<DeleteResource>()
   const [request, setRequest] = useState<ForwardRequest>()
   const [areaPicker, setAreaPicker] = useState<HTMLButtonElement>()
   const [agentStatus, setAgentStatus] = useState<{ status: RequestStatus, modal?: Element | null }>()
@@ -884,10 +886,33 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
         sync.refresh()
       } else sync.finishPin(attempt, !saved)
     }} />
+  async function finishDeletion(resource: DeleteResource) {
+    if (resource.kind === 'canvas' && resource.id === id) {
+      // The navigation path may contain an ancestor another participant deleted.
+      for (let index = visit.parents.length - 1; index >= 0; index--) {
+        const parent = visit.parents[index]!
+        const path = '/boards/' + encodeURIComponent(parent.id)
+        const response = await fetch('/api' + path, { cache: 'no-store', signal: AbortSignal.timeout(3000) }).catch(() => undefined)
+        if (response?.ok) {
+          const next = { id: parent.id, user: visit.user, parents: visit.parents.slice(0, index), view: parent.view }
+          history.replaceState({ canvas: next }, '', path)
+          navigate(next)
+          return
+        }
+      }
+      location.replace('/')
+      return
+    }
+    setDeleting(undefined)
+    sync.refresh()
+    reviewReads.revalidate()
+  }
   const area = threadTarget?.region
   const areaMark = area && screenPoint(area, view)
 
   return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined}>
+    {deleting && <DeleteResourceDialog resource={deleting} session={session} onSessionEnded={onSessionEnded}
+      onCancel={() => setDeleting(undefined)} onDeleted={() => finishDeletion(deleting)} />}
     {!capture && <header className="canvas-header">
       {shared ? <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="Scena" width={26} height={22} /> :
         <a href="/" className="canvas-home" aria-label="Scena catalog">
@@ -913,6 +938,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
             gestures.reset()
             setAreaPicker(event.currentTarget)
           }}><MessageSquarePlus /></button>}
+        {!shared && !focused && board && (!session || board.manage_access) && <ResourceMenu
+          resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options" />}
         {board?.manage_access && session && <CanvasAccess board={id} session={session} />}
         {!focused && !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
           aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}
@@ -940,7 +967,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
         {gestures.markDraft?.kind === 'frame' && <FrameCard draft object={gestures.markDraft} bounds={gestures.markDraft} />}
         {visibleCanvases.map(object => <CanvasCard key={object.id + object.board} object={object} bounds={worldBounds(object, byId)}
           clipPath={clipFor(object)} scale={view.zoom} selected={selected.includes(object.id) || gestures.connectFrom === object.id}
-          canEdit={canEdit} placeholder={capture || shared} onOpen={() => activateObject(object)} />)}
+          canEdit={canEdit} placeholder={capture || shared} onDelete={!capture && !shared ? setDeleting : undefined} onOpen={() => activateObject(object)} />)}
         {visibleImages.map(object => <ImageCard clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
@@ -954,7 +981,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
           key={object.id + (object.review ?? '')} object={object}
           bounds={bounds} viewport={captureBounds} reads={reviewReads} focusMode={!!focused}
           capture={capture} boardId={id} boardRole={board?.role}
-          session={session} scale={focused && openPreview === object.id ? 1 : view.zoom}
+          session={session} onDelete={!capture && !shared ? setDeleting : undefined} scale={focused && openPreview === object.id ? 1 : view.zoom}
           reviewPanel={{
             onWrite: navigation.trackWrite,
             open: openReview?.artifact === object.id && !picker,

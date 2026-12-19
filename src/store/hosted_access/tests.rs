@@ -1898,7 +1898,7 @@ async fn canvas_covers_use_only_direct_artifacts_the_reader_can_view() {
         .unwrap();
     assert_eq!(
         cover(&mut tx, &f.owner, &parent.id).await,
-        json!({"title":"Parent","review":null,"revision":null})
+        json!({"title":"Parent","review":null,"revision":null,"can_delete":true})
     );
     assert!(matches!(
         boards::cover(&mut tx, Some(&f.member), &child.id).await,
@@ -1916,9 +1916,9 @@ async fn canvas_covers_use_only_direct_artifacts_the_reader_can_view() {
         .unwrap();
     assert_eq!(
         cover(&mut tx, &f.owner, &child.id).await,
-        json!({"title":"Child","review":f.id,"revision":f.rev})
+        json!({"title":"Child","review":f.id,"revision":f.rev,"can_delete":true})
     );
-    let fallback = json!({"title":"Child","review":other,"revision":rev});
+    let mut fallback = json!({"title":"Child","review":other,"revision":rev,"can_delete":false});
     assert_eq!(cover(&mut tx, &f.member, &child.id).await, fallback);
     boards::update_grant(&mut tx, &f.owner, &child.id, grant_member("editor"))
         .await
@@ -1944,6 +1944,7 @@ async fn canvas_covers_use_only_direct_artifacts_the_reader_can_view() {
         .await
         .unwrap();
     // z was inserted before a. A later upsert keeps this order.
+    fallback["can_delete"] = json!(true);
     assert_eq!(cover(&mut tx, &f.owner, &child.id).await, fallback);
     let remove =
         serde_json::from_value(json!({"version":saved.summary.version,"remove":["z"]})).unwrap();
@@ -3106,4 +3107,210 @@ async fn external_revision_preserves_inline_history_and_checks_grants_before_rea
     );
     assert_eq!(read(&export).await.unwrap().status(), 500);
     assert!(f.database.open().await.check_artifacts().await.is_err());
+}
+
+#[tokio::test]
+async fn catalog_deletion_checks_target_management_and_cleans_persisted_dependencies() {
+    use crate::store::{boards, hosted_publication};
+    let f = Fixture::new().await;
+    hosted_publication::install(f.store.pool()).await.unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Editor, false)
+        .await
+        .unwrap();
+    let title = list(&mut tx, &f.owner).await.unwrap()[0].title.clone();
+    let public = hosted_publication::pin(&mut tx, &f.id, &f.rev, &title)
+        .await
+        .unwrap()
+        .unwrap()
+        .publication
+        .id;
+    let automation = issue_automation(&mut tx, &f.owner, &f.id, ArtifactRole::Editor, 600)
+        .await
+        .unwrap();
+    let service_token = automation["token"].as_str().unwrap();
+    let preview = ticket(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        None,
+        "https://preview.example.org",
+    )
+    .await
+    .unwrap();
+    let child = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Child"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    boards::update_grant(
+        &mut tx,
+        &f.owner,
+        &child.id,
+        serde_json::from_value(json!({"user_id":"member","role":"editor"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let parent = boards::create(
+        &mut tx,
+        Some(&f.member),
+        serde_json::from_value(json!({
+            "title":"Parent", "objects":[
+                {"id":"a","kind":"artifact","review":f.id,"cover":true,"x":0,"y":0,"w":300,"h":200},
+                {"id":"b","kind":"artifact","review":f.id,"x":350,"y":0,"w":300,"h":200},
+                {"id":"rect","kind":"rect","anchor":"a","x":10,"y":10,"w":30,"h":40},
+                {"id":"connection","kind":"connection","from":"a","to":"b","x":0,"y":0,"w":1,"h":1},
+                {"id":"child","kind":"canvas","board":child.id,"x":700,"y":0,"w":300,"h":200},
+                {"id":"note","kind":"note","text":"Keep","x":0,"y":250,"w":80,"h":80}
+            ]
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let version = boards::snapshot(&mut tx, Some(&f.member), &parent.id)
+        .await
+        .unwrap()
+        .summary
+        .version;
+    // The saved capture remains accessible to the recipient even if its live placement changes.
+    sqlx::query("INSERT INTO board_requests(board_id,id,attempt,sender,recipient,input,objects,reviews) VALUES($1,'captured','attempt','member','member','{}',$2,$3)")
+        .bind(&parent.id).bind(json!([{"review":f.id}]).to_string()).bind(json!([f.id]).to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO board_context(board_id,object_id,reviews,png) VALUES($1,'note',$2,$3)",
+    )
+    .bind(&parent.id)
+    .bind(json!([f.id]).to_string())
+    .bind(vec![0u8])
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (_, public_ticket) =
+        hosted_publication::issue_ticket(f.store.pool(), Uuid::parse_str(&public).unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+    let browser = secret();
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES($1,'owner','browser',$2,unixepoch()+600)")
+        .bind(Uuid::new_v4().to_string()).bind(hosted_auth::credential_digest(&browser)).execute(f.store.pool()).await.unwrap();
+    let browser_principal = f
+        .store
+        .hosted_principal(&browser, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let member = cli(&f.store, "member").await;
+    let review_path = format!("/api/reviews/{}/delete", f.id);
+    let child_path = format!("/api/boards/{}/delete", child.id);
+    for (origin, csrf) in [
+        ("https://app.example.org", "wrong"),
+        (
+            "https://preview.example.org",
+            browser_principal.csrf_token().unwrap(),
+        ),
+    ] {
+        assert_eq!(
+            h.post(&review_path)
+                .header("cookie", format!("__Host-scena-session={browser}"))
+                .header("origin", origin)
+                .header("x-scena-csrf", csrf)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+    }
+    assert_eq!(
+        h.post(&review_path)
+            .header("cookie", format!("__Host-scena-session={browser}"))
+            .header("x-scena-csrf", browser_principal.csrf_token().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    for (path, token, expected) in [
+        (&review_path, member.as_str(), 403),
+        (&review_path, service_token, 403),
+        (&child_path, member.as_str(), 403),
+    ] {
+        let response = h.post(path).bearer_auth(token).send().await.unwrap();
+        assert_eq!(
+            response.status(),
+            expected,
+            "{}",
+            response.text().await.unwrap()
+        );
+    }
+    assert_eq!(
+        h.post(&review_path)
+            .header("cookie", format!("__Host-scena-session={browser}"))
+            .header("origin", "https://app.example.org")
+            .header("x-scena-csrf", browser_principal.csrf_token().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(
+        h.post(&child_path)
+            .bearer_auth(&owner)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    let mut tx = f.store.access_tx().await.unwrap();
+    let remaining = boards::snapshot(&mut tx, Some(&f.member), &parent.id)
+        .await
+        .unwrap();
+    assert_eq!(remaining.summary.version, version + 2);
+    assert_eq!(
+        remaining
+            .objects
+            .iter()
+            .map(|o| o.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["note"]
+    );
+    assert!(remaining.screenshots.is_empty());
+    assert!(
+        boards::requests::list(&mut tx, Some(&f.member), &parent.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(list(&mut tx, &f.owner).await.unwrap().is_empty());
+    assert!(matches!(
+        boards::snapshot(&mut tx, Some(&f.owner), &child.id).await,
+        Err(StoreError::NotFound)
+    ));
+    let preview = url::Url::parse(&preview).unwrap();
+    let proof = preview.query().unwrap().strip_prefix("ticket=").unwrap();
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, &f.rev, proof)
+            .await
+            .is_err()
+    );
+    tx.commit().await.unwrap();
+    assert!(
+        hosted_publication::redeem_ticket(
+            f.store.pool(),
+            Uuid::parse_str(&public).unwrap(),
+            Uuid::parse_str(&public_ticket).unwrap()
+        )
+        .await
+        .unwrap()
+        .is_none()
+    );
+    assert!(f.store.preview(&f.artifact, &f.rev).await.is_err());
 }

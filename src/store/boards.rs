@@ -1,3 +1,4 @@
+pub(crate) mod deletion;
 pub(crate) mod discussions;
 pub(crate) mod requests;
 
@@ -20,6 +21,8 @@ pub(crate) struct Summary {
     pub(crate) version: i64,
     created_at: String,
     updated_at: String,
+    #[sqlx(skip)]
+    pub(crate) can_delete: bool,
 }
 
 #[derive(Serialize)]
@@ -312,19 +315,34 @@ pub(crate) async fn list(
 ) -> Result<Vec<Summary>> {
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
-        Ok(sqlx::query_as(
+        let mut summaries: Vec<Summary> = sqlx::query_as(
             "SELECT b.id,title,version,created_at,updated_at FROM boards b
              JOIN board_grants g ON g.board_id=b.id WHERE g.user_id=$1 ORDER BY updated_at DESC, b.id",
         )
         .bind(&principal.user_id)
-        .fetch_all(conn)
-        .await?)
+        .fetch_all(&mut *conn)
+        .await?;
+        let managed: HashSet<String> =
+            sqlx::query_scalar("SELECT board_id FROM board_grants WHERE user_id=$1 AND manage=1")
+                .bind(&principal.user_id)
+                .fetch_all(conn)
+                .await?
+                .into_iter()
+                .collect();
+        for summary in &mut summaries {
+            summary.can_delete = managed.contains(&summary.id);
+        }
+        Ok(summaries)
     } else {
-        Ok(sqlx::query_as(
+        let mut summaries: Vec<Summary> = sqlx::query_as(
             "SELECT id,title,version,created_at,updated_at FROM boards ORDER BY updated_at DESC,id",
         )
         .fetch_all(conn)
-        .await?)
+        .await?;
+        for summary in &mut summaries {
+            summary.can_delete = true;
+        }
+        Ok(summaries)
     }
 }
 
@@ -365,7 +383,7 @@ pub(crate) async fn create(
         None => None,
     };
     let board = Uuid::new_v4().to_string();
-    let summary = sqlx::query_as(
+    let mut summary: Summary = sqlx::query_as(
         "INSERT INTO boards(id,title,org_id) VALUES($1,$2,$3) RETURNING id,title,version,created_at,updated_at",
     )
     .bind(&board)
@@ -384,6 +402,7 @@ pub(crate) async fn create(
         .await?;
         access::audit(conn, principal, &board, "board_create", &board).await?;
     }
+    summary.can_delete = true;
     if input.objects.is_empty() {
         return Ok(summary);
     }
@@ -568,6 +587,7 @@ pub(crate) struct Cover {
     title: String,
     review: Option<String>,
     revision: Option<String>,
+    can_delete: bool,
 }
 
 pub(crate) async fn cover(
@@ -575,7 +595,7 @@ pub(crate) async fn cover(
     principal: Option<&Principal>,
     id: &str,
 ) -> Result<Cover> {
-    authorize(conn, principal, id).await?;
+    let rights = authorize(conn, principal, id).await?;
     let title = sqlx::query_scalar("SELECT title FROM boards WHERE id=$1")
         .bind(id)
         .fetch_one(&mut *conn)
@@ -605,6 +625,7 @@ pub(crate) async fn cover(
         title,
         review,
         revision,
+        can_delete: principal.is_none() || rights.manage,
     })
 }
 
@@ -614,11 +635,12 @@ pub(crate) async fn snapshot(
     id: &str,
 ) -> Result<Snapshot> {
     let access = authorize(conn, principal, id).await?;
-    let summary: Summary =
+    let mut summary: Summary =
         sqlx::query_as("SELECT id,title,version,created_at,updated_at FROM boards WHERE id=$1")
             .bind(id)
             .fetch_one(&mut *conn)
             .await?;
+    summary.can_delete = principal.is_none() || access.manage;
     let objects = objects(conn, id).await?;
     let visible = visible_objects(conn, principal, &objects).await?;
     let cover_locked = access.role == ArtifactRole::Editor

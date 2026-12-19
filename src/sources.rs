@@ -17,7 +17,15 @@ use tokio::sync::{broadcast, mpsc};
 struct Registration {
     review: String,
     watched_parent: Arc<Mutex<Option<(u64, u64)>>>,
-    reconciled: Arc<tokio::sync::Mutex<bool>>,
+    reconciled: Arc<tokio::sync::Mutex<Reconciliation>>,
+}
+
+#[derive(Default)]
+enum Reconciliation {
+    #[default]
+    Pending,
+    Ready,
+    Removed,
 }
 
 struct DirectoryWatches {
@@ -100,9 +108,18 @@ impl Sources {
             path
         };
         if let Some(registered) = paths.get(&path).cloned() {
-            drop(paths);
-            self.refresh(store, &registered, &path, true).await?;
-            return Ok((registered.review, path));
+            match store.preview_revision(&registered.review).await {
+                Ok(_) => {
+                    self.refresh(store, &registered, &path, true).await?;
+                    return Ok((registered.review, path));
+                }
+                // Recover from a committed deletion whose response was interrupted.
+                Err(crate::store::StoreError::NotFound) => {
+                    *registered.reconciled.lock().await = Reconciliation::Removed;
+                    paths.remove(&path);
+                }
+                Err(error) => return Err(error.into()),
+            }
         }
         let (review, _) = store.register(read(&path).await?).await?;
         let registration = Registration {
@@ -111,10 +128,52 @@ impl Sources {
             reconciled: Default::default(),
         };
         paths.insert(path.clone(), registration.clone());
-        drop(paths);
         // Install the watch, then read again to cover saves during validation.
         self.refresh(store, &registration, &path, true).await?;
         Ok((review, path))
+    }
+
+    pub async fn delete_review(
+        &self,
+        store: &Store,
+        review: &str,
+    ) -> crate::store::hosted_access::AccessResult<Vec<String>> {
+        let mut paths = self.registered.lock().await;
+        let registered = paths
+            .iter()
+            .find(|(_, entry)| entry.review == review)
+            .map(|(path, entry)| (path.clone(), entry.clone()));
+        let mut reconciled = match &registered {
+            Some((_, entry)) => Some(entry.reconciled.lock().await),
+            None => None,
+        };
+        let mut tx = store.access_tx().await?;
+        let affected = crate::store::boards::deletion::delete(
+            &mut tx,
+            None,
+            crate::store::boards::deletion::Resource::Review,
+            review,
+        )
+        .await?;
+        tx.commit().await?;
+        if let Some(state) = reconciled.as_deref_mut() {
+            *state = Reconciliation::Removed;
+        }
+        if let Some((path, _)) = &registered {
+            paths.remove(path);
+            if let Some(parent) = path.parent()
+                && !paths.keys().any(|path| path.parent() == Some(parent))
+            {
+                let mut watches = self.watches.lock().unwrap();
+                if watches.parents.remove(parent).is_some()
+                    && let Some(watcher) = watches.watcher.as_mut()
+                    && let Err(error) = watcher.unwatch(parent)
+                {
+                    eprintln!("Source unwatch: {error}");
+                }
+            }
+        }
+        Ok(affected)
     }
 
     pub async fn restore(&self, registrations: Vec<(String, PathBuf)>) {
@@ -204,12 +263,14 @@ impl Sources {
         force: bool,
     ) -> Result<()> {
         let mut reconciled = registered.reconciled.lock().await;
-        if *reconciled && !force {
-            return Ok(());
+        match *reconciled {
+            Reconciliation::Removed => return Ok(()),
+            Reconciliation::Ready if !force => return Ok(()),
+            _ => (),
         }
         *registered.watched_parent.lock().unwrap() = self.watch(path);
         let changed = match read(path).await {
-            Ok(doc) => store.register(doc).await?.1,
+            Ok(doc) => store.refresh_source(doc, &registered.review).await?,
             Err(error) => {
                 store
                     .status(&registered.review, source_status(path, &error))
@@ -219,7 +280,7 @@ impl Sources {
         if changed {
             let _ = self.updates.send(registered.review.clone());
         }
-        *reconciled = true;
+        *reconciled = Reconciliation::Ready;
         Ok(())
     }
 }
@@ -246,6 +307,64 @@ async fn read(path: &Path) -> Result<portable::Document> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stale_watcher_does_not_recreate_deleted_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&temp.path().join("profile"))
+            .await
+            .unwrap();
+        let path = temp.path().join("artifact.html");
+        std::fs::write(&path, "<p>Original</p>").unwrap();
+        let (sources, _) = Sources::new(broadcast::channel(4).0);
+        let (old, path) = sources.register(&store, path).await.unwrap();
+        let stale = sources.registered.lock().await[&path].clone();
+        let sibling = path.with_file_name("other.html");
+        std::fs::write(&sibling, "<p>Sibling</p>").unwrap();
+        let (other, _) = sources.register(&store, sibling).await.unwrap();
+        let watched = sources
+            .watches
+            .lock()
+            .unwrap()
+            .parents
+            .contains_key(path.parent().unwrap());
+        sources.delete_review(&store, &old).await.unwrap();
+        assert_eq!(
+            sources
+                .watches
+                .lock()
+                .unwrap()
+                .parents
+                .contains_key(path.parent().unwrap()),
+            watched
+        );
+        sources.delete_review(&store, &other).await.unwrap();
+        assert!(
+            !sources
+                .watches
+                .lock()
+                .unwrap()
+                .parents
+                .contains_key(path.parent().unwrap())
+        );
+        std::fs::write(&path, "<p>Updated</p>").unwrap();
+        sources.refresh(&store, &stale, &path, true).await.unwrap();
+        assert!(store.list_reviews().await.unwrap().is_empty());
+        assert!(
+            !sources
+                .watches
+                .lock()
+                .unwrap()
+                .parents
+                .contains_key(path.parent().unwrap())
+        );
+        let (new, _) = sources.register(&store, path.clone()).await.unwrap();
+        assert_ne!(old, new);
+        let revision = store.snapshot(&new).await.unwrap().revision;
+        std::fs::write(&path, "<p>Later save</p>").unwrap();
+        sources.refresh(&store, &stale, &path, true).await.unwrap();
+        assert_eq!(store.snapshot(&new).await.unwrap().revision, revision);
+    }
 
     #[tokio::test]
     async fn restore_serves_retained_bytes_and_tracks_changes_without_a_watcher() {
