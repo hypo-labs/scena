@@ -133,7 +133,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const tiny = labelWidth < actionSize
   const label = inView && labelWidth > 0 ? labelPlacement(visible, viewport, scale, labelLeft, labelWidth, neighbors, frame) : undefined
   const canDelete = !shared && !!review && !!onDelete && (!session || review.capabilities?.manage_access === true)
-  const compact = labelWidth < (canDelete ? 292 : 248)
+  const compact = labelWidth < 248
   const previewLabel = active ? 'Exit preview' : 'Interact with preview'
   const reviewHref = object.review && !shared ? '/reviews/' + encodeURIComponent(object.review) : undefined
   const ready = phase === 'ready'
