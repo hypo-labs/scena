@@ -144,3 +144,71 @@ test('laser pointer is ephemeral and transfers through board presence', async ({
     } finally { await other.close() }
   })
 })
+
+test('admits spotlighted viewers and shares raised hands and slide laser trails', async ({ browser, page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    expect((await request.post(api, { data: { version: board.version, put: [first, second, ...content] } })).ok()).toBeTruthy()
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Present', exact: true }).click()
+    const player = page.getByRole('dialog', { name: 'Frame presentation' })
+    await player.getByText('More', { exact: true }).click()
+    await player.getByRole('button', { name: 'Start live presentation' }).click()
+    await player.getByLabel('Require admission').check()
+    await player.getByLabel('Spotlight presentation').check()
+    const guest = await browser.newPage()
+    try {
+      await guest.goto(origin + '/boards/' + board.id)
+      await guest.getByRole('button', { name: /Join live presentation from/ }).click()
+      const watching = guest.getByRole('dialog', { name: 'Frame presentation' })
+      await expect(watching.getByText('Waiting for the presenter to admit you.')).toBeVisible()
+      await expect(watching.locator('.presentation-fit').getByText('Opening statement')).toHaveCount(0)
+      await player.getByRole('button', { name: 'Admit', exact: true }).click()
+      await expect(watching.locator('.presentation-fit').getByText('Opening statement')).toBeVisible()
+      await player.getByRole('button', { name: 'Next', exact: true }).click()
+      await expect(watching.locator('.presentation-fit').getByText('A revealed note')).toBeVisible()
+      await watching.getByText('More', { exact: true }).click()
+      await watching.getByRole('button', { name: 'Raise hand', exact: true }).click()
+      await expect(player.locator('.frame-raised-hand')).toBeVisible()
+      await watching.getByRole('button', { name: 'Lower hand', exact: true }).click()
+      await expect(player.locator('.frame-raised-hand')).toHaveCount(0)
+      await player.getByText('More', { exact: true }).click()
+      await watching.getByText('More', { exact: true }).click()
+      await page.keyboard.press('k')
+      const box = (await player.locator('.presentation-fit').boundingBox())!
+      await page.mouse.move(box.x + box.width * .35, box.y + box.height * .45)
+      await page.mouse.move(box.x + box.width * .55, box.y + box.height * .55, { steps: 10 })
+      await expect(watching.locator('.canvas-laser-layer circle')).toBeVisible()
+      await expect(watching.locator('.canvas-laser-layer circle')).toHaveCount(0)
+      await player.getByText('More', { exact: true }).click()
+      await player.getByRole('button', { name: 'Remove', exact: true }).click()
+      await expect(watching.getByText('Waiting for the presenter to admit you.')).toBeVisible()
+      await expect(watching.getByText('A revealed note')).toHaveCount(0)
+    } finally { await guest.close() }
+  })
+})
+
+test('frame slides preserve the authored viewport and render interactive HTML thumbnails', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Interactive example',
+      html: '<!doctype html><button onclick="this.textContent=\'Changed\'">Interact</button>',
+    } })
+    expect(published.ok()).toBeTruthy()
+    const { review_id: review } = await published.json()
+    const placement: CanvasObject = { id: 'interactive', kind: 'artifact', review, frame: first.id, x: 140, y: 80, w: 360, h: 240 }
+    expect((await request.post(origin + '/api/boards/' + board.id, { data: { version: board.version, put: [first, placement] } })).ok()).toBeTruthy()
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Present', exact: true }).click()
+    const player = page.getByRole('dialog', { name: 'Frame presentation' })
+    const preview = player.locator('.presentation-fit').frameLocator('iframe')
+    await expect(preview.getByRole('button', { name: 'Interact' })).toBeVisible()
+    expect(await preview.locator('body').evaluate(() => [innerWidth, innerHeight])).toEqual([360, 240])
+    await preview.getByRole('button', { name: 'Interact' }).click()
+    await expect(preview.getByRole('button', { name: 'Changed' })).toBeVisible()
+    await player.getByRole('button', { name: 'Slides', exact: true }).click()
+    const thumbnail = player.locator('.frame-slide-list').frameLocator('iframe')
+    await expect(thumbnail.getByText('Interact')).toBeVisible()
+    await expect(player.locator('.frame-slide-list iframe')).toHaveAttribute('inert', '')
+  })
+})

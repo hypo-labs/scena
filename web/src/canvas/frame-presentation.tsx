@@ -5,13 +5,14 @@ import type { BoardReviewSync } from '../review/board-review-sync'
 import type { Snapshot } from '../review/use-review'
 import { buttonClass } from '../ui/review-controls'
 import { requestId } from '../request-id'
-import type { Board, CanvasObject, Presence, SlidePlayback } from './model'
+import type { Board, CanvasObject, Laser, Point, Presence, SlidePlayback } from './model'
 import { FrameSlide } from './frame-slide'
 import { orderedSlides, revealSteps, slideContents, slideTitle } from './slide-model'
 import { personName } from './marks'
 import { shareHeaders } from './share'
 import QRCode from 'qrcode'
 import { cloneLayout, SlideTemplates } from './slide-templates'
+import { LaserLayer, useLaser } from './laser'
 import { openSlideCapture, rasterizeSlide, writePdf, writePowerPoint } from './slide-export'
 import './presentation.css'
 import './frame-presentation.css'
@@ -28,6 +29,10 @@ type Props = {
   onReaction: (reaction: Presence['reaction']) => void
   participants: Presence[]
   presenceId: string
+  initialFollow?: string
+  onJoin: (target?: string) => void
+  onHand: (raised: boolean) => void
+  onLaser: (laser?: Laser, point?: Point) => void
 }
 
 function privateNotes(board: Board, session?: Session) {
@@ -36,7 +41,11 @@ function privateNotes(board: Board, session?: Session) {
 
 function useNotes(key: string) {
   const [notes, setNotes] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, string> }
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '{}')
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ?
+        Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : {}
+    }
     catch { return {} }
   })
   function save(id: string, text: string) {
@@ -48,7 +57,7 @@ function useNotes(key: string) {
 }
 
 export function FramePresentation(props: Props) {
-  const { board, initial, reads, session, onExit, onSnapshot, onUpdate, onPlayback, onReaction, participants, presenceId } = props
+  const { board, initial, reads, session, onExit, onSnapshot, onUpdate, onPlayback, onReaction, participants, presenceId, initialFollow, onJoin, onHand, onLaser } = props
   const editor = board.role === 'editor'
   const allSlides = orderedSlides(board.objects, true)
   const slides = orderedSlides(board.objects)
@@ -69,6 +78,11 @@ export function FramePresentation(props: Props) {
   const [autoplay, setAutoplay] = useState(false)
   const [interval, setIntervalSeconds] = useState(5)
   const [broadcast, setBroadcast] = useState(false)
+  const [admission, setAdmission] = useState(false)
+  const [admitted, setAdmitted] = useState<string[]>([])
+  const [spotlight, setSpotlight] = useState(false)
+  const [handRaised, setHandRaised] = useState(false)
+  const [laserActive, setLaserActive] = useState(false)
   const [pair, setPair] = useState<{ key: string, id: string }>()
   const pairKey = pair?.key
   const [pairQr, setPairQr] = useState('')
@@ -83,7 +97,7 @@ export function FramePresentation(props: Props) {
     }).catch(() => {})
     return () => { active = false }
   }, [pairLink])
-  const [follow, setFollow] = useState<string>()
+  const [follow, setFollow] = useState<string | undefined>(initialFollow)
   const [printing, setPrinting] = useState(false)
   const [exporting, setExporting] = useState<string>()
   const [exportError, setExportError] = useState('')
@@ -107,7 +121,25 @@ export function FramePresentation(props: Props) {
   const stepIndex = steps.filter(item => item <= step).length
   const finalStep = steps.at(-1) ?? 0
   const person = participants.find(person => person.session === follow && person.presentation)
-  const remote = !!person
+  const waiting = !!person?.presentation?.admission && !person.presentation.admitted?.includes(presenceId)
+  const remote = !!person && !waiting
+  const navigationLocked = !!person
+  const scale = frame ? Math.min(size.width / frame.w, size.height / frame.h) : 0
+  const laserCamera = frame && scale > 0 ? {
+    x: frame.x - (size.width - frame.w * scale) / (2 * scale),
+    y: frame.y - (size.height - frame.h * scale) / (2 * scale), zoom: scale,
+  } : undefined
+  const laser = useLaser(laserActive && !printing && !exporting && !waiting && !!laserCamera, onLaser)
+  const join = useEffectEvent(onJoin)
+  const hand = useEffectEvent(onHand)
+  useEffect(() => {
+    join(follow)
+    return () => join()
+  }, [follow])
+  useEffect(() => {
+    hand(handRaised)
+    return () => hand(false)
+  }, [handRaised])
 
   function jump(id: string, step = 0) {
     setCurrent(id)
@@ -128,13 +160,13 @@ export function FramePresentation(props: Props) {
   }
   const playback = useEffectEvent(onPlayback)
   useEffect(() => {
-    playback(broadcast && editor && frame ? { frame: frame.id, step, pair_key: pairKey, pair_id: pair?.id } : undefined)
+    playback(broadcast && editor && frame ? { frame: frame.id, step, pair_key: pairKey, pair_id: pair?.id, admission: admission || undefined, admitted: admission ? admitted : undefined, spotlight: spotlight || undefined } : undefined)
     return () => playback()
-  }, [broadcast, editor, frame?.id, step, pairKey, pair?.id])
+  }, [broadcast, editor, frame?.id, step, pairKey, pair?.id, admission, admitted, spotlight])
   useEffect(() => {
     if (follow && !person) setFollow(undefined)
-    if (person?.presentation) jump(person.presentation.frame, person.presentation.step)
-  }, [follow, person?.presentation?.frame, person?.presentation?.step])
+    if (person?.presentation && !waiting) jump(person.presentation.frame, person.presentation.step)
+  }, [follow, person?.presentation?.frame, person?.presentation?.step, waiting])
   const control = useEffectEvent((action: 'next' | 'back' | 'restart') => {
     if (action === 'next') next()
     else if (action === 'back') back()
@@ -151,10 +183,10 @@ export function FramePresentation(props: Props) {
   }, [participants, broadcast, pairKey, editor, presenceId])
   const advance = useEffectEvent(next)
   useEffect(() => {
-    if (!autoplay || remote) return
+    if (!autoplay || remote || waiting) return
     const timeout = window.setTimeout(advance, interval * 1000)
     return () => window.clearTimeout(timeout)
-  }, [autoplay, remote, index, step, interval])
+  }, [autoplay, remote, waiting, index, step, interval])
   useEffect(() => {
     const next = participants.flatMap(person => {
       const reaction = person.reaction
@@ -296,7 +328,7 @@ export function FramePresentation(props: Props) {
     setExportError('')
     const controller = new AbortController()
     exportAbort.current = controller
-    const needsCapture = slides.some(slide => slideContents(slide, board.objects).some(item => item.kind === 'artifact'))
+    const needsCapture = slides.some(slide => slideContents(slide, board.objects).some(item => item.kind === 'artifact' || item.kind === 'embed'))
     let capture: Awaited<ReturnType<typeof openSlideCapture>> | undefined
     try {
       if (needsCapture) capture = await openSlideCapture()
@@ -338,8 +370,9 @@ export function FramePresentation(props: Props) {
     onKeyDown={event => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
         event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return
-      if (event.key.toLowerCase() === 'h') { event.preventDefault(); toggleHidden() }
-      else if (!remote && ['ArrowRight', 'PageDown', 'ArrowLeft', 'PageUp', 'Home', 'End'].includes(event.key)) {
+      if (event.key.toLowerCase() === 'k') { event.preventDefault(); setLaserActive(value => !value) }
+      else if (event.key.toLowerCase() === 'h') { event.preventDefault(); toggleHidden() }
+      else if (!navigationLocked && ['ArrowRight', 'PageDown', 'ArrowLeft', 'PageUp', 'Home', 'End'].includes(event.key)) {
         if (event.target instanceof Element && event.target.closest('.frame-slide-list')) return
         event.preventDefault()
         if (event.key === 'Home' && slides[0]) jump(slides[0].id)
@@ -364,7 +397,7 @@ export function FramePresentation(props: Props) {
         <ol className="frame-slide-list">
           {allSlides.map((item, at) => <li key={item.id}>
             <button type="button" data-current={item.id === frame?.id || undefined} data-selected={selectedSlides.includes(item.id) || undefined}
-              disabled={remote} draggable={editor && !remote}
+              disabled={navigationLocked} draggable={editor && !navigationLocked}
               onDragStart={event => {
                 draggingSlides.current = selectedSlides.includes(item.id) ? selectedSlides : [item.id]
                 event.dataTransfer.effectAllowed = 'move'
@@ -389,7 +422,7 @@ export function FramePresentation(props: Props) {
                   setSelectedSlides(allSlides.slice(Math.min(at, from < 0 ? at : from), Math.max(at, from) + 1).map(item => item.id))
                 } else { setSelectedSlides([item.id]); if (!item.slide_skip) jump(item.id) }
               }}>
-              <FrameSlide board={board} frame={item} step={512} size={{ width: 156, height: 88 }} reads={reads} thumbnail onExit={onExit} onSnapshot={onSnapshot} />
+              <FrameSlide board={board} frame={item} step={512} size={{ width: 156, height: 88 }} reads={reads} session={session} thumbnail onExit={onExit} onSnapshot={onSnapshot} />
               <span>{at + 1}. {slideTitle(item)} {item.slide_skip && <EyeOff size={14} aria-label="Skipped" />}</span>
             </button>
           </li>)}
@@ -400,14 +433,19 @@ export function FramePresentation(props: Props) {
           const start = touch.current
           touch.current = undefined
           const point = event.changedTouches[0]
-          if (!remote && start && point && Math.abs(point.clientX - start.x) > 70 && Math.abs(point.clientY - start.y) < 45) {
+          if (!navigationLocked && start && point && Math.abs(point.clientX - start.x) > 70 && Math.abs(point.clientY - start.y) < 45) {
             if (point.clientX < start.x) next()
             else back()
           }
         }}>
-        <div className="presentation-fit" ref={stage}>
-          {frame ? <FrameSlide board={board} frame={frame} step={step} size={size} reads={reads} session={session}
+        <div className="presentation-fit" ref={stage} data-laser={laserActive || undefined}
+          onPointerDown={event => { if (laserCamera && event.button === 0) laser.point(event, laserCamera) }}
+          onPointerMove={event => { if (laserCamera) laser.point(event, laserCamera) }}>
+          {waiting ? <p>Waiting for admission</p> : frame ? <FrameSlide board={board} frame={frame} step={step} size={size} reads={reads} session={session}
             onExit={dismiss} onSnapshot={onSnapshot} /> : <p>All slides are skipped. Include a slide to start presenting.</p>}
+          {laserCamera && !waiting && !exporting && <LaserLayer local={laser.laser} collaborators={participants} camera={laserCamera} />}
+          {waiting && <div className="frame-session-notice" role="status">Waiting for the presenter to admit you.<button className={buttonClass} onClick={() => setFollow(undefined)}>Cancel</button></div>}
+          {remote && !hidden && <div className="frame-session-notice">Following {personName(person)}<button className={buttonClass} onClick={() => setFollow(undefined)}>Stop</button></div>}
         </div>
         {reactionLog.length > 0 && <aside className="frame-reactions" aria-live="polite">{reactionLog.map(reaction =>
           <span key={reaction.id}>{reaction.name} {reaction.kind === 'hand' ? 'raised a hand' : reaction.kind === 'like' ? 'liked this slide' : 'applauded'}</span>)}</aside>}
@@ -438,14 +476,14 @@ export function FramePresentation(props: Props) {
           <button ref={exit} className={buttonClass + ' presentation-exit'} onClick={onExit} aria-label="Exit presentation"><X /><span>Exit</span></button>
           <button className={buttonClass} aria-label="Slides" aria-pressed={organizing} onClick={() => setOrganizing(value => !value)}><List /></button>
           <span className="presentation-divider" />
-          <button className={buttonClass} aria-label="Back" disabled={remote || !stepIndex && index <= 0} onClick={back}><ChevronLeft /></button>
-          <select aria-label="Jump to slide" value={frame?.id ?? ''} disabled={remote} onChange={event => jump(event.target.value)}>
+          <button className={buttonClass} aria-label="Back" disabled={navigationLocked || !stepIndex && index <= 0} onClick={back}><ChevronLeft /></button>
+          <select aria-label="Jump to slide" value={frame?.id ?? ''} disabled={navigationLocked} onChange={event => jump(event.target.value)}>
             {slides.map((item, at) => <option value={item.id} key={item.id}>{at + 1} / {slides.length} · {slideTitle(item)}</option>)}
           </select>
-          <button className={buttonClass} aria-label="Next" disabled={remote || !frame || index === slides.length - 1 && step >= finalStep} onClick={next}><ChevronRight /></button>
+          <button className={buttonClass} aria-label="Next" disabled={navigationLocked || !frame || index === slides.length - 1 && step >= finalStep} onClick={next}><ChevronRight /></button>
           {steps.length > 0 && <span className="frame-step" title="Reveal step">{stepIndex}/{steps.length}</span>}
-          <button className={buttonClass} aria-label="Restart presentation" title="Restart presentation" disabled={remote} onClick={() => initialFrame && jump(initialFrame.id)}><RotateCcw /></button>
-          <button className={buttonClass} aria-label={autoplay ? 'Pause autoplay' : 'Start autoplay'} title={autoplay ? 'Pause autoplay' : 'Start autoplay'} disabled={remote} onClick={() => setAutoplay(value => !value)}>{autoplay ? <Pause /> : <Play />}</button>
+          <button className={buttonClass} aria-label="Restart presentation" title="Restart presentation" disabled={navigationLocked} onClick={() => initialFrame && jump(initialFrame.id)}><RotateCcw /></button>
+          <button className={buttonClass} aria-label={autoplay ? 'Pause autoplay' : 'Start autoplay'} title={autoplay ? 'Pause autoplay' : 'Start autoplay'} disabled={navigationLocked} onClick={() => setAutoplay(value => !value)}>{autoplay ? <Pause /> : <Play />}</button>
           <button className={buttonClass} disabled={!document.fullscreenEnabled} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize /> : <Maximize />}</button>
           <button className={buttonClass} aria-label="Hide controls" title="Hide controls (H)" onClick={toggleHidden}><Eye /></button>
           {editor && <button className={buttonClass} aria-label="Presenter notes" title="Presenter notes" aria-pressed={notesOpen} onClick={() => { setEditReveals(false); setTemplatesOpen(false); setNotesOpen(value => !value) }}><ClipboardList /></button>}
@@ -453,7 +491,21 @@ export function FramePresentation(props: Props) {
             <div className="frame-options-panel">
               <label>Autoplay seconds <input type="number" min={1} max={120} value={interval} onChange={event => setIntervalSeconds(Math.max(1, Math.min(120, Number(event.target.value) || 1)))} /></label>
               {editor && <button className={buttonClass} onClick={() => { setNotesOpen(false); setTemplatesOpen(false); setEditReveals(value => !value) }}>Edit reveal steps</button>}
-              {editor && <button className={buttonClass} aria-pressed={broadcast} disabled={remote} onClick={() => { setBroadcast(value => !value); setPair(undefined) }}>{broadcast ? 'End live presentation' : 'Start live presentation'}</button>}
+              {editor && <button className={buttonClass} aria-pressed={broadcast} disabled={navigationLocked} onClick={() => { setBroadcast(value => !value); setPair(undefined); setAdmission(false); setAdmitted([]); setSpotlight(false) }}>{broadcast ? 'End live presentation' : 'Start live presentation'}</button>}
+              {editor && broadcast && <>
+                <label className="frame-download-preference"><input type="checkbox" checked={admission} onChange={event => {
+                  setAdmission(event.target.checked)
+                  setAdmitted([])
+                }} />Require admission</label>
+                <label className="frame-download-preference"><input type="checkbox" checked={spotlight} onChange={event => setSpotlight(event.target.checked)} />Spotlight presentation</label>
+                {admission && participants.filter(person => person.presentation_request === presenceId).map(person =>
+                  <div className="frame-admission-row" key={person.session}><span>{personName(person)}</span>
+                    <button className={buttonClass} onClick={() => setAdmitted(previous =>
+                      previous.includes(person.session) ? previous.filter(id => id !== person.session) : [...previous.filter(id => participants.some(item => item.session === id)), person.session])}>
+                      {admitted.includes(person.session) ? 'Remove' : 'Admit'}
+                    </button></div>)}
+                {participants.filter(person => person.hand_raised).map(person => <span key={person.session} className="frame-raised-hand"><Hand size={15} />{personName(person)}</span>)}
+              </>}
               {editor && broadcast && <button className={buttonClass} onClick={() => setPair(value => value ? undefined : { key: requestId(), id: requestId() })}>{pairKey ? 'Disconnect phone remote' : 'Pair phone remote'}</button>}
               {pairLink && <div className="frame-pair">{pairQr && <img src={pairQr} alt="QR code to pair a phone remote" />}
                 <span>Open on a phone with board access.</span><input aria-label="Pairing link" readOnly value={pairLink} onFocus={event => event.currentTarget.select()} />
@@ -469,9 +521,10 @@ export function FramePresentation(props: Props) {
               <label>Follow live presenter <select value={follow ?? ''} disabled={broadcast} onChange={event => { setFollow(event.target.value || undefined); setAutoplay(false) }}>
                 <option value="">Off</option>{participants.filter(person => person.presentation).map(person => <option key={person.session} value={person.session}>{personName(person)}</option>)}
               </select></label>
+              <button className={buttonClass} aria-pressed={laserActive} title="Laser pointer (K)" onClick={() => setLaserActive(value => !value)}>{laserActive ? 'Turn off laser pointer' : 'Laser pointer'}</button>
               <div className="frame-organizer-actions">
                 <button className={buttonClass} title="Like slide" aria-label="Like slide" onClick={() => onReaction({ id: requestId(), kind: 'like' })}><ThumbsUp /></button>
-                <button className={buttonClass} title="Raise hand" aria-label="Raise hand" onClick={() => onReaction({ id: requestId(), kind: 'hand' })}><Hand /></button>
+                <button className={buttonClass} title={handRaised ? 'Lower hand' : 'Raise hand'} aria-label={handRaised ? 'Lower hand' : 'Raise hand'} aria-pressed={handRaised} onClick={() => { if (!handRaised) onReaction({ id: requestId(), kind: 'hand' }); setHandRaised(value => !value) }}><Hand /></button>
                 <button className={buttonClass} onClick={() => onReaction({ id: requestId(), kind: 'applause' })}>Applaud</button>
               </div>
               {editor && <label className="frame-download-preference"><input type="checkbox" checked={!downloadRestricted} onChange={event =>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../access/hosted-api'
 import type { BoardReviewSync } from '../review/board-review-sync'
 import type { Snapshot } from '../review/use-review'
@@ -31,6 +31,14 @@ const fresh = () => false
 // Frame content uses the same geometry, ink, text, image and isolated preview
 // components as the editor. The frame itself is the viewport and clip boundary.
 export function FrameSlide({ board, frame, step, size, reads, session, onSnapshot, onExit, thumbnail, active = true }: FrameContentProps) {
+  const slide = useRef<HTMLDivElement>(null)
+  const [thumbnailVisible, setThumbnailVisible] = useState(false)
+  useEffect(() => {
+    if (!thumbnail || !slide.current) return
+    const observer = new IntersectionObserver(([entry]) => setThumbnailVisible(!!entry?.isIntersecting))
+    observer.observe(slide.current)
+    return () => observer.disconnect()
+  }, [thumbnail])
   const byId = useMemo(() => new Map(board.objects.map(object => [object.id, object])), [board.objects])
   const objects = visibleSlideContents(frame, board.objects, step)
   const layers = useLayers(objects)
@@ -40,7 +48,7 @@ export function FrameSlide({ board, frame, step, size, reads, session, onSnapsho
   const loadingImages = images.some(object => imageReady(object) === undefined)
   const failedImages = images.some(object => imageReady(object) === false)
   const scale = Math.max(0, Math.min(size.width / frame.w, size.height / frame.h))
-  return <div className="presentation-screen frame-slide" data-slide={frame.id} data-slide-loading={loadingImages || undefined} data-slide-failed={failedImages || undefined}
+  return <div ref={slide} className="presentation-screen frame-slide" data-slide={frame.id} data-slide-loading={loadingImages || undefined} data-slide-failed={failedImages || undefined}
     style={{ width: frame.w * scale, height: frame.h * scale }}>
     <div className="presentation-viewport" style={{ width: frame.w, height: frame.h, transform: 'scale(' + scale + ')' }}>
       <LayerProvider value={layers}><div className="canvas-world" data-layered={!!layers || undefined} style={{ transform: `translate(${-frame.x}px, ${-frame.y}px)` }}>
@@ -52,8 +60,8 @@ export function FrameSlide({ board, frame, step, size, reads, session, onSnapsho
         {objects.filter(object => object.kind === 'artifact' || object.kind === 'canvas').map(object => {
           const bounds = worldBounds(object, byId)
           return <div key={object.id} className="frame-slide-artifact" style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h }}>
-            {object.kind === 'artifact' && !thumbnail ? <PlayerPreview object={object} boardId={board.id}
-              reads={reads} size={{ width: bounds.w, height: bounds.h }} active={active} session={session}
+            {object.kind === 'artifact' && (!thumbnail || thumbnailVisible) ? <PlayerPreview object={object} boardId={board.id}
+              reads={reads} size={{ width: bounds.w, height: bounds.h }} active={active} session={session} thumbnail={thumbnail}
               onNavigate={nothing} onExit={onExit} onSnapshot={onSnapshot} /> :
               <div className="frame-slide-artifact-label">{object.text || (object.kind === 'canvas' ? 'Canvas' : 'HTML artifact')}</div>}
           </div>

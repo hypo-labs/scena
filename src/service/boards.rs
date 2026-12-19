@@ -555,6 +555,10 @@ struct Presence {
     #[serde(skip_serializing_if = "Option::is_none")]
     controller: Option<Controller>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    presentation_request: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hand_raised: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     reaction: Option<Reaction>,
     #[serde(skip_serializing_if = "Option::is_none")]
     busy: Option<bool>,
@@ -591,6 +595,12 @@ struct SlidePlayback {
     pair_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pair_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    admission: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    admitted: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spotlight: Option<bool>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -661,6 +671,10 @@ impl Presence {
             && self.presentation.as_ref().is_none_or(|slide| {
                 db::identifier(&slide.frame)
                     && slide.step <= 512
+                    && slide.admitted.as_ref().is_none_or(|ids| {
+                        ids.len() <= MAX_SESSIONS_PER_BOARD
+                            && ids.iter().all(|id| db::identifier(id))
+                    })
                     && slide.pair_key.is_some() == slide.pair_id.is_some()
                     && slide.pair_id.as_ref().is_none_or(|id| db::identifier(id))
                     && slide
@@ -668,6 +682,10 @@ impl Presence {
                         .as_ref()
                         .is_none_or(|key| uuid::Uuid::parse_str(key).is_ok())
             })
+            && self
+                .presentation_request
+                .as_ref()
+                .is_none_or(|id| db::identifier(id))
             && self.controller.as_ref().is_none_or(|controller| {
                 db::identifier(&controller.id)
                     && db::identifier(&controller.target)
@@ -911,7 +929,19 @@ impl BoardServer {
                 Some((person.session.clone(), key.clone()))
             })
             .collect();
+        let presenters: HashSet<_> = presence
+            .iter()
+            .filter(|person| person.presentation.is_some())
+            .map(|person| person.session.clone())
+            .collect();
         for person in &mut presence {
+            if person
+                .presentation_request
+                .as_ref()
+                .is_some_and(|id| !presenters.contains(id))
+            {
+                person.presentation_request = None;
+            }
             if person
                 .controller
                 .as_ref()

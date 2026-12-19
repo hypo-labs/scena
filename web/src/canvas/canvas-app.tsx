@@ -130,6 +130,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const [focus, setFocus] = useState<string>()
   const [presentation, setPresentation] = useState<string>()
   const [framePresentation, setFramePresentation] = useState(false)
+  const [followPresenter, setFollowPresenter] = useState<string>()
   const [pairing, setPairing] = useState<Pairing | undefined>(() => {
     const target = params.get('remote')
     const key = location.hash.slice(1)
@@ -160,6 +161,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const pointer = useRef<Point>(undefined)
   const laserState = useRef<Laser>(undefined)
   const playbackState = useRef<SlidePlayback>(undefined)
+  const joinState = useRef<string>(undefined)
+  const handState = useRef<boolean>(undefined)
   const commandState = useRef<SlideCommand>(undefined)
   const commandTimer = useRef(0)
   const reactionState = useRef<Presence['reaction']>(undefined)
@@ -169,6 +172,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const focused = focus && focus === openPreview && sourceMap.has(focus)
   const selected = selection.filter(id => sourceMap.has(id))
   const collaborators = board ? sync.participants : []
+  const spotlightPresenter = collaborators.find(person => person.presentation?.spotlight)
   const followed = collaborators.find(person => person.session === follow)
   const followingView = followed && viewFor(followed, sourceMap, size.w, size.h)
   const view = followingView ?? camera
@@ -198,7 +202,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   function announce() {
     if (capture) return
     sync.announce({ name, x: pointer.current?.x, y: pointer.current?.y,
-      selection: selected, camera: view, laser: laserState.current, presentation: playbackState.current, controller: commandState.current, reaction: reactionState.current, activity: openPreview && sourceMap.has(openPreview) ? 'Previewing an artifact' : undefined })
+      selection: selected, camera: view, laser: laserState.current, presentation: playbackState.current, controller: commandState.current, presentation_request: joinState.current, hand_raised: handState.current, reaction: reactionState.current, activity: openPreview && sourceMap.has(openPreview) ? 'Previewing an artifact' : undefined })
   }
 
   function setCursor(point?: Point) {
@@ -206,11 +210,20 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     announce()
   }
 
-  const laser = useLaser(!capture && !presentation && activeTool === 'laser', (trail, position) => {
+  function updateLaser(trail?: Laser, position?: Point) {
     laserState.current = trail
     if (position) pointer.current = position
     announce()
-  })
+  }
+  const laser = useLaser(!capture && !presentation && activeTool === 'laser', updateLaser)
+  function requestJoin(target?: string) {
+    joinState.current = target
+    announce()
+  }
+  function raiseHand(raised: boolean) {
+    handState.current = raised || undefined
+    announce()
+  }
   function updatePlayback(playback?: SlidePlayback) {
     playbackState.current = playback
     announce()
@@ -432,6 +445,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     const initial = selectedFrame && selectedFrame.kind === 'artifact' ? selectedArtifact :
       frame && !frame.slide_skip && !frame.slide_template ? frame.id : orderedSlides(source)[0]?.id ?? orderedSlides(source, true)[0]?.id ?? presentationGraph(source).start
     if (!initial) return
+    setFollowPresenter(undefined)
     setFramePresentation(sourceMap.get(initial)?.kind === 'frame')
     setPresentation(initial)
     setSpace(false)
@@ -467,6 +481,10 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }, [board])
 
   function exitPresentation() {
+    setFollowPresenter(undefined)
+    requestJoin()
+    raiseHand(false)
+    updateLaser()
     setPresentation(undefined)
     requestAnimationFrame(() => {
       if (presentButton.current?.getClientRects().length) presentButton.current.focus({ preventScroll: true })
@@ -1290,6 +1308,14 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
       <Participants people={collaborators} width={size.w} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
+        {spotlightPresenter?.presentation && <button className={buttonClass + ' canvas-primary'} type="button"
+          aria-label={'Join live presentation from ' + personName(spotlightPresenter)}
+          title={'Join live presentation from ' + personName(spotlightPresenter)} onClick={() => {
+            setFollowPresenter(spotlightPresenter.session)
+            setFramePresentation(true)
+            setPresentation(spotlightPresenter.presentation!.frame)
+            gestures.reset()
+          }}><Play /><span>Join live</span></button>}
         <div ref={setActionSlot} className="contents" />
         {(!!artifacts.length || source.some(object => object.kind === 'frame' && !object.slide_template)) && <button ref={presentButton} type="button" className={buttonClass + ' canvas-primary'} data-ui
           aria-label="Present" title="Present" onClick={startPresentation}><Play aria-hidden="true" /><span>Present</span></button>}
@@ -1662,7 +1688,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     {pairing && board && <PresentationRemote board={board} people={collaborators} pairing={pairing} send={sendRemoteCommand} close={() => setPairing(undefined)} />}
     {presentation && board && (framePresentation
       ? <FramePresentation board={viewOnly ? { ...board, role: 'viewer' } : board} initial={presentation} reads={reviewReads} session={session}
-        presenceId={sync.presenceId} participants={collaborators} onUpdate={sync.update} onPlayback={updatePlayback} onReaction={updateReaction}
+        presenceId={sync.presenceId} participants={collaborators} onUpdate={put => { if (canEdit) sync.update(put) }} initialFollow={followPresenter}
+        onJoin={requestJoin} onHand={raiseHand} onLaser={updateLaser} onPlayback={updatePlayback} onReaction={updateReaction}
         onExit={exitPresentation} onSnapshot={onSnapshot} />
       : <Presentation board={board} initial={presentation} reads={reviewReads}
         snapshots={reviewSnapshots} session={session} onExit={exitPresentation} onSnapshot={onSnapshot} />)}

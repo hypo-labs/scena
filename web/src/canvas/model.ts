@@ -75,7 +75,7 @@ export type CanvasObject = Bounds & {
   link?: string
 }
 export type Laser = { id: string, points: [number, number, number][] }
-export type SlidePlayback = { frame: string, step: number, pair_key?: string, pair_id?: string }
+export type SlidePlayback = { frame: string, step: number, pair_key?: string, pair_id?: string, admission?: boolean, admitted?: string[], spotlight?: boolean }
 export type SlideCommand = { id: string, target: string, pair_key?: string, action: 'next' | 'back' | 'restart' }
 export type Presence = {
   session: string
@@ -93,6 +93,8 @@ export type Presence = {
   laser?: Laser
   presentation?: SlidePlayback
   controller?: SlideCommand
+  presentation_request?: string
+  hand_raised?: boolean
   reaction?: { id: string, kind: "applause" | "hand" | "like" }
 }
 export type Board = {
@@ -244,8 +246,14 @@ export function validPresence(value: unknown): value is Presence {
       Array.isArray(value.laser.points) && value.laser.points.length <= 128 &&
       value.laser.points.every(point => Array.isArray(point) && point.length === 3 && point.every(finite))) &&
     (value.presentation === undefined || isRecord(value.presentation) && typeof value.presentation.frame === 'string' &&
+      (value.presentation.admission === undefined || typeof value.presentation.admission === 'boolean') &&
+      (value.presentation.admitted === undefined || Array.isArray(value.presentation.admitted) && value.presentation.admitted.length <= 64 &&
+        value.presentation.admitted.every(id => typeof id === 'string')) &&
+      (value.presentation.spotlight === undefined || typeof value.presentation.spotlight === 'boolean') &&
       (value.presentation.pair_id === undefined || typeof value.presentation.pair_id === 'string') &&
       Number.isInteger(value.presentation.step) && Number(value.presentation.step) >= 0 && Number(value.presentation.step) <= 512) &&
+    (value.presentation_request === undefined || typeof value.presentation_request === 'string') &&
+    (value.hand_raised === undefined || typeof value.hand_raised === 'boolean') &&
     (value.controller === undefined || isRecord(value.controller) && typeof value.controller.id === 'string' &&
       typeof value.controller.target === 'string' && ['next', 'back', 'restart'].includes(String(value.controller.action))) &&
     (value.reaction === undefined || isRecord(value.reaction) && typeof value.reaction.id === 'string' &&
