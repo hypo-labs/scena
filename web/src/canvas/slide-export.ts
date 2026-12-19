@@ -84,17 +84,42 @@ export async function openSlideCapture() {
     return {
       close,
       async capture(element: HTMLElement) {
-        if (track.readyState !== 'live' || track.getCaptureHandle?.()?.handle !== handle) {
-          throw new Error('Tab capture ended. Try exporting again.')
+        function requireCurrentTab() {
+          if (track.readyState !== 'live' || track.muted || track.getCaptureHandle?.()?.handle !== handle) {
+            throw new Error('Tab capture ended. Try exporting again.')
+          }
         }
-        // Wait for a fresh compositor frame after the slide changes.
-        await new Promise<void>(resolve => {
-          let completed = false
-          const finish = () => { if (!completed) { completed = true; resolve() } }
-          video.requestVideoFrameCallback(finish)
-          window.setTimeout(finish, 400)
-        })
+        requireCurrentTab()
+        // A small compositor change outside the slide ensures a static page
+        // produces a fresh frame. Never substitute an older frame on timeout.
+        const stage = element.closest('.frame-export-stage')
+        if (!stage || !element.isConnected) throw Error('The export slide is no longer visible.')
+        const marker = document.createElement('span')
+        marker.setAttribute('aria-hidden', 'true')
+        marker.className = 'frame-capture-marker'
+        const requestedAt = performance.now()
+        try {
+          await new Promise<void>((resolve, reject) => {
+            let callback = 0
+            const timer = window.setTimeout(() => {
+              video.cancelVideoFrameCallback(callback)
+              reject(Error('The tab did not supply a fresh frame. Try exporting again.'))
+            }, 2500)
+            function check(_now: number, metadata: VideoFrameCallbackMetadata) {
+              if (metadata.presentationTime < requestedAt) { callback = video.requestVideoFrameCallback(check); return }
+              window.clearTimeout(timer)
+              resolve()
+            }
+            callback = video.requestVideoFrameCallback(check)
+            stage.append(marker)
+          })
+          requireCurrentTab()
+          if (!element.isConnected || !stage.isConnected) throw Error('The export slide is no longer visible.')
+        } finally { marker.remove() }
         const bounds = element.getBoundingClientRect()
+        if (bounds.width <= 0 || bounds.height <= 0 || bounds.left < 0 || bounds.top < 0 || bounds.right > window.innerWidth + .5 || bounds.bottom > window.innerHeight + .5 || !video.videoWidth || !video.videoHeight) {
+          throw Error('The export slide is outside the captured viewport.')
+        }
         const scaleX = video.videoWidth / window.innerWidth
         const scaleY = video.videoHeight / window.innerHeight
         const canvas = document.createElement('canvas')

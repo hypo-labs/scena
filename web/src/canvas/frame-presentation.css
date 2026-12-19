@@ -78,3 +78,5 @@
 .frame-session-notice { position: absolute; top: 10px; left: 50%; max-width: 90%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; z-index: 20; padding: 6px 10px; background: var(--margin-panel); color: var(--margin-text); border: 1px solid var(--margin-border); border-radius: var(--radius-control); font-size: .8rem; }
 .frame-admission-row, .frame-raised-hand { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: .8rem; }
 .frame-raised-hand { justify-content: start; color: var(--margin-muted); }
+
+.frame-capture-marker { position: absolute; inset: 1px auto auto 1px; width: 3px; height: 3px; pointer-events: none; background: #b84a2c; }
