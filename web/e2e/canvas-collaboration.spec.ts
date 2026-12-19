@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { chooseTool, withBoard } from './canvas-fixture'
+import { chooseThreads, chooseTool, withBoard } from './canvas-fixture'
 
 test('follows an agent selection and sends shared selection and area comments', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
@@ -256,6 +256,7 @@ test('supports constrained shapes, styles, keyboard nudge and alignment', async 
     await expect.poll(snapshot).toMatchObject([{ kind: 'diamond', w: 140, h: 140, filled: true, dashed: true, stroke: 5 }])
     const [initial] = await snapshot()
     await tool('Select').click()
+    await page.getByRole('main', { name: 'Canvas workspace' }).focus()
     await page.keyboard.press('Shift+ArrowRight')
     await expect.poll(async () => (await snapshot())[0].x).toBe(initial.x + 10)
     await page.keyboard.press('Control+d')
@@ -427,7 +428,7 @@ test('switches canvas panels without covering the picker or losing an inbox sear
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.goto(origin + '/boards/' + board.id)
     const button = (name: string) => page.getByRole('button', { name, exact: true })
-    await button('Threads').click()
+    await chooseThreads(page)
     const search = page.getByRole('searchbox', { name: 'Search threads' })
     await search.fill('Layout')
     await button('Add artifact').click()

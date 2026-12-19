@@ -54,3 +54,14 @@ export async function chooseTool(page: import('@playwright/test').Page, label: s
   await (await trigger.isVisible() ? trigger : dock.getByRole('button', { name: 'Insert', exact: true })).click()
   await page.getByRole('button', { name: label, exact: true }).click()
 }
+
+export async function openMore(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'More tools', exact: true }).click()
+  return page.getByRole('dialog', { name: 'More tools', exact: true })
+}
+
+export async function chooseThreads(page: import('@playwright/test').Page) {
+  const direct = page.getByRole('button', { name: 'Threads', exact: true })
+  if (!(await direct.isVisible())) await openMore(page)
+  await direct.click()
+}

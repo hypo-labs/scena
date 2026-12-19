@@ -114,6 +114,10 @@ export function SelectionInspector({ section, close, controls, children, creatio
 }) {
   const { t, dir } = useCanvasLanguage()
   const panel = useRef<HTMLElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!panel.current?.contains(document.activeElement)) closeButton.current?.focus({ preventScroll: true })
+  }, [section, creation])
   useLayoutEffect(() => {
     const viewport = window.visualViewport
     if (!viewport) return
@@ -133,7 +137,7 @@ export function SelectionInspector({ section, close, controls, children, creatio
         {creation ? <CommandButton id="styleNext" controls={controls} label /> : <><CommandButton id="style" controls={controls} label />
         <CommandButton id="arrange" controls={controls} label /></>}
       </div>
-      <button type="button" aria-label={t("Close inspector")} className={buttonClass} onClick={close}><X aria-hidden="true" /></button>
+      <button ref={closeButton} type="button" aria-label={t("Close inspector")} className={buttonClass} onClick={close}><X aria-hidden="true" /></button>
     </header>
     <div className="canvas-inspector-body">
       {children}

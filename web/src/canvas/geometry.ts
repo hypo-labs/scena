@@ -491,14 +491,14 @@ export function intersects(a: Bounds, b: Bounds) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y
 }
 
-export function fitCamera(bounds: Bounds[], width: number, height: number): Camera {
+export function fitCamera(bounds: Bounds[], width: number, height: number, padding?: { x: number, y: number }): Camera {
   if (!bounds.length || width < 1 || height < 1) return origin
   const left = Math.min(...bounds.map(item => item.x))
   const top = Math.min(...bounds.map(item => item.y))
   const right = Math.max(...bounds.map(item => item.x + item.w))
   const bottom = Math.max(...bounds.map(item => item.y + item.h))
   const pad = Math.min(176, width / 3, height / 3)
-  const zoom = clampZoom(Math.min(1, (width - pad) / Math.max(1, right - left), (height - pad) / Math.max(1, bottom - top)))
+  const zoom = clampZoom(Math.min(1, (width - (padding?.x ?? pad)) / Math.max(1, right - left), (height - (padding?.y ?? pad)) / Math.max(1, bottom - top)))
   return { x: (left + right - width / zoom) / 2, y: (top + bottom - height / zoom) / 2, zoom }
 }
 
