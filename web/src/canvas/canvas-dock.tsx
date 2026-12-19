@@ -132,7 +132,7 @@ export function CommandChooser({ label, ids, controls, side = 'top', children, g
     controls.run(id, trigger.current ?? undefined)
   }
   if (compact) return <>
-    <button ref={trigger} type="button" className={buttonClass + ' canvas-chooser-trigger'} aria-label={t(label)} title={t(label)}
+    <button ref={trigger} type="button" className={buttonClass + ' canvas-chooser-trigger'} data-chooser={label} aria-label={t(label)} title={t(label)}
       aria-haspopup="dialog" aria-expanded={open} disabled={disabled} data-active={active || undefined}
       onClick={() => { setExpanded(false); setOpen(true) }}>{children}</button>
     {open && createPortal(<dialog ref={sheet} className={'canvas-command-popup canvas-command-sheet' + (grid ? ' canvas-tool-grid' : '')}
@@ -153,7 +153,7 @@ export function CommandChooser({ label, ids, controls, side = 'top', children, g
     </dialog>, document.body)}
   </>
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger ref={trigger} className={buttonClass + ' canvas-chooser-trigger'} aria-label={t(label)} title={t(label)}
+    <Popover.Trigger ref={trigger} className={buttonClass + ' canvas-chooser-trigger'} data-chooser={label} aria-label={t(label)} title={t(label)}
       disabled={disabled} data-active={active || undefined}>{children}</Popover.Trigger>
     <Popover.Portal>
       <Popover.Positioner side={side} sideOffset={10} className="canvas-command-positioner">

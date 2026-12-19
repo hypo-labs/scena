@@ -897,12 +897,12 @@
   .canvas-zoom button span:not(.canvas-zoom-percent) { display: none; }
 }
 @media (any-pointer: coarse) and (max-width: 650px) {
-  .canvas-zoom > [aria-label="Command palette"] { display: none; }
+  .canvas-zoom > [data-command="palette"] { display: none; }
 }
 
 @media (max-width: 599px), (max-height: 479px) {
   .canvas-zoom { right: max(8px, env(safe-area-inset-right)); bottom: calc(var(--canvas-bottom) + 68px); }
-  .canvas-zoom > .canvas-finger, .canvas-zoom > [aria-label="Keep tool selected"], .canvas-zoom > [aria-label="Command palette"] { display: none; }
+  .canvas-zoom > .canvas-finger, .canvas-zoom > [aria-label="Keep tool selected"], .canvas-zoom > [data-command="palette"] { display: none; }
   .canvas-zoom { gap: 0; padding: 2px; }
   .canvas-zoom > .canvas-divider { margin: 0 1px; }
   .canvas-zoom > button { min-width: 36px; min-height: 36px; }
@@ -988,7 +988,7 @@
 
 /* View panels share the floating canvas controls and leave the camera untouched. */
 .canvas-zoom .canvas-zoom-percent { display: inline; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.canvas-zoom > [aria-label="Zoom presets"] { min-width: 48px; }
+.canvas-zoom > [data-chooser="Zoom presets"] { min-width: 48px; }
 .canvas-view-panel {
   top: calc(var(--canvas-bar-height) + 12px);
   right: 22px;
@@ -1108,11 +1108,11 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
   .canvas-minimap { top: calc(var(--canvas-bar-height) + 8px); bottom: auto; left: 8px; }
-  .canvas-zoom > [aria-label="Canvas view options"] { display: none; }
+  .canvas-zoom > [data-chooser="Canvas view options"] { display: none; }
   .canvas-view-exit { bottom: calc(var(--canvas-bottom) + 126px); left: 8px; }
 }
 
-@media (max-width: 360px) { .canvas-zoom > [aria-label="Zoom presets"] { display: none; } }
+@media (max-width: 360px) { .canvas-zoom > [data-chooser="Zoom presets"] { display: none; } }
 @media (max-width: 360px) {
   .canvas-zoom:has(> [data-command="styleNext"]) > :is([data-command="undo"], [data-command="redo"]) { display: none; }
 }
