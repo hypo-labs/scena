@@ -79,6 +79,7 @@ export const commands = {
   undo: { label: 'Undo', icon: Undo2, shortcuts: ['Mod+Z'], permission: 'edit' },
   redo: { label: 'Redo', icon: Redo2, shortcuts: ['Mod+Shift+Z', 'Mod+Y'], permission: 'edit' },
   duplicate: { label: 'Duplicate selection', icon: Copy, shortcuts: ['Mod+D'], permission: 'edit' },
+  clearDrawing: { label: 'Clear drawing', icon: Trash2, permission: 'edit' },
   delete: { label: 'Delete selection', icon: Trash2, shortcuts: ['Delete', 'Backspace'], permission: 'edit' },
   group: { label: 'Group', icon: Group, shortcuts: ['Mod+G'], permission: 'edit' },
   ungroup: { label: 'Ungroup', icon: Ungroup, shortcuts: ['Mod+Shift+G'], permission: 'edit' },

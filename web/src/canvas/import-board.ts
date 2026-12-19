@@ -44,9 +44,9 @@ export async function createImportedBoard(title: string, organization: string | 
     if (!validBoard(board) || board.id !== summary.id) throw Error('The imported canvas response is invalid.')
     initialImports.set(board.id, board)
     return board
-  } catch (failure) {
-    const deleted = await write(path + '/delete').catch(() => undefined)
-    if (!deleted?.ok) throw Error(`Import failed and the new canvas could not be removed. Check canvas ${summary.id}.`)
-    throw failure
+  } catch {
+    // A failed response can follow a committed edit or another editor's write.
+    // Keep the new board available so the author can inspect or retry it.
+    throw Error(`Could not confirm the import. Open the new canvas in Artifacts to check the result (${summary.id}).`)
   }
 }

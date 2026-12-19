@@ -198,7 +198,7 @@ export function CanvasDock({ tool, controls, position, remembered }: {
   const insert = insertGroups.flatMap(group => group.ids)
   const moreGroups: { label: string, ids: Command[] }[] = [
     { label: 'Tools', ids: ['hand', 'finger', 'lockTool', 'styleNext', 'lasso'] },
-    { label: 'History', ids: ['undo', 'redo'] },
+    { label: 'History', ids: ['undo', 'redo', 'clearDrawing'] },
     { label: 'Navigate', ids: ['search', 'objects', 'minimap', ...zoomCommands] },
     { label: 'View', ids: ['grid', 'snap', 'preferences', 'viewMode', 'zen', 'shortcuts', 'palette'] },
   ]

@@ -315,7 +315,7 @@ export function FramePresentation(props: Props) {
     // Wait for the printed deck's isolated previews, images, and fonts.
     const deadline = Date.now() + 12000
     await new Promise(resolve => window.setTimeout(resolve, 100))
-    while (dialog.current?.querySelector('.frame-print-deck .presentation-preview-status') && Date.now() < deadline) {
+    while (dialog.current?.querySelector('.frame-print-deck :is(.presentation-preview-status, [data-slide-loading])') && Date.now() < deadline) {
       await new Promise(resolve => window.setTimeout(resolve, 200))
     }
     await document.fonts.ready
@@ -329,7 +329,7 @@ export function FramePresentation(props: Props) {
     setExportError('')
     const controller = new AbortController()
     exportAbort.current = controller
-    const needsCapture = slides.some(slide => slideContents(slide, board.objects).some(item => item.kind === 'artifact' || item.kind === 'embed'))
+    const needsCapture = slides.some(slide => slideContents(slide, board.objects).some(item => item.kind === 'artifact'))
     let capture: Awaited<ReturnType<typeof openSlideCapture>> | undefined
     try {
       if (needsCapture) capture = await openSlideCapture()
@@ -532,6 +532,7 @@ export function FramePresentation(props: Props) {
                 onUpdate(allSlides.map(item => ({ ...item, slide_no_download: !event.target.checked || undefined })))} />Allow viewers to export</label>}
               {!canDownload && <p>Downloads are disabled for this deck.</p>}
               <button className={buttonClass} disabled={!canDownload || printing || !!exporting || !slides.length} onClick={() => void exportDeck('pdf')}>Export PDF</button>
+              {slides.some(slide => slideContents(slide, board.objects).some(item => item.kind === 'embed')) && <p className="canvas-property-caption">Web embeds appear as linked provider cards in exported decks.</p>}
               <button className={buttonClass} disabled={!canDownload || printing || !!exporting || !slides.length} onClick={() => void print()}>{printing ? 'Preparing deck…' : 'Print deck'}</button>
               <button className={buttonClass} disabled={!canDownload || printing || !!exporting || !slides.length} onClick={() => void exportDeck('pptx')}>Export PPTX</button>
             </div>

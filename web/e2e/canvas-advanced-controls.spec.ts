@@ -136,8 +136,9 @@ test('queues explicit diagram and wireframe requests and opens the returned HTML
     await comment.fill('Create an interactive sign-in button.')
     await send.click()
     await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
-    const { requests } = await (await request.get(api + '/requests')).json()
-    const wireframeRequest = requests.find((item: { id: string }) => item.id !== diagramRequest.id)
+    const readWireframe = async () => ((await (await request.get(api + '/requests')).json()).requests as { id: string, selection?: string[] }[]).find(item => item.id !== diagramRequest.id)
+    await expect.poll(readWireframe).toMatchObject({ selection: ['signin'] })
+    const wireframeRequest = (await readWireframe())!
     expect(wireframeRequest).toMatchObject({ selection: ['signin'] })
     const html = '<!doctype html><button onclick="this.textContent=\'Signed in\'">Sign in</button>'
     const published = await request.post(origin + '/api/publish', { data: { title: 'Generated sign-in', html } })

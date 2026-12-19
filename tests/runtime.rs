@@ -3181,6 +3181,13 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
             .as_bool()
             .unwrap()
     };
+    let export = format!("/api/boards/{id}{review}/export");
+    assert!(put(&export, &local, "").0.starts_with("HTTP/1.1 403"));
+    let (status, source) = put(&export, &author, "");
+    assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+    assert_eq!(source, fs::read_to_string(profile.fixture()).unwrap());
+    let unplaced = format!("/api/boards/{id}/reviews/unplaced/export");
+    assert!(put(&unplaced, &author, "").0.starts_with("HTTP/1.1 404"));
     assert!(local_write(&board_review_api, &author));
     assert!(local_write(&board_review_api, &review_author));
     assert!(!local_write(&board_review_api, &local));
@@ -3239,6 +3246,8 @@ fn board_artifact_threads_share_the_review_and_check_write_scope() {
         let send = |path: &str, body: &Value| {
             request_body(peer, "POST", path, peer, &headers, &body.to_string())
         };
+        let (status, _) = send(&export, &json!({}));
+        assert!(!status.starts_with("HTTP/1.1 200"), "{role}: {status}");
         let attempt = payload("Comment from a shared board");
         let (status, body) = send(&route, &attempt);
         assert_eq!(

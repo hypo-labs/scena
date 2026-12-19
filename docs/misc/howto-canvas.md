@@ -155,11 +155,17 @@ On phones the toolbar shows Select, Draw, Shapes, Insert, Comment and More tools
 - Choose **Mermaid diagram** to preview source and insert a supported diagram. Source-only diagrams retain the Mermaid text. Choose **Data chart** to turn tabular data into editable bar, line or radar charts.
 - Use **Web embed** to add a supported HTTPS provider. Activate the card and choose its provider link to load it. An unsupported address stays a link. Use **Edit object link** to put a web or canvas object link on a drawing.
 
+## Create drawings and prototypes with an agent
+
+Choose **Generate diagram with agent** to ask an agent to draw a diagram from text. Select objects first to include them as context. Enter the requirements, choose the recipient, then choose **Post and send**. An agent connected to the board queue can read the request and add native shapes and connections.
+
+Select a wireframe and choose **Turn wireframe into HTML** to request an interactive artifact. The agent can publish its result and add the artifact to the board. Open the returned card with **Interact with preview**. Select the card and choose **Copy HTML source** to copy its document when your access permits it. Follow the request in **Threads**. See [Work together](#work-together) to connect an agent.
+
 ## Present a drawing
 
 Create frames and choose **Add slide** to make a frame sequence. Open the slide list to arrange, rename, duplicate or skip slides. Select a frame before starting to begin there. Use reveal steps to introduce objects in sequence. Presenter notes stay in the current browser.
 
-Start a frame presentation to navigate slides and reveals. Share the presentation with authorized viewers, or pair a phone remote using the displayed QR code. Use the laser pointer to highlight an area temporarily. The slide list also supports PDF and PowerPoint exports. Live HTML or web content requires a tab capture before it can appear in an exported slide.
+Start a frame presentation to navigate slides and reveals. Share the presentation with authorized viewers, or pair a phone remote using the displayed QR code. Use the laser pointer to highlight an area temporarily. The slide list also supports PDF and PowerPoint exports. Live HTML requires a tab capture before it can appear in an exported slide. Web embeds export as provider cards.
 
 Connected HTML presentations remain available through the prototype player.
 

@@ -185,9 +185,17 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
     function deny(status: number) {
       drafts.clear()
-      queue.current = []
+      if (status === 401) {
+        if (base.current || restoredDrawing.current) {
+          recovery.current.push(...queue.current.filter(drawingOnly))
+          queue.current = []
+          persistDrawingQueue()
+        }
+      } else {
+        queue.current = []
+        clearDrawingQueue()
+      }
       base.current = undefined
-      clearDrawingQueue()
       publishParticipants([])
       publish()
       setAccess(status === 401 ? 'Sign in to open this board.' : shared ? 'Board access unavailable. Ask the owner for a fresh full share link.' : 'This board is unavailable.')
@@ -298,7 +306,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           if ([400, 403, 404, 413, 422].includes(response.status)) {
             drafts.finish(patch.changes, true)
             queue.current.shift()
-            if (response.status !== 403 && response.status !== 404) retainDrawingConflict(patch)
+            retainDrawingConflict(patch)
             persistDrawingQueue()
             const addedCanvas = applicable.some(change => change.after?.kind === 'canvas' && !change.before)
             setNotice(addedCanvas && response.status === 400 ? 'Could not add this canvas. Check for a circular link.' :

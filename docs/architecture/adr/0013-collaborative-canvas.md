@@ -61,7 +61,7 @@ Keep pending drawing changes in tab storage, scoped to the current board and act
 
 A web embed renders through a separate preview document on the preview origin. The provider broker serves only allowlisted provider destinations. Loading a third-party frame requires an explicit activation. Keep the app's preview content policy and the existing artifact sandbox in place. Portable drawing data carries public links, never a local launcher or board capability.
 
-Frame presentations use saved frame order, reveal steps and layout metadata. They coexist with the connected HTML prototype graph. A synchronized session carries its slide position and temporary controls through authorized presence. Notes stay in the presenter's browser. The slide export renders the chosen frame sequence without conversation data or personal notes. Live web and HTML content enters the export through an explicit tab capture.
+Frame presentations use saved frame order, reveal steps and layout metadata. They coexist with the connected HTML prototype graph. A synchronized session carries its slide position and temporary controls through authorized presence. Notes stay in the presenter's browser. The slide export renders the chosen frame sequence without conversation data or personal notes. Live HTML content enters the export through an explicit tab capture. A web embed exports its provider card.
 
 ## Resource deletion
 

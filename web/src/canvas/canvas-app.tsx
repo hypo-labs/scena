@@ -1,11 +1,12 @@
 import { createPortal } from 'react-dom'
+import { Dialog } from '@base-ui/react/dialog'
 import { Menu } from '@base-ui/react/menu'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Ellipsis, Focus, Lock, LockOpen, MessagesSquare, MessageSquarePlus, Pointer, Eye, EyeOff, Settings2,
   Minimize2, Play, Plus, X,
 } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass, ReviewButton } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
@@ -48,6 +49,7 @@ import { ImageCropEditor } from './image-crop-editor'
 import { ImageCard, useImages } from './images'
 import { useCanvasTransfer } from './canvas-transfer'
 import { WebEmbed, safeWebAddress } from './web-embed'
+import { portableLink } from './portable-link'
 import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
@@ -103,6 +105,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const localAuthor = !local || (board?.local_author ?? !!boardReviewHeaders(id).Authorization)
   const authorNotice = `Canvas editing and comments are available. For HTML comments, run scena board open ${id} and open the private launcher.`
   const [deleting, setDeleting] = useState<DeleteResource>()
+  const [clearDrawing, setClearDrawing] = useState(false)
   const [request, setRequest] = useState<ForwardRequest>()
   const [areaPicker, setAreaPicker] = useState<HTMLElement>()
   const [agentStatus, setAgentStatus] = useState<{ status: RequestStatus, modal?: Element | null }>()
@@ -1150,7 +1153,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     const link = sourceMap.get(selected[0]!)?.link
     if (!link) return
     if (link.startsWith('#')) revealLinkedObject(link.slice(1))
-    else { const url = safeWebAddress(link); if (url) window.open(url, '_blank', 'noopener,noreferrer') }
+    else { const url = portableLink(safeWebAddress(link)); if (url) window.open(url, '_blank', 'noopener,noreferrer') }
   }
   async function copyObjectLink() {
     if (!selected[0]) return
@@ -1186,12 +1189,18 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   function openGeneration(wireframe: boolean, opener?: HTMLElement) {
     if (!board || !canComment) return
     const selection = selected.filter(id => sourceMap.get(id)?.kind !== 'thread')
-    const point = worldPoint({ x: size.w / 2, y: size.h / 2 }, view)
-    const region = selection.length ? undefined : { x: view.x, y: view.y, w: size.w / view.zoom, h: size.h / view.zoom }
+    const items = selection.map(id => sourceMap.get(id)!)
+    const bounds = items.flatMap(item => clippedBounds(item, sourceMap) ?? [])
+    if (selection.length && !bounds.length) return sync.setNotice('Select a visible object to generate from.')
+    const anchor = items.length === 1 ? items[0] : undefined
+    const contextBounds = bounds.length ? sceneBounds(bounds) : { x: view.x, y: view.y, w: size.w / view.zoom, h: size.h / view.zoom }
+    const origin = anchor ? worldBounds(anchor, sourceMap) : { x: 0, y: 0 }
+    const point = { x: contextBounds.x + contextBounds.w / 2 - origin.x, y: contextBounds.y + contextBounds.h / 2 - origin.y }
+    const region = selection.length ? undefined : contextBounds
     const key = requestId()
     const message = wireframe ? 'Create an interactive HTML artifact from this wireframe. Add the result to this canvas. Requirements: ' : 'Create an editable diagram on this canvas. Use native shapes, labels, and arrows. Describe the flow: '
     updateRequest(key, { ...newRequestDraft(selection, region, message), sendToAgent: true })
-    openComment({ key, ...point, selection, region, label: wireframe ? 'Turn wireframe into HTML' : 'Generate diagram', opener })
+    openComment({ key, ...point, anchor: anchor?.id, revision: anchor && (artifactStatuses[anchor.id]?.revision ?? anchor.revision), selection, region, label: wireframe ? 'Turn wireframe into HTML' : 'Generate diagram', opener })
   }
   const editableSelection = selected.some(id => { const item = sourceMap.get(id); return item && !item.locked && item.kind !== 'thread' })
   const arrangableCount = arrangementCount(selected, sourceMap)
@@ -1222,6 +1231,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     redo: !!sync.history.redo,
     duplicate: nonThreadSelection,
     delete: !!selected.length,
+    clearDrawing: source.some(item => !item.locked && !['artifact', 'canvas', 'thread', 'connection'].includes(item.kind)),
     group: canGroupSelection(selected, byId),
     ungroup: selected.some(id => byId.get(id)?.group),
     wrap: canWrap(selected, byId),
@@ -1260,7 +1270,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     followLink: followObjectLink, copyObjectLink: () => { void copyObjectLink() },
     objectLink: () => { const object = byId.get(selected[0]!) as (CanvasObject & { link?: string }) | undefined; if (object) setLinkEditor({ id: object.id, value: object.link ?? '' }) },
     undo: () => sync.travel('undo'), redo: () => sync.travel('redo'),
-    duplicate, delete: () => remove(), group: () => group(), ungroup: () => group(true), wrap, rename: editSelected,
+    duplicate, delete: () => remove(), clearDrawing: () => setClearDrawing(true), group: () => group(), ungroup: () => group(true), wrap, rename: editSelected,
     selectAll: () => setSelection(source.map(object => object.id)), zoomSelection, fit,
     zoomIn: () => zoom(1.25), zoomOut: () => zoom(.8), threads: toggleThreads,
     commentSelection: commentOnSelection, commentArea: openArea,
@@ -1724,14 +1734,39 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         }}
         style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 248)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 320)) }}>
         <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
-          : ['artifact', 'image', 'selectAll', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
+          : ['artifact', 'image', 'selectAll', 'clearDrawing', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls} choose={(id, opener) => controls.run(id, opener)} />
       </div>}
+      {clearDrawing && <Dialog.Root open onOpenChange={open => { if (!open) setClearDrawing(false) }}>
+        <Dialog.Portal>
+          <Dialog.Backdrop data-ui className="identity-backdrop fixed inset-0 z-40" />
+          <Dialog.Viewport data-ui className="fixed inset-0 z-40 grid place-items-center overflow-auto p-4">
+            <Dialog.Popup className="identity-popup w-full max-w-[420px] rounded-surface border border-solid border-border bg-panel p-4 outline-none">
+              <Dialog.Title className="review-heading m-0">Clear drawing?</Dialog.Title>
+              <Dialog.Description className="my-3 text-sm leading-relaxed text-muted">Remove unlocked drawing elements. Keep previews, canvas links, locked elements and conversations. You can undo this edit.</Dialog.Description>
+              <div className="mt-4 flex justify-end gap-2">
+                <ReviewButton autoFocus onClick={() => setClearDrawing(false)}>Cancel</ReviewButton>
+                <ReviewButton primary onClick={() => {
+                  const protectedIds = new Set<string>()
+                  for (const item of source) {
+                    if (!item.locked && !['artifact', 'canvas', 'thread', 'connection'].includes(item.kind)) continue
+                    protectedIds.add(item.id)
+                    let parent = item.kind === 'thread' ? undefined : item.anchor ?? item.frame
+                    while (parent && !protectedIds.has(parent)) { protectedIds.add(parent); const object = sourceMap.get(parent); parent = object?.anchor ?? object?.frame }
+                  }
+                  remove(source.filter(item => !protectedIds.has(item.id)).map(item => item.id))
+                  setClearDrawing(false)
+                }}>Clear drawing</ReviewButton>
+              </div>
+            </Dialog.Popup>
+          </Dialog.Viewport>
+        </Dialog.Portal>
+      </Dialog.Root>}
       {linkEditor && <dialog open className="canvas-transfer canvas-link-dialog" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setLinkEditor(undefined) } }} aria-label="Edit object link" data-ui>
         <header><h2>Edit object link</h2><button className={buttonClass} aria-label="Close" onClick={() => setLinkEditor(undefined)}>×</button></header>
         <form className="canvas-transfer-body" onSubmit={event => {
           event.preventDefault(); const object = byId.get(linkEditor.id); if (!object || !canEdit) return
-          const value = linkEditor.value.trim(); const link = value.startsWith('#') && byId.has(value.slice(1)) ? value : safeWebAddress(value)
+          const value = linkEditor.value.trim(); const link = value.startsWith('#') && byId.has(value.slice(1)) ? value : portableLink(safeWebAddress(value))
           if (value && !link) { const field = event.currentTarget.querySelector('input'); field?.setCustomValidity('Enter a valid web address or #object-id.'); field?.reportValidity(); return }
           if (object.kind === 'embed' && !link) return; sync.update([{ ...object, link }]); setLinkEditor(undefined)
         }}>

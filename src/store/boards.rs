@@ -568,7 +568,38 @@ fn valid_link(value: &str, kind: Kind) -> bool {
                     && url.host().is_some()
                     && url.username().is_empty()
                     && url.password().is_none()
+                    && !contains_scena_link_secret(&url)
             }))
+}
+
+// Navigation credentials must never enter a shared drawing snapshot or request.
+fn contains_scena_link_secret(url: &url::Url) -> bool {
+    let path = url.path().to_ascii_lowercase();
+    if !["/boards/", "/reviews/", "/preview/", "/slides/"]
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+    {
+        return false;
+    }
+    url.fragment().is_some_and(|fragment| {
+        fragment.len() == 64 && fragment.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }) || url.query_pairs().any(|(key, _)| {
+        matches!(
+            key.to_ascii_lowercase().as_str(),
+            "token"
+                | "access_token"
+                | "credential"
+                | "grant"
+                | "reload"
+                | "connect"
+                | "proof"
+                | "key"
+                | "ticket"
+                | "remote"
+                | "pair"
+                | "submission"
+        )
+    })
 }
 
 fn valid_color(value: &str) -> bool {
@@ -1596,6 +1627,22 @@ mod tests {
         chain[0].anchor = Some(format!("item-{}", MAX_OBJECTS - 1));
         let map: HashMap<_, _> = chain.iter().map(|item| (item.id.as_str(), item)).collect();
         assert!(validate_references(&map).is_err());
+    }
+
+    #[test]
+    fn drawing_links_reject_scena_capabilities_and_pairing_credentials() {
+        let secret = "a".repeat(64);
+        for link in [
+            format!("https://scena.example/boards/id#{secret}"),
+            format!("https://scena.example/preview/id?Ticket={secret}"),
+            "https://scena.example/boards/id?remote=peer&pair=id#key".into(),
+        ] {
+            assert!(!valid_link(&link, Kind::Rect));
+        }
+        assert!(valid_link(
+            "https://scena.example/boards/id?object=box",
+            Kind::Rect
+        ));
     }
 
     #[test]

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '../access/hosted-api'
 import type { BoardReviewSync } from '../review/board-review-sync'
 import type { Snapshot } from '../review/use-review'
-import { worldBounds } from './geometry'
+import { labelBounds, worldBounds } from './geometry'
 import { WebEmbed } from './web-embed'
 import { LayerProvider, useLayers } from './layers'
 import { ImageCard } from './images'
@@ -53,7 +53,7 @@ export function FrameSlide({ board, frame, step, size, reads, session, onSnapsho
     <div className="presentation-viewport" style={{ width: frame.w, height: frame.h, transform: 'scale(' + scale + ')' }}>
       <LayerProvider value={layers}><div className="canvas-world" data-layered={!!layers || undefined} style={{ transform: `translate(${-frame.x}px, ${-frame.y}px)` }}>
         {images.map(object => <ImageCard key={object.id} object={object}
-          board={board.id} scale={scale || 1} selected={false} saved={true} bounds={worldBounds(object, byId)} onPhase={ready => setImageStatus(previous => {
+          board={board.id} scale={scale || 1} selected={false} saved={true} capture={!thumbnail} bounds={worldBounds(object, byId)} onPhase={ready => setImageStatus(previous => {
             const key = object.id + '/' + object.image
             return previous[key] === ready ? previous : { ...previous, [key]: ready }
           })} />)}
@@ -69,7 +69,7 @@ export function FrameSlide({ board, frame, step, size, reads, session, onSnapsho
         {objects.filter(object => object.kind === 'embed').map(object => <WebEmbed key={object.id} object={object} bounds={worldBounds(object, byId)} scale={scale || 1} canEdit={false} interactive={active && !thumbnail} />)}
         <MarkLayer objects={[frame, ...objects]} byId={byId} moving={noMoving} staleRevision={fresh} />
         {objects.filter(object => shapeLabel(object) && object.text).map(object => <ShapeLabel key={object.id}
-          object={object} bounds={worldBounds(object, byId)} editing={false} onCancel={nothing} onSave={nothing} onHeight={nothing} />)}
+          object={object} bounds={labelBounds(object, byId)} editing={false} onCancel={nothing} onSave={nothing} onHeight={nothing} />)}
         {objects.filter(object => object.kind === 'text' || object.kind === 'note').map(object => {
           const bounds = worldBounds(object, byId)
           return <TextCard key={object.id} object={object} x={bounds.x} y={bounds.y} selected={false} canEdit={false} staleRevision={false} />

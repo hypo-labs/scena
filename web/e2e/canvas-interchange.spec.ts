@@ -121,3 +121,12 @@ test('parses quoted locale-formatted spreadsheet rows and transposed data', () =
   expect(parseChart('Month;Actual\nJan;1,25\nFeb;2,50').series[0]?.values).toEqual([1.25, 2.5])
   expect(() => parseChart('Name,Value\n"Broken,2')).toThrow()
 })
+
+
+test('strips presentation pairing and preview credentials from drawing links', async () => {
+  const { portableLink } = await import('../src/canvas/portable-link')
+  const secret = 'a'.repeat(64)
+  expect(portableLink(`https://scena.example/boards/board?remote=peer&pair=id#key`)).toBe('https://scena.example/boards/board')
+  expect(portableLink(`https://scena.example/preview/artifact?Ticket=${secret}`)).toBe('https://scena.example/preview/artifact')
+  expect(portableLink(`https://scena.example/reviews/review#${secret}`)).toBe('https://scena.example/reviews/review')
+})

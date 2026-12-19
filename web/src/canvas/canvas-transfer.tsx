@@ -250,14 +250,13 @@ export function useCanvasTransfer(props: Props) {
       if (current.current.saving) throw Error('Wait for the current canvas to finish saving before opening a new canvas.')
       if (new TextEncoder().encode(newTitle.trim()).length > 200) throw Error('The canvas name exceeds 200 bytes.')
       const created = await createImportedBoard(filename(newTitle), props.organization, { ...result, background: color }, prepared, props.session, checkAccess)
-      if (incomingFile && /\.(json|excalidraw)$/i.test(incomingFile.name)) await rememberFile(created.id, user, incomingFile.name, incomingFile.handle)
+      if (!result.skipped && incomingFile && /\.(json|excalidraw)$/i.test(incomingFile.name)) await rememberFile(created.id, user, incomingFile.name, incomingFile.handle)
       setMode(undefined)
       current.current.newBoard(created)
     } else {
       checkItems(result.objects)
       const items = await materializeDrawing(result, prepared, props.board, props.session, checkAccess)
       insert(items, result.skipped, false, color)
-      if (incomingFile && /\.(json|excalidraw)$/i.test(incomingFile.name)) { setFile(await rememberFile(props.board, user, incomingFile.name, incomingFile.handle)) }
     }
   }
   async function generate() {
@@ -405,7 +404,7 @@ export function useCanvasTransfer(props: Props) {
     <header><h2>{heading}</h2><button className={buttonClass} aria-label="Close" disabled={pending} onClick={close}><X /></button></header>
     <div className="canvas-transfer-body">
       {mode === 'import' && <>
-        <p>Open an editable drawing in this canvas or a new canvas.</p>
+        <p>Insert a copy of the drawing here, or open it in a new canvas to save back to the original file.</p>
         <button type="button" className="canvas-transfer-action" onClick={() => void run(pickFile)}><FileUp/> Choose drawing file</button>
         <input ref={input} type="file" hidden accept=".excalidraw,.json,.png,.svg" aria-label="Choose drawing file" onChange={event => {
           const file = event.target.files?.[0]; event.target.value = ''
@@ -470,7 +469,7 @@ export function useCanvasTransfer(props: Props) {
         <div className="canvas-transfer-row"><button className="canvas-transfer-action" disabled={pending} onClick={() => void run(generate)}><Image/> Preview</button><button className="canvas-transfer-primary" disabled={pending || !preview} onClick={() => void run(async () => { if (preview) await insertStaged(preview) })}>Insert {mode === 'chart' ? 'chart' : 'diagram'}</button></div><button className="canvas-transfer-action" disabled={pending} onClick={() => open('text', undefined, source)}>Paste as plain text</button>
       </>}
       {mode === 'text' && <><label>Text<textarea value={source} onChange={event => setSource(event.target.value)}/></label><label className="canvas-transfer-check"><input type="checkbox" checked={splitText} onChange={event => setSplitText(event.target.checked)}/> Split into separate lines</label><button className="canvas-transfer-primary" disabled={pending || !source.trim()} onClick={() => void run(async () => insertText(source, splitText))}>Insert text</button></>}
-      {mode === 'embed' && <><label>Web address<input type="url" placeholder="https://…" value={source} onChange={event => setSource(event.target.value)}/></label><p>Supported providers open on the canvas when activated. Other links open in a new tab.</p><button className="canvas-transfer-primary" disabled={pending || !source.trim()} onClick={() => void run(async () => addEmbed())}>Insert embed</button><button className="canvas-transfer-action" disabled={pending || !portableLink(source.trim())} onClick={() => void run(async () => insertText(source, false, portableLink(source.trim())))}>Insert linked text</button></>}
+      {mode === 'embed' && <><label>Web address<input type="url" placeholder="https://…" value={source} onChange={event => setSource(event.target.value)}/></label><p>Supported providers open on the canvas when activated. Other links open in a new tab.</p><button className="canvas-transfer-primary" disabled={pending || !source.trim()} onClick={() => void run(async () => addEmbed())}>Insert embed</button><button className="canvas-transfer-action" disabled={pending || !portableLink(source.trim())} onClick={() => void run(async () => insertText(portableLink(source.trim())!, false, portableLink(source.trim())))}>Insert linked text</button></>}
       {pending && <p role="status">Working…</p>}{notice && <p role="status">{notice}</p>}{error && <p role="alert" className="canvas-transfer-error">{error}</p>}
     </div>
   </dialog>
