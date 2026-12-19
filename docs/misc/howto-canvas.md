@@ -150,7 +150,7 @@ On phones the toolbar shows Select, Draw, Shapes, Insert, Comment and More tools
 ## Move drawings between files
 
 - Choose **Import drawing** to open an Excalidraw drawing. Insert its objects into the current canvas or create a separate canvas. Confirm before replacing drawings on a board. The import preserves unrelated artifact placements and discussions.
-- Choose **Export drawing** to save an Excalidraw file or export PNG or SVG. Select the whole board, a frame or the current selection. Set the scale, padding and background. Enable embedded drawing data to reopen the drawing from its image. Large PNG exports show progress and offer cancellation.
+- Choose **Export drawing** to save an Excalidraw file or export PNG or SVG. Select the whole board, a frame or the current selection. Set the scale, padding and background. Enable embedded drawing data to reopen the drawing from its image. Large PNG exports show progress. Choose Run in background to continue drawing, or cancel the export.
 - Open **Drawing library** to save reusable drawings. Select items to insert or export, or drag an item onto the board. Import a library file to use it again. Your personal library belongs to this browser.
 - Choose **Mermaid diagram** to preview source and insert a supported diagram. Source-only diagrams retain the Mermaid text. Choose **Data chart** to turn tabular data into editable bar, line or radar charts.
 - Use **Web embed** to add a supported HTTPS provider. Activate the card and choose its provider link to load it. An unsupported address stays a link. Use **Edit object link** to put a web or canvas object link on a drawing.

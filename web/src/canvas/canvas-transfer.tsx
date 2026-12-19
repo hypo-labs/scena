@@ -96,6 +96,8 @@ export function useCanvasTransfer(props: Props) {
   }, [props.board, user, props.canEdit])
   const [splitText, setSplitText] = useState(false)
   const [progress, setProgress] = useState<number>()
+  const [backgroundJob, setBackgroundJob] = useState(false)
+  const [backgroundEligible, setBackgroundEligible] = useState(false)
   const exportController = useRef<AbortController>(undefined)
   const [savedExport] = useState(() => exportPreferences(props.themeBackground))
   const [watermark, setWatermark] = useState(savedExport.watermark)
@@ -159,6 +161,9 @@ export function useCanvasTransfer(props: Props) {
   }, [mode])
 
   function open(next: Mode, element?: HTMLElement, value = '') {
+    if (pending && backgroundJob) { setBackgroundJob(false); setMode('export'); return }
+    if (pending) return
+    setBackgroundJob(false)
     if (next !== 'export' && !props.canEdit) return
     opener.current = element ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined)
     setMode(next); setError(''); setNotice(''); setPreview(undefined); setPreviewSvg(''); setIncoming(undefined)
@@ -358,6 +363,7 @@ export function useCanvasTransfer(props: Props) {
     const controller = new AbortController()
     exportController.current = controller
     setProgress(0)
+    setBackgroundEligible(!copy && format === 'png')
     try {
       const scene = format === 'excalidraw' || embedded ? await exportDrawing(drawingTargets, assets, canvasColor, props.objects) : undefined
       let exportScale = scale
@@ -377,7 +383,7 @@ export function useCanvasTransfer(props: Props) {
         await navigator.clipboard.write([new ClipboardItem({ 'image/svg+xml': blob, 'text/plain': new Blob([await blob.text()], { type: 'text/plain' }) })])
       } else await navigator.clipboard.writeText(await blob.text())
       setNotice(copy ? 'Copied to clipboard.' : handle ? `Saved ${handle.name}.` : saveMode === 'active' ? 'Downloaded a copy of the active file.' : 'Drawing exported.')
-    } finally { setProgress(undefined); exportController.current = undefined }
+    } finally { setProgress(undefined); setBackgroundEligible(false); exportController.current = undefined }
   }
   async function previewExport() {
     const svg = await drawingImage(drawingTargets, props.objects, assets, { background, backgroundColor: canvasColor, dark, padding, scale: .25, watermark, frame: frameBounds }, 'svg')
@@ -451,7 +457,7 @@ export function useCanvasTransfer(props: Props) {
         <div className="canvas-transfer-row"><button className="canvas-transfer-primary" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile())}><Download/> Download</button><button className="canvas-transfer-action" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile(true))}>Copy {format === 'png' ? 'image' : format === 'svg' ? 'SVG' : 'Excalidraw'}</button></div>
         {format === 'excalidraw' && scope === 'all' && <div className="canvas-transfer-row"><button className="canvas-transfer-action" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile(false, 'new'))}>Save as…</button>{file && <button className="canvas-transfer-action" disabled={pending} onClick={() => void run(() => exportFile(false, 'active'))}>Save active file</button>}</div>}
         {selection.some(item => item.text) && <button className="canvas-transfer-action" disabled={pending} onClick={() => void run(copyText)}>Copy text / diagram source</button>}
-        {progress !== undefined && <div className="canvas-transfer-row"><progress aria-label="Export progress" value={progress} max={1}/><button className="canvas-transfer-action" onClick={() => exportController.current?.abort()}>Cancel export</button></div>}
+        {progress !== undefined && <div className="canvas-transfer-row"><progress aria-label="Export progress" value={progress} max={1}/><button className="canvas-transfer-action" onClick={() => exportController.current?.abort()}>Cancel export</button>{backgroundEligible && <button className="canvas-transfer-action" onClick={() => { setBackgroundJob(true); setMode(undefined) }}>Run in background</button>}</div>}
       </>}
       {mode === 'library' && <>
         <div className="canvas-transfer-row"><button className="canvas-transfer-action" onClick={() => input.current?.click()}><FileUp/> Import</button><button className="canvas-transfer-action" disabled={!library.length} onClick={() => download(jsonBlob(writeLibrary(library)), 'drawing.excalidrawlib')}><Download/> Export</button></div>
@@ -490,5 +496,10 @@ export function useCanvasTransfer(props: Props) {
       {pending && <p role="status">Working…</p>}{notice && <p role="status">{notice}</p>}{error && <p role="alert" className="canvas-transfer-error">{error}</p>}
     </div>
   </dialog>
-  return { open, paste, pastePlain, chooseFile, dropLibrary, libraryDrag, panel, pending, notice: !mode && notice, clearNotice: () => setNotice('') }
+  const backgroundPanel = backgroundJob && <section className="canvas-transfer-export-job" aria-label="Background export" data-ui>
+    {pending ? <><p>Exporting PNG…</p><progress aria-label="Export progress" value={progress ?? 0} max={1}/>
+      <div className="canvas-transfer-row"><button className={buttonClass} onClick={() => { setBackgroundJob(false); setMode('export') }}>Show export</button><button className={buttonClass} onClick={() => exportController.current?.abort()}>Cancel export</button></div></>
+      : <><p role={error ? 'alert' : 'status'}>{error || notice || 'Export finished.'}</p><button type="button" className={buttonClass} aria-label="Dismiss export result" onClick={() => { setBackgroundJob(false); setNotice(''); setError('') }}><X/></button></>}
+  </section>
+  return { open, paste, pastePlain, chooseFile, dropLibrary, libraryDrag, panel: <>{panel}{backgroundPanel}</>, pending, notice: !mode && !backgroundJob && notice, clearNotice: () => setNotice('') }
 }
