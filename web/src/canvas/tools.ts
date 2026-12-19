@@ -2,6 +2,7 @@ import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
   Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
   Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles,
+  Lasso, Map, Grid2X2, Magnet, Settings2, ScanEye, Eye, EyeOff, Keyboard, List,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -13,6 +14,7 @@ type CommandDefinition = {
 
 export const tools = {
   select: { label: 'Select', icon: MousePointer2, shortcuts: ['V', '1'], permission: 'view' },
+  lasso: { label: 'Lasso selection', icon: Lasso, shortcuts: ['Q'], permission: 'view' },
   hand: { label: 'Pan', icon: Hand, shortcuts: ['H'], permission: 'view' },
   draw: { label: 'Freehand', icon: Pencil, shortcuts: ['P', 'X', '7'], permission: 'edit', family: 'draw' },
   'auto-shape': { label: 'Draw to shape', icon: WandSparkles, shortcuts: ['Shift+X'], permission: 'edit', family: 'draw' },
@@ -64,10 +66,27 @@ export const commands = {
   finger: { label: 'Pan with finger', icon: Pointer, permission: 'edit' },
   style: { label: 'Style', icon: PaintBucket, permission: 'edit' },
   arrange: { label: 'Arrange', icon: Layers, permission: 'edit' },
-  palette: { label: 'Command palette', icon: Search, shortcuts: ['Mod+/', 'Mod+Shift+P', '?'], permission: 'view' },
+  palette: { label: 'Command palette', icon: Search, shortcuts: ['Mod+/', 'Mod+Shift+P'], permission: 'view' },
+  shortcuts: { label: 'Keyboard shortcuts', icon: Keyboard, shortcuts: ['?', 'Shift+Slash', 'Shift+/'], permission: 'view' },
+  search: { label: 'Search canvas', icon: Search, shortcuts: ['Mod+F'], permission: 'view' },
+  objects: { label: 'Canvas objects', icon: List, permission: 'view' },
+  minimap: { label: 'Minimap', icon: Map, shortcuts: ['Alt+M'], permission: 'view' },
+  grid: { label: 'Show grid', icon: Grid2X2, shortcuts: ["Mod+'"], permission: 'view' },
+  snap: { label: 'Snap to grid', icon: Magnet, shortcuts: ['Alt+S'], permission: 'view' },
+  preferences: { label: 'Canvas preferences', icon: Settings2, permission: 'view' },
+  viewMode: { label: 'View mode', icon: Eye, shortcuts: ['Alt+R'], permission: 'view' },
+  zen: { label: 'Zen mode', icon: EyeOff, shortcuts: ['Alt+Z'], permission: 'view' },
+  resetZoom: { label: 'Zoom to 100%', icon: ScanEye, shortcuts: ['Mod+0', 'Shift+Digit3'], permission: 'view' },
+  zoom25: { label: 'Zoom to 25%', icon: ScanEye, permission: 'view' },
+  zoom50: { label: 'Zoom to 50%', icon: ScanEye, permission: 'view' },
+  zoom200: { label: 'Zoom to 200%', icon: ScanEye, permission: 'view' },
+  zoom400: { label: 'Zoom to 400%', icon: ScanEye, permission: 'view' },
+  zoom3000: { label: 'Zoom to 3000%', icon: ScanEye, permission: 'view' },
 } as const satisfies Record<string, CommandDefinition>
 export type Command = keyof typeof commands
 export const commandIds = Object.keys(commands) as Command[]
+export const zoomCommands: Command[] = ['zoom25', 'zoom50', 'resetZoom', 'zoom200', 'zoom400', 'zoom3000', 'fit', 'zoomSelection']
+export const viewCommands: Command[] = ['lasso', 'search', 'objects', 'minimap', 'grid', 'snap', 'preferences', 'viewMode', 'zen', 'shortcuts', 'palette']
 
 export const families: Record<ToolFamily, { label: string, tools: Tool[] }> = {
   draw: { label: 'Draw', tools: ['draw', 'eraser', 'auto-shape', 'bucket'] },

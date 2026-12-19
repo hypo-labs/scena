@@ -2,7 +2,7 @@ import { Check, ChevronDown, Ellipsis, PanelBottom, PanelLeft, PanelRight, Plus,
 import { Popover } from '@base-ui/react/popover'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { buttonClass } from '../ui/review-controls'
-import { commandIds, commands, families, shortcutLabel } from './tools'
+import { commandIds, commands, families, shortcutLabel, viewCommands, zoomCommands } from './tools'
 import type { Command, CommandControls, Tool, ToolFamily } from './tools'
 
 type Position = 'bottom' | 'left' | 'right'
@@ -69,7 +69,20 @@ export function CommandButton({ id, controls, label }: { id: Command, controls: 
 export function CommandList({ ids, controls, choose }: {
   ids: readonly Command[], controls: CommandControls, choose: (id: Command, opener: HTMLElement) => void
 }) {
-  return <div className="canvas-command-list">
+  return <div className="canvas-command-list" onKeyDown={event => {
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    if (index < 0 || !buttons.length) return
+    const grid = !!event.currentTarget.closest('.canvas-tool-grid')
+    const step = event.key === 'ArrowDown' ? (grid ? 2 : 1) : event.key === 'ArrowUp' ? (grid ? -2 : -1) :
+      event.key === 'ArrowRight' ? 1 : -1
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+      (index + step + buttons.length) % buttons.length
+    event.preventDefault()
+    event.stopPropagation()
+    buttons[next]?.focus()
+  }}>
     {ids.map(id => {
       const { label, icon: Icon } = commands[id]
       const checked = controls.pressed(id)
@@ -129,7 +142,7 @@ export function CanvasDock({ tool, controls, position, remembered }: {
   }
 
   const insert: Command[] = ['artifact', 'image', 'embed', 'library', 'mermaid', 'chart', 'importDrawing', 'exportDrawing', ...(compact ? ['text', 'note', 'arrow', 'line', 'connection'] as const : [])]
-  const more: Command[] = ['hand', 'finger', 'lockTool', 'palette']
+  const more: Command[] = ['hand', 'finger', 'lockTool', ...viewCommands, ...zoomCommands]
   return <nav className="canvas-dock" data-position={position} data-compact={compact || undefined} aria-label="Canvas tools">
     <div className="canvas-dock-strip">
       <CommandButton id="select" controls={controls} />
@@ -148,12 +161,12 @@ export function CanvasDock({ tool, controls, position, remembered }: {
   </nav>
 }
 
-export function CommandPalette({ controls, close, opener }: {
-  controls: CommandControls, close: () => void, opener?: HTMLElement
+export function CommandPalette({ controls, close, opener, help }: {
+  controls: CommandControls, close: () => void, opener?: HTMLElement, help?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [query, setQuery] = useState('')
-  const matches = commandIds.filter(id => id !== 'palette' && controls.enabled(id) &&
+  const matches = commandIds.filter(id => id !== 'palette' && (help ? !!shortcutLabel(id) : controls.enabled(id)) &&
     (commands[id].label + ' ' + (shortcutLabel(id) ?? '')).toLowerCase().includes(query.toLowerCase()))
   useLayoutEffect(() => {
     const element = dialog.current
@@ -171,7 +184,7 @@ export function CommandPalette({ controls, close, opener }: {
     dismiss()
     controls.run(id, opener)
   }
-  return <dialog ref={dialog} className="canvas-command-palette canvas-command-popup" aria-label="Command palette"
+  return <dialog ref={dialog} className="canvas-command-palette canvas-command-popup" aria-label={help ? 'Keyboard shortcuts' : 'Command palette'}
     onKeyDown={event => {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -186,7 +199,10 @@ export function CommandPalette({ controls, close, opener }: {
       <Search aria-hidden="true" />
       <input autoFocus type="search" aria-label="Search commands" placeholder="Search commands…" value={query}
         onChange={event => setQuery(event.target.value)} onKeyDown={event => {
-          if (event.key === 'Enter' && matches[0]) { event.preventDefault(); choose(matches[0]) }
+          if (event.key === 'Enter') {
+            const selected = matches.find(controls.enabled)
+            if (selected) { event.preventDefault(); choose(selected) }
+          }
           if (event.key === 'ArrowDown') {
             event.preventDefault()
             dialog.current?.querySelector<HTMLButtonElement>('.canvas-command-row')?.focus()

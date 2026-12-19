@@ -7,6 +7,7 @@ import { containerId, duplicateSelection, frameContents, movingObjects, placeInF
 import type { Tool } from './tools'
 import { recognizeShape } from './recognize-shape'
 import { bucketFill } from './bucket-fill'
+import type { ViewPreferences } from './canvas-navigation-tools'
 
 export type Attachment = { id: string, point: Point, revision?: string }
 const inkTools = ['draw', 'auto-shape', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'frame'] as const
@@ -24,9 +25,9 @@ type Gesture = {
   moved: boolean
 } & (
   | { kind: 'pan', camera: Camera, tap?: { kind: 'blank' } | { kind: 'pin', id: string } }
-  | { kind: 'move', objects: CanvasObject[], target: string, selected?: string[], duplicate?: ReturnType<typeof duplicateSelection> }
+  | { kind: 'move', objects: CanvasObject[], target: string, selected?: string[], duplicate?: ReturnType<typeof duplicateSelection>, cycleFrom?: string }
   | { kind: 'move-pin', object: CanvasObject }
-  | { kind: 'pick', target: string, selected?: string[] }
+  | { kind: 'pick', target: string, selected?: string[], cycleFrom?: string }
   | { kind: 'resize', object: CanvasObject, direction: string }
   | { kind: 'endpoint', object: CanvasObject, end: 'start' | 'end' }
   | { kind: 'vertex', object: CanvasObject, index: number, insert: boolean }
@@ -34,6 +35,7 @@ type Gesture = {
   | { kind: 'pie-angle', object: CanvasObject, end: 'start' | 'end' }
   | { kind: 'bucket' }
   | { kind: 'marquee', existing: string[] }
+  | { kind: 'lasso', existing: string[], points: Point[] }
   | { kind: 'add-text', tool: 'note' | 'text', attachment?: Attachment }
   | { kind: 'add-thread', object?: CanvasObject }
   | { kind: 'connection-click', from?: string, to?: string }
@@ -43,6 +45,7 @@ type Gesture = {
 
 type GestureOptions = {
   camera: Camera
+  snapSettings: ViewPreferences
   setCamera: (camera: Camera) => void
   objects: Map<string, CanvasObject>
   selection: string[]
@@ -223,6 +226,97 @@ function draftRotation(active: Extract<Gesture, { kind: 'rotate' }>, point: Poin
   return { ...active.object, angle: angle % (Math.PI * 2) }
 }
 
+function snapPoint(point: Point, step: number): Point {
+  return { x: Math.round(point.x / step) * step, y: Math.round(point.y / step) * step }
+}
+
+function containing(area: Bounds, box: Bounds) {
+  return area.x <= box.x && area.y <= box.y && area.x + area.w >= box.x + box.w && area.y + area.h >= box.y + box.h
+}
+
+function pointInPolygon(point: Point, polygon: Point[]) {
+  let inside = false
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i]!, b = polygon[j]!
+    if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside
+  }
+  return inside
+}
+
+function lassoHits(points: Point[], bounds: Bounds, contain: boolean) {
+  const corners = [{ x: bounds.x, y: bounds.y }, { x: bounds.x + bounds.w, y: bounds.y },
+    { x: bounds.x + bounds.w, y: bounds.y + bounds.h }, { x: bounds.x, y: bounds.y + bounds.h }]
+  if (contain) return corners.every(point => pointInPolygon(point, points))
+  if (corners.some(point => pointInPolygon(point, points)) || points.some(point => containing(bounds, { ...point, w: 0, h: 0 }))) return true
+  function cross(a: Point, b: Point, c: Point) {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+  }
+  return points.some((a, index) => {
+    const b = points[(index + 1) % points.length]!
+    return corners.some((c, corner) => {
+      const d = corners[(corner + 1) % corners.length]!
+      return intersects(rectFrom(a, b), rectFrom(c, d)) && cross(a, b, c) * cross(a, b, d) <= 0 && cross(c, d, a) * cross(c, d, b) <= 0
+    })
+  })
+}
+
+function snapMovement(active: Extract<Gesture, { kind: 'move' | 'resize' }>, end: Point, objects: Map<string, CanvasObject>,
+  settings: ViewPreferences, zoom: number) {
+  const roots = active.kind === 'move' ? active.objects : [active.object]
+  if (!roots.length) return { point: end, guides: {} }
+  const bounds = roots.map(object => worldBounds(object, objects))
+  const x = Math.min(...bounds.map(box => box.x))
+  const y = Math.min(...bounds.map(box => box.y))
+  const right = Math.max(...bounds.map(box => box.x + box.w))
+  const bottom = Math.max(...bounds.map(box => box.y + box.h))
+  const point = { ...end }
+  const guides: Partial<Point> = {}
+  const moving = new Set(roots.map(object => object.id))
+  const others = [...objects.values()].flatMap(object => {
+    if (moving.has(object.id) || moving.has(object.frame ?? '') || moving.has(object.anchor ?? '') || object.kind === 'thread' || line(object)) return []
+    const box = clippedBounds(object, objects)
+    return box ? [box] : []
+  })
+  for (const axis of ['x', 'y'] as const) {
+    const lower = axis === 'x' ? x : y
+    const upper = axis === 'x' ? right : bottom
+    const size = axis === 'x' ? 'w' : 'h'
+    const delta = point[axis] - active.start[axis]
+    const edge = active.kind === 'resize' ? upper : lower
+    if (settings.snap) point[axis] += Math.round((edge + delta) / settings.snapSize) * settings.snapSize - edge - delta
+    const shifted = point[axis] - active.start[axis]
+    const candidates: { delta: number, guide: number }[] = []
+    const start = active.kind === 'resize' ? lower : lower + shifted
+    const end = upper + shifted
+    const mid = (start + end) / 2
+    for (const box of others) {
+      if (settings.align) {
+        for (const own of active.kind === 'resize' ? [end] : [start, end]) {
+          for (const target of [box[axis], box[axis] + box[size]]) candidates.push({ delta: target - own, guide: target })
+        }
+      }
+      if (settings.midpoints) {
+        const target = box[axis] + box[size] / 2
+        candidates.push({ delta: (target - mid) * (active.kind === 'resize' ? 2 : 1), guide: target })
+      }
+    }
+    if (settings.equalGaps && active.kind === 'move') {
+      const left = others.filter(box => box[axis] + box[size] <= mid).sort((a, b) => b[axis] + b[size] - a[axis] - a[size])[0]
+      const right = others.filter(box => box[axis] >= mid).sort((a, b) => a[axis] - b[axis])[0]
+      if (left && right && right[axis] - left[axis] - left[size] >= end - start) {
+        const target = (right[axis] + left[axis] + left[size]) / 2
+        candidates.push({ delta: target - mid, guide: target })
+      }
+    }
+    const best = candidates.sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta))[0]
+    if (best && Math.abs(best.delta) <= 8 / zoom) {
+      point[axis] += best.delta
+      guides[axis] = best.guide
+    }
+  }
+  return { point, guides }
+}
+
 function pinPosition(gesture: Extract<Gesture, { kind: 'move-pin' }>, end: Point, objects: Map<string, CanvasObject>): Point {
   const { object, start } = gesture
   const parent = object.anchor ? objects.get(object.anchor) : undefined
@@ -253,7 +347,7 @@ function dragThreshold(pointerType: string) {
 
 export function useCanvasGestures(options: GestureOptions) {
   const { camera, setCamera, objects, selection, setSelection, tool, canEdit, canComment,
-    space, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, activate, created } = options
+    space, snapSettings, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, activate, created } = options
   const gesture = useRef<Gesture>(undefined)
   const lastClick = useRef<{ id?: string, at: number, point: Point, pointerType: string }>(undefined)
   const pendingLine = useRef<{ ink: Extract<Gesture, { kind: 'ink' }>, at: number, screen: Point }>(undefined)
@@ -263,6 +357,8 @@ export function useCanvasGestures(options: GestureOptions) {
   const [markDraft, setMarkDraft] = useState<CanvasObject>()
   const [objectDraft, setObjectDraft] = useState<CanvasObject[]>([])
   const [marquee, setMarquee] = useState<Bounds>()
+  const [lasso, setLasso] = useState<Point[]>([])
+  const [snapGuides, setSnapGuides] = useState<Partial<Point>>({})
   const [eraseDraft, setEraseDraft] = useState<string[]>([])
   const [dragging, setDragging] = useState(false)
   const [bindHint, setBindHint] = useState<string>()
@@ -272,6 +368,8 @@ export function useCanvasGestures(options: GestureOptions) {
     setMarkDraft(undefined)
     setObjectDraft([])
     setMarquee(undefined)
+    setLasso([])
+    setSnapGuides({})
     setEraseDraft([])
     setDragging(false)
     setBindHint(undefined)
@@ -291,6 +389,7 @@ export function useCanvasGestures(options: GestureOptions) {
   }
 
   function edgeTarget(point: Point, kind: 'arrow' | 'connection', ...exclude: (string | undefined)[]) {
+    if (kind === 'arrow' && !snapSettings.binding) return
     return bindTarget(point, objects, 10 / camera.zoom, kind, new Set(exclude.filter(id => id !== undefined)))
   }
 
@@ -326,7 +425,7 @@ export function useCanvasGestures(options: GestureOptions) {
   }
 
   function start(event: ReactPointerEvent<HTMLElement>) {
-    if (!(event.target instanceof Element) || (event.button !== 0 && event.button !== 1)) return
+    if (!(event.target instanceof Element) || (event.button !== 0 && event.button !== 1 && event.button !== 2)) return
     const touch = event.pointerType === 'touch'
     const pin = event.button === 0
       ? event.target.closest<HTMLButtonElement>(touch ? '.canvas-pin' : '.canvas-pin[data-movable]')
@@ -355,14 +454,17 @@ export function useCanvasGestures(options: GestureOptions) {
       lastClick.current = undefined
       touchGesture.current = { kind: 'blocked' }
     } else if (gesture.current || touches.current.size) return
-    if (!pin) interrupt()
-    const start = worldPoint(screenStart, camera)
-    cursor(start)
+    if (!pin && event.button !== 2) interrupt()
+    const rawStart = worldPoint(screenStart, camera)
+    const snapStart = snapSettings.snap && !event.ctrlKey && !event.metaKey && event.button === 0 && canEdit &&
+      ['rect', 'ellipse', 'diamond', 'frame', 'note', 'text', 'line', 'arrow'].includes(tool)
+    const start = snapStart ? snapPoint(rawStart, snapSettings.snapSize) : rawStart
+    cursor(rawStart)
     const base = { pointer: event.pointerId, pointerType: event.pointerType, start, screenStart, moved: false }
     const object = targetObject(event.target)
-    const attachment = attachmentFor(object, start)
+    const attachment = attachmentFor(object, rawStart)
     const blankSelect = touch && tool === 'select' && !object && !space
-    const pan = tool === 'hand' || space || event.button === 1
+    const pan = tool === 'hand' || space || event.button === 1 || event.button === 2
     const fingerPan = touch && panWithFinger
     const handle = event.button === 0 && canEdit && !pan && !fingerPan ? event.target.closest<HTMLElement>('[data-endpoint]') : null
     const handled = handle && objects.get(handle.dataset.object ?? '')
@@ -409,6 +511,9 @@ export function useCanvasGestures(options: GestureOptions) {
         gesture.current = { ...base, kind: 'ink', tool, id: requestId(), points: [start], attachment: tool === 'frame' ? undefined : attachment,
           from: anchor?.id, fromPort: anchor && (event.ctrlKey || event.metaKey) ? fixedPort(anchor, start, objects) : undefined, pressures: freehand(tool) && event.pointerType === 'pen' ? [event.pressure] : undefined }
       }
+    } else if (tool === 'lasso') {
+      if (!event.shiftKey) setSelection([])
+      gesture.current = { ...base, kind: 'lasso', existing: event.shiftKey ? selection : [], points: [start] }
     } else if (object && !object.locked && event.target.closest('[data-resize]') && canEdit) {
       const handle = event.target.closest<HTMLElement>('[data-resize]')
       gesture.current = { ...base, kind: 'resize', object, direction: handle?.dataset.resize || 'se' }
@@ -420,11 +525,12 @@ export function useCanvasGestures(options: GestureOptions) {
         : !deep && unit.every(id => selection.includes(id)) ? selection : unit
       if (!touch) setSelection(selected)
       const nextSelection = touch ? selected : undefined
-      if (canEdit && selected.includes(object.id)) {
+      const cycleFrom = event.altKey && selection.length === 1 ? selection[0] : undefined
+      if (canEdit && selected.includes(object.id) && !object.locked) {
         const moving = movingObjects(selected, objects).filter(item => item.kind !== 'thread' && !item.locked)
         const duplicate = event.altKey && moving.length ? duplicateSelection(moving.map(item => item.id), objects, 0) : undefined
-        gesture.current = { ...base, kind: 'move', objects: moving, target: object.id, selected: nextSelection, duplicate }
-      } else gesture.current = { ...base, kind: 'pick', target: object.id, selected: nextSelection }
+        gesture.current = { ...base, kind: 'move', objects: moving, target: object.id, selected: nextSelection, duplicate, cycleFrom }
+      } else gesture.current = { ...base, kind: 'pick', target: object.id, selected: nextSelection, cycleFrom }
     } else {
       if (!event.shiftKey) setSelection([])
       gesture.current = { ...base, kind: 'marquee', existing: event.shiftKey ? selection : [] }
@@ -477,14 +583,18 @@ export function useCanvasGestures(options: GestureOptions) {
     setDragging(true)
     switch (active.kind) {
       case 'pan':
-        if (active.tap?.kind === 'pin' && !wasMoved) interrupt()
+        if ((active.tap?.kind === 'pin' || event.buttons === 2) && !wasMoved) interrupt()
         setCamera({ x: active.camera.x - (point.x - active.screenStart.x) / active.camera.zoom,
           y: active.camera.y - (point.y - active.screenStart.y) / active.camera.zoom, zoom: active.camera.zoom })
         break
       case 'move':
-      case 'resize':
-        setObjectDraft(draftMove(active, world, event.shiftKey, event.altKey))
+      case 'resize': {
+        const snap = !event.ctrlKey && !event.metaKey && (snapSettings.snap || snapSettings.align || snapSettings.midpoints || snapSettings.equalGaps)
+          ? snapMovement(active, world, objects, snapSettings, camera.zoom) : { point: world, guides: {} }
+        setObjectDraft(draftMove(active, snap.point, event.shiftKey, event.altKey))
+        setSnapGuides(snap.guides)
         break
+      }
       case 'move-pin':
         if (!canEdit) return clearGesture()
         if (!wasMoved) interrupt()
@@ -510,6 +620,12 @@ export function useCanvasGestures(options: GestureOptions) {
       case 'marquee':
         setMarquee(rectFrom(active.start, world))
         break
+      case 'lasso':
+        if (distance(active.points.at(-1) ?? world, world) > 3 / camera.zoom) {
+          active.points.push(world)
+          setLasso([...active.points])
+        }
+        break
       case 'erase':
         eraseThrough(active, { x: event.clientX, y: event.clientY })
         break
@@ -531,7 +647,9 @@ export function useCanvasGestures(options: GestureOptions) {
           active.toPort = target && (event.ctrlKey || event.metaKey) ? fixedPort(target, world, objects) : undefined
           setBindHint(active.to ?? active.from)
         }
-        const draft = mark(active, constrain(active, world, event.shiftKey), active.to, false, event.altKey)
+        const end = snapSettings.snap && !freehand(active.tool) && active.tool !== 'connection' && !event.ctrlKey && !event.metaKey
+          ? snapPoint(world, snapSettings.snapSize) : world
+        const draft = mark(active, constrain(active, end, event.shiftKey), active.to, false, event.altKey)
         setMarkDraft(active.tool === 'auto-shape' ? recognizeShape(draft, camera.zoom) : draft)
     }
   }
@@ -587,14 +705,33 @@ export function useCanvasGestures(options: GestureOptions) {
     const active = gesture.current
     if (!active || active.pointer !== event.pointerId) return
     const point = localPoint(event)
-    const end = constrain(active, worldPoint(point, camera), event.shiftKey)
+    const rawEnd = worldPoint(point, camera)
+    let snapped = rawEnd
+    if (!event.ctrlKey && !event.metaKey) {
+      if ((active.kind === 'move' || active.kind === 'resize') && (snapSettings.snap || snapSettings.align || snapSettings.midpoints || snapSettings.equalGaps)) {
+        snapped = snapMovement(active, rawEnd, objects, snapSettings, camera.zoom).point
+      } else if (active.kind === 'ink' && !freehand(active.tool) && active.tool !== 'connection' && snapSettings.snap) {
+        snapped = snapPoint(rawEnd, snapSettings.snapSize)
+      }
+    }
+    const end = constrain(active, snapped, event.shiftKey)
     const touch = active.pointerType === 'touch'
     if (touch || active.kind === 'move-pin' || active.kind === 'ink') active.moved ||= distance(point, active.screenStart) > dragThreshold(active.pointerType)
     const blankTap = active.kind === 'pan' && active.tap?.kind === 'blank' && !active.moved
     const objectClick = active.kind === 'move' || active.kind === 'pick'
     if (objectClick && active.selected) setSelection(active.selected)
+    if (objectClick && !active.moved && event.altKey) {
+      const hits = [...new Set(document.elementsFromPoint(event.clientX, event.clientY)
+        .map(targetObject).filter((item): item is CanvasObject => !!item).map(item => item.id))]
+      if (hits.length) {
+        const next = hits[(hits.indexOf(active.cycleFrom ?? '') + 1) % hits.length]!
+        setSelection(selectionUnit(next, objects, event.ctrlKey || event.metaKey))
+        clearGesture()
+        return
+      }
+    }
     if (blankTap && !event.shiftKey) setSelection([])
-    if (!active.moved && (objectClick || active.kind === 'marquee' || blankTap) && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+    if (!active.moved && !event.altKey && (objectClick || active.kind === 'marquee' || blankTap) && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
       const previous = lastClick.current
       const at = performance.now()
       const id = objectClick ? active.target : undefined
@@ -674,13 +811,14 @@ export function useCanvasGestures(options: GestureOptions) {
       if (!active.moved) addText(active.tool, active.start, active.attachment)
     } else if (active.kind === 'add-thread') {
       if (!active.moved) addThread(active.start, active.object)
-    } else if (active.kind === 'marquee' && active.moved) {
+    } else if ((active.kind === 'marquee' || active.kind === 'lasso') && active.moved) {
       const area = rectFrom(active.start, end)
       const found = Array.from(objects.values()).filter(object => {
         const bounds = clippedBounds(object, objects)
-        if (!bounds) return false
-        return object.kind !== 'frame' ? intersects(area, bounds) : area.x <= bounds.x && area.y <= bounds.y &&
-          area.x + area.w >= bounds.x + bounds.w && area.y + area.h >= bounds.y + bounds.h
+        if (!bounds || 'locked' in object && object.locked) return false
+        const contain = object.kind === 'frame' || snapSettings.selection === 'contain'
+        return active.kind === 'lasso' ? lassoHits([...active.points, end], bounds, contain) :
+          contain ? containing(area, bounds) : intersects(area, bounds)
       }).flatMap(object => selectionUnit(object.id, objects, event.ctrlKey || event.metaKey))
       setSelection([...new Set([...active.existing, ...found])])
     } else if (active.kind === 'erase') {
@@ -744,5 +882,5 @@ export function useCanvasGestures(options: GestureOptions) {
     }
   }
 
-  return { start, move, finish, cancel, reset, finalizeLine, markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
+  return { start, move, finish, cancel, reset, finalizeLine, lasso, snapGuides, markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
 }
