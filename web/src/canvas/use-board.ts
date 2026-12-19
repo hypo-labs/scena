@@ -1,12 +1,13 @@
 import { authorHeaders } from '../author-key'
-import { boardReviewHeaders, draftStorageKey, shared, shareHeaders } from './share'
+import { boardReviewHeaders, draftStorageKey, drawingStorageKey, shared, shareHeaders } from './share'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { hostedWrite } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
 import { requestId } from '../request-id'
 import { confirmedCreation, useBoardDrafts } from './board-drafts'
+import { drawingOnly, readDrawingDrafts, saveDrawingDrafts } from './drawing-drafts'
 import { applyChanges, rebaseThread, sameObject, validBoard, validPresence } from './model'
-import type { Board, CanvasObject, Change, Point, Presence } from './model'
+import type { Board, BoardEdit, CanvasObject, Change, Point, Presence } from './model'
 
 const pollDelay = 2000
 const presencePollDelay = 650
@@ -36,11 +37,17 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   const [access, setAccess] = useState('')
   const [pending, setPending] = useState(false)
   const [history, setHistory] = useState({ undo: 0, redo: 0 })
-  const undo = useRef<Change[][]>([])
-  const redo = useRef<Change[][]>([])
+  const undo = useRef<BoardEdit[]>([])
+  const redo = useRef<BoardEdit[]>([])
   const base = useRef<Board>(undefined)
   const visible = useRef<Board>(undefined)
-  const queue = useRef<Change[][]>([])
+  const queue = useRef<BoardEdit[]>([])
+  const recovery = useRef<BoardEdit[]>([])
+  const [drawingRecovery, setDrawingRecovery] = useState(0)
+  const [drawingStorageFailed, setDrawingStorageFailed] = useState(false)
+  const drawingKey = drawingStorageKey(id, session?.user.id)
+  const actor = session?.user.id ?? authorHeaders()['X-Scena-Author'] ?? ''
+  const restoredDrawing = useRef(false)
   const wake = useRef(() => {})
   const [presenceId] = useState(requestId)
   const presence = useRef<Presence>({ session: presenceId })
@@ -51,11 +58,38 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     const current = base.current
     visible.current = current && {
       ...current,
-      objects: queue.current.reduce(applyChanges, current.objects),
+      objects: queue.current.reduce((objects, patch) => applyChanges(objects, patch.changes), current.objects),
+      background: queue.current.reduce((background, patch) => patch.background ? patch.background.after || undefined : background, current.background),
     }
     if (!capture && visible.current) drafts.recoverOrphans(visible.current)
     setSnapshot({ board: visible.current, savedImages: new Set(current?.objects.flatMap(object => object.image ?? [])) })
     setPending(queue.current.length > 0)
+  }
+
+  function persistDrawingQueue() {
+    if (capture) return
+    setDrawingRecovery(recovery.current.length)
+    setDrawingStorageFailed(!saveDrawingDrafts(drawingKey, actor, base.current?.version ?? 0, queue.current, recovery.current))
+  }
+
+  function clearDrawingQueue() {
+    recovery.current = []
+    persistDrawingQueue()
+  }
+
+  function retainDrawingConflict(patch: BoardEdit) {
+    if (drawingOnly(patch)) recovery.current.push(patch)
+  }
+
+  function downloadDrawingRecovery() {
+    if (base.current?.role !== 'editor' || !recovery.current.length) return
+    const data = JSON.stringify({ board: id, version: base.current.version, patches: recovery.current }, null, 2)
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'scena-unsaved-drawing-edits.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
   function write(path: string, payload: object, signal?: AbortSignal) {
@@ -135,6 +169,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       drafts.clear()
       queue.current = []
       base.current = undefined
+      clearDrawingQueue()
       publishParticipants([])
       publish()
       setAccess(status === 401 ? 'Sign in to open this board.' : shared ? 'Board access unavailable. Ask the owner for a fresh full share link.' : 'This board is unavailable.')
@@ -160,6 +195,24 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         drafts.restore(next)
       }
       base.current = next
+      if (!capture) {
+        if (next.role !== 'editor') {
+          // A commenter may still finish an in-memory thread post, but must
+          // never recover a drawing edit after the drawing grant is revoked.
+          queue.current = queue.current.filter(patch => !patch.background && patch.changes.every(change =>
+            (change.before?.kind ?? change.after?.kind) === 'thread'))
+          clearDrawingQueue()
+        } else if (!restoredDrawing.current) {
+          const saved = readDrawingDrafts(drawingKey, actor)
+          if (saved) {
+            recovery.current = saved.conflicts
+            if (saved.version <= next.version) queue.current.push(...saved.pending)
+            else recovery.current.push(...saved.pending)
+          }
+          persistDrawingQueue()
+        }
+        restoredDrawing.current = true
+      }
       if (initial) {
         publishParticipants(next.presence)
         schedulePresence()
@@ -185,23 +238,30 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         for (let patch = queue.current[0]; patch && base.current; patch = queue.current[0]) {
           const current = base.current
           const objects = new Map(current.objects.map(object => [object.id, object]))
-          const rebased = patch.map(change => {
+          const rebased = patch.changes.map(change => {
             const latest = objects.get(change.id)
             if (sameObject(latest, change.after) || confirmedCreation(change, latest)) return { ...change, before: latest, after: latest }
             if (change.threadIntent !== 'move' && sameObject(latest, change.before)) return change
             return rebaseThread(change, objects)
           })
           const applicable = rebased.flatMap(change => change && !sameObject(change.before, change.after) ? [change] : [])
-          const conflicted = rebased.some(change => !change)
-          if (conflicted || !applicable.length) {
+          const currentBackground = current.background ?? ''
+          const background = patch.background && currentBackground !== patch.background.after ? patch.background : undefined
+          const conflicted = rebased.some(change => !change) || !!background && currentBackground !== background.before
+          if (conflicted || !applicable.length && !background) {
             queue.current.shift()
-            drafts.finish(patch, conflicted)
-            if (conflicted) setNotice('Someone changed the same objects. Your overlapping edit was skipped.')
+            drafts.finish(patch.changes, conflicted)
+            if (conflicted) {
+              retainDrawingConflict(patch)
+              setNotice(patch.background ? 'Someone changed the board background. Your overlapping edit was skipped.' : 'Someone changed the same objects. Your overlapping edit was skipped.')
+            }
+            persistDrawingQueue()
             publish()
             continue
           }
           const response = await write(api, {
             version: current.version,
+            background: background?.after,
             put: applicable.flatMap(change => change.after ? [change.after] : []),
             remove: applicable.flatMap(change => change.after ? [] : [change.id]),
           }, signal)
@@ -216,8 +276,10 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           // A missing artifact can reject one edit even when the board remains accessible.
           // Only a failed board read establishes revocation in that case.
           if ([400, 403, 404, 413, 422].includes(response.status)) {
-            drafts.finish(patch, true)
+            drafts.finish(patch.changes, true)
             queue.current.shift()
+            if (response.status !== 403 && response.status !== 404) retainDrawingConflict(patch)
+            persistDrawingQueue()
             const addedCanvas = applicable.some(change => change.after?.kind === 'canvas' && !change.before)
             setNotice(addedCanvas && response.status === 400 ? 'Could not add this canvas. Check for a circular link.' :
               response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
@@ -227,9 +289,10 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           if (!response.ok) throw Error('Board write failed')
           const next: unknown = await response.json()
           if (!validBoard(next) || next.id !== id) throw Error('Board unavailable')
-          drafts.finish(patch)
+          drafts.finish(patch.changes)
           queue.current.shift()
           base.current = next
+          persistDrawingQueue()
           publish()
         }
         setOnline(true)
@@ -323,31 +386,38 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
   }, [api, board?.role, capture, presenceId, session])
 
-  function submit(patch: Change[]) {
-    if (!patch.length) return
+  function submit(patch: BoardEdit) {
+    if (!patch.changes.length && !patch.background) return
     setNotice('')
-    drafts.track(patch)
+    drafts.track(patch.changes)
     queue.current.push(patch)
+    persistDrawingQueue()
     publish()
     wake.current()
   }
 
-  function applyEdit(changes: Change[], record: boolean) {
+  function applyEdit(changes: Change[], record: boolean, background?: BoardEdit['background']) {
     changes = changes.filter(change => !sameObject(change.before, change.after))
-    if (changes.length && record) {
-      const latest = changes.length === 1 ? changes[0] : undefined
+    if ((changes.length || background) && record) {
+      const latest = changes.length === 1 && !background ? changes[0] : undefined
       const lastEntry = undo.current.at(-1)
-      const created = lastEntry?.length === 1 ? lastEntry[0] : undefined
+      const created = lastEntry?.changes.length === 1 && !lastEntry.background ? lastEntry.changes[0] : undefined
       const completingText = latest?.after && created?.after && !created.before &&
         latest.id === created.id && (latest.after.kind === 'note' || latest.after.kind === 'text') &&
         !created.after.text && sameObject(latest.before, created.after)
       undo.current = completingText && latest
-        ? [...undo.current.slice(0, -1), [{ ...latest, before: undefined }]]
-        : [...undo.current.slice(1 - historyLimit), changes]
+        ? [...undo.current.slice(0, -1), { changes: [{ ...latest, before: undefined }] }]
+        : [...undo.current.slice(1 - historyLimit), { changes, background }]
       redo.current = []
       setHistory({ undo: undo.current.length, redo: 0 })
     }
-    submit(changes)
+    submit({ changes, background })
+  }
+
+  function updateBackground(after: string) {
+    if (visible.current?.role !== 'editor') return
+    const before = visible.current.background ?? ''
+    if (before !== after) applyEdit([], true, { before, after })
   }
 
   function update(put: CanvasObject[], remove: string[] = [], record = true) {
@@ -379,16 +449,17 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     const source = back ? undo.current : redo.current
     const target = back ? redo.current : undo.current
     const objects = new Map(visible.current.objects.map(object => [object.id, object]))
-    const changes = source.pop()
-    if (!changes) return
-    const patch = changes.map(change => {
+    const edit = source.pop()
+    if (!edit) return
+    const patch = edit.changes.map(change => {
       const edit = back ? { ...change, before: change.after, after: change.before } : change
       if (edit.threadIntent === 'move') return rebaseThread(edit, objects)
       return sameObject(objects.get(edit.id), edit.before) ? edit : undefined
     })
-    if (patch.every((change): change is Change => change !== undefined)) {
-      target.push(changes)
-      submit(patch.filter(change => !sameObject(change.before, change.after)))
+    const background = edit.background && (back ? { before: edit.background.after, after: edit.background.before } : edit.background)
+    if (patch.every((change): change is Change => change !== undefined) && (!background || background.before === (visible.current.background ?? ''))) {
+      target.push(edit)
+      submit({ changes: patch.filter(change => !sameObject(change.before, change.after)), background })
     } else {
       setNotice('Someone changed these objects since your edit.')
     }
@@ -401,11 +472,11 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
   return {
     hasQueuedEdits: () => queue.current.length > 0,
-    board, savedImages, online, pending, access, notice, history, update, moveThread, travel, presenceId, participants, refresh: () => wake.current(),
+    board, savedImages, online, pending, access, notice, history, update, updateBackground, moveThread, travel, presenceId, participants, refresh: () => wake.current(),
     parkPin: drafts.parkPin, finishPin: drafts.finishPin, checkPin: drafts.checkPin,
     editDraft: drafts.edit, clearSubmitted: drafts.clearSubmitted, readDraft: drafts.readEdit,
     drafts: drafts.recovered, dismissDraft: drafts.dismiss, recover: drafts.recover,
-    setNotice, reportConflict,
+    setNotice, reportConflict, pendingDrawing: queue.current.some(drawingOnly), drawingRecovery, drawingStorageFailed, downloadDrawingRecovery, discardDrawingRecovery: clearDrawingQueue,
     announce: (data: Omit<Presence, 'session'>) => { presence.current = { ...data, session: presenceId } },
   }
 }

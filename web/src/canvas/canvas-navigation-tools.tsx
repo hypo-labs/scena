@@ -16,13 +16,12 @@ export type ViewPreferences = {
   binding: boolean
   selection: 'overlap' | 'contain'
   wheel: 'zoom' | 'pan'
-  background: string
 }
 
 const defaults: ViewPreferences = {
   grid: true, gridSize: 24, snap: false, snapSize: 24,
   align: false, midpoints: false, equalGaps: false, binding: true,
-  selection: 'overlap', wheel: 'zoom', background: '',
+  selection: 'overlap', wheel: 'zoom',
 }
 
 const steps = [8, 12, 16, 24, 32, 48, 64, 96]
@@ -39,7 +38,6 @@ export function useCanvasViewPreferences(board: string) {
       if (steps.includes(saved.snapSize)) valid.snapSize = saved.snapSize
       if (saved.selection === 'contain') valid.selection = 'contain'
       if (saved.wheel === 'pan') valid.wheel = 'pan'
-      if (typeof saved.background === 'string' && /^#[a-f\d]{6}$/i.test(saved.background)) valid.background = saved.background
       return valid
     } catch { return defaults }
   })
@@ -76,8 +74,9 @@ export function ViewPanel({ label, close, children }: { label: string, close: ()
   </section>
 }
 
-export function ViewSettings({ settings, update, count, dimensions }: {
+export function ViewSettings({ settings, update, count, dimensions, background, setBackground }: {
   settings: ViewPreferences, update: (change: Partial<ViewPreferences>) => void, count: number, dimensions: Bounds,
+  background: string, setBackground?: (color: string) => void,
 }) {
   const toggles = [
     ['grid', 'Show grid'], ['snap', 'Snap to grid'], ['align', 'Align objects to edges'],
@@ -96,11 +95,11 @@ export function ViewSettings({ settings, update, count, dimensions }: {
       </label>)}
       {step('gridSize', 'Grid spacing')}
       {step('snapSize', 'Snap step')}
-      <label className="canvas-view-field"><span>Background</span>
-        <input type="color" aria-label="Canvas background" value={settings.background || '#faf9f6'}
-          onChange={event => update({ background: event.target.value })} />
+      <label className="canvas-view-field"><span>Board background</span>
+        <input type="color" aria-label="Canvas background" value={background || '#faf9f6'} disabled={!setBackground}
+          onChange={event => setBackground?.(event.target.value)} />
       </label>
-      <button type="button" className={buttonClass} disabled={!settings.background} onClick={() => update({ background: '' })}>Use theme background</button>
+      <button type="button" className={buttonClass} disabled={!setBackground || !background} onClick={() => setBackground?.('')}>Use theme background</button>
       <label className="canvas-view-field"><span>Marquee selection</span>
         <select value={settings.selection} aria-label="Marquee selection" onChange={event => update({ selection: event.target.value as ViewPreferences['selection'] })}>
           <option value="overlap">Overlap</option><option value="contain">Contain</option>

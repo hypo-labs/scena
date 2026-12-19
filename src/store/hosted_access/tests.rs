@@ -3386,3 +3386,81 @@ async fn catalog_deletion_checks_target_management_and_cleans_persisted_dependen
     );
     assert!(f.store.preview(&f.artifact, &f.rev).await.is_err());
 }
+
+#[tokio::test]
+async fn board_background_is_versioned_and_only_editors_can_change_it() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Drawing"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let id = &board.id;
+    let background = |version, color| {
+        serde_json::from_value(json!({"version":version,"background":color})).unwrap()
+    };
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.owner), id, background(1, "red"), None).await,
+        Err(StoreError::Invalid)
+    ));
+    let edit = boards::mutate(&mut tx, Some(&f.owner), id, background(1, "#dccbb8"), None)
+        .await
+        .unwrap();
+    assert_eq!(edit.summary.version, 2);
+    assert_eq!(serde_json::to_value(edit).unwrap()["background"], "#dccbb8");
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.owner), id, background(1, "#102030"), None).await,
+        Err(StoreError::Stale)
+    ));
+    let unchanged = boards::mutate(&mut tx, Some(&f.owner), id, background(2, "#dccbb8"), None)
+        .await
+        .unwrap();
+    assert_eq!(unchanged.summary.version, 2);
+    for role in ["viewer", "commenter", "editor"] {
+        boards::update_grant(
+            &mut tx,
+            &f.owner,
+            id,
+            serde_json::from_value(json!({"user_id":"member","role":role})).unwrap(),
+        )
+        .await
+        .unwrap();
+        let read = boards::snapshot(&mut tx, Some(&f.member), id)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap()["background"], "#dccbb8");
+        let result = boards::mutate(&mut tx, Some(&f.member), id, background(2, ""), None).await;
+        if role == "editor" {
+            let reset = result.unwrap();
+            assert_eq!(reset.summary.version, 3);
+            assert!(
+                serde_json::to_value(reset)
+                    .unwrap()
+                    .get("background")
+                    .is_none()
+            );
+        } else {
+            assert!(matches!(result, Err(StoreError::Forbidden)));
+        }
+    }
+    let imported = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Imported","background":"#112233"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    let retained = boards::snapshot(&mut tx, Some(&f.owner), &imported.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(retained).unwrap()["background"],
+        "#112233"
+    );
+}

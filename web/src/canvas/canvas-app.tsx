@@ -1046,9 +1046,10 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     backgroundSize: `${gridStep}px ${gridStep}px`,
     backgroundPosition: `${-view.x * view.zoom % gridStep}px ${-view.y * view.zoom % gridStep}px`,
     backgroundImage: !capture && !viewSettings.grid ? 'none' : undefined,
-    backgroundColor: !capture && viewSettings.background ? viewSettings.background : undefined,
+    backgroundColor: board?.background || undefined,
   }
-  const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice ||
+  const status = sync.access || (sync.pendingDrawing && sync.drawingStorageFailed ? 'Drawing edits could not be stored for reload. Keep this tab open.' : '') ||
+    (!sync.online ? sync.pendingDrawing ? 'Offline · drawing edits waiting to sync' : 'Reconnecting…' : '') || sync.notice || clipboardNotice ||
     (navigation.waiting ? 'Saving before opening canvas…' : sync.pending ? 'Saving…' : local && board && !localAuthor ? authorNotice : '')
   const agentReceipts = useAgentReceipts(board, !capture && (
     threads && inboxFilters.agentsOnly || !!openThread || !!openReview
@@ -1527,11 +1528,19 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         <h2>Empty canvas</h2>
         <p>{canEdit ? shared ? 'Choose a canvas tool to get started.' : 'Add an HTML artifact or choose a canvas tool.' : 'The board has no objects yet.'}</p>
       </div>}
-      {canComment && !!sync.drafts.length && <section className="canvas-panel canvas-recovery" aria-label="Unsaved draft">
-        <h2>Unsaved draft</h2>
-        <p role="alert">Copy your text before trying again.</p>
-        <textarea readOnly aria-label="Unsaved text" value={sync.drafts[0]} onFocus={event => event.target.select()} />
-        <button className={buttonClass} type="button" onClick={sync.dismissDraft}>Discard draft</button>
+      {(canComment && !!sync.drafts.length || canEdit && !!sync.drawingRecovery) && <section className="canvas-panel canvas-recovery" aria-label="Unsaved draft">
+        {canComment && !!sync.drafts.length && <>
+          <h2>Unsaved draft</h2>
+          <p role="alert">Copy your text before trying again.</p>
+          <textarea readOnly aria-label="Unsaved text" value={sync.drafts[0]} onFocus={event => event.target.select()} />
+          <button className={buttonClass} type="button" onClick={sync.dismissDraft}>Discard draft</button>
+        </>}
+        {canEdit && !!sync.drawingRecovery && <>
+          <h2>Unsaved drawing edits</h2>
+          <p role="alert">{sync.drawingRecovery} {sync.drawingRecovery === 1 ? 'edit could' : 'edits could'} not be saved. Download the changes for recovery.</p>
+          <button className={buttonClass} type="button" onClick={sync.downloadDrawingRecovery}>Download drawing edits</button>
+          <button className={buttonClass} type="button" onClick={sync.discardDrawingRecovery}>Discard drawing recovery</button>
+        </>}
       </section>}
       {board && status && <div className="canvas-status" role="status">{status}</div>}
       {followed && <button type="button" className={buttonClass + ' canvas-follow'} onClick={interruptFollow}>
@@ -1586,6 +1595,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       </div>}
       {viewPanel && !focused && !zen && <ViewPanel label={viewPanel === 'preferences' ? 'Canvas preferences' : viewPanel === 'objects' ? 'Canvas objects' : 'Search canvas'} close={closeViewPanel}>
         {viewPanel === 'preferences' ? <ViewSettings settings={viewSettings} update={updateViewSettings} count={source.length}
+          background={board?.background ?? ''} setBackground={canEdit ? sync.updateBackground : undefined}
           dimensions={sceneBounds(source.map(object => visibleBounds(object, sourceMap)))} />
           : <ObjectSearch key={viewPanel} objects={source} selection={selected} reveal={revealObject} initialSearch={viewPanel === 'search'} />}
       </ViewPanel>}

@@ -11,6 +11,7 @@ use sqlx::FromRow;
 use std::collections::{HashMap, HashSet};
 
 pub(super) const SCHEMA: &str = include_str!("boards.sql");
+pub(super) const SETTINGS_SCHEMA: &str = include_str!("board-settings.sql");
 pub(crate) const MAX_OBJECTS: usize = 512;
 const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -35,6 +36,8 @@ pub(crate) struct Snapshot {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     cover_locked: bool,
     pub(crate) objects: Vec<Object>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<String>,
     pub(crate) context_key: String,
     pub(crate) screenshots: Vec<String>,
 }
@@ -44,6 +47,7 @@ pub(crate) struct Snapshot {
 pub(crate) struct Create {
     title: String,
     organization_id: Option<String>,
+    background: Option<String>,
     #[serde(default)]
     objects: Vec<Object>,
 }
@@ -60,6 +64,7 @@ pub(crate) struct Mutation {
     #[serde(skip)]
     pub(crate) agent_allowed: bool,
     pub(crate) version: i64,
+    background: Option<String>,
     #[serde(default)]
     put: Vec<Object>,
     #[serde(default)]
@@ -689,7 +694,7 @@ pub(crate) async fn create(
         access::audit(conn, principal, &board, "board_create", &board).await?;
     }
     summary.can_delete = true;
-    if input.objects.is_empty() {
+    if input.objects.is_empty() && input.background.is_none() {
         return Ok(summary);
     }
     // Import the initial graph in the same transaction as its grants.
@@ -700,6 +705,7 @@ pub(crate) async fn create(
         local_management: false,
         agent_allowed: false,
         put: input.objects,
+        background: input.background,
         remove: vec![],
     };
     Ok(mutate(conn, principal, &board, mutation, None)
@@ -966,6 +972,11 @@ pub(crate) async fn snapshot(
     } else {
         None
     };
+    let background: Option<String> =
+        sqlx::query_scalar("SELECT background FROM board_settings WHERE board_id=$1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
     Ok(Snapshot {
         summary,
         organization_id,
@@ -973,6 +984,7 @@ pub(crate) async fn snapshot(
         manage_access: access.manage,
         cover_locked,
         objects,
+        background,
         context_key,
         screenshots,
     })
@@ -1077,7 +1089,8 @@ pub(crate) async fn mutate(
     }
     if grant.role == ArtifactRole::Viewer
         || (grant.role == ArtifactRole::Commenter
-            && mutation.put.iter().any(|o| o.kind != Kind::Thread))
+            && (mutation.background.is_some()
+                || mutation.put.iter().any(|o| o.kind != Kind::Thread)))
     {
         return Err(StoreError::Forbidden);
     }
@@ -1087,6 +1100,14 @@ pub(crate) async fn mutate(
         .await?;
     if version != mutation.version {
         return Err(StoreError::Stale);
+    }
+    if mutation.background.as_deref().is_some_and(|value| {
+        !value.is_empty()
+            && (value.len() != 7
+                || !value.starts_with('#')
+                || !value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit))
+    }) {
+        return Err(StoreError::Invalid);
     }
     if mutation.put.len() + mutation.remove.len() > MAX_OBJECTS {
         return Err(StoreError::Invalid);
@@ -1268,6 +1289,28 @@ pub(crate) async fn mutate(
         }
     }
     let mut changed = false;
+    if let Some(background) = mutation.background {
+        if background.is_empty() {
+            changed |= sqlx::query("DELETE FROM board_settings WHERE board_id=$1")
+                .bind(id)
+                .execute(&mut *conn)
+                .await?
+                .rows_affected()
+                > 0;
+        } else {
+            changed |= sqlx::query(
+                "INSERT INTO board_settings(board_id,background) VALUES($1,$2)
+                 ON CONFLICT(board_id) DO UPDATE SET background=excluded.background
+                 WHERE board_settings.background<>excluded.background",
+            )
+            .bind(id)
+            .bind(background)
+            .execute(&mut *conn)
+            .await?
+            .rows_affected()
+                > 0;
+        }
+    }
     for removed in &mutation.remove {
         changed |= sqlx::query("DELETE FROM board_objects WHERE board_id=$1 AND id=$2")
             .bind(id)

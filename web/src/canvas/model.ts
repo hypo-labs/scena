@@ -101,6 +101,7 @@ export type Board = {
   version: number
   role: Role
   context_key: string
+  background?: string
   screenshots: string[]
   manage_access?: boolean
   local_author?: boolean
@@ -110,6 +111,11 @@ export type Board = {
   presence: Presence[]
 }
 export type Change = { id: string, before?: CanvasObject, after?: CanvasObject, threadIntent?: 'append' | 'resolve' | 'move' }
+export type BoardEdit = { changes: Change[], background?: { before: string, after: string } }
+
+export function validBackground(value: unknown): value is string {
+  return typeof value === 'string' && (value === '' || /^#[a-f\d]{6}$/i.test(value))
+}
 
 function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -252,7 +258,7 @@ export function validBoard(value: unknown): value is Board {
   return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
     (value.cover_locked === undefined || typeof value.cover_locked === 'boolean') &&
     typeof value.context_key === 'string' && Array.isArray(value.screenshots) &&
-    finite(value.version) && validRole(value.role) && (value.local_author === undefined || typeof value.local_author === 'boolean') && (value.manage_access === undefined || typeof value.manage_access === 'boolean') && Array.isArray(value.objects) && value.objects.every(validObject) &&
+    (value.background === undefined || validBackground(value.background)) && finite(value.version) && validRole(value.role) && (value.local_author === undefined || typeof value.local_author === 'boolean') && (value.manage_access === undefined || typeof value.manage_access === 'boolean') && Array.isArray(value.objects) && value.objects.every(validObject) &&
     Array.isArray(value.presence) && value.presence.every(validPresence)
 }
 

@@ -94,7 +94,7 @@ async fn configure_postgres(
     if validate {
         let compatible: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM scena_schema s JOIN storage_mode m USING(id)
-             WHERE s.id=1 AND s.version=4 AND m.mode=$1) AND ($3 OR NOT EXISTS(
+             WHERE s.id=1 AND s.version=5 AND m.mode=$1) AND ($3 OR NOT EXISTS(
                 SELECT 1 FROM artifact_storage WHERE location IS DISTINCT FROM $2::text))",
         )
         .bind(mode)
@@ -193,7 +193,7 @@ impl Store {
                     .await?;
             }
             None => anyhow::bail!("missing PostgreSQL schema version"),
-            Some(1..=4) => (),
+            Some(1..=5) => (),
             Some(v) => anyhow::bail!("unsupported Scena PostgreSQL schema version {v}"),
         }
         let stored: String = sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id=1")
@@ -203,7 +203,7 @@ impl Store {
             stored == mode,
             "refusing to open {stored} storage in {mode} mode"
         );
-        if !matches!(version, Some(2..=4)) {
+        if !matches!(version, Some(2..=5)) {
             sqlx::raw_sql(super::payload::SCHEMA)
                 .execute(&mut *tx)
                 .await?;
@@ -214,7 +214,7 @@ impl Store {
         // Both features previously used version 3 on separate branches. Reapply
         // the idempotent submission migration and connection table creation
         // for either version 3 database, preserving existing data and grants.
-        if version != Some(4) {
+        if !matches!(version, Some(4..=5)) {
             sqlx::raw_sql(include_str!("postgres/003.sql"))
                 .execute(&mut *tx)
                 .await?;
@@ -223,6 +223,14 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("UPDATE scena_schema SET version=4 WHERE id=1")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version != Some(5) {
+            sqlx::raw_sql(super::boards::SETTINGS_SCHEMA)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE scena_schema SET version=5 WHERE id=1")
                 .execute(&mut *tx)
                 .await?;
         }

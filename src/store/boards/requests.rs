@@ -641,6 +641,7 @@ pub(crate) async fn send(
                 local_management: false,
                 agent_allowed: false,
                 version,
+                background: None,
                 put: vec![thread],
                 remove: vec![],
             },

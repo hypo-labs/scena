@@ -1153,7 +1153,7 @@ async fn publish(
             .post(
                 "/api/boards",
                 json!({
-                    "title":title, "organization_id":organization, "objects":objects,
+                    "title":title, "organization_id":organization, "objects":objects, "background":snapshot["background"],
                 }),
             )
             .await?;
