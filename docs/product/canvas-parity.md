@@ -228,3 +228,7 @@ The manual editor pass also committed Japanese IME composition, Japanese, Chines
 The public upstream editor at excalidraw.com loaded an exported Scena drawing with nine elements. Its downloaded file reopened in a separate Scena board. Five native objects persisted on reload with the group, both frame memberships, arrow bindings, label, elbow routing, arrowhead and sticky note intact.
 
 Actual Chromium tab capture exported a two-page PDF and published two slides containing different live HTML colors and labels. Independent pixel checks matched both slides. A stale capture frame and an incorrect tab handle were refused and their tracks stopped. The public reader returned 404 after revocation.
+
+Provider checks activated actual YouTube, Vimeo, GitHub Gist, StackBlitz, Excalidraw, SimplePDF, GIPHY and Microsoft Forms content. The broker sends an origin-only referrer to YouTube. Reddit and Val Town returned HTTP 403 in the QA browser. Their canonical destinations and the activation gate passed automated checks. Provider access still follows the service’s own policies.
+
+Scena retains its board and export limits. PNG export supports up to 300 megapixels and 100,000 pixels per side. Clipboard PNGs reduce to at most 40 megapixels. Published decks support 128 slides and reveal steps in total, within 32 MB. Command and preference translations cover English, Brazilian Portuguese, Spanish and Arabic. Some inspector and review strings use English.
