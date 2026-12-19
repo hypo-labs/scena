@@ -116,7 +116,7 @@
   background: color-mix(in srgb, var(--margin-rust) 9%, transparent);
 }
 .agent-area-confirmed { z-index: 4; }
-.canvas-app:has(.agent-region) > :is(.canvas-zoom, .canvas-dock, .canvas-panel, .canvas-discussion, .canvas-picker) { visibility: hidden; }
+.canvas-app:has(.agent-region) > :is(.canvas-dock-area, .canvas-panel, .canvas-discussion, .canvas-picker) { visibility: hidden; }
 
 .agent-notice { position: absolute; top: calc(var(--canvas-bar-height) + 12px); left: 50%; z-index: 6; transform: translateX(-50%); }
 .agent-notice:empty { pointer-events: none; }

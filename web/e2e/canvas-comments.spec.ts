@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { CanvasObject } from '../src/canvas/model'
 import type { Snapshot } from '../src/review/use-review'
-import { withBoard } from './canvas-fixture'
+import { chooseThreads, withBoard } from './canvas-fixture'
 
 test('keeps comment and focus controls clickable on a clipped artifact card', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
@@ -129,7 +129,7 @@ test('posts to the artifact review from a canvas card and restores the thread af
     await dialog.getByRole('button', { name: 'Resolve', exact: true }).click()
     await expect(dialog.getByRole('button', { name: 'Reopen' })).toBeVisible()
     await dialog.getByRole('button', { name: 'Close inbox' }).click()
-    await page.getByRole('button', { name: 'Threads', exact: true }).click()
+    await chooseThreads(page)
     const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
     const filter = inbox.getByRole('button', { name: 'Filter by agent' })
     await filter.click()
@@ -150,7 +150,7 @@ test('posts to the artifact review from a canvas card and restores the thread af
     await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
     await expect(dialog).toHaveAttribute('data-page', 'list')
     await dialog.getByRole('button', { name: 'Close inbox' }).click()
-    await page.getByRole('button', { name: 'Threads', exact: true }).click()
+    await chooseThreads(page)
     await expect(row).toHaveCount(0)
     const unlinked = inbox.getByRole('region', { name: 'Requests without a thread' })
     await expect(unlinked.getByRole('listitem')).toHaveCount(1)
@@ -202,7 +202,7 @@ test('fits a deferred placement from the canvas inbox and reveals its thread aga
     const card = page.locator('[data-object="checkout"]')
     await expect(card).not.toBeInViewport()
 
-    await page.getByRole('button', { name: 'Threads', exact: true }).click()
+    await chooseThreads(page)
     const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
     const row = inbox.getByRole('button', { name: /Checkout.*Give the purchase button more space/ })
     await expect(row).toBeVisible()
@@ -316,7 +316,7 @@ test.describe('canvas comments on a tablet', () => {
       await expect(discussion.getByRole('textbox', { name: 'Reply' })).toBeInViewport({ ratio: 1 })
       await discussion.getByRole('button', { name: 'Close thread' }).tap()
 
-      await page.getByRole('button', { name: 'Threads', exact: true }).tap()
+      await chooseThreads(page)
       const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
       await expect(inbox.getByRole('searchbox', { name: 'Search threads' })).toBeInViewport({ ratio: 1 })
       const row = inbox.getByRole('button', { name: 'Check the tablet layout.' })

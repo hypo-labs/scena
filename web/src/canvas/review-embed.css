@@ -14,8 +14,8 @@
 .canvas-review-overlay > .inbox-drawer:not(:modal),
 .canvas-review-overlay > [data-reveal-boundary] {
   right: clamp(12px, var(--review-panel-right, 22px), calc(100% - min(342px, 100% - 24px) - 12px));
-  bottom: calc(var(--canvas-bottom) + 64px);
-  max-height: calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - 76px);
+  bottom: calc(var(--canvas-bottom) + var(--canvas-dock-clearance, 72px));
+  max-height: calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - var(--canvas-dock-clearance, 72px) - 12px);
   z-index: 5;
 }
 .canvas-review-overlay > [data-keyboard="true"]:modal {
@@ -26,14 +26,14 @@
 }
 @media (max-width: 1500px), (any-pointer: coarse) {
   .canvas-review-overlay > .inbox-drawer:not(:modal),
-  .canvas-review-overlay > [data-reveal-boundary] { bottom: calc(var(--canvas-bottom) + 132px); }
-  .canvas-review-overlay > .inbox-drawer:not(:modal) { max-height: calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - 144px); }
+  .canvas-review-overlay > [data-reveal-boundary] { bottom: calc(var(--canvas-bottom) + var(--canvas-dock-clearance, 72px)); }
+  .canvas-review-overlay > .inbox-drawer:not(:modal) { max-height: calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - var(--canvas-dock-clearance, 72px) - 12px); }
 }
 .canvas-app[data-focus] .canvas-review-overlay > :is(.inbox-drawer:not(:modal), [data-reveal-boundary]) {
   bottom: max(84px, calc(64px + env(safe-area-inset-bottom)));
 }
 @media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
-  .canvas-review-overlay > [data-reveal-boundary] { bottom: calc(var(--canvas-bottom) + 132px); }
+  .canvas-review-overlay > [data-reveal-boundary] { bottom: calc(var(--canvas-bottom) + var(--canvas-dock-clearance, 72px)); }
 }
 
 
@@ -53,10 +53,10 @@
 
 @media (max-width: 1500px), (any-pointer: coarse) {
   .canvas-discussion.inbox-drawer {
-    bottom: calc(var(--canvas-bottom) + 132px);
+    bottom: calc(var(--canvas-bottom) + var(--canvas-dock-clearance, 72px));
   }
   .canvas-discussion.inbox-drawer, .canvas-app .canvas-picker {
-    max-height: calc(100dvh - var(--canvas-bar-height) - var(--canvas-bottom) - 144px);
+    max-height: calc(100dvh - var(--canvas-bar-height) - var(--canvas-bottom) - var(--canvas-dock-clearance, 72px) - 12px);
   }
 }
 
@@ -74,7 +74,7 @@
     padding-bottom: env(safe-area-inset-bottom);
     border-radius: var(--radius-surface) var(--radius-surface) 0 0;
   }
-  .canvas-app:has(> :is(.canvas-picker, .canvas-discussion)) > :is(.canvas-dock, .canvas-zoom) {
+  .canvas-app:has(> :is(.canvas-picker, .canvas-discussion)) > :is(.canvas-dock-area) {
     visibility: hidden;
   }
 }

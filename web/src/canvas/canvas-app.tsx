@@ -3,7 +3,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import { Menu } from '@base-ui/react/menu'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Ellipsis, Focus, Lock, LockOpen, MessagesSquare, MessageSquarePlus, Pointer, Eye, EyeOff, Settings2,
+  Ellipsis, Focus, MessageSquarePlus, Eye, EyeOff,
   Minimize2, Play, Plus, X,
 } from 'lucide-react'
 import { buttonClass, ReviewButton } from '../ui/review-controls'
@@ -24,14 +24,14 @@ import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette,
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, elbowSegments, frameClipPath, fitCamera, formatZoom, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
+import { clippedBounds, clippingFrame, elbowSegments, frameClipPath, fitCamera, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
 import type { Bounds, Camera, CanvasObject, Laser, Point, Presence, SlideCommand, SlidePlayback } from './model'
 import { MAX_BOARD_OBJECTS, sameObject, validObject } from './model'
 import { zoomStyle } from './zoom-style'
-import { commandForKey, families, isTool, permitted, viewCommands, zoomCommands } from './tools'
+import { commandForKey, families, isTool, permitted } from './tools'
 import type { Command, CommandControls, Tool, ToolFamily } from './tools'
 import { LayerProvider, useLayers } from './layers'
 import { useBoard } from './use-board'
@@ -54,6 +54,7 @@ import { portableLink } from './portable-link'
 import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
+import { fitWorkspace } from './canvas-fit'
 import { SelectionToolbar } from './selection-toolbar'
 import { bindTextToShape, unbindShapeText, copyAppearance, pasteAppearance, flowchartNext, flowchartSibling, isGeometric, wrapText, unwrapText } from './shape-actions'
 import { alignObjects, arrangementCount, distributeObjects, flipObjects, reorderLayers } from './arrangement'
@@ -140,6 +141,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const viewPanelOpener = useRef<HTMLElement>(undefined)
   const [selection, setSelection] = useState<string[]>(visit.view?.selection ?? [])
   const [camera, setCamera] = useState<Camera>(capture ? captureCamera : visit.view?.camera ?? origin)
+  const [dockReady, setDockReady] = useState(false)
+  const onDockReady = useCallback(() => setDockReady(true), [])
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [space, setSpace] = useState(false)
   const [editing, setEditing] = useState<{ id: string, initial?: string, h?: number, caret?: number }>()
@@ -554,8 +557,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
   function fit() {
     interruptFollow()
-    const bounds = source.map(object => visibleBounds(object, sourceMap))
-    setCamera(fitCamera(bounds, size.w, size.h))
+    const bounds = source.flatMap(object => clippedBounds(object, sourceMap) ?? [])
+    setCamera(fitWorkspace(bounds, stage.current, size.w, size.h))
   }
 
   useLayoutEffect(() => {
@@ -574,10 +577,10 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
   const fitInitial = useEffectEvent(fit)
   useLayoutEffect(() => {
-    if (capture || !board || !size.w || fitsOnLoad.current) return
+    if (capture || !board || !size.w || !dockReady || fitsOnLoad.current) return
     fitsOnLoad.current = true
     fitInitial()
-  }, [board, size.w])
+  }, [board, size.w, dockReady])
 
   useEffect(() => {
     if (!followed && follow) setFollow(undefined)
@@ -733,7 +736,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
   function zoomSelection() {
     interruptFollow()
-    setCamera(fitCamera(selected.map(id => visibleBounds(byId.get(id)!, byId)), size.w, size.h))
+    setCamera(fitWorkspace(selected.map(id => clippedBounds(byId.get(id)!, byId) ?? visibleBounds(byId.get(id)!, byId)), stage.current, size.w, size.h))
   }
 
   function revealObject(id: string) {
@@ -742,7 +745,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     const bounds = clippedBounds(object, sourceMap) ?? visibleBounds(object, sourceMap)
     setSelection([id])
     interruptFollow()
-    setCamera(fitCamera([bounds], size.w, size.h))
+    setCamera(fitWorkspace([bounds], stage.current, size.w, size.h))
     setTool('select')
   }
 
@@ -757,7 +760,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
   function closeInspector() {
     setInspector(undefined)
-    if (inspectorOpener.current?.isConnected) inspectorOpener.current.focus({ preventScroll: true })
+    restoreRequestFocus(inspectorOpener.current)
   }
   function openInspector(section: 'style' | 'arrange', opener?: HTMLElement) {
     if (!inspector) inspectorOpener.current = opener
@@ -1308,6 +1311,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     pressed: id => isTool(id) ? id === activeTool : id === 'lockTool' ? locked : id === 'finger' ? panWithFinger :
       id === 'styleNext' ? inspector === 'style' && creationInspector : id === 'style' || id === 'arrange' ? inspector === id && !creationInspector : id === 'minimap' ? minimap :
       id === 'grid' ? viewSettings.grid : id === 'snap' ? viewSettings.snap : id === 'viewMode' ? viewOnly :
+      id === 'threads' ? threads && !picker : id === 'resetZoom' ? view.zoom === 1 : id === 'zoom25' ? view.zoom === .25 :
+      id === 'zoom50' ? view.zoom === .5 : id === 'zoom200' ? view.zoom === 2 : id === 'zoom400' ? view.zoom === 4 : id === 'zoom3000' ? view.zoom === 30 :
       id === 'zen' ? zen : id === 'preferences' || id === 'search' || id === 'objects' ? viewPanel === id : undefined,
   }
   useEffect(() => {
@@ -1713,34 +1718,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       {inspector && canEdit && (!!selected.length || !!creationObject) && !focused && <SelectionInspector section={inspector} close={closeInspector} controls={controls} creation={creationInspector}>
         {selected.length && !creationInspector ? <SelectionTools coverLocked={board?.cover_locked} ids={selected} objects={byId} update={sync.update} section={inspector} /> : creationObject && <SelectionTools ids={[creationObject.id]} objects={new Map([[creationObject.id, creationObject]])} update={items => { const item = items[0]; if (item) setCreationStyles(current => ({ ...current, [activeTool]: { style: item.style, color: item.color, stroke: item.stroke, filled: item.filled, dashed: item.dashed, font_size: item.font_size } })) }} section="style"/>}
       </SelectionInspector>}
-      {board && <CanvasDock position={dock.position} tool={activeTool} controls={controls} remembered={remembered} />}
+      {board && !capture && <CanvasDock dock={dock} tool={activeTool} controls={controls} remembered={remembered} zoom={view.zoom} inboxButton={inboxButton} onReady={onDockReady} />}
       {images.input}
-      {board && <div className="canvas-zoom" role="group" aria-label="View controls">
-        {dock.control}
-        {creationObject && <CommandButton id="styleNext" controls={controls} />}
-        {canEdit && <button className={buttonClass + ' canvas-finger'} type="button" aria-label="Pan with finger"
-          aria-pressed={panWithFinger} title="Pan with finger" onClick={event => controls.run('finger', event.currentTarget)}>
-          <Pointer /><span>Pan with finger</span>
-        </button>}
-        {repeatable && <button className={buttonClass} type="button" aria-label="Keep tool selected"
-          aria-pressed={locked} title="Keep tool selected" onClick={event => controls.run('lockTool', event.currentTarget)}>
-          {locked ? <Lock /> : <LockOpen />}<span>Keep tool</span>
-        </button>}
-        <CommandButton id="undo" controls={controls} />
-        <CommandButton id="redo" controls={controls} />
-        <div className="canvas-divider" aria-hidden="true" />
-        <CommandButton id="zoomOut" controls={controls} />
-        <CommandChooser label="Zoom presets" ids={zoomCommands} controls={controls}>
-          <span className="canvas-zoom-percent">{formatZoom(view.zoom)}</span>
-        </CommandChooser>
-        <CommandButton id="zoomIn" controls={controls} />
-        <CommandButton id="fit" controls={controls} />
-        <div className="canvas-divider" aria-hidden="true" />
-        <button ref={inboxButton} className={buttonClass} type="button" aria-label="Threads" title="Threads" aria-expanded={threads && !picker}
-          onClick={event => controls.run('threads', event.currentTarget)}><MessagesSquare /></button>
-        <CommandButton id="palette" controls={controls} />
-        <CommandChooser label="Canvas view options" ids={viewCommands} controls={controls}><Settings2 aria-hidden="true" /></CommandChooser>
-      </div>}
       {viewPanel && !focused && !zen && <ViewPanel label={viewPanel === 'preferences' ? 'Canvas preferences' : viewPanel === 'objects' ? 'Canvas objects' : 'Search canvas'} close={closeViewPanel}>
         {viewPanel === 'preferences' ? <ViewSettings settings={viewSettings} update={updateViewSettings} count={source.length}
           background={board?.background ?? ''} setBackground={canEdit ? sync.updateBackground : undefined}
@@ -1755,7 +1734,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           if (event.key === 'Escape') { event.preventDefault(); setContextMenu(undefined); stage.current?.focus() }
         }}
         style={{ left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 248)), top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 320)) }}>
-        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'closePath', 'openPath', 'bindText', 'unbindText', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
+        <CommandList ids={(selected.length ? ['style', 'arrange', 'commentSelection', 'duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'cropImage', 'toggleLock', 'wrapText', 'closePath', 'openPath', 'bindText', 'unbindText', 'copyHtml', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection']
           : ['artifact', 'image', 'selectAll', 'lockAll', 'unlockAll', 'clearDrawing', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls} choose={(id, opener) => controls.run(id, opener)} />
       </div>}
@@ -1800,7 +1779,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       {picker && canEdit && <ArtifactPicker board={id} onAttach={attach} onClose={() => setPicker(false)} />}
       {board && threads && !openThread && !threadTarget && <CanvasInbox filters={inboxFilters} board={board} threads={threadObjects} reviewThreads={reviewThreads} agentReceipts={agentReceipts}
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
-        onClose={() => setThreads(false)} />}
+        onClose={() => { setThreads(false); restoreRequestFocus(inboxButton.current ?? undefined) }} />}
       {(openThread || canComment && threadTarget) && <ThreadPanel key={postKey} thread={openThread}
         onSend={canComment && localAuthor ? (thread, opener) => {
           if (requestEditor && request?.source.type === 'canvas-thread') closeRequest(request)
