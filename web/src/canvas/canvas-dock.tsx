@@ -68,20 +68,7 @@ export function CommandList({ ids, controls, choose, groups }: {
   ids: readonly Command[], controls: CommandControls, choose: (id: Command, opener: HTMLElement) => void, groups?: readonly CommandGroup[]
 }) {
   const { t, dir } = useCanvasLanguage()
-  return <div dir={dir} className="canvas-command-list" onKeyDown={event => {
-    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-    if (index < 0 || !buttons.length) return
-    const grid = !!event.currentTarget.closest('.canvas-tool-grid')
-    const step = event.key === 'ArrowDown' ? (grid ? 2 : 1) : event.key === 'ArrowUp' ? (grid ? -2 : -1) :
-      event.key === 'ArrowRight' ? 1 : -1
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
-      (index + step + buttons.length) % buttons.length
-    event.preventDefault()
-    event.stopPropagation()
-    buttons[next]?.focus()
-  }}>
+  return <div dir={dir} className="canvas-command-list" onKeyDown={moveCommandFocus}>
     {(groups ?? [{ label: '', ids }]).map(group => <div key={group.label} className={group.label ? 'canvas-command-section' : 'canvas-command-ungrouped'}>{group.label && <h3>{t(group.label)}</h3>}{group.ids.map(id => {
       const { label: rawLabel, icon: Icon } = commands[id]
       const label = t(rawLabel)
@@ -205,7 +192,7 @@ function DockMeasurements({ probe }: { probe: React.RefObject<HTMLDivElement | n
   </div>
 }
 
-function toolbarKeys(event: React.KeyboardEvent<HTMLElement>) {
+function moveCommandFocus(event: React.KeyboardEvent<HTMLElement>) {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
   if (!(event.target instanceof HTMLButtonElement)) return
   const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
@@ -225,7 +212,9 @@ function toolbarKeys(event: React.KeyboardEvent<HTMLElement>) {
     }).filter(item => item.primary > 1).sort((a, b) => a.score - b.score)[0]?.button
   event.preventDefault()
   event.stopPropagation()
-  ;(next ?? buttons[(index + sign + buttons.length) % buttons.length])?.focus()
+  const rtl = getComputedStyle(event.currentTarget).direction === 'rtl'
+  const step = horizontal && rtl ? -sign : sign
+  ;(next ?? buttons[(index + step + buttons.length) % buttons.length])?.focus()
 }
 
 export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton, onReady }: {
@@ -259,10 +248,12 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
       element!.style.setProperty('--dock-visual-right', `${visualRight}px`)
       element!.style.setProperty('--dock-visual-top', `${visualTop}px`)
       const width = element!.clientWidth
-      const height = Math.min(viewport?.height ?? window.innerHeight, app.clientHeight) - Math.max(0, element!.getBoundingClientRect().top - visualTop)
+      const safeBottom = parseFloat(getComputedStyle(app).getPropertyValue('--canvas-safe-bottom')) || 0
+      const height = Math.min(viewport?.height ?? window.innerHeight, app.clientHeight) -
+        Math.max(0, element!.getBoundingClientRect().top - visualTop) - Math.max(0, safeBottom - keyboard)
       const measure = (name: string) => measurements!.querySelector<HTMLElement>(`[data-measure="${name}"]`)!.getBoundingClientRect().width
       const compactWidth = Math.max(300, measure('compact'))
-      const compactLayout: Layout = width >= compactWidth ? 'compact' : width >= compactWidth - 16 ? 'compact-tight' : width >= 284 ? 'compact-zoom' : width >= 240 ? 'compact-small' : 'compact-minimal'
+      const compactLayout: Layout = width >= compactWidth ? 'compact' : width >= compactWidth - 16 ? 'compact-tight' : width >= 266 ? 'compact-zoom' : width >= 240 ? 'compact-small' : 'compact-minimal'
       const next = width + 16 < 600 || height < 480 ? compactLayout :
         measure('full') <= width ? 'full' : measure('medium') <= width ? 'medium' : measure('short') <= width ? 'short' :
           Math.max(measure('tools'), measure('auxiliary')) <= width ? 'stacked' : compactLayout
@@ -280,20 +271,29 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
   }, [coarse, dir, locale])
   useLayoutEffect(() => {
     const element = bottom.current
-    const app = area.current?.parentElement
-    if (!element || !app) return
+    const wrapper = area.current
+    const app = wrapper?.parentElement
+    if (!element || !app || !wrapper) return
     const update = () => {
       const keyboard = Math.max(0, window.innerHeight - (window.visualViewport?.height ?? window.innerHeight) - (window.visualViewport?.offsetTop ?? 0))
       app.style.setProperty('--canvas-dock-height', `${element.offsetHeight}px`)
       app.style.setProperty('--canvas-dock-clearance', `${element.offsetHeight + keyboard + 12}px`)
+      const appBox = app.getBoundingClientRect()
+      const railBox = rail.current?.getBoundingClientRect()
+      const left = position === 'left' && railBox?.width ? railBox.right - appBox.left + 10 : 0
+      const right = position === 'right' && railBox?.width ? appBox.right - railBox.left + 10 : 0
+      app.style.setProperty('--canvas-rail-left', `${left}px`)
+      app.style.setProperty('--canvas-rail-right', `${right}px`)
     }
     const observer = new ResizeObserver(update)
     observer.observe(element)
+    observer.observe(wrapper)
+    if (rail.current) observer.observe(rail.current)
     window.visualViewport?.addEventListener('resize', update)
     window.visualViewport?.addEventListener('scroll', update)
     update()
     if (layout === measuredLayout.current) onReady()
-    return () => { observer.disconnect(); window.visualViewport?.removeEventListener('resize', update); window.visualViewport?.removeEventListener('scroll', update); app.style.removeProperty('--canvas-dock-clearance') }
+    return () => { observer.disconnect(); window.visualViewport?.removeEventListener('resize', update); window.visualViewport?.removeEventListener('scroll', update); app.style.removeProperty('--canvas-dock-clearance'); app.style.removeProperty('--canvas-rail-left'); app.style.removeProperty('--canvas-rail-right') }
   }, [layout, position, onReady])
   const locked = !!controls.pressed('lockTool')
   useLayoutEffect(() => {
@@ -397,8 +397,8 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
   const stacked = compact || layout === 'stacked'
   return <div ref={area} className="canvas-dock-area" dir={dir} data-coarse={coarse || undefined} data-layout={layout} data-side={position}>
     <DockMeasurements probe={probe} />
-    {position !== 'bottom' && <nav ref={rail} className="canvas-dock canvas-dock-rail" data-position={position} aria-label={t('Canvas tools')} onKeyDown={toolbarKeys} onFocus={focusToolbar}><div role="toolbar" aria-orientation="vertical" aria-label={t("Canvas tools")}>{tools}</div></nav>}
-    <nav ref={bottom} className="canvas-dock canvas-dock-bottom" data-position="bottom" data-compact={compact || undefined} data-layout={layout} aria-label={t(position === 'bottom' ? 'Canvas tools' : 'View controls')} onKeyDown={toolbarKeys} onFocus={focusToolbar}>
+    {position !== 'bottom' && <nav ref={rail} className="canvas-dock canvas-dock-rail" data-position={position} aria-label={t('Canvas tools')} onKeyDown={moveCommandFocus} onFocus={focusToolbar}><div role="toolbar" aria-orientation="vertical" aria-label={t("Canvas tools")}>{tools}</div></nav>}
+    <nav ref={bottom} className="canvas-dock canvas-dock-bottom" data-position="bottom" data-compact={compact || undefined} data-layout={layout} aria-label={t(position === 'bottom' ? 'Canvas tools' : 'View controls')} onKeyDown={moveCommandFocus} onFocus={focusToolbar}>
       <div role="toolbar" aria-label={t(position === 'bottom' ? 'Canvas tools' : 'View controls')}>
         <div className="canvas-dock-row canvas-dock-history" role="group" aria-label={t('View controls')}>
           {history}<Divider />{!stacked && position === 'bottom' && <>{tools}<Divider /></>}{camera}{access && <><Divider />{access}</>}

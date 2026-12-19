@@ -297,8 +297,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
   function restoreRequestFocus(opener?: HTMLElement) {
     requestAnimationFrame(() => {
-      if (opener?.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true })
-      else if (!document.querySelector('dialog:modal')) stage.current?.focus({ preventScroll: true })
+      if (opener?.isConnected && opener.getClientRects().length && getComputedStyle(opener).visibility !== 'hidden') opener.focus({ preventScroll: true })
+      if (document.activeElement !== opener && !document.querySelector('dialog:modal')) stage.current?.focus({ preventScroll: true })
     })
   }
 
@@ -400,8 +400,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     canEdit: canEdit && !focused && !presentation, background: board?.background, organization: board?.organization_id, saving: sync.pending, themeBackground: theme === 'dark' ? '#211e1b' : '#faf9f6', position: () => pointer.current ?? worldPoint({ x: size.w / 2, y: size.h / 2 }, view),
     insert: (items, background) => { sync.update(items, [], true, background); setSelection(items.map(item => item.id)); toolChoice('select') },
     newBoard: imported => {
-      const map = new Map(imported.objects.map(object => [object.id, object]))
-      const next: CanvasVisit = { id: imported.id, visitId: requestId(), user: visit.user, parents: [], view: { camera: fitCamera(imported.objects.map(object => visibleBounds(object, map)), size.w, size.h), selection: [] } }
+      const next: CanvasVisit = { id: imported.id, visitId: requestId(), user: visit.user, parents: [] }
       history.pushState({ canvas: next }, '', '/boards/' + imported.id)
       navigate(next)
     } })
@@ -490,7 +489,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     sync.update([...slides.map((item, slide_order) => ({ ...item, slide_order })), slide])
     setSelection([slide.id])
     interruptFollow()
-    setCamera(fitCamera([slide], size.w, size.h))
+    setCamera(fitWorkspace([slide], stage.current, size.w, size.h))
   }
 
   const startLinkedPresentation = useEffectEvent(() => {
@@ -776,10 +775,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }
   function closeViewPanel() {
     setViewPanel(undefined)
-    requestAnimationFrame(() => {
-      if (viewPanelOpener.current?.isConnected) viewPanelOpener.current.focus({ preventScroll: true })
-      else stage.current?.focus({ preventScroll: true })
-    })
+    restoreRequestFocus(viewPanelOpener.current)
   }
   function toggleViewMode() {
     setViewOnly(value => !value)

@@ -59,6 +59,9 @@ export function ViewPanel({ label, close, children }: { label: string, close: ()
   const { t, dir } = useCanvasLanguage()
   const panel = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
+    if (!panel.current?.contains(document.activeElement)) panel.current?.querySelector<HTMLButtonElement>('header button')?.focus({ preventScroll: true })
+  }, [label])
+  useLayoutEffect(() => {
     const viewport = window.visualViewport
     if (!viewport) return
     const update = () => {

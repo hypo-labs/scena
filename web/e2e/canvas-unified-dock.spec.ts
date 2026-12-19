@@ -111,11 +111,196 @@ test('Fit and Zoom to selection use space above the dock and beside persistent p
     await minimap.getByRole('button', { name: 'Fit canvas from minimap' }).click()
     const below = (await lower.boundingBox())!, controls = (await dock.boundingBox())!
     expect(below.y + below.height).toBeLessThan(controls.y)
+    const panel = (await minimap.boundingBox())!
+    for (const object of [upper, lower]) {
+      const box = (await object.boundingBox())!
+      expect(box.x + box.width <= panel.x || box.x >= panel.x + panel.width || box.y + box.height <= panel.y || box.y >= panel.y + panel.height).toBe(true)
+    }
     await lower.click()
     await page.getByRole('button', { name: 'Zoom presets' }).click()
     await page.getByRole('button', { name: 'Zoom to selection', exact: true }).click()
     await expect(lower).toBeInViewport({ ratio: 1 })
     const selected = (await lower.boundingBox())!
     expect(selected.y + selected.height).toBeLessThan(controls.y)
+  })
+})
+
+test('retains all six compact tool targets at the minimum usable width and honors the bottom safe inset', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 295, height: 568 })
+    await page.goto(origin + '/boards/' + board.id)
+    const tools = page.getByRole('group', { name: 'Drawing tools' })
+    const bottom = page.locator('.canvas-dock-bottom')
+    for (const width of [295, 282, 283, 300, 319, 320]) {
+      await page.setViewportSize({ width, height: 568 })
+      await checkDock(page, width, 568, 44)
+      await expect(tools.getByRole('button')).toHaveCount(6)
+    }
+    await page.setViewportSize({ width: 281, height: 568 })
+    await checkDock(page, 281, 568, 44)
+    await expect(tools.getByRole('button')).toHaveCount(5)
+    await page.setViewportSize({ width: 600, height: 503 })
+    await page.locator('.canvas-app').evaluate(element => (element as HTMLElement).style.setProperty('--canvas-safe-bottom', '24px'))
+    await expect(bottom).toHaveAttribute('data-compact', 'true')
+    await expect.poll(async () => {
+      const box = (await bottom.boundingBox())!
+      return 503 - box.y - box.height
+    }).toBeCloseTo(24, 0)
+    await page.setViewportSize({ width: 600, height: 504 })
+    await expect(bottom).not.toHaveAttribute('data-compact', 'true')
+  })
+})
+
+test('removes a covered dock from compact view panel focus and restores its opener', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(origin + '/boards/' + board.id)
+    const dock = page.getByRole('navigation', { name: 'Canvas tools' })
+    const more = page.getByRole('button', { name: 'More tools' })
+    for (const name of ['Canvas preferences', 'Search canvas', 'Canvas objects']) {
+      await (await openMore(page)).getByRole('button', { name, exact: true }).click()
+      const panel = page.getByRole('region', { name, exact: true })
+      await expect(panel).toBeVisible()
+      await expect(dock).toBeHidden()
+      await expect.poll(() => panel.evaluate(element => element.contains(document.activeElement))).toBe(true)
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => document.activeElement?.closest('.canvas-dock') === null)).toBe(true)
+      await panel.getByRole('button', { name: 'Close ' + name.toLowerCase() }).click()
+      await expect(more).toBeFocused()
+      await expect(dock).toBeVisible()
+    }
+  })
+})
+
+test('navigates the family grid into single-column active tool actions and respects RTL positions', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(origin + '/boards/' + board.id)
+    await chooseTool(page, 'Rectangle')
+    const shapes = page.getByRole('button', { name: 'Shapes tools' })
+    await shapes.click()
+    const family = page.getByRole('dialog', { name: 'Shapes tools' })
+    await family.getByRole('button', { name: 'Rectangle', exact: true }).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(family.getByRole('button', { name: 'Diamond', exact: true })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(family.getByRole('button', { name: 'Next drawing style' })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(family.getByRole('button', { name: 'Keep tool selected' })).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(family.getByRole('button', { name: 'Next drawing style' })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await (await openMore(page)).getByRole('button', { name: 'Canvas preferences' }).click()
+    await page.getByLabel('Language').selectOption('ar')
+    await page.keyboard.press('Escape')
+    await page.locator('[data-chooser="Shapes tools"]').click()
+    const rectangle = page.getByRole('button', { name: 'مستطيل', exact: true })
+    const ellipse = page.getByRole('button', { name: 'قطع ناقص', exact: true })
+    expect((await rectangle.boundingBox())!.x).toBeGreaterThan((await ellipse.boundingBox())!.x)
+    await rectangle.focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(ellipse).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(rectangle).toBeFocused()
+  })
+})
+
+test.describe('touch panel clearance', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 600, height: 480 } })
+
+  test('keeps a populated pinned library within the workspace and transient menus above it', async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      await page.goto(origin + '/boards/' + board.id)
+      await page.getByRole('button', { name: 'Insert', exact: true }).tap()
+      await page.getByRole('button', { name: 'Drawing library', exact: true }).tap()
+      const library = page.getByRole('dialog', { name: 'Drawing library' })
+      const payload = { type: 'excalidrawlib', version: 1, library: Array.from({ length: 8 }, (_, i) => [
+        { id: 'box-' + i, type: 'rectangle', x: 0, y: 0, width: 100, height: 80 },
+      ]) }
+      await library.locator('input[type=file]').setInputFiles({ name: 'library.excalidrawlib', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) })
+      await expect(library.getByText('8 items ready to add')).toBeVisible()
+      await library.getByRole('button', { name: 'Add library items' }).click()
+      await library.getByLabel('Keep library open').check()
+      await expect(library.getByRole('button', { name: 'Close', exact: true })).toBeInViewport({ ratio: 1 })
+      const bounds = (await library.boundingBox())!
+      const dock = (await page.locator('.canvas-dock-bottom').boundingBox())!
+      const header = (await page.locator('.canvas-header').boundingBox())!
+      expect(bounds.y).toBeGreaterThanOrEqual(header.y + header.height)
+      expect(bounds.y + bounds.height).toBeLessThan(dock.y)
+      const menu = await openMore(page)
+      await menu.getByRole('button', { name: 'Minimap', exact: true }).click()
+      await expect(page.getByRole('region', { name: 'Minimap' })).toBeVisible()
+      await library.getByRole('button', { name: 'Close', exact: true }).tap()
+      await expect(library).toBeHidden()
+    })
+  })
+
+  test('keeps sync notices and minimap clear of the left rail and discussions and picker clear of the right rail', async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      await page.setViewportSize({ width: 900, height: 501 })
+      await page.goto(origin + '/boards/' + board.id)
+      await (await openMore(page)).getByLabel('Toolbar position').selectOption('left')
+      await page.keyboard.press('Escape')
+      const rail = page.locator('.canvas-dock-rail')
+      await expect(rail).toHaveAttribute('data-position', 'left')
+      const api = origin + '/api/boards/' + board.id
+      await page.route(api, route => route.abort())
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      const status = page.locator('.canvas-status').filter({ hasText: 'Reconnecting' })
+      await expect(status).toBeVisible()
+      let railBox = (await rail.boundingBox())!
+      expect((await status.boundingBox())!.x).toBeGreaterThanOrEqual(railBox.x + railBox.width + 9)
+      await page.unroute(api)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect(status).toBeHidden()
+      await (await openMore(page)).getByRole('button', { name: 'Minimap' }).click()
+      const minimap = page.getByRole('region', { name: 'Minimap' })
+      expect((await minimap.boundingBox())!.x).toBeGreaterThanOrEqual(railBox.x + railBox.width + 9)
+      await minimap.getByRole('button', { name: 'Close minimap' }).click()
+      await (await openMore(page)).getByLabel('Toolbar position').selectOption('right')
+      await page.keyboard.press('Escape')
+      await expect(rail).toHaveAttribute('data-position', 'right')
+      railBox = (await rail.boundingBox())!
+      await chooseThreads(page)
+      const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
+      const inboxBox = (await inbox.boundingBox())!
+      expect(inboxBox.x + inboxBox.width).toBeLessThanOrEqual(railBox.x - 9)
+      await page.getByRole('button', { name: 'Add artifact', exact: true }).click()
+      const picker = page.getByRole('region', { name: 'Add an artifact' })
+      const pickerBox = (await picker.boundingBox())!
+      expect(pickerBox.x + pickerBox.width).toBeLessThanOrEqual(railBox.x - 9)
+    })
+  })
+})
+
+test('fits a new slide and a newly imported canvas above the compact dock', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 844, height: 390 })
+    await page.goto(origin + '/boards/' + board.id)
+    const dock = page.locator('.canvas-dock-bottom')
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Add slide', exact: true }).click()
+    const slide = page.locator('[data-kind="frame"]')
+    await expect.poll(async () => {
+      const frame = (await slide.boundingBox())!
+      return frame.y + frame.height
+    }).toBeLessThan((await dock.boundingBox())!.y - 9)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Import drawing', exact: true }).click()
+    const importer = page.getByRole('dialog', { name: 'Import drawing' })
+    const drawing = { type: 'excalidraw', version: 2, elements: [{ id: 'large', type: 'rectangle', x: 4000, y: 5000, width: 960, height: 540 }] }
+    await importer.getByLabel('Drawing JSON').fill(JSON.stringify(drawing))
+    await importer.getByLabel('Open in').selectOption('new')
+    await importer.getByRole('button', { name: 'Open new canvas' }).click()
+    await expect(page).not.toHaveURL(origin + '/boards/' + board.id)
+    const imported = page.locator('[data-kind="rect"]')
+    await expect(imported).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => {
+      const box = (await imported.boundingBox())!
+      return box.y + box.height
+    }).toBeLessThan((await dock.boundingBox())!.y - 9)
+    const camera = await page.locator('.canvas-world').evaluate(element => element.style.transform)
+    await page.reload()
+    await expect.poll(() => page.locator('.canvas-world').evaluate(element => element.style.transform)).toBe(camera)
   })
 })
