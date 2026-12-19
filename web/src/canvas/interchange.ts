@@ -1,6 +1,7 @@
 import { requestId } from '../request-id'
 import type { Arrowhead, CanvasObject, ObjectStyle, Point } from './model'
-import { lineVertices, worldBounds } from './geometry'
+import { fixedPort, layerOrder, lineVertices, worldBounds } from './geometry'
+import { portableLink } from './portable-link'
 import { pngDrawing, svgDrawing } from './drawing-metadata'
 
 // The interchange format is independent of Scena's authorization and review graph.
@@ -12,7 +13,7 @@ type DrawingObject = CanvasObject
 export type DrawingFile = { type: 'excalidraw', version: 2, source: string, elements: RecordValue[], appState: RecordValue, files: Record<string, RecordValue> }
 export type DrawingAsset = { dataURL: string, mimeType: string }
 export type DrawingLibrary = { id: string, name: string, elements: RecordValue[], files?: Record<string, RecordValue> }
-export type ImportedDrawing = { objects: CanvasObject[], skipped: number }
+export type ImportedDrawing = { objects: CanvasObject[], skipped: number, background?: string }
 const maxObjects = 512
 const maxCoordinate = 10_000_000
 const maxFileSize = 96 * 1024 * 1024
@@ -43,11 +44,8 @@ function choice<T extends string>(value: unknown, values: readonly T[]): T | und
 function text(value: unknown, maximum = 16_384) {
   const content = string(value)?.replaceAll('\0', '')
   if (content === undefined) return
-  const bytes = new TextEncoder().encode(content)
-  if (bytes.length <= maximum) return content
-  let end = maximum
-  while ((bytes[end]! & 0xc0) === 0x80) end--
-  return new TextDecoder().decode(bytes.subarray(0, end))
+  if (new TextEncoder().encode(content).length > maximum) throw Error('An element contains more text than Scena can preserve.')
+  return content
 }
 function color(value: unknown) {
   const c = string(value)
@@ -82,7 +80,7 @@ function safeLink(value: unknown, ids: Map<string, string>) {
   }
   try {
     const parsed = new URL(link)
-    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password) return parsed.href
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password) return portableLink(parsed.href)
   } catch { /* Invalid link. */ }
 }
 function drawingStyle(source: RecordValue, label?: RecordValue): DrawingStyle {
@@ -110,15 +108,15 @@ function drawingStyle(source: RecordValue, label?: RecordValue): DrawingStyle {
   }
 }
 
-export function parseDrawing(raw: unknown): { elements: RecordValue[], files: RecordValue } {
+export function parseDrawing(raw: unknown): { elements: RecordValue[], files: RecordValue, background?: string } {
   const source = record(raw)
   if (!source || !Array.isArray(source.elements)) throw Error('Choose a valid Excalidraw drawing.')
   if (source.elements.length > 10_000) throw Error('This drawing has too many elements.')
-  return { elements: records(source.elements), files: record(source.files) ?? {} }
+  return { elements: records(source.elements), files: record(source.files) ?? {}, background: color(record(source.appState)?.viewBackgroundColor) }
 }
 
 export async function importDrawing(raw: unknown, at: Point, upload: (asset: DrawingAsset) => Promise<string>): Promise<ImportedDrawing> {
-  const { elements, files } = parseDrawing(raw)
+  const { elements, files, background } = parseDrawing(raw)
   const active = elements.filter(element => element.isDeleted !== true)
   const sources = new Map<string, RecordValue>()
   const labels = new Map<string, RecordValue>()
@@ -198,8 +196,9 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
         object.from = from && ids.get(from) || undefined
         object.to = to && ids.get(to) || undefined
         const fixed = (value: unknown): [number, number] | undefined => Array.isArray(value) && value.length === 2 ? [number(value[0], .5, 0, 1), number(value[1], .5, 0, 1)] : undefined
-        if (object.from) object.from_port = fixed(record(source.startBinding)?.fixedPoint)
-        if (object.to) object.to_port = fixed(record(source.endBinding)?.fixedPoint)
+        const metadata = record(record(source.customData)?.scena)
+        if (object.from && metadata?.dynamicStart !== true) object.from_port = fixed(record(source.startBinding)?.fixedPoint)
+        if (object.to && metadata?.dynamicEnd !== true) object.to_port = fixed(record(source.endBinding)?.fixedPoint)
       }
       if (kind === 'draw' && Array.isArray(source.pressures) && source.pressures.length === path.length) {
         object.pressures = source.pressures.map(value => number(value, .5, 0, 1))
@@ -239,7 +238,7 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
   const byId = new Map(output.map(object => [object.id, object]))
   const groupCounts = new Map<string, number>()
   for (const object of output) if (object.group) groupCounts.set(object.group, (groupCounts.get(object.group) ?? 0) + 1)
-  if (!output.length) return { objects: [], skipped }
+  if (!output.length) return { objects: [], skipped, background }
   const left = Math.min(...output.map(item => item.x)), top = Math.min(...output.map(item => item.y))
   const right = Math.max(...output.map(item => item.x + item.w)), bottom = Math.max(...output.map(item => item.y + item.h))
   const dx = at.x - (left + right) / 2, dy = at.y - (top + bottom) / 2
@@ -263,7 +262,7 @@ export async function importDrawing(raw: unknown, at: Point, upload: (asset: Dra
     // Omit unset nested properties for stable conflict comparisons.
     if (object.style && Object.values(object.style).every(value => value === undefined)) delete object.style
   }
-  return { objects: output, skipped }
+  return { objects: output, skipped, background }
 }
 
 export async function readDrawingFile(file: File) {
@@ -291,7 +290,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
   const byId = universe ?? new Map(objects.map(object => [object.id, object]))
   const supported = new Set(['rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'draw', 'text', 'note', 'frame', 'image', 'embed'])
   const included = new Set(objects.filter(object => supported.has(object.kind)).map(object => object.id))
-  for (const object of objects) {
+  for (const object of [...objects].sort(layerOrder)) {
     if (!supported.has(object.kind)) continue
     const { x, y, w, h } = worldBounds(object, byId)
     const style = object.style ?? {}
@@ -305,18 +304,21 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       groupIds: object.groups ?? (object.group ? [object.group] : []), frameId: object.frame && included.has(object.frame) ? object.frame : null,
       roundness: style.rounded || style.route === 'curved' ? { type: 3 } : null,
       seed: style.seed ?? 1, version: 1, versionNonce: 1, index: null, isDeleted: false, updated: Date.now(),
-      boundElements: [], link: object.link ?? null, locked: object.locked ?? false,
+      boundElements: [], link: portableLink(object.link) ?? null, locked: object.locked ?? false,
     }
     if (linear) {
       const vertices = lineVertices(object, { x, y, w, h }, byId)
       const start = vertices[0]!
+      const from = object.from && included.has(object.from) ? byId.get(object.from) : undefined
+      const to = object.to && included.has(object.to) ? byId.get(object.to) : undefined
       Object.assign(base, {
+      customData: { scena: { dynamicStart: !!from && !object.from_port, dynamicEnd: !!to && !object.to_port } },
       x: start.x, y: start.y, angle: 0,
       width: Math.max(...vertices.map(p => p.x)) - Math.min(...vertices.map(p => p.x)),
       height: Math.max(...vertices.map(p => p.y)) - Math.min(...vertices.map(p => p.y)),
       points: vertices.map(point => [point.x - start.x, point.y - start.y]), polygon: object.closed ?? false,
-      startBinding: object.from && included.has(object.from) ? { elementId: object.from, fixedPoint: object.from_port ?? [.5, .5], mode: 'orbit', focus: 0, gap: 4 } : null,
-      endBinding: object.to && included.has(object.to) ? { elementId: object.to, fixedPoint: object.to_port ?? [.5, .5], mode: 'orbit', focus: 0, gap: 4 } : null,
+      startBinding: from ? { elementId: from.id, fixedPoint: object.from_port ?? fixedPort(from, start, byId), mode: 'orbit', focus: 0, gap: 4 } : null,
+      endBinding: to ? { elementId: to.id, fixedPoint: object.to_port ?? fixedPort(to, vertices.at(-1)!, byId), mode: 'orbit', focus: 0, gap: 4 } : null,
       startArrowhead: exportHead(style.start_head), endArrowhead: exportHead(style.end_head ?? (type === 'arrow' ? 'arrow' : 'none')), elbowed: style.route === 'elbow',
       })
     }

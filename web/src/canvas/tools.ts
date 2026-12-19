@@ -51,6 +51,7 @@ export const commands = {
   flowRight: { label: 'Create node right', icon: ArrowRight, shortcuts: ['Mod+ArrowRight'], permission: 'edit' },
   flowUp: { label: 'Create node above', icon: ArrowUp, shortcuts: ['Mod+ArrowUp'], permission: 'edit' },
   flowDown: { label: 'Create node below', icon: ArrowDown, shortcuts: ['Mod+ArrowDown'], permission: 'edit' },
+  addSlide: { label: 'Add slide', icon: Frame, shortcuts: ['Alt+A'], permission: 'edit' },
   selectFrameContents: { label: 'Select frame contents', icon: BoxSelect, permission: 'view' },
   releaseFrameContents: { label: 'Remove contents from frame', icon: Unlink, permission: 'edit' },
   generateDiagram: { label: 'Generate diagram with agent', icon: Bot, permission: 'comment' },

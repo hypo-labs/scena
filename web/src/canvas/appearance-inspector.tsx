@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, FlipHorizontal2, FlipVertical2, Lock, LockOpen, MoveHorizontal, MoveVertical, RotateCcw } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import { convertShape, isGeometric } from './shape-actions'
@@ -26,9 +26,11 @@ function SelectField({ label, value, options, change }: { label: string, value?:
 function NumberField({ label, value, min = -10_000_000, max = 10_000_000, step = 1, change }: {
   label: string, value?: number, min?: number, max?: number, step?: number, change: (value: number) => void,
 }) {
+  const cancelled = useRef(false)
   const [draft, setDraft] = useState(value === undefined ? '' : String(Math.round(value * 1000) / 1000))
   useEffect(() => setDraft(value === undefined ? '' : String(Math.round(value * 1000) / 1000)), [value])
   function commit() {
+    if (cancelled.current) { cancelled.current = false; return }
     if (!draft.trim() || !Number.isFinite(Number(draft))) { setDraft(value === undefined ? '' : String(value)); return }
     const next = Math.max(min, Math.min(max, Number(draft)))
     if (next !== value) change(next)
@@ -37,7 +39,7 @@ function NumberField({ label, value, min = -10_000_000, max = 10_000_000, step =
   return <label className="canvas-property"><span>{label}</span><input aria-label={label} type="number" min={min} max={max} step={step} placeholder="Mixed"
     value={draft} onChange={event => setDraft(event.target.value)} onBlur={commit} onKeyDown={event => {
       if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
-      if (event.key === 'Escape') { event.preventDefault(); setDraft(value === undefined ? '' : String(value)); event.currentTarget.blur() }
+      if (event.key === 'Escape') { event.preventDefault(); cancelled.current = true; setDraft(value === undefined ? '' : String(value)); event.currentTarget.blur() }
     }}/></label>
 }
 function BackgroundField({ value, change, name = 'Background' }: { value?: string, change: (value: string) => void, name?: string }) {
@@ -54,14 +56,14 @@ function BackgroundField({ value, change, name = 'Background' }: { value?: strin
 }
 
 export function AppearanceInspector({ items, update }: { items: CanvasObject[], update: (put: CanvasObject[]) => void }) {
-  const colored = items.filter(item => styles.includes(item.kind))
+  const colored = items.filter(item => !item.locked && styles.includes(item.kind))
   const filled = colored.filter(item => shapes.includes(item.kind) || item.closed)
   const marks = colored.filter(item => item.kind !== 'text' && item.kind !== 'note')
   const strokes = marks.filter(item => item.kind !== 'draw')
   const text = colored.filter(item => item.kind === 'text' || item.kind === 'note' || item.text !== undefined || ['rect', 'ellipse', 'diamond', ...edges].includes(item.kind))
   const arrows = colored.filter(item => edges.includes(item.kind))
   const pens = colored.filter(item => item.kind === 'draw')
-  const opacity = items.filter(item => !['artifact', 'canvas', 'frame', 'thread'].includes(item.kind))
+  const opacity = items.filter(item => !item.locked && !['artifact', 'canvas', 'frame', 'thread'].includes(item.kind))
   function setStyle<K extends keyof ObjectStyle>(targets: CanvasObject[], field: K, value: ObjectStyle[K]) {
     update(targets.map(item => ({ ...item, style: { ...item.style, [field]: value } })))
   }
@@ -100,7 +102,8 @@ export function AppearanceInspector({ items, update }: { items: CanvasObject[], 
 }
 
 export function GeometryInspector({ items, objects, update }: { items: CanvasObject[], objects: Map<string, CanvasObject>, update: (put: CanvasObject[]) => void }) {
-  const movable = items.filter(item => item.kind !== 'thread')
+  const all = items.filter(item => item.kind !== 'thread')
+  const movable = all.filter(item => !item.locked)
   const transformable = movable.filter(item => transforms.includes(item.kind))
   const single = movable.length === 1 ? movable[0] : undefined
   const singleTransform = single && transforms.includes(single.kind) ? single : undefined
@@ -134,7 +137,7 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
   function dimension(item: CanvasObject, axis: 'w' | 'h', value: number) {
     const other = axis === 'w' ? 'h' : 'w'
     const next = { ...item, [axis]: value, [other]: aspect && item[axis] > 0 ? item[other] * value / item[axis] : item[other] }
-    if (item.points && item.w > 0 && item.h > 0) next.points = item.points.map(([x, y]) => [x * next.w / item.w, y * next.h / item.h])
+    if (item.points) next.points = item.points.map(([x, y], i) => [item.w ? x * next.w / item.w : next.w * i / Math.max(1, item.points!.length - 1), item.h ? y * next.h / item.h : next.h * i / Math.max(1, item.points!.length - 1)])
     update([next])
   }
   const angle = (value: number) => value * Math.PI / 180
@@ -146,10 +149,10 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
       {singleTransform && <NumberField label="Rotation (°)" value={degrees(singleTransform.angle ?? 0)} min={-360} max={360} change={value => update([{ ...singleTransform, angle: angle(value) }])}/>}
       <label className="canvas-property-check"><input type="checkbox" checked={aspect} onChange={event => setAspect(event.target.checked)}/> Lock aspect ratio</label>
     </section>}
-    {!!movable.length && <section className="canvas-inspector-section"><h3>Object</h3><div className="canvas-inspector-options">
-      <button className={buttonClass} aria-label={movable.every(item => item.locked) ? 'Unlock objects' : 'Lock objects'} title={movable.every(item => item.locked) ? 'Unlock objects' : 'Lock objects'} onClick={() => update(movable.map(item => ({ ...item, locked: !movable.every(entry => entry.locked) })))}>{movable.every(item => item.locked) ? <LockOpen/> : <Lock/>}</button>
+    {!!all.length && <section className="canvas-inspector-section"><h3>Object</h3><div className="canvas-inspector-options">
+      <button className={buttonClass} aria-label={all.every(item => item.locked) ? 'Unlock objects' : 'Lock objects'} title={all.every(item => item.locked) ? 'Unlock objects' : 'Lock objects'} onClick={() => update(all.map(item => ({ ...item, locked: !all.every(entry => entry.locked) })))}>{all.every(item => item.locked) ? <LockOpen/> : <Lock/>}</button>
       {!!transformable.length && <><button className={buttonClass} aria-label="Flip horizontal" title="Flip horizontal" onClick={() => update(transformable.map(item => ({ ...item, flip_x: !item.flip_x })))}><FlipHorizontal2/></button><button className={buttonClass} aria-label="Flip vertical" title="Flip vertical" onClick={() => update(transformable.map(item => ({ ...item, flip_y: !item.flip_y })))}><FlipVertical2/></button></>}
-      </div><h3>Layer</h3><div className="canvas-inspector-options">{([['back', 'Send to back', ArrowDownToLine], ['lower', 'Send backward', ChevronDown], ['raise', 'Bring forward', ChevronUp], ['front', 'Bring to front', ArrowUpToLine]] as const).map(([direction, label, Icon]) => <button className={buttonClass} key={direction} aria-label={label} title={label} onClick={() => layer(direction)}><Icon/></button>)}</div>
+      </div><h3>Layer</h3><div className="canvas-inspector-options">{([['back', 'Send to back', ArrowDownToLine], ['lower', 'Send backward', ChevronDown], ['raise', 'Bring forward', ChevronUp], ['front', 'Bring to front', ArrowUpToLine]] as const).map(([direction, label, Icon]) => <button className={buttonClass} key={direction} aria-label={label} title={label} disabled={!movable.length} onClick={() => layer(direction)}><Icon/></button>)}</div>
       {movable.length >= 3 && <><h3>Distribute</h3><div className="canvas-inspector-options"><button className={buttonClass} aria-label="Distribute horizontally" title="Distribute horizontally" onClick={() => distribute('x')}><MoveHorizontal/></button><button className={buttonClass} aria-label="Distribute vertically" title="Distribute vertically" onClick={() => distribute('y')}><MoveVertical/></button></div></>}
     </section>}
     {ellipse && <section className="canvas-inspector-section"><h3>Ellipse</h3>

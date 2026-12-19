@@ -5,9 +5,10 @@ import kalamUrl from '@fontsource/kalam/files/kalam-latin-400-normal.woff2?url'
 import { clippedBounds, clippingFrame, line, lineRoute, routePosition, worldBounds } from './geometry'
 import type { Bounds, CanvasObject, ObjectStyle } from './model'
 import type { DrawingAsset } from './interchange'
+import { portableLink } from './portable-link'
 import { embedPngDrawing, embedSvgDrawing } from './drawing-metadata'
 
-export type ImageExportOptions = { background: boolean, dark: boolean, padding: number, scale: number, scene?: unknown }
+export type ImageExportOptions = { background: boolean, backgroundColor?: string, dark: boolean, padding: number, scale: number, scene?: unknown }
 const maxPixels = 40_000_000
 const vectorKinds = new Set(['rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'draw'])
 const exportableKinds = new Set([...vectorKinds, 'note', 'text', 'frame', 'image', 'embed'])
@@ -72,9 +73,9 @@ export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<st
   const items = exportable(objects) as Styled[]
   const bounds = exportBounds(items, universe, options.padding)
   const width = Math.ceil(bounds.w * options.scale), height = Math.ceil(bounds.h * options.scale)
-  const frames = [...universe.values()].filter(item => item.kind === 'frame')
+  const frames = [...new Map(items.flatMap(item => { const frame = clippingFrame(item, universe); return frame ? [[frame.id, frame] as const] : [] })).values()]
   const foreground = options.dark ? '#f5ebe2' : '#382820'
-  const background = options.dark ? '#211e1b' : '#ffffff'
+  const background = options.backgroundColor ?? (options.dark ? '#211e1b' : '#ffffff')
   const elements: ReactNode[] = []
   // Export actual mark paths from the canvas renderer. Use the same frame clip
   // and coordinate conversion for all marks, labels and images.
@@ -103,7 +104,7 @@ export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<st
     } else if (object.kind === 'frame') {
       content = <><rect x={box.x} y={box.y} width={box.w} height={box.h} fill="none" stroke={foreground} strokeWidth="1" opacity=".4" /><text x={box.x + 6} y={box.y + 18} fill={foreground} fontSize="14" fontFamily="Arial, sans-serif">{object.text ?? 'Frame'}</text></>
     } else if (object.kind === 'embed') {
-      content = <g transform={transform(object, box)}><rect x={box.x} y={box.y} width={box.w} height={box.h} fill={background} stroke={foreground} /><text x={box.x + 12} y={box.y + 28} fontSize="16" fill={foreground}>Web embed</text><Label object={{ ...object, text: object.link }} bounds={{ ...box, y: box.y + 32 }} dark={options.dark}/></g>
+      content = <g transform={transform(object, box)}><rect x={box.x} y={box.y} width={box.w} height={box.h} fill={background} stroke={foreground} /><text x={box.x + 12} y={box.y + 28} fontSize="16" fill={foreground}>Web embed</text><Label object={{ ...object, text: portableLink(object.link) }} bounds={{ ...box, y: box.y + 32 }} dark={options.dark}/></g>
     } else {
       content = <g transform={transform(object, box)} opacity={(object.style?.opacity ?? 100) / 100}>
         {object.kind === 'note' && <rect x={box.x} y={box.y} width={box.w} height={box.h} rx="4" fill={object.style?.background ?? object.color ?? '#ffcf4a'}/>}<Label object={object.kind === 'note' ? { ...object, color: '#382820' } : object} bounds={box} dark={options.dark} shape={object.kind === 'note'} />

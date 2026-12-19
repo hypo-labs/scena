@@ -1128,6 +1128,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     flowRight: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
     flowUp: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
     flowDown: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
+    addSlide: source.length < 512,
     selectFrameContents: selectedObject?.kind === 'frame', releaseFrameContents: selectedObject?.kind === 'frame',
     generateDiagram: localAuthor, wireframeToCode: localAuthor && nonThreadSelection,
     copyObjectLink: selected.length === 1,
@@ -1156,7 +1157,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     copyStyle: () => { if (selectedObject) { setCopiedAppearance(copyAppearance(selectedObject)); sync.setNotice('Style copied.') } },
     pasteStyle: () => { if (copiedAppearance) sync.update(selected.flatMap(id => { const item = sourceMap.get(id); return item ? [pasteAppearance(item, copiedAppearance)] : [] })) },
     flowLeft: () => addFlowNode('left'), flowRight: () => addFlowNode('right'), flowUp: () => addFlowNode('up'), flowDown: () => addFlowNode('down'),
-    selectFrameContents: () => frameChildren(), releaseFrameContents: () => frameChildren(true),
+    addSlide, selectFrameContents: () => frameChildren(), releaseFrameContents: () => frameChildren(true),
     generateDiagram: opener => openGeneration(false, opener), wireframeToCode: opener => openGeneration(true, opener),
     importDrawing: opener => transfer.open('import', opener), exportDrawing: opener => transfer.open('export', opener),
     library: opener => transfer.open('library', opener), mermaid: opener => transfer.open('mermaid', opener),
@@ -1537,7 +1538,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
-      {(canComment || !!selectedLabels.length || selected.some(id => !!byId.get(id)?.link)) && !focused && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
+      {(canComment || !!selectedLabels.length || selected.some(id => !!byId.get(id)?.link)) && !focused && !openPreview && (activeTool === 'select' || activeTool === 'hand' || activeTool === 'lasso' || activeTool === 'draw' && !panWithFinger) && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
         selection={selected.map(id => {
           const object = byId.get(id)!
           return clippedBounds(object, byId) ?? visibleBounds(object, byId)
@@ -1548,7 +1549,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         </>}
         {canComment && <CommandButton id="commentSelection" controls={controls} />}
         {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
-        {nonThreadSelection && <CommandChooser label="More selection actions"
+        {nonThreadSelection && (canEdit || selected.some(id => !!byId.get(id)?.link)) && <CommandChooser label="More selection actions"
           ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls}><Ellipsis aria-hidden="true" /></CommandChooser>}
       </SelectionToolbar>}
@@ -1649,7 +1650,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     </>}
     {pairing && board && <PresentationRemote board={board} people={collaborators} pairing={pairing} send={sendRemoteCommand} close={() => setPairing(undefined)} />}
     {presentation && board && (framePresentation
-      ? <FramePresentation board={board} initial={presentation} reads={reviewReads} session={session}
+      ? <FramePresentation board={viewOnly ? { ...board, role: 'viewer' } : board} initial={presentation} reads={reviewReads} session={session}
         presenceId={sync.presenceId} participants={collaborators} onUpdate={sync.update} onPlayback={updatePlayback} onReaction={updateReaction}
         onExit={exitPresentation} onSnapshot={onSnapshot} />
       : <Presentation board={board} initial={presentation} reads={reviewReads}
