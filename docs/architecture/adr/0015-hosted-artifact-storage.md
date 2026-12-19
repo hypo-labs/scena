@@ -24,7 +24,9 @@ the first committed external write.
 
 ## Consequences
 
-A failed database write can leave an unreferenced object. Keep the external
+A failed database write or resource deletion can leave an unreferenced object.
+Deletion removes database references and access. Content keys may be shared by
+other resources or backups, so Scena retains the external bytes. Keep the external
 store private and retain its objects for as long as any database backup
 can reference them. A recovery needs both stores at the same point.
 A restore from a database-only backup can recover metadata while leaving

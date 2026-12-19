@@ -15,7 +15,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
-    routing::get,
+    routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -89,6 +89,8 @@ fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
     shared_routes()
         .route("/api/boards", get(list).post(create))
         .route("/api/boards/{id}/cover", get(cover))
+        .route("/api/boards/{id}/delete", post(delete_board))
+        .route("/api/reviews/{id}/delete", post(delete_review))
         .route("/api/boards/{id}/events", get(events))
         .route("/api/boards/{id}/access", get(management).post(grant))
         .merge(requests::receiver_routes())
@@ -334,8 +336,11 @@ async fn board_response(
     client: &BoardClient,
     tx: &mut Tx,
     headers: &HeaderMap,
-    snapshot: db::Snapshot,
+    mut snapshot: db::Snapshot,
 ) -> Result<Json<Board>> {
+    if client.1.is_some() {
+        snapshot.summary.can_delete = false;
+    }
     let id = &snapshot.summary.id;
     let (author, manager) = discussion_identity(app, client, id, headers);
     let discussion_access = if snapshot.role == ArtifactRole::Viewer {
@@ -388,6 +393,79 @@ async fn mutate(
         app.notify(&id);
     }
     Ok(response)
+}
+
+async fn delete_board(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode> {
+    delete_resource(&app, client, &headers, db::deletion::Resource::Board, &id).await
+}
+
+async fn delete_review(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode> {
+    delete_resource(&app, client, &headers, db::deletion::Resource::Review, &id).await
+}
+
+async fn delete_resource(
+    app: &BoardServer,
+    client: BoardClient,
+    headers: &HeaderMap,
+    resource: db::deletion::Resource,
+    id: &str,
+) -> Result<StatusCode> {
+    use db::deletion::Resource;
+    if client.1.is_some() {
+        return Err(StoreError::Forbidden.into());
+    }
+    // Local catalog users have access through the private listener. Require
+    // the browser's exact Origin, as for authenticated management writes.
+    let origin = match &app.mode {
+        Mode::Local(owner) => Some(owner.owner.origin()),
+        Mode::Trusted(host) => Some(host.app_origin.clone()),
+        Mode::Authenticated(_) => None,
+    };
+    if let Some(origin) = origin {
+        let mut origins = headers.get_all(axum::http::header::ORIGIN).iter();
+        if !origins
+            .next()
+            .is_some_and(|value| value.as_bytes() == origin.as_bytes())
+            || origins.next().is_some()
+        {
+            return Err(StoreError::Forbidden.into());
+        }
+    }
+    let affected = if let (Mode::Local(owner), Resource::Review) = (&app.mode, resource) {
+        owner.sources.delete_review(&owner.store, id).await?
+    } else {
+        let mut tx = client.write(app).await?;
+        let affected = db::deletion::delete(&mut tx, client.0.as_ref(), resource, id).await?;
+        tx.commit().await.map_err(StoreError::from)?;
+        affected
+    };
+    for board in affected {
+        app.notify(&board);
+    }
+    match resource {
+        Resource::Board => app.notify(id),
+        Resource::Review => match &app.mode {
+            Mode::Local(owner) => {
+                let _ = owner.updates.send(id.to_owned());
+                let _ = owner.submission_updates.send(id.to_owned());
+            }
+            Mode::Trusted(host) => host.notify_deleted_review(id),
+            Mode::Authenticated(host) => {
+                let _ = host.submission_updates.send(id.to_owned());
+            }
+        },
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn management(

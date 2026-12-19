@@ -3,7 +3,7 @@ import { PanelsTopLeft } from 'lucide-react'
 import { ArtifactThumbnail } from '../catalog/artifact-thumbnail'
 import { isRecord } from '../preview/preview-protocol'
 
-type Cover = { title: string } & ({ review: string, revision: string } | { review: null, revision: null })
+type Cover = { title: string, can_delete?: boolean } & ({ review: string, revision: string } | { review: null, revision: null })
 
 async function readCover(board: string, signal: AbortSignal): Promise<Cover> {
   const response = await fetch('/api/boards/' + encodeURIComponent(board) + '/cover', {
@@ -11,11 +11,11 @@ async function readCover(board: string, signal: AbortSignal): Promise<Cover> {
   })
   if (!response.ok) throw Error()
   const data: unknown = await response.json()
-  if (!isRecord(data) || typeof data.title !== 'string') throw Error()
-  const { title, review, revision } = data
-  if (review === null && revision === null) return { title, review, revision }
+  if (!isRecord(data) || typeof data.title !== 'string' || (data.can_delete !== undefined && typeof data.can_delete !== 'boolean')) throw Error()
+  const { title, review, revision, can_delete } = data
+  if (review === null && revision === null) return { title, review, revision, can_delete }
   if (typeof review !== 'string' || typeof revision !== 'string') throw Error()
-  return { title, review, revision }
+  return { title, review, revision, can_delete }
 }
 
 // Share metadata between visible placements. Each thumbnail still needs its own preview ticket.
@@ -64,13 +64,16 @@ function watchCover(board: string) {
   return watcher
 }
 
-export function CanvasCover({ board, label }: { board: string, label: boolean }) {
+export function useCanvasCover(board?: string) {
   const [result, setResult] = useState<{ board: string, cover: Cover | null }>()
-  useEffect(() => (visible.get(board) ?? watchCover(board)).subscribe(cover => setResult({ board, cover })), [board])
-  const cover = result?.board === board ? result.cover : undefined
+  useEffect(() => board ? (visible.get(board) ?? watchCover(board)).subscribe(cover => setResult({ board, cover })) : undefined, [board])
+  return result && result.board === board ? result.cover : undefined
+}
+
+export function CanvasCover({ cover, label, canDelete }: { cover?: Cover | null, label: boolean, canDelete: boolean }) {
   return <div className="pointer-events-none flex size-full flex-col overflow-hidden bg-panel">
     <div className="flex h-11 shrink-0 items-center gap-2 ps-3 font-semibold"
-      style={{ paddingRight: `calc(${label ? 84 : 48}px * var(--canvas-inverse-zoom))` }}>
+      style={{ paddingRight: `calc(${(label ? 84 : 48) + (canDelete ? 44 : 0)}px * var(--canvas-inverse-zoom))` }}>
       <PanelsTopLeft className="shrink-0 text-muted" size={18} aria-hidden="true" />
       <span className="truncate">{cover?.title ?? (cover === null ? 'Canvas unavailable' : 'Canvas')}</span>
     </div>

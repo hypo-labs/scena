@@ -139,6 +139,7 @@ pub struct ReviewSummary {
     pub updated_at: String,
     #[serde(default)]
     pub latest_message: Option<String>,
+    pub can_delete: bool,
 }
 
 macro_rules! review_summary_query {
@@ -173,6 +174,7 @@ impl ReviewSummary {
             total_threads: row.try_get("total_threads")?,
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
+            can_delete: true,
             latest_message: latest_message.map(|mut body| {
                 if let Some((end, _)) = body.char_indices().nth(180) {
                     body.truncate(end);
@@ -763,11 +765,33 @@ impl Store {
     }
 
     pub async fn register(&self, doc: Document) -> Result<(String, bool)> {
+        self.register_source(doc, None).await
+    }
+
+    // A watcher may hold an old registration after the catalog deletes it.
+    // Only an explicit open can insert a new review.
+    pub async fn refresh_source(&self, doc: Document, review: &str) -> Result<bool> {
+        match self.register_source(doc, Some(review)).await {
+            Ok((_, changed)) => Ok(changed),
+            Err(StoreError::NotFound) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn register_source(
+        &self,
+        doc: Document,
+        expected: Option<&str>,
+    ) -> Result<(String, bool)> {
         let revision = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
         let path = doc.source.as_os_str().as_bytes();
         let mut tx = self.0.begin().await?;
         let title = crate::portable::extract_title(&doc.html);
-        let changed = sqlx::query(
+        let changed = if let Some(review) = expected {
+            sqlx::query("UPDATE registrations SET revision=$1,source_status='available',title=$2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE review=$3 AND path=$4 AND (revision!=$1 OR source_status!='available')")
+                .bind(&revision).bind(title).bind(review).bind(path).execute(&mut *tx).await?
+        } else {
+            sqlx::query(
             "INSERT INTO registrations(artifact,review,path,revision,title,created_at,updated_at)
             VALUES($1,$2,$3,$4,$5,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))
             ON CONFLICT(path) DO UPDATE SET revision=excluded.revision,source_status='available',
@@ -780,12 +804,15 @@ impl Store {
         .bind(&revision)
         .bind(title)
         .execute(&mut *tx)
+        .await?
+        };
+        let (artifact, id): (String, String) = sqlx::query_as(
+            "SELECT artifact,review FROM registrations WHERE path=$1 AND ($2 IS NULL OR review=$2)",
+        )
+        .bind(path)
+        .bind(expected)
+        .fetch_one(&mut *tx)
         .await?;
-        let (artifact, id): (String, String) =
-            sqlx::query_as("SELECT artifact,review FROM registrations WHERE path=$1")
-                .bind(path)
-                .fetch_one(&mut *tx)
-                .await?;
         sqlx::query(
             "INSERT INTO revisions(artifact,digest,html,bridge_offset) VALUES($1,$2,$3,$4) ON CONFLICT(artifact,digest) DO NOTHING",
         )

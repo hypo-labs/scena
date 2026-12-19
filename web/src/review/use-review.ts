@@ -282,8 +282,9 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       return
     }
     if (read < appliedRead.current) return
-    if ((session || boardHeaders) && (response.status === 401 || response.status === 403 || response.status === 404)) {
+    if (response.status === 404 || ((session || boardHeaders) && (response.status === 401 || response.status === 403))) {
       clearAccess(response.status === 401 ? 'signed-out' : heldAccess.current ? 'revoked' : 'denied')
+      if (!session && !boardHeaders) setConnection('Review unavailable')
       return
     }
     if (!response.ok) throw Error()

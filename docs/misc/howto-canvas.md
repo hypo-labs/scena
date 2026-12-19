@@ -17,6 +17,27 @@ Use **Comment on artifact** for feedback on a specific element. That thread also
 
 To reopen the canvas, search for its title in **Artifacts** and look for the **Canvas** label.
 
+## Delete artifacts and canvases
+
+Open the **…** menu in **Artifacts** or **Reviews** to delete a registered HTML
+artifact or canvas. On a canvas, use the menu on an HTML or nested canvas card.
+Use the menu in the canvas header to delete the canvas you have open. Confirm
+the deletion in the dialog. Scena returns to the previous canvas or the catalog
+when you delete the current canvas.
+
+Deleting an HTML artifact removes its review, comments, revisions, submission
+queue and placements from every canvas. Scena keeps the source HTML file. If
+you open that file again, Scena creates a new review.
+
+Deleting a canvas removes its layout, marks, discussions and links from parent
+canvases. Its HTML artifacts and nested canvases stay available in the catalog.
+Scena also removes marks and connections attached to deleted placements.
+
+To remove a card from one canvas, select it and use **Delete selection**. You can
+undo that edit. Deleting an artifact or canvas through its menu is permanent.
+On an authenticated server, you need management access to the item itself.
+Local peer links and guest review links cannot delete artifacts or canvases.
+
 ## Present connected artifacts
 
 Use the same canvas for a slide deck or a clickable prototype. Connect artifacts in the order you want to show them, then choose **Present** in the canvas header. Select a single artifact first to start from that screen. With no selection, Scena chooses a starting screen from the connections and board layout.

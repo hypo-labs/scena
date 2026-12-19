@@ -53,6 +53,11 @@ pub(super) struct HostedService {
 pub(super) type HostedApp = Arc<HostedService>;
 
 impl HostedService {
+    pub(super) fn notify_deleted_review(&self, id: &str) {
+        let _ = self.updates.send(id.to_owned());
+        let _ = self.submission_updates.send(id.to_owned());
+    }
+
     fn preview_proof(&self, artifact: &str, revision: &str) -> String {
         format!(
             "{:x}",

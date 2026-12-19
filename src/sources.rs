@@ -100,7 +100,6 @@ impl Sources {
             path
         };
         if let Some(registered) = paths.get(&path).cloned() {
-            drop(paths);
             self.refresh(store, &registered, &path, true).await?;
             return Ok((registered.review, path));
         }
@@ -111,10 +110,28 @@ impl Sources {
             reconciled: Default::default(),
         };
         paths.insert(path.clone(), registration.clone());
-        drop(paths);
         // Install the watch, then read again to cover saves during validation.
         self.refresh(store, &registration, &path, true).await?;
         Ok((review, path))
+    }
+
+    pub async fn delete_review(
+        &self,
+        store: &Store,
+        review: &str,
+    ) -> crate::store::hosted_access::AccessResult<Vec<String>> {
+        let mut paths = self.registered.lock().await;
+        let mut tx = store.access_tx().await?;
+        let affected = crate::store::boards::deletion::delete(
+            &mut tx,
+            None,
+            crate::store::boards::deletion::Resource::Review,
+            review,
+        )
+        .await?;
+        tx.commit().await?;
+        paths.retain(|_, entry| entry.review != review);
+        Ok(affected)
     }
 
     pub async fn restore(&self, registrations: Vec<(String, PathBuf)>) {
@@ -209,7 +226,7 @@ impl Sources {
         }
         *registered.watched_parent.lock().unwrap() = self.watch(path);
         let changed = match read(path).await {
-            Ok(doc) => store.register(doc).await?.1,
+            Ok(doc) => store.refresh_source(doc, &registered.review).await?,
             Err(error) => {
                 store
                     .status(&registered.review, source_status(path, &error))
@@ -246,6 +263,29 @@ async fn read(path: &Path) -> Result<portable::Document> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn stale_watcher_does_not_recreate_deleted_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&temp.path().join("profile"))
+            .await
+            .unwrap();
+        let path = temp.path().join("artifact.html");
+        std::fs::write(&path, "<p>Original</p>").unwrap();
+        let (sources, _) = Sources::new(broadcast::channel(4).0);
+        let (old, path) = sources.register(&store, path).await.unwrap();
+        let stale = sources.registered.lock().await[&path].clone();
+        sources.delete_review(&store, &old).await.unwrap();
+        std::fs::write(&path, "<p>Updated</p>").unwrap();
+        sources.refresh(&store, &stale, &path, true).await.unwrap();
+        assert!(store.list_reviews().await.unwrap().is_empty());
+        let (new, _) = sources.register(&store, path.clone()).await.unwrap();
+        assert_ne!(old, new);
+        let revision = store.snapshot(&new).await.unwrap().revision;
+        std::fs::write(&path, "<p>Later save</p>").unwrap();
+        sources.refresh(&store, &stale, &path, true).await.unwrap();
+        assert_eq!(store.snapshot(&new).await.unwrap().revision, revision);
+    }
 
     #[tokio::test]
     async fn restore_serves_retained_bytes_and_tracks_changes_without_a_watcher() {

@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect, useEffectEvent, useLayoutEffe
 import { createPortal } from 'react-dom'
 import { Menu } from '@base-ui/react/menu'
 import { Ellipsis, ExternalLink, Maximize2, MessageSquarePlus, MousePointerClick } from 'lucide-react'
+import { DeleteResourceItem, type DeleteResource } from '../ui/delete-resource'
 import { menuItem, menuPopup } from '../ui/menu'
 import { buttonClass } from '../ui/review-controls'
 import { authenticated } from '../access/hosted-api'
@@ -45,7 +46,7 @@ export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable' | 'def
 
 export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, capture, active, selected, boardId, boardRole, scale, session, clipped, frame, neighbors, reads,
   commentRequest, reviewPanel, showTinyActions, onActivate, onFocus, onExitFocus, onFallbackFocus, onComment, onPhase, onSnapshot,
-  onSendReview, agentRequest, reviewRequestStatus, children }: {
+  onSendReview, agentRequest, reviewRequestStatus, onDelete, children }: {
   actionSlot: HTMLDivElement | null
   object: CanvasObject
   bounds: Bounds
@@ -80,6 +81,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   onExitFocus?: () => void
   onFallbackFocus: () => void
   onComment?: () => void
+  onDelete?: (resource: DeleteResource) => void
   onSendReview?: (thread: string, opener?: HTMLButtonElement, automatic?: boolean) => void
   agentRequest?: { thread: string, editor: React.ReactNode }
   reviewRequestStatus?: (thread: string) => React.ReactNode
@@ -130,12 +132,13 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const labelWidth = (labelRight - labelLeft) * scale
   const tiny = labelWidth < actionSize
   const label = inView && labelWidth > 0 ? labelPlacement(visible, viewport, scale, labelLeft, labelWidth, neighbors, frame) : undefined
-  const compact = labelWidth < 248
+  const canDelete = !shared && !!review && !!onDelete && (!session || review.capabilities?.manage_access === true)
+  const compact = labelWidth < (canDelete ? 292 : 248)
   const previewLabel = active ? 'Exit preview' : 'Interact with preview'
   const reviewHref = object.review && !shared ? '/reviews/' + encodeURIComponent(object.review) : undefined
   const ready = phase === 'ready'
   function restoreCardFocus(button: HTMLButtonElement | null) {
-    const control = actionMenu.current ?? button
+    const control = button?.getClientRects().length ? button : actionMenu.current
     if (!control?.getClientRects().length || control.disabled) return false
     control.focus({ preventScroll: true })
     return document.activeElement === control
@@ -165,7 +168,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   ]
   // Keep the entire interactive iframe reachable if neither edge has room.
   const inHeader = active && label?.placement === 'inside' && actionSlot
-  const menu = (compact || inHeader) && <Menu.Root>
+  const menu = (compact || inHeader || canDelete) && <Menu.Root>
     <Menu.Trigger ref={actionMenu} onFocus={event => { focusedAction.current = event.currentTarget }}
       className={buttonClass + ' canvas-artifact-menu'} data-ui
       style={tiny && !inHeader ? { left: Math.min(0, (viewport.x + viewport.w - labelLeft) * scale - actionSize) } : undefined}
@@ -176,10 +179,11 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
       <Menu.Popup className={menuPopup}>
         <Menu.Group>
           <Menu.GroupLabel className="px-2.5 pt-1 pb-1.5 font-semibold text-muted">{title}</Menu.GroupLabel>
-          {actions.map(({ id, label, Icon, disabled, run }) => <Menu.Item key={id} className={menuItem + ' gap-2'}
+          {(compact || inHeader) && actions.map(({ id, label, Icon, disabled, run }) => <Menu.Item key={id} className={menuItem + ' gap-2'}
             disabled={disabled} onClick={run}><Icon aria-hidden="true" size={16} />{label}</Menu.Item>)}
-          {reviewHref && <Menu.LinkItem className={menuItem + ' gap-2 no-underline text-ink'} href={reviewHref}
+          {(compact || inHeader) && reviewHref && <Menu.LinkItem className={menuItem + ' gap-2 no-underline text-ink'} href={reviewHref}
             target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" size={16} />{reviewLabel}</Menu.LinkItem>}
+          {canDelete && object.review && <DeleteResourceItem kind="artifact" onClick={() => onDelete?.({ kind: 'artifact', id: object.review!, title })} />}
         </Menu.Group>
       </Menu.Popup>
     </Menu.Positioner></Menu.Portal>
@@ -196,6 +200,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
         {actions.map(({ id, label, Icon, disabled, run, pressed, ref }) => <button key={id}
           ref={ref} className={buttonClass} type="button" data-ui aria-label={label} title={label}
           disabled={disabled} aria-pressed={pressed} onClick={run}><Icon aria-hidden="true" /></button>)}
+        {canDelete && menu}
         {reviewHref && <a className={buttonClass} data-ui href={reviewHref} target="_blank"
           rel="noopener noreferrer" aria-label={reviewLabel} title={reviewLabel}><ExternalLink aria-hidden="true" /></a>}
       </>}

@@ -6,9 +6,11 @@ import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
 import { hostedWrite } from '../access/hosted-api'
 import { ArtifactItem } from './artifact-item'
 import { ReviewButton } from '../ui/review-controls'
+import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
 import { CatalogHeader } from '../ui/review-theme'
 
 export type ReviewSummary = {
+  can_delete?: boolean
   latest_message?: string | null
   review: string
   title: string
@@ -22,6 +24,7 @@ export type ReviewSummary = {
 
 function validReviewSummary(value: unknown): value is ReviewSummary {
   return isRecord(value) && (value.latest_message == null || typeof value.latest_message === 'string') &&
+    (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     typeof value.review === 'string' && typeof value.title === 'string' &&
     typeof value.revision === 'string' && typeof value.version === 'number' &&
     typeof value.open_threads === 'number' && typeof value.total_threads === 'number' &&
@@ -36,6 +39,7 @@ type CatalogList<T> =
 export function CatalogApp({ account }: { account?: HostedAccount }) {
   const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
   const [boardList, setBoardList] = useState<CatalogList<BoardSummary>>({ status: 'loading' })
+  const [deleting, setDeleting] = useState<DeleteResource>()
   const [creating, setCreating] = useState(false)
   const [organizations, setOrganizations] = useState<{id: string, name: string}[]>()
   const [organization, setOrganization] = useState('')
@@ -297,8 +301,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </div>
           {shown.length ? <ul className="m-0 grid list-none px-0" data-catalog={view}>
             {shown.map(item => 'id' in item
-              ? <CanvasItem key={'board-' + item.id} board={item} gallery={view === 'gallery'} />
-              : <ArtifactItem key={item.review} item={item} view={view} />)}
+              ? <CanvasItem key={'board-' + item.id} board={item} gallery={view === 'gallery'} onDelete={setDeleting} />
+              : <ArtifactItem key={item.review} item={item} view={view} onDelete={setDeleting} />)}
           </ul> : complete && <div className="py-12 text-center">
             <p role="status">{conversations && !discussions.length
               ? 'Reviews appear here after the first comment.'
@@ -307,6 +311,15 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </div>}
         </>}
       </main>
+      {deleting && <DeleteResourceDialog resource={deleting} session={account?.session} onSessionEnded={account?.onSessionEnded}
+        onCancel={() => setDeleting(undefined)} onDeleted={() => {
+          if (deleting.kind === 'artifact') setReviewList(previous => 'items' in previous && previous.items ?
+            { ...previous, items: previous.items.filter(item => item.review !== deleting.id) } : previous)
+          else setBoardList(previous => 'items' in previous && previous.items ?
+            { ...previous, items: previous.items.filter(item => item.id !== deleting.id) } : previous)
+          setDeleting(undefined)
+          void load()
+        }} />}
     </div>
   )
 }

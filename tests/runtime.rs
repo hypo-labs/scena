@@ -2335,6 +2335,7 @@ exec sleep 120
         post(&format!("{api}/submissions"), &headers, json!({})),
         404,
     );
+    check(post(&format!("{api}/delete"), &headers, json!({})), 404);
     let comment: Value = serde_json::from_str(&check(post(&format!("{api}/threads"), &headers, json!({
         "attempt":"guest-comment","revision":snapshot["revision"],"body":"Guest feedback",
         "name":"Author","send_to_agent":true,
@@ -2763,6 +2764,13 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         let (_, body) = request(peer, "GET", &api, peer, &headers);
         let state: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["role"], role);
+        for path in [format!("{api}/delete"), format!("/api{review}/delete")] {
+            assert!(
+                request(peer, "POST", &path, peer, &headers)
+                    .0
+                    .starts_with("HTTP/1.1 404")
+            );
+        }
         // A peer can use the printed link in a new browser tab. The shell
         // transfers the fragment to the API header on its first read.
         let opened = profile
@@ -3957,4 +3965,74 @@ fn board_cli_places_a_child_and_changes_its_cover() {
     assert_eq!(saved["objects"][0]["kind"], "canvas");
     let reset = run(&["board", "cover", child, "--reset"]);
     assert!(reset["objects"][0].get("cover").is_none());
+}
+
+#[test]
+fn deleting_local_review_preserves_the_source_and_old_registration_stays_deleted() {
+    let p = Profile::new();
+    let source = p.fixture();
+    let (host, path) = url(p.open(&source));
+    let api = format!("/api{path}");
+    let delete = format!("{api}/delete");
+    assert!(
+        request(&host, "POST", &delete, &host, "")
+            .0
+            .starts_with("HTTP/1.1 403")
+    );
+    assert!(
+        request(
+            &host,
+            "POST",
+            &delete,
+            &host,
+            "Origin: https://wrong.example\r\n"
+        )
+        .0
+        .starts_with("HTTP/1.1 403")
+    );
+    let metadata: Value = serde_json::from_str(&get(&host, &api).1).unwrap();
+    assert!(
+        request(
+            &host,
+            "POST",
+            &delete,
+            &host,
+            &format!("Origin: http://{host}\r\n")
+        )
+        .0
+        .starts_with("HTTP/1.1 204")
+    );
+    assert!(source.is_file());
+    fs::write(&source, "<!doctype html><p>Saved after deletion</p>").unwrap();
+    assert!(
+        request(&host, "GET", &api, &host, "")
+            .0
+            .starts_with("HTTP/1.1 404")
+    );
+    assert!(
+        request(
+            &host,
+            "GET",
+            metadata["preview"].as_str().unwrap(),
+            &host,
+            "Sec-Fetch-Dest: iframe\r\nSec-Fetch-Site: same-origin\r\n"
+        )
+        .0
+        .starts_with("HTTP/1.1 404")
+    );
+    thread::sleep(Duration::from_millis(250));
+    assert_eq!(
+        serde_json::from_str::<Value>(&get(&host, "/api/reviews").1).unwrap(),
+        json!([])
+    );
+    assert!(p.cmd().arg("stop").output().unwrap().status.success());
+    let (host, new_path) = url(p.open(&source));
+    assert_ne!(new_path, path);
+    let catalog: Value = serde_json::from_str(&get(&host, "/api/reviews").1).unwrap();
+    assert_eq!(catalog.as_array().unwrap().len(), 1);
+    assert!(
+        request(&host, "GET", &api, &host, "")
+            .0
+            .starts_with("HTTP/1.1 404")
+    );
 }

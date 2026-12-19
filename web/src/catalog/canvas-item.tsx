@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { PanelsTopLeft } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
+import { ResourceMenu, type DeleteResource } from '../ui/delete-resource'
 import { formatTime } from './artifact-item'
 
-export type BoardSummary = { id: string, title: string, version: number, updated_at: string }
+export type BoardSummary = { id: string, title: string, version: number, updated_at: string, can_delete?: boolean }
 
 export function validBoard(value: unknown): value is BoardSummary {
   return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
+    (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     typeof value.version === 'number' && typeof value.updated_at === 'string'
 }
 
@@ -47,7 +49,7 @@ function CanvasMap({ board }: { board: BoardSummary }) {
   </div>
 }
 
-export function CanvasItem({ board, gallery }: { board: BoardSummary, gallery: boolean }) {
+export function CanvasItem({ board, gallery, onDelete }: { board: BoardSummary, gallery: boolean, onDelete: (resource: DeleteResource) => void }) {
   return <li className="catalog-work relative grid min-w-0 items-center">
     {gallery && <CanvasMap board={board} />}
     <div className="min-w-0">
@@ -58,5 +60,6 @@ export function CanvasItem({ board, gallery }: { board: BoardSummary, gallery: b
       </div>
     </div>
     <span className="inline-flex items-center gap-1.5 text-sm text-muted"><PanelsTopLeft aria-hidden="true" size={18} strokeWidth={1.55} />Canvas</span>
+    {board.can_delete && <ResourceMenu resource={{ kind: 'canvas', id: board.id, title: board.title }} onDelete={onDelete} />}
   </li>
 }

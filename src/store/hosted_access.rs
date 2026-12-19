@@ -734,11 +734,29 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
     ))
     .bind(&p.user_id)
     .bind(&p.user_id)
-    .bind(kind)
+    .bind(&kind)
     .bind(&p.credential_id)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
-    rows.iter().map(ReviewSummary::from_row).collect()
+    let managed: std::collections::HashSet<String> = if kind == "automation" {
+        Default::default()
+    } else {
+        sqlx::query_scalar(
+            "SELECT review FROM artifact_account_grants WHERE user_id=$1 AND manage<>0",
+        )
+        .bind(&p.user_id)
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .collect()
+    };
+    let mut summaries = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let mut summary = ReviewSummary::from_row(row)?;
+        summary.can_delete = managed.contains(&summary.review);
+        summaries.push(summary);
+    }
+    Ok(summaries)
 }
 
 pub(crate) async fn actor(

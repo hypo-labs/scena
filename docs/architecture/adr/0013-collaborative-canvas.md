@@ -49,6 +49,20 @@ A canvas message belongs to its authenticated account or a browser identified by
 
 Presence reports listening, current selection and recent activity separately. The recipient reports when work starts and how it ends. Completion and failure release the queue. A plain acknowledgment records no outcome. A heartbeat cannot prove that an agent is doing work.
 
+## Resource deletion
+
+The catalog and canvas expose deletion to resource managers. The local private
+listener and trusted hosted listener accept writes from their exact app origin.
+On an authenticated server, deletion requires management access to the target
+review or board. Scoped links carry permissions for their own review or board.
+
+A deletion removes the resource, its placements and dependent graph objects in
+one write transaction. Each affected canvas advances its version. Captured agent
+requests that reference the deleted resource and screenshots that depend on a
+deleted review are removed. Review links, preview tickets and submission grants
+expire with the registration. Local source files stay in the workspace. Only an
+explicit open can register a deleted source again.
+
 ## Alternatives and limits
 
 We considered Yjs and Yrs. A server already owns each board and validates individual changes against review permissions. Versioned operations keep that decision in one transaction. Revisit a CRDT for offline writers or character-level collaboration. A separate sync host would also require a second authority for local files.
