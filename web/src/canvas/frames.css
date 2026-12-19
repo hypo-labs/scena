@@ -5,37 +5,19 @@
 }
 
 .canvas-frame:is([data-selected], [data-draft]) { --frame-outline: var(--canvas-mark); }
-.canvas-frame[data-selected] .canvas-frame-border { border-width: calc(2px * var(--canvas-inverse-zoom)); }
 .canvas-frame[data-selected] .canvas-frame-title { color: var(--canvas-mark); }
 
 .canvas-frame-border {
   position: absolute;
   inset: 0;
-  border: calc(1px * var(--canvas-inverse-zoom)) solid var(--frame-outline);
+  border: 1px solid var(--frame-outline);
   background: color-mix(in srgb, var(--margin-field) 56%, transparent);
 }
 
-.canvas-frame-border span {
-  position: absolute;
-  pointer-events: auto;
-}
+/* The transparent stroke keeps a fixed hit width through camera transforms. */
+.canvas-frame-border svg { display: block; overflow: visible; }
 
-.canvas-frame-border span:nth-child(1), .canvas-frame-border span:nth-child(2) {
-  inset-inline: 0;
-  height: calc(9px * var(--canvas-inverse-zoom));
-}
-
-.canvas-frame-border span:nth-child(1) { top: calc(-4px * var(--canvas-inverse-zoom)); }
-.canvas-frame-border span:nth-child(2) { bottom: calc(-4px * var(--canvas-inverse-zoom)); }
-
-.canvas-frame-border span:nth-child(3), .canvas-frame-border span:nth-child(4) {
-  inset-block: 0;
-  width: calc(9px * var(--canvas-inverse-zoom));
-}
-
-.canvas-frame-border span:nth-child(3) { left: calc(-4px * var(--canvas-inverse-zoom)); }
-.canvas-frame-border span:nth-child(4) { right: calc(-4px * var(--canvas-inverse-zoom)); }
-
+.canvas-stage[data-navigating] .canvas-frame-title { will-change: transform; }
 .canvas-frame-title {
   position: absolute;
   z-index: 2;
@@ -45,7 +27,6 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: min(20rem, calc(100% / var(--canvas-inverse-zoom)));
   overflow: hidden;
   padding: 6px 8px;
   border: 1px solid transparent;
@@ -56,7 +37,6 @@
   text-align: start;
   white-space: nowrap;
   pointer-events: auto;
-  transform: scale(var(--canvas-inverse-zoom));
   transform-origin: bottom left;
 }
 
@@ -74,7 +54,7 @@ input.canvas-frame-title {
 
 .canvas-frame-title:focus-visible { outline: 2px solid var(--margin-focus); outline-offset: 1px; }
 .canvas-frame[data-draft] .canvas-frame-border { border-style: dashed; }
-.canvas-frame[data-draft] :is(.canvas-frame-border span, .canvas-frame-title) { pointer-events: none; }
+.canvas-frame[data-draft] .canvas-frame-title { pointer-events: none; }
 .canvas-frame .canvas-resize { z-index: 2; }
 .canvas-app[data-focus] .canvas-frame { visibility: hidden; }
 .canvas-stage[data-tool="frame"], .canvas-stage[data-tool="diamond"],

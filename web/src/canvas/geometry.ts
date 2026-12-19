@@ -27,6 +27,7 @@ export function rectFrom(a: Point, b: Point): Bounds {
 export function worldBounds(object: CanvasObject, objects: Map<string, CanvasObject>): Bounds {
   let { x, y } = object
   let next = object.anchor ?? object.frame
+  if (!next) return { x, y, w: object.w, h: object.h }
   const seen = new Set([object.id])
   while (next && !seen.has(next)) {
     seen.add(next)
@@ -79,8 +80,9 @@ export function visibleBounds(object: CanvasObject, objects: Map<string, CanvasO
 
 export function clippingFrame(object: CanvasObject, objects: Map<string, CanvasObject>) {
   if (object.kind === 'thread' || object.kind === 'connection' || object.from || object.to) return
-  const seen = new Set([object.id])
   let parent = object.anchor ?? object.frame
+  if (!parent) return
+  const seen = new Set([object.id])
   while (parent && !seen.has(parent)) {
     const item = objects.get(parent)
     if (!item) return

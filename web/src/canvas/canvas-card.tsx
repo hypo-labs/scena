@@ -4,6 +4,7 @@ import { buttonClass } from '../ui/review-controls'
 import { CanvasCover, useCanvasCover } from './canvas-cover'
 import { ResizeHandle } from './marks'
 import type { Bounds, CanvasObject } from './model'
+import { zoomStyle } from './zoom-style'
 
 export function CanvasCard({ object, bounds, clipPath, scale, selected, canEdit, placeholder, onOpen, onDelete }: {
   object: CanvasObject, bounds: Bounds, clipPath?: string, scale: number, selected: boolean, canEdit: boolean, placeholder: boolean,
@@ -19,7 +20,7 @@ export function CanvasCard({ object, bounds, clipPath, scale, selected, canEdit,
   const controlScale = Math.min(1, width / (canDelete ? 88 : 44), height / 44) / scale
   return <article className="canvas-object rounded-surface bg-panel shadow-lift"
     data-object={object.id} data-kind="canvas" data-selected={selected || undefined}
-    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
+    style={{ ...zoomStyle(scale), left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
     {placeholder || !object.board ?
       <div className="canvas-artifact-placeholder"><span className="flex items-center gap-2"><PanelsTopLeft size={20} />Canvas</span></div> :
       <>

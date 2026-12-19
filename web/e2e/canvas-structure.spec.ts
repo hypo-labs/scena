@@ -109,3 +109,46 @@ test('moves a group across frames and ignores clipped marks during hit testing',
     await expect.poll(async () => (await snapshot()).some(object => object.group === 'pair')).toBe(false)
   })
 })
+
+test('accumulates wheel events and keeps freehand ink aligned while moving its frame', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const frame: CanvasObject = { id: 'sheet', kind: 'frame', text: 'Sketch', x: -100, y: 80, w: 300, h: 200 }
+    const ink: CanvasObject = { id: 'ink', kind: 'draw', frame: frame.id, x: 40, y: 50, w: 120, h: 80,
+      points: [[5, 5], [30, 65], [60, 10], [110, 40]] }
+    const api = origin + '/api/boards/' + board.id
+    expect((await request.post(api, { data: { version: board.version, put: [frame, ink] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    const surface = page.locator('.canvas-stage')
+    const sheet = page.locator('[data-kind="frame"][data-object="sheet"]')
+    const stroke = page.locator('[data-kind="draw"][data-object="ink"] path')
+    const label = page.getByRole('button', { name: 'Rename frame Sketch' })
+    const initial = await bounds(sheet)
+    const title = await bounds(label)
+    const path = await stroke.getAttribute('d')
+    await surface.evaluate(element => {
+      for (let i = 0; i < 6; i++) element.dispatchEvent(new WheelEvent('wheel', { deltaX: 10, cancelable: true }))
+    })
+    await expect.poll(async () => (await bounds(sheet)).x).toBeCloseTo(initial.x - 60, 0)
+    await surface.evaluate(element => {
+      for (let i = 0; i < 4; i++) element.dispatchEvent(new WheelEvent('wheel', {
+        deltaY: -60, clientX: 600, clientY: 350, cancelable: true,
+      }))
+    })
+    await expect.poll(async () => (await bounds(sheet)).width).toBeCloseTo(initial.width * Math.exp(.36), 0)
+    const handle = await bounds(label)
+    expect(handle.height).toBeCloseTo(title.height, 0)
+    const area = await bounds(sheet)
+    const hitsFrame = (offset: number) => page.evaluate(({ x, y }) =>
+      document.elementFromPoint(x, y)?.closest('[data-object]')?.getAttribute('data-object'),
+      { x: area.x + offset, y: area.y + area.height / 2 })
+    expect(await hitsFrame(2)).toBe(frame.id)
+    expect(await hitsFrame(15)).toBeUndefined()
+    const before = await bounds(stroke)
+    await drag(page, handle.x + 16, handle.y + 12, 70, 50)
+    await expect.poll(async () => (await bounds(stroke)).x).toBeCloseTo(before.x + 70, 0)
+    expect((await bounds(stroke)).y).toBeCloseTo(before.y + 50, 0)
+    expect(await stroke.getAttribute('d')).toBe(path)
+    await page.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(async () => (await bounds(stroke)).x).toBeCloseTo(before.x, 0)
+  })
+})

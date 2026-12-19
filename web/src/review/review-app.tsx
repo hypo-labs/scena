@@ -372,7 +372,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }, [enabled, drawer, !!embedded])
 
   useLayoutEffect(() => {
-    if (!trackPins && !enabled) return
+    // Inactive canvas previews without pins need no overlay geometry.
+    if (!numbered.length && !enabled) return
     const surface = previewRegion.current
     if (!surface || !stage.current) return
     const occluders = Array.from(stage.current.querySelectorAll('[data-review-occluder]'))
@@ -391,7 +392,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     observer.observe(surface)
     for (const element of occluders) observer.observe(element)
     return () => observer.disconnect()
-  }, [trackPins, enabled, scale, drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess, !!connect, embedded?.panelRight])
+  }, [numbered.length, enabled, scale, drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess, !!connect, embedded?.panelRight])
 
   useLayoutEffect(() => {
     const previous = priorView.current

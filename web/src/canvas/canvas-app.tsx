@@ -1,6 +1,5 @@
 import { createPortal } from 'react-dom'
-import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Copy, Focus, Frame, Group, Lock, LockOpen, Maximize, MessagesSquare, MessageSquarePlus, Minus, Pencil, Pointer,
   Minimize2, Play, Plus, Redo2, Trash2, Undo2, Ungroup, X,
@@ -27,6 +26,7 @@ import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, lin
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
 import type { Bounds, Camera, CanvasObject, Point } from './model'
+import { zoomStyle } from './zoom-style'
 import { tools } from './tools'
 import type { Tool } from './tools'
 import { useBoard } from './use-board'
@@ -126,7 +126,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const stage = useRef<HTMLElement>(null)
   const pointer = useRef<Point>(undefined)
   const fitsOnLoad = useRef(!!visit.view)
-  const sourceMap = new Map(source.map(object => [object.id, object]))
+  const sourceMap = useMemo(() => new Map(source.map(object => [object.id, object])), [source])
   const focused = focus && focus === openPreview && sourceMap.has(focus)
   const selected = selection.filter(id => sourceMap.has(id))
   const collaborators = board ? sync.participants : []
@@ -325,17 +325,23 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     canEdit, position: () => pointer.current ?? worldPoint({ x: size.w / 2, y: size.h / 2 }, view),
     update: sync.update, setSelection: ids => { interruptFollow(); setSelection(ids); toolChoice('select') },
   })
-  const overrides = new Map(gestures.objectDraft.map(object => [object.id, object]))
-  const objects = source.map(object => {
-    const draft = overrides.get(object.id)
-    // A drag only owns geometry. Keep live text and replies on the object.
-    if (draft && line(object)) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h,
-      points: draft.points, from: draft.from, to: draft.to, frame: draft.frame }
-    if (draft) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h }
-    // Grow the object being edited while its text needs more room.
-    return editing?.h && editing.id === object.id ? { ...object, h: editing.h } : object
-  })
-  const byId = new Map(objects.map(object => [object.id, object]))
+  // Camera and presence changes leave world geometry untouched.
+  const { objectDraft } = gestures
+  const overrides = useMemo(() => new Map(objectDraft.map(object => [object.id, object])), [objectDraft])
+  const objects = useMemo(() => {
+    if (!overrides.size && !editing?.h) return source
+    return source.map(object => {
+      const draft = overrides.get(object.id)
+      // A drag only owns geometry. Keep live text and replies on the object.
+      if (draft && line(object)) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h,
+        points: draft.points, from: draft.from, to: draft.to, frame: draft.frame }
+      if (draft) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h }
+      // Grow the object being edited while its text needs more room.
+      return editing?.h && editing.id === object.id ? { ...object, h: editing.h } : object
+    })
+  }, [source, overrides, editing])
+  const byId = useMemo(() => objects === source ? sourceMap : new Map(objects.map(object => [object.id, object])),
+    [objects, source, sourceMap])
   const artifacts = objects.filter(object => object.kind === 'artifact')
   function startPresentation() {
     const selectedArtifact = selected.length === 1 && sourceMap.get(selected[0]!)?.kind === 'artifact' ? selected[0] : undefined
@@ -378,7 +384,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
   const threadNumber = openThread ? threadObjects.findIndex(item => item.id === openThread.id) + 1 : undefined
 
-  function staleRevision(object: CanvasObject) {
+  const staleRevision = useCallback((object: CanvasObject) => {
     if (!object.revision) return false
     const seen = new Set([object.id])
     let id = object.anchor ?? object.from
@@ -389,7 +395,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       id = byId.get(id)?.anchor
     }
     return false
-  }
+  }, [artifactStatuses, byId])
 
   function fit() {
     interruptFollow()
@@ -448,6 +454,16 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }
 
   const captureBounds = { x: view.x, y: view.y, w: size.w / view.zoom, h: size.h / view.zoom }
+  // Keep distant frames mounted for focus and navigation. Their labels and
+  // hit targets only need screen sizing near the viewport. Allow room for
+  // the title above each frame at both the current scale and the idle scale.
+  const margin = 64 * Math.max(1, 1 / view.zoom)
+  const frameViewport = { x: view.x - margin, y: view.y - margin,
+    w: captureBounds.w + 2 * margin, h: captureBounds.h + 2 * margin }
+  function frameScale(object: CanvasObject) {
+    return capture || editing?.id === object.id || selected.includes(object.id) || intersects(object, frameViewport) ? view.zoom : 1
+  }
+
   function frameFor(object: CanvasObject) {
     if (!capture && (openPreview === object.id || openReview?.artifact === object.id || editing?.id === object.id || overrides.has(object.id))) return
     return clippingFrame(object, byId)
@@ -494,7 +510,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
   function zoom(factor: number, point = { x: size.w / 2, y: size.h / 2 }) {
     interruptFollow()
-    setCamera(zoomAt(view, factor, point))
+    setCamera(previous => zoomAt(previous, factor, point))
   }
 
   const wheel = useEffectEvent((event: WheelEvent) => {
@@ -505,7 +521,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     const bounds = element.getBoundingClientRect()
     if (Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.ctrlKey && !event.metaKey) {
       interruptFollow()
-      setCamera({ ...view, x: view.x + event.deltaX / view.zoom, y: view.y + event.deltaY / view.zoom })
+      setCamera(previous => ({ ...previous, x: previous.x + event.deltaX / previous.zoom, y: previous.y + event.deltaY / previous.zoom }))
     } else {
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.height : 1
       zoom(Math.exp(-event.deltaY * multiplier * .0015), { x: event.clientX - bounds.left, y: event.clientY - bounds.top })
@@ -669,10 +685,14 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     })
   }
 
+  const editObject = useCallback((object: CanvasObject) => {
+    setSelection([object.id])
+    setEditing({ id: object.id, initial: object.text })
+  }, [])
+
   function activateObject(object: CanvasObject) {
     if (canEdit && (object.kind === 'note' || object.kind === 'text' || object.kind === 'frame' || shapeLabel(object))) {
-      setSelection([object.id])
-      setEditing({ id: object.id, initial: object.text })
+      editObject(object)
     }
     if (object.kind === 'artifact') setOpenPreview(current => current === object.id ? undefined : object.id)
     if (object.kind === 'canvas' && object.board && !shared && !capture) navigation.open(object.board)
@@ -830,12 +850,21 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     if (postKey) updateRequest(postKey)
   }
 
+  // Let the compositor reuse tiles during a gesture, then rasterize at
+  // the settled scale so text and fine strokes stay sharp.
+  useLayoutEffect(() => {
+    const element = stage.current
+    if (capture || !element) return
+    if (element.dataset.navigating === undefined) element.dataset.navigating = ''
+    const timer = window.setTimeout(() => delete element.dataset.navigating, 160)
+    return () => clearTimeout(timer)
+  }, [view.x, view.y, view.zoom])
+
   const gridStep = 24 * view.zoom * Math.max(1, 2 ** Math.ceil(Math.log2(.6 / view.zoom)))
   const style = {
-    '--canvas-grid': Math.max(gridStep, 7),
+    backgroundSize: `${gridStep}px ${gridStep}px`,
     backgroundPosition: `${-view.x * view.zoom % gridStep}px ${-view.y * view.zoom % gridStep}px`,
-    '--canvas-inverse-zoom': 1 / view.zoom,
-  } as CSSProperties
+  }
   const status = sync.access || (!sync.online ? 'Reconnecting…' : '') || sync.notice || clipboardNotice ||
     (navigation.waiting ? 'Saving before opening canvas…' : sync.pending ? 'Saving…' : local && board && !localAuthor ? authorNotice : '')
   const agentReceipts = useAgentReceipts(board, !capture && (
@@ -965,18 +994,19 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       onBlur={event => { if (event.target === event.currentTarget) delete event.currentTarget.dataset.pointerFocus }}>
       <div className="canvas-world" style={{ transform: `scale(${view.zoom}) translate(${-view.x}px, ${-view.y}px)` }}>
         {displayed.filter(object => object.kind === 'frame').map(object =>
-          <FrameCard key={object.id} object={object} bounds={worldBounds(object, byId)} canEdit={canEdit}
+          <FrameCard scale={frameScale(object)} key={object.id} object={object} canEdit={canEdit}
             selected={selected.includes(object.id)} editing={editing?.id === object.id}
-            onEdit={() => activateObject(object)} onCancel={() => setEditing(undefined)} onSave={text => saveText(object, text)} />)}
-        {gestures.markDraft?.kind === 'frame' && <FrameCard draft object={gestures.markDraft} bounds={gestures.markDraft} />}
+            onEdit={editObject} onCancel={editing?.id === object.id ? () => setEditing(undefined) : undefined}
+            onSave={editing?.id === object.id ? text => saveText(object, text) : undefined} />)}
+        {gestures.markDraft?.kind === 'frame' && <FrameCard scale={view.zoom} draft object={gestures.markDraft} />}
         {visibleCanvases.map(object => <CanvasCard key={object.id + object.board} object={object} bounds={worldBounds(object, byId)}
           clipPath={clipFor(object)} scale={view.zoom} selected={selected.includes(object.id) || gestures.connectFrom === object.id}
           canEdit={canEdit} placeholder={capture || shared} onDelete={!capture && !shared ? setDeleting : undefined} onOpen={() => activateObject(object)} />)}
-        {visibleImages.map(object => <ImageCard clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
+        {visibleImages.map(object => <ImageCard scale={view.zoom} clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
-        {!clean && <MarkLayer objects={displayed} byId={byId} moving={new Set(overrides.keys())} draft={gestures.markDraft} staleRevision={staleRevision} />}
-        {!clean && displayed.filter(shapeLabel).map(object => <ShapeLabel key={object.id} object={object}
+        {!clean && <MarkLayer objects={displayed} byId={byId} moving={overrides} draft={gestures.markDraft} staleRevision={staleRevision} />}
+        {!clean && displayed.filter(object => shapeLabel(object) && (object.text || editing?.id === object.id)).map(object => <ShapeLabel key={object.id} object={object}
           bounds={worldBounds(object, byId)} clipPath={clipFor(object)} editing={canEdit && editing?.id === object.id}
           onCancel={() => setEditing(undefined)} onSave={text => saveText(object, text)}
           onHeight={content => fitText(object, content)} />)}
@@ -1046,21 +1076,26 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           onPhase={onPhase} onSnapshot={onSnapshot}>
           {canEdit && selected.includes(object.id) && <ResizeHandle />}
         </ArtifactCard>)}
-        {displayed.filter(object => object.kind === 'note' || object.kind === 'text').map(object =>
-          <TextCard clipPath={clipFor(object)} key={object.id} object={object} bounds={worldBounds(object, byId)}
-            selected={selected.includes(object.id) || gestures.connectFrom === object.id} editing={canEdit && editing?.id === object.id}
-            staleRevision={staleRevision(object)} canEdit={canEdit} onCancel={() => setEditing(undefined)}
-            onSave={text => saveText(object, text)} onHeight={content => fitText(object, content)} />)}
-        {!clean && threadObjects.map((object, index) => <ThreadPin key={object.id} object={object}
+        {displayed.filter(object => object.kind === 'note' || object.kind === 'text').map(object => {
+          const bounds = worldBounds(object, byId)
+          const chosen = selected.includes(object.id) || gestures.connectFrom === object.id
+          const editor = canEdit && editing?.id === object.id ? {
+            onCancel: () => setEditing(undefined), onSave: (text: string) => saveText(object, text),
+            onHeight: (content: number) => fitText(object, content),
+          } : undefined
+          return <TextCard key={object.id} object={object} x={bounds.x} y={bounds.y} clipPath={frameClipPath(bounds, frameFor(object))}
+            scale={chosen || editor ? view.zoom : undefined} selected={chosen} editor={editor} staleRevision={staleRevision(object)} canEdit={canEdit} />
+        })}
+        {!clean && threadObjects.map((object, index) => <ThreadPin scale={view.zoom} key={object.id} object={object}
           bounds={worldBounds(object, byId)} number={index + 1} selected={threadId === object.id} movable={canMovePin}
           onOpen={() => showThread(object)} />)}
-        {!capture && <SelectionMarks selected={gestures.connectFrom ? [...new Set([...selected, gestures.connectFrom])] : selected}
+        {!capture && <SelectionMarks scale={view.zoom} selected={gestures.connectFrom ? [...new Set([...selected, gestures.connectFrom])] : selected}
           collaborators={collaborators} objects={byId} canResize={canEdit} />}
         {!capture && gestures.bindHint && (() => {
           const object = byId.get(gestures.bindHint)
           const b = object && clippedBounds(object, byId)
           return b && <div className="canvas-bind-hint" data-kind={object.kind}
-            style={{ left: b.x - 4, top: b.y - 4, width: b.w + 8, height: b.h + 8 }} />
+            style={{ ...zoomStyle(view.zoom), left: b.x - 4, top: b.y - 4, width: b.w + 8, height: b.h + 8 }} />
         })()}
         {!capture && canEdit && !space && activeTool === 'select' && selected.length === 1 && (() => {
           const object = byId.get(selected[0]!)
@@ -1068,15 +1103,15 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           const ends = lineEnds(object, worldBounds(object, byId), byId)
           return (['start', 'end'] as const).map((end, index) => <span key={end} className="canvas-endpoint"
             data-endpoint={end} data-object={object.id} data-bound={(index ? object.to : object.from) ? '' : undefined}
-            style={{ left: ends[index]!.x, top: ends[index]!.y }} aria-hidden="true" />)
+            style={{ ...zoomStyle(view.zoom), left: ends[index]!.x, top: ends[index]!.y }} aria-hidden="true" />)
         })()}
         {gestures.eraseDraft.map(id => {
           const object = byId.get(id)
           if (!object) return null
           const b = visibleBounds(object, byId)
-          return <div key={id} className="canvas-marquee" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
+          return <div key={id} className="canvas-marquee" style={{ ...zoomStyle(view.zoom), left: b.x, top: b.y, width: b.w, height: b.h }} />
         })}
-        {gestures.marquee && <div className="canvas-marquee" style={{ left: gestures.marquee.x, top: gestures.marquee.y,
+        {gestures.marquee && <div className="canvas-marquee" style={{ ...zoomStyle(view.zoom), left: gestures.marquee.x, top: gestures.marquee.y,
           width: gestures.marquee.w, height: gestures.marquee.h }} />}
       </div>
       {!capture && collaborators.map(person => {
