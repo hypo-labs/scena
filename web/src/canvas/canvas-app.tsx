@@ -1084,7 +1084,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     </header>}
 
     <main ref={stage} className="canvas-stage" data-tool={space ? 'hand' : activeTool} data-preview={!!openPreview || undefined} data-dragging={gestures.dragging || undefined}
-      {...images.drop} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
+      {...images.drop} onDragOver={event => { if (event.dataTransfer.types.includes(transfer.libraryDrag)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } else images.drop.onDragOver(event) }} onDrop={event => { const rect = stage.current?.getBoundingClientRect(); const pos = worldPoint({ x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }, view); if (!transfer.dropLibrary(event, pos)) images.drop.onDrop(event) }} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
       onPointerDown={capture ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('[data-ui]')) {
           // Focus from a click should not draw the keyboard focus ring around the board.

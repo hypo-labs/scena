@@ -34,3 +34,10 @@
 .canvas-transfer-preview svg { width: 100%; height: auto; display: block; }
 .canvas-transfer a { color: var(--margin-action); text-decoration: underline; }
 @media (max-width: 599px), (max-height: 479px) { .canvas-transfer { width: 100%; max-height: min(82dvh, 650px); margin: auto 0 0; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); } }
+.canvas-library-panel { position: fixed; margin: 0; inset: auto 22px 94px auto; width: min(352px, calc(100vw - 24px)); z-index: 30; }
+.canvas-library-list li > button:not(.review-button) { display: flex; align-items: center; gap: 8px; }
+.canvas-library-list li > button:not(.review-button) > span:last-child { display: grid; gap: 3px; }
+.canvas-library-list li small { color: var(--margin-muted); font-size: .75rem; }
+.canvas-library-thumb { width: 52px; height: 44px; display: grid; place-items: center; flex: none; border: 1px solid var(--margin-border); border-radius: 6px; background: var(--margin-field); overflow: hidden; }
+.canvas-library-thumb img { width: 100%; height: 100%; object-fit: contain; }
+@media (max-width: 599px), (max-height: 479px) { .canvas-library-panel { inset: auto 0 0; width: 100%; } }

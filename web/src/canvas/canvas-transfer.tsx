@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Download, FileUp, Image, Library, Plus, Search, Trash2, X } from 'lucide-react'
+import type { DragEvent } from 'react'
 import type { Session } from '../access/hosted-api'
 import { buttonClass } from '../ui/review-controls'
 import { requestId } from '../request-id'
 import { chartObjects, parseChart } from './charts'
 import type { ChartType } from './charts'
 import { convertMermaid, exportDrawing, importDrawing, parseDrawing, readDrawingFile, readLibrary, writeLibrary } from './interchange'
-import type { DrawingLibrary } from './interchange'
+import type { DrawingAsset, DrawingLibrary } from './interchange'
 import { drawingImage, exportable, exportBounds } from './drawing-export'
 import { readDrawingAsset, uploadDrawingAsset } from './image-assets'
 import type { CanvasObject, Point } from './model'
@@ -35,6 +36,23 @@ function selectedObjects(objects: Map<string, CanvasObject>, selection: string[]
   }
   return [...objects.values()].filter(object => ids.has(object.id))
 }
+const libraryDrag = 'application/x-scena-library-item'
+
+function LibraryThumb({ item }: { item: DrawingLibrary }) {
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    let active = true, url = ''
+    const images = new Map<string, DrawingAsset>()
+    void importDrawing(item, { x: 0, y: 0 }, async asset => { const key = requestId(); images.set(key, asset); return key }).then(async result => {
+      const map = new Map(result.objects.map(object => [object.id, object]))
+      const svg = await drawingImage(result.objects, map, async digest => images.get(digest)!, { background: false, dark: false, padding: 4, scale: .25 }, 'svg')
+      if (active) { url = URL.createObjectURL(svg); setSrc(url) }
+    }).catch(() => undefined)
+    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+  }, [item])
+  return <span className="canvas-library-thumb">{src ? <img src={src} alt=""/> : <Library aria-hidden="true"/>}</span>
+}
+
 function getLibrary(key: string) {
   try { return readLibrary(JSON.parse(localStorage.getItem(key) ?? 'null')) } catch { return [] }
 }
@@ -52,6 +70,8 @@ export function useCanvasTransfer(props: Props) {
   const [library, setLibrary] = useState(() => getLibrary(libraryKey))
   const [search, setSearch] = useState('')
   const [libraryName, setLibraryName] = useState('')
+  const [pinned, setPinned] = useState(false)
+  const [resetLibrary, setResetLibrary] = useState(false)
   const [librarySelection, setLibrarySelection] = useState<string[]>([])
   const [chartType, setChartType] = useState<ChartType>('bar')
   const [transpose, setTranspose] = useState(false)
@@ -77,7 +97,7 @@ export function useCanvasTransfer(props: Props) {
   useLayoutEffect(() => {
     if (!mode) return
     const node = dialog.current
-    node?.showModal()
+    if (mode === 'library') node?.show(); else node?.showModal()
     return () => {
       if (node?.open) node.close()
       if (opener.current?.isConnected) opener.current.focus({ preventScroll: true })
@@ -101,7 +121,7 @@ export function useCanvasTransfer(props: Props) {
   }
   const upload = (asset: Parameters<typeof uploadDrawingAsset>[2]) => uploadDrawingAsset(props.board, props.session, asset)
   const assets = (digest: string) => readDrawingAsset(props.board, digest)
-  function insert(items: CanvasObject[], skipped = 0) {
+  function insert(items: CanvasObject[], skipped = 0, keepLibrary = false) {
     if (!eligible.current || activeBoard.current !== props.board) throw Error('Editing access changed. Reopen this canvas and try again.')
     if (!items.length) throw Error('This file has no supported drawing elements.')
     const count = current.current.objects.size + items.length
@@ -110,7 +130,7 @@ export function useCanvasTransfer(props: Props) {
     if (bytes > 2 * 1024 * 1024) throw Error('This drawing exceeds the canvas content limit.')
     current.current.insert(items)
     setNotice(`${items.length} element${items.length === 1 ? '' : 's'} added${skipped ? ` · ${skipped} unsupported` : ''}.`)
-    setMode(undefined)
+    if (!keepLibrary) setMode(undefined)
   }
   async function chooseFile(file: File) {
     const raw = await readDrawingFile(file)
@@ -164,22 +184,26 @@ export function useCanvasTransfer(props: Props) {
   }
   async function addLibrary() {
     const items = selectedObjects(props.objects, props.selection)
-    const drawing = await exportDrawing(items, assets)
+    const drawing = await exportDrawing(items, assets, '#ffffff', props.objects)
     if (!drawing.elements.length) throw Error('Select drawing elements first.')
-    if (Object.keys(drawing.files).length) throw Error('Library items can contain editable drawing elements. Export images as a drawing file.')
-    saveLibrary([...library, { id: requestId(), name: libraryName.trim() || 'Untitled item', elements: drawing.elements }])
+    saveLibrary([...library, { id: requestId(), name: libraryName.trim() || 'Untitled item', elements: drawing.elements, files: drawing.files }])
     setLibraryName('')
   }
-  async function insertLibrary(ids: string[]) {
+  async function insertLibrary(ids: string[], position?: Point) {
     const items = library.filter(item => ids.includes(item.id))
     const result: CanvasObject[] = []
     let skipped = 0
     for (const [index, item] of items.entries()) {
-      const at = props.position()
+      const at = position ?? props.position()
       const drawing = await importDrawing(item, { x: at.x + index * 40, y: at.y + index * 40 }, upload)
       result.push(...drawing.objects); skipped += drawing.skipped
     }
-    insert(result, skipped)
+    insert(result, skipped, pinned)
+  }
+  function dropLibrary(event: DragEvent, position: Point) {
+    const id = event.dataTransfer.getData(libraryDrag)
+    if (!id || !props.canEdit || !library.some(item => item.id === id)) return false
+    event.preventDefault(); void run(() => insertLibrary([id], position)); return true
   }
   const selection = selectedObjects(props.objects, props.selection)
   const targets = scope === 'selection' ? selection : [...props.objects.values()]
@@ -194,7 +218,7 @@ export function useCanvasTransfer(props: Props) {
   }
   async function exportFile(copy = false) {
     if (!drawingTargets.length) throw Error('There are no drawing elements to export.')
-    const scene = format === 'excalidraw' || embedded ? await exportDrawing(drawingTargets, assets, dark ? '#211e1b' : '#ffffff') : undefined
+    const scene = format === 'excalidraw' || embedded ? await exportDrawing(drawingTargets, assets, dark ? '#211e1b' : '#ffffff', props.objects) : undefined
     const blob = format === 'excalidraw' ? jsonBlob(scene, 'application/vnd.excalidraw+json') : await drawingImage(drawingTargets, props.objects, assets, { background, dark, padding, scale, scene }, format)
     if (!copy) download(blob, filename(name) + '.' + format)
     else if (format === 'png') await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
@@ -210,7 +234,7 @@ export function useCanvasTransfer(props: Props) {
     insert([item as CanvasObject])
   }
   const heading = mode === 'import' ? 'Import drawing' : mode === 'export' ? 'Export drawing' : mode === 'library' ? 'Drawing library' : mode === 'mermaid' ? 'Mermaid diagram' : mode === 'chart' ? 'Data chart' : 'Web embed'
-  const panel = mode && <dialog ref={dialog} className="canvas-transfer" aria-label={heading} onCancel={event => { event.preventDefault(); close() }}>
+  const panel = mode && <dialog ref={dialog} className={"canvas-transfer" + (mode === "library" ? " canvas-library-panel" : "")} data-ui aria-label={heading} onCancel={event => { event.preventDefault(); close() }}>
     <header><h2>{heading}</h2><button className={buttonClass} aria-label="Close" disabled={pending} onClick={close}><X /></button></header>
     <div className="canvas-transfer-body">
       {mode === 'import' && <>
@@ -240,14 +264,16 @@ export function useCanvasTransfer(props: Props) {
         <div className="canvas-transfer-row"><button className="canvas-transfer-action" onClick={() => input.current?.click()}><FileUp/> Import</button><button className="canvas-transfer-action" disabled={!library.length} onClick={() => download(jsonBlob(writeLibrary(library)), 'drawing.excalidrawlib')}><Download/> Export</button></div>
         <input ref={input} type="file" hidden accept=".excalidrawlib,.json" aria-label="Choose library file" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void run(async () => saveLibrary([...library, ...readLibrary(JSON.parse(await file.text()))])) }} />
         {props.selection.length > 0 && <div className="canvas-transfer-row"><label>Item name<input placeholder="Reusable element" value={libraryName} onChange={event => setLibraryName(event.target.value)}/></label><button className="canvas-transfer-action" disabled={pending} onClick={() => void run(addLibrary)}><Plus/> Add selection</button></div>}
+        <label className="canvas-transfer-check"><input type="checkbox" checked={pinned} onChange={event => setPinned(event.target.checked)}/> Keep library open</label>
         <label className="canvas-transfer-search"><Search/><input aria-label="Search library" placeholder="Search library" value={search} onChange={event => setSearch(event.target.value)}/></label>
         {!library.length && <p className="canvas-transfer-summary"><Library/> Add a selection or import a library to reuse drawing elements.</p>}
         <ul className="canvas-library-list">{library.filter(item => item.name.toLowerCase().includes(search.toLowerCase())).map(item => <li key={item.id}>
           <input type="checkbox" aria-label={`Select ${item.name}`} checked={librarySelection.includes(item.id)} onChange={() => setLibrarySelection(ids => ids.includes(item.id) ? ids.filter(id => id !== item.id) : [...ids, item.id])}/>
-          <button onClick={() => void run(() => insertLibrary([item.id]))} disabled={pending}><strong>{item.name}</strong><span>{item.elements.length} elements</span></button>
+          <button draggable={!pending} onDragStart={event => { event.dataTransfer.setData(libraryDrag, item.id); event.dataTransfer.effectAllowed = 'copy' }} onClick={() => void run(() => insertLibrary([item.id]))} disabled={pending}><LibraryThumb item={item}/><span><strong>{item.name}</strong><small>{item.elements.length} elements</small></span></button>
           <button className={buttonClass} title="Remove item" aria-label={`Remove ${item.name}`} onClick={() => void run(async () => saveLibrary(library.filter(entry => entry.id !== item.id)))}><Trash2/></button>
         </li>)}</ul>
         {librarySelection.length > 0 && <button className="canvas-transfer-primary" disabled={pending} onClick={() => void run(() => insertLibrary(librarySelection))}>Insert selected items</button>}
+        {!!library.length && (resetLibrary ? <div className="canvas-transfer-row"><button className="canvas-transfer-action" onClick={() => { void run(async () => saveLibrary([])); setResetLibrary(false) }}>Clear all items</button><button className="canvas-transfer-action" onClick={() => setResetLibrary(false)}>Cancel</button></div> : <button className="canvas-transfer-action" onClick={() => setResetLibrary(true)}>Reset library</button>)}
         <a href="https://libraries.excalidraw.com/" target="_blank" rel="noopener noreferrer">Browse public Excalidraw libraries</a>
       </>}
       {(mode === 'chart' || mode === 'mermaid') && <>
@@ -262,5 +288,5 @@ export function useCanvasTransfer(props: Props) {
       {pending && <p role="status">Working…</p>}{notice && <p role="status">{notice}</p>}{error && <p role="alert" className="canvas-transfer-error">{error}</p>}
     </div>
   </dialog>
-  return { open, paste, chooseFile, panel, pending, notice: !mode && notice, clearNotice: () => setNotice('') }
+  return { open, paste, chooseFile, dropLibrary, libraryDrag, panel, pending, notice: !mode && notice, clearNotice: () => setNotice('') }
 }

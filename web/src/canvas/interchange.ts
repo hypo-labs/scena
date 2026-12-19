@@ -1,6 +1,6 @@
 import { requestId } from '../request-id'
 import type { Arrowhead, CanvasObject, ObjectStyle, Point } from './model'
-import { worldBounds } from './geometry'
+import { lineVertices, worldBounds } from './geometry'
 import { pngDrawing, svgDrawing } from './drawing-metadata'
 
 // The interchange format is independent of Scena's authorization and review graph.
@@ -11,7 +11,7 @@ type DrawingStyle = ObjectStyle
 type DrawingObject = CanvasObject
 export type DrawingFile = { type: 'excalidraw', version: 2, source: string, elements: RecordValue[], appState: RecordValue, files: Record<string, RecordValue> }
 export type DrawingAsset = { dataURL: string, mimeType: string }
-export type DrawingLibrary = { id: string, name: string, elements: RecordValue[] }
+export type DrawingLibrary = { id: string, name: string, elements: RecordValue[], files?: Record<string, RecordValue> }
 export type ImportedDrawing = { objects: CanvasObject[], skipped: number }
 const maxObjects = 512
 const maxCoordinate = 10_000_000
@@ -279,12 +279,12 @@ function exportFont(value: DrawingStyle['font']) {
 }
 function exportHead(value: Arrowhead | undefined) { return value === 'none' ? null : value ?? null }
 
-export async function exportDrawing(objects: CanvasObject[], assets: (digest: string) => Promise<DrawingAsset>, background = '#ffffff'): Promise<DrawingFile> {
+export async function exportDrawing(objects: CanvasObject[], assets: (digest: string) => Promise<DrawingAsset>, background = '#ffffff', universe?: Map<string, CanvasObject>): Promise<DrawingFile> {
   const files: DrawingFile['files'] = {}
   const elements: RecordValue[] = []
-  const byId = new Map(objects.map(object => [object.id, object]))
-  const included = new Set(objects.map(object => object.id))
+  const byId = universe ?? new Map(objects.map(object => [object.id, object]))
   const supported = new Set(['rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'draw', 'text', 'note', 'frame', 'image', 'embed'])
+  const included = new Set(objects.filter(object => supported.has(object.kind)).map(object => object.id))
   for (const object of objects) {
     if (!supported.has(object.kind)) continue
     const { x, y, w, h } = worldBounds(object, byId)
@@ -301,12 +301,19 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       seed: style.seed ?? 1, version: 1, versionNonce: 1, index: null, isDeleted: false, updated: Date.now(),
       boundElements: [], link: object.link ?? null, locked: object.locked ?? false,
     }
-    if (linear) Object.assign(base, {
-      points: object.points ?? [[0, 0], [w, h]], polygon: object.closed ?? false,
+    if (linear) {
+      const vertices = lineVertices(object, { x, y, w, h }, byId)
+      const start = vertices[0]!
+      Object.assign(base, {
+      x: start.x, y: start.y, angle: 0,
+      width: Math.max(...vertices.map(p => p.x)) - Math.min(...vertices.map(p => p.x)),
+      height: Math.max(...vertices.map(p => p.y)) - Math.min(...vertices.map(p => p.y)),
+      points: vertices.map(point => [point.x - start.x, point.y - start.y]), polygon: object.closed ?? false,
       startBinding: object.from && included.has(object.from) ? { elementId: object.from, fixedPoint: [.5, .5], mode: 'orbit', focus: 0, gap: 4 } : null,
       endBinding: object.to && included.has(object.to) ? { elementId: object.to, fixedPoint: [.5, .5], mode: 'orbit', focus: 0, gap: 4 } : null,
       startArrowhead: exportHead(style.start_head), endArrowhead: exportHead(style.end_head ?? (type === 'arrow' ? 'arrow' : 'none')), elbowed: style.route === 'elbow',
-    })
+      })
+    }
     if (type === 'ellipse') base.arc = object.pie ? { start: object.pie.start, sweep: (object.pie.end - object.pie.start + tau) % tau || tau } : null
     if (type === 'freedraw') Object.assign(base, { points: object.points ?? [], pressures: object.pressures ?? [], simulatePressure: style.pressure !== 'variable' })
     if (type === 'frame') base.name = object.text ?? 'Frame'
@@ -357,7 +364,7 @@ export function readLibrary(raw: unknown): DrawingLibrary[] {
     const entry = record(item)
     const elements = Array.isArray(item) ? item : entry?.elements
     if (!Array.isArray(elements) || !elements.length || elements.length > maxObjects) return []
-    return { id: requestId(), name: text(entry?.name, 128) ?? 'Untitled item', elements: records(elements) }
+    return { id: requestId(), name: text(entry?.name, 128) ?? 'Untitled item', elements: records(elements), files: record(entry?.files) as DrawingLibrary['files'] }
   })
 }
 
