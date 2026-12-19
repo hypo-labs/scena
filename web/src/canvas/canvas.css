@@ -234,12 +234,20 @@
   text-align: center;
   font: 570 var(--object-font-size, 1.05rem)/1.3 "Instrument Sans", system-ui, sans-serif;
 }
-.canvas-shape-label[data-kind="ellipse"] { padding: 15% 15%; }
-.canvas-shape-label[data-kind="diamond"] { padding: 25% 25%; }
-.canvas-shape-label > div { max-height: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.canvas-shape-label > div { width: 100%; min-width: 0; max-height: 100%; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.canvas-shape-label > div[data-overflow="clamped"] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--label-lines);
+}
+.canvas-shape-label > div[data-overflow="marker"]::before {
+  content: '…';
+  font-size: var(--label-marker-size);
+  line-height: 1;
+}
 .canvas-shape-label textarea {
   width: 100%;
-  min-width: 2ch;
+  min-width: 0;
   padding: 0;
   border: 0;
   outline: none;

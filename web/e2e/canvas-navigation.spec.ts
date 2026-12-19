@@ -63,6 +63,78 @@ test('keeps only the current editor and restores the exact view through browser 
   })
 })
 
+test('restores immediate view changes across distinct visits to the same canvas', async ({ page, request }) => {
+  await withBoard(request, async (origin, parent) => {
+    const { child } = await hierarchy(request, origin, parent.id)
+    const parentTitle = page.getByRole('heading', { name: 'Canvas QA' })
+    const childTitle = page.getByRole('heading', { name: 'Mobile layouts' })
+    const card = page.locator('article[data-kind="canvas"]')
+    const controls = page.getByRole('group', { name: 'View controls' })
+    const open = page.getByRole('button', { name: 'Open canvas' })
+    await page.goto(origin + '/boards/' + parent.id)
+    await open.click()
+    await expect(childTitle).toBeVisible()
+    await card.click()
+    await page.keyboard.press('=')
+    const firstView = await card.boundingBox()
+    await page.goBack()
+    await expect(parentTitle).toBeVisible()
+    await page.goForward()
+    await expect(childTitle).toBeVisible()
+    await expect(controls).toContainText('125%')
+    await expect(card).toHaveAttribute('data-selected', 'true')
+    expect(await card.boundingBox()).toEqual(firstView)
+
+    // The breadcrumb creates a new visit to the parent, and opening the same
+    // child again creates a second independent visit with its own view.
+    await page.getByRole('button', { name: 'Back to Canvas QA' }).click()
+    await expect(parentTitle).toBeVisible()
+    await open.click()
+    await expect(childTitle).toBeVisible()
+    await card.click()
+    await page.keyboard.press('=')
+    await page.keyboard.press('=')
+    await page.keyboard.press('Escape')
+    const secondView = await card.boundingBox()
+    expect(secondView).not.toEqual(firstView)
+    // Jump directly between the two child entries without visiting the parent.
+    await page.evaluate(() => history.go(-2))
+    await expect(controls).toContainText('125%')
+    await expect(card).toHaveAttribute('data-selected', 'true')
+    expect(await card.boundingBox()).toEqual(firstView)
+    await page.evaluate(() => history.go(2))
+    await expect(controls).toContainText('156%')
+    await expect(card).not.toHaveAttribute('data-selected')
+    expect(await card.boundingBox()).toEqual(secondView)
+  })
+})
+
+test('keeps the editor mounted during preview iframe history traversal', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const published = await request.post(origin + '/api/publish', { data: {
+      html: '<!doctype html><button onclick="this.textContent=\'Changed\'">Run</button> <a href="#detail">Detail</a><p id="detail">Details</p>',
+    } })
+    expect(published.ok()).toBe(true)
+    const { review_id: review } = await published.json()
+    const api = origin + '/api/boards/' + board.id
+    expect((await request.post(api, { data: { version: board.version, put: [
+      { id: 'html', kind: 'artifact', review, x: 0, y: 0, w: 600, h: 450 },
+    ] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    const card = page.locator('article[data-object="html"]')
+    await card.getByRole('button', { name: 'Interact with preview' }).click()
+    const frame = card.frameLocator('iframe')
+    await frame.getByRole('button', { name: 'Run' }).click()
+    await frame.getByRole('link', { name: 'Detail' }).click()
+    await expect.poll(() => frame.locator('body').evaluate(() => location.hash)).toBe('#detail')
+    await page.evaluate(() => history.back())
+    await expect.poll(() => frame.locator('body').evaluate(() => location.hash)).toBe('')
+    await expect(page).toHaveURL(origin + '/boards/' + board.id)
+    await expect(frame.getByRole('button', { name: 'Changed' })).toBeVisible()
+    await expect(card).toHaveAttribute('data-active', 'true')
+  })
+})
+
 test.describe('touch navigation', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 744, height: 995 } })
   test('jumps across levels after a reload without retaining the path on direct links', async ({ page, request }) => {

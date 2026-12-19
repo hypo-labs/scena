@@ -117,11 +117,10 @@ export function bindable(object: CanvasObject) {
   return bindableKinds.has(object.kind)
 }
 
-// Find the object an arrow end should dock to. The smallest shape wins so a
-// shape drawn on an artifact takes priority over the artifact under it. An
-// artifact, canvas or image binds only near its border, so an arrow can still point
-// at a detail inside the preview.
-export function bindTarget(point: Point, objects: Map<string, CanvasObject>, margin: number, exclude: ReadonlySet<string> = new Set()) {
+// Find the object an edge should dock to. The smallest shape wins so a shape
+// drawn on an artifact takes priority over the artifact under it. For arrows,
+// bind cards only near their borders so an arrow can point at a preview detail.
+export function bindTarget(point: Point, objects: Map<string, CanvasObject>, margin: number, kind: 'arrow' | 'connection', exclude: ReadonlySet<string> = new Set()) {
   let best: CanvasObject | undefined
   let area = Infinity
   for (const object of objects.values()) {
@@ -132,7 +131,7 @@ export function bindTarget(point: Point, objects: Map<string, CanvasObject>, mar
     const dx = Math.abs(point.x - mid.x) / Math.max(bounds.w / 2 + margin, 1)
     const dy = Math.abs(point.y - mid.y) / Math.max(bounds.h / 2 + margin, 1)
     let inside = object.kind === 'ellipse' ? Math.hypot(dx, dy) <= 1 : object.kind === 'diamond' ? dx + dy <= 1 : dx <= 1 && dy <= 1
-    if (inside && (object.kind === 'artifact' || object.kind === 'canvas' || object.kind === 'image')) {
+    if (inside && kind === 'arrow' && (object.kind === 'artifact' || object.kind === 'canvas' || object.kind === 'image')) {
       const band = margin * 2.5
       inside = Math.abs(point.x - mid.x) >= bounds.w / 2 - band || Math.abs(point.y - mid.y) >= bounds.h / 2 - band
     }

@@ -37,6 +37,40 @@ async function backDuringWrite(page: Page, endpoint: string, button: string, rej
   } finally { release() }
 }
 
+test('preserves view changes made while waiting for native Back', async ({ page, request }) => {
+  await withBoard(request, async (origin, parent) => {
+    const child = await enterChild(page, request, origin, parent,
+      { id: 'note', kind: 'note', text: 'Label', x: 0, y: 0, w: 180, h: 120 })
+    const title = page.getByRole('heading', { name: 'Child' })
+    const controls = page.getByRole('group', { name: 'View controls' })
+    const note = page.locator('[data-kind="note"]')
+    await note.click()
+    await expect(controls).toContainText('100%')
+    const endpoint = origin + '/api/boards/' + child
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await page.route(endpoint, async route => {
+      if (route.request().method() === 'POST') await held
+      await route.continue()
+    })
+    try {
+      const write = page.waitForRequest(req => req.url() === endpoint && req.method() === 'POST')
+      await page.keyboard.press('ArrowRight')
+      await write
+      await page.goBack()
+      await expect(title).toBeVisible()
+      await expect(page.getByText('Saving before opening canvas…')).toBeVisible()
+      await page.keyboard.press('=')
+      await expect(controls).toContainText('125%')
+    } finally { release() }
+    await expect(page.getByRole('heading', { name: parent.title })).toBeVisible()
+    await page.goForward()
+    await expect(title).toBeVisible()
+    await expect(controls).toContainText('125%')
+    await expect(note).toHaveAttribute('data-selected', 'true')
+  })
+})
+
 for (const reject of [false, true]) {
   test(`browser Back ${reject ? 'keeps a failed' : 'waits for an accepted'} embedded HTML reply`, async ({ page, request }) => {
     await withBoard(request, async (origin, parent) => {

@@ -17,7 +17,7 @@ import { DeleteResourceDialog, ResourceMenu, type DeleteResource } from '../ui/d
 import { CanvasCard } from './canvas-card'
 import { CanvasPath } from './canvas-path'
 import { useCanvasHistory } from './canvas-history'
-import type { CanvasVisit } from './canvas-history'
+import type { CanvasView, CanvasVisit } from './canvas-history'
 import { CanvasDock, useDockPosition } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
@@ -43,7 +43,7 @@ import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
 import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
-import { SelectionTools } from './selection-tools'
+import { SelectionTools, ShapeLabelReader } from './selection-tools'
 import { SelectionToolbar } from './selection-toolbar'
 import { useCanvasClipboard } from './use-canvas-clipboard'
 import { Presentation, presentationGraph } from './presentation'
@@ -64,8 +64,8 @@ function numberParam(name: string, fallback: number) {
 }
 const captureCamera = { x: numberParam('x', 0), y: numberParam('y', 0), zoom: numberParam('zoom', 1) > 0 ? numberParam('zoom', 1) : 1 }
 
-export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
-  visit: CanvasVisit, navigate: (next: CanvasVisit) => void
+export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitViews }: {
+  visit: CanvasVisit, navigate: (next: CanvasVisit) => void, visitViews: Map<string, CanvasView>
   id: string, session?: Session, onSessionEnded?: () => void
 }) {
   const { theme } = useReviewTheme()
@@ -304,7 +304,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
   const forwardDraft = request && drafts.get(request.key)
   const handoff = request?.automatic && forwardDraft && !forwardDraft.attempt ? forwardDraft : undefined
   const blocked = handoff && requestReadiness(handoff, sourceMap, artifactStatuses).blocked
-  const navigation = useCanvasHistory(visit, navigate, board?.title, { camera: view, selection },
+  const navigation = useCanvasHistory(visit, navigate, visitViews, board?.title, { camera: view, selection },
     !capture && !shared, sync.pending || images.pending || (!!handoff && !blocked),
     !sync.online || !!sync.access || !!sync.notice || !!images.error || !!blocked, () => {
       if (editing && document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -842,6 +842,10 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
     threads && inboxFilters.agentsOnly || !!openThread || !!openReview
   ), agentStatus)
   const selectedNote = selected.length === 1 ? byId.get(selected[0]!) : undefined
+  const selectedLabels = selected.flatMap(id => {
+    const object = byId.get(id)
+    return object && shapeLabel(object) && object.text && editing?.id !== id ? [object] : []
+  })
   const nonThreadSelection = selected.some(id => byId.get(id)?.kind !== 'thread')
   const receipt = agentStatus && <RequestNotice status={agentStatus.status} />
   const requestEditor = board && canComment && request && forwardDraft && <AgentRequest key={request.key} board={board} session={session}
@@ -894,7 +898,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
         const path = '/boards/' + encodeURIComponent(parent.id)
         const response = await fetch('/api' + path, { cache: 'no-store', signal: AbortSignal.timeout(3000) }).catch(() => undefined)
         if (response?.ok) {
-          const next = { id: parent.id, user: visit.user, parents: visit.parents.slice(0, index), view: parent.view }
+          const next = { id: parent.id, visitId: requestId(), user: visit.user, parents: visit.parents.slice(0, index), view: parent.view }
           history.replaceState({ canvas: next }, '', path)
           navigate(next)
           return
@@ -1115,13 +1119,14 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
-      {canComment && !focused && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
+      {(canComment || !!selectedLabels.length) && !focused && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
         selection={selected.map(id => {
           const object = byId.get(id)!
           return clippedBounds(object, byId) ?? visibleBounds(object, byId)
         })}>
-        <button type="button" aria-label="Comment on selection" title="Comment on selection" className={buttonClass}
-          onClick={event => commentOnSelection(event.currentTarget)}><MessageSquarePlus aria-hidden="true" /></button>
+        {canComment && <button type="button" aria-label="Comment on selection" title="Comment on selection" className={buttonClass}
+          onClick={event => commentOnSelection(event.currentTarget)}><MessageSquarePlus aria-hidden="true" /></button>}
+        {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
         {canEdit && nonThreadSelection && <>
         <div className="canvas-divider" aria-hidden="true" />
         <SelectionTools coverLocked={board?.cover_locked} ids={selected} objects={byId} update={sync.update} />
