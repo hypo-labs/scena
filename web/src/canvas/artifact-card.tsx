@@ -13,6 +13,7 @@ import { hosted, useReview } from '../review/use-review'
 import type { Snapshot, WriteProgress } from '../review/use-review'
 import { intersects } from './geometry'
 import type { Bounds, CanvasObject } from './model'
+import { zoomStyle } from './zoom-style'
 import { boardReviewHeaders, local, shared } from './share'
 import './review-embed.css'
 
@@ -190,7 +191,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   </Menu.Root>
   return <article className="canvas-object canvas-artifact" data-object={object.id} data-kind="artifact" data-review={object.review} data-revision={review?.revision}
     data-selected={selected || undefined} data-active={active || undefined}
-    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, visibility: clipped === null ? 'hidden' : undefined }}>
+    style={{ ...zoomStyle(scale), left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, visibility: clipped === null ? 'hidden' : undefined }}>
     {!capture && label && (inHeader ? createPortal(menu, inHeader) : <header className="canvas-artifact-label" data-tiny={tiny || undefined} data-placement={label.placement}
       onFocus={event => { if (event.currentTarget.contains(event.target)) focusedAction.current = event.target }}
       data-show-actions={active || showTinyActions || undefined}

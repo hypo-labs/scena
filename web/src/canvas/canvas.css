@@ -114,7 +114,6 @@
   isolation: isolate;
   background-color: var(--margin-paper);
   background-image: radial-gradient(circle, var(--margin-dot) .9px, transparent 1.15px);
-  background-size: calc(var(--canvas-grid) * 1px) calc(var(--canvas-grid) * 1px);
 }
 .canvas-stage:focus { outline: none; }
 .canvas-stage:focus-visible { outline: 2px solid var(--margin-focus); outline-offset: -2px; }
@@ -133,6 +132,8 @@
   transform-origin: 0 0;
 }
 .canvas-world { inset: 0 auto auto 0; width: 0; height: 0; }
+.canvas-stage[data-dragging] .canvas-world,
+.canvas-stage[data-navigating] :is(.canvas-world, .canvas-marks) { will-change: transform; }
 .canvas-marks { z-index: 1; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .canvas-marks [data-object] { pointer-events: auto; }
 .canvas-stage[data-preview] .canvas-marks [data-object] { pointer-events: none; }

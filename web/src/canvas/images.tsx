@@ -7,6 +7,7 @@ import { requestId } from '../request-id'
 import { shareHeaders } from './share'
 import { ResizeHandle } from './marks'
 import type { Bounds, CanvasObject, Point } from './model'
+import { zoomStyle } from './zoom-style'
 
 export const imageTypes = 'image/png,image/jpeg,image/webp'
 
@@ -109,7 +110,8 @@ export function useImages(board: string, session: Session | undefined, enabled: 
       pending ? <div className="canvas-status" role="status">Adding images…</div> : null }
 }
 
-export function ImageCard({ board, object, bounds, selected, clipPath, saved, onPhase }: {
+export function ImageCard({ scale, board, object, bounds, selected, clipPath, saved, onPhase }: {
+  scale: number
   clipPath?: string
   board: string, object: CanvasObject, bounds: Bounds, selected: boolean, saved: boolean, onPhase: (ready: boolean) => void
 }) {
@@ -139,7 +141,7 @@ export function ImageCard({ board, object, bounds, selected, clipPath, saved, on
     return () => controller.abort()
   }, [board, object.image, saved])
   return <div className="canvas-object canvas-image" data-object={object.id} data-kind="image" data-selected={selected || undefined}
-    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
+    style={{ ...zoomStyle(scale), left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath }}>
     {failed ? 'Image unavailable' : <canvas ref={node} role="img" aria-label="Canvas image" />}
     {selected && <ResizeHandle />}
   </div>
