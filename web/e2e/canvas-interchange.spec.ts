@@ -101,3 +101,23 @@ test('validates the entire scene before uploading an image', async () => {
   expect(uploads).toBe(0)
   await expect(importDrawing({ elements: [{ id: 'a', type: 'rectangle' }, { id: 'a', type: 'arrow' }] }, point, upload)).rejects.toThrow(/duplicate/)
 })
+
+test('reads legacy public libraries and keeps unnamed items distinct', () => {
+  const items = readLibrary({ type: 'excalidrawlib', version: 1, library: [
+    [{ id: 'a', type: 'rectangle' }],
+    [{ id: 'b', type: 'text', text: 'Service' }],
+  ] })
+  expect(items.map(item => item.name)).toEqual(['Item 1', 'Service'])
+  expect(readLibrary(writeLibrary(items))).toHaveLength(2)
+})
+
+test('parses quoted locale-formatted spreadsheet rows and transposed data', () => {
+  const tsv = parseChart('\tIncome\tRate\n"Jan, Feb"\t"€1.234,50"\t"12,5%"\n"Mar"\t"(€2.000,25)"\t-20%')
+  expect(tsv.labels).toEqual(['Jan, Feb', 'Mar'])
+  expect(tsv.series).toEqual([{ name: 'Income', values: [1234.5, -2000.25] }, { name: 'Rate', values: [.125, -.2] }])
+  const csv = parseChart('Name,"Q1, 2026","Q2, 2026"\n"Sales; North","$1,250.00",-4\n"Sales; South",5,6', true)
+  expect(csv.labels).toEqual(['Q1, 2026', 'Q2, 2026'])
+  expect(csv.series).toEqual([{ name: 'Sales; North', values: [1250, -4] }, { name: 'Sales; South', values: [5, 6] }])
+  expect(parseChart('Month;Actual\nJan;1,25\nFeb;2,50').series[0]?.values).toEqual([1.25, 2.5])
+  expect(() => parseChart('Name,Value\n"Broken,2')).toThrow()
+})

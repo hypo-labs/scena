@@ -8,7 +8,7 @@ import type { DrawingAsset } from './interchange'
 import { portableLink } from './portable-link'
 import { embedPngDrawing, embedSvgDrawing } from './drawing-metadata'
 
-export type ImageExportOptions = { background: boolean, backgroundColor?: string, dark: boolean, padding: number, scale: number, scene?: unknown, watermark?: boolean } & ExportProgress
+export type ImageExportOptions = { background: boolean, backgroundColor?: string, dark: boolean, padding: number, scale: number, scene?: unknown, watermark?: boolean, frame?: Bounds } & ExportProgress
 import { clipboardMaxPixels, tiledPng, type ExportProgress } from './tiled-png'
 const vectorKinds = new Set(['rect', 'ellipse', 'diamond', 'line', 'arrow', 'connection', 'draw'])
 const exportableKinds = new Set([...vectorKinds, 'note', 'text', 'frame', 'image', 'embed'])
@@ -17,8 +17,8 @@ type Styled = CanvasObject
 
 export function exportable(objects: CanvasObject[]) { return objects.filter(object => exportableKinds.has(object.kind)) }
 
-export function exportBounds(objects: CanvasObject[], byId: Map<string, CanvasObject>, padding: number): Bounds {
-  const bounds = objects.flatMap(object => clippedBounds(object, byId) ?? [])
+export function exportBounds(objects: CanvasObject[], byId: Map<string, CanvasObject>, padding: number, frame?: Bounds): Bounds {
+  const bounds = frame ? [frame] : objects.flatMap(object => clippedBounds(object, byId) ?? [])
   if (!bounds.length) throw Error('Select at least one visible drawing element to export.')
   const x = Math.min(...bounds.map(box => box.x)) - padding
   const y = Math.min(...bounds.map(box => box.y)) - padding
@@ -72,7 +72,7 @@ function Label({ object, bounds, dark, shape }: { object: Styled, bounds: Bounds
 
 export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<string, CanvasObject>, assets: (digest: string) => Promise<DrawingAsset>, options: ImageExportOptions) {
   const items = exportable(objects) as Styled[]
-  const bounds = exportBounds(items, universe, options.padding)
+  const bounds = exportBounds(items, universe, options.padding, options.frame)
   const width = Math.ceil(bounds.w * options.scale), height = Math.ceil(bounds.h * options.scale)
   const frames = [...new Map(items.flatMap(item => { const frame = clippingFrame(item, universe); return frame ? [[frame.id, frame] as const] : [] })).values()]
   const foreground = options.dark ? '#f5ebe2' : '#382820'

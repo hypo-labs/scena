@@ -411,12 +411,16 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
 
 export function readLibrary(raw: unknown): DrawingLibrary[] {
   const input = record(raw)
-  if (input?.type !== 'excalidrawlib' || !Array.isArray(input.libraryItems)) throw Error('Choose an Excalidraw library file.')
-  return input.libraryItems.flatMap(item => {
+  const items = input?.libraryItems ?? input?.library
+  if (input?.type !== 'excalidrawlib' || !Array.isArray(items)) throw Error('Choose an Excalidraw library file.')
+  return items.flatMap((item, index) => {
     const entry = record(item)
     const elements = Array.isArray(item) ? item : entry?.elements
     if (!Array.isArray(elements) || !elements.length || elements.length > maxObjects) return []
-    return { id: requestId(), name: text(entry?.name, 128) ?? 'Untitled item', elements: records(elements), files: record(entry?.files) as DrawingLibrary['files'] }
+    const objects = records(elements)
+    const label = objects.find(element => element.type === 'text' && typeof element.text === 'string')?.text
+    const fallback = typeof label === 'string' && label.trim() ? label.split('\n')[0]!.slice(0, 32) : `Item ${index + 1}`
+    return { id: requestId(), name: text(entry?.name, 128) ?? fallback, elements: objects, files: record(entry?.files ?? input.files) as DrawingLibrary['files'] }
   })
 }
 

@@ -10,8 +10,9 @@ import { convertMermaid, exportDrawing, stageDrawing, parseDrawing, readDrawingF
 import type { DrawingAsset, DrawingLibrary, StagedDrawing } from './interchange'
 import { drawingImage, exportable, exportBounds } from './drawing-export'
 import { imageData, normalizeImage, readDrawingAsset } from './image-assets'
-import { activeFile, openDrawingHandle, rememberFile, saveDrawingHandle, supportsFileOpen, supportsFileSave, writeDrawingHandle, type DrawingHandle } from './drawing-files'
+import { activeFile, authorizeDrawingHandle, openDrawingHandle, rememberFile, restoreFile, saveDrawingHandle, supportsFileOpen, supportsFileSave, writeDrawingHandle, type DrawingHandle } from './drawing-files'
 import { createImportedBoard, materializeDrawing } from './import-board'
+import { worldBounds } from './geometry'
 import { clipboardMaxPixels } from './tiled-png'
 import { portableLink } from './portable-link'
 import { shared } from './share'
@@ -72,7 +73,14 @@ export function useCanvasTransfer(props: Props) {
   const [destination, setDestination] = useState<'insert' | 'new'>('insert')
   const [importBackground, setImportBackground] = useState(false)
   const [newTitle, setNewTitle] = useState('Drawing')
-  const [file, setFile] = useState(() => activeFile(props.board))
+  const user = props.session?.user.id
+  const [file, setFile] = useState(() => activeFile(props.board, user))
+  useEffect(() => {
+    if (!props.canEdit) return
+    let active = true
+    void restoreFile(props.board, user).then(remembered => { if (active && remembered) setFile(remembered) })
+    return () => { active = false }
+  }, [props.board, user, props.canEdit])
   const [splitText, setSplitText] = useState(false)
   const [progress, setProgress] = useState<number>()
   const exportController = useRef<AbortController>(undefined)
@@ -89,6 +97,7 @@ export function useCanvasTransfer(props: Props) {
   const [libraryName, setLibraryName] = useState('')
   const [pinned, setPinned] = useState(() => { try { return localStorage.getItem(libraryKey + '.pinned') === 'true' } catch { return false } })
   const [libraryImport, setLibraryImport] = useState<DrawingLibrary[]>()
+  const [libraryImportSelection, setLibraryImportSelection] = useState<string[]>([])
   const [sharingLibrary, setSharingLibrary] = useState(false)
   const restoredPin = useRef(false)
   const [resetLibrary, setResetLibrary] = useState(false)
@@ -97,10 +106,11 @@ export function useCanvasTransfer(props: Props) {
   const [transpose, setTranspose] = useState(false)
   const [elbow, setElbow] = useState(true)
   const [format, setFormat] = useState<'excalidraw' | 'png' | 'svg'>('excalidraw')
-  const [scope, setScope] = useState<'all' | 'selection'>('all')
+  const [scope, setScope] = useState<'all' | 'selection' | 'frame'>('all')
+  const [frameId, setFrameId] = useState('')
   const [name, setName] = useState(props.title)
   const [background, setBackground] = useState(true)
-  const [dark, setDark] = useState(false)
+  const [dark, setDark] = useState(props.themeBackground === '#211e1b')
   const [embedded, setEmbedded] = useState(false)
   const [scale, setScale] = useState(1)
   const [padding, setPadding] = useState(20)
@@ -137,7 +147,12 @@ export function useCanvasTransfer(props: Props) {
     setMode(next); setError(''); setNotice(''); setPreview(undefined); setPreviewSvg(''); setIncoming(undefined)
     setIncomingFile(undefined); setImportBackground(false); setDestination('insert'); setExportPreview('')
     setSource(value || (next === 'mermaid' ? 'flowchart LR\n  A[Idea] --> B{Review?}\n  B -->|Yes| C[Build]\n  B -->|No| A' : next === 'chart' ? 'Month\tActual\tTarget\nJan\t18\t20\nFeb\t24\t22\nMar\t30\t25' : ''))
-    if (next === 'export') { setScope(props.selection.length ? 'selection' : 'all'); setName(file?.name.replace(/\.excalidraw$|\.json$/i, '') || props.title) }
+    if (next === 'export') {
+      const frame = props.selection.length === 1 && props.objects.get(props.selection[0]!)?.kind === 'frame' ? props.selection[0]! : undefined
+      setScope(frame ? 'frame' : props.selection.length ? 'selection' : 'all')
+      setFrameId(frame ?? [...props.objects.values()].find(item => item.kind === 'frame')?.id ?? '')
+      setName(file?.name.replace(/\.excalidraw$|\.json$/i, '') || props.title)
+    }
     if (next === 'library') { setLibrarySelection([]); setLibraryName(''); setSearch(''); setLibraryImport(undefined); setSharingLibrary(false) }
   }
   function close() { if (!pending) { if (mode === 'library') setPinned(false); setMode(undefined); setError(''); props.close?.() } }
@@ -235,14 +250,14 @@ export function useCanvasTransfer(props: Props) {
       if (current.current.saving) throw Error('Wait for the current canvas to finish saving before opening a new canvas.')
       if (new TextEncoder().encode(newTitle.trim()).length > 200) throw Error('The canvas name exceeds 200 bytes.')
       const created = await createImportedBoard(filename(newTitle), props.organization, { ...result, background: color }, prepared, props.session, checkAccess)
-      if (incomingFile && /\.(json|excalidraw)$/i.test(incomingFile.name)) rememberFile(created.id, incomingFile.name, incomingFile.handle)
+      if (incomingFile && /\.(json|excalidraw)$/i.test(incomingFile.name)) await rememberFile(created.id, user, incomingFile.name, incomingFile.handle)
       setMode(undefined)
       current.current.newBoard(created)
     } else {
       checkItems(result.objects)
       const items = await materializeDrawing(result, prepared, props.board, props.session, checkAccess)
       insert(items, result.skipped, false, color)
-      if (incomingFile && /\.(json|excalidraw)$/i.test(incomingFile.name)) { rememberFile(props.board, incomingFile.name, incomingFile.handle); setFile(activeFile(props.board)) }
+      if (incomingFile && /\.(json|excalidraw)$/i.test(incomingFile.name)) { setFile(await rememberFile(props.board, user, incomingFile.name, incomingFile.handle)) }
     }
   }
   async function generate() {
@@ -293,15 +308,18 @@ export function useCanvasTransfer(props: Props) {
     event.preventDefault(); void run(() => insertLibrary([id], position)); return true
   }
   const selection = selectedObjects(props.objects, props.selection)
-  const targets = scope === 'selection' ? selection : [...props.objects.values()]
+  const frames = [...props.objects.values()].filter(object => object.kind === 'frame')
+  const frame = scope === 'frame' ? frames.find(item => item.id === frameId) ?? frames[0] : undefined
+  const frameBounds = frame ? worldBounds(frame, props.objects) : undefined
+  const targets = scope === 'frame' ? frame ? selectedObjects(props.objects, [frame.id]) : [] : scope === 'selection' ? selection : [...props.objects.values()]
   const drawingTargets = exportable(targets)
   const omitted = targets.filter(item => item.kind !== 'thread').length - drawingTargets.length
-  const canvasColor = props.background || (dark ? '#211e1b' : props.themeBackground)
+  const canvasColor = props.background || (dark ? '#211e1b' : '#faf9f6')
   let pixels = 0
   let dimensions: string | undefined
   if (mode === 'export' && format !== 'excalidraw') {
     try {
-      const bounds = exportBounds(drawingTargets, props.objects, padding)
+      const bounds = exportBounds(drawingTargets, props.objects, padding, frameBounds)
       pixels = Math.ceil(bounds.w * scale) * Math.ceil(bounds.h * scale)
       dimensions = `${Math.ceil(bounds.w * scale)} × ${Math.ceil(bounds.h * scale)} px`
     } catch { /* Empty selection is reported on export. */ }
@@ -309,9 +327,13 @@ export function useCanvasTransfer(props: Props) {
   async function exportFile(copy = false, saveMode?: 'new' | 'active') {
     if (!drawingTargets.length) throw Error('There are no drawing elements to export.')
     let handle: DrawingHandle | undefined
-    const nameWithExtension = filename(name) + '.' + format
+    let nameWithExtension = filename(name) + '.' + format
     if (!copy && format === 'excalidraw' && scope === 'all') {
       handle = saveMode === 'active' ? file?.handle : undefined
+      if (saveMode === 'active' && file) {
+        nameWithExtension = file.name
+        if (handle && !await authorizeDrawingHandle(handle)) handle = undefined
+      }
       if (saveMode === 'new' && supportsFileSave) {
         try { handle = await saveDrawingHandle(nameWithExtension) }
         catch (failure) { if (!(failure instanceof DOMException) || !['SecurityError', 'NotSupportedError'].includes(failure.name)) throw failure }
@@ -324,23 +346,25 @@ export function useCanvasTransfer(props: Props) {
       const scene = format === 'excalidraw' || embedded ? await exportDrawing(drawingTargets, assets, canvasColor, props.objects) : undefined
       let exportScale = scale
       if (copy && format === 'png') {
-        const bounds = exportBounds(drawingTargets, props.objects, padding)
+        const bounds = exportBounds(drawingTargets, props.objects, padding, frameBounds)
         exportScale = Math.min(scale, Math.sqrt(clipboardMaxPixels / (bounds.w * bounds.h)) * .99, 16_000 / Math.max(bounds.w, bounds.h))
       }
-      const blob = format === 'excalidraw' ? jsonBlob(scene, 'application/vnd.excalidraw+json') : await drawingImage(drawingTargets, props.objects, assets, { background, backgroundColor: canvasColor, dark, padding, scale: exportScale, scene, watermark, signal: controller.signal, progress: setProgress }, format)
+      const blob = format === 'excalidraw' ? jsonBlob(scene, 'application/vnd.excalidraw+json') : await drawingImage(drawingTargets, props.objects, assets, { background, backgroundColor: canvasColor, dark, padding, scale: exportScale, scene, watermark, frame: frameBounds, signal: controller.signal, progress: setProgress }, format)
       controller.signal.throwIfAborted()
       if (!copy) {
         if (handle) await writeDrawingHandle(handle, blob)
         else download(blob, nameWithExtension)
-        if (format === 'excalidraw' && scope === 'all' && (saveMode || !file)) { rememberFile(props.board, handle?.name ?? nameWithExtension, handle); setFile(activeFile(props.board)) }
+        if (format === 'excalidraw' && scope === 'all' && (saveMode === 'new' || saveMode === 'active' && handle || !file)) setFile(await rememberFile(props.board, user, handle?.name ?? nameWithExtension, handle))
       } else if (format === 'png') await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
       else if (format === 'excalidraw') await navigator.clipboard.writeText(JSON.stringify({ ...scene, type: 'excalidraw/clipboard' }))
-      else await navigator.clipboard.writeText(await blob.text())
-      setNotice(copy ? 'Copied to clipboard.' : handle ? `Saved ${handle.name}.` : 'Drawing exported.')
+      else if (typeof ClipboardItem !== 'undefined' && ClipboardItem.supports?.('image/svg+xml')) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/svg+xml': blob, 'text/plain': new Blob([await blob.text()], { type: 'text/plain' }) })])
+      } else await navigator.clipboard.writeText(await blob.text())
+      setNotice(copy ? 'Copied to clipboard.' : handle ? `Saved ${handle.name}.` : saveMode === 'active' ? 'Downloaded a copy of the active file.' : 'Drawing exported.')
     } finally { setProgress(undefined); exportController.current = undefined }
   }
   async function previewExport() {
-    const svg = await drawingImage(drawingTargets, props.objects, assets, { background, backgroundColor: canvasColor, dark, padding, scale: .25, watermark }, 'svg')
+    const svg = await drawingImage(drawingTargets, props.objects, assets, { background, backgroundColor: canvasColor, dark, padding, scale: .25, watermark, frame: frameBounds }, 'svg')
     setExportPreview(await svg.text())
   }
   async function copyText() {
@@ -397,7 +421,8 @@ export function useCanvasTransfer(props: Props) {
       {mode === 'export' && <>
         {file && <p className="canvas-transfer-summary">Active file: {file.name}</p>}<label>Filename<input value={name} onChange={event => setName(event.target.value)} /></label>
         <div className="canvas-transfer-row"><label>Format<select value={format} onChange={event => { setFormat(event.target.value as typeof format); setExportPreview('') }}><option value="excalidraw">Excalidraw JSON</option><option value="png">PNG image</option><option value="svg">SVG vector</option></select></label>
-        <label>Area<select value={scope} onChange={event => { setScope(event.target.value as typeof scope); setExportPreview('') }}><option value="all">Entire drawing</option><option value="selection" disabled={!props.selection.length}>Selection</option></select></label></div>
+        <label>Area<select value={scope} onChange={event => { setScope(event.target.value as typeof scope); setExportPreview('') }}><option value="all">Entire drawing</option><option value="selection" disabled={!props.selection.length}>Selection</option><option value="frame" disabled={!frames.length}>Frame</option></select></label></div>
+        {scope === 'frame' && <label>Frame<select value={frame?.id ?? ''} onChange={event => { setFrameId(event.target.value); setExportPreview('') }}>{frames.map(item => <option key={item.id} value={item.id}>{item.text || 'Frame'}</option>)}</select></label>}
         {format !== 'excalidraw' && <><div className="canvas-transfer-row"><label>Scale<select value={scale} onChange={event => { setScale(Number(event.target.value)); setExportPreview('') }}>{[.5, 1, 2, 3, 4].map(item => <option key={item} value={item}>{item}×</option>)}</select></label><label>Padding<input type="number" min="0" max="200" value={padding} onChange={event => { setPadding(Math.max(0, Math.min(200, Number(event.target.value)))); setExportPreview('') }}/></label></div>
         <label className="canvas-transfer-check"><input type="checkbox" checked={background} onChange={event => { setBackground(event.target.checked); setExportPreview('') }}/> Background</label>
         <label className="canvas-transfer-check"><input type="checkbox" checked={dark} onChange={event => { setDark(event.target.checked); setExportPreview('') }}/> Dark appearance</label>
@@ -408,7 +433,7 @@ export function useCanvasTransfer(props: Props) {
         {exportPreview && <div className="canvas-transfer-preview" dangerouslySetInnerHTML={{ __html: exportPreview }} />}</>}
         {!!omitted && <p className="canvas-transfer-summary">{omitted} HTML artifact or nested canvas card{omitted === 1 ? '' : 's'} will be omitted. Use Scena capture for those previews.</p>}
         <div className="canvas-transfer-row"><button className="canvas-transfer-primary" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile())}><Download/> Download</button><button className="canvas-transfer-action" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile(true))}>Copy {format === 'png' ? 'image' : format === 'svg' ? 'SVG' : 'Excalidraw'}</button></div>
-        {format === 'excalidraw' && scope === 'all' && <div className="canvas-transfer-row"><button className="canvas-transfer-action" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile(false, 'new'))}>Save as…</button>{file?.handle && <button className="canvas-transfer-action" disabled={pending} onClick={() => void run(() => exportFile(false, 'active'))}>Save active file</button>}</div>}
+        {format === 'excalidraw' && scope === 'all' && <div className="canvas-transfer-row"><button className="canvas-transfer-action" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile(false, 'new'))}>Save as…</button>{file && <button className="canvas-transfer-action" disabled={pending} onClick={() => void run(() => exportFile(false, 'active'))}>Save active file</button>}</div>}
         {selection.some(item => item.text) && <button className="canvas-transfer-action" disabled={pending} onClick={() => void run(copyText)}>Copy text / diagram source</button>}
         {progress !== undefined && <div className="canvas-transfer-row"><progress aria-label="Export progress" value={progress} max={1}/><button className="canvas-transfer-action" onClick={() => exportController.current?.abort()}>Cancel export</button></div>}
       </>}
@@ -419,9 +444,9 @@ export function useCanvasTransfer(props: Props) {
           const items = readLibrary(JSON.parse(await file.text()))
           for (const item of items) stageDrawing(item, { x: 0, y: 0 })
           if (!items.length) throw Error('The library has no supported items.')
-          setLibraryImport(items)
+          setLibraryImport(items); setLibraryImportSelection(items.map(item => item.id))
         }) }} />
-        {libraryImport && <><p className="canvas-transfer-summary">{libraryImport.length} items ready to add</p><ul className="canvas-library-list">{libraryImport.map(item => <li key={item.id}><LibraryThumb item={item}/>{item.name}</li>)}</ul><div className="canvas-transfer-row"><button className="canvas-transfer-primary" disabled={pending} onClick={() => void run(async () => { saveLibrary([...library, ...libraryImport]); setLibraryImport(undefined) })}>Add library items</button><button className="canvas-transfer-action" onClick={() => setLibraryImport(undefined)}>Cancel</button></div></>}
+        {libraryImport && <><p className="canvas-transfer-summary">{libraryImport.length} items ready to add</p><ul className="canvas-library-list">{libraryImport.map(item => <li key={item.id}><input type="checkbox" aria-label={`Import ${item.name}`} checked={libraryImportSelection.includes(item.id)} onChange={() => setLibraryImportSelection(ids => ids.includes(item.id) ? ids.filter(id => id !== item.id) : [...ids, item.id])}/><LibraryThumb item={item}/>{item.name}</li>)}</ul><div className="canvas-transfer-row"><button className="canvas-transfer-primary" disabled={pending || !libraryImportSelection.length} onClick={() => void run(async () => { saveLibrary([...library, ...libraryImport.filter(item => libraryImportSelection.includes(item.id))]); setLibraryImport(undefined) })}>Add library items</button><button className="canvas-transfer-action" onClick={() => setLibraryImport(undefined)}>Cancel</button></div></>}
         {props.selection.length > 0 && <div className="canvas-transfer-row"><label>Item name<input placeholder="Reusable element" value={libraryName} onChange={event => setLibraryName(event.target.value)}/></label><button className="canvas-transfer-action" disabled={pending} onClick={() => void run(addLibrary)}><Plus/> Add selection</button></div>}
         <label className="canvas-transfer-check"><input type="checkbox" checked={pinned} onChange={event => setPinned(event.target.checked)}/> Keep library open</label>
         <label className="canvas-transfer-search"><Search/><input aria-label="Search library" placeholder="Search library" value={search} onChange={event => setSearch(event.target.value)}/></label>
@@ -432,9 +457,9 @@ export function useCanvasTransfer(props: Props) {
           <button className={buttonClass} title="Remove item" aria-label={`Remove ${item.name}`} onClick={() => void run(async () => saveLibrary(library.filter(entry => entry.id !== item.id)))}><Trash2/></button>
         </li>)}</ul>
         {librarySelection.length > 0 && <div className="canvas-transfer-row"><button className="canvas-transfer-primary" disabled={pending} onClick={() => void run(() => insertLibrary(librarySelection))}>Insert selected items</button><button className="canvas-transfer-action" onClick={() => setSharingLibrary(true)}>Share selected items</button></div>}
-        {sharingLibrary && librarySelection.length > 0 && <><p>Download the selected items to share them or submit them to the public library.</p><button className="canvas-transfer-action" onClick={() => download(jsonBlob(writeLibrary(library.filter(item => librarySelection.includes(item.id)))), 'selected.excalidrawlib')}>Download selected items</button><a href="https://libraries.excalidraw.com/" target="_blank" rel="noopener noreferrer">Open public libraries</a></>}
+        {sharingLibrary && librarySelection.length > 0 && <><p>Download the selected items to share them or submit them to the public library.</p><button className="canvas-transfer-action" onClick={() => download(jsonBlob(writeLibrary(library.filter(item => librarySelection.includes(item.id)))), 'selected.excalidrawlib')}>Download selected items</button><a href="https://github.com/excalidraw/excalidraw-libraries#readme" target="_blank" rel="noopener noreferrer">Publication instructions</a></>}
         {!!library.length && (resetLibrary ? <div className="canvas-transfer-row"><button className="canvas-transfer-action" onClick={() => { void run(async () => saveLibrary([])); setResetLibrary(false) }}>Clear all items</button><button className="canvas-transfer-action" onClick={() => setResetLibrary(false)}>Cancel</button></div> : <button className="canvas-transfer-action" onClick={() => setResetLibrary(true)}>Reset library</button>)}
-        <a href="https://libraries.excalidraw.com/" target="_blank" rel="noopener noreferrer">Browse public Excalidraw libraries</a>
+        <a href="https://libraries.excalidraw.com/" target="_blank" rel="noopener noreferrer">Browse public Excalidraw libraries</a><p>Download a library from the catalog, then use Import to preview and choose its items.</p>
       </>}
       {(mode === 'chart' || mode === 'mermaid') && <>
         {mode === 'chart' && <><div className="canvas-transfer-row"><label>Chart style<select disabled={pending} value={chartType} onChange={event => { setChartType(event.target.value as ChartType); setPreview(undefined); setPreviewSvg('') }}><option value="bar">Bar</option><option value="line">Line</option><option value="radar">Radar</option></select></label><label className="canvas-transfer-check"><input type="checkbox" disabled={pending} checked={transpose} onChange={event => { setTranspose(event.target.checked); setPreview(undefined); setPreviewSvg('') }}/> Swap rows and columns</label></div></>}

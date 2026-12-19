@@ -8,40 +8,60 @@ const colors = ['#ae421e', '#1971c2', '#2b8a3e', '#862e9c', '#e67700', '#0b7285'
 
 function splitRows(source: string, delimiter: string) {
   const rows: string[][] = []
-  let row: string[] = [], cell = '', quoted = false
+  let row: string[] = [], cell = '', quoted = false, closedQuote = false
+  function finishCell() { row.push(cell.trim()); cell = ''; closedQuote = false }
   for (let i = 0; i < source.length; i++) {
-    const char = source[i]
-    if (char === '"') {
-      if (quoted && source[i + 1] === '"') { cell += '"'; i++ }
-      else if (quoted || !cell) quoted = !quoted
+    const char = source[i]!
+    if (quoted) {
+      if (char === '"' && source[i + 1] === '"') { cell += '"'; i++ }
+      else if (char === '"') { quoted = false; closedQuote = true }
       else cell += char
-    } else if (!quoted && char === delimiter) { row.push(cell.trim()); cell = '' }
-    else if (!quoted && (char === '\n' || char === '\r')) {
+    } else if (char === delimiter) finishCell()
+    else if (char === '\n' || char === '\r') {
       if (char === '\r' && source[i + 1] === '\n') i++
-      row.push(cell.trim()); rows.push(row); row = []; cell = ''
-    } else cell += char
+      finishCell(); rows.push(row); row = []
+    } else if (closedQuote) {
+      if (!/\s/.test(char)) throw Error('A quoted cell contains trailing text.')
+    } else if (char === '"' && !cell.trim()) { cell = ''; quoted = true }
+    else if (char === '"') throw Error('A cell contains an unexpected quote.')
+    else cell += char
   }
   if (quoted) throw Error('A quoted cell is incomplete.')
-  row.push(cell.trim())
+  finishCell()
   if (row.some(Boolean)) rows.push(row)
   return rows.filter(row => row.some(Boolean))
 }
 function numeric(cell: string) {
-  const negative = /^\(.*\)$/.test(cell)
-  const percent = /%$/.test(cell)
-  const raw = cell.replace(/[()\p{Sc}\s%]/gu, '')
-  // Decimal commas are common in spreadsheets copied as tab-separated cells.
-  const normalized = /^[-+]?\d+,\d{1,2}$/.test(raw) ? raw.replace(',', '.') : raw.replaceAll(',', '')
-  if (!/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(normalized)) return undefined
-  const value = Number(normalized) * (negative ? -1 : 1) / (percent ? 100 : 1)
+  let raw = cell.trim()
+  const negative = raw.startsWith('(') && raw.endsWith(')')
+  if (negative) raw = raw.slice(1, -1).trim()
+  const percent = raw.endsWith('%')
+  if (percent) raw = raw.slice(0, -1).trim()
+  raw = raw.replace(/\p{Sc}/gu, '').replace(/\s/gu, '')
+  // Accept both common decimal/grouping conventions. A single comma followed
+  // by three digits is interpreted as a grouping separator; a decimal comma
+  // with one or two trailing digits is a decimal separator.
+  const lastComma = raw.lastIndexOf(','), lastDot = raw.lastIndexOf('.')
+  if (lastComma >= 0 && lastDot >= 0) {
+    raw = lastComma > lastDot ? raw.replaceAll('.', '').replace(',', '.') : raw.replaceAll(',', '')
+  } else if (lastComma >= 0) {
+    if (/^[-+]?\d+,\d{1,2}$/.test(raw)) raw = raw.replace(',', '.')
+    else if (/^[-+]?\d{1,3}(,\d{3})+$/.test(raw)) raw = raw.replaceAll(',', '')
+    else return undefined
+  } else if (raw.indexOf('.') !== lastDot && /^[-+]?\d{1,3}(\.\d{3})+$/.test(raw)) raw = raw.replaceAll('.', '')
+  if (!/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(raw) || negative && /^[-+]/.test(raw)) return undefined
+  const value = Number(raw) * (negative ? -1 : 1) / (percent ? 100 : 1)
   return Number.isFinite(value) ? value : undefined
 }
 
 export function parseChart(source: string, transpose = false): ChartData {
-  const clean = source.trim()
-  if (!clean || clean.length > 50_000) throw Error('Enter up to 50,000 characters of spreadsheet data.')
-  const options = ['\t', ';', ','].map(delimiter => splitRows(clean, delimiter))
-  let rows = options.sort((a, b) => (b[0]?.length ?? 0) - (a[0]?.length ?? 0)).find(option => option.length > 1 && option.every(row => row.length === option[0]?.length))
+  const clean = source.replace(/^\uFEFF/, '').replace(/^[\r\n]+|[\r\n]+$/g, '')
+  if (!clean.trim() || clean.length > 50_000) throw Error('Enter up to 50,000 characters of spreadsheet data.')
+  // Prefer spreadsheet tabs and semicolons before commas, which can occur
+  // inside locale-formatted numbers. A parse error for an alternate delimiter
+  // must not discard an otherwise valid quoted CSV or TSV file.
+  const options = ['\t', ';', ','].flatMap(delimiter => { try { return [splitRows(clean, delimiter)] } catch { return [] } })
+  let rows = options.find(option => option.length > 1 && (option[0]?.length ?? 0) >= 2 && option.every(row => row.length === option[0]?.length))
   if (!rows || rows[0]!.length < 2) throw Error('Use rows of equal length separated by tabs, commas or semicolons.')
   if (transpose) rows = rows[0]!.map((_, i) => rows!.map(row => row[i]!))
   const first = rows[0]!

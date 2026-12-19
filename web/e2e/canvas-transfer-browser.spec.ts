@@ -145,3 +145,75 @@ test('previews an image-based Mermaid diagram locally and keeps its source on in
     expect(uploads).toBe(1)
   })
 })
+
+test('recovers the active file handle after reload and saves changes with permission', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: async () => {
+        return (await navigator.storage.getDirectory()).getFileHandle('session.excalidraw', { create: true })
+      } })
+    })
+    const api = origin + '/api/boards/' + initial.id
+    expect((await request.post(api, { data: { version: initial.version, put: [{ id: 'box', kind: 'rect', x: 0, y: 0, w: 100, h: 80 }] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + initial.id)
+    const openExport = async () => {
+      await page.getByRole('button', { name: 'Insert', exact: true }).click()
+      await page.getByRole('button', { name: 'Export drawing', exact: true }).click()
+      return page.getByRole('dialog', { name: 'Export drawing' })
+    }
+    const first = await openExport()
+    await first.getByRole('button', { name: 'Save as…', exact: true }).click()
+    await expect(first.getByText('Saved session.excalidraw.')).toBeVisible()
+    await page.reload()
+    const dialog = await openExport()
+    await expect(dialog.getByText('Active file: session.excalidraw')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Save active file' }).click()
+    await expect(dialog.getByText('Saved session.excalidraw.')).toBeVisible()
+    const saved = await page.evaluate(async () => JSON.parse(await (await (await navigator.storage.getDirectory()).getFileHandle('session.excalidraw')).getFile().then(file => file.text())))
+    expect(saved.elements).toHaveLength(1)
+    expect(saved.elements[0].id).toBe('box')
+  })
+})
+
+test('previews a legacy public library and confirms only selected items', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Drawing library', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Drawing library' })
+    await expect(dialog.getByRole('link', { name: 'Browse public Excalidraw libraries' })).toHaveAttribute('href', 'https://libraries.excalidraw.com/')
+    const payload = { type: 'excalidrawlib', version: 1, library: [[{ id: 'a', type: 'rectangle', x: 0, y: 0, width: 60, height: 60 }], [{ id: 'b', type: 'ellipse', x: 0, y: 0, width: 60, height: 60 }]] }
+    await dialog.locator('input[type=file]').setInputFiles({ name: 'public.excalidrawlib', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(payload)) })
+    await expect(dialog.getByText('2 items ready to add')).toBeVisible()
+    await expect(dialog.locator('.canvas-library-thumb img')).toHaveCount(2)
+    await dialog.getByRole('checkbox', { name: 'Import Item 2' }).uncheck()
+    await dialog.getByRole('button', { name: 'Add library items' }).click()
+    await expect(dialog.getByRole('button', { name: 'Item 1 1 elements' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Item 2 1 elements' })).toHaveCount(0)
+  })
+})
+
+test('exports exact frame bounds independently of the active selection', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    expect((await request.post(api, { data: { version: initial.version, put: [
+      { id: 'frame', kind: 'frame', x: 10, y: 20, w: 300, h: 200, text: 'Detail' },
+      { id: 'inner', kind: 'rect', frame: 'frame', x: 12, y: 30, w: 50, h: 50 },
+      { id: 'outer', kind: 'text', x: 800, y: 800, w: 100, h: 50, text: 'Outside' },
+    ] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Export drawing', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Export drawing' })
+    await dialog.getByLabel('Format').selectOption('svg')
+    await dialog.getByLabel('Area').selectOption('frame')
+    await dialog.getByLabel('Frame', { exact: true }).selectOption('frame')
+    await dialog.getByLabel('Padding').fill('0')
+    await expect(dialog.getByText('300 × 200 px')).toBeVisible()
+    const download = page.waitForEvent('download')
+    await dialog.getByRole('button', { name: 'Download', exact: true }).click()
+    const svg = await readFile((await (await download).path())!, 'utf8')
+    expect(svg).toContain('viewBox="10 20 300 200"')
+    expect(svg).not.toContain('Outside')
+  })
+})
