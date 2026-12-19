@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 test('keeps a comment on its sticky and separates message removal from deleting a thread', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
@@ -81,11 +81,12 @@ test('selects a new two-click connection for immediate editing', async ({ page, 
     ] } })
     expect(seed.ok()).toBe(true)
     await page.goto(origin + '/boards/' + board.id)
-    await page.getByRole('button', { name: 'Connect objects' }).click()
+    await chooseTool(page, 'Connect objects')
     await page.locator('[data-object="left"]').first().click()
     await page.locator('[data-object="right"]').first().click()
     const tools = page.getByRole('group', { name: 'Selection tools' })
     await expect(tools.getByRole('button', { name: 'Comment on selection' })).toBeVisible()
+    await tools.getByRole('button', { name: 'More selection actions' }).click()
     await expect(page.getByRole('button', { name: 'Delete selection' })).toBeEnabled()
     await expect.poll(async () => (await (await request.get(api)).json()).objects)
       .toContainEqual(expect.objectContaining({ kind: 'connection', from: 'left', to: 'right' }))

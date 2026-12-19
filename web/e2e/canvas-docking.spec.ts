@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 async function center(page: Page, id: string) {
   const box = await page.locator(`[data-object="${id}"]`).first().boundingBox()
@@ -22,7 +22,7 @@ test('docks arrows to shapes and reconnects an end by dragging its handle', asyn
     const box = await center(page, 'box')
     const oval = await center(page, 'oval')
 
-    await page.getByRole('button', { name: 'Arrow', exact: true }).click()
+    await chooseTool(page, 'Arrow')
     await page.mouse.move(box.x, box.y)
     await page.mouse.down()
     await page.mouse.move(oval.x, oval.y, { steps: 8 })
@@ -69,14 +69,13 @@ test('connects HTML cards by their centers and keeps arrow docking near their bo
     const first = await center(page, 'first')
     const second = await center(page, 'second')
     const third = await center(page, 'third')
-    const connector = page.getByRole('button', { name: 'Connect objects' })
-    await connector.click()
+    await chooseTool(page, 'Connect objects')
     await page.mouse.click(first.x, first.y)
     await expect(page.getByText('Choose an object to connect')).toBeVisible()
     await page.mouse.click(second.x, second.y)
     await expect.poll(objects).toContainEqual(expect.objectContaining({ kind: 'connection', from: 'first', to: 'second' }))
 
-    await connector.click()
+    await chooseTool(page, 'Connect objects')
     await page.mouse.move(second.x, second.y)
     await page.mouse.down()
     await page.mouse.move(third.x, third.y, { steps: 8 })
@@ -92,7 +91,7 @@ test('connects HTML cards by their centers and keeps arrow docking near their bo
     await page.mouse.up()
     await expect.poll(objects).toContainEqual(expect.objectContaining({ kind: 'connection', from: 'second', to: 'first' }))
 
-    await page.getByRole('button', { name: 'Arrow', exact: true }).click()
+    await chooseTool(page, 'Arrow')
     await page.mouse.move(first.x, first.y)
     await page.mouse.down()
     await page.mouse.move(second.x, second.y, { steps: 8 })
@@ -104,7 +103,7 @@ test('connects HTML cards by their centers and keeps arrow docking near their bo
 
     const firstCard = (await page.locator('article[data-object="first"]').boundingBox())!
     const secondCard = (await page.locator('article[data-object="second"]').boundingBox())!
-    await page.getByRole('button', { name: 'Arrow', exact: true }).click()
+    await chooseTool(page, 'Arrow')
     await page.mouse.move(firstCard.x + firstCard.width - 2, first.y)
     await page.mouse.down()
     await page.mouse.move(secondCard.x + 2, second.y, { steps: 8 })
@@ -118,7 +117,7 @@ test('types a label inside a shape and grows the shape to fit it', async ({ page
     const api = origin + '/api/boards/' + board.id
     const objects = async () => (await (await request.get(api)).json()).objects as Record<string, unknown>[]
     await page.goto(origin + '/boards/' + board.id)
-    await page.getByRole('button', { name: 'Diamond', exact: true }).click()
+    await chooseTool(page, 'Diamond')
     await page.mouse.click(400, 300)
     await expect.poll(objects).toMatchObject([{ kind: 'diamond', w: 160, h: 100 }])
     await page.keyboard.press('Enter')

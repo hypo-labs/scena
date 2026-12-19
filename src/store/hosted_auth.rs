@@ -312,6 +312,9 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
     .execute(&mut *tx)
     .await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM slide_publications")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("UPDATE submission_grants SET revoked_at=unixepoch() WHERE revoked_at IS NULL")
         .execute(&mut *tx)
         .await?;
@@ -403,6 +406,7 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
                 "UPDATE submission_grants SET revoked_at=coalesce(revoked_at,unixepoch())",
             ),
             ("hosted_public_tickets", "DELETE FROM hosted_public_tickets"),
+            ("slide_publications", "DELETE FROM slide_publications"),
             (
                 "hosted_publications",
                 "UPDATE hosted_publications SET withdrawn_at=unixepoch() WHERE withdrawn_at IS NULL",

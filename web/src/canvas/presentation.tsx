@@ -51,15 +51,15 @@ function linearPath(start: string, outgoing: Map<string, Set<string>>) {
   return path
 }
 
-function PlayerPreview({ object, boardId, reads, session, active, size, onNavigate, onExit, onSnapshot }: {
+export function PlayerPreview({ object, boardId, reads, session, active, size, onNavigate, onExit, onSnapshot, thumbnail }: {
   object: CanvasObject, boardId: string, reads: BoardReviewSync<Snapshot>, session?: Session, active: boolean,
   size: { width: number, height: number }, onNavigate: (destination: string) => void, onExit: () => void,
-  onSnapshot: (id: string, snapshot?: Snapshot) => void,
+  onSnapshot: (id: string, snapshot?: Snapshot) => void, thumbnail?: boolean,
 }) {
   const headers = useCallback(() => boardReviewHeaders(boardId, object.review ?? ''), [boardId, object.review])
   const state = useReview(() => {}, session, {
     id: boardId, review: object.review ?? '', readKey: object.review ?? '', reads, headers, shared,
-    priority: active ? 'active' : 'offscreen', active, capture: false,
+    priority: active ? thumbnail ? 'visible' : 'active' : 'offscreen', active, capture: false,
   })
   const { review, access, connection, refresh } = state
   const reportSnapshot = useEffectEvent(() => onSnapshot(object.id, access || connection ? undefined : review))
@@ -67,9 +67,9 @@ function PlayerPreview({ object, boardId, reads, session, active, size, onNaviga
   const available = review?.source_status === 'available' && !access
   const bridge = usePreviewBridge(available ? review?.revision : undefined, [], {
     onReset: () => {}, onBrowse: () => {}, onPick: () => {}, onCapture: () => {}, onObservation: () => {},
-    presentationActive: active,
-    onNavigate: destination => { if (active && available && !connection) onNavigate(destination) },
-    onEscape: () => { if (active) onExit() },
+    presentationActive: active && !thumbnail,
+    onNavigate: destination => { if (!thumbnail && active && available && !connection) onNavigate(destination) },
+    onEscape: () => { if (active && !thumbnail) onExit() },
   })
   const path = available && !bridge.closed ? review?.preview : undefined
   const guestSrc = useGuestPreview(path, bridge.generation)
@@ -81,16 +81,16 @@ function PlayerPreview({ object, boardId, reads, session, active, size, onNaviga
   const width = Math.max(1, object.w)
   const height = Math.max(1, object.h)
   const scale = Math.max(0, Math.min(size.width / width, size.height / height))
-  return <div className="presentation-screen" data-presentation-screen={object.id} hidden={!active} inert={!active}
+  return <div className="presentation-screen" data-presentation-screen={object.id} hidden={!active} inert={!active || thumbnail}
     style={{ width: width * scale, height: height * scale }}>
     <div className="presentation-viewport" style={{ width, height, transform: `scale(${scale})` }}>
       {src && <iframe key={bridge.generation} ref={bridge.frame} onLoad={bridge.loaded} title={title}
-        inert={!active || unavailable || bridge.phase.state !== 'ready'} sandbox="allow-scripts" referrerPolicy="no-referrer"
+        inert={!active || thumbnail || unavailable || bridge.phase.state !== 'ready'} sandbox="allow-scripts" referrerPolicy="no-referrer"
         src={src + (src.includes('?') ? '&' : '?') + 'generation=' + bridge.generation} />}
     </div>
     {(unavailable || bridge.phase.state !== 'ready') && <div className="presentation-preview-status" role="status">
       <span>{unavailable ? 'Preview unavailable' : 'Loading preview…'}</span>
-      {unavailable && <button className={buttonClass} type="button" onClick={() => {
+      {unavailable && !thumbnail && <button className={buttonClass} type="button" onClick={() => {
         void refresh().catch(() => {})
         bridge.reload()
       }}>Retry preview</button>}

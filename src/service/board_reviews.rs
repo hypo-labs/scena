@@ -4,6 +4,7 @@ use crate::store::hosted_access::{ArtifactRole, Tx};
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .route("/api/boards/{board}/reviews/{id}/export", post(export))
         .route("/api/boards/{board}/reviews/{id}/threads", post(create))
         .route(
             "/api/boards/{board}/reviews/{id}/threads/{thread}/replies",
@@ -110,6 +111,28 @@ pub(super) async fn placed_artifact(
     .fetch_one(conn)
     .await?;
     Ok(placed.0)
+}
+
+// Local author capabilities may export only a review placed on their board.
+// Scoped peer credentials never open the original artifact source.
+async fn export(
+    State(app): State<App>,
+    Path((board, id)): Path<(String, String)>,
+    role: Option<Extension<boards::SharedRole>>,
+    headers: HeaderMap,
+) -> Result<Response, StoreError> {
+    if role.is_some() {
+        return Err(StoreError::Forbidden);
+    }
+    let mut tx = Access(role)
+        .write(&app, &board, &id, &headers, false)
+        .await?;
+    let (title, html, digest, size) =
+        crate::store::hosted_access::export(&mut tx, &id, None).await?;
+    tx.commit().await?;
+    let html =
+        crate::store::decode_html(app.store.artifacts().resolve(&digest, html, size).await?)?;
+    Ok(hosted::artifact_download(&title, html))
 }
 
 async fn create(

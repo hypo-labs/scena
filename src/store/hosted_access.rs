@@ -179,6 +179,12 @@ impl Store {
         sqlx::raw_sql(super::boards::SCHEMA)
             .execute(&mut *tx)
             .await?;
+        sqlx::raw_sql(super::boards::SETTINGS_SCHEMA)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::raw_sql(super::boards::SLIDE_SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         super::payload::migrate_sqlite(&mut tx).await?;
         tx.commit().await?;
         Ok(())

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Board, CanvasObject } from '../src/canvas/model'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 const html = '<!doctype html><button onclick="this.textContent = \'Updated\'">Run</button>'
 
@@ -49,7 +49,7 @@ test('anchors marks over live previews and captures the persisted board', async 
 
     const card = await first.boundingBox()
     if (!card) throw Error('Artifact card is hidden')
-    await page.getByRole('button', { name: 'Rectangle', exact: true }).click()
+    await chooseTool(page, 'Rectangle')
     await page.mouse.move(card.x + 75, card.y + 80)
     await page.mouse.down()
     await page.mouse.move(card.x + 170, card.y + 160, { steps: 5 })
@@ -64,7 +64,7 @@ test('anchors marks over live previews and captures the persisted board', async 
     })
     expect(visibleMark).toBe(true)
 
-    await page.getByRole('button', { name: 'Sticky note' }).click()
+    await chooseTool(page, 'Sticky note')
     await page.mouse.click(card.x + 120, card.y + 175)
     const editor = page.getByRole('textbox', { name: 'Edit sticky note' })
     await editor.fill('Check the action')

@@ -568,7 +568,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 6);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())
@@ -636,7 +636,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            4
+            6
         );
     }
     let user = Uuid::new_v4().to_string();
@@ -3385,4 +3385,379 @@ async fn catalog_deletion_checks_target_management_and_cleans_persisted_dependen
         .is_none()
     );
     assert!(f.store.preview(&f.artifact, &f.rev).await.is_err());
+}
+
+#[tokio::test]
+async fn board_background_is_versioned_and_only_editors_can_change_it() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Drawing"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let id = &board.id;
+    let background = |version, color| {
+        serde_json::from_value(json!({"version":version,"background":color})).unwrap()
+    };
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.owner), id, background(1, "red"), None).await,
+        Err(StoreError::Invalid)
+    ));
+    let edit = boards::mutate(&mut tx, Some(&f.owner), id, background(1, "#dccbb8"), None)
+        .await
+        .unwrap();
+    assert_eq!(edit.summary.version, 2);
+    assert_eq!(serde_json::to_value(edit).unwrap()["background"], "#dccbb8");
+    assert!(matches!(
+        boards::mutate(&mut tx, Some(&f.owner), id, background(1, "#102030"), None).await,
+        Err(StoreError::Stale)
+    ));
+    let unchanged = boards::mutate(&mut tx, Some(&f.owner), id, background(2, "#dccbb8"), None)
+        .await
+        .unwrap();
+    assert_eq!(unchanged.summary.version, 2);
+    for role in ["viewer", "commenter", "editor"] {
+        boards::update_grant(
+            &mut tx,
+            &f.owner,
+            id,
+            serde_json::from_value(json!({"user_id":"member","role":role})).unwrap(),
+        )
+        .await
+        .unwrap();
+        let read = boards::snapshot(&mut tx, Some(&f.member), id)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap()["background"], "#dccbb8");
+        let result = boards::mutate(&mut tx, Some(&f.member), id, background(2, ""), None).await;
+        if role == "editor" {
+            let reset = result.unwrap();
+            assert_eq!(reset.summary.version, 3);
+            assert!(
+                serde_json::to_value(reset)
+                    .unwrap()
+                    .get("background")
+                    .is_none()
+            );
+        } else {
+            assert!(matches!(result, Err(StoreError::Forbidden)));
+        }
+    }
+    let imported = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Imported","background":"#112233"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    let retained = boards::snapshot(&mut tx, Some(&f.owner), &imported.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(retained).unwrap()["background"],
+        "#112233"
+    );
+}
+
+#[tokio::test]
+async fn slide_publication_capability_is_read_only_and_revocable() {
+    let f = Fixture::new().await;
+    let http = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let member = cli(&f.store, "member").await;
+    let board: Value = http.post("/api/boards").bearer_auth(&owner).json(&json!({
+        "title":"Private board", "objects":[
+            {"id":"first", "kind":"frame", "x":0,"y":0,"w":640,"h":360,"slide_no_download":true},
+            {"id":"secret", "kind":"frame", "x":700,"y":0,"w":640,"h":360,"slide_skip":true}
+        ]
+    })).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let api = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let manage = format!("{api}/slides");
+    let snapshot: Value = http
+        .get(&api)
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=";
+    let payload = json!({"version":snapshot["version"],"context_key":snapshot["context_key"],"deck":{"slides":[[png]]}});
+    let issue = |auth| {
+        http.post(&manage)
+            .bearer_auth(auth)
+            .header("Origin", "https://app.example.org")
+            .json(&payload)
+    };
+    assert_eq!(
+        http.post(&format!("{api}/access"))
+            .bearer_auth(&owner)
+            .json(&json!({"user_id":"member","role":"editor"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(issue(&member).send().await.unwrap().status(), 403);
+    assert_eq!(
+        http.post(&manage)
+            .bearer_auth(&owner)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    let publication: Value = issue(&owner)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(publication["allow_download"], false);
+    let id = publication["id"].as_str().unwrap();
+    let token = publication["token"].as_str().unwrap();
+    let route = format!("/api/slides/{id}");
+    let link = format!("/slides/{id}");
+    assert_eq!(http.get(&route).send().await.unwrap().status(), 404);
+    assert_eq!(
+        http.get(&route)
+            .header("x-scena-slides", "f".repeat(64))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let page = http.get(&link).send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(
+        page.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors http: https:")
+    );
+    let response = http
+        .get(&route)
+        .header("x-scena-slides", token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"deck":{"slides":[[png]]},"allow_download":false})
+    );
+    assert_eq!(
+        http.get(&api)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        http.post(&api)
+            .header("x-scena-slides", token)
+            .json(&json!({"version":snapshot["version"],"remove":["first"]}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        http.get(&format!("/api/reviews/{}", f.id))
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    let replacement: Value = issue(&owner)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_ne!(publication["id"], replacement["id"]);
+    assert_eq!(
+        http.get(&route)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    let route = format!("/api/slides/{}", replacement["id"].as_str().unwrap());
+    let token = replacement["token"].as_str().unwrap();
+    drop(http);
+    let http = Http::start(&f).await;
+    assert_eq!(
+        http.get(&route)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let revoke = |auth| {
+        http.client
+            .delete(format!("{}{manage}", http.base))
+            .header("Host", "app.example.org")
+            .header("Origin", "https://app.example.org")
+            .bearer_auth(auth)
+    };
+    assert_eq!(revoke(&member).send().await.unwrap().status(), 403);
+    assert_eq!(revoke(&owner).send().await.unwrap().status(), 204);
+    assert_eq!(
+        http.get(&route)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+}
+
+#[tokio::test]
+async fn slide_publication_requires_management_of_included_reviews() {
+    let f = Fixture::new().await;
+    crate::store::hosted_publication::install(f.store.pool())
+        .await
+        .unwrap();
+    let http = Http::start(&f).await;
+    let member = cli(&f.store, "member").await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let artifact = |frame: &str| json!({"id":"artifact","kind":"artifact","review":f.id,"frame":frame,"x":10,"y":10,"w":400,"h":300});
+    let board: Value = http.post("/api/boards").bearer_auth(&member).json(&json!({
+        "title":"Slide review grants", "objects":[
+            {"id":"included","kind":"frame","x":0,"y":0,"w":640,"h":360},
+            {"id":"skipped","kind":"frame","x":800,"y":0,"w":640,"h":360,"slide_skip":true},
+            {"id":"template","kind":"frame","x":1600,"y":0,"w":640,"h":360,"slide_template":true},
+            artifact("included")
+        ]
+    })).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let api = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let publication = format!("{api}/slides");
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=";
+    let mut final_publication = Value::Null;
+    for (frame, expected) in [
+        ("included", 403),
+        ("skipped", 200),
+        ("template", 200),
+        ("included", 200),
+    ] {
+        let snapshot: Value = http
+            .get(&api)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(snapshot["manage_access"], true);
+        let moved: Value = http
+            .post(&api)
+            .bearer_auth(&member)
+            .json(&json!({"version":snapshot["version"],"put":[artifact(frame)]}))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if frame == "included" && expected == 200 {
+            let mut tx = f.store.access_tx().await.unwrap();
+            grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, true)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+        let response = http.post(&publication).bearer_auth(&member).header("Origin","https://app.example.org")
+            .json(&json!({"version":moved["version"],"context_key":moved["context_key"],"deck":{"slides":[[png]]}})).send().await.unwrap();
+        assert_eq!(response.status().as_u16(), expected, "{frame}");
+        if expected == 200 {
+            final_publication = response.json().await.unwrap();
+        }
+    }
+    // Removing the drawing placement cannot remove the captured review's
+    // dependency. Deleting that review must revoke its published pixels.
+    let snapshot: Value = http
+        .get(&api)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    http.post(&api)
+        .bearer_auth(&member)
+        .json(&json!({"version":snapshot["version"],"remove":["artifact"]}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let path = format!("/api/slides/{}", final_publication["id"].as_str().unwrap());
+    let token = final_publication["token"].as_str().unwrap();
+    assert_eq!(
+        http.get(&path)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let owner = cli(&f.store, "owner").await;
+    let deletion = http
+        .post(&format!("/api/reviews/{}/delete", f.id))
+        .bearer_auth(&owner)
+        .send()
+        .await
+        .unwrap();
+    let status = deletion.status();
+    assert_eq!(status, 204, "{}", deletion.text().await.unwrap());
+    assert_eq!(
+        http.get(&path)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
 }

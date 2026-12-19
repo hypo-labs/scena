@@ -129,6 +129,15 @@ async fn admit(
         if path.starts_with("/assets/") {
             return protect(next.run(req).await);
         }
+        let slide = path.strip_prefix("/slides/").or_else(|| {
+            path.strip_prefix("/api/slides/")
+                .map(|path| path.strip_suffix("/status").unwrap_or(path))
+        });
+        if slide.is_some_and(|id| Uuid::parse_str(id).is_ok()) {
+            req.extensions_mut()
+                .insert(boards::ScopedPublicationBoard(id.clone()));
+            return protect(next.run(req).await);
+        }
     }
     let api = format!("/api/boards/{id}");
     let credential_role = [

@@ -119,6 +119,10 @@ Center sign-in and administrator forms between the two ribbons. Use the full Sce
 
 Center the expanded desktop toolbar 20 px from the bottom. Place the 342 px panel 22 px from the right and 84 px from the bottom. Allow space for safe-area insets and scroll long conversations inside the panel.
 
+Canvas editing uses a compact dock with Select, Pan, remembered tool families, Insert and Comment. Group drawing, shapes, connectors and text as split buttons on wide pointer layouts. On touch layouts, each family opens one chooser. Use 44 px touch targets. Fit the six primary controls into a 320 px phone viewport and place the remaining actions in Insert and More tools. Open a bottom sheet with an expandable height on phones. Use anchored popovers on larger screens. Keep the selected tool visible after dismissal and restore focus to the trigger.
+
+Put object properties in Style and Arrange inspectors. Show controls that apply to the current selection, including mixed values. Keep the inspector clear of the dock. Make every command searchable and associate it with the relevant permission and shortcut. Keep navigation, zoom and undo available through the view controls or More tools. Remember device preferences independently of board content.
+
 Use one centered bottom toolbar for Canvas presentations. Show the current screen title and route position in the screen menu trigger, between the navigation arrows. Keep space for the toolbar while it is visible. Fullscreen and Hide controls maximize the artifact area. The 48 × 44 px chevron target brings the toolbar back.
 
 At 850 px or less, keep the artifact edge to edge. Open the modal at 80% of the available viewport height, with 14 px top corners and a dimmed backdrop. Let the reviewer expand it. Fit it to the visible viewport when the software keyboard opens. Use the same drawer in short, coarse-pointer layouts.

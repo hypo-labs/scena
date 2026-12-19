@@ -1,6 +1,7 @@
 mod board_reviews;
 mod board_share;
 mod boards;
+mod canvas_embed;
 mod guest;
 mod hosted;
 pub(crate) mod hosted_access;
@@ -129,7 +130,7 @@ impl TailnetLink {
 }
 
 type App = Arc<Service>;
-const SHELL_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const SHELL_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const PREVIEW_POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
 const BRIDGE: &str = include_str!("preview-bridge.html");
 
@@ -1238,6 +1239,7 @@ fn review_routes() -> Router<App> {
         .route("/assets/{name}", get(asset))
         .route("/api/reviews/{id}", get(review))
         .route("/api/reviews/{id}/events", get(events))
+        .route("/preview/embed-provider", get(canvas_embed::page))
         .route("/preview/{artifact}/{revision}", get(preview))
         .route("/api/reviews/{id}/observations/{request}", post(observed))
         .route("/api/reviews/{id}/threads", post(create))

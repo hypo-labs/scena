@@ -205,7 +205,7 @@ h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
         path: &str,
         input: Option<serde_json::Value>,
     ) -> Result<(axum::http::StatusCode, Vec<u8>)> {
-        timeout(Duration::from_secs(15), async {
+        timeout(Duration::from_secs(30), async {
             let mut tx = self.verified_connection().await?;
             let request = Request::builder()
                 .method(method)
@@ -220,7 +220,7 @@ h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
             };
             let response = tx.send_request(request).await?;
             let status = response.status();
-            let bytes = Limited::new(response.into_body(), 32 * 1024 * 1024)
+            let bytes = Limited::new(response.into_body(), 64 * 1024 * 1024)
                 .collect()
                 .await
                 .map_err(|error| anyhow::anyhow!("{error}"))?

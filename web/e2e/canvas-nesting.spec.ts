@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Board } from '../src/canvas/model'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 test('places a canvas, edits the cover and keeps comments on the parent', async ({ page, request }) => {
   await withBoard(request, async (origin, parent) => {
@@ -28,6 +28,7 @@ test('places a canvas, edits the cover and keeps comments on the parent', async 
     await expect(page).toHaveURL(origin + '/boards/' + child)
     expect(page.context().pages()).toHaveLength(1)
     await page.locator('article[data-object="layout1"]').click()
+    await page.getByRole('button', { name: 'Style', exact: true }).click()
     await page.getByRole('button', { name: 'Set as canvas cover' }).click()
     await expect.poll(async () => (await read(child)).objects[1]?.cover).toBe(true)
     await page.getByRole('button', { name: 'Back to Canvas QA' }).click()
@@ -92,7 +93,7 @@ test('keeps marks attached when a canvas moves and skips tiny covers', async ({ 
     await expect(page.getByText('Detail', { exact: true })).toBeVisible()
     const item = page.locator('[data-object="detail"]')
     const box = (await item.boundingBox())!
-    await page.getByRole('button', { name: 'Rectangle', exact: true }).click()
+    await chooseTool(page, 'Rectangle')
     const drag = async (x: number, y: number, dx: number, dy: number) => {
       await page.mouse.move(box.x + x, box.y + y)
       await page.mouse.down()

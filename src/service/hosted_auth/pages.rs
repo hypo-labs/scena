@@ -19,9 +19,10 @@ pub(super) fn page(
 ) -> Html<String> {
     let stylesheet = include_str!("../../../web/dist/index.html")
         .lines()
-        .find(|line| line.trim_start().starts_with("<link rel=\"stylesheet\""))
-        .unwrap_or_default();
-    render(stylesheet, heading, emphasis, description, content)
+        .filter(|line| line.trim_start().starts_with("<link rel=\"stylesheet\""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    render(&stylesheet, heading, emphasis, description, content)
 }
 
 fn render(
