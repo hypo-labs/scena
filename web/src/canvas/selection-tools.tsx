@@ -1,6 +1,7 @@
+import { Popover } from '@base-ui/react/popover'
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, PaintBucket,
-  ChevronDown, SquareDashed, Star } from 'lucide-react'
+  ChevronDown, SquareDashed, Star, BookOpenText } from 'lucide-react'
 import { buttonClass } from '../ui/review-controls'
 import { movingObjects } from './structure'
 import { visibleBounds } from './geometry'
@@ -13,6 +14,25 @@ const axes = [
   ['x', 1, 'Align right', AlignHorizontalJustifyEnd], ['y', 0, 'Align top', AlignVerticalJustifyStart],
   ['y', .5, 'Align centers vertically', AlignVerticalJustifyCenter], ['y', 1, 'Align bottom', AlignVerticalJustifyEnd],
 ] as const
+
+export function ShapeLabelReader({ labels }: { labels: CanvasObject[] }) {
+  const trigger = labels.length === 1 ? 'Read label' : 'Read labels'
+  return <Popover.Root>
+    <Popover.Trigger className={buttonClass} aria-label={trigger} title={trigger}>
+      <BookOpenText aria-hidden="true" />
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Positioner data-ui sideOffset={6} className="z-20">
+        <Popover.Popup role="dialog" aria-label={labels.length === 1 ? 'Shape label' : 'Shape labels'}
+          className="w-[min(20rem,calc(100vw-16px))] rounded-surface border border-solid border-border bg-panel text-sm text-ink shadow-lift">
+          <div tabIndex={0} className="grid max-h-[min(60dvh,28rem)] gap-3 overflow-y-auto overscroll-contain p-3 select-text">
+            {labels.map(label => <p key={label.id} className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{label.text}</p>)}
+          </div>
+        </Popover.Popup>
+      </Popover.Positioner>
+    </Popover.Portal>
+  </Popover.Root>
+}
 
 export function SelectionTools({ ids, objects, update, coverLocked }: {
   coverLocked?: boolean

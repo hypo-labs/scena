@@ -278,13 +278,15 @@ plain text labels up to 120 characters. Omit `labels` when targeting Scena
 v0.11.0, which accepts only `formId` and `values`.
 
 Scena saves the approved request in the tab's session storage before sending.
-Open the same review with the same account or private link to resume it.
+Open the same review in that tab with the same session and submission grant to resume it.
 If storage fails, free space and try again or cancel. If the receipt gets
 lost, choose **Retry response**. Reloading the tab restores the prompt.
 A failed retry keeps the same attempt. Select **Close** or press Escape to
 hide the panel. Select **Resume response** to reopen it. **Discard retry** clears it and
 returns `{ status: 'unknown' }` to the original preview if it's still open.
-Check the queue before starting a new attempt if you discard the retry or close the tab.
+Check the queue before starting a new attempt if you discard the retry, close
+the tab, sign in again, or change your submission access. The previous request
+may already be in the queue.
 
 ### Submission API
 

@@ -998,6 +998,78 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
     );
 }
 #[tokio::test]
+async fn sqlite_authenticated_upgrade_initializes_connections_for_existing_reviews() {
+    let mut f = Fixture::new().await;
+    if !matches!(&f.database, Database::Sqlite(_)) {
+        return;
+    }
+    // The protected volume predates optional external connections. Opening it
+    // must initialize the schema without requiring a new artifact or grant.
+    sqlx::query("DROP TABLE preview_connections")
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        f.store.pool().close().await;
+        f.store = f.database.open().await;
+        f.store.init_access().await.unwrap();
+    }
+    crate::store::hosted_publication::install(f.store.pool())
+        .await
+        .unwrap();
+    let h = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let api = format!("/api/reviews/{}", f.id);
+    let read = || h.get(&api).bearer_auth(&owner);
+    let snapshot: Value = read()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(snapshot["revision"], f.rev);
+    assert!(snapshot["connect"].is_null());
+    let published: Value = h
+        .post("/api/publish")
+        .bearer_auth(&owner)
+        .json(&json!({"html":"<!doctype html><p>Updated contents</p>","review":f.id}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(published["review_id"], f.id);
+    assert_ne!(published["revision"], f.rev);
+    let updated: Value = read()
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(updated["revision"], published["revision"]);
+    assert!(updated["connect"].is_null());
+    assert_eq!(
+        h.post(&format!("{api}/delete"))
+            .bearer_auth(&owner)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(read().send().await.unwrap().status(), 404);
+}
+
+#[tokio::test]
 async fn authenticated_connect_tickets_bind_revision_reader_and_grant() {
     let f = Fixture::new().await;
     let h = Http::start(&f).await;

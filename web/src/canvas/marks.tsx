@@ -70,9 +70,11 @@ export function MarkLayer({ objects, byId, draft, moving, staleRevision }: {
       </clipPath>)}</defs>
     {marks.map(object => {
       const frame = !moving?.has(object.id) && clippingFrame(object, byId)
-      return <g key={object.id} role="graphics-symbol" aria-label={object.kind}
+      const label = shapeLabel(object) && object.text
+      const title = [label, staleRevision(object) && 'Created on an earlier artifact revision'].filter(Boolean).join('\n')
+      return <g key={object.id} role="graphics-symbol" aria-label={label ? `${object.kind}, ${label}` : object.kind}
         data-object={object.id} data-kind={object.kind} clipPath={frame ? `url(#${clipId}-${frame.id})` : undefined}>
-        {staleRevision(object) && <title>Created on an earlier artifact revision</title>}
+        {title && <title>{title}</title>}
         <Mark object={object} objects={byId} />
       </g>
     })}
@@ -84,7 +86,7 @@ export function ResizeHandle() {
   return <span className="canvas-resize" data-resize aria-hidden="true" />
 }
 
-const shapeInsets: Partial<Record<CanvasObject['kind'], number>> = { rect: .9, ellipse: .7, diamond: .5 }
+const shapeInsets: Partial<Record<CanvasObject['kind'], number>> = { rect: 1, ellipse: .7, diamond: .5 }
 
 function contentHeight(element: HTMLTextAreaElement) {
   const previous = element.style.height
@@ -173,6 +175,61 @@ export function shapeHeight(object: CanvasObject, content: number) {
   return (content + 16) / (shapeInsets[object.kind] ?? 1)
 }
 
+// Older or manually resized shapes may have less room than their text needs.
+// Fit their display font without changing the chosen font or persisted geometry.
+function fitLabel(element: HTMLDivElement) {
+  element.style.fontSize = ''
+  element.style.removeProperty('--label-lines')
+  element.style.removeProperty('--label-marker-size')
+  delete element.dataset.overflow
+  const fits = () => element.scrollHeight <= element.clientHeight && element.scrollWidth <= element.clientWidth
+  if (fits()) return
+
+  const chosen = parseFloat(getComputedStyle(element).fontSize)
+  const minimum = Math.min(12, chosen)
+  element.style.fontSize = minimum + 'px'
+  if (fits()) {
+    // A bounded search minimizes layout reads, even for a very large font.
+    let low = minimum
+    let high = chosen
+    while (high - low > .5) {
+      const middle = (low + high) / 2
+      element.style.fontSize = middle + 'px'
+      if (fits()) low = middle
+      else high = middle
+    }
+    element.style.fontSize = low + 'px'
+    return
+  }
+
+  const lineHeight = parseFloat(getComputedStyle(element).lineHeight)
+  const lines = Math.floor(element.clientHeight / lineHeight)
+  if (lines > 0 && element.clientWidth >= minimum) {
+    element.style.setProperty('--label-lines', String(lines))
+    element.dataset.overflow = 'clamped'
+  } else {
+    element.style.setProperty('--label-marker-size', Math.min(minimum, element.clientHeight, element.clientWidth) + 'px')
+    element.style.fontSize = '0px'
+    element.dataset.overflow = 'marker'
+  }
+}
+
+function ShapeLabelText({ text, width, height, inset, fontSize }: {
+  text: string, width: number, height: number, inset: number, fontSize?: number
+}) {
+  const field = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const element = field.current!
+    fitLabel(element)
+    let active = true
+    if (document.fonts.status === 'loading') {
+      void document.fonts.ready.then(() => { if (active) fitLabel(element) })
+    }
+    return () => { active = false }
+  }, [text, width, height, inset, fontSize])
+  return <div ref={field}>{text}</div>
+}
+
 export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel, onHeight }: {
   object: CanvasObject
   bounds: Bounds
@@ -183,12 +240,15 @@ export function ShapeLabel({ object, bounds, editing, clipPath, onSave, onCancel
   onHeight?: (height: number) => void
 }) {
   if (!editing && !object.text) return null
+  const inset = shapeInsets[object.kind] ?? 1
+  const padding = inset < 1 ? `${bounds.h * (1 - inset) / 2}px ${bounds.w * (1 - inset) / 2}px` : undefined
   return <div className="canvas-shape-label" data-kind={object.kind} data-editing={editing || undefined}
-    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath,
+    style={{ left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, clipPath, padding,
       ...object.font_size && { '--object-font-size': object.font_size + 'px' },
       color: object.color ? markColor(object.color) : undefined }}>
     {editing ? <TextEditor fit label="Edit shape label" initial={object.text}
-      onSave={onSave} onCancel={onCancel} onHeight={onHeight} /> : <div>{object.text}</div>}
+      onSave={onSave} onCancel={onCancel} onHeight={onHeight} /> :
+      <ShapeLabelText text={object.text ?? ''} width={bounds.w} height={bounds.h} inset={inset} fontSize={object.font_size} />}
   </div>
 }
 
