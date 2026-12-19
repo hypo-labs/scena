@@ -1,0 +1,8 @@
+.canvas-web-embed { border: 1px solid var(--margin-border); background: var(--margin-panel); border-radius: 9px; color: var(--margin-ink); }
+.canvas-embed-placeholder { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: 8px; overflow: hidden; padding: 12px; }
+.canvas-embed-placeholder svg { width: 30px; height: 30px; color: var(--margin-muted); }
+.canvas-embed-placeholder strong { font-size: 1rem; }
+.canvas-embed-placeholder span { color: var(--margin-muted); font-size: .75rem; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-web-embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: inherit; }
+.canvas-embed-controls { position: absolute; right: 6px; top: 6px; display: flex; background: var(--margin-panel); border: 1px solid var(--margin-border); border-radius: 9px; scale: var(--canvas-counter-zoom, 1); transform-origin: top right; }
+.canvas-embed-controls a { display: inline-flex; align-items: center; justify-content: center; }
