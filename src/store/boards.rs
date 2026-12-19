@@ -44,6 +44,44 @@ pub(crate) struct Snapshot {
     pub(crate) screenshots: Vec<String>,
 }
 
+impl Snapshot {
+    // Match frame playback's parent traversal. Published frames exclude
+    // skipped slides, templates, nested canvases and discussion pins.
+    pub(crate) fn published_reviews(&self) -> HashSet<&str> {
+        let objects: HashMap<_, _> = self
+            .objects
+            .iter()
+            .filter(|object| !matches!(object.kind, Kind::Canvas | Kind::Thread))
+            .map(|object| (object.id.as_str(), object))
+            .collect();
+        let mut reviews = HashSet::new();
+        for object in objects.values() {
+            let Some(review) = object.review.as_deref() else {
+                continue;
+            };
+            let mut parent = object.anchor.as_deref().or(object.frame.as_deref());
+            let mut visited = HashSet::new();
+            while let Some(id) = parent {
+                if !visited.insert(id) {
+                    break;
+                }
+                let Some(container) = objects.get(id) else {
+                    break;
+                };
+                if container.kind == Kind::Frame {
+                    if container.slide_template != Some(true) && container.slide_skip != Some(true)
+                    {
+                        reviews.insert(review);
+                    }
+                    break;
+                }
+                parent = container.anchor.as_deref().or(container.frame.as_deref());
+            }
+        }
+        reviews
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Create {

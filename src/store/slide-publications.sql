@@ -6,3 +6,10 @@ CREATE TABLE IF NOT EXISTS slide_publications (
     allow_download BIGINT NOT NULL,
     deck TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS slide_publication_reviews (
+    publication_id TEXT NOT NULL REFERENCES slide_publications(id) ON DELETE CASCADE,
+    review_id TEXT NOT NULL REFERENCES registrations(review) ON DELETE CASCADE,
+    PRIMARY KEY (publication_id, review_id)
+);
+CREATE INDEX IF NOT EXISTS slide_publication_review_dependencies ON slide_publication_reviews(review_id);

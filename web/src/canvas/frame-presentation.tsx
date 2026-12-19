@@ -415,6 +415,7 @@ export function FramePresentation(props: Props) {
       controller.signal.throwIfAborted()
       const response = await publicationRequest(board.id, session, 'POST', { version: snapshot.version, context_key: snapshot.context_key, deck: { slides: deck } }, controller.signal)
       if (response.status === 409) throw Error('The canvas changed during capture. Publish the updated presentation again.')
+      if (response.status === 403) throw Error('Publishing requires management access to the canvas and every included HTML review.')
       if (!response.ok) throw Error('Could not publish the presentation. Check its size and your access.')
       const result = await response.json() as IssuedPublication
       setShareLink(result.origin + '/slides/' + result.id + '#' + result.token)

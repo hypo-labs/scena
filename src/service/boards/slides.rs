@@ -119,6 +119,21 @@ async fn publish(
     if snapshot.summary.version != input.version || snapshot.context_key != input.context_key {
         return Err(StoreError::Stale.into());
     }
+    let reviews = snapshot.published_reviews();
+    if let Some(principal) = client.0.as_ref() {
+        // Publishing pixels grants anonymous access outside the review's
+        // normal permissions. Each included review needs its own management
+        // grant, even when the caller manages the containing board.
+        for review in &reviews {
+            crate::store::hosted_access::authorize(
+                &mut tx,
+                principal,
+                review,
+                crate::store::hosted_access::Action::Manage,
+            )
+            .await?;
+        }
+    }
     let frames = snapshot
         .objects
         .iter()
@@ -155,12 +170,23 @@ async fn publish(
     }
     let publication = Uuid::new_v4().to_string();
     let token = secret();
-    sqlx::query("DELETE FROM slide_publications WHERE expires_at <= unixepoch()")
+    sqlx::query("DELETE FROM slide_publications WHERE expires_at <= unixepoch() OR board_id=$1")
+        .bind(&id)
         .execute(&mut *tx)
         .await
         .map_err(StoreError::from)?;
-    let expires: i64 = sqlx::query_scalar("INSERT INTO slide_publications(board_id,id,digest,expires_at,allow_download,deck) VALUES($1,$2,$3,unixepoch()+2592000,$4,$5) ON CONFLICT(board_id) DO UPDATE SET id=excluded.id,digest=excluded.digest,expires_at=excluded.expires_at,allow_download=excluded.allow_download,deck=excluded.deck RETURNING expires_at")
+    let expires: i64 = sqlx::query_scalar("INSERT INTO slide_publications(board_id,id,digest,expires_at,allow_download,deck) VALUES($1,$2,$3,unixepoch()+2592000,$4,$5) RETURNING expires_at")
         .bind(&id).bind(&publication).bind(digest(&token)).bind(i64::from(allow)).bind(deck).fetch_one(&mut *tx).await.map_err(StoreError::from)?;
+    for review in reviews {
+        sqlx::query(
+            "INSERT INTO slide_publication_reviews(publication_id,review_id) VALUES($1,$2)",
+        )
+        .bind(&publication)
+        .bind(review)
+        .execute(&mut *tx)
+        .await
+        .map_err(StoreError::from)?;
+    }
     tx.commit().await.map_err(StoreError::from)?;
     // Reuse an explicitly exposed local board listener for remote playback.
     // Read the listener registry after committing to preserve lock order.

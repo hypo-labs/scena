@@ -3639,3 +3639,123 @@ async fn slide_publication_capability_is_read_only_and_revocable() {
         404
     );
 }
+
+#[tokio::test]
+async fn slide_publication_requires_management_of_included_reviews() {
+    let f = Fixture::new().await;
+    let http = Http::start(&f).await;
+    let member = cli(&f.store, "member").await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let artifact = |frame: &str| json!({"id":"artifact","kind":"artifact","review":f.id,"frame":frame,"x":10,"y":10,"w":400,"h":300});
+    let board: Value = http.post("/api/boards").bearer_auth(&member).json(&json!({
+        "title":"Slide review grants", "objects":[
+            {"id":"included","kind":"frame","x":0,"y":0,"w":640,"h":360},
+            {"id":"skipped","kind":"frame","x":800,"y":0,"w":640,"h":360,"slide_skip":true},
+            {"id":"template","kind":"frame","x":1600,"y":0,"w":640,"h":360,"slide_template":true},
+            artifact("included")
+        ]
+    })).send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let api = format!("/api/boards/{}", board["id"].as_str().unwrap());
+    let publication = format!("{api}/slides");
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a2ioAAAAASUVORK5CYII=";
+    let mut final_publication = Value::Null;
+    for (frame, expected) in [
+        ("included", 403),
+        ("skipped", 200),
+        ("template", 200),
+        ("included", 200),
+    ] {
+        let snapshot: Value = http
+            .get(&api)
+            .bearer_auth(&member)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(snapshot["manage_access"], true);
+        let moved: Value = http
+            .post(&api)
+            .bearer_auth(&member)
+            .json(&json!({"version":snapshot["version"],"put":[artifact(frame)]}))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        if frame == "included" && expected == 200 {
+            let mut tx = f.store.access_tx().await.unwrap();
+            grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, true)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+        let response = http.post(&publication).bearer_auth(&member).header("Origin","https://app.example.org")
+            .json(&json!({"version":moved["version"],"context_key":moved["context_key"],"deck":{"slides":[[png]]}})).send().await.unwrap();
+        assert_eq!(response.status().as_u16(), expected, "{frame}");
+        if expected == 200 {
+            final_publication = response.json().await.unwrap();
+        }
+    }
+    // Removing the drawing placement cannot remove the captured review's
+    // dependency. Deleting that review must revoke its published pixels.
+    let snapshot: Value = http
+        .get(&api)
+        .bearer_auth(&member)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    http.post(&api)
+        .bearer_auth(&member)
+        .json(&json!({"version":snapshot["version"],"remove":["artifact"]}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let path = format!("/api/slides/{}", final_publication["id"].as_str().unwrap());
+    let token = final_publication["token"].as_str().unwrap();
+    assert_eq!(
+        http.get(&path)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let owner = cli(&f.store, "owner").await;
+    assert_eq!(
+        http.post(&format!("/api/reviews/{}/delete", f.id))
+            .bearer_auth(&owner)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        204
+    );
+    assert_eq!(
+        http.get(&path)
+            .header("x-scena-slides", token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+}
