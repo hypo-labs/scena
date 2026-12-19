@@ -20,6 +20,7 @@ import './frame-presentation.css'
 
 type Props = {
   board: Board
+  saving: boolean
   initial: string
   reads: BoardReviewSync<Snapshot>
   session?: Session
@@ -58,7 +59,7 @@ function useNotes(key: string) {
 }
 
 export function FramePresentation(props: Props) {
-  const { board, initial, reads, session, onExit, onSnapshot, onUpdate, onPlayback, onReaction, participants, presenceId, initialFollow, onJoin, onHand, onLaser } = props
+  const { board, saving, initial, reads, session, onExit, onSnapshot, onUpdate, onPlayback, onReaction, participants, presenceId, initialFollow, onJoin, onHand, onLaser } = props
   const editor = board.role === 'editor'
   const allSlides = orderedSlides(board.objects, true)
   const slides = orderedSlides(board.objects)
@@ -368,7 +369,7 @@ export function FramePresentation(props: Props) {
   }
 
   async function publishDeck() {
-    if (!published.allowed || exporting || publishing) return
+    if (!published.allowed || saving || exporting || publishing) return
     // Publish only the explicitly rendered deck. Nested boards and discussions
     // must never contribute pixels, metadata, or live content to the snapshot.
     const snapshot = { ...board, objects: board.objects.filter(item => item.kind !== 'canvas' && item.kind !== 'thread') }
@@ -578,8 +579,9 @@ export function FramePresentation(props: Props) {
               </div>}
               {published.allowed && <div className="frame-pair">
                 <p>Publish a read-only snapshot of included slides. Live HTML requires tab capture. Web embeds appear as provider cards. The link expires after 30 days.</p>
+                {saving && <p role="status">Wait for canvas changes to save before publishing.</p>}
                 {published.publication && <p>Published snapshot active. Publishing again revokes the previous link.</p>}
-                <button className={buttonClass} disabled={!slides.length || !!exporting || !!publishing || printing} onClick={() => void publishDeck()}>{published.publication ? 'Replace published slides' : 'Publish slide link'}</button>
+                <button className={buttonClass} disabled={saving || !slides.length || !!exporting || !!publishing || printing} onClick={() => void publishDeck()}>{published.publication ? 'Replace published slides' : 'Publish slide link'}</button>
                 {published.publication && <button className={buttonClass} disabled={!!publishing} onClick={() => {
                   void published.revoke().then(() => setShareLink('')).catch(error => setExportError(error.message))
                 }}>Revoke slide link</button>}

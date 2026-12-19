@@ -220,13 +220,25 @@ test('publishes a separate, revocable slide-only snapshot with a download prefer
     const api = origin + '/api/boards/' + board.id
     const hidden: CanvasObject = { id: 'skipped-private-slide', kind: 'frame', x: 1480, y: 0, w: 640, h: 360, slide_skip: true, text: 'Private slide' }
     expect((await request.post(api, { data: { version: board.version,
-      put: [{ ...first, slide_no_download: true }, second, hidden, ...content,
+      put: [first, second, hidden, ...content,
         { id: 'private-thread', kind: 'thread', x: 4, y: 4, w: 24, h: 24, messages: [{ name: 'Owner', text: 'private comment' }] }] } })).ok()).toBeTruthy()
     await page.setViewportSize({ width: 1200, height: 800 })
     await page.goto(origin + '/boards/' + board.id)
     await page.getByRole('button', { name: 'Present', exact: true }).click()
     const player = page.getByRole('dialog', { name: 'Frame presentation' })
     await player.getByText('More', { exact: true }).click()
+    let releaseWrite!: () => void
+    const delayedWrite = new Promise<void>(resolve => { releaseWrite = resolve })
+    await page.route(api, async route => {
+      if (route.request().method() === 'POST') await delayedWrite
+      return route.continue()
+    })
+    try {
+      await player.getByLabel('Allow viewers to export').uncheck()
+      await expect(player.getByRole('button', { name: 'Publish slide link' })).toBeDisabled()
+    } finally { releaseWrite() }
+    await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects.some(item => item.slide_no_download)).toBe(true)
+    await expect(player.getByRole('button', { name: 'Publish slide link' })).toBeEnabled()
     await player.getByRole('button', { name: 'Publish slide link' }).click()
     const link = player.getByLabel('Read-only slide link')
     await expect(link).toBeVisible({ timeout: 30_000 })

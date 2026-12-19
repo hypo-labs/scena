@@ -1410,7 +1410,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {canComment && !focused && !smallHeader && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
           aria-expanded={!!(areaPicker || area)} onClick={event => controls.run('commentArea', event.currentTarget)}><MessageSquarePlus /></button>}
         {!shared && !focused && !compactHeader && board && (!session || board.manage_access) && <ResourceMenu
-          resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options"><PublishedSlidesAccess board={board} session={session} /></ResourceMenu>}
+          resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options">{!viewOnly && <PublishedSlidesAccess board={board} session={session} />}</ResourceMenu>}
         {!focused && compactHeader && <Menu.Root>
           <Menu.Trigger ref={optionsButton} className={buttonClass + ' grid place-items-center'} aria-label="Canvas options" title="Canvas options">
             <Ellipsis aria-hidden="true" />
@@ -1419,7 +1419,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
             <Menu.Popup className={menuPopup}>
               {canComment && smallHeader && <Menu.Item className={menuItem + ' gap-2'} onClick={() => controls.run('commentArea', optionsButton.current ?? undefined)}><MessageSquarePlus size={16} />Comment area</Menu.Item>}
               <ThemeOptions />
-              {board && <PublishedSlidesAccess board={board} session={session} />}
+              {board && !viewOnly && <PublishedSlidesAccess board={board} session={session} />}
               {!shared && board && (!session || board.manage_access) && <DeleteResourceItem kind="canvas" onClick={() => setDeleting({ kind: 'canvas', id, title: board.title })} />}
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
@@ -1823,7 +1823,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     </>}
     {pairing && board && <PresentationRemote board={board} people={collaborators} pairing={pairing} send={sendRemoteCommand} close={() => setPairing(undefined)} />}
     {presentation && board && (framePresentation
-      ? <FramePresentation board={viewOnly ? { ...board, role: 'viewer' } : board} initial={presentation} reads={reviewReads} session={session}
+      ? <FramePresentation board={viewOnly ? { ...board, role: 'viewer' } : board} initial={presentation} reads={reviewReads} session={session} saving={sync.pending}
         presenceId={sync.presenceId} participants={collaborators} onUpdate={put => { if (canEdit) sync.update(put) }} initialFollow={followPresenter}
         onJoin={requestJoin} onHand={raiseHand} onLaser={updateLaser} onPlayback={updatePlayback} onReaction={updateReaction}
         onExit={exitPresentation} onSnapshot={onSnapshot} />

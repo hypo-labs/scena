@@ -9,7 +9,7 @@ import { menuItem } from '../ui/menu'
 type Publication = { id: string, expires_at: number, allow_download: boolean }
 export type IssuedPublication = Publication & { token: string, origin: string }
 export function mayPublishSlides(board: Board, session?: Session) {
-  return !shared && (session ? board.manage_access === true : !local || board.local_author === true)
+  return !shared && board.role === 'editor' && (session ? board.manage_access === true : !local || board.local_author === true)
 }
 export function publicationRequest(board: string, session?: Session, method = 'GET', payload?: object, signal?: AbortSignal) {
   return fetch('/api/boards/' + board + '/slides', {
