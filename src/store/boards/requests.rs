@@ -758,6 +758,7 @@ fn discussion_thread(
         text: None,
         created_at: None,
         points: None,
+        fixed_segments: None,
         color: None,
         filled: None,
         dashed: None,
@@ -1246,8 +1247,17 @@ fn elbow_route(
     waypoints[0] = stub(first, from);
     *waypoints.last_mut().unwrap() = stub(last, to);
     let mut result = vec![first];
-    for pair in waypoints.windows(2) {
-        result.extend(elbow_between(pair[0], pair[1], &obstacles));
+    for (index, pair) in waypoints.windows(2).enumerate() {
+        if item
+            .fixed_segments
+            .as_ref()
+            .is_some_and(|segments| segments.contains(&index))
+            && ((pair[0].0 - pair[1].0).abs() < 1e-7 || (pair[0].1 - pair[1].1).abs() < 1e-7)
+        {
+            result.extend_from_slice(pair);
+        } else {
+            result.extend(elbow_between(pair[0], pair[1], &obstacles));
+        }
     }
     result.push(last);
     result.dedup();
@@ -1760,6 +1770,44 @@ pub(crate) async fn pending(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capture_retains_manually_fixed_elbow_segments() {
+        let arrow: Object = serde_json::from_value(serde_json::json!({
+            "id":"arrow","kind":"arrow","x":0,"y":0,"w":200,"h":10,
+            "points":[[0,0],[40,10],[160,10],[200,0]],
+            "fixed_segments":[1],"style":{"route":"elbow"}
+        }))
+        .unwrap();
+        let obstacle: Object = serde_json::from_value(serde_json::json!({
+            "id":"obstacle","kind":"rect","x":75,"y":-10,"w":50,"h":40
+        }))
+        .unwrap();
+        let map = HashMap::from([("arrow", &arrow), ("obstacle", &obstacle)]);
+        let (from, to) = edge_targets(&arrow, &map);
+        let points = line_vertices(&arrow, &map, from, to);
+        let route = elbow_route(&points, &arrow, from, to, &map);
+        assert!(
+            route
+                .windows(2)
+                .any(|pair| pair == [(40.0, 10.0), (160.0, 10.0)])
+        );
+        assert_eq!(
+            bounds(&arrow, &map),
+            Region {
+                x: 0.0,
+                y: 0.0,
+                w: 200.0,
+                h: 10.0
+            }
+        );
+        assert!(arrow.valid());
+        let mut invalid = arrow.clone();
+        invalid.fixed_segments = Some(vec![0]);
+        assert!(!invalid.valid());
+        invalid.fixed_segments = Some(vec![1, 1]);
+        assert!(!invalid.valid());
+    }
+
     #[test]
     fn capture_bounds_follow_obstacle_avoiding_elbows() {
         let arrow: Object = serde_json::from_value(serde_json::json!({

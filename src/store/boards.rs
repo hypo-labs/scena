@@ -96,6 +96,8 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     points: Option<Vec<[f64; 2]>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    fixed_segments: Option<Vec<usize>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     filled: Option<bool>,
@@ -496,6 +498,16 @@ impl Object {
             })
             && (transformable || self.flip_x.is_none() && self.flip_y.is_none())
             && (self.closed.is_none() || matches!(self.kind, Kind::Line | Kind::Draw))
+            && self.fixed_segments.as_ref().is_none_or(|segments| {
+                let mut seen = HashSet::new();
+                edge && !segments.is_empty()
+                    && self.points.as_ref().is_some_and(|points| {
+                        points.len() >= 4
+                            && segments.iter().all(|&index| {
+                                index >= 1 && index <= points.len() - 3 && seen.insert(index)
+                            })
+                    })
+            })
             && self.pressures.as_ref().is_none_or(|pressures| {
                 self.kind == Kind::Draw
                     && self

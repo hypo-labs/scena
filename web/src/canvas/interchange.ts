@@ -222,6 +222,17 @@ export function stageDrawing(raw: unknown, at: Point): StagedDrawing {
         if (object.from && metadata?.dynamicStart !== true) object.from_port = fixed(record(source.startBinding)?.fixedPoint)
         if (object.to && metadata?.dynamicEnd !== true) object.to_port = fixed(record(source.endBinding)?.fixedPoint)
       }
+      if (kind !== 'draw') {
+        const metadata = record(record(source.customData)?.scena)
+        const stored = Array.isArray(metadata?.fixedSegments) ? metadata.fixedSegments :
+          Array.isArray(source.fixedSegments) ? source.fixedSegments.map(segment => {
+            const index = record(segment)?.index
+            return typeof index === 'number' ? index - 1 : undefined
+          }) : []
+        const fixed = [...new Set(stored.filter((index): index is number =>
+          typeof index === 'number' && Number.isInteger(index) && index > 0 && index < path!.length - 2))]
+        object.fixed_segments = fixed.length ? fixed : undefined
+      }
       if (kind === 'draw' && Array.isArray(source.pressures) && source.pressures.length === path.length) {
         object.pressures = source.pressures.map(value => number(value, .5, 0, 1))
       }
@@ -355,7 +366,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       const from = object.from && included.has(object.from) ? byId.get(object.from) : undefined
       const to = object.to && included.has(object.to) ? byId.get(object.to) : undefined
       Object.assign(base, {
-      customData: { scena: { fontName: style.font_name, dynamicStart: !!from && !object.from_port, dynamicEnd: !!to && !object.to_port } },
+      customData: { scena: { fontName: style.font_name, dynamicStart: !!from && !object.from_port, dynamicEnd: !!to && !object.to_port, fixedSegments: object.fixed_segments } },
       x: start.x, y: start.y, angle: 0,
       width: Math.max(...vertices.map(p => p.x)) - Math.min(...vertices.map(p => p.x)),
       height: Math.max(...vertices.map(p => p.y)) - Math.min(...vertices.map(p => p.y)),
@@ -363,9 +374,20 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       startBinding: from ? { elementId: from.id, fixedPoint: object.from_port ?? fixedPort(from, start, byId), mode: 'orbit', focus: 0, gap: 4 } : null,
       endBinding: to ? { elementId: to.id, fixedPoint: object.to_port ?? fixedPort(to, vertices.at(-1)!, byId), mode: 'orbit', focus: 0, gap: 4 } : null,
       startArrowhead: exportHead(style.start_head), endArrowhead: exportHead(style.end_head ?? (type === 'arrow' ? 'arrow' : 'none')), elbowed: style.route === 'elbow',
+      fixedSegments: style.route === 'elbow' ? object.fixed_segments?.map(index => ({
+        index: index + 1, start: [vertices[index]!.x - start.x, vertices[index]!.y - start.y],
+        end: [vertices[index + 1]!.x - start.x, vertices[index + 1]!.y - start.y],
+      })) ?? null : null,
       })
     }
-    if (type === 'ellipse') base.arc = object.pie ? { start: object.pie.start, sweep: (object.pie.end - object.pie.start + tau) % tau || tau } : null
+    if (type === 'ellipse') {
+      base.arc = null
+      if (object.pie) {
+        const sweep = object.pie.end - object.pie.start
+        const start = sweep < 0 ? object.pie.end : object.pie.start
+        base.arc = { start: ((start % tau) + tau) % tau, sweep: Math.min(tau, Math.abs(sweep)) || tau }
+      }
+    }
     if (type === 'freedraw') Object.assign(base, { points: object.points ?? [], pressures: object.pressures ?? [], simulatePressure: style.pressure !== 'variable' })
     if (type === 'frame') base.name = object.text ?? 'Frame'
     if (type === 'stickynote') base.baseHeight = h

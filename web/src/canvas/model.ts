@@ -46,6 +46,7 @@ export type CanvasObject = Bounds & {
   text?: string
   created_at?: number
   points?: [number, number][]
+  fixed_segments?: number[]
   color?: string
   filled?: boolean
   dashed?: boolean
@@ -215,6 +216,10 @@ function validAppearance(value: Record<string, unknown>) {
     (value.to_port === undefined || typeof value.to === 'string' && pair(value.to_port) && value.to_port.every(item => range(item, 0, 1))) &&
     (value.layer === undefined || integer(value.layer, -0x80000000, 0x7fffffff)) &&
     (value.closed === undefined || value.kind === 'line' || value.kind === 'draw') &&
+    (value.fixed_segments === undefined || ['line', 'arrow', 'connection'].includes(String(value.kind)) &&
+      Array.isArray(value.fixed_segments) && value.fixed_segments.length > 0 && Array.isArray(value.points) &&
+      value.fixed_segments.every((index: unknown) => integer(index, 1, (value.points as unknown[]).length - 3)) &&
+      new Set(value.fixed_segments).size === value.fixed_segments.length) &&
     (value.pressures === undefined || value.kind === 'draw' && Array.isArray(value.points) && Array.isArray(value.pressures) &&
       value.points.length === value.pressures.length && value.pressures.every(item => range(item, 0, 1))) &&
     (value.crop === undefined || value.kind === 'image' && validCrop(value.crop)) &&

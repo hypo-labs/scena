@@ -114,6 +114,62 @@ export function frameContents(frame: CanvasObject, objects: Objects) {
   return Array.from(contents.values())
 }
 
+// Resizing a frame moves its borders, so direct children retain their world
+// positions if the origin changes. This also keeps anchored marks on cards
+// from shifting with the frame's resized edge.
+export function frameResizeDraft(changes: CanvasObject[], objects: Objects) {
+  const resized = new Map(changes.filter(item => item.kind === 'frame' &&
+    (item.x !== objects.get(item.id)?.x || item.y !== objects.get(item.id)?.y)).map(item => [item.id, item]))
+  if (!resized.size) return changes
+  const explicit = new Set(changes.map(item => item.id))
+  const children = [...objects.values()].flatMap(object => {
+    const frame = object.frame ? resized.get(object.frame) : undefined
+    if (!frame || explicit.has(object.id)) return []
+    const before = objects.get(frame.id)!
+    return [{ ...object, x: object.x + before.x - frame.x, y: object.y + before.y - frame.y }]
+  })
+  return [...changes, ...children]
+}
+
+// Reevaluate frame ownership once at pointer release. A group keeps its
+// existing frame as long as a member intersects it. Only complete unframed
+// groups may enter a newly expanded frame.
+export function resizeMembership(changes: CanvasObject[], objects: Objects) {
+  const drafts = frameResizeDraft(changes, objects)
+  const latest = new Map(objects)
+  const result = new Map(drafts.map(item => [item.id, item]))
+  for (const item of drafts) latest.set(item.id, item)
+  const frames = changes.filter(item => item.kind === 'frame')
+  const process = (frame: CanvasObject, existing: boolean) => {
+    const handled = new Set<string>()
+    for (const object of latest.values()) {
+      if (!canEnterFrame(object) || handled.has(object.id) ||
+        (existing ? object.frame !== frame.id : object.frame !== undefined)) continue
+      const unit = members(object.id, latest)
+      for (const item of unit) handled.add(item.id)
+      const roots = unit.filter(item => !ancestors(item, latest).some(parent => unit.some(member => member.id === parent.id)))
+      if (roots.some(item => !canEnterFrame(item) ||
+        (existing ? item.frame !== frame.id : item.frame !== undefined))) continue
+      const bounds = unit.map(item => visibleBounds(item, latest))
+      const retain = existing ? bounds.some(bounds => intersects(frame, bounds)) :
+        !unit.some(item => item.locked) && bounds.every(bounds => contains(frame, bounds))
+      if (existing === retain) continue
+      for (const root of roots) {
+        const placed = setFrame(root, retain ? frame : undefined, latest)
+        result.set(root.id, placed)
+        latest.set(root.id, placed)
+      }
+    }
+  }
+  // Detach first, then adopt, so adjacent frames resized together can exchange
+  // complete groups without depending on the board's object insertion order.
+  for (const frame of frames) process(frame, true)
+  for (const frame of frames.sort((a, b) => a.w * a.h - b.w * b.h)) process(frame, false)
+  const moved = changes.filter(item => item.kind !== 'frame').map(item => result.get(item.id) ?? item)
+  for (const item of reparentMoved(moved, latest)) result.set(item.id, item)
+  return [...result.values()]
+}
+
 function frameCandidates(ids: string[], objects: Objects) {
   const selected = [...new Set(ids.flatMap(id => selectionUnit(id, objects)))].filter(id => objects.get(id)?.kind !== 'thread')
   const roots = movingObjects(selected, objects)
@@ -202,6 +258,16 @@ export function selectFrameChildren(id: string, objects: Objects) {
 
 export function duplicateSelection(ids: string[], objects: Objects, distance = 28, increment = false) {
   const selected = new Set(ids)
+  const single = ids.length === 1 && distance !== 0 ? objects.get(ids[0]!) : undefined
+  const sweep = single?.kind === 'ellipse' && single.pie ? single.pie.end - single.pie.start : 0
+  if (single?.pie && Math.abs(sweep) > 0 && Math.abs(sweep) < 2 * Math.PI) {
+    const period = 2 * Math.PI
+    let start = ((single.pie.end % period) + period) % period
+    if (start + sweep > period) start -= period
+    const item: CanvasObject = { ...single, id: requestId(), pie: { start, end: start + sweep },
+      text: increment ? incrementLabel(single.text) : single.text, group: undefined, groups: undefined }
+    return { objects: [item], selection: [item.id] }
+  }
   const originals = Array.from(objects.values()).filter(object => object.kind !== 'thread' &&
     (selected.has(object.id) || ancestors(object, objects).some(parent => parent.kind === 'frame' && selected.has(parent.id))))
   const include = new Set(originals.map(object => object.id))

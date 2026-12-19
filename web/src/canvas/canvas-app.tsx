@@ -24,7 +24,7 @@ import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette,
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, frameClipPath, fitCamera, formatZoom, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
+import { clippedBounds, clippingFrame, elbowSegments, frameClipPath, fitCamera, formatZoom, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
@@ -448,7 +448,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       const draft = overrides.get(object.id)
       // A drag only owns geometry. Keep live text and replies on the object.
       if (draft && line(object)) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h,
-        points: draft.points, from: draft.from, to: draft.to, from_port: draft.from_port, to_port: draft.to_port, frame: draft.frame,
+        points: draft.points, fixed_segments: draft.fixed_segments, from: draft.from, to: draft.to, from_port: draft.from_port, to_port: draft.to_port, frame: draft.frame,
         angle: draft.angle, flip_x: draft.flip_x, flip_y: draft.flip_y,
         style: gestures.labelDragging ? { ...object.style, label_position: draft.style?.label_position } : object.style }
       if (draft) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h, angle: draft.angle, points: draft.points, pie: draft.pie }
@@ -1580,11 +1580,11 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           const object = byId.get(selected[0]!)
           if (!object || object.locked || !line(object)) return null
           const points = lineVertices(object, worldBounds(object, byId), byId)
-          return points.flatMap((point, index) => {
+          const vertices = points.flatMap((point, index) => {
             const endpoint = object.closed ? undefined : index === 0 ? 'start' : index === points.length - 1 ? 'end' : undefined
             const previous = points[index - 1] ?? (object.closed ? points.at(-1) : undefined)
             return [
-              ...(previous && points.length < 2048 ? [<span key={`mid-${index}`} className="canvas-endpoint" data-midpoint
+              ...(previous && points.length < 2048 && object.style?.route !== 'elbow' ? [<span key={`mid-${index}`} className="canvas-endpoint" data-midpoint
                 data-vertex={index} data-object={object.id} title="Insert vertex" style={{ ...zoomStyle(view.zoom), left: (previous.x + point.x) / 2,
                   top: (previous.y + point.y) / 2 }} aria-hidden="true" />] : []),
               <span key={index} className="canvas-endpoint" data-endpoint={endpoint} data-vertex={endpoint ? undefined : index}
@@ -1594,6 +1594,16 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
                 style={{ ...zoomStyle(view.zoom), left: point.x, top: point.y }} aria-hidden="true" />,
             ]
           })
+          const segments = elbowSegments(object, worldBounds(object, byId), byId)
+          return [...vertices, ...segments.flatMap((segment, index) => {
+            const { a, b } = segment
+            if (segment.stub || Math.hypot(a.x - b.x, a.y - b.y) * view.zoom < 18) return []
+            const vertical = Math.abs(a.x - b.x) < 1e-7
+            return [<span key={`elbow-${index}`} className="canvas-endpoint canvas-elbow-handle"
+              data-object={object.id} data-elbow-segment={index} data-axis={vertical ? 'x' : 'y'}
+              data-fixed={segment.fixed || undefined} title="Drag segment"
+              style={{ ...zoomStyle(view.zoom), left: (a.x + b.x) / 2, top: (a.y + b.y) / 2 }} aria-hidden="true" />]
+          })]
         })()}
         {!capture && canEdit && !space && activeTool === 'select' && selected.length === 1 && (() => {
           const object = byId.get(selected[0]!)

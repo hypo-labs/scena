@@ -1134,3 +1134,10 @@
 
 .canvas-path-actions { position: absolute; z-index: 6; bottom: calc(var(--canvas-bottom) + 80px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; white-space: nowrap; }
 @media (max-width: 599px), (max-height: 479px) { .canvas-path-actions { bottom: calc(var(--canvas-bottom) + 130px); } }
+
+.canvas-elbow-handle {
+  border-radius: 2px;
+}
+.canvas-stage[data-tool="select"] .canvas-elbow-handle[data-axis="x"] { cursor: ew-resize; }
+.canvas-stage[data-tool="select"] .canvas-elbow-handle[data-axis="y"] { cursor: ns-resize; }
+.canvas-elbow-handle[data-fixed] { background: var(--canvas-mark); }

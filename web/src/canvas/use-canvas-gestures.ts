@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { requestId } from '../request-id'
-import { bindTarget, boundsOfPoints, center, clampZoom, clippedBounds, fixedPort, intersects, line, lineRoute, lineVertices, rectFrom, rotatePoint, routeFraction, worldBounds, worldPoint } from './geometry'
+import { bindTarget, boundsOfPoints, center, clampZoom, clippedBounds, elbowSegments, fixedPort, intersects, line, lineRoute, lineVertices, rectFrom, rotatePoint, routeFraction, segmentAt, worldBounds, worldPoint } from './geometry'
+import type { ElbowSegment } from './geometry'
 import { sameObject, type Bounds, type Camera, type CanvasObject, type Point } from './model'
-import { containerId, duplicateSelection, frameContents, movingObjects, placeInFrame, reparentMoved, selectionUnit } from './structure'
+import { containerId, duplicateSelection, frameContents, frameResizeDraft, movingObjects, placeInFrame, reparentMoved, resizeMembership, selectionUnit } from './structure'
 import type { Tool } from './tools'
 import { recognizeShape } from './recognize-shape'
 import { bucketFill } from './bucket-fill'
@@ -32,6 +33,7 @@ type Gesture = {
   | { kind: 'pick', target: string, selected?: string[], cycleFrom?: string }
   | { kind: 'resize', object: CanvasObject, direction: string }
   | { kind: 'endpoint', object: CanvasObject, end: 'start' | 'end' }
+  | { kind: 'elbow-segment', object: CanvasObject, segment: ElbowSegment, handle?: boolean }
   | { kind: 'vertex', object: CanvasObject, index: number, insert: boolean, indices: number[] }
   | { kind: 'label-position', object: CanvasObject }
   | { kind: 'rotate', object: CanvasObject, center: Point }
@@ -85,7 +87,9 @@ function withVertices(object: CanvasObject, points: Point[], objects: Map<string
   const box = boundsOfPoints(points)
   const frame = from || to ? undefined : object.frame
   const offset = frame || object.anchor ? { x: bounds.x - object.x, y: bounds.y - object.y } : { x: 0, y: 0 }
-  return { ...object, from, to, frame, ...box, x: box.x - offset.x, y: box.y - offset.y,
+  const fixedSegments = object.fixed_segments?.filter(index => index > 0 && index < points.length - 2 &&
+    (Math.abs(points[index]!.x - points[index + 1]!.x) < 1e-7 || Math.abs(points[index]!.y - points[index + 1]!.y) < 1e-7))
+  return { ...object, from, to, frame, ...box, fixed_segments: fixedSegments?.length ? fixedSegments : undefined, x: box.x - offset.x, y: box.y - offset.y,
     angle: undefined, flip_x: undefined, flip_y: undefined,
     points: points.map(point => [point.x - box.x, point.y - box.y]) }
 }
@@ -104,9 +108,40 @@ export function moveEnd(object: CanvasObject, end: 'start' | 'end', point: Point
   }, points, objects, from, to)
 }
 
+export function moveElbowSegment(object: CanvasObject, segment: ElbowSegment, delta: Point, objects: Map<string, CanvasObject>) {
+  const points = lineVertices(object, worldBounds(object, objects), objects)
+  const vertical = Math.abs(segment.a.x - segment.b.x) < 1e-7
+  const shift = (point: Point) => ({ x: point.x + (vertical ? delta.x : 0), y: point.y + (vertical ? 0 : delta.y) })
+  const moved = [shift(segment.a), shift(segment.b)]
+  if (segment.fixed) {
+    points.splice(segment.span, 2, ...moved)
+    return withVertices(object, points, objects)
+  }
+  if (points.length > 2046) return object
+  const index = segment.span + 1
+  points.splice(index, 0, ...moved)
+  const fixed_segments = [...(object.fixed_segments ?? []).filter(span => span !== segment.span)
+    .map(span => span >= index ? span + 2 : span), index].sort((a, b) => a - b)
+  return withVertices({ ...object, fixed_segments }, points, objects)
+}
+
+function withoutVertices(object: CanvasObject, points: Point[], indices: number[], objects: Map<string, CanvasObject>) {
+  const kept = points.map((_, index) => index).filter(index => !indices.includes(index))
+  const fixed_segments = object.fixed_segments?.flatMap(index => {
+    const next = kept.indexOf(index)
+    return next > 0 && next < kept.length - 2 && kept[next + 1] === index + 1 ? [next] : []
+  })
+  return withVertices({ ...object, fixed_segments }, kept.map(index => points[index]!), objects)
+}
+
 function moveVertex(active: Extract<Gesture, { kind: 'vertex' }>, point: Point, objects: Map<string, CanvasObject>) {
   const points = lineVertices(active.object, worldBounds(active.object, objects), objects)
-  if (active.insert) points.splice(active.index, 0, point)
+  if (active.insert) {
+    points.splice(active.index, 0, point)
+    const fixed_segments = active.object.fixed_segments?.filter(index => index !== active.index - 1)
+      .map(index => index >= active.index ? index + 1 : index)
+    return withVertices({ ...active.object, fixed_segments }, points, objects)
+  }
   else {
     const dx = point.x - active.start.x
     const dy = point.y - active.start.y
@@ -425,16 +460,24 @@ export function useCanvasGestures(options: GestureOptions) {
     return bindTarget(point, objects, 10 / camera.zoom, kind, new Set(exclude.filter(id => id !== undefined)))
   }
 
-  function eraseThrough(active: Extract<Gesture, { kind: 'erase' }>, point: Point) {
+  function eraseThrough(active: Extract<Gesture, { kind: 'erase' }>, point: Point, restore = false) {
     const previous = active.point
     const steps = Math.min(150, Math.max(1, Math.ceil(distance(previous, point) / 5)))
     const size = active.ids.size
     for (let step = 1; step <= steps; step++) {
       const x = previous.x + (point.x - previous.x) * step / steps
       const y = previous.y + (point.y - previous.y) * step / steps
-      const target = document.elementFromPoint(x, y)
-      const object = target?.closest('[data-ui]') ? undefined : targetObject(target)
-      if (object && !object.locked && !['artifact', 'canvas', 'frame', 'thread'].includes(object.kind)) active.ids.add(object.id)
+      if (restore) {
+        for (const target of document.elementsFromPoint(x, y)) {
+          if (target.closest('[data-ui]')) break
+          const object = targetObject(target)
+          if (object) active.ids.delete(object.id)
+        }
+      } else {
+        const target = document.elementFromPoint(x, y)
+        const object = target?.closest('[data-ui]') ? undefined : targetObject(target)
+        if (object && !object.locked && !['artifact', 'canvas', 'frame', 'thread'].includes(object.kind)) active.ids.add(object.id)
+      }
     }
     active.point = point
     if (size !== active.ids.size) setEraseDraft([...active.ids])
@@ -515,6 +558,11 @@ export function useCanvasGestures(options: GestureOptions) {
     } else if (handled && !handled.locked && line(handled)) {
       const end = handle.dataset.endpoint === 'start' ? 'start' : 'end'
       gesture.current = { ...base, kind: 'endpoint', object: handled, end }
+    } else if (event.button === 0 && canEdit && !pan && !fingerPan && object && !object.locked &&
+      event.target.closest('[data-elbow-segment]')) {
+      const handle = event.target.closest<HTMLElement>('[data-elbow-segment]')
+      const segment = elbowSegments(object, worldBounds(object, objects), objects)[Number(handle?.dataset.elbowSegment)]
+      if (segment) gesture.current = { ...base, kind: 'elbow-segment', object, segment, handle: true }
     } else if (vertex && vertObject && !vertObject.locked && line(vertObject)) {
       const index = Number(vertex.dataset.vertex)
       const insert = vertex.hasAttribute('data-midpoint')
@@ -544,7 +592,7 @@ export function useCanvasGestures(options: GestureOptions) {
     } else if (canEdit && tool === 'eraser') {
       const point = { x: event.clientX, y: event.clientY }
       const active = { ...base, kind: 'erase', point, ids: new Set<string>() } as const
-      eraseThrough(active, point)
+      eraseThrough(active, point, event.altKey)
       gesture.current = active
     } else if ((tool === 'note' || tool === 'text') && canEdit) {
       gesture.current = { ...base, kind: 'add-text', tool, attachment }
@@ -567,6 +615,11 @@ export function useCanvasGestures(options: GestureOptions) {
     } else if (object && !object.locked && event.target.closest('[data-resize]') && canEdit) {
       const handle = event.target.closest<HTMLElement>('[data-resize]')
       gesture.current = { ...base, kind: 'resize', object, direction: handle?.dataset.resize || 'se' }
+    } else if (object && !object.locked && canEdit && tool === 'select' && !event.altKey &&
+      selection.length === 1 && selection[0] === object.id && object.style?.route === 'elbow') {
+      const segment = segmentAt(start, elbowSegments(object, worldBounds(object, objects), objects), 10 / camera.zoom)
+      gesture.current = segment ? { ...base, kind: 'elbow-segment', object, segment } :
+        { ...base, kind: 'move', objects: [object], target: object.id }
     } else if (object) {
       const deep = event.ctrlKey || event.metaKey
       const unit = selectionUnit(object.id, objects, deep)
@@ -638,14 +691,17 @@ export function useCanvasGestures(options: GestureOptions) {
         setCamera({ x: active.camera.x - (point.x - active.screenStart.x) / active.camera.zoom,
           y: active.camera.y - (point.y - active.screenStart.y) / active.camera.zoom, zoom: active.camera.zoom })
         break
-      case 'transform-selection':
-        setObjectDraft(draftSelection(active, world, objects, event.shiftKey, event.altKey))
+      case 'transform-selection': {
+        const draft = draftSelection(active, world, objects, event.shiftKey, event.altKey)
+        setObjectDraft(active.rotate ? draft : frameResizeDraft(draft, objects))
         break
+      }
       case 'move':
       case 'resize': {
         const snap = !event.ctrlKey && !event.metaKey && (snapSettings.snap || snapSettings.align || snapSettings.midpoints || snapSettings.equalGaps)
           ? snapMovement(active, world, objects, snapSettings, camera.zoom) : { point: world, guides: {} }
-        setObjectDraft(draftMove(active, snap.point, event.shiftKey, event.altKey))
+        const draft = draftMove(active, snap.point, event.shiftKey, event.altKey)
+        setObjectDraft(active.kind === 'resize' ? frameResizeDraft(draft, objects) : draft)
         setSnapGuides(snap.guides)
         break
       }
@@ -659,6 +715,10 @@ export function useCanvasGestures(options: GestureOptions) {
         break
       case 'rotate':
         setObjectDraft([draftRotation(active, world, event.shiftKey)])
+        break
+      case 'elbow-segment':
+        setObjectDraft([moveElbowSegment(active.object, active.segment,
+          { x: world.x - active.start.x, y: world.y - active.start.y }, objects)])
         break
       case 'label-position':
         setObjectDraft([moveLabel(active.object, world, objects)])
@@ -684,7 +744,7 @@ export function useCanvasGestures(options: GestureOptions) {
         }
         break
       case 'erase':
-        eraseThrough(active, { x: event.clientX, y: event.clientY })
+        eraseThrough(active, { x: event.clientX, y: event.clientY }, event.altKey)
         break
       case 'ink':
         if (freehand(active.tool) && active.points.length < 2048) {
@@ -764,7 +824,7 @@ export function useCanvasGestures(options: GestureOptions) {
     const vertices = lineVertices(object, worldBounds(object, objects), objects)
     const remaining = vertices.filter((_, i) => !vertexSelection.indices.includes(i))
     const minimum = object.closed ? 3 : 2
-    if (remaining.length >= minimum) commit([withVertices(object, remaining, objects)])
+    if (remaining.length >= minimum) commit([withoutVertices(object, vertices, vertexSelection.indices, objects)])
     setVertexSelection(undefined)
     return true
   }
@@ -787,13 +847,13 @@ export function useCanvasGestures(options: GestureOptions) {
     const touch = active.pointerType === 'touch'
     if (touch || active.kind === 'move-pin' || active.kind === 'ink') active.moved ||= distance(point, active.screenStart) > dragThreshold(active.pointerType)
     const blankTap = active.kind === 'pan' && active.tap?.kind === 'blank' && !active.moved
-    const objectClick = active.kind === 'move' || active.kind === 'pick'
-    if (objectClick && active.selected) setSelection(active.selected)
+    const objectClick = active.kind === 'move' || active.kind === 'pick' || active.kind === 'elbow-segment' && !active.handle
+    if (objectClick && 'selected' in active && active.selected) setSelection(active.selected)
     if (objectClick && !active.moved && event.altKey) {
       const hits = [...new Set(document.elementsFromPoint(event.clientX, event.clientY)
         .map(targetObject).filter((item): item is CanvasObject => !!item).map(item => item.id))]
       if (hits.length) {
-        const next = hits[(hits.indexOf(active.cycleFrom ?? '') + 1) % hits.length]!
+        const next = hits[(hits.indexOf(('cycleFrom' in active ? active.cycleFrom : undefined) ?? '') + 1) % hits.length]!
         setSelection(selectionUnit(next, objects, event.ctrlKey || event.metaKey))
         clearGesture()
         return
@@ -803,7 +863,7 @@ export function useCanvasGestures(options: GestureOptions) {
     if (!active.moved && !event.altKey && (objectClick || active.kind === 'marquee' || blankTap) && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
       const previous = lastClick.current
       const at = performance.now()
-      const id = objectClick ? active.target : undefined
+      const id = objectClick ? active.kind === 'elbow-segment' ? active.object.id : active.target : undefined
       const object = id ? objects.get(id) : undefined
       if (previous && previous.pointerType === active.pointerType && previous.id === id &&
           at - previous.at < 475 && distance(point, previous.point) < (touch ? 12 : 7)) {
@@ -818,7 +878,8 @@ export function useCanvasGestures(options: GestureOptions) {
     if (active.kind === 'transform-selection') {
       if (active.moved) {
         if (active.objects.every(object => sameObject(object, objects.get(object.id)))) {
-          commit(draftSelection(active, end, objects, event.shiftKey, event.altKey))
+          const changes = draftSelection(active, end, objects, event.shiftKey, event.altKey)
+          commit(active.rotate ? changes : resizeMembership(changes, objects))
         } else conflict()
       }
     } else if (active.kind === 'move' || active.kind === 'resize') {
@@ -848,13 +909,19 @@ export function useCanvasGestures(options: GestureOptions) {
           }
           return []
         })
-        if (translated.length === changes.length) commit(active.kind === 'move' ? reparentMoved(translated, objects) : translated)
+        if (translated.length === changes.length) commit(active.kind === 'move' ? reparentMoved(translated, objects) : resizeMembership(translated, objects))
         else conflict()
       }
     } else if (active.kind === 'bucket') {
       if (!active.moved) {
         const fill = bucketFill(end, objects, camera.zoom, bucketColor)
         if (fill) { commit([fill]); setSelection([fill.id]); created('bucket') }
+      }
+    } else if (active.kind === 'elbow-segment') {
+      const current = objects.get(active.object.id)
+      if (active.moved && current && !current.locked) {
+        if (!sameObject(current, active.object)) conflict()
+        else commit([moveElbowSegment(active.object, active.segment, { x: end.x - active.start.x, y: end.y - active.start.y }, objects)])
       }
     } else if (active.kind === 'label-position') {
       const current = objects.get(active.object.id)
@@ -870,7 +937,7 @@ export function useCanvasGestures(options: GestureOptions) {
         sameObject(current, active.object) && (current.points?.length ?? 0) > (current.closed ? 3 : 2)) {
         const points = lineVertices(current, worldBounds(current, objects), objects)
         const remaining = points.filter((_, i) => !active.indices.includes(i))
-        if (remaining.length >= (current.closed ? 3 : 2)) commit([withVertices(current, remaining, objects)])
+        if (remaining.length >= (current.closed ? 3 : 2)) commit([withoutVertices(current, points, active.indices, objects)])
         setVertexSelection(undefined)
       } else if (active.moved && current && !current.locked) {
         if (!sameObject(current, active.object)) conflict()
@@ -919,7 +986,7 @@ export function useCanvasGestures(options: GestureOptions) {
       }).flatMap(object => selectionUnit(object.id, objects, event.ctrlKey || event.metaKey))
       setSelection([...new Set([...active.existing, ...found])])
     } else if (active.kind === 'erase') {
-      eraseThrough(active, { x: event.clientX, y: event.clientY })
+      eraseThrough(active, { x: event.clientX, y: event.clientY }, event.altKey)
       if (active.ids.size) erase([...active.ids])
     } else if (active.kind === 'connection-click' && !active.moved) {
       const previous = active.from ? objects.get(active.from) : undefined

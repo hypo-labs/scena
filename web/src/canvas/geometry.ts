@@ -243,25 +243,58 @@ function portStub(point: Point, target: CanvasObject | undefined, objects: Map<s
     : { x: point.x, y: point.y + (dy >= 0 ? elbowClearance : -elbowClearance) }
 }
 
+export type ElbowSegment = { a: Point, b: Point, span: number, fixed: boolean, stub?: boolean }
+
+export function elbowSegments(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): ElbowSegment[] {
+  if (object.style?.route !== 'elbow') return []
+  const points = lineVertices(object, bounds, objects)
+  const obstacles = elbowObstacles(object, objects)
+  const from = object.from ? objects.get(object.from) : undefined
+  const to = object.to ? objects.get(object.to) : undefined
+  const first = points[0]!
+  const last = points.at(-1)!
+  const start = portStub(first, from, objects)
+  const end = portStub(last, to, objects)
+  const waypoints = [start, ...points.slice(1, -1), end]
+  const result: ElbowSegment[] = []
+  const append = (a: Point, b: Point, span: number, fixed: boolean, stub = false) => {
+    if (a.x !== b.x || a.y !== b.y) result.push({ a, b, span, fixed, stub })
+  }
+  append(first, start, 0, false, true)
+  for (let i = 1; i < waypoints.length; i++) {
+    const a = waypoints[i - 1]!
+    const b = waypoints[i]!
+    const fixed = !!object.fixed_segments?.includes(i - 1) && (Math.abs(a.x - b.x) < 1e-7 || Math.abs(a.y - b.y) < 1e-7)
+    const route = fixed ? [a, b] : elbowBetween(a, b, obstacles)
+    for (let j = 1; j < route.length; j++) append(route[j - 1]!, route[j]!, i - 1, fixed)
+  }
+  append(end, last, waypoints.length - 2, false, true)
+  return result
+}
+
+export function segmentAt(point: Point, segments: ElbowSegment[], tolerance: number) {
+  let nearest: ElbowSegment | undefined
+  let gap = tolerance
+  for (const segment of segments) {
+    if (segment.stub) continue
+    const { a, b } = segment
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const length = dx * dx + dy * dy
+    if (!length) continue
+    const t = Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length))
+    const distance = Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy)
+    if (distance < gap) { nearest = segment; gap = distance }
+  }
+  return nearest
+}
+
 // Render, hit testing, labels and capture use the same resolved polyline.
 export function lineRoute(object: CanvasObject, bounds: Bounds, objects: Map<string, CanvasObject>): Point[] {
   const points = lineVertices(object, bounds, objects)
   if (object.style?.route === 'elbow') {
-    const obstacles = elbowObstacles(object, objects)
-    const from = object.from ? objects.get(object.from) : undefined
-    const to = object.to ? objects.get(object.to) : undefined
-    const first = points[0]!
-    const last = points.at(-1)!
-    const start = portStub(first, from, objects)
-    const end = portStub(last, to, objects)
-    const waypoints = [start, ...points.slice(1, -1), end]
-    const result = [first]
-    for (let i = 1; i < waypoints.length; i++) {
-      result.push(...elbowBetween(waypoints[i - 1]!, waypoints[i]!, obstacles))
-    }
-    result.push(last)
-    const route = result.filter((point, index) => !index || point.x !== result[index - 1]!.x || point.y !== result[index - 1]!.y)
-    return route.length < 2 ? [first, last] : route
+    const segments = elbowSegments(object, bounds, objects)
+    return segments.length ? [segments[0]!.a, ...segments.map(segment => segment.b)] : [points[0]!, points.at(-1)!]
   }
   if (object.style?.route !== 'curved' || points.length < 3) return points
   const result = [points[0]!]
@@ -298,6 +331,22 @@ export function routePosition(points: Point[], position = .5) {
 
 export function labelBounds(object: CanvasObject, objects: Map<string, CanvasObject>): Bounds {
   const bounds = worldBounds(object, objects)
+  if (object.kind === 'ellipse' && object.pie) {
+    const sweep = object.pie.end - object.pie.start
+    const magnitude = Math.abs(sweep)
+    if (magnitude > .001 && magnitude < 2 * Math.PI) {
+      const angle = object.pie.start + sweep / 2
+      const radius = 4 * Math.sin(magnitude / 2) / (3 * magnitude)
+      const position = transformedPoint({
+        x: bounds.x + bounds.w / 2 + radius * bounds.w / 2 * Math.cos(angle),
+        y: bounds.y + bounds.h / 2 + radius * bounds.h / 2 * Math.sin(angle),
+      }, bounds, object)
+      const fraction = Math.max(.12, Math.min(.65, Math.sin(Math.min(Math.PI, magnitude) / 2) * .75))
+      const w = bounds.w * fraction
+      const h = bounds.h * fraction
+      return { x: position.x - w / 2, y: position.y - h / 2, w, h }
+    }
+  }
   if (!line(object)) return bounds
   const points = lineRoute(object, bounds, objects)
   const position = object.style?.label_position ?? .5
