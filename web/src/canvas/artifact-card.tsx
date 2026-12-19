@@ -99,11 +99,12 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const observations = useRef<((data: unknown) => void) | null>(null)
   const headers = useCallback(() => boardReviewHeaders(boardId, object.review ?? ''), [boardId, object.review])
   const inView = !focusMode && clipped !== null && intersects(clipped ?? bounds, viewport)
-  const showPreview = capture || active || visited || inView
+  const detailed = inView && (scale >= .01 || bounds.w * scale >= 48 && bounds.h * scale >= 32)
+  const showPreview = capture || active || visited || detailed
   useLayoutEffect(() => {
-    if (!visited && (active || inView)) setVisited(true)
-  }, [visited, active, inView])
-  const priority = capture ? 'capture' : active || reviewPanel.open ? 'active' : inView || reviewPanel.inbox ? 'visible' : 'offscreen'
+    if (!visited && (active || detailed)) setVisited(true)
+  }, [visited, active, detailed])
+  const priority = capture ? 'capture' : active || reviewPanel.open ? 'active' : detailed || reviewPanel.inbox ? 'visible' : 'offscreen'
   const state = useReview(data => observations.current?.(data), session, {
     id: boardId, review: object.review ?? '', headers, shared, capture, active: active || reviewPanel.open, priority, reads,
     readKey: capture && authenticated ? 'capture:' + object.id : object.review ?? '',
@@ -133,7 +134,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const labelRight = Math.min(visible.x + visible.w, viewport.x + viewport.w)
   const labelWidth = (labelRight - labelLeft) * scale
   const tiny = labelWidth < actionSize
-  const label = inView && labelWidth > 0 ? labelPlacement(visible, viewport, scale, labelLeft, labelWidth, neighbors, frame) : undefined
+  const label = inView && labelWidth > 0 && (scale >= .01 || selected || active || labelWidth >= 48) ? labelPlacement(visible, viewport, scale, labelLeft, labelWidth, neighbors, frame) : undefined
   const canDelete = !shared && !!review && !!onDelete && (!session || review.capabilities?.manage_access === true)
   const compact = labelWidth < 248
   const previewLabel = active ? 'Exit preview' : 'Interact with preview'
@@ -193,7 +194,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const layer = useObjectLayer(object.id)
   return <article className="canvas-object canvas-artifact" data-object={object.id} data-kind="artifact" data-review={object.review} data-revision={review?.revision}
     data-selected={selected || undefined} data-active={active || undefined}
-    style={{ ...zoomStyle(scale), zIndex: active && layer !== undefined ? 1025 : layer, left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, visibility: clipped === null ? 'hidden' : undefined }}>
+    style={{ ...zoomStyle(scale), zIndex: active && layer !== undefined ? 8193 : layer, left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, visibility: clipped === null ? 'hidden' : undefined }}>
     {!capture && label && (inHeader ? createPortal(menu, inHeader) : <header className="canvas-artifact-label" data-tiny={tiny || undefined} data-placement={label.placement}
       onFocus={event => { if (event.currentTarget.contains(event.target)) focusedAction.current = event.target }}
       data-show-actions={active || showTinyActions || undefined}

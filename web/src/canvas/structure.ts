@@ -219,7 +219,7 @@ export function duplicateSelection(ids: string[], objects: Objects, distance = 2
   const items = originals.map(object => {
     const parent = containerId(object)
     const offset = parent && clones.has(parent) ? 0 : distance
-    return { ...object, id: clones.get(object.id)!, cover: undefined, text: increment ? incrementLabel(object.text) : object.text, x: object.x + offset, y: object.y + offset,
+    return { ...object, id: clones.get(object.id)!, cover: undefined, created_at: object.kind === 'note' ? Date.now() : undefined, text: increment ? incrementLabel(object.text) : object.text, x: object.x + offset, y: object.y + offset,
       frame: object.frame && (clones.get(object.frame) ?? object.frame),
       anchor: object.anchor && (clones.get(object.anchor) ?? object.anchor),
       from: object.from && (clones.get(object.from) ?? object.from),

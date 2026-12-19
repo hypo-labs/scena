@@ -6,7 +6,7 @@ import type { Session } from '../access/hosted-api'
 import { requestId } from '../request-id'
 import { confirmedCreation, useBoardDrafts } from './board-drafts'
 import { drawingOnly, readDrawingDrafts, saveDrawingDrafts } from './drawing-drafts'
-import { applyChanges, rebaseThread, sameObject, validBoard, validPresence } from './model'
+import { applyChanges, MAX_BOARD_OBJECTS, rebaseThread, sameObject, validBoard, validPresence } from './model'
 import type { Board, BoardEdit, CanvasObject, Change, Point, Presence } from './model'
 
 const pollDelay = 2000
@@ -15,15 +15,31 @@ const presenceInterval = 160
 const connectedPollDelay = 8000
 const retryDelay = 2200
 const historyLimit = 60
+const historyBudget = 64 * 1024 * 1024
+const boardTimeout = 20000
 
 function localWrite(id: string, path: string, payload: object, signal?: AbortSignal) {
-  const timeout = AbortSignal.timeout(5000)
+  const timeout = AbortSignal.timeout(boardTimeout)
   return fetch(path, {
     method: 'POST',
     headers: { ...boardReviewHeaders(id), ...authorHeaders(), 'Content-Type': 'application/json' },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     body: JSON.stringify(payload),
   })
+}
+
+// Snapshots serialize all objects, including those untouched by a save.
+// Reuse their identities so a presence poll or a single edit cannot invalidate
+// every expensive shape path or preview on a large board.
+function reuseObjects(previous: Board | undefined, next: Board): Board {
+  if (!previous) return next
+  const old = new Map(previous.objects.map(object => [object.id, object]))
+  const objects = next.objects.map(object => {
+    const current = old.get(object.id)
+    return current && (previous.version === next.version || sameObject(current, object)) ? current : object
+  })
+  return { ...next, objects: objects.length === previous.objects.length &&
+    objects.every((object, index) => object === previous.objects[index]) ? previous.objects : objects }
 }
 
 export function useBoard(id: string, capture: boolean, session?: Session, onSessionEnded?: () => void,
@@ -39,6 +55,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   const [history, setHistory] = useState({ undo: 0, redo: 0 })
   const undo = useRef<BoardEdit[]>([])
   const redo = useRef<BoardEdit[]>([])
+  const historySizes = useRef(new WeakMap<BoardEdit, number>())
   const base = useRef<Board>(undefined)
   const visible = useRef<Board>(undefined)
   const queue = useRef<BoardEdit[]>([])
@@ -93,7 +110,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
   }
 
   function write(path: string, payload: object, signal?: AbortSignal) {
-    return session ? hostedWrite(path, session, payload, 'POST', signal) : localWrite(id, path, payload, signal)
+    return session ? hostedWrite(path, session, payload, 'POST', signal, boardTimeout) : localWrite(id, path, payload, signal)
   }
 
   useEffect(() => {
@@ -177,7 +194,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
 
     async function snapshot() {
-      const response = await fetch(api, { headers: { ...boardReviewHeaders(id), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) })
+      const response = await fetch(api, { headers: { ...boardReviewHeaders(id), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(boardTimeout)]) })
       if (signal.aborted) return
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         deny(response.status)
@@ -194,7 +211,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       } else if (!capture) {
         drafts.restore(next)
       }
-      base.current = next
+      base.current = reuseObjects(base.current, next)
       if (!capture) {
         if (next.role !== 'editor') {
           // A commenter may still finish an in-memory thread post, but must
@@ -291,7 +308,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           if (!validBoard(next) || next.id !== id) throw Error('Board unavailable')
           drafts.finish(patch.changes)
           queue.current.shift()
-          base.current = next
+          base.current = reuseObjects(base.current, next)
           persistDrawingQueue()
           publish()
         }
@@ -408,6 +425,20 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       undo.current = completingText && latest
         ? [...undo.current.slice(0, -1), { changes: [{ ...latest, before: undefined }] }]
         : [...undo.current.slice(1 - historyLimit), { changes, background }]
+      // Keep ordinary edits at the existing 60-entry limit, while retaining
+      // at least the newest edit when a large board edit consumes the budget.
+      let bytes = 0
+      for (const entry of undo.current) {
+        let size = historySizes.current.get(entry)
+        if (size === undefined) {
+          size = JSON.stringify(entry).length * 2
+          historySizes.current.set(entry, size)
+        }
+        bytes += size
+      }
+      while (undo.current.length > 1 && bytes > historyBudget) {
+        bytes -= historySizes.current.get(undo.current.shift()!) ?? 0
+      }
       redo.current = []
       setHistory({ undo: undo.current.length, redo: 0 })
     }
@@ -422,6 +453,11 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
 
   function update(put: CanvasObject[], remove: string[] = [], record = true) {
     const objects = new Map(visible.current?.objects.map(object => [object.id, object]))
+    const count = objects.size + put.filter(object => !objects.has(object.id)).length - remove.filter(id => objects.has(id)).length
+    if (count > MAX_BOARD_OBJECTS) {
+      setNotice('This canvas has reached its 4,096-object limit.')
+      return
+    }
     applyEdit([
       ...put.map(after => {
         const before = objects.get(after.id)

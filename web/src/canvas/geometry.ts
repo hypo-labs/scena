@@ -3,7 +3,12 @@ import type { Bounds, Camera, CanvasObject, Point } from './model'
 export const origin: Camera = { x: 0, y: 0, zoom: 1 }
 
 export function clampZoom(zoom: number) {
-  return Math.max(0.05, Math.min(30, zoom))
+  return Math.max(0.00005, Math.min(30, zoom))
+}
+
+export function formatZoom(zoom: number) {
+  const percent = zoom * 100
+  return (percent >= 1 ? Math.round(percent) : Number(percent.toPrecision(2))) + '%'
 }
 
 export function worldPoint(point: Point, camera: Camera): Point {
@@ -81,8 +86,7 @@ function port(bounds: Bounds, target: Point, object: CanvasObject): Point {
 // Normalize a requested fixed port in the target's local coordinate system.
 export function fixedPort(object: CanvasObject, point: Point, objects: Map<string, CanvasObject>): [number, number] {
   const bounds = worldBounds(object, objects)
-  const position = port(bounds, point, object)
-  const local = rotatePoint(position, center(bounds), -(object.angle ?? 0))
+  const local = rotatePoint(point, center(bounds), -(object.angle ?? 0))
   const x = Math.max(0, Math.min(1, (local.x - bounds.x) / Math.max(bounds.w, .0001)))
   const y = Math.max(0, Math.min(1, (local.y - bounds.y) / Math.max(bounds.h, .0001)))
   return [object.flip_x ? 1 - x : x, object.flip_y ? 1 - y : y]

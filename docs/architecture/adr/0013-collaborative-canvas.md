@@ -68,7 +68,7 @@ can register a deleted source again.
 
 We considered Yjs and Yrs. A server already owns each board and validates individual changes against review permissions. Versioned operations keep that decision in one transaction. Revisit a CRDT for offline writers or character-level collaboration. A separate sync host would also require a second authority for local files.
 
-A published board is an independent copy. Artifact uploads, graph creation and screenshot uploads can fail separately. The CLI reports partial publication. V1 excludes bidirectional workspace replication, live source coediting and MCP. A board holds up to 512 objects and 2 MiB of serialized object data. Screenshots have a 4 MiB limit per image and 64 MiB in total.
+A published board is an independent copy. Artifact uploads, graph creation and screenshot uploads can fail separately. The CLI reports partial publication. V1 excludes bidirectional workspace replication, live source coediting and MCP. A board holds up to 4,096 objects and 16 MiB of serialized object data. Image placements share their PNG bytes. The board can store up to 128 MiB of image data, with a 4 MiB limit per image and dimensions up to 4,096 × 4,096 pixels. Screenshots have a separate 64 MiB quota and a 4 MiB limit per image. Agent requests accept up to 64 selected object IDs and 512 KiB of saved object context.
 
 ## Verification
 

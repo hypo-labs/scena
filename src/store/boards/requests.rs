@@ -16,10 +16,10 @@ const ACKNOWLEDGED_HISTORY: i64 = 32;
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Region {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
 }
 
 impl Region {
@@ -756,6 +756,7 @@ fn discussion_thread(
         cover: false,
         image: None,
         text: None,
+        created_at: None,
         points: None,
         color: None,
         filled: None,
@@ -1253,19 +1254,28 @@ fn elbow_route(
     result
 }
 
-fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
-    let region = world_bounds(item, objects);
-    let center = region.center();
-    let angle = item.angle.unwrap_or_default();
-    if !matches!(item.kind, Kind::Line | Kind::Arrow | Kind::Connection) {
-        return rotated_region(region, angle);
-    }
+fn edge_targets<'a>(
+    item: &Object,
+    objects: &HashMap<&str, &'a Object>,
+) -> (Option<(Region, &'a Object)>, Option<(Region, &'a Object)>) {
     let target = |id: Option<&str>| {
         let object = objects.get(id?)?;
         Some((world_bounds(object, objects), *object))
     };
     let from = target(item.from.as_deref());
     let to = target(item.to.as_deref());
+    (from, to)
+}
+
+fn line_vertices(
+    item: &Object,
+    objects: &HashMap<&str, &Object>,
+    from: Option<(Region, &Object)>,
+    to: Option<(Region, &Object)>,
+) -> Vec<Waypoint> {
+    let region = world_bounds(item, objects);
+    let center = region.center();
+    let angle = item.angle.unwrap_or_default();
     let fallback = [[0.0, 0.0], [region.w, region.h]];
     let stored = item
         .points
@@ -1318,6 +1328,16 @@ fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
             )
         };
     }
+    points
+}
+
+fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
+    if !matches!(item.kind, Kind::Line | Kind::Arrow | Kind::Connection) {
+        return rotated_region(world_bounds(item, objects), item.angle.unwrap_or_default());
+    }
+    let (from, to) = edge_targets(item, objects);
+    let mut points = line_vertices(item, objects, from, to);
+    let last = points.len() - 1;
     // Curved routes use the same quadratic subdivision as the browser's geometry.
     if item.style.as_ref().and_then(|style| style.route) == Some(Route::Elbow) {
         points = elbow_route(&points, item, from, to, objects);
@@ -1350,8 +1370,74 @@ fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
         .unwrap()
 }
 
-fn visible_bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Option<Region> {
+pub(crate) fn geometry(
+    item: &Object,
+    objects: &HashMap<&str, &Object>,
+) -> (Region, Option<Region>) {
     let bounds = bounds(item, objects);
+    (bounds, clip_bounds(item, bounds, objects))
+}
+
+pub(crate) fn detach_arrow(
+    item: &Object,
+    objects: &HashMap<&str, &Object>,
+    removed: &HashSet<String>,
+) -> Option<Object> {
+    if item.kind != Kind::Arrow {
+        return None;
+    }
+    let from = item
+        .from
+        .as_ref()
+        .filter(|id| !removed.contains(*id))
+        .cloned();
+    let to = item
+        .to
+        .as_ref()
+        .filter(|id| !removed.contains(*id))
+        .cloned();
+    if from == item.from && to == item.to {
+        return None;
+    }
+    let (start, stop) = edge_targets(item, objects);
+    let points = line_vertices(item, objects, start, stop);
+    let bounds = points
+        .iter()
+        .copied()
+        .map(point_region)
+        .reduce(Region::cover)
+        .unwrap();
+    let world = world_bounds(item, objects);
+    let mut detached = item.clone();
+    detached.x = bounds.x - (world.x - item.x);
+    detached.y = bounds.y - (world.y - item.y);
+    detached.w = bounds.w;
+    detached.h = bounds.h;
+    detached.angle = None;
+    detached.flip_x = None;
+    detached.flip_y = None;
+    detached.from = from;
+    detached.to = to;
+    if detached.from.is_none() {
+        detached.from_port = None;
+    }
+    if detached.to.is_none() {
+        detached.to_port = None;
+    }
+    detached.points = Some(
+        points
+            .into_iter()
+            .map(|(x, y)| [x - bounds.x, y - bounds.y])
+            .collect(),
+    );
+    Some(detached)
+}
+
+fn visible_bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Option<Region> {
+    clip_bounds(item, bounds(item, objects), objects)
+}
+
+fn clip_bounds(item: &Object, bounds: Region, objects: &HashMap<&str, &Object>) -> Option<Region> {
     if matches!(item.kind, Kind::Thread | Kind::Connection)
         || item.from.is_some()
         || item.to.is_some()

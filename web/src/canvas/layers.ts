@@ -9,7 +9,7 @@ export const LayerProvider = Layers.Provider
 // Once a board contains an explicit layer, assign every object a stack position.
 // Frames remain beneath their children and pins remain over the artwork.
 export function useLayers(objects: CanvasObject[]) {
-  const key = JSON.stringify(objects.map(({ id, kind, layer, color, closed }) => ({ id, kind, layer, color: color === 'transparent' ? color : undefined, closed })))
+  const key = useMemo(() => JSON.stringify(objects.map(({ id, kind, layer, color, closed }) => ({ id, kind, layer, color: color === 'transparent' ? color : undefined, closed }))), [objects])
   return useMemo(() => {
     const entries = JSON.parse(key) as Pick<CanvasObject, 'id' | 'kind' | 'layer' | 'color' | 'closed'>[]
     if (!entries.some(object => object.layer !== undefined)) return

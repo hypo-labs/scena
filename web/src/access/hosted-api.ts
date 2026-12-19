@@ -88,15 +88,15 @@ export class HostedError extends Error {
   }
 }
 
-function signalWithTimeout(signal?: AbortSignal) {
-  const timeout = AbortSignal.timeout(5000)
+function signalWithTimeout(signal?: AbortSignal, timeoutMs = 5000) {
+  const timeout = AbortSignal.timeout(timeoutMs)
   return signal ? AbortSignal.any([signal, timeout]) : timeout
 }
-export function hostedWrite(path: string, session: Session, payload?: object, method = 'POST', signal?: AbortSignal) {
+export function hostedWrite(path: string, session: Session, payload?: object, method = 'POST', signal?: AbortSignal, timeoutMs = 5000) {
   return fetch(path, {
     method,
     referrerPolicy: 'same-origin',
-    signal: signalWithTimeout(signal),
+    signal: signalWithTimeout(signal, timeoutMs),
     headers: { 'X-Scena-CSRF': session.csrf_token, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
     body: payload && JSON.stringify(payload),
   })

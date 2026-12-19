@@ -12,8 +12,9 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) const SCHEMA: &str = include_str!("boards.sql");
 pub(super) const SETTINGS_SCHEMA: &str = include_str!("board-settings.sql");
-pub(crate) const MAX_OBJECTS: usize = 512;
-const MAX_CONTENT_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_OBJECTS: usize = 4096;
+pub(crate) const MAX_CONTENT_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_MUTATION_BYTES: usize = 20 * 1024 * 1024;
 
 #[derive(Clone, FromRow, Serialize)]
 pub(crate) struct Summary {
@@ -90,6 +91,8 @@ pub(crate) struct Object {
     pub(crate) image: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    created_at: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     points: Option<Vec<[f64; 2]>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -276,6 +279,8 @@ struct ObjectStyle {
     opacity: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     font: Option<MarkFont>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    font_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     align: Option<TextAlign>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -484,9 +489,12 @@ impl Object {
             self.kind,
             Kind::Thread | Kind::Frame | Kind::Artifact | Kind::Canvas
         );
-        self.angle.is_none_or(|angle| {
-            transformable && (-std::f64::consts::TAU..=std::f64::consts::TAU).contains(&angle)
-        }) && (transformable || self.flip_x.is_none() && self.flip_y.is_none())
+        self.created_at
+            .is_none_or(|time| self.kind == Kind::Note && time <= 9_007_199_254_740_991)
+            && self.angle.is_none_or(|angle| {
+                transformable && (-std::f64::consts::TAU..=std::f64::consts::TAU).contains(&angle)
+            })
+            && (transformable || self.flip_x.is_none() && self.flip_y.is_none())
             && (self.closed.is_none() || matches!(self.kind, Kind::Line | Kind::Draw))
             && self.pressures.as_ref().is_none_or(|pressures| {
                 self.kind == Kind::Draw
@@ -520,6 +528,13 @@ impl Object {
             && self.style.as_ref().is_none_or(|style| {
                 style.background.as_deref().is_none_or(valid_style_color)
                     && style.text_color.as_deref().is_none_or(valid_style_color)
+                    && style.font_name.as_deref().is_none_or(|name| {
+                        !name.trim().is_empty()
+                            && name.chars().count() <= 80
+                            && name.chars().all(|ch| {
+                                ch.is_alphanumeric() || matches!(ch, ' ' | '.' | '-' | '_')
+                            })
+                    })
                     && style.roughness.is_none_or(|roughness| roughness <= 2)
                     && style
                         .opacity
@@ -851,20 +866,20 @@ fn visible_dependencies<'a>(
     objects: Vec<ObjectAccess<'a>>,
     mut hidden: HashSet<&'a str>,
 ) -> HashSet<String> {
-    loop {
-        let previous = hidden.len();
-        for object in &objects {
-            if object
-                .links
-                .into_iter()
-                .flatten()
-                .any(|reference| hidden.contains(reference))
-            {
-                hidden.insert(object.id);
-            }
+    let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
+    for object in &objects {
+        for reference in object.links.into_iter().flatten() {
+            dependents.entry(reference).or_default().push(object.id);
         }
-        if previous == hidden.len() {
-            break;
+    }
+    let mut pending: Vec<_> = hidden.iter().copied().collect();
+    while let Some(id) = pending.pop() {
+        if let Some(items) = dependents.get(id) {
+            for &dependent in items {
+                if hidden.insert(dependent) {
+                    pending.push(dependent);
+                }
+            }
         }
     }
     objects
@@ -990,7 +1005,7 @@ pub(crate) async fn snapshot(
     })
 }
 
-fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
+pub(crate) fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
     if objects.values().filter(|object| object.cover).count() > 1 {
         return Err(StoreError::Invalid);
     }
@@ -1012,19 +1027,10 @@ fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
             }
         }
     }
-    fn visit<'a>(
-        id: &'a str,
-        objects: &HashMap<&str, &'a Object>,
-        visiting: &mut HashSet<&'a str>,
-        finished: &mut HashSet<&'a str>,
-    ) -> Result<()> {
-        if finished.contains(id) {
-            return Ok(());
-        }
-        if !visiting.insert(id) {
-            return Err(StoreError::Invalid);
-        }
-        let object = objects.get(id).ok_or(StoreError::Invalid)?;
+    let mut remaining = HashMap::new();
+    let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut ready = Vec::new();
+    for (&id, object) in objects {
         if let Some(frame) = object.frame.as_deref()
             && !objects
                 .get(frame)
@@ -1032,17 +1038,34 @@ fn validate_references(objects: &HashMap<&str, &Object>) -> Result<()> {
         {
             return Err(StoreError::Invalid);
         }
+        let mut count = 0;
         for reference in object.references() {
-            visit(reference, objects, visiting, finished)?;
+            if !objects.contains_key(reference) {
+                return Err(StoreError::Invalid);
+            }
+            dependents.entry(reference).or_default().push(id);
+            count += 1;
         }
-        visiting.remove(id);
-        finished.insert(id);
-        Ok(())
+        if count == 0 {
+            ready.push(id);
+        }
+        remaining.insert(id, count);
     }
-    let mut visiting = HashSet::new();
-    let mut finished = HashSet::new();
-    for id in objects.keys() {
-        visit(id, objects, &mut visiting, &mut finished)?;
+    let mut finished = 0;
+    while let Some(id) = ready.pop() {
+        finished += 1;
+        if let Some(items) = dependents.get(id) {
+            for dependent in items {
+                let count = remaining.get_mut(dependent).unwrap();
+                *count -= 1;
+                if *count == 0 {
+                    ready.push(dependent);
+                }
+            }
+        }
+    }
+    if finished != objects.len() {
+        return Err(StoreError::Invalid);
     }
     Ok(())
 }
@@ -1109,7 +1132,7 @@ pub(crate) async fn mutate(
     }) {
         return Err(StoreError::Invalid);
     }
-    if mutation.put.len() + mutation.remove.len() > MAX_OBJECTS {
+    if mutation.put.len() > MAX_OBJECTS || mutation.remove.len() > MAX_OBJECTS {
         return Err(StoreError::Invalid);
     }
     let mut touched = HashSet::new();
@@ -1555,6 +1578,24 @@ mod tests {
 
     fn object(id: &str, kind: &str) -> Object {
         serde_json::from_value(json!({"id":id,"kind":kind,"x":0,"y":0,"w":10,"h":10})).unwrap()
+    }
+
+    #[test]
+    fn validates_the_largest_supported_reference_chain_without_recursion() {
+        let mut chain = (0..MAX_OBJECTS)
+            .map(|index| {
+                let mut item = object(&format!("item-{index}"), "rect");
+                if index > 0 {
+                    item.anchor = Some(format!("item-{}", index - 1));
+                }
+                item
+            })
+            .collect::<Vec<_>>();
+        let map: HashMap<_, _> = chain.iter().map(|item| (item.id.as_str(), item)).collect();
+        assert!(validate_references(&map).is_ok());
+        chain[0].anchor = Some(format!("item-{}", MAX_OBJECTS - 1));
+        let map: HashMap<_, _> = chain.iter().map(|item| (item.id.as_str(), item)).collect();
+        assert!(validate_references(&map).is_err());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { isRecord } from '../preview/preview-protocol'
-import { validBackground, validObject } from './model'
+import { MAX_BOARD_OBJECTS, validBackground, validObject } from './model'
 import type { BoardEdit, Change } from './model'
 
 type DrawingDrafts = {
@@ -25,7 +25,7 @@ function validChange(value: unknown): value is Change {
 }
 
 function validEdit(value: unknown): value is BoardEdit {
-  return isRecord(value) && Array.isArray(value.changes) && value.changes.length <= 512 && value.changes.every(validChange) &&
+  return isRecord(value) && Array.isArray(value.changes) && value.changes.length <= MAX_BOARD_OBJECTS * 2 && value.changes.every(validChange) &&
     (value.background === undefined || isRecord(value.background) && validBackground(value.background.before) && validBackground(value.background.after)) &&
     (!!value.changes.length || !!value.background)
 }

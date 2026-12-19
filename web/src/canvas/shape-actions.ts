@@ -28,7 +28,7 @@ export function unwrapText(object: CanvasObject): CanvasObject {
   const style = object.style
   return { ...object, kind: 'text', pie: undefined, filled: undefined, dashed: undefined, stroke: undefined,
     color: style?.text_color ?? object.color,
-    style: { font: style?.font, align: style?.align, vertical_align: style?.vertical_align,
+    style: { font: style?.font, font_name: style?.font_name, align: style?.align, vertical_align: style?.vertical_align,
       text_color: style?.text_color, opacity: style?.opacity, auto_resize: style?.auto_resize } }
 }
 

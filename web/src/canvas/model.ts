@@ -2,6 +2,9 @@ import { validRole } from '../access/hosted-api'
 import type { Role } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
 
+export const MAX_BOARD_OBJECTS = 4096
+export const MAX_BOARD_CONTENT_BYTES = 16 * 1024 * 1024
+
 export type Point = { x: number, y: number }
 export type Bounds = Point & { w: number, h: number }
 export type Camera = Point & { zoom: number }
@@ -22,6 +25,7 @@ export type ObjectStyle = {
   seed?: number
   rounded?: boolean
   opacity?: number
+  font_name?: string
   font?: 'hand' | 'sans' | 'mono' | 'serif'
   align?: 'left' | 'center' | 'right'
   vertical_align?: 'top' | 'middle' | 'bottom'
@@ -40,6 +44,7 @@ export type CanvasObject = Bounds & {
   cover?: true
   image?: string
   text?: string
+  created_at?: number
   points?: [number, number][]
   color?: string
   filled?: boolean
@@ -166,13 +171,15 @@ function validStyle(value: unknown, kind: unknown) {
   const edge = ['line', 'arrow', 'connection'].includes(String(kind))
   return Object.keys(value).every(key => [
     'background', 'text_color', 'fill', 'stroke_style', 'roughness', 'seed', 'rounded', 'opacity', 'font', 'align', 'vertical_align',
-    'auto_resize', 'pressure', 'route', 'start_head', 'end_head', 'label_position',
+    'font_name', 'auto_resize', 'pressure', 'route', 'start_head', 'end_head', 'label_position',
   ].includes(key)) &&
     [value.background, value.text_color].every(color => color === undefined || typeof color === 'string' && /^(transparent|#(?:[a-f0-9]{3}|[a-f0-9]{4}|[a-f0-9]{6}|[a-f0-9]{8}))$/i.test(color)) &&
     optionalEnum(value.fill, ['solid', 'hachure', 'cross-hatch', 'zigzag']) &&
     optionalEnum(value.stroke_style, ['solid', 'dashed', 'dotted']) &&
     optionalEnum(value.roughness, [0, 1, 2]) &&
     (value.seed === undefined || integer(value.seed, 0, 0xffffffff)) &&
+    (value.font_name === undefined || typeof value.font_name === 'string' && value.font_name.trim().length > 0 &&
+      Array.from(value.font_name).length <= 80 && /^[\p{L}\p{N} ._-]+$/u.test(value.font_name)) &&
     [value.rounded, value.auto_resize].every(item => item === undefined || typeof item === 'boolean') &&
     (value.opacity === undefined || range(value.opacity, 0, 100)) &&
     optionalEnum(value.font, ['hand', 'sans', 'mono', 'serif']) &&
@@ -195,6 +202,7 @@ function validCrop(value: unknown): value is Bounds {
 function validAppearance(value: Record<string, unknown>) {
   const transformable = !['thread', 'frame', 'artifact', 'canvas'].includes(String(value.kind))
   return (value.style === undefined || validStyle(value.style, value.kind)) &&
+    (value.created_at === undefined || value.kind === 'note' && integer(value.created_at, 0, Number.MAX_SAFE_INTEGER)) &&
     (value.angle === undefined || transformable && range(value.angle, -Math.PI * 2, Math.PI * 2)) &&
     (transformable || value.flip_x === undefined && value.flip_y === undefined) &&
     [value.flip_x, value.flip_y, value.locked, value.closed].every(item => item === undefined || typeof item === 'boolean') &&
@@ -266,7 +274,7 @@ export function validBoard(value: unknown): value is Board {
   return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
     (value.cover_locked === undefined || typeof value.cover_locked === 'boolean') &&
     typeof value.context_key === 'string' && Array.isArray(value.screenshots) &&
-    (value.background === undefined || validBackground(value.background)) && finite(value.version) && validRole(value.role) && (value.local_author === undefined || typeof value.local_author === 'boolean') && (value.manage_access === undefined || typeof value.manage_access === 'boolean') && Array.isArray(value.objects) && value.objects.every(validObject) &&
+    (value.background === undefined || validBackground(value.background)) && finite(value.version) && validRole(value.role) && (value.local_author === undefined || typeof value.local_author === 'boolean') && (value.manage_access === undefined || typeof value.manage_access === 'boolean') && Array.isArray(value.objects) && value.objects.length <= MAX_BOARD_OBJECTS && value.objects.every(validObject) &&
     Array.isArray(value.presence) && value.presence.every(validPresence)
 }
 

@@ -64,7 +64,12 @@ fn shared_routes() -> Router<Arc<BoardServer>> {
             axum::routing::post(images::upload).layer(DefaultBodyLimit::max(context::LIMIT)),
         )
         .route("/api/boards/{id}/images/{digest}", get(images::load))
-        .route("/api/boards/{id}", get(snapshot).post(mutate))
+        .route(
+            "/api/boards/{id}",
+            get(snapshot)
+                .post(mutate)
+                .layer(DefaultBodyLimit::max(db::MAX_MUTATION_BYTES)),
+        )
         .route(
             "/api/boards/{id}/presence",
             get(read_presence).post(presence),
@@ -87,7 +92,12 @@ fn shared_routes() -> Router<Arc<BoardServer>> {
 
 fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
     shared_routes()
-        .route("/api/boards", get(list).post(create))
+        .route(
+            "/api/boards",
+            get(list)
+                .post(create)
+                .layer(DefaultBodyLimit::max(db::MAX_MUTATION_BYTES)),
+        )
         .route("/api/boards/{id}/cover", get(cover))
         .route("/api/boards/{id}/delete", post(delete_board))
         .route("/api/reviews/{id}/delete", post(delete_review))
@@ -649,9 +659,11 @@ impl Presence {
                 selection.len() <= db::MAX_OBJECTS && selection.iter().all(|id| db::identifier(id))
             })
             && self.camera.as_ref().is_none_or(|camera| {
-                db::coordinate(camera.x)
-                    && db::coordinate(camera.y)
-                    && (0.01..=100.0).contains(&camera.zoom)
+                camera.x.is_finite()
+                    && camera.x.abs() <= 100_000_000.0
+                    && camera.y.is_finite()
+                    && camera.y.abs() <= 100_000_000.0
+                    && (0.00001..=100.0).contains(&camera.zoom)
             })
             && self.laser.as_ref().is_none_or(|laser| {
                 db::identifier(&laser.id)

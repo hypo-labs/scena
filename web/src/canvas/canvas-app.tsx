@@ -21,7 +21,7 @@ import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette,
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, frameClipPath, fitCamera, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
+import { clippedBounds, clippingFrame, frameClipPath, fitCamera, formatZoom, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
@@ -330,7 +330,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     if (attachment && !sourceMap.has(attachment.id)) return sync.reportConflict()
     const object: CanvasObject = applyCreationStyle({
       id: requestId(), kind, x: point.x - (attachment?.point.x ?? 0), y: point.y - (attachment?.point.y ?? 0),
-      w: size?.w ?? (kind === 'note' ? 196 : 228), h: size?.h ?? (kind === 'note' ? 196 : 86), text: '',
+      w: size?.w ?? (kind === 'note' ? 196 : 228), h: size?.h ?? (kind === 'note' ? 196 : 86), text: '', created_at: kind === 'note' ? Date.now() : undefined,
       anchor: attachment?.id, revision: attachment?.revision,
     })
     sync.update([placeInFrame(object, sourceMap, point)])
@@ -513,7 +513,6 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       }
     }
   }
-  const displayed = clean ? objects.filter(object => object.kind === 'artifact' || object.kind === 'image') : objects
   const threadObjects = objects.filter(object => object.kind === 'thread')
   const openThread = threadId && sourceMap.get(threadId) || undefined
   const firstMessage = openThread?.messages?.[0]
@@ -598,6 +597,25 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const margin = 64 * Math.max(1, 1 / view.zoom)
   const frameViewport = { x: view.x - margin, y: view.y - margin,
     w: captureBounds.w + 2 * margin, h: captureBounds.h + 2 * margin }
+  // Keep all objects in the world map for binding, selection, framing and fit.
+  // For large boards render only marks whose world bounds approach the viewport.
+  const largeBoard = objects.length >= 256
+  const nativeBounds = useMemo(() => {
+    if (!largeBoard) return
+    return new Map(objects.filter(object => !['artifact', 'canvas', 'embed', 'thread'].includes(object.kind))
+      .map(object => [object.id, clippedBounds(object, byId)]))
+  }, [largeBoard, objects, byId])
+  const displayed = useMemo(() => {
+    if (clean) return objects.filter(object => object.kind === 'artifact' || object.kind === 'image')
+    if (!nativeBounds) return objects
+    return objects.filter(object => {
+      // Always retain active drafts, including text editors that need focus.
+      if (overrides.has(object.id) || editing?.id === object.id || !nativeBounds.has(object.id)) return true
+      const bounds = nativeBounds.get(object.id)
+      return bounds && intersects(bounds, frameViewport)
+    })
+  }, [objects, nativeBounds, overrides, editing?.id, frameViewport.x, frameViewport.y, frameViewport.w, frameViewport.h])
+
   function frameScale(object: CanvasObject) {
     return capture || editing?.id === object.id || selected.includes(object.id) || intersects(object, frameViewport) ? view.zoom : 1
   }
@@ -624,7 +642,9 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     const visible = clipped === undefined ? bounds : clipped
     return visible && intersects(visible, captureBounds) ? [visible] : []
   })
-  const visibleImages = objects.filter(object => object.kind === 'image' && (!capture || inViewport(object)))
+  const imagesInView = objects.filter(object => object.kind === 'image')
+  const visibleImages = imagesInView.filter(object => capture ? inViewport(object) :
+    imagesInView.length < 32 || intersects(visibleBounds(object, byId), frameViewport))
   const rendered = [...visibleArtifacts, ...visibleImages]
   const captureUnavailable = capture && rendered.some(object => artifactStatuses[object.id]?.phase === 'unavailable')
   const captureReady = capture && !!board && size.w > 0 && size.h > 0 &&
@@ -1396,7 +1416,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       }}
       onPointerCancel={event => { rightPress.current = undefined; gestures.cancel(event) }} onPointerLeave={() => setCursor()} onLostPointerCapture={gestures.cancel}
       onBlur={event => { if (event.target === event.currentTarget) delete event.currentTarget.dataset.pointerFocus }}>
-      <LayerProvider value={layers}><div className="canvas-world" data-layered={!!layers || undefined} style={{ transform: `scale(${view.zoom}) translate(${-view.x}px, ${-view.y}px)` }}>
+      <LayerProvider value={layers}><div className="canvas-world" data-layered={!!layers || undefined} data-subpixel={view.zoom < .001 || undefined} style={{ transform: `scale(${view.zoom}) translate(${-view.x}px, ${-view.y}px)` }}>
         {displayed.filter(object => object.kind === 'frame').map(object =>
           <FrameCard scale={frameScale(object)} key={object.id} object={object} canEdit={canEdit}
             selected={selected.includes(object.id)} editing={editing?.id === object.id}
@@ -1409,11 +1429,11 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {!clean && displayed.filter(object => String(object.kind) === 'embed').map(object => <WebEmbed key={object.id}
           object={object} bounds={worldBounds(object, byId)} scale={view.zoom} clipPath={clipFor(object)} canEdit={canEdit}
           selected={selected.includes(object.id)} interactive={!capture && activeEmbed === object.id} onActivate={() => { interruptFollow(); setActiveEmbed(object.id); setTool('select') }} />)}
-        {visibleImages.map(object => <ImageCard scale={view.zoom} clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
+        {visibleImages.map(object => <ImageCard scale={view.zoom} capture={capture} clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
-        {!clean && <MarkLayer objects={displayed} byId={byId} moving={overrides} draft={gestures.markDraft && applyCreationStyle(gestures.markDraft)} staleRevision={staleRevision} />}
-        {!clean && displayed.filter(object => shapeLabel(object) && (object.text || editing?.id === object.id)).map(object => <ShapeLabel key={object.id} object={object}
+        {!clean && <MarkLayer scale={view.zoom < .01 ? view.zoom : undefined} objects={displayed} byId={byId} moving={overrides} draft={gestures.markDraft && applyCreationStyle(gestures.markDraft)} staleRevision={staleRevision} />}
+        {!clean && displayed.filter(object => shapeLabel(object) && (object.text || editing?.id === object.id) && (view.zoom >= .01 || editing?.id === object.id)).map(object => <ShapeLabel key={object.id} object={object}
           bounds={labelBounds(object, byId)} clipPath={frameClipPath(labelBounds(object, byId), frameFor(object), object)} editing={canEdit && editing?.id === object.id} caret={editing?.caret}
           onCancel={() => setEditing(undefined)} onSave={text => saveText(object, text)}
           onHeight={content => fitText(object, content)} movable={canEdit && selected.length === 1 && selected.includes(object.id) && line(object) && !object.locked} />)}
@@ -1483,7 +1503,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           onPhase={onPhase} onSnapshot={onSnapshot}>
           {canEdit && selected.includes(object.id) && !object.locked && <ResizeHandle />}
         </ArtifactCard>)}
-        {displayed.filter(object => object.kind === 'note' || object.kind === 'text').map(object => {
+        {displayed.filter(object => (object.kind === 'note' || object.kind === 'text') &&
+          (view.zoom >= .01 || Math.max(object.w, object.h) * view.zoom >= 1.5)).map(object => {
           const bounds = worldBounds(object, byId)
           const chosen = selected.includes(object.id) || gestures.connectFrom === object.id
           const editor = canEdit && editing?.id === object.id ? {
@@ -1497,7 +1518,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           bounds={worldBounds(object, byId)} number={index + 1} selected={threadId === object.id} movable={canMovePin}
           onOpen={() => showThread(object)} />)}
         {!capture && <SelectionMarks scale={view.zoom} selected={gestures.connectFrom ? [...new Set([...selected, gestures.connectFrom])] : selected}
-          collaborators={collaborators} objects={byId} canResize={canEdit} />}
+          collaborators={collaborators} objects={byId} canResize={canEdit} viewport={largeBoard ? frameViewport : undefined} />}
         {!capture && gestures.bindHint && (() => {
           const object = byId.get(gestures.bindHint)
           const b = object && clippedBounds(object, byId)
@@ -1635,7 +1656,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         <div className="canvas-divider" aria-hidden="true" />
         <CommandButton id="zoomOut" controls={controls} />
         <CommandChooser label="Zoom presets" ids={zoomCommands} controls={controls}>
-          <span className="canvas-zoom-percent">{Math.round(view.zoom * 100)}%</span>
+          <span className="canvas-zoom-percent">{formatZoom(view.zoom)}</span>
         </CommandChooser>
         <CommandButton id="zoomIn" controls={controls} />
         <CommandButton id="fit" controls={controls} />

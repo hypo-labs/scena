@@ -65,7 +65,7 @@ function cloneAt(entry: Clipboard, position: Point) {
   const remap = (id?: string) => id ? ids.get(id) : undefined
   const items = entry.items.map(object => {
     const root = !containerId(object)
-    return { ...object, id: ids.get(object.id)!, cover: undefined,
+    return { ...object, id: ids.get(object.id)!, cover: undefined, created_at: object.kind === 'note' ? Date.now() : undefined,
       x: root ? object.x + dx : object.x, y: root ? object.y + dy : object.y,
       anchor: remap(object.anchor), frame: remap(object.frame), from: remap(object.from), to: remap(object.to),
       ...remapGroups(object), link: object.link?.startsWith('#') && ids.has(object.link.slice(1)) ? '#' + ids.get(object.link.slice(1)) : object.link }

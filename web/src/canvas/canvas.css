@@ -909,8 +909,8 @@
 .canvas-endpoint[data-midpoint] { opacity: .6; }
 .canvas-object textarea, .canvas-shape-label textarea { text-align: inherit; }
 
-.canvas-world[data-layered] :is(.canvas-selection, .canvas-remote-selection, .canvas-marquee, .canvas-bind-hint, .canvas-pin, .canvas-endpoint) { z-index: 1024; }
-.canvas-world[data-layered] .canvas-artifact:has(.canvas-artifact-menu:is(:focus-visible, [data-popup-open])) { z-index: 1025 !important; }
+.canvas-world[data-layered] :is(.canvas-selection, .canvas-remote-selection, .canvas-marquee, .canvas-bind-hint, .canvas-pin, .canvas-endpoint) { z-index: 8192; }
+.canvas-world[data-layered] .canvas-artifact:has(.canvas-artifact-menu:is(:focus-visible, [data-popup-open])) { z-index: 8193 !important; }
 
 /* kalam-latin-ext-400-normal */
 @font-face {
@@ -1100,3 +1100,4 @@
 
 .canvas-note .canvas-text-content[data-overflow=clamped] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--label-lines); }
 .canvas-note .canvas-text-content[data-overflow=marker]::before { content: '…'; font-size: var(--label-marker-size); line-height: 1; }
+.canvas-world[data-subpixel] :is(.canvas-resize, .canvas-rotate, .canvas-endpoint, .canvas-frame-title, .canvas-shape-label) { display: none; }

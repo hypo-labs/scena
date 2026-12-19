@@ -2,7 +2,7 @@ import { getStroke } from 'perfect-freehand'
 import rough from 'roughjs'
 import { MessageCircle } from 'lucide-react'
 import { memo, useId, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
-import { clippedBounds, clippingFrame, layerOrder, line, lineRoute, worldBounds } from './geometry'
+import { boundsOfPoints, clippedBounds, clippingFrame, intersects, layerOrder, line, lineRoute, worldBounds } from './geometry'
 import type { Arrowhead, Bounds, CanvasObject, Point, Presence } from './model'
 import { zoomStyle } from './zoom-style'
 import { useLayerMap, useObjectLayer } from './layers'
@@ -186,39 +186,48 @@ export function markProps(object: CanvasObject, byId: Map<string, CanvasObject>)
 
 // Pass resolved geometry so moving a parent updates its children without
 // invalidating every unrelated mark when the draft map changes.
-const SavedMark = memo(function SavedMark({ clipPath, stale, ...props }: ReturnType<typeof markProps> & {
-  clipPath?: string, stale: boolean
+const SavedMark = memo(function SavedMark({ clipPath, stale, overviewScale, ...props }: ReturnType<typeof markProps> & {
+  clipPath?: string, stale: boolean, overviewScale?: number
 }) {
   const { object } = props
   const label = shapeLabel(object) && object.text
+  const bounds = props.edges ? boundsOfPoints(props.edges) : { x: props.x, y: props.y, w: object.w, h: object.h }
+  const tiny = overviewScale && Math.max(bounds.w, bounds.h) * overviewScale < 1.5
   const title = [label, stale && 'Created on an earlier artifact revision'].filter(Boolean).join('\n')
   return <g role="graphics-symbol" aria-label={label ? `${object.kind}, ${label}` : object.kind}
     data-object={object.id} data-kind={object.kind} clipPath={clipPath}>
     {title && <title>{title}</title>}
-    <Mark {...props} />
+    {tiny ? <circle cx={bounds.x + bounds.w / 2} cy={bounds.y + bounds.h / 2} r={.8 / overviewScale}
+      fill={markColor(object.color)} opacity={(object.style?.opacity ?? 100) / 100} /> : <Mark {...props} />}
   </g>
-}, (a, b) => a.object === b.object && a.x === b.x && a.y === b.y && a.clipPath === b.clipPath && a.stale === b.stale &&
+}, (a, b) => a.object === b.object && a.x === b.x && a.y === b.y && a.clipPath === b.clipPath && a.stale === b.stale && a.overviewScale === b.overviewScale &&
   (a.edges === b.edges || !!a.edges && !!b.edges && a.edges.length === b.edges.length &&
     a.edges.every((point, i) => point.x === b.edges![i]!.x && point.y === b.edges![i]!.y)))
 
 type LayerProps = {
+  scale?: number
   objects: CanvasObject[]
   byId: Map<string, CanvasObject>
   moving: ReadonlyMap<string, CanvasObject>
   staleRevision: (object: CanvasObject) => boolean
 }
 
-const SavedMarks = memo(function SavedMarks({ objects, byId, moving, staleRevision }: LayerProps) {
+function isVisibleMark(object: CanvasObject, overviewScale?: number) {
+  return line(object) || ['draw', 'rect', 'ellipse', 'diamond'].includes(object.kind) ||
+    overviewScale !== undefined && ['note', 'text'].includes(object.kind) && Math.max(object.w, object.h) * overviewScale < 1.5
+}
+
+const SavedMarks = memo(function SavedMarks({ objects, byId, moving, staleRevision, scale }: LayerProps) {
   const clipId = useId()
-  const marks = objects.filter(object => line(object) || ['draw', 'rect', 'ellipse', 'diamond'].includes(object.kind)).sort(layerOrder)
+  const marks = objects.filter(object => isVisibleMark(object, scale)).sort(layerOrder)
   return <>
-    <defs>{objects.filter(object => object.kind === 'frame').map(frame =>
+    <defs>{[...new Map(marks.flatMap(object => { const frame = clippingFrame(object, byId); return frame ? [[frame.id, frame] as const] : [] })).values()].map(frame =>
       <clipPath key={frame.id} id={`${clipId}-${frame.id}`} clipPathUnits="userSpaceOnUse">
         <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} />
       </clipPath>)}</defs>
     {marks.map(object => {
       const frame = !moving.has(object.id) && clippingFrame(object, byId)
-      return <SavedMark key={object.id} {...markProps(object, byId)} stale={staleRevision(object)}
+      return <SavedMark key={object.id} {...markProps(object, byId)} overviewScale={scale && scale < .01 ? scale : undefined} stale={staleRevision(object)}
         clipPath={frame ? `url(#${clipId}-${frame.id})` : undefined} />
     })}
   </>
@@ -228,7 +237,7 @@ export function MarkLayer({ draft, ...layer }: LayerProps & { draft?: CanvasObje
   const layers = useLayerMap()
   const clipId = useId()
   if (layers) {
-    const marks = layer.objects.filter(object => line(object) || ['draw', 'rect', 'ellipse', 'diamond'].includes(object.kind))
+    const marks = layer.objects.filter(object => isVisibleMark(object, layer.scale))
     return <>
       {marks.map(object => {
         const frame = !layer.moving.has(object.id) && clippingFrame(object, layer.byId)
@@ -237,10 +246,10 @@ export function MarkLayer({ draft, ...layer }: LayerProps & { draft?: CanvasObje
           {frame && <defs><clipPath id={id} clipPathUnits="userSpaceOnUse">
             <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} />
           </clipPath></defs>}
-          <SavedMark {...markProps(object, layer.byId)} stale={layer.staleRevision(object)} clipPath={frame ? `url(#${id})` : undefined} />
+          <SavedMark {...markProps(object, layer.byId)} overviewScale={layer.scale && layer.scale < .01 ? layer.scale : undefined} stale={layer.staleRevision(object)} clipPath={frame ? `url(#${id})` : undefined} />
         </svg>
       })}
-      {draft && draft.kind !== 'frame' && <svg className="canvas-marks" style={{ zIndex: 1023 }}>
+      {draft && draft.kind !== 'frame' && <svg className="canvas-marks" style={{ zIndex: 8191 }}>
         <g className="canvas-draft"><Mark {...markProps(draft, layer.byId)} /></g></svg>}
     </>
   }
@@ -338,7 +347,7 @@ export const markFonts = {
 
 function textStyle(object: CanvasObject): CSSProperties {
   return {
-    '--object-font-family': object.style?.font && markFonts[object.style.font],
+    '--object-font-family': object.style?.font_name ? `"${object.style.font_name}", ${markFonts[object.style.font ?? 'sans']}` : object.style?.font && markFonts[object.style.font],
     textAlign: object.style?.align,
     '--object-font-weight': object.style?.font === 'hand' ? 400 : undefined,
     '--object-vertical-align': object.style?.vertical_align === 'middle' ? 'center' : object.style?.vertical_align === 'bottom' ? 'flex-end' : 'flex-start',
@@ -491,9 +500,9 @@ export function personName(person: Presence) {
   return person.name || (person.agent ? 'Agent ' + person.session.slice(0, 6) : 'Collaborator')
 }
 
-export function SelectionMarks({ scale, selected, collaborators, objects, canResize }: {
+export function SelectionMarks({ scale, selected, collaborators, objects, canResize, viewport }: {
   scale: number
-  selected: string[], collaborators: Presence[], objects: Map<string, CanvasObject>, canResize: boolean
+  selected: string[], collaborators: Presence[], objects: Map<string, CanvasObject>, canResize: boolean, viewport?: Bounds
 }) {
   const roots = transformRoots(selected, objects)
   const group = canResize ? transformBounds(roots, objects) : undefined
@@ -502,7 +511,7 @@ export function SelectionMarks({ scale, selected, collaborators, objects, canRes
       const object = objects.get(id)
       if (!object || object.kind === 'thread' || !person && ['artifact', 'canvas', 'note', 'text', 'frame', 'image'].includes(object.kind)) return []
       const bounds = !person && object.angle && !line(object) && !clippingFrame(object, objects) ? worldBounds(object, objects) : clippedBounds(object, objects)
-      if (!bounds) return []
+      if (!bounds || viewport && !intersects(bounds, viewport)) return []
       const color = person && personColor(person)
       const style = { ...zoomStyle(scale), left: bounds.x - 3, top: bounds.y - 3, width: bounds.w + 6, height: bounds.h + 6,
         '--collaborator': color, transformOrigin: 'center', transform: !person && !line(object) ? objectTransform(object) : undefined } as CSSProperties
