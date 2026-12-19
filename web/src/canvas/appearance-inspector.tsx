@@ -46,6 +46,14 @@ function NumberField({ label, value, min = -10_000_000, max = 10_000_000, step =
 }
 const favoriteKey = 'scena.canvas.favorite-colors'
 const validHex = /^(?:transparent|#[a-f0-9]{3}|#[a-f0-9]{4}|#[a-f0-9]{6}|#[a-f0-9]{8})$/i
+function colorShades(value: string | undefined) {
+  if (!value || !/^#(?:[a-f0-9]{3}|[a-f0-9]{4}|[a-f0-9]{6}|[a-f0-9]{8})$/i.test(value)) return []
+  const hex = value.slice(1)
+  const expanded = hex.length <= 4 ? [...hex].map(digit => digit + digit).join('') : hex
+  const rgb = [0, 2, 4].map(index => parseInt(expanded.slice(index, index + 2), 16))
+  return [-.65, -.4, -.2, .2, .4, .65].map(step => '#' + rgb.map(channel =>
+    Math.round(channel + ((step < 0 ? 0 : 255) - channel) * Math.abs(step)).toString(16).padStart(2, '0')).join('') + expanded.slice(6))
+}
 function favoriteColors() {
   try { const values: unknown = JSON.parse(localStorage.getItem(favoriteKey) ?? '[]'); return Array.isArray(values) ? values.filter((value): value is string => typeof value === 'string' && validHex.test(value)).slice(0, 24) : [] } catch { return [] }
 }
@@ -71,6 +79,7 @@ export function ColorField({ value, change, name = 'Background', samples = [], i
     <button type="button" className={buttonClass} aria-label={`Favorite ${name.toLowerCase()} color`} title="Favorite color" aria-pressed={!!value && favorites.includes(value)} disabled={!value || !validHex.test(value)} onClick={favorite}><Star fill={value && favorites.includes(value) ? 'currentColor' : 'none'} /></button>
     {EyeDropper && <button type="button" className={buttonClass} aria-label={`Pick ${name.toLowerCase()} color from screen`} title="Eyedropper" onClick={() => { setError(''); void new EyeDropper().open().then(result => change(result.sRGBHex)).catch(error => { if (error?.name !== 'AbortError') setError('Eyedropper unavailable.') }) }}><Pipette/></button>}</div>
     {swatches(['transparent', ...palette])}
+    {!!colorShades(value).length && <details className="canvas-property-shades"><summary>Shades</summary>{swatches(colorShades(value))}</details>}
     {!!favorites.length && <><span className="canvas-property-caption">Favorites</span>{swatches(favorites.filter(value => !palette.includes(value) && value !== 'transparent'))}</>}
     {!!boardColors.length && <><span className="canvas-property-caption">On this canvas</span>{swatches(boardColors)}</>}
     <label className="canvas-property"><span>Hex / alpha</span><input aria-label={name + ' hex with alpha'} value={draft} placeholder="Mixed" onChange={event => setDraft(event.target.value)} onBlur={() => {
@@ -80,21 +89,38 @@ export function ColorField({ value, change, name = 'Background', samples = [], i
   </div>
 }
 
+const fontFavoriteKey = 'scena.canvas.favorite-fonts'
+const validFontName = /^[\p{L}\p{N} ._-]{1,80}$/u
+function loadFontFavorites() {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(fontFavoriteKey) ?? '[]')
+    return Array.isArray(stored) ? stored.filter((name): name is string => typeof name === 'string' && validFontName.test(name)).slice(0, 12) : []
+  } catch { return [] }
+}
+
 function LocalFontField({ value, change }: { value?: string, change: (value?: string) => void }) {
   const [draft, setDraft] = useState(value ?? '')
   const [fonts, setFonts] = useState(['Arial', 'Georgia', 'Times New Roman', 'Courier New', 'Inter', 'Helvetica', 'Verdana', 'Trebuchet MS', 'Comic Sans MS'])
   const [status, setStatus] = useState('')
+  const [favorites, setFavorites] = useState(loadFontFavorites)
   useEffect(() => setDraft(value ?? ''), [value])
   const query = (window as unknown as { queryLocalFonts?: () => Promise<{ family: string }[]> }).queryLocalFonts
   function commit() {
     const name = draft.trim()
     if (!name) { change(undefined); return }
-    if (/^[\p{L}\p{N} ._-]{1,80}$/u.test(name)) { change(name); setStatus('') }
+    if (validFontName.test(name)) { change(name); setStatus('') }
     else { setStatus('Use a font family name up to 80 characters.'); setDraft(value ?? '') }
   }
   return <div className="canvas-font-picker"><label className="canvas-property"><span>Custom font</span><input aria-label="Custom font family" list="canvas-local-fonts" value={draft} placeholder="Search installed fonts" onChange={event => setDraft(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}/></label>
     <datalist id="canvas-local-fonts">{fonts.map(font => <option key={font} value={font}/>)}</datalist>
-    <div className="canvas-font-example" style={{ fontFamily: value && /^[\p{L}\p{N} ._-]{1,80}$/u.test(value) ? `"${value}", sans-serif` : undefined }}>Aa Bb · 0123</div>
+    <div className="canvas-font-example" style={{ fontFamily: value && validFontName.test(value) ? `"${value}", sans-serif` : undefined }}>Aa Bb · 0123</div>
+    <button type="button" className={buttonClass} aria-label="Favorite font" disabled={!value} aria-pressed={!!value && favorites.includes(value)} onClick={() => {
+      if (!value) return
+      const next = favorites.includes(value) ? favorites.filter(font => font !== value) : [value, ...favorites].slice(0, 12)
+      setFavorites(next)
+      try { localStorage.setItem(fontFavoriteKey, JSON.stringify(next)) } catch { /* Keep session favorites. */ }
+    }}><Star fill={value && favorites.includes(value) ? 'currentColor' : 'none'}/> Favorite font</button>
+    {!!favorites.length && <div className="canvas-font-favorites" aria-label="Favorite fonts">{favorites.map(font => <button type="button" key={font} className={buttonClass} aria-pressed={font === value} onClick={() => change(font)} style={{ fontFamily: `"${font}", sans-serif` }}>{font}</button>)}</div>}
     {query && <button type="button" className={buttonClass} onClick={() => { void query().then(items => { setFonts([...new Set(items.map(item => item.family))].sort()); setStatus('Installed fonts loaded.') }).catch(() => setStatus('Installed font access is unavailable. Enter its name directly.')) }}>Find installed fonts</button>}
     {status && <p role="status">{status}</p>}
   </div>

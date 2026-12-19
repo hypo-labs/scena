@@ -10,7 +10,7 @@
 .canvas-property-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .canvas-property-grid label { flex-direction: column; align-items: stretch; }
 .canvas-property-grid input { width: 100%; }
-@media (any-pointer: coarse) { .canvas-property > :is(input,select) { min-height: 44px; font-size: 1rem; } .canvas-property-swatches { grid-template-columns: repeat(5, 1fr); } .canvas-property-swatches button { min-height: 36px; } }
+@media (any-pointer: coarse) { .canvas-property > :is(input,select) { min-height: 44px; font-size: 1rem; } .canvas-property-swatches { grid-template-columns: repeat(5, 1fr); } .canvas-property-swatches button { min-height: 44px; } }
 
 .canvas-property-color-top { display: flex; align-items: center; gap: 4px; }
 .canvas-property-color-top label { flex: 1; }
@@ -18,3 +18,7 @@
 
 .canvas-font-example { border: 1px solid var(--margin-border); border-radius: 6px; padding: 7px 9px; margin: 4px 0; font-size: 1.3rem; }
 .canvas-font-picker p { font-size: .75rem; margin: 4px 0; color: var(--margin-muted); }
+
+.canvas-property-shades summary { font-size: .75rem; color: var(--margin-muted); cursor: pointer; margin: 6px 0; }
+.canvas-property-shades .canvas-property-swatches { grid-template-columns: repeat(6, 1fr); }
+.canvas-font-favorites { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }

@@ -239,9 +239,26 @@ export function ungroupSelection(ids: string[], objects: Objects): CanvasObject[
 export function incrementLabel(text?: string) {
   if (!text) return text
   const match = /^(.*?)(\d+)(\s*)$/s.exec(text)
-  if (!match || match[2]!.length > 128) return text
-  const number = (BigInt(match[2]!) + 1n).toString().padStart(match[2]!.length, '0')
-  return match[1]! + number + match[3]!
+  if (match && match[2]!.length <= 128) {
+    const number = (BigInt(match[2]!) + 1n).toString().padStart(match[2]!.length, '0')
+    return match[1]! + number + match[3]!
+  }
+  const prefix = /^(\s*)(\d+|[A-Z]{1,2}|[a-z])([.)]\s+)/.exec(text)
+  const suffix = /^(.*?)(?:^|(?<=\s))([A-Z]{1,2}|[a-z])(\s*)$/s.exec(text)
+  const label = prefix?.[2] ?? suffix?.[2]
+  if (!label || label.length > 128) return text
+  let next: string
+  if (/^\d+$/.test(label)) next = (BigInt(label) + 1n).toString().padStart(label.length, '0')
+  else {
+    const base = label === label.toUpperCase() ? 65 : 97
+    let digits = label.toUpperCase().split('').map(letter => letter.charCodeAt(0) - 65)
+    let index = digits.length - 1
+    while (index >= 0 && digits[index] === 25) { digits[index--] = 0 }
+    if (index < 0) digits = [0, ...digits]
+    else digits[index] = digits[index]! + 1
+    next = String.fromCharCode(...digits.map(digit => digit + base))
+  }
+  return prefix ? prefix[1]! + next + text.slice(prefix[1]!.length + label.length) : suffix![1]! + next + suffix![3]!
 }
 
 export function detachFromFrame(ids: string[], objects: Objects) {

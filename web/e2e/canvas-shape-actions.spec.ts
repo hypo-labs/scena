@@ -125,6 +125,10 @@ test('wraps text, increments numbered labels and detaches frame members', () => 
   expect(selectFrameChildren(frame.id, map)).toEqual([child.id])
   expect(detachFromFrame([child.id], map)[0]).toMatchObject({ x: 100, y: 140, frame: undefined })
   expect(duplicateSelection([child.id], map, 28, true).objects[0]?.text).toBe('Step 10')
+  for (const [label, expected] of [['A. Start', 'B. Start'], ['Option Z', 'Option AA'], ['Option AA', 'Option AB'], ['01) Approve', '02) Approve'], ['Next. Review', 'Next. Review']]) {
+    const item = { ...child, text: label }
+    expect(duplicateSelection([item.id], new Map([[frame.id, frame], [item.id, item]]), 28, true).objects[0]?.text).toBe(expected)
+  }
 })
 
 test('resizes and rotates a multi-selection atomically', async ({ page, request }) => {
