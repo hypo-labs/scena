@@ -28,7 +28,7 @@ import { clippedBounds, clippingFrame, frameClipPath, fitCamera, formatZoom, int
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
 import type { Bounds, Camera, CanvasObject, Laser, Point, Presence, SlideCommand, SlidePlayback } from './model'
-import { validObject } from './model'
+import { MAX_BOARD_OBJECTS, sameObject, validObject } from './model'
 import { zoomStyle } from './zoom-style'
 import { commandForKey, families, isTool, permitted, viewCommands, zoomCommands } from './tools'
 import type { Command, CommandControls, Tool, ToolFamily } from './tools'
@@ -44,6 +44,7 @@ import { shared, boardReviewHeaders, local } from './share'
 import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, removesLastPlacement, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
+import { ImageCropEditor } from './image-crop-editor'
 import { ImageCard, useImages } from './images'
 import { useCanvasTransfer } from './canvas-transfer'
 import { WebEmbed, safeWebAddress } from './web-embed'
@@ -54,6 +55,7 @@ import { SelectionToolbar } from './selection-toolbar'
 import { copyAppearance, pasteAppearance, flowchartSibling, isGeometric, wrapText, unwrapText } from './shape-actions'
 import { alignObjects, arrangementCount, distributeObjects, flipObjects, reorderLayers } from './arrangement'
 import type { Appearance } from './shape-actions'
+import { draggableTool, toolDrag } from './tool-drag'
 import { useCanvasClipboard } from './use-canvas-clipboard'
 import { Presentation, presentationGraph } from './presentation'
 import { Minimap, ObjectSearch, ViewPanel, ViewSettings, sceneBounds, useCanvasViewPreferences } from './canvas-navigation-tools'
@@ -397,6 +399,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       navigate(next)
     } })
   const [linkEditor, setLinkEditor] = useState<{ id: string, value: string }>()
+  const [cropEditor, setCropEditor] = useState<CanvasObject>()
   const [activeEmbed, setActiveEmbed] = useState<string>()
   const images = useImages(id, session, canEdit && !focused && !presentation, point => {
     const rect = stage.current?.getBoundingClientRect()
@@ -470,7 +473,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }
 
   function addSlide() {
-    if (!canEdit || source.length >= 512) return
+    if (!canEdit || source.length >= MAX_BOARD_OBJECTS || orderedSlides(source).length >= 512) return
     const slides = orderedSlides(source, true)
     const last = [...source].filter(item => item.kind === 'frame').sort((a, b) => a.x + a.w - b.x - b.w).at(-1)
     const point = worldPoint({ x: size.w / 2, y: size.h / 2 }, view)
@@ -1188,6 +1191,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     distributeHorizontal: arrangableCount > 2, distributeVertical: arrangableCount > 2,
     wrapText: !!selectedObject && !selectedObject.locked && (selectedObject.kind === 'text' || isGeometric(selectedObject) && !!selectedObject.text),
     autoResizeText: editableSelection && selected.some(id => !!sourceMap.get(id)?.text || sourceMap.get(id)?.kind === 'text'),
+    cropImage: selectedObject?.kind === 'image' && !selectedObject.locked,
     artifact: !shared,
     copyStyle: !!selectedObject && !['artifact', 'canvas', 'thread', 'frame'].includes(selectedObject.kind),
     pasteStyle: !!copiedAppearance && nonThreadSelection,
@@ -1195,7 +1199,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     flowRight: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
     flowUp: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
     flowDown: !!selectedObject && isGeometric(selectedObject) && !selectedObject.locked,
-    addSlide: source.length < 512,
+    addSlide: source.length < MAX_BOARD_OBJECTS && orderedSlides(source).length < 512,
     selectFrameContents: selectedObject?.kind === 'frame', releaseFrameContents: selectedObject?.kind === 'frame',
     generateDiagram: localAuthor, wireframeToCode: localAuthor && nonThreadSelection,
     copyObjectLink: selected.length === 1,
@@ -1221,6 +1225,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     viewMode: board?.role !== 'viewer',
   }
   const actions: Record<Exclude<Command, Tool>, (opener?: HTMLElement) => void> = {
+    cropImage: () => { if (selectedObject?.kind === 'image') setCropEditor(selectedObject) },
     artifact: togglePicker, image: images.choose,
     copyStyle: () => { if (selectedObject) { setCopiedAppearance(copyAppearance(selectedObject)); sync.setNotice('Style copied.') } },
     pasteStyle: () => { if (copiedAppearance) sync.update(selected.flatMap(id => { const item = sourceMap.get(id); return item ? [pasteAppearance(item, copiedAppearance)] : [] })) },
@@ -1403,7 +1408,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     </header>}
 
     <main ref={stage} className="canvas-stage" data-tool={space ? 'hand' : activeTool} data-preview={!!openPreview || undefined} data-dragging={gestures.dragging || undefined}
-      {...images.drop} onDragOver={event => { if (event.dataTransfer.types.includes(transfer.libraryDrag)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } else images.drop.onDragOver(event) }} onDrop={event => { const rect = stage.current?.getBoundingClientRect(); const pos = worldPoint({ x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }, view); if (!transfer.dropLibrary(event, pos)) images.drop.onDrop(event) }} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
+      {...images.drop} onDragOver={event => { if ((event.dataTransfer.types.includes(transfer.libraryDrag) || event.dataTransfer.types.includes(toolDrag))) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } else images.drop.onDragOver(event) }} onDrop={event => { const rect = stage.current?.getBoundingClientRect(); const pos = worldPoint({ x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }, view); const dropped = event.dataTransfer.getData(toolDrag); if (canEdit && draggableTool(dropped)) { event.preventDefault(); if (dropped === 'text' || dropped === 'note') addText(dropped, { x: pos.x - 98, y: pos.y - 50 }); else { const item: CanvasObject = { id: requestId(), kind: dropped, x: pos.x - 80, y: pos.y - 50, w: 160, h: 100, ...(dropped === 'frame' ? { text: 'Frame' } : creationStyles[dropped]) }; sync.update([placeInFrame(item, sourceMap)]); setSelection([item.id]); toolChoice('select') } } else if (!transfer.dropLibrary(event, pos)) images.drop.onDrop(event) }} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
       onPointerDown={capture ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('[data-ui]')) {
           // Focus from a click should not draw the keyboard focus ring around the board.
@@ -1561,7 +1566,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
                   top: (previous.y + point.y) / 2 }} aria-hidden="true" />] : []),
               <span key={index} className="canvas-endpoint" data-endpoint={endpoint} data-vertex={endpoint ? undefined : index}
                 data-object={object.id} data-selected-vertex={gestures.vertexSelection?.id === object.id && gestures.vertexSelection.indices.includes(index) || undefined}
-                title={endpoint ? 'Drag endpoint · Alt-click to toggle arrowhead' : 'Drag vertex · Shift-click to select · Alt-click to remove'}
+                title={endpoint ? 'Drag endpoint · Double-click to toggle arrowhead' : 'Drag vertex · Shift-click to select · Alt-click to remove'}
                 data-bound={(endpoint === 'start' && object.from || endpoint === 'end' && object.to) ? '' : undefined}
                 style={{ ...zoomStyle(view.zoom), left: point.x, top: point.y }} aria-hidden="true" />,
             ]
@@ -1602,6 +1607,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     {!capture && <>
       {images.feedback}
       {transfer.panel}
+      {cropEditor && canEdit && <ImageCropEditor board={id} object={cropEditor} close={() => setCropEditor(undefined)} save={object => { if (sameObject(sourceMap.get(object.id), cropEditor)) sync.update([object]); else sync.setNotice('The image changed. Open crop again.') }} />}
       {transfer.notice && <div className="canvas-status" role="status">{transfer.notice}<button className={buttonClass} type="button" onClick={transfer.clearNotice} aria-label="Dismiss import result">×</button></div>}
       <div className="sr-only" aria-live="polite">{selected.length ? `${selected.length} selected` : 'No selection'}</div>
       {areaPicker && <RegionPicker view={view} cancel={() => {
@@ -1642,6 +1648,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
       {followed && <button type="button" className={buttonClass + ' canvas-follow'} onClick={interruptFollow}>
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
       </button>}
+      {gestures.linePending && <div className="canvas-path-actions canvas-panel" data-ui role="group" aria-label="Path creation"><button type="button" className={buttonClass} onClick={() => gestures.finalizeLine()}>Finish path</button><button type="button" className={buttonClass} onClick={gestures.reset}>Cancel path</button></div>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
       {(canComment || !!selectedLabels.length || selected.some(id => !!byId.get(id)?.link)) && !focused && !openPreview && (activeTool === 'select' || activeTool === 'hand' || activeTool === 'lasso' || activeTool === 'draw' && !panWithFinger) && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
         selection={selected.map(id => {
@@ -1655,7 +1662,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {canComment && <CommandButton id="commentSelection" controls={controls} />}
         {!!selectedLabels.length && <ShapeLabelReader key={JSON.stringify(selectedLabels.map(label => label.id))} labels={selectedLabels} />}
         {nonThreadSelection && (canEdit || selected.some(id => !!byId.get(id)?.link)) && <CommandChooser label="More selection actions"
-          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'wrapText', 'toggleLock', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
+          ids={['duplicate', 'delete', 'group', 'ungroup', 'wrap', 'rename', 'cropImage', 'wrapText', 'toggleLock', 'copyStyle', 'pasteStyle', 'selectFrameContents', 'releaseFrameContents', 'wireframeToCode', 'objectLink', 'copyObjectLink', 'followLink', 'zoomSelection'].filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls}><Ellipsis aria-hidden="true" /></CommandChooser>}
       </SelectionToolbar>}
       {inspector && canEdit && (!!selected.length || !!creationObject) && !focused && <SelectionInspector section={inspector} close={closeInspector} controls={controls} creation={creationInspector}>

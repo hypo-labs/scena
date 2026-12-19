@@ -99,6 +99,7 @@ function drawingStyle(source: RecordValue, label?: RecordValue): DrawingStyle {
     rounded: source.roundness !== undefined ? source.roundness !== null : undefined,
     opacity: source.opacity === undefined ? undefined : number(source.opacity, 100, 0, 100),
     font: foreground.fontFamily === undefined ? undefined : font(foreground.fontFamily),
+    font_name: (() => { const name = string(record(record(foreground.customData)?.scena)?.fontName ?? (typeof foreground.fontFamily === 'string' ? foreground.fontFamily.replace(/^[a-z]+:/i, '') : undefined)); return name && /^[\p{L}\p{N} ._-]{1,80}$/u.test(name) ? name : undefined })(),
     align: choice(foreground.textAlign, ['left', 'center', 'right']),
     vertical_align: choice(foreground.verticalAlign, ['top', 'middle', 'bottom']),
     auto_resize: typeof source.autoResize === 'boolean' ? source.autoResize : undefined,
@@ -185,7 +186,7 @@ export function stageDrawing(raw: unknown, at: Point): StagedDrawing {
     const labelText = text(label?.originalText ?? label?.text)
     const labelSize = label?.fontSize ?? source.fontSize
     const object: DrawingObject = {
-      id, kind, x: number(source.x ?? source.startX, 0), y: number(source.y ?? source.startY, 0),
+      id, kind, created_at: kind === 'note' && typeof source.created === 'number' ? Math.round(number(source.created, Date.now(), 0, Number.MAX_SAFE_INTEGER)) : undefined, x: number(source.x ?? source.startX, 0), y: number(source.y ?? source.startY, 0),
       w: number(source.width, 120, 0, maxCoordinate), h: number(source.height, 80, 0, maxCoordinate),
       text: kind === 'frame' ? text(source.name, 640)?.replace(/[\x00-\x1f\x7f]/g, ' ') : labelText ?? text(source.originalText ?? source.text),
       color: color(source.strokeColor ?? source.color), filled: Boolean(style.background && style.background !== 'transparent'),
@@ -345,7 +346,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       roughness: style.roughness ?? 0, opacity: style.opacity ?? 100,
       groupIds: object.groups ?? (object.group ? [object.group] : []), frameId: object.frame && included.has(object.frame) ? object.frame : null,
       roundness: style.rounded || style.route === 'curved' ? { type: 3 } : null,
-      seed: style.seed ?? 1, version: 1, versionNonce: 1, index: null, isDeleted: false, updated: Date.now(),
+      seed: style.seed ?? 1, version: 1, versionNonce: 1, index: null, isDeleted: false, updated: Date.now(), created: object.created_at ?? null, customData: style.font_name ? { scena: { fontName: style.font_name } } : undefined,
       boundElements: [], link: portableLink(object.link) ?? null, locked: object.locked ?? false,
     }
     if (linear) {
@@ -354,7 +355,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       const from = object.from && included.has(object.from) ? byId.get(object.from) : undefined
       const to = object.to && included.has(object.to) ? byId.get(object.to) : undefined
       Object.assign(base, {
-      customData: { scena: { dynamicStart: !!from && !object.from_port, dynamicEnd: !!to && !object.to_port } },
+      customData: { scena: { fontName: style.font_name, dynamicStart: !!from && !object.from_port, dynamicEnd: !!to && !object.to_port } },
       x: start.x, y: start.y, angle: 0,
       width: Math.max(...vertices.map(p => p.x)) - Math.min(...vertices.map(p => p.x)),
       height: Math.max(...vertices.map(p => p.y)) - Math.min(...vertices.map(p => p.y)),

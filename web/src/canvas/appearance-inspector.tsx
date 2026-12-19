@@ -79,6 +79,26 @@ export function ColorField({ value, change, name = 'Background', samples = [], i
   </div>
 }
 
+function LocalFontField({ value, change }: { value?: string, change: (value?: string) => void }) {
+  const [draft, setDraft] = useState(value ?? '')
+  const [fonts, setFonts] = useState(['Arial', 'Georgia', 'Times New Roman', 'Courier New', 'Inter', 'Helvetica', 'Verdana', 'Trebuchet MS', 'Comic Sans MS'])
+  const [status, setStatus] = useState('')
+  useEffect(() => setDraft(value ?? ''), [value])
+  const query = (window as unknown as { queryLocalFonts?: () => Promise<{ family: string }[]> }).queryLocalFonts
+  function commit() {
+    const name = draft.trim()
+    if (!name) { change(undefined); return }
+    if (/^[\p{L}\p{N} ._-]{1,80}$/u.test(name)) { change(name); setStatus('') }
+    else { setStatus('Use a font family name up to 80 characters.'); setDraft(value ?? '') }
+  }
+  return <div className="canvas-font-picker"><label className="canvas-property"><span>Custom font</span><input aria-label="Custom font family" list="canvas-local-fonts" value={draft} placeholder="Search installed fonts" onChange={event => setDraft(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}/></label>
+    <datalist id="canvas-local-fonts">{fonts.map(font => <option key={font} value={font}/>)}</datalist>
+    <div className="canvas-font-example" style={{ fontFamily: value && /^[\p{L}\p{N} ._-]{1,80}$/u.test(value) ? `"${value}", sans-serif` : undefined }}>Aa Bb · 0123</div>
+    {query && <button type="button" className={buttonClass} onClick={() => { void query().then(items => { setFonts([...new Set(items.map(item => item.family))].sort()); setStatus('Installed fonts loaded.') }).catch(() => setStatus('Installed font access is unavailable. Enter its name directly.')) }}>Find installed fonts</button>}
+    {status && <p role="status">{status}</p>}
+  </div>
+}
+
 export function AppearanceInspector({ items, update, samples }: { items: CanvasObject[], samples: string[], update: (put: CanvasObject[]) => void }) {
   const colored = items.filter(item => !item.locked && styles.includes(item.kind))
   const filled = colored.filter(item => shapes.includes(item.kind) || item.closed)
@@ -115,7 +135,8 @@ export function AppearanceInspector({ items, update, samples }: { items: CanvasO
     </section>}
     {!!text.length && <section className="canvas-inspector-section"><h3>Typography</h3>
       <ColorField samples={samples} name="Text" value={equalValue(text, item => item.style?.text_color ?? item.color ?? '#593628')} change={value => setStyle(text, 'text_color', value)}/>
-      <SelectField label="Font family" value={equalValue(text, item => item.style?.font ?? 'sans')} options={[["hand", "Handwriting"], ["sans", "Sans serif"], ["serif", "Serif"], ["mono", "Monospace"]]} change={value => setStyle(text, 'font', value as ObjectStyle['font'])}/>
+      <SelectField label="Font family" value={equalValue(text, item => item.style?.font ?? 'sans')} options={[["hand", "Handwriting"], ["sans", "Sans serif"], ["serif", "Serif"], ["mono", "Monospace"]]} change={value => update(text.map(item => ({ ...item, style: { ...item.style, font: value as ObjectStyle['font'], font_name: undefined } })))}/>
+      <LocalFontField value={equalValue(text, item => item.style?.font_name)} change={value => setStyle(text, 'font_name', value)}/>
       <NumberField label="Text size" value={equalValue(text, item => item.font_size ?? 18)} min={8} max={128} change={value => update(text.map(item => ({ ...item, font_size: Math.round(value) })))}/>
       <SelectField label="Text alignment" value={equalValue(text, item => item.style?.align ?? (item.kind === 'text' ? 'left' : 'center'))} options={[["left", "Left"], ["center", "Center"], ["right", "Right"]]} change={value => setStyle(text, 'align', value as ObjectStyle['align'])}/>
       <SelectField label="Vertical alignment" value={equalValue(text, item => item.style?.vertical_align ?? 'middle')} options={[["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]]} change={value => setStyle(text, 'vertical_align', value as ObjectStyle['vertical_align'])}/>
@@ -144,6 +165,7 @@ export function GeometryInspector({ items, objects, update }: { items: CanvasObj
   const angle = (value: number) => value * Math.PI / 180
   const degrees = (value: number) => value * 180 / Math.PI
   return <>
+    {single?.kind === 'note' && single.created_at !== undefined && <p className="canvas-property-caption">Created {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(single.created_at)}</p>}
     {single && <section className="canvas-inspector-section"><h3>Position &amp; size</h3><div className="canvas-property-grid">
       {(['x', 'y'] as const).map(axis => <NumberField key={axis} label={axis.toUpperCase()} value={worldBounds(single, objects)[axis]} change={value => update([{ ...single, [axis]: single[axis] + value - worldBounds(single, objects)[axis] }])}/>)}
       {(['w', 'h'] as const).map(axis => <NumberField key={axis} label={axis === 'w' ? 'Width' : 'Height'} value={single[axis]} min={1} change={value => dimension(single, axis, value)}/>)}</div>

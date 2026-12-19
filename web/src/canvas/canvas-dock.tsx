@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { buttonClass } from '../ui/review-controls'
 import { commandIds, commands, families, shortcutLabel, viewCommands, zoomCommands } from './tools'
+import { beginToolDrag, draggableTool } from './tool-drag'
 import { useCanvasLanguage } from './canvas-language'
 import type { Command, CommandControls, Tool, ToolFamily } from './tools'
 
@@ -66,7 +67,7 @@ export function CommandButton({ id, controls, label }: { id: Command, controls: 
   const name = t(rawName)
   const shortcut = shortcutLabel(id)
   return <button type="button" className={buttonClass} aria-label={name} title={name + (shortcut ? ' (' + shortcut + ')' : '')}
-    disabled={!controls.enabled(id)} aria-pressed={controls.pressed(id)} onClick={event => controls.run(id, event.currentTarget)}>
+    disabled={!controls.enabled(id)} draggable={controls.enabled(id) && draggableTool(id)} onDragStart={event => { if (draggableTool(id)) beginToolDrag(event, id) }} aria-pressed={controls.pressed(id)} onClick={event => controls.run(id, event.currentTarget)}>
     <Icon aria-hidden="true" />{label && <span>{name}</span>}
   </button>
 }
@@ -93,7 +94,7 @@ export function CommandList({ ids, controls, choose, groups }: {
       const { label: rawLabel, icon: Icon } = commands[id]
       const label = t(rawLabel)
       const checked = controls.pressed(id)
-      return <button key={id} type="button" className="canvas-command-row review-button" aria-label={label} disabled={!controls.enabled(id)}
+      return <button key={id} type="button" className="canvas-command-row review-button" aria-label={label} disabled={!controls.enabled(id)} draggable={controls.enabled(id) && draggableTool(id)} onDragStart={event => { if (draggableTool(id)) beginToolDrag(event, id) }}
         aria-pressed={checked} onClick={event => choose(id, event.currentTarget)}>
         <Icon aria-hidden="true" /><span>{label}</span>
         {shortcutLabel(id) && <kbd>{shortcutLabel(id)}</kbd>}

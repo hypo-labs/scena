@@ -1,7 +1,7 @@
 import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
   Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
-  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FileCode2, Bot, ClipboardCopy, ClipboardPaste, BoxSelect, Unlink, FlipHorizontal2, FlipVertical2, LockOpen, AlignHorizontalJustifyStart, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyEnd, MoveHorizontal, MoveVertical, ArrowUpToLine, ArrowDownToLine,
+  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FileCode2, Bot, ClipboardCopy, ClipboardPaste, BoxSelect, Unlink, FlipHorizontal2, FlipVertical2, LockOpen, AlignHorizontalJustifyStart, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyEnd, MoveHorizontal, MoveVertical, ArrowUpToLine, ArrowDownToLine, Crop,
   Lasso, Map, Grid2X2, Magnet, Settings2, ScanEye, Eye, EyeOff, Keyboard, List,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -41,6 +41,7 @@ export const commands = {
   library: { label: 'Drawing library', icon: Library, permission: 'edit' },
   mermaid: { label: 'Mermaid diagram', icon: Workflow, permission: 'edit' },
   chart: { label: 'Data chart', icon: ChartNoAxesColumn, permission: 'edit' },
+  cropImage: { label: 'Crop image', icon: Crop, permission: 'edit' },
   embed: { label: 'Web embed', icon: Globe, permission: 'edit' },
   followLink: { label: 'Open object link', icon: ExternalLink, permission: 'view' },
   copyObjectLink: { label: 'Copy link to object', icon: Link2, permission: 'view' },

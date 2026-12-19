@@ -1,4 +1,5 @@
 import { requestId } from '../request-id'
+import { MAX_BOARD_OBJECTS } from './model'
 import type { CanvasObject, Point } from './model'
 
 export type ChartType = 'bar' | 'line' | 'radar'
@@ -124,6 +125,6 @@ export function chartObjects(data: ChartData, type: ChartType, at: Point): Canva
       for (const point of path) add({ kind: 'ellipse', x: point.x - 4, y: point.y - 4, w: 8, h: 8, color, filled: true, stroke: 2 })
     }
   })
-  if (output.length > 512) throw Error('This chart would exceed the canvas object limit.')
+  if (output.length > MAX_BOARD_OBJECTS) throw Error('This chart would exceed the canvas object limit.')
   return output
 }

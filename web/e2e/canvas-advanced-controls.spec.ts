@@ -1,0 +1,105 @@
+import { expect, test } from '@playwright/test'
+import type { Board } from '../src/canvas/model'
+import { chooseTool, withBoard } from './canvas-fixture'
+
+async function command(page: import('@playwright/test').Page, label: string) {
+  const workspace = page.getByRole('main', { name: 'Canvas workspace' })
+  await workspace.focus(); await page.keyboard.press('Control+/')
+  const palette = page.getByRole('dialog', { name: 'Command palette' })
+  await palette.getByRole('button', { name: label, exact: true }).click()
+}
+
+test('sets a persistent next-mark style and creates a sized sticky note', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    const read = async () => (await (await request.get(api)).json()) as Board
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(origin + '/boards/' + initial.id)
+    await chooseTool(page, 'Rectangle')
+    await command(page, 'Next drawing style')
+    const inspector = page.getByRole('region', { name: 'Next drawing style' })
+    await inspector.getByRole('button', { name: 'Background #1971c2' }).click()
+    await inspector.getByLabel('Fill pattern').selectOption('cross-hatch')
+    await inspector.getByRole('button', { name: 'Close inspector' }).click()
+    await page.mouse.move(340, 220); await page.mouse.down(); await page.mouse.move(500, 320, { steps: 5 }); await page.mouse.up()
+    await expect.poll(async () => (await read()).objects[0]?.style).toMatchObject({ background: '#1971c2', fill: 'cross-hatch' })
+    await chooseTool(page, 'Sticky note')
+    await page.mouse.move(610, 220); await page.mouse.down(); await page.mouse.move(850, 400, { steps: 5 }); await page.mouse.up()
+    const editor = page.getByRole('textbox', { name: 'Edit sticky note' })
+    await editor.fill('Decision recorded')
+    await editor.press('Control+Enter')
+    await expect.poll(async () => (await read()).objects.find(item => item.kind === 'note')).toMatchObject({ text: 'Decision recorded', w: 240, h: 180, created_at: expect.any(Number) })
+    await page.reload()
+    await expect(page.getByText('Decision recorded')).toBeVisible()
+  })
+})
+
+test('uses the localized command registry and Excalidraw keymap', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(origin + '/boards/' + board.id)
+    await command(page, 'Canvas preferences')
+    const panel = page.getByRole('region', { name: 'Canvas preferences' })
+    await panel.getByLabel('Keyboard layout').selectOption('excalidraw')
+    await panel.getByLabel('Language', { exact: true }).selectOption('pt-BR')
+    await expect(page.getByRole('navigation', { name: 'Ferramentas do canvas' })).toBeVisible()
+    await page.getByRole('region', { name: 'Preferências do canvas' }).getByLabel('Idioma', { exact: true }).selectOption('ar')
+    await expect(page.getByRole('navigation', { name: 'أدوات اللوحة' })).toBeVisible()
+    await page.getByRole('navigation', { name: 'أدوات اللوحة' }).getByRole('button', { name: 'أدوات الرسم' }).click()
+    await expect(page.locator('.canvas-command-popup[data-open]')).toHaveAttribute('dir', 'rtl')
+    await page.keyboard.press('Escape')
+    await page.getByRole('region', { name: 'تفضيلات اللوحة' }).getByLabel('اللغة', { exact: true }).selectOption('en')
+    await page.getByRole('region', { name: 'Canvas preferences' }).getByRole('button', { name: /Close/ }).click()
+    await page.getByRole('main', { name: 'Canvas workspace' }).focus()
+    await page.keyboard.press('0')
+    await expect(page.getByRole('main', { name: 'Canvas workspace' })).toHaveAttribute('data-tool', 'eraser')
+  })
+})
+
+test('crops an image without changing its stored bytes', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    const api = origin + '/api/boards/' + initial.id
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
+    const uploaded = await request.post(api + '/images', { data: image, headers: { 'content-type': 'image/png' } })
+    expect(uploaded.ok()).toBe(true)
+    const digest = (await uploaded.json()).image
+    expect((await request.post(api, { data: { version: initial.version, put: [{ id: 'image', kind: 'image', image: digest, x: 0, y: 0, w: 400, h: 300 }] } })).ok()).toBe(true)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(origin + '/boards/' + initial.id)
+    await page.locator('[data-object="image"]').click()
+    await command(page, 'Crop image')
+    const crop = page.getByRole('dialog', { name: 'Crop image' })
+    await expect(crop.locator('.canvas-crop-surface img')).toBeVisible()
+    const handle = crop.locator('[data-crop-handle="se"]')
+    const box = (await handle.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.mouse.move(box.x - 90, box.y - 90, { steps: 5 }); await page.mouse.up()
+    await crop.getByRole('button', { name: 'Apply crop' }).click()
+    await expect.poll(async () => ((await (await request.get(api)).json()) as Board).objects[0]?.crop?.w).toBeLessThan(1)
+    const saved = (await (await request.get(api)).json()) as Board
+    expect(saved.objects[0]?.image).toBe(digest)
+    const bytes = await (await request.get(api + '/images/' + digest)).body()
+    expect(bytes).toEqual(image)
+  })
+})
+
+test('keeps web providers offline until the embed is activated by the user', async ({ page, request }) => {
+  await withBoard(request, async (origin, initial) => {
+    let requests = 0
+    await page.route('https://www.youtube-nocookie.com/**', route => { requests++; return route.fulfill({ contentType: 'text/html', body: '<!doctype html><h1>Provider video</h1>' }) })
+    await page.goto(origin + '/boards/' + initial.id)
+    await command(page, 'Web embed')
+    const embed = page.getByRole('dialog', { name: 'Web embed' })
+    await embed.getByLabel('Web address').fill('https://youtu.be/dQw4w9WgXcQ')
+    await embed.getByRole('button', { name: 'Insert embed' }).click()
+    const card = page.locator('[data-kind="embed"]')
+    await expect(card).toBeVisible()
+    expect(requests).toBe(0)
+    await card.getByRole('button', { name: 'Activate embed' }).click()
+    const broker = card.frameLocator('iframe')
+    await expect(broker.getByRole('link', { name: 'Load www.youtube-nocookie.com' })).toBeVisible()
+    expect(requests).toBe(0)
+    await broker.getByRole('link', { name: 'Load www.youtube-nocookie.com' }).click()
+    await expect.poll(() => requests).toBe(1)
+    await expect(broker.frameLocator('iframe').getByText('Provider video')).toBeVisible()
+  })
+})

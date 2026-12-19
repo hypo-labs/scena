@@ -1,3 +1,4 @@
+import { MAX_BOARD_OBJECTS } from './model'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronUp, ClipboardList, Copy, Eye, EyeOff, Hand, List, Maximize, Minimize, Pause, Play, Plus, RotateCcw, ThumbsUp, X } from 'lucide-react'
 import type { Session } from '../access/hosted-api'
@@ -263,7 +264,7 @@ export function FramePresentation(props: Props) {
   }
   function insertLayout(layout: Parameters<typeof cloneLayout>[0], sharedTemplate = false) {
     const { items, frame } = cloneLayout(layout)
-    if (!editor || board.objects.length + items.length > 512) return false
+    if (!editor || board.objects.length + items.length > MAX_BOARD_OBJECTS) return false
     const last = board.objects.filter(item => item.kind === 'frame')
       .sort((a, b) => a.x + a.w - b.x - b.w).at(-1)
     const shiftX = (last ? last.x + last.w + 96 : 0) - frame.x
@@ -282,7 +283,7 @@ export function FramePresentation(props: Props) {
   }
 
   function add(duplicate: boolean) {
-    if (!editor || board.objects.length >= 512) return
+    if (!editor || board.objects.length >= MAX_BOARD_OBJECTS) return
     if (duplicate && frame) {
       const title = slideTitle(frame) + ' copy'
       insertLayout({ id: frame.id, title, tag: 'Shared', frame: { ...frame, text: title }, objects: slideContents(frame, board.objects) })

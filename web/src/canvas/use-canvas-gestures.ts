@@ -379,6 +379,7 @@ export function useCanvasGestures(options: GestureOptions) {
     space, snapSettings, bucketColor, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, activate, created } = options
   const gesture = useRef<Gesture>(undefined)
   const lastClick = useRef<{ id?: string, at: number, point: Point, pointerType: string }>(undefined)
+  const lastEndpoint = useRef<{ id: string, end: 'start' | 'end', at: number }>(undefined)
   const pendingLine = useRef<{ ink: Extract<Gesture, { kind: 'ink' }>, at: number, screen: Point }>(undefined)
   const touches = useRef(new Map<number, Point>())
   const touchGesture = useRef<TouchGesture>(undefined)
@@ -879,7 +880,11 @@ export function useCanvasGestures(options: GestureOptions) {
       }
     } else if (active.kind === 'endpoint') {
       const current = objects.get(active.object.id)
-      if (!active.moved && event.altKey && current && !current.locked) {
+      const previous = lastEndpoint.current
+      const now = performance.now()
+      const doubleClick = !active.moved && previous?.id === active.object.id && previous.end === active.end && now - previous.at < 475
+      lastEndpoint.current = active.moved || doubleClick || event.altKey ? undefined : { id: active.object.id, end: active.end, at: now }
+      if (!active.moved && (event.altKey || doubleClick) && current && !current.locked) {
         const field = active.end === 'start' ? 'start_head' : 'end_head'
         const head = current.style?.[field] ?? (active.end === 'end' && current.kind !== 'line' ? 'arrow' : 'none')
         commit([{ ...current, style: { ...current.style, [field]: head === 'none' ? 'arrow' : 'none' } }])
@@ -974,5 +979,5 @@ export function useCanvasGestures(options: GestureOptions) {
     }
   }
 
-  return { start, move, finish, cancel, reset, finalizeLine, lasso, snapGuides, vertexSelection, deleteVertices, labelDragging: gesture.current?.kind === 'label-position', markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
+  return { start, move, finish, cancel, reset, finalizeLine, linePending: !!pendingLine.current, lasso, snapGuides, vertexSelection, deleteVertices, labelDragging: gesture.current?.kind === 'label-position', markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
 }

@@ -1131,3 +1131,6 @@
 .canvas-note .canvas-text-content[data-overflow=clamped] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--label-lines); }
 .canvas-note .canvas-text-content[data-overflow=marker]::before { content: '…'; font-size: var(--label-marker-size); line-height: 1; }
 .canvas-world[data-subpixel] :is(.canvas-resize, .canvas-rotate, .canvas-endpoint, .canvas-frame-title, .canvas-shape-label) { display: none; }
+
+.canvas-path-actions { position: absolute; z-index: 6; bottom: calc(var(--canvas-bottom) + 80px); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; padding: 4px; white-space: nowrap; }
+@media (max-width: 599px), (max-height: 479px) { .canvas-path-actions { bottom: calc(var(--canvas-bottom) + 130px); } }

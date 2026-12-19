@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { Mark, markProps } from './marks'
 import kalamUrl from '@fontsource/kalam/files/kalam-latin-400-normal.woff2?url'
-import { clippedBounds, clippingFrame, line, lineRoute, routePosition, worldBounds } from './geometry'
+import { clippedBounds, clippingFrame, line, labelBounds, worldBounds } from './geometry'
 import type { Bounds, CanvasObject, ObjectStyle } from './model'
 import type { DrawingAsset } from './interchange'
 import { portableLink } from './portable-link'
@@ -32,6 +32,7 @@ function transform(object: Styled, bounds: Bounds) {
 }
 function textColor(object: Styled, dark: boolean) { return object.style?.text_color ?? object.color ?? (dark ? '#f1b18d' : '#593628') }
 function textFont(style?: ExportStyle) {
+  if (style?.font_name && /^[\p{L}\p{N} ._-]{1,80}$/u.test(style.font_name)) return `"${style.font_name}", Arial, sans-serif`
   return style?.font === 'hand' ? 'Kalam, cursive' : style?.font === 'mono' ? 'monospace' : style?.font === 'serif' ? 'Georgia, serif' : 'Arial, sans-serif'
 }
 function labelLines(text: string, bounds: Bounds, size: number, font: string) {
@@ -88,8 +89,7 @@ export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<st
     let content: ReactNode
     if (vectorKinds.has(object.kind)) {
       const edge = line(object)
-      const center = edge ? routePosition(lineRoute(object, box, universe), object.style?.label_position) : undefined
-      const labelBox = center ? { x: center.x - 100, y: center.y - 22, w: 200, h: 44 } : box
+      const labelBox = labelBounds(object, universe)
       content = <><Mark {...markProps(object, universe)} />{object.text && <g transform={edge ? undefined : transform(object, box)} opacity={(object.style?.opacity ?? 100) / 100}><Label object={object} bounds={labelBox} dark={options.dark} shape /></g>}</>
     } else if (object.kind === 'image' && object.image) {
       const image = await assets(object.image)
