@@ -139,6 +139,7 @@ pub struct ReviewSummary {
     pub updated_at: String,
     #[serde(default)]
     pub latest_message: Option<String>,
+    #[serde(default)]
     pub can_delete: bool,
 }
 
@@ -1546,8 +1547,10 @@ mod tests {
 
         let mut legacy = serde_json::to_value(review).unwrap();
         legacy.as_object_mut().unwrap().remove("latest_message");
+        legacy.as_object_mut().unwrap().remove("can_delete");
         let legacy: ReviewSummary = serde_json::from_value(legacy).unwrap();
         assert_eq!(legacy.latest_message, None);
+        assert!(!legacy.can_delete);
     }
 
     #[tokio::test]

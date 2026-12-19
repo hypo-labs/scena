@@ -452,6 +452,23 @@ async fn delete_resource(
     for board in affected {
         app.notify(&board);
     }
+    if let Mode::Local(owner) = &app.mode {
+        let owner = owner.clone();
+        let id = id.to_owned();
+        // Retire listeners even if the browser closes while a tunnel is starting.
+        tokio::spawn(async move {
+            let key = match resource {
+                Resource::Board => format!("board:{id}"),
+                Resource::Review => id.clone(),
+            };
+            if let Some(link) = owner.tailnet_links.lock().await.remove(&key) {
+                link.retire();
+            }
+            if matches!(resource, Resource::Review) {
+                owner.shares.stop_review(&id).await;
+            }
+        });
+    }
     match resource {
         Resource::Board => app.notify(id),
         Resource::Review => match &app.mode {

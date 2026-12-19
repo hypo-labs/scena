@@ -939,7 +939,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate }: {
             setAreaPicker(event.currentTarget)
           }}><MessageSquarePlus /></button>}
         {!shared && !focused && board && (!session || board.manage_access) && <ResourceMenu
-          resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} />}
+          resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options" />}
         {board?.manage_access && session && <CanvasAccess board={id} session={session} />}
         {!focused && !shared && <button type="button" className={buttonClass + ' canvas-primary review-button-primary'} disabled={!canEdit} aria-label="Add artifact" title="Add artifact"
           aria-expanded={picker} onClick={() => { setPicker(!picker); setOpenPreview(undefined) }}><Plus /><span>Artifact</span></button>}

@@ -36,10 +36,10 @@ pub(super) async fn expose(
         return StatusCode::BAD_REQUEST.into_response();
     }
     let board = board.to_string();
+    let mut links = app.tailnet_links.lock().await;
     if snapshot(&app, &board).await.is_err() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let mut links = app.tailnet_links.lock().await;
     let key = format!("board:{board}");
     if !links.contains_key(&key) {
         let Ok(listener) = TcpListener::bind((node.ip, 0)).await else {
@@ -59,15 +59,10 @@ pub(super) async fn expose(
             .merge(boards::scoped_local(app.clone()))
             .layer(middleware::from_fn_with_state((app.clone(), scope), admit))
             .with_state(app.clone());
-        let mut shutdown = app.shutdown.subscribe();
-        tokio::spawn(async move {
-            let _ = axum::serve(listener, routes)
-                .with_graceful_shutdown(async move {
-                    let _ = shutdown.changed().await;
-                })
-                .await;
-        });
-        links.insert(key.clone(), TailnetLink { node, port });
+        links.insert(
+            key.clone(),
+            TailnetLink::serve(node, port, listener, routes, app.shutdown.subscribe()),
+        );
     }
     let link = &links[&key];
     let token = credential(&app, &board, options.role);

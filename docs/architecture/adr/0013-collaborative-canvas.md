@@ -60,8 +60,9 @@ A deletion removes the resource, its placements and dependent graph objects in
 one write transaction. Each affected canvas advances its version. Captured agent
 requests that reference the deleted resource and screenshots that depend on a
 deleted review are removed. Review links, preview tickets and submission grants
-expire with the registration. Local source files stay in the workspace. Only an
-explicit open can register a deleted source again.
+expire with the registration. Deletion also retires the resource’s local peer or
+guest listener. Local source files stay in the workspace. Only an explicit open
+can register a deleted source again.
 
 ## Alternatives and limits
 

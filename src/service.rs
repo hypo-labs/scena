@@ -41,7 +41,7 @@ use std::{
 };
 use tokio::{
     net::TcpListener,
-    sync::{Mutex, broadcast, watch},
+    sync::{Mutex, broadcast, oneshot, watch},
 };
 use uuid::Uuid;
 
@@ -89,9 +89,35 @@ struct Service {
 struct TailnetLink {
     node: Node,
     port: u16,
+    retire: oneshot::Sender<()>,
 }
 
 impl TailnetLink {
+    fn serve(
+        node: Node,
+        port: u16,
+        listener: TcpListener,
+        routes: Router,
+        mut shutdown: watch::Receiver<bool>,
+    ) -> Self {
+        let (retire, retired) = oneshot::channel();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, routes)
+                .with_graceful_shutdown(async move {
+                    tokio::select! {
+                        _ = shutdown.changed() => (),
+                        _ = retired => (),
+                    }
+                })
+                .await;
+        });
+        Self { node, port, retire }
+    }
+
+    fn retire(self) {
+        let _ = self.retire.send(());
+    }
+
     fn urls(&self, review: &str, fragment: &str) -> serde_json::Value {
         let port = self.port;
         let ip = self.node.ip;
@@ -210,6 +236,9 @@ async fn expose_tailnet(
         return StatusCode::BAD_REQUEST.into_response();
     };
     let id = id.to_string();
+    // Hold the share registry lock while checking existence and creating the
+    // listener so deletion cannot leave a newly inserted obsolete link.
+    let mut links = app.tailnet_links.lock().await;
     if let Err(error) = app.store.snapshot(&id).await {
         return error.into_response();
     }
@@ -218,7 +247,6 @@ async fn expose_tailnet(
     } else {
         String::new()
     };
-    let mut links = app.tailnet_links.lock().await;
     if let Some(link) = links.get(&id) {
         if link.node.ip != node.ip || link.node.name != node.name {
             return (
@@ -262,15 +290,7 @@ async fn expose_tailnet(
             tailnet_admission,
         ))
         .with_state(app.clone());
-    let mut shutdown = app.shutdown.subscribe();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes)
-            .with_graceful_shutdown(async move {
-                let _ = shutdown.changed().await;
-            })
-            .await;
-    });
-    let link = TailnetLink { node, port };
+    let link = TailnetLink::serve(node, port, listener, routes, app.shutdown.subscribe());
     let response = tailnet_links(&app, &link, &id, &fragment, query.submit).await;
     links.insert(id, link);
     response
@@ -712,12 +732,13 @@ async fn events(State(app): State<App>, Path(id): Path<String>) -> Response {
         return e.into_response();
     }
     let stream = futures_util::stream::unfold(
-        (rx, queries, stopped, id, true),
-        |(mut rx, mut queries, mut stopped, id, first)| async move {
-            if *stopped.borrow() {
+        (app, rx, queries, stopped, id, true, false),
+        |(app, mut rx, mut queries, mut stopped, id, first, ended)| async move {
+            if ended || *stopped.borrow() {
                 return None;
             }
             let mut message = Event::default().data("refresh");
+            let mut ended = false;
             if !first {
                 loop {
                     tokio::select! {
@@ -733,14 +754,20 @@ async fn events(State(app): State<App>, Path(id): Path<String>) -> Response {
                         event = rx.recv() => match event {
                             Ok(updated) if updated != id => continue,
                             Err(broadcast::error::RecvError::Closed) => return None,
-                            _ => break,
+                            _ => {
+                                if matches!(app.store.preview_revision(&id).await, Err(StoreError::NotFound)) {
+                                    message = Event::default().event("revoked").data("refresh");
+                                    ended = true;
+                                }
+                                break;
+                            }
                         }
                     }
                 }
             }
             Some((
                 Ok::<_, Infallible>(message),
-                (rx, queries, stopped, id, false),
+                (app, rx, queries, stopped, id, false, ended),
             ))
         },
     );

@@ -19,9 +19,10 @@ To reopen the canvas, search for its title in **Artifacts** and look for the **C
 
 ## Delete artifacts and canvases
 
-Open the **…** menu in **Artifacts** or **Reviews** to delete a registered HTML
-artifact or canvas. On a canvas, use the menu on an HTML or nested canvas card.
-Use the menu in the canvas header to delete the canvas you have open. Confirm
+In **Artifacts**, open the **…** menu on an HTML artifact or canvas. You can also
+delete HTML artifacts in **Reviews**. On a canvas, use the menu on an HTML or
+nested canvas card. Use **Canvas options** in the header to delete the canvas
+you have open. Confirm
 the deletion in the dialog. Scena returns to the previous canvas or the catalog
 when you delete the current canvas.
 

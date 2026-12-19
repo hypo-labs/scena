@@ -358,9 +358,8 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
 
   useEffect(() => {
     if (boardHeaders) return
-    if (session && access) return
+    if (access) return
     if (guest) {
-      if (access) return
       let stopped = false
       let retry: number | undefined
       async function poll() {
@@ -418,10 +417,15 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
           reconnect = window.setTimeout(() => { events = connect() }, 3000)
         }
       }
-      if (session) {
-        source.addEventListener('access', sync)
-        source.addEventListener('revoked', revalidate)
-      }
+      if (session) source.addEventListener('access', sync)
+      source.addEventListener('revoked', () => {
+        if (session) revalidate()
+        else {
+          clearAccess('revoked')
+          setConnection('Review unavailable')
+          source.close()
+        }
+      })
       return source
     }
     let events = connect()
@@ -438,7 +442,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       events.close()
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [refresh, access, session, boardHeaders])
+  }, [refresh, access, session, boardHeaders, clearAccess])
 
   useEffect(() => {
     if (!activeBoard || capturingBoard || sharedBoard || access) return

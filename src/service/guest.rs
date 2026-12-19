@@ -29,6 +29,12 @@ pub(super) struct Shares {
 }
 
 impl Shares {
+    pub(super) async fn stop_review(&self, review: &str) {
+        if let Some(tunnel) = self.tunnels.lock().await.remove(review) {
+            tunnel.stop().await;
+        }
+    }
+
     pub(super) async fn stop_all(&self) {
         for (_, tunnel) in self.tunnels.lock().await.drain() {
             tunnel.stop().await;
@@ -792,6 +798,7 @@ async fn ensure_tunnel(
     events: &mpsc::Sender<StartupEvent>,
 ) -> Result<String> {
     let mut tunnels = app.shares.tunnels.lock().await;
+    app.store.share_version(&review).await?;
     if let Some(tunnel) = tunnels
         .get(&review)
         .filter(|tunnel| !tunnel.task.is_finished())
@@ -799,6 +806,10 @@ async fn ensure_tunnel(
         return Ok(tunnel.scope.origin.clone());
     }
     let tunnel = start(app.clone(), review.clone(), events).await?;
+    if let Err(error) = app.store.share_version(&review).await {
+        tunnel.stop().await;
+        return Err(error.into());
+    }
     let origin = tunnel.scope.origin.clone();
     tunnels.insert(review, tunnel);
     Ok(origin)
@@ -920,10 +931,7 @@ async fn stop(State(app): State<App>, Path(review): Path<Uuid>, headers: HeaderM
     if !authorized(&headers, &app) {
         return status(StatusCode::UNAUTHORIZED);
     }
-    let mut tunnels = app.shares.tunnels.lock().await;
-    if let Some(tunnel) = tunnels.remove(&review.to_string()) {
-        tunnel.stop().await;
-    }
+    app.shares.stop_review(&review.to_string()).await;
     status(StatusCode::NO_CONTENT)
 }
 

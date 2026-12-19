@@ -14,12 +14,12 @@ export function DeleteResourceItem({ kind, onClick }: { kind: DeleteResource['ki
   </Menu.Item>
 }
 
-export function ResourceMenu({ resource, onDelete, triggerClass, style }: {
+export function ResourceMenu({ resource, onDelete, triggerClass, style, label }: {
   resource: DeleteResource, onDelete: (resource: DeleteResource) => void,
-  triggerClass?: string, style?: React.CSSProperties,
+  triggerClass?: string, style?: React.CSSProperties, label?: string,
 }) {
   return <Menu.Root>
-    <Menu.Trigger data-ui aria-label={'Options for ' + resource.title} className={triggerClass ?? buttonClass + ' relative grid place-items-center px-0'} style={style}>
+    <Menu.Trigger data-ui aria-label={label ?? 'Options for ' + resource.title} className={triggerClass ?? buttonClass + ' relative grid place-items-center px-0'} style={style}>
       <Ellipsis aria-hidden="true" size={20} />
     </Menu.Trigger>
     <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
