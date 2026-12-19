@@ -92,7 +92,7 @@ function fitText(text: string) {
   return new TextDecoder().decode(bytes.subarray(0, end))
 }
 
-export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit, position, update, setSelection }: {
+export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit, position, update, setSelection, pasteDrawing }: {
   board: string
   objects: Map<string, CanvasObject>
   selection: string[]
@@ -101,6 +101,7 @@ export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit
   position: () => Point
   update: (put: CanvasObject[], remove?: string[]) => void
   setSelection: (ids: string[]) => void
+  pasteDrawing?: (text: string) => boolean
 }) {
   const saved = useRef<Clipboard>(undefined)
   const [notice, setNotice] = useState('')
@@ -147,6 +148,7 @@ export function useCanvasClipboard({ board, objects, selection, canCopy, canEdit
     const text = data?.getData('text/plain')
     if (!text?.trim()) return
     event.preventDefault()
+    if (pasteDrawing?.(text)) return
     const point = position()
     const content = fitText(text)
     const lines = content.split(/\r?\n/)

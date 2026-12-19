@@ -41,6 +41,8 @@ import { Participants, viewFor } from './participants'
 import { canGroupSelection, canWrap, deletionChanges, duplicateSelection, frameSelection, groupSelection, movingObjects, placeInFrame, removesLastPlacement, reparentMoved, ungroupSelection } from './structure'
 import { FrameCard } from './frame-card'
 import { ImageCard, useImages } from './images'
+import { useCanvasTransfer } from './canvas-transfer'
+import { WebEmbed, safeWebAddress } from './web-embed'
 import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
@@ -295,6 +297,11 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     setTool('select')
   }
 
+  const transfer = useCanvasTransfer({ board: id, title: board?.title ?? 'Drawing', session, objects: sourceMap, selection: selected,
+    canEdit: canEdit && !focused && !presentation, position: () => pointer.current ?? worldPoint({ x: size.w / 2, y: size.h / 2 }, view),
+    insert: items => { sync.update(items); setSelection(items.map(item => item.id)); toolChoice('select') } })
+  const [linkEditor, setLinkEditor] = useState<{ id: string, value: string }>()
+  const [activeEmbed, setActiveEmbed] = useState<string>()
   const images = useImages(id, session, canEdit && !focused && !presentation, point => {
     const rect = stage.current?.getBoundingClientRect()
     return worldPoint(point && rect ? { x: point.x - rect.left, y: point.y - rect.top } : { x: size.w / 2, y: size.h / 2 }, view)
@@ -302,7 +309,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
     sync.update(items.map(item => placeInFrame(item, sourceMap)))
     setSelection(items.map(item => item.id))
     toolChoice('select')
-  })
+  }, transfer.chooseFile)
 
   // Post and send creates an HTML thread first. Keep its editor through the
   // context check between the thread receipt and the agent request.
@@ -310,7 +317,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const handoff = request?.automatic && forwardDraft && !forwardDraft.attempt ? forwardDraft : undefined
   const blocked = handoff && requestReadiness(handoff, sourceMap, artifactStatuses).blocked
   const navigation = useCanvasHistory(visit, navigate, visitViews, board?.title, { camera: view, selection },
-    !capture && !shared, sync.pending || images.pending || (!!handoff && !blocked),
+    !capture && !shared, sync.pending || images.pending || transfer.pending || (!!handoff && !blocked),
     !sync.online || !!sync.access || !!sync.notice || !!images.error || !!blocked, () => {
       if (editing && document.activeElement instanceof HTMLElement) document.activeElement.blur()
       return sync.hasQueuedEdits()
@@ -328,7 +335,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const clipboardNotice = useCanvasClipboard({
     board: id, objects: sourceMap, selection: selected, canCopy: !!board && !capture && !focused && !request && !presentation,
     canEdit, position: () => pointer.current ?? worldPoint({ x: size.w / 2, y: size.h / 2 }, view),
-    update: sync.update, setSelection: ids => { interruptFollow(); setSelection(ids); toolChoice('select') },
+    update: sync.update, pasteDrawing: transfer.paste, setSelection: ids => { interruptFollow(); setSelection(ids); toolChoice('select') },
   })
   // Camera and presence changes leave world geometry untouched.
   const { objectDraft } = gestures
@@ -879,6 +886,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
   const available: Partial<Record<Command, boolean>> = {
     artifact: !shared,
+    objectLink: selected.length === 1 && byId.get(selected[0]!)?.kind !== 'thread',
     image: !images.pending,
     undo: !!sync.history.undo,
     redo: !!sync.history.redo,
@@ -898,6 +906,10 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   }
   const actions: Record<Exclude<Command, Tool>, (opener?: HTMLElement) => void> = {
     artifact: togglePicker, image: images.choose,
+    importDrawing: opener => transfer.open('import', opener), exportDrawing: opener => transfer.open('export', opener),
+    library: opener => transfer.open('library', opener), mermaid: opener => transfer.open('mermaid', opener),
+    chart: opener => transfer.open('chart', opener), embed: opener => transfer.open('embed', opener),
+    objectLink: () => { const object = byId.get(selected[0]!) as (CanvasObject & { link?: string }) | undefined; if (object) setLinkEditor({ id: object.id, value: object.link ?? '' }) },
     undo: () => sync.travel('undo'), redo: () => sync.travel('redo'),
     duplicate, delete: () => remove(), group: () => group(), ungroup: () => group(true), wrap, rename: editSelected,
     selectAll: () => setSelection(source.map(object => object.id)), zoomSelection, fit,
@@ -1062,6 +1074,9 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         {visibleCanvases.map(object => <CanvasCard key={object.id + object.board} object={object} bounds={worldBounds(object, byId)}
           clipPath={clipFor(object)} scale={view.zoom} selected={selected.includes(object.id) || gestures.connectFrom === object.id}
           canEdit={canEdit} placeholder={capture || shared} onDelete={!capture && !shared ? setDeleting : undefined} onOpen={() => activateObject(object)} />)}
+        {!clean && displayed.filter(object => String(object.kind) === 'embed').map(object => <WebEmbed key={object.id}
+          object={object} bounds={worldBounds(object, byId)} scale={view.zoom} clipPath={clipFor(object)} canEdit={canEdit}
+          selected={selected.includes(object.id)} interactive={!capture && activeEmbed === object.id} onActivate={() => { interruptFollow(); setActiveEmbed(object.id); setTool('select') }} />)}
         {visibleImages.map(object => <ImageCard scale={view.zoom} clipPath={clipFor(object)} key={object.id + object.image} object={object} board={id}
           saved={sync.savedImages.has(object.image ?? '')} bounds={worldBounds(object, byId)} selected={selected.includes(object.id)}
           onPhase={ready => onPhase(object.id, { phase: ready ? 'ready' : 'unavailable' })} />)}
@@ -1183,6 +1198,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
 
     {!capture && <>
       {images.feedback}
+      {transfer.panel}
+      {transfer.notice && <div className="canvas-status" role="status">{transfer.notice}<button className={buttonClass} type="button" onClick={transfer.clearNotice} aria-label="Dismiss import result">×</button></div>}
       {areaPicker && <RegionPicker view={view} cancel={() => {
         setAreaPicker(undefined)
         restoreRequestFocus(areaPicker)
@@ -1264,6 +1281,18 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
           : ['artifact', 'image', 'selectAll', 'fit', 'palette']).filter(id => controls.enabled(id as Command)) as Command[]}
           controls={controls} choose={(id, opener) => controls.run(id, opener)} />
       </div>}
+      {linkEditor && <dialog open className="canvas-transfer canvas-link-dialog" aria-label="Edit object link" data-ui>
+        <header><h2>Edit object link</h2><button className={buttonClass} aria-label="Close" onClick={() => setLinkEditor(undefined)}>×</button></header>
+        <form className="canvas-transfer-body" onSubmit={event => {
+          event.preventDefault(); const object = byId.get(linkEditor.id); if (!object || !canEdit) return
+          const value = linkEditor.value.trim(); const link = value.startsWith('#') && byId.has(value.slice(1)) ? value : safeWebAddress(value)
+          if (value && !link) { const field = event.currentTarget.querySelector('input'); field?.setCustomValidity('Enter a valid web address or #object-id.'); field?.reportValidity(); return }
+          sync.update([{ ...object, link } as CanvasObject]); setLinkEditor(undefined)
+        }}>
+          <label>Web address or object ID<input autoFocus value={linkEditor.value} placeholder="https://… or #object-id" onChange={event => { event.target.setCustomValidity(''); setLinkEditor({ ...linkEditor, value: event.target.value }) }}/></label>
+          <div className="canvas-transfer-row"><button type="submit" className="canvas-transfer-primary">Save link</button><button type="button" className="canvas-transfer-action" onClick={() => { const object = byId.get(linkEditor.id); if (object && canEdit) sync.update([{ ...object, link: undefined } as CanvasObject]); setLinkEditor(undefined) }}>Remove link</button></div>
+        </form>
+      </dialog>}
       {palette && <CommandPalette controls={controls} close={() => setPalette(undefined)} opener={palette.opener} />}
       {picker && canEdit && <ArtifactPicker board={id} onAttach={attach} onClose={() => setPicker(false)} />}
       {board && threads && !openThread && !threadTarget && <CanvasInbox filters={inboxFilters} board={board} threads={threadObjects} reviewThreads={reviewThreads} agentReceipts={agentReceipts}

@@ -1,7 +1,7 @@
 import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
   Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
-  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers,
+  Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -31,6 +31,13 @@ export type Tool = keyof typeof tools
 
 export const commands = {
   ...tools,
+  importDrawing: { label: 'Import drawing', icon: FileUp, shortcuts: ['Mod+O'], permission: 'edit' },
+  exportDrawing: { label: 'Export drawing', icon: Download, shortcuts: ['Mod+S', 'Mod+Shift+E'], permission: 'view' },
+  library: { label: 'Drawing library', icon: Library, permission: 'edit' },
+  mermaid: { label: 'Mermaid diagram', icon: Workflow, permission: 'edit' },
+  chart: { label: 'Data chart', icon: ChartNoAxesColumn, permission: 'edit' },
+  embed: { label: 'Web embed', icon: Globe, permission: 'edit' },
+  objectLink: { label: 'Edit object link', icon: Link, shortcuts: ['Mod+K'], permission: 'edit' },
   artifact: { label: 'Add artifact', icon: FilePlus2, permission: 'edit' },
   image: { label: 'Add image', icon: ImagePlus, shortcuts: ['I', '9'], permission: 'edit' },
   undo: { label: 'Undo', icon: Undo2, shortcuts: ['Mod+Z'], permission: 'edit' },
