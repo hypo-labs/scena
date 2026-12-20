@@ -12,6 +12,10 @@ QA puts artifacts, a private profile, and browser evidence under an ignored
 Keep the run if you need to reopen the review or inspect its evidence. A new run
 and a fresh browser context reset both Scena and browser state.
 
+For video evidence of a feature or fix, use
+[`$scena-video`](../../.agents/skills/scena-video/SKILL.md) with the same QA run.
+It defines the device profiles, recording procedure, and video presentation.
+
 ## Hosted development instance
 
 From the repository root on Linux, run `scripts/qa-hosted up private`. The

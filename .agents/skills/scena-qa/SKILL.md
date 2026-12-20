@@ -22,6 +22,14 @@ Run from the repository root.
 | Hosted login, organizations, or grants | Run `scripts/qa-hosted up auth`. |
 | Deployment image, volumes, or setup wizard | Follow [Test the Compose wizard](../../../docs/misc/howto-test-hosted-login.md#test-the-compose-wizard). |
 
+## Record video evidence
+
+For a requested feature or bug fix with visible behavior, or when the user asks
+for a recording, follow the [Scena video skill](../scena-video/SKILL.md). Capture
+and verify the relevant device profiles during the QA run. Save the recordings
+before closing the browser contexts or resetting the run. Include links to the
+edited clips and the results in the QA report.
+
 ## Start a local review
 
 Build the web assets and the local binary once, then rebuild after changes to

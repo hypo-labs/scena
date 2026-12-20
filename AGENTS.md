@@ -18,6 +18,7 @@ installation, and first use. Put operational how-to guides in `docs/misc/howto-*
 | Build, package, or run CLI and browser tests | [Development and QA guide](docs/misc/howto-develop-and-test.md) |
 | Edit, test, or deploy the public site | [Site guide](docs/misc/howto-site.md) |
 | Run browser QA as an agent | [Scena QA skill](.agents/skills/scena-qa/SKILL.md) |
+| Record QA evidence or release demos | [Scena video skill](.agents/skills/scena-video/SKILL.md) |
 
 When changing installation behavior, update the README examples and installation guide together.
 Verify binary-only installation leaves skills untouched, including manager-owned symlinks.

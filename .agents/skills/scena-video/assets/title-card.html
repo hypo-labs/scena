@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scena video title card</title>
+  <style>
+    @font-face {
+      font-family: 'Instrument Sans';
+      src: url('../../../../site/public/assets/instrument-sans.woff2') format('woff2');
+      font-weight: 400 700;
+    }
+    :root {
+      --surface: #f7efe2;
+      --text: #593628;
+      font-family: 'Instrument Sans', sans-serif;
+      color: var(--text);
+      background: var(--surface);
+    }
+    :root[data-theme='dark'] {
+      --surface: #211711;
+      --text: #f7efe2;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      box-sizing: border-box;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      padding: 8vmin;
+      gap: 8vmin;
+    }
+    img {
+      width: clamp(160px, 18vmin, 320px);
+      height: auto;
+    }
+    main {
+      align-self: center;
+      max-width: 85%;
+    }
+    p {
+      font-size: 3vmin;
+      font-weight: 500;
+      line-height: 1.3;
+      margin: 0 0 2vmin;
+    }
+    h1 {
+      font-size: 6vmin;
+      font-weight: 600;
+      line-height: 1.08;
+      letter-spacing: -0.025em;
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+    #subtitle {
+      margin: 3vmin 0 0;
+      max-width: 48ch;
+    }
+    @media (orientation: portrait) {
+      main { max-width: 100%; }
+      h1 { font-size: 8vmin; }
+      p { font-size: 4vmin; }
+    }
+  </style>
+</head>
+<body>
+  <img id="signature" src="../../../../docs/brand/assets/scena-lockup-light.svg" alt="Scena">
+  <main>
+    <p id="label" hidden></p>
+    <h1 id="heading"></h1>
+    <p id="subtitle" hidden></p>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    document.querySelector('#heading').textContent = params.get('title') || 'Review an artifact';
+    for (const id of ['label', 'subtitle']) {
+      const value = params.get(id);
+      const element = document.getElementById(id);
+      element.textContent = value || '';
+      element.hidden = !value;
+    }
+    if (params.get('theme') === 'dark') {
+      document.documentElement.dataset.theme = 'dark';
+      document.querySelector('#signature').src = '../../../../docs/brand/assets/scena-lockup-dark.svg';
+    }
+  </script>
+</body>
+</html>

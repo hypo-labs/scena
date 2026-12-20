@@ -112,6 +112,12 @@ uploads=()
 for archive in "${archives[@]}" SHA256SUMS; do
   uploads+=("$assets/$archive")
 done
+# Public demos ship from the same commit as the release notes.
+for demo in "site/public/assets/releases/$tag.mp4" "site/public/assets/releases/$tag-"*.mp4; do
+  if [[ -f $demo ]]; then
+    uploads+=("$demo")
+  fi
+done
 
 if [[ -z $release ]]; then
   cp "$notes" "$fixup/notes"

@@ -54,12 +54,10 @@ Update the poster and English captions with the film. If the runtime changes, up
 
 ## Add a release demo
 
-For releases that change how people use canvases or artifacts, follow the
-[release skill](../../.agents/skills/release/SKILL.md) to record the real UI.
-Save the captioned MP4, WebM and poster in `site/public/assets/releases/` using
-the release tag in their filenames. Keep each video below 25 MiB for Cloudflare's
-static asset limit. Embed it under that version in `CHANGELOG.md` and add a
-direct link to the public video. The site tests check playback and seeking.
+For releases with visible workflow changes, follow the
+[Scena video skill](../../.agents/skills/scena-video/SKILL.md) to record the real UI
+and prepare branded videos for the changelog. The release workflow attaches the
+version's MP4 demos to the GitHub release. The site tests check playback and seeking.
 
 ## Verify a build
 
