@@ -124,7 +124,7 @@ scena board open "$overview"
 scena board cover "$board" --reset
 ```
 
-Grant access to each canvas and its HTML reviews separately. A scoped Tailnet link and a CLI capture show a placeholder for a nested canvas. To move the boards to another server, publish them separately before linking them there. The CLI stops before uploading a board that contains links to other canvases.
+Grant access to each nested canvas separately. Sharing a canvas grants access to its direct HTML artifacts. A scoped Tailnet link and a CLI capture show a placeholder for a nested canvas. To move the boards to another server, publish them separately before linking them there. The CLI stops before uploading a board that contains links to other canvases.
 
 ## Navigate the canvas
 
@@ -283,7 +283,13 @@ Reopen the board and share it again after an owner restart.
 
 To publish a separate copy, run `scena --remote "$server" board publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
 
-On a trusted server, everyone with network access can edit. On an authenticated server, grant access through **Canvas access** or `scena --remote "$server" board grant "$remote_board" "$user_id" commenter`. Share each HTML review separately. Revoking a review hides the corresponding previews, dependent marks and screenshots. See [authenticated hosting](howto-authenticated-hosting.md) for login and review permissions.
+On a trusted server, everyone with network access can edit. On an authenticated server, open **Manage access** to add people, invite someone, approve requests, or grant a role to the organization. You can also run `scena --remote "$server" board grant "$remote_board" "$user_id" commenter`.
+
+A canvas Viewer can open the HTML artifacts on the canvas. Commenters and Editors can also comment on those artifacts. Grant an artifact Editor role separately to let someone publish revisions. Manage access to an artifact before placing it on a canvas for the first time.
+
+Removing someone from a canvas or removing the last placement of an artifact removes that source of access. Other grants, including access through a second canvas, still apply. The artifact access panel lists these sources.
+
+For canvases created before inherited access, existing grants keep their original behavior. To enable sharing of older artifact placements, choose **Enable artifact sharing** while signed in as a manager of each included artifact. A new canvas grant also enables those placements when the manager has the necessary rights. See [authenticated hosting](howto-authenticated-hosting.md) for login and review permissions.
 
 ## Send board feedback to an agent
 

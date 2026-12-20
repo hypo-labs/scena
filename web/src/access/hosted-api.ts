@@ -10,7 +10,7 @@ export type Role = 'viewer' | 'commenter' | 'editor'
 export type Audience = 'specific' | 'organization'
 export type OrganizationRole = Exclude<Role, 'editor'>
 export type Capabilities = { comment: boolean, edit: boolean, manage_access: boolean }
-export type Member = Person & { role: Role | null, manage_access: boolean, inherited_role?: OrganizationRole | null }
+export type Member = Person & { role: Role | null, manage_access: boolean, inherited_role?: OrganizationRole | null, canvas_sources?: { role: OrganizationRole, title?: string }[] }
 export type AccessRequest = { id: string, person: Person, message?: string | null, invited_role?: Role | null }
 export type Invitation = { id: string, email: string, role: Role }
 export type Publication = { url: string, revision: string, title: string }
@@ -23,6 +23,7 @@ export type AccessOverview = {
   invitations: Invitation[]
   publication: Publication | null
   can_publish_publicly: boolean
+  needs_artifact_approval?: boolean
 }
 
 export const roleLabels: Record<Role, string> = { viewer: 'Viewer', commenter: 'Commenter', editor: 'Editor' }
@@ -54,9 +55,11 @@ function validProvider(value: unknown): value is Provider {
     sameOriginPath(value.login_url)
 }
 function validMember(value: unknown): value is Member {
-  return isRecord(value) && (validRole(value.role) || value.role === null && validOrganizationRole(value.inherited_role)) &&
+  return isRecord(value) && (validRole(value.role) || value.role === null && (validOrganizationRole(value.inherited_role) || Array.isArray(value.canvas_sources) && value.canvas_sources.length > 0)) &&
     typeof value.manage_access === 'boolean' &&
-    (value.inherited_role == null || validOrganizationRole(value.inherited_role)) && validPerson(value)
+    (value.inherited_role == null || validOrganizationRole(value.inherited_role)) &&
+    (value.canvas_sources === undefined || Array.isArray(value.canvas_sources) && value.canvas_sources.every(source =>
+      isRecord(source) && validOrganizationRole(source.role) && (source.title === undefined || typeof source.title === 'string'))) && validPerson(value)
 }
 function validAccessRequest(value: unknown): value is AccessRequest {
   return isRecord(value) && typeof value.id === 'string' && validPerson(value.person) &&
@@ -75,7 +78,8 @@ function validAccess(value: unknown): value is AccessOverview {
     Array.isArray(value.requests) && value.requests.every(validAccessRequest) &&
     Array.isArray(value.invitations) && value.invitations.every(validInvitation) &&
     (value.publication === null || validPublication(value.publication)) &&
-    typeof value.can_publish_publicly === 'boolean'
+    typeof value.can_publish_publicly === 'boolean' &&
+    (value.needs_artifact_approval === undefined || typeof value.needs_artifact_approval === 'boolean')
 }
 function validRequestStatus(value: unknown): value is RequestStatus {
   return value === 'none' || value === 'pending' || value === 'approved' || value === 'declined' || value === 'revoked'
@@ -129,48 +133,48 @@ export async function signOut(session: Session) {
 
 const access = reviewApi + '/access'
 
-export async function loadAccess(signal?: AbortSignal) {
-  const data = await read(access, signal)
+export async function loadAccess(signal?: AbortSignal, resourceAccess = access) {
+  const data = await read(resourceAccess, signal)
   if (!validAccess(data)) throw Error()
   return data
 }
 
-export async function searchPeople(query: string, signal?: AbortSignal) {
-  const data = await read(access + '/people?' + new URLSearchParams({ q: query }), signal)
+export async function searchPeople(query: string, signal?: AbortSignal, resourceAccess = access) {
+  const data = await read(resourceAccess + '/people?' + new URLSearchParams({ q: query }), signal)
   if (!isRecord(data) || !Array.isArray(data.people) || !data.people.every(validPerson)) throw Error()
   return data.people
 }
 
-export async function requestStatus(signal?: AbortSignal) {
-  const data = await read(access + '/request', signal)
+export async function requestStatus(signal?: AbortSignal, resourceAccess = access) {
+  const data = await read(resourceAccess + '/request', signal)
   if (!isRecord(data) || !validRequestStatus(data.status)) throw Error()
   return data.status
 }
 
-export async function sendRequest(session: Session, message: string) {
-  const response = await requireOk(await hostedWrite(access + '/request', session, { message }))
+export async function sendRequest(session: Session, message: string, resourceAccess = access) {
+  const response = await requireOk(await hostedWrite(resourceAccess + '/request', session, { message }))
   const data: unknown = await response.json()
   if (!isRecord(data) || !validRequestStatus(data.status)) throw Error()
   return data.status
 }
 
-export async function redeemInvite(session: Session, token: string, signal?: AbortSignal) {
-  const response = await requireOk(await hostedWrite(access + '/redeem', session, { token }, 'POST', signal))
+export async function redeemInvite(session: Session, token: string, signal?: AbortSignal, resourceAccess = access) {
+  const response = await requireOk(await hostedWrite(resourceAccess + '/redeem', session, { token }, 'POST', signal))
   const data: unknown = await response.json()
   if (!isRecord(data) || (data.status !== 'pending' && data.status !== 'approved')) throw Error()
   return data.status
 }
 
-export async function changeAccess(path: string, session: Session, payload?: object, method = 'POST') {
-  await requireOk(await hostedWrite(access + path, session, payload, method))
+export async function changeAccess(path: string, session: Session, payload?: object, method = 'POST', resourceAccess = access) {
+  await requireOk(await hostedWrite(resourceAccess + path, session, payload, method))
 }
 
-export async function createInvitation(session: Session, invitee: { email: string, user_id?: string }, role: Role) {
-  const response = await requireOk(await hostedWrite(access + '/invitations', session, { ...invitee, role }))
+export async function createInvitation(session: Session, invitee: { email: string, user_id?: string }, role: Role, resourcePath = location.pathname) {
+  const response = await requireOk(await hostedWrite('/api' + resourcePath + '/access/invitations', session, { ...invitee, role }))
   const data: unknown = await response.json()
-  if (!isRecord(data) || !sameOriginPath(data.url, '/reviews/')) throw Error()
+  if (!isRecord(data) || !sameOriginPath(data.url, resourcePath)) throw Error()
   const url = new URL(data.url, location.origin)
-  if (url.pathname !== location.pathname || !url.searchParams.has('invite')) throw Error()
+  if (url.pathname !== resourcePath || !url.searchParams.has('invite')) throw Error()
   return url.href
 }
 

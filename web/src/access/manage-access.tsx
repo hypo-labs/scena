@@ -2,17 +2,28 @@ import { Check, Link2, LockKeyhole, MailPlus, UserRoundPlus, UsersRound } from '
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton, PanelFilters, ReviewButton } from '../ui/review-controls'
 import { Person } from './access-person'
-import { RoleSelect, roleDescriptions } from './access-controls'
+import { RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { AddPeople } from './add-people'
-import { changeAccess, createInvitation, HostedError, loadAccess, roleLabels } from './hosted-api'
+import { changeAccess as updateAccess, createInvitation, HostedError, loadAccess, roleLabels } from './hosted-api'
 import type { AccessOverview, Member, Person as Identity, Role } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 
 type View = 'people' | 'requests'
 type Subpage = 'add' | 'invite'
+function inheritedRole(person: Member): Role | undefined {
+  if (person.inherited_role === 'commenter' || person.canvas_sources?.some(source => source.role === 'commenter')) return 'commenter'
+  if (person.inherited_role || person.canvas_sources?.length) return 'viewer'
+}
+
+function effectiveRole(person: Member): Role {
+  if (person.role === 'editor') return 'editor'
+  if (person.role === 'commenter' || inheritedRole(person) === 'commenter') return 'commenter'
+  return 'viewer'
+}
+
 type PublicationConfirmation = { action: 'publish', revision: string, title: string } | { action: 'withdraw' }
-export function ManageAccess({ account, title, revision, phone, onAccessChanged, onClose }: {
-  account: HostedAccount, title: string, revision: string, phone: boolean, onAccessChanged: () => void, onClose: () => void,
+export function ManageAccess({ account, resourcePath = location.pathname, title, revision = '', phone, onAccessChanged, onClose }: {
+  account: Pick<HostedAccount, 'session' | 'onSessionEnded'>, resourcePath?: string, title: string, revision?: string, phone: boolean, onAccessChanged: () => void, onClose: () => void,
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -39,6 +50,10 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
   const [copying, setCopying] = useState<{ url: string, label: string }>()
   const [requestRoles, setRequestRoles] = useState<Partial<Record<string, Role>>>({})
   const { session } = account
+  const canvas = resourcePath.startsWith('/boards/')
+  const resource = canvas ? 'canvas' : 'review'
+  const resourceAccess = '/api' + resourcePath + '/access'
+  const changeAccess: typeof updateAccess = (path, session, payload, method) => updateAccess(path, session, payload, method, resourceAccess)
   const requests = overview?.requests ?? []
   const tab = view ?? (requests.length ? 'requests' : 'people')
   const granted = new Set(overview?.people.filter(person => person.role).map(person => person.id))
@@ -53,7 +68,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
   async function reload(signal?: AbortSignal) {
     const read = ++loadingVersion.current
     try {
-      const next = await loadAccess(signal)
+      const next = await loadAccess(signal, resourceAccess)
       if (signal?.aborted || read !== loadingVersion.current) return
       setOverview(next)
       setView(previous => previous ?? (next.requests.length ? 'requests' : 'people'))
@@ -110,7 +125,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
       await reload()
     } catch (error) {
       handleError(error)
-      setError(failure?.(error) ?? 'Could not update access. Try again.')
+      setError(failure?.(error) ?? (canvas && error instanceof HostedError && error.status === 422 ? 'Manage access to each included artifact before sharing this canvas.' : 'Could not update access. Try again.'))
     } finally {
       mutating.current = false
       setBusy(false)
@@ -137,7 +152,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
 
   function updateMember(person: Member, newRole: Role | null, manageAccess = person.manage_access) {
     const path = '/grants/' + encodeURIComponent(person.id)
-    const action = newRole ? 'Access updated.' : person.inherited_role ? 'Direct access removed.' : 'Access removed.'
+    const action = newRole ? 'Access updated.' : inheritedRole(person) ? 'Direct access removed.' : 'Access removed.'
     void mutate(() => changeAccess(path, session, { role: newRole, manage_access: manageAccess }), action, () => {
       setRemoving(undefined)
       if (!newRole) {
@@ -237,7 +252,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
       ]} />}
     <div className="access-panel-body">
       {!overview && <p role="status">{error || 'Loading access…'}</p>}
-      {subpage === 'add' && <AddPeople phone={phone} granted={granted} selected={selected} setSelected={setSelection}
+      {subpage === 'add' && <AddPeople resourceAccess={resourceAccess} canvas={canvas} phone={phone} granted={granted} selected={selected} setSelected={setSelection}
         role={role} setRole={setRole} canChange={!busy} onError={handleError} onInvite={openInvite}
         onGrant={() => void mutate(() => changeAccess('/grants', session, {
           people: selected.map(person => person.id), role, manage_access: false,
@@ -248,7 +263,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
         const email = inviting.trim()
         void mutate(async () => {
           const invitee = invitedPerson ? { email, user_id: invitedPerson.id } : { email }
-          const url = await createInvitation(session, invitee, role)
+          const url = await createInvitation(session, invitee, role, resourcePath)
           closeSubpage()
           void copyLink(url, 'Invitation link', true)
         }, 'Invitation created.')
@@ -263,6 +278,13 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
         <p className="access-role-detail">Share the invitation link with the named recipient.</p>
       </form>}
       {!subpage && overview && tab === 'people' && <>
+        {canvas && <p className="access-role-detail">People with canvas access can open its current and future artifacts. Commenters and editors can also comment on them.</p>}
+        {overview.needs_artifact_approval && <div className="access-sharing">
+          <p className="access-role-detail">Some older placements need approval before people with canvas access can open them.</p>
+          <ReviewButton disabled={busy} onClick={() => void mutate(
+            () => changeAccess('/artifacts', session), 'Artifact sharing enabled.',
+          )}>Enable artifact sharing</ReviewButton>
+        </div>}
         <div className="access-scope">
           <AudienceIcon aria-hidden="true" size={18} strokeWidth={1.55} />
           <div><strong>{audience === 'organization' ? 'Organization' : 'Specific people'}</strong>
@@ -272,7 +294,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
           <ReviewButton className="ml-auto shrink-0" aria-expanded={editingAudience}
             onClick={() => setEditingAudience(!editingAudience)}>Change</ReviewButton>
         </div>
-        {editingAudience && <AudienceForm overview={overview} busy={busy} onCancel={() => setEditingAudience(false)}
+        {editingAudience && <AudienceForm resource={resource} overview={overview} busy={busy} onCancel={() => setEditingAudience(false)}
           onSave={(audience, organization_role) => void mutate(
             () => changeAccess('/audience', session, { audience, organization_role }), 'Audience updated.',
             () => setEditingAudience(false),
@@ -281,9 +303,12 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
           {overview.people.map(person => <li key={person.id} className="access-grant">
             <Person person={person} />
             <div className="access-grant-controls">
-              {person.role ? <RoleSelect label={`Role for ${person.name}`} role={person.role} compact disabled={busy}
-                onRole={next => updateMember(person, next)} /> : <span className="access-role-detail">
-                {person.inherited_role && roleLabels[person.inherited_role]}
+              {person.role ? <div>
+                {inheritedRole(person) && <span className="access-role-detail">Direct access</span>}
+                <RoleSelect label={`Role for ${person.name}`} role={person.role} compact disabled={busy}
+                  onRole={next => updateMember(person, next)} />
+              </div> : <span className="access-role-detail">
+                {inheritedRole(person) && roleLabels[inheritedRole(person)!]}
               </span>}
               <IconButton icon="more" label={`Access actions for ${person.name}`}
                 aria-expanded={actionsFor === person.id} onClick={() => {
@@ -291,30 +316,35 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
                   setRemoving(undefined)
                 }} />
             </div>
-            {(person.manage_access || person.inherited_role) && <p className="access-grant-details">
+            {(person.manage_access || inheritedRole(person)) && <p className="access-grant-details">
+              {inheritedRole(person) && `Effective: ${roleLabels[effectiveRole(person)]} · `}
               {person.manage_access ? 'Manage access' : ''}{person.manage_access && person.inherited_role ? ' · ' : ''}
               {person.inherited_role ? `Organization ${roleLabels[person.inherited_role].toLowerCase()}` : ''}
+              {person.canvas_sources?.map((source, i) => <span key={i}>
+                {(i > 0 || person.manage_access || person.inherited_role) ? ' · ' : ''}{source.title ?? 'Canvas'} {roleLabels[source.role].toLowerCase()}
+              </span>)}
             </p>}
             {actionsFor === person.id && <div role="group" aria-label={`Access actions for ${person.name}`} className="access-remove">
               {removing === person.id ? <>
-                <p>{person.inherited_role
-                  ? `Remove direct access for ${person.name}? They will keep organization ${roleLabels[person.inherited_role].toLowerCase()} access.`
-                  : `Remove access for ${person.name}? They will lose access to this review.`}</p>
+                <p>{inheritedRole(person)
+                  ? `Remove direct access for ${person.name}? They will keep ${roleLabels[inheritedRole(person)!].toLowerCase()} access through their inherited permissions.`
+                  : `Remove access for ${person.name}? They will lose access to this ${resource}.`}</p>
                 <div className="access-actions">
                   <ReviewButton onClick={() => setRemoving(undefined)}>Cancel</ReviewButton>
                   <ReviewButton primary disabled={busy} onClick={() => updateMember(person, null, false)}>
-                    {person.inherited_role ? 'Remove direct access' : 'Remove access'}
+                    {inheritedRole(person) ? 'Remove direct access' : 'Remove access'}
                   </ReviewButton>
                 </div>
               </> : <>
                 <label className="access-manage-check">
                   <input type="checkbox" checked={person.manage_access} disabled={busy}
-                    onChange={event => updateMember(person, person.role ?? person.inherited_role ?? 'viewer', event.target.checked)} />
+                    onChange={event => updateMember(person, person.role ?? inheritedRole(person) ?? 'viewer', event.target.checked)} />
                   Manage access
                 </label>
                 <div className="access-actions">
                   {person.email && <ReviewButton onClick={() => openInvite(person.email ?? '', person)}>Create invitation</ReviewButton>}
-                  {person.role && <ReviewButton onClick={() => setRemoving(person.id)}>Remove access</ReviewButton>}
+                  {person.role ? <ReviewButton onClick={() => setRemoving(person.id)}>Remove access</ReviewButton> :
+                    <ReviewButton onClick={() => updateMember(person, inheritedRole(person) ?? 'viewer')}>Grant direct access</ReviewButton>}
                 </div>
               </>}
             </div>}
@@ -380,7 +410,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
             <div className="access-request-approval">
               <RoleSelect label={`Role for ${request.person.name}`} role={role} disabled={busy}
                 onRole={role => setRequestRoles(previous => ({ ...previous, [request.id]: role }))} />
-              <span className="access-role-detail">{roleDescriptions[role]}</span>
+              <span className="access-role-detail">{(canvas ? canvasRoleDescriptions : roleDescriptions)[role]}</span>
             </div>
             <div className="access-actions">
               <ReviewButton disabled={busy} onClick={() => decide(request.id, 'decline', role)}>Decline</ReviewButton>
@@ -391,7 +421,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
       </ul> : <div className="access-empty">
         <Check aria-hidden="true" size={22} strokeWidth={1.55} />
         <h3>No pending requests</h3>
-        <p>New requests for this review appear here.</p>
+        <p>New requests for this {resource} appear here.</p>
       </div>)}
     </div>
     <footer className="access-panel-foot">
@@ -403,7 +433,7 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
           {subpage === 'add' ? 'Grant access' : 'Create invitation'}
         </ReviewButton>
       </div> : <ReviewButton className="access-copy" onClick={() => void copyLink(
-        new URL(location.pathname, location.origin).href, 'Review link',
+        new URL(resourcePath, location.origin).href, canvas ? 'Canvas link' : 'Review link',
       )}><Link2 aria-hidden="true" size={16} strokeWidth={1.55} /> Copy link</ReviewButton>}
       {copying && !subpage && <input ref={copyField} className="review-field" aria-label={copying.label}
         readOnly value={copying.url} onFocus={event => event.currentTarget.select()} />}
@@ -411,15 +441,15 @@ export function ManageAccess({ account, title, revision, phone, onAccessChanged,
   </dialog>
 }
 
-function AudienceForm({ overview, busy, onCancel, onSave }: {
-  overview: AccessOverview, busy: boolean, onCancel: () => void,
+function AudienceForm({ resource, overview, busy, onCancel, onSave }: {
+  resource: string, overview: AccessOverview, busy: boolean, onCancel: () => void,
   onSave: (audience: AccessOverview['audience'], role: AccessOverview['organization_role']) => void,
 }) {
   const [audience, setAudience] = useState(overview.audience)
   const [role, setRole] = useState(overview.organization_role)
   return <form className="access-edit" onSubmit={event => { event.preventDefault(); onSave(audience, role) }}>
     <fieldset className="access-audience-options" disabled={busy}>
-      <legend className="sr-only">Review audience</legend>
+      <legend className="sr-only">{resource === 'canvas' ? 'Canvas audience' : 'Review audience'}</legend>
       <label><input type="radio" name="audience" checked={audience === 'specific'}
         onChange={() => setAudience('specific')} /> Specific people</label>
       <label><input type="radio" name="audience" checked={audience === 'organization'}

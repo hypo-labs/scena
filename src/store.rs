@@ -46,6 +46,7 @@ pub enum StoreError {
     LifecycleChanged,
     ThreadChanged,
     Conflict,
+    SharePermission,
     Invalid,
     Artifact,
     Storage(sqlx::Error),
@@ -61,6 +62,9 @@ impl fmt::Display for StoreError {
             Self::Stale => f.write_str("revision changed; select a target again"),
             Self::LifecycleChanged => f.write_str("thread status changed"),
             Self::ThreadChanged => f.write_str("thread message count changed"),
+            Self::SharePermission => {
+                f.write_str("manage access to each included artifact before sharing this canvas")
+            }
             Self::Conflict => f.write_str("attempt already accepted with different content"),
             Self::Invalid => f.write_str("invalid thread content"),
             Self::Artifact => f.write_str("artifact storage unavailable or invalid"),
@@ -98,7 +102,7 @@ impl IntoResponse for StoreError {
                     .into_response();
             }
             Self::Stale | Self::LifecycleChanged | Self::ThreadChanged => StatusCode::CONFLICT,
-            Self::Conflict => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Conflict | Self::SharePermission => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Invalid => StatusCode::BAD_REQUEST,
             Self::Artifact | Self::Storage(_) | Self::Data(_) => {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();

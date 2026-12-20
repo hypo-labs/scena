@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 import { Dialog } from '@base-ui/react/dialog'
 import { Menu } from '@base-ui/react/menu'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   Ellipsis, Focus, MessageSquarePlus, Eye, EyeOff,
   Minimize2, Play, Plus, X,
@@ -84,9 +85,9 @@ function numberParam(name: string, fallback: number) {
 }
 const captureCamera = { x: numberParam('x', 0), y: numberParam('y', 0), zoom: numberParam('zoom', 1) > 0 ? numberParam('zoom', 1) : 1 }
 
-export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitViews }: {
+export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, navigate, visitViews }: {
   visit: CanvasVisit, navigate: (next: CanvasVisit) => void, visitViews: Map<string, CanvasView>
-  id: string, session?: Session, onSessionEnded?: () => void
+  id: string, session?: Session, onSessionEnded?: () => void, renderAccess?: (id: string, onRetry: () => Promise<unknown>) => ReactNode
 }) {
   const { theme } = useReviewTheme()
   const compactHeader = useMedia('(max-width: 599px)')
@@ -1392,6 +1393,8 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
   const area = threadTarget?.region
   const areaMark = area && screenPoint(area, view)
 
+  if (!capture && !board && sync.access && renderAccess) return renderAccess(id, async () => sync.refresh())
+
   return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined} data-zen={zen || undefined}>
     {deleting && <DeleteResourceDialog resource={deleting} session={session} onSessionEnded={onSessionEnded}
       onCancel={() => setDeleting(undefined)} onDeleted={() => finishDeletion(deleting)} />}
@@ -1435,7 +1438,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
         </Menu.Root>}
-        {board?.manage_access && session && <CanvasAccess board={id} session={session} />}
+        {board?.manage_access && session && <CanvasAccess board={id} title={board.title} session={session} onSessionEnded={onSessionEnded ?? (() => {})} onAccessChanged={() => { sync.refresh(); reviewReads.revalidate() }} />}
         {!focused && !shared && <button type="button"
           className={buttonClass + ' canvas-primary review-button-primary'} disabled={!controls.enabled('artifact')} aria-label="Add artifact" title="Add artifact"
           aria-expanded={picker} onClick={event => controls.run('artifact', event.currentTarget)}><Plus /><span>Artifact</span></button>}
@@ -1772,7 +1775,7 @@ export function CanvasApp({ id, session, onSessionEnded, visit, navigate, visitV
         </form>
       </dialog>}
       {palette && <CommandPalette controls={controls} close={() => setPalette(undefined)} opener={palette.opener} help={palette.help} />}
-      {picker && canEdit && <ArtifactPicker board={id} onAttach={attach} onClose={() => setPicker(false)} />}
+      {picker && canEdit && <ArtifactPicker board={id} authenticated={!!session} contained={new Set(source.flatMap(object => object.review ? [object.review] : []))} onAttach={attach} onClose={() => setPicker(false)} />}
       {board && threads && !openThread && !threadTarget && <CanvasInbox filters={inboxFilters} board={board} threads={threadObjects} reviewThreads={reviewThreads} agentReceipts={agentReceipts}
         onOpen={thread => showThread(thread, true)} onOpenReview={(artifact, thread) => openReviewThread(artifact, thread, true)}
         onClose={() => { setThreads(false); restoreRequestFocus(inboxButton.current ?? undefined) }} />}

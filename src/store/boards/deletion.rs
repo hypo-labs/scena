@@ -80,6 +80,9 @@ pub(crate) async fn delete(
                 .execute(&mut *conn)
                 .await?;
         }
+        if principal.is_some() {
+            sharing::prune(conn, board).await?;
+        }
     }
     // Captured request objects outlive placements, so check saved context too.
     let requests: Vec<String> = sqlx::query_scalar(
@@ -100,6 +103,13 @@ pub(crate) async fn delete(
             delete_review_rows(conn, principal, id).await?;
         }
         Resource::Board => {
+            if principal.is_some() {
+                sharing::invalidate_tickets(conn, id).await?;
+                sqlx::query("DELETE FROM board_access_requests WHERE review=$1")
+                    .bind(id)
+                    .execute(&mut *conn)
+                    .await?;
+            }
             sqlx::query("DELETE FROM boards WHERE id=$1")
                 .bind(id)
                 .execute(&mut *conn)

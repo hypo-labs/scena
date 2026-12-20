@@ -2,12 +2,12 @@ import { Search } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { ReviewButton } from '../ui/review-controls'
 import { Person } from './access-person'
-import { RoleSelect, roleDescriptions } from './access-controls'
+import { RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { searchPeople } from './hosted-api'
 import type { Person as Identity, Role } from './hosted-api'
 
-export function AddPeople({ phone, granted, selected, setSelected, role, setRole, canChange, onGrant, onInvite, onError }: {
-  phone: boolean, granted: ReadonlySet<string>, selected: Identity[],
+export function AddPeople({ resourceAccess, canvas, phone, granted, selected, setSelected, role, setRole, canChange, onGrant, onInvite, onError }: {
+  resourceAccess: string, canvas: boolean, phone: boolean, granted: ReadonlySet<string>, selected: Identity[],
   setSelected: (value: Identity[]) => void, role: Role, setRole: (value: Role) => void,
   canChange: boolean, onGrant: () => void, onInvite: (email: string) => void, onError: (error: unknown) => void,
 }) {
@@ -24,7 +24,7 @@ export function AddPeople({ phone, granted, selected, setSelected, role, setRole
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       try {
-        const people = await searchPeople(term, controller.signal)
+        const people = await searchPeople(term, controller.signal, resourceAccess)
         if (!controller.signal.aborted) {
           setResult({ query: term, people })
           setFailedQuery(undefined)
@@ -39,7 +39,7 @@ export function AddPeople({ phone, granted, selected, setSelected, role, setRole
       clearTimeout(timer)
       controller.abort()
     }
-  }, [term])
+  }, [term, resourceAccess])
 
   const matches = result?.query === term ? result.people.filter(person => !granted.has(person.id)) : []
   const visible = [...new Map([...matches, ...selected].map(person => [person.id, person])).values()]
@@ -77,7 +77,7 @@ export function AddPeople({ phone, granted, selected, setSelected, role, setRole
     <div className="access-batch-role">
       <label htmlFor="access-batch-role">Role</label>
       <RoleSelect id="access-batch-role" label="Role for selected people" role={role} onRole={setRole} disabled={!canChange} />
-      <span className="access-role-detail">{roleDescriptions[role]}</span>
+      <span className="access-role-detail">{(canvas ? canvasRoleDescriptions : roleDescriptions)[role]}</span>
     </div>
   </form>
 }

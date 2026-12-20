@@ -12,7 +12,7 @@ outside its roster collaborate on one review.
 
 Assign every authenticated hosted artifact to one organization. A direct
 grant names a Scena user. The organization audience can supply Viewer or
-Commenter to active members. Direct grants can raise that role. Keep Manage
+Commenter to active members. Direct grants and approved canvas placements can raise that role. See [ADR 0013](0013-collaborative-canvas.md) for the canvas policy. Keep Manage
 access separate from Editor. Organization administration and artifact
 recovery use distinct actions. As a result, a roster administrator uses the
 same rules as other users for ordinary reads.

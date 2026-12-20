@@ -1,3 +1,4 @@
+mod access;
 mod context;
 mod images;
 mod requests;
@@ -105,7 +106,11 @@ fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
         .route("/api/boards/{id}/delete", post(delete_board))
         .route("/api/reviews/{id}/delete", post(delete_review))
         .route("/api/boards/{id}/events", get(events))
-        .route("/api/boards/{id}/access", get(management).post(grant))
+        .route(
+            "/api/boards/{id}/access",
+            get(access::management).post(grant),
+        )
+        .merge(access::routes())
         .merge(slides::routes())
         .merge(requests::receiver_routes())
         .layer(DefaultBodyLimit::max(3 * 1024 * 1024))
@@ -401,10 +406,14 @@ async fn mutate(
     let version = input.version;
     let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input, client.1).await?;
     let changed = snapshot.summary.version != version;
+    let sharing_changed = snapshot.sharing_changed;
     let response = board_response(&app, &client, &mut tx, &headers, snapshot).await?;
     tx.commit().await.map_err(StoreError::from)?;
     if changed {
         app.notify(&id);
+    }
+    if sharing_changed {
+        app.presence.notify_access();
     }
     Ok(response)
 }
@@ -486,6 +495,9 @@ async fn delete_owned_resource(
     for board in affected {
         app.notify(&board);
     }
+    if client.0.is_some() {
+        app.presence.notify_access();
+    }
     match resource {
         Resource::Board => app.notify(id),
         Resource::Review => match &app.mode {
@@ -512,16 +524,6 @@ async fn delete_owned_resource(
         }
     }
     Ok(StatusCode::NO_CONTENT)
-}
-
-async fn management(
-    State(app): State<Arc<BoardServer>>,
-    client: BoardClient,
-    Path(id): Path<String>,
-) -> Result<Json<db::Access>> {
-    let principal = client.0.as_ref().ok_or(StoreError::NotFound)?;
-    let mut tx = client.read(&app).await?;
-    Ok(Json(db::management(&mut tx, principal, &id).await?))
 }
 
 async fn grant(
