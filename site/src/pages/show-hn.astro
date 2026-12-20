@@ -1,0 +1,52 @@
+---
+import Marketing from "../layouts/Marketing.astro";
+---
+<Marketing
+  title="Show HN"
+  description="See how Scena lets you work on a shared canvas with your coding agents."
+>
+  <div class="show-hn">
+    <h1>Collaborate with your agents <em>like coworkers.</em></h1>
+    <p>A real session with Codex and OpenCode.</p>
+    <video
+      controls
+      playsinline
+      preload="metadata"
+      width="1440"
+      height="964"
+      poster="/assets/show-hn-poster.webp"
+      aria-label="Scena demo with coding agents"
+    >
+      <source src="/assets/show-hn-demo.mp4" type="video/mp4" />
+      <a href="/assets/show-hn-demo.mp4">Watch the demo</a>
+    </video>
+    <a class="btn" href="/">Explore the full site <i data-i="arrow"></i></a>
+  </div>
+</Marketing>
+<script src="../../shared.ts"></script>
+<style>
+  .show-hn {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: clamp(24px, 4vw, 56px) 5% clamp(48px, 7vw, 96px);
+    text-align: center;
+  }
+  h1 {
+    max-width: 860px;
+    margin: 0 auto;
+    font-size: clamp(38px, 5.6vw, 76px);
+  }
+  p {
+    margin: 16px 0 28px;
+  }
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1440 / 964;
+    margin: 0 auto 28px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+</style>

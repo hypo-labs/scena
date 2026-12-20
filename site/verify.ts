@@ -11,6 +11,7 @@ const docs = JSON.parse(readFileSync("dist/search.json", "utf8")) as Array<{
 }>;
 const routes = [
   "/",
+  "/show-hn/",
   "/examples/",
   "/examples/self-hosting/",
   ...["river", "diagram", "essay"].map((name) => "/examples/" + name + "/"),

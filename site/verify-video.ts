@@ -123,12 +123,13 @@ export async function verifyVideo() {
     Reflect.deleteProperty(globalThis, "FixedLengthStream");
   }
 
-  for (const file of readdirSync("dist/assets/releases").filter(file => /\.(mp4|webm)$/.test(file))) {
-    const path = "/assets/releases/" + file;
+  const assetVideos = ["/assets/show-hn-demo.mp4", ...readdirSync("dist/assets/releases")
+    .filter(file => /\.(mp4|webm)$/.test(file)).map(file => "/assets/releases/" + file)];
+  for (const path of assetVideos) {
     const bytes = readFileSync("dist" + path);
     const headers = {
       "Content-Length": String(bytes.length),
-      "Content-Type": file.endsWith(".mp4") ? "video/mp4" : "video/webm",
+      "Content-Type": path.endsWith(".mp4") ? "video/mp4" : "video/webm",
       ETag: '"release-video"',
     };
     const ASSETS = {

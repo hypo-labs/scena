@@ -9,7 +9,7 @@ export function getStaticPaths() {
 export const GET: APIRoute = ({ site }) => {
   const urls = [
     ...pages.map(p => p.url),
-    "/", "/examples/", "/examples/self-hosting/",
+    "/", "/show-hn/", "/examples/", "/examples/self-hosting/",
     ...examples.map(e => "/examples/" + e.slug + "/"),
   ];
   return new Response(

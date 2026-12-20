@@ -19,8 +19,8 @@ async function readPart(assets: Assets, url: URL) {
   throw new Error("Missing film part " + url.pathname);
 }
 
-// Static assets can ignore Range. Serve release videos with explicit byte ranges.
-async function releaseVideo(request: Request, assets: Assets) {
+// Static assets can ignore Range. Serve small videos with explicit byte ranges.
+async function assetVideo(request: Request, assets: Assets) {
   const response = await assets.fetch(new Request(request.url, { method: request.method }));
   if (response.status !== 200) return response;
   const headers = new Headers(response.headers);
@@ -50,9 +50,10 @@ async function releaseVideo(request: Request, assets: Assets) {
 export default {
   async fetch(request: Request, env: { ASSETS: Assets }) {
     const url = new URL(request.url);
-    if (/^\/assets\/releases\/[^/]+\.(mp4|webm)$/.test(url.pathname) &&
+    if ((url.pathname === "/assets/show-hn-demo.mp4" ||
+        /^\/assets\/releases\/[^/]+\.(mp4|webm)$/.test(url.pathname)) &&
         ["GET", "HEAD"].includes(request.method)) {
-      return releaseVideo(request, env.ASSETS);
+      return assetVideo(request, env.ASSETS);
     }
     if (url.pathname !== "/assets/scena-film.mp4" || !["GET", "HEAD"].includes(request.method)) {
       return env.ASSETS.fetch(request);
