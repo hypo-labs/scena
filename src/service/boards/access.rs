@@ -38,9 +38,11 @@ async fn human(client: &BoardClient, tx: &mut Tx) -> Result<Principal> {
     policy::human(tx, p).await?;
     Ok(p.clone())
 }
-async fn done(app: &BoardServer, tx: Tx) -> Result<StatusCode> {
+async fn done(app: &BoardServer, tx: Tx, access_changed: bool) -> Result<StatusCode> {
     tx.commit().await.map_err(StoreError::from)?;
-    app.presence.notify_access();
+    if access_changed {
+        app.presence.notify_access();
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -75,8 +77,8 @@ async fn approve_artifacts(
 ) -> Result<StatusCode> {
     let mut tx = client.write(&app).await?;
     let p = manager(&client, &mut tx, &id).await?;
-    db::sharing::approve_legacy(&mut tx, &p, &id).await?;
-    done(&app, tx).await
+    let changed = db::sharing::approve_legacy(&mut tx, &p, &id).await?;
+    done(&app, tx, changed).await
 }
 async fn audience(
     State(app): State<Arc<BoardServer>>,
@@ -87,7 +89,7 @@ async fn audience(
     let mut tx = client.write(&app).await?;
     let p = manager(&client, &mut tx, &id).await?;
     db::sharing::audience(&mut tx, &p, &id, input).await?;
-    done(&app, tx).await
+    done(&app, tx, true).await
 }
 async fn add_people(
     State(app): State<Arc<BoardServer>>,
@@ -98,7 +100,7 @@ async fn add_people(
     let mut tx = client.write(&app).await?;
     let p = manager(&client, &mut tx, &id).await?;
     db::sharing::add_people(&mut tx, &p, &id, input).await?;
-    done(&app, tx).await
+    done(&app, tx, true).await
 }
 async fn update_grant(
     State(app): State<Arc<BoardServer>>,
@@ -119,7 +121,7 @@ async fn update_grant(
         },
     )
     .await?;
-    done(&app, tx).await
+    done(&app, tx, true).await
 }
 async fn request_status(
     State(app): State<Arc<BoardServer>>,
@@ -147,7 +149,7 @@ async fn request_access(
     let p = human(&client, &mut tx).await?;
     let result =
         policy::request_access_for(AccessKind::Board, &mut tx, &p, &id, &input.message).await?;
-    done(&app, tx).await?;
+    done(&app, tx, false).await?;
     Ok(Json(result))
 }
 async fn decide(
@@ -158,8 +160,9 @@ async fn decide(
 ) -> Result<StatusCode> {
     let mut tx = client.write(&app).await?;
     let p = manager(&client, &mut tx, &id).await?;
+    let approved = input.decision == "approve";
     policy::decide_for(AccessKind::Board, &mut tx, &p, &id, &request, input).await?;
-    done(&app, tx).await
+    done(&app, tx, approved).await
 }
 async fn invite(
     State(app): State<Arc<BoardServer>>,
@@ -169,8 +172,8 @@ async fn invite(
 ) -> Result<Json<Value>> {
     let mut tx = client.write(&app).await?;
     let p = manager(&client, &mut tx, &id).await?;
-    let token = policy::invite_for(AccessKind::Board, &mut tx, &p, &id, input).await?;
-    done(&app, tx).await?;
+    let (token, changed) = policy::invite_for(AccessKind::Board, &mut tx, &p, &id, input).await?;
+    done(&app, tx, changed).await?;
     Ok(Json(json!({"url":format!("/boards/{id}?invite={token}")})))
 }
 #[derive(Deserialize)]
@@ -189,7 +192,7 @@ async fn revoke(
         return Err(StoreError::Invalid.into());
     }
     policy::revoke_invite_for(AccessKind::Board, &mut tx, &p, &id, &invitation).await?;
-    done(&app, tx).await
+    done(&app, tx, false).await
 }
 #[derive(Deserialize)]
 struct Token {
@@ -204,6 +207,6 @@ async fn redeem(
     let mut tx = client.write(&app).await?;
     let p = human(&client, &mut tx).await?;
     let result = policy::redeem_for(AccessKind::Board, &mut tx, &p, &id, &input.token).await?;
-    done(&app, tx).await?;
+    done(&app, tx, result["status"] == "approved").await?;
     Ok(Json(result))
 }

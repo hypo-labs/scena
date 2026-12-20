@@ -64,6 +64,9 @@ export function ArtifactPicker({ board, authenticated, contained, onAttach, onCl
         <ReviewButton className="inbox-filter" aria-pressed={!canvases} onClick={() => switchList(false)}>Artifacts</ReviewButton>
         <ReviewButton className="inbox-filter" aria-pressed={canvases} onClick={() => switchList(true)}>Canvases</ReviewButton>
       </div>
+      {authenticated && !canvases && <p className="mb-2 text-xs text-muted">
+        Adding a new artifact lets current and future canvas members open it. Canvas Commenters and Editors can also comment on it.
+      </p>}
       <PanelSearch ref={search} autoFocus label={'Search ' + label} value={query} onChange={setQuery} />
     </div>
     <div className={drawerScroll + ' text-muted'}>

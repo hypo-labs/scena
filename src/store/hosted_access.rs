@@ -187,10 +187,7 @@ async fn grant_at_least(
     };
     match kind {
         AccessKind::Review => grant(conn, id, user, role, manage).await,
-        AccessKind::Board => {
-            super::boards::sharing::invalidate_tickets(conn, id).await?;
-            super::boards::grant(conn, id, user, Some(role), manage).await
-        }
+        AccessKind::Board => super::boards::grant(conn, id, user, Some(role), manage).await,
     }
 }
 
@@ -568,7 +565,9 @@ pub(crate) async fn invite(
     id: &str,
     input: InviteInput,
 ) -> Result<String> {
-    invite_for(AccessKind::Review, conn, p, id, input).await
+    invite_for(AccessKind::Review, conn, p, id, input)
+        .await
+        .map(|(token, _)| token)
 }
 pub(crate) async fn invite_for(
     kind: AccessKind,
@@ -576,7 +575,7 @@ pub(crate) async fn invite_for(
     p: &Principal,
     id: &str,
     input: InviteInput,
-) -> Result<String> {
+) -> Result<(String, bool)> {
     let email = input.email.trim();
     if email.len() > 254 || !email.contains('@') || email.chars().any(char::is_whitespace) {
         return Err(StoreError::Invalid);
@@ -600,15 +599,14 @@ pub(crate) async fn invite_for(
             return Err(StoreError::Invalid);
         }
     }
-    if kind == AccessKind::Board {
-        super::boards::sharing::approve_legacy(conn, p, id).await?;
-    }
+    let changed =
+        kind == AccessKind::Board && super::boards::sharing::approve_legacy(conn, p, id).await?;
     let token = secret();
     let invitation = Uuid::new_v4().to_string();
     sqlx::query(kind.sql("INSERT INTO access_invitations(id,digest,review,email,bound_user,role,expires_at) VALUES($1,$2,$3,$4,$5,$6,unixepoch()+604800)"))
         .bind(&invitation).bind(digest(&token)).bind(id).bind(email).bind(&input.user_id).bind(input.role.name()).execute(&mut *conn).await?;
     audit(conn, p, id, "invite", &invitation).await?;
-    Ok(token)
+    Ok((token, changed))
 }
 pub(crate) async fn revoke_invite(
     conn: &mut AnyConnection,
@@ -792,8 +790,12 @@ pub(crate) async fn change_member(
             .bind(role).bind(org).bind(user).fetch_one(&mut *conn).await?;
     } else {
         sqlx::query("DELETE FROM access_preview_tickets WHERE credential IN (SELECT id FROM hosted_credentials WHERE user_id=$1)
-             AND review IN (SELECT s.review FROM board_review_shares s JOIN boards b ON b.id=s.board_id WHERE b.org_id=$2)")
-            .bind(user).bind(org).execute(&mut *conn).await?;
+             AND review IN (SELECT s.review FROM board_review_shares s JOIN boards b ON b.id=s.board_id
+                JOIN board_audiences a ON a.board_id=b.id WHERE b.org_id=$2
+                AND EXISTS(SELECT 1 FROM hosted_memberships m WHERE m.org_id=b.org_id AND m.user_id=$3)
+                AND NOT EXISTS(SELECT 1 FROM board_grants g WHERE g.board_id=b.id AND g.user_id=$4
+                    AND (g.role!='viewer' OR a.org_role='viewer')))")
+            .bind(user).bind(org).bind(user).bind(user).execute(&mut *conn).await?;
         sqlx::query("DELETE FROM hosted_memberships WHERE org_id=$1 AND user_id=$2")
             .bind(org)
             .bind(user)

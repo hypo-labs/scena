@@ -80,6 +80,9 @@ pub(crate) async fn delete(
                 .execute(&mut *conn)
                 .await?;
         }
+        if principal.is_some() {
+            sharing::prune(conn, board).await?;
+        }
     }
     // Captured request objects outlive placements, so check saved context too.
     let requests: Vec<String> = sqlx::query_scalar(

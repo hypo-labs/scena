@@ -406,13 +406,14 @@ async fn mutate(
     let version = input.version;
     let snapshot = db::mutate(&mut tx, client.0.as_ref(), &id, input, client.1).await?;
     let changed = snapshot.summary.version != version;
+    let sharing_changed = snapshot.sharing_changed;
     let response = board_response(&app, &client, &mut tx, &headers, snapshot).await?;
     tx.commit().await.map_err(StoreError::from)?;
     if changed {
         app.notify(&id);
-        if client.0.is_some() {
-            app.presence.notify_access();
-        }
+    }
+    if sharing_changed {
+        app.presence.notify_access();
     }
     Ok(response)
 }

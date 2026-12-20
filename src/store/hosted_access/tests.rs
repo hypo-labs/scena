@@ -4067,7 +4067,7 @@ async fn canvas_requests_invitations_and_audience_share_artifacts() {
             .role,
         ArtifactRole::Commenter
     );
-    let token = invite_for(
+    let (token, _) = invite_for(
         AccessKind::Board,
         &mut tx,
         &f.owner,
@@ -4138,4 +4138,217 @@ async fn canvas_requests_invitations_and_audience_share_artifacts() {
         authorize(&mut tx, &f.member, &f.id, Action::View).await,
         Err(StoreError::NotFound)
     ));
+}
+
+async fn preview_proof(tx: &mut Tx, p: &Principal, id: &str) -> String {
+    let issued = ticket(tx, p, id, None, "https://preview.example.org")
+        .await
+        .unwrap();
+    url::Url::parse(&issued)
+        .unwrap()
+        .query_pairs()
+        .find(|(key, _)| key == "ticket")
+        .unwrap()
+        .1
+        .into_owned()
+}
+
+#[tokio::test]
+async fn transitive_canvas_deletion_revokes_artifact_sharing_and_only_affected_tickets() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let child = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Child"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let parent = boards::create(&mut tx,Some(&f.owner),serde_json::from_value(json!({
+        "title":"Parent","objects":[
+            {"id":"child","kind":"canvas","board":child.id,"x":0,"y":0,"w":100,"h":100},
+            {"id":"ref","kind":"artifact","anchor":"child","review":f.id,"x":5,"y":5,"w":80,"h":60}
+        ]
+    })).unwrap()).await.unwrap();
+    boards::update_grant(
+        &mut tx,
+        &f.owner,
+        &parent.id,
+        serde_json::from_value(json!({"user_id":"member","role":"viewer"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    grant(&mut tx, &f.id, "outsider", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
+    let outsider_ticket = preview_proof(&mut tx, &f.outsider, &f.id).await;
+    boards::deletion::delete(
+        &mut tx,
+        Some(&f.owner),
+        boards::deletion::Resource::Board,
+        &child.id,
+    )
+    .await
+    .unwrap();
+    let snapshot = boards::snapshot(&mut tx, Some(&f.owner), &parent.id)
+        .await
+        .unwrap();
+    assert!(snapshot.objects.is_empty());
+    assert!(matches!(
+        authorize(&mut tx, &f.member, &f.id, Action::View).await,
+        Err(StoreError::NotFound)
+    ));
+    consume_ticket(&mut tx, &f.artifact, &f.rev, &outsider_ticket)
+        .await
+        .unwrap();
+
+    let note = json!({"id":"note","kind":"note","x":0,"y":0,"w":100,"h":100});
+    let mutation = |version, objects| {
+        serde_json::from_value(json!({"version":version,"put":objects})).unwrap()
+    };
+    let note_edit = boards::mutate(
+        &mut tx,
+        Some(&f.owner),
+        &parent.id,
+        mutation(snapshot.summary.version, vec![note]),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(!note_edit.sharing_changed);
+    let placement = json!({"id":"ref","kind":"artifact","review":f.id,"x":5,"y":5,"w":80,"h":60});
+    let restored = boards::mutate(
+        &mut tx,
+        Some(&f.owner),
+        &parent.id,
+        mutation(note_edit.summary.version, vec![placement.clone()]),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(restored.sharing_changed);
+    assert!(
+        authorize(&mut tx, &f.member, &f.id, Action::View)
+            .await
+            .is_ok()
+    );
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, &f.rev, &member_ticket)
+            .await
+            .is_err()
+    );
+    let mut duplicate = placement;
+    duplicate["id"] = json!("copy");
+    let duplicated = boards::mutate(
+        &mut tx,
+        Some(&f.owner),
+        &parent.id,
+        mutation(restored.summary.version, vec![duplicate]),
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(!duplicated.sharing_changed);
+}
+
+#[tokio::test]
+async fn canvas_role_changes_preserve_tickets_for_unaffected_accounts() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(&mut tx,Some(&f.owner),serde_json::from_value(json!({
+        "title":"Canvas","objects":[{"id":"ref","kind":"artifact","review":f.id,"x":0,"y":0,"w":100,"h":100}]
+    })).unwrap()).await.unwrap();
+    let board_id = &board.id;
+    let member_grant = |role: Option<&str>| {
+        serde_json::from_value(json!({"user_id":"member","role":role})).unwrap()
+    };
+    let owner_ticket = preview_proof(&mut tx, &f.owner, &f.id).await;
+    boards::update_grant(&mut tx, &f.owner, board_id, member_grant(Some("viewer")))
+        .await
+        .unwrap();
+    consume_ticket(&mut tx, &f.artifact, &f.rev, &owner_ticket)
+        .await
+        .unwrap();
+    let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
+    boards::update_grant(&mut tx, &f.owner, board_id, member_grant(Some("editor")))
+        .await
+        .unwrap();
+    consume_ticket(&mut tx, &f.artifact, &f.rev, &member_ticket)
+        .await
+        .unwrap();
+    let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
+    boards::update_grant(&mut tx, &f.owner, board_id, member_grant(Some("commenter")))
+        .await
+        .unwrap();
+    consume_ticket(&mut tx, &f.artifact, &f.rev, &member_ticket)
+        .await
+        .unwrap();
+
+    let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
+    let owner_ticket = preview_proof(&mut tx, &f.owner, &f.id).await;
+    boards::update_grant(&mut tx, &f.owner, board_id, member_grant(Some("viewer")))
+        .await
+        .unwrap();
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, &f.rev, &member_ticket)
+            .await
+            .is_err()
+    );
+    consume_ticket(&mut tx, &f.artifact, &f.rev, &owner_ticket)
+        .await
+        .unwrap();
+
+    let audience = |value| Audience {
+        audience: value,
+        organization_role: ArtifactRole::Commenter,
+    };
+    boards::sharing::audience(&mut tx, &f.owner, board_id, audience("organization".into()))
+        .await
+        .unwrap();
+    let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
+    boards::update_grant(&mut tx, &f.owner, board_id, member_grant(None))
+        .await
+        .unwrap();
+    consume_ticket(&mut tx, &f.artifact, &f.rev, &member_ticket)
+        .await
+        .unwrap(); // audience still Commenter
+    let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
+    let owner_ticket = preview_proof(&mut tx, &f.owner, &f.id).await;
+    boards::sharing::audience(&mut tx, &f.owner, board_id, audience("specific".into()))
+        .await
+        .unwrap();
+    consume_ticket(&mut tx, &f.artifact, &f.rev, &owner_ticket)
+        .await
+        .unwrap();
+    boards::update_grant(&mut tx, &f.owner, board_id, member_grant(Some("viewer")))
+        .await
+        .unwrap();
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, &f.rev, &member_ticket)
+            .await
+            .is_err()
+    );
+
+    boards::sharing::audience(&mut tx, &f.owner, board_id, audience("organization".into()))
+        .await
+        .unwrap();
+    let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
+    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        authorize(&mut tx, &f.member, &f.id, Action::View)
+            .await
+            .unwrap()
+            .role,
+        ArtifactRole::Viewer
+    );
+    assert!(
+        consume_ticket(&mut tx, &f.artifact, &f.rev, &member_ticket)
+            .await
+            .is_err()
+    );
 }

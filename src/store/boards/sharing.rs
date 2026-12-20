@@ -8,7 +8,7 @@ pub(super) async fn approve(
     principal: &Principal,
     board: &str,
     review: &str,
-) -> Result<()> {
+) -> Result<bool> {
     let affected = sqlx::query(
         "INSERT INTO board_review_shares(board_id,review) VALUES($1,$2) ON CONFLICT DO NOTHING",
     )
@@ -20,7 +20,7 @@ pub(super) async fn approve(
     if affected > 0 {
         access::audit(conn, principal, board, "board_share_review", review).await?;
     }
-    Ok(())
+    Ok(affected > 0)
 }
 
 // Pre-existing references were allowed with read access alone. Promote them
@@ -29,15 +29,16 @@ pub(crate) async fn approve_legacy(
     conn: &mut AnyConnection,
     p: &Principal,
     board: &str,
-) -> Result<()> {
+) -> Result<bool> {
     let reviews = unapproved(conn, board).await?;
     for review in &reviews {
         require_manage(conn, p, review).await?;
     }
+    let changed = !reviews.is_empty();
     for review in reviews {
         approve(conn, p, board, &review).await?;
     }
-    Ok(())
+    Ok(changed)
 }
 
 async fn unapproved(conn: &mut AnyConnection, board: &str) -> Result<Vec<String>> {
@@ -49,23 +50,69 @@ async fn unapproved(conn: &mut AnyConnection, board: &str) -> Result<Vec<String>
     Ok(reviews)
 }
 
-pub(crate) async fn invalidate_tickets(conn: &mut AnyConnection, board: &str) -> Result<()> {
-    sqlx::query("DELETE FROM access_preview_tickets WHERE review IN (SELECT review FROM board_review_shares WHERE board_id=$1)")
-        .bind(board).execute(conn).await?;
+// The inherited role is capped at Commenter. Compare the contribution
+// across direct grants and the canvas organization audience.
+pub(super) async fn user_role(
+    conn: &mut AnyConnection,
+    board: &str,
+    user: &str,
+) -> Result<Option<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT CAST(MAX(CASE WHEN role='viewer' THEN 1 ELSE 2 END) AS BIGINT)
+        FROM board_account_grants WHERE board_id=$1 AND user_id=$2",
+    )
+    .bind(board)
+    .bind(user)
+    .fetch_one(conn)
+    .await?)
+}
+
+pub(super) async fn invalidate_user_tickets(
+    conn: &mut AnyConnection,
+    board: &str,
+    user: &str,
+) -> Result<()> {
+    sqlx::query("DELETE FROM access_preview_tickets WHERE review IN (SELECT review FROM board_review_shares WHERE board_id=$1)
+        AND credential IN (SELECT id FROM hosted_credentials WHERE user_id=$2)")
+        .bind(board).bind(user).execute(conn).await?;
     Ok(())
 }
 
-pub(super) async fn prune(conn: &mut AnyConnection, board: &str) -> Result<()> {
+// On audience reduction, a direct canvas role at least as high as the
+// previous audience preserves the user's inherited contribution.
+async fn invalidate_audience_tickets(
+    conn: &mut AnyConnection,
+    board: &str,
+    previous: ArtifactRole,
+) -> Result<()> {
+    sqlx::query("DELETE FROM access_preview_tickets WHERE review IN (SELECT review FROM board_review_shares WHERE board_id=$1)
+        AND credential IN (
+            SELECT c.id FROM hosted_credentials c JOIN hosted_memberships m ON m.user_id=c.user_id
+            JOIN boards b ON b.org_id=m.org_id WHERE b.id=$2 AND NOT EXISTS(
+                SELECT 1 FROM board_grants g WHERE g.board_id=b.id AND g.user_id=c.user_id
+                AND (g.role!='viewer' OR $3='viewer')))")
+        .bind(board).bind(board).bind(previous.name()).execute(conn).await?;
+    Ok(())
+}
+
+pub(super) async fn invalidate_tickets(conn: &mut AnyConnection, board: &str) -> Result<()> {
+    sqlx::query("DELETE FROM access_preview_tickets WHERE review IN (SELECT review FROM board_review_shares WHERE board_id=$1)
+        AND credential IN (SELECT c.id FROM hosted_credentials c JOIN board_account_grants g ON g.user_id=c.user_id WHERE g.board_id=$2)")
+        .bind(board).bind(board).execute(conn).await?;
+    Ok(())
+}
+
+pub(super) async fn prune(conn: &mut AnyConnection, board: &str) -> Result<bool> {
     let removed: Vec<String> = sqlx::query_scalar("DELETE FROM board_review_shares AS s WHERE board_id=$1 AND NOT EXISTS(
         SELECT 1 FROM board_objects o WHERE o.board_id=s.board_id AND json_extract(o.object,'$.review')=s.review) RETURNING review")
         .bind(board).fetch_all(&mut *conn).await?;
+    let changed = !removed.is_empty();
     for review in removed {
-        sqlx::query("DELETE FROM access_preview_tickets WHERE review=$1")
-            .bind(review)
-            .execute(&mut *conn)
-            .await?;
+        sqlx::query("DELETE FROM access_preview_tickets WHERE review=$1
+            AND credential IN (SELECT c.id FROM hosted_credentials c JOIN board_account_grants g ON g.user_id=c.user_id WHERE g.board_id=$2)")
+            .bind(review).bind(board).execute(&mut *conn).await?;
     }
-    Ok(())
+    Ok(changed)
 }
 
 pub(crate) async fn in_directory(conn: &mut AnyConnection, id: &str, user: &str) -> Result<bool> {
@@ -128,33 +175,34 @@ pub(crate) async fn audience(
     if input.organization_role == ArtifactRole::Editor {
         return Err(StoreError::Invalid);
     }
-    match input.audience.as_str() {
-        "organization" => {
-            let previous: Option<String> =
-                sqlx::query_scalar("SELECT org_role FROM board_audiences WHERE board_id=$1")
-                    .bind(id)
-                    .fetch_optional(&mut *conn)
-                    .await?;
-            if previous
-                .as_deref()
-                .map(ArtifactRole::parse)
-                .transpose()?
-                .is_none_or(|role| input.organization_role > role)
-            {
-                approve_legacy(conn, p, id).await?;
-            }
-            sqlx::query("INSERT INTO board_audiences(board_id,org_role) VALUES($1,$2) ON CONFLICT(board_id) DO UPDATE SET org_role=excluded.org_role")
-                .bind(id).bind(input.organization_role.name()).execute(&mut *conn).await?;
-        }
-        "specific" => {
-            sqlx::query("DELETE FROM board_audiences WHERE board_id=$1")
-                .bind(id)
-                .execute(&mut *conn)
-                .await?;
-        }
+    let previous: Option<String> =
+        sqlx::query_scalar("SELECT org_role FROM board_audiences WHERE board_id=$1")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let previous = previous.as_deref().map(ArtifactRole::parse).transpose()?;
+    let next = match input.audience.as_str() {
+        "organization" => Some(input.organization_role),
+        "specific" => None,
         _ => return Err(StoreError::Invalid),
+    };
+    if let Some(previous) = previous
+        && Some(previous) > next
+    {
+        invalidate_audience_tickets(conn, id, previous).await?;
     }
-    invalidate_tickets(conn, id).await?;
+    if let Some(role) = next {
+        if next > previous {
+            approve_legacy(conn, p, id).await?;
+        }
+        sqlx::query("INSERT INTO board_audiences(board_id,org_role) VALUES($1,$2) ON CONFLICT(board_id) DO UPDATE SET org_role=excluded.org_role")
+            .bind(id).bind(role.name()).execute(&mut *conn).await?;
+    } else {
+        sqlx::query("DELETE FROM board_audiences WHERE board_id=$1")
+            .bind(id)
+            .execute(&mut *conn)
+            .await?;
+    }
     access::audit(conn, p, id, "board_audience", &input.audience).await
 }
 

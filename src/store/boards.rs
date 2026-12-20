@@ -43,6 +43,8 @@ pub(crate) struct Snapshot {
     background: Option<String>,
     pub(crate) context_key: String,
     pub(crate) screenshots: Vec<String>,
+    #[serde(skip)]
+    pub(crate) sharing_changed: bool,
 }
 
 impl Snapshot {
@@ -1091,6 +1093,7 @@ pub(crate) async fn snapshot(
         background,
         context_key,
         screenshots,
+        sharing_changed: false,
     })
 }
 
@@ -1298,6 +1301,7 @@ pub(crate) async fn mutate(
         None
     };
     let mut checked_children = HashSet::new();
+    let mut sharing_changed = false;
     for object in &mut mutation.put {
         let before = previous.get(object.id.as_str()).copied();
         if before.is_some_and(|before| before.kind != object.kind) {
@@ -1328,7 +1332,7 @@ pub(crate) async fn mutate(
                 access::authorize(conn, principal, review, access::Action::View).await?;
                 if !existing_reviews.contains(review.as_str()) {
                     sharing::require_manage(conn, principal, review).await?;
-                    sharing::approve(conn, principal, id, review).await?;
+                    sharing_changed |= sharing::approve(conn, principal, id, review).await?;
                 }
             } else {
                 sqlx::query_scalar::<_, String>("SELECT review FROM registrations WHERE review=$1")
@@ -1461,7 +1465,7 @@ pub(crate) async fn mutate(
         changed = true;
     }
     if principal.is_some() {
-        sharing::prune(conn, id).await?;
+        sharing_changed |= sharing::prune(conn, id).await?;
     }
     if changed {
         sqlx::query("UPDATE boards SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=$1")
@@ -1471,6 +1475,7 @@ pub(crate) async fn mutate(
     }
     let mut snapshot = snapshot(conn, principal, id).await?;
     snapshot.role = grant.role;
+    snapshot.sharing_changed = sharing_changed;
     Ok(snapshot)
 }
 
@@ -1604,8 +1609,12 @@ pub(crate) async fn update_grant(
             sharing::approve_legacy(conn, principal, id).await?;
         }
     }
-    sharing::invalidate_tickets(conn, id).await?;
+    let previous = sharing::user_role(conn, id, &input.user_id).await?;
     grant(conn, id, &input.user_id, input.role, input.manage_access).await?;
+    let current = sharing::user_role(conn, id, &input.user_id).await?;
+    if current < previous {
+        sharing::invalidate_user_tickets(conn, id, &input.user_id).await?;
+    }
     if input.role.is_none() {
         sqlx::query("UPDATE board_access_requests SET status='revoked' WHERE review=$1 AND user_id=$2 AND status='approved'")
             .bind(id).bind(&input.user_id).execute(&mut *conn).await?;
