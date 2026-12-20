@@ -12,11 +12,39 @@ Keep the existing artifact, review and revision identities. A canvas owns placem
 
 Use the same Rust operations and SQLite tables in local, private and authenticated modes. Each write carries an expected version and an atomic set of upserts and removals. After a conflict, clients retry independent edits and rebase replies by message ID. The server checks the complete graph, revision preconditions and grants. Undo applies only when the affected objects still match the participant's edit.
 
-Keep cursor, selection, activity and camera in memory. Browser clients refresh authorized presence separately from board content. Moving a cursor never requires a new content snapshot. Cards for the same review share reads while each iframe keeps its own runtime state. Authenticated previews still issue a separate ticket per placement. Polling covers reconnects and scoped Tailnet links. Tailnet links bind a role to a single local board. The private listener never serves the catalog. Hosted access to the board and to each review remains separate.
+Keep cursor, selection, activity and camera in memory. Browser clients refresh authorized presence separately from board content. Moving a cursor never requires a new content snapshot. Cards for the same review share reads while each iframe keeps its own runtime state. Authenticated previews still issue a separate ticket per placement. Polling covers reconnects and scoped Tailnet links. Tailnet links bind a role to a single local board. The private listener never serves the catalog. Authenticated canvases have their own direct grants and organization audience. Access to an approved HTML placement also grants access to its review.
 
 Use positioned DOM nodes for HTML, SVG for vector marks and Perfect Freehand for stroke outlines. Keep the camera in world coordinates. This preserves iframe state as the author moves and zooms. Annotations can use placement-relative coordinates. The original revision provides context when content moves.
 
 The CLI returns structured JSON and PNG. Chromium renders the requested area in a temporary profile. Live context requires an explicit image attachment. The server compares the board version and visible review set at upload and checks dependencies on every read. A fresh render can differ from a live browser even on the same revision.
+
+## Authenticated canvas access
+
+A canvas manager can grant Viewer, Commenter, Editor, and Manage access
+through the same access panel used for reviews. The board has its own
+organization audience, named invitations, and access requests. A board
+Viewer inherits Viewer on every approved direct HTML placement. A board
+Commenter or Editor inherits Commenter. Publishing internal revisions,
+managing review access, and submitting or processing forms require their
+own artifact permissions.
+
+Compute the effective review role as the highest role from its direct
+grant, organization audience, and all canvases that contain an approved
+placement. The approval belongs to the relationship between a board and
+a review. Adding the first placement requires review management rights.
+Removing the last placement removes its contribution. A direct link to
+the review follows the same policy as the preview on the canvas.
+
+Older boards contain references that only required review read access.
+Preserve those grants and their independent preview checks. During a new
+canvas sharing action, promote the older references when the actor manages
+each review. A manager can lower or revoke existing board grants before
+those approvals exist. Existing board and artifact IDs stay in place.
+The PostgreSQL migration adds schema version 7. SQLite adds the same
+tables and views when authenticated storage opens.
+
+Nested canvases keep their own access policy. The parent grants access
+to its direct HTML placements.
 
 ## Nested canvases
 
@@ -32,7 +60,7 @@ Scoped links and captures show a placeholder because their permissions cover onl
 
 A frame owns a coordinate system and clips its children. A group changes selection and movement without introducing a clipping boundary. An image placement carries a digest. The board stores the bytes once, outside its object snapshot. Removing or replacing a placement leaves an undo window. Requests retain their captured image dependencies.
 
-The card mounts the same review surface as an individual review. Element anchors, quotes, replies and lifecycle events belong to the original review. Canvas pins use the same conversation components with board coordinates and board permissions. The local launcher proves the owner's identity and places a board capability in the URL fragment. The browser clears the fragment and keeps the capability in tab storage. Embedded writes check both authorization and current placement. Scoped Tailnet links retain their role. Authenticated review permissions remain independent. CLI board creation and
+The card mounts the same review surface as an individual review. Element anchors, quotes, replies and lifecycle events belong to the original review. Canvas pins use the same conversation components with board coordinates and board permissions. The local launcher proves the owner's identity and places a board capability in the URL fragment. The browser clears the fragment and keeps the capability in tab storage. Embedded writes check both authorization and current placement. Scoped Tailnet links retain their role. Hosted review access uses the policy described below. CLI board creation and
 opening return a private launcher as the local author browser link. The plain
 local board URL permits canvas edits and discussions. Embedded HTML review
 writes require the local author capability. Scoped peer opening returns the

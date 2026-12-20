@@ -100,6 +100,13 @@ pub(crate) async fn delete(
             delete_review_rows(conn, principal, id).await?;
         }
         Resource::Board => {
+            if principal.is_some() {
+                sharing::invalidate_tickets(conn, id).await?;
+                sqlx::query("DELETE FROM board_access_requests WHERE review=$1")
+                    .bind(id)
+                    .execute(&mut *conn)
+                    .await?;
+            }
             sqlx::query("DELETE FROM boards WHERE id=$1")
                 .bind(id)
                 .execute(&mut *conn)

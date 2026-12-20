@@ -799,10 +799,10 @@ async fn evict_revoked_request(conn: &mut AnyConnection, board: &str) -> Result<
              SELECT r.sequence FROM board_requests r
              WHERE r.board_id=$1 AND r.acknowledged_at IS NULL AND r.recipient<>''
              AND (NOT EXISTS (
-                    SELECT 1 FROM board_grants WHERE board_id=r.board_id AND user_id=r.recipient
+                    SELECT 1 FROM board_account_grants WHERE board_id=r.board_id AND user_id=r.recipient
                   ) OR EXISTS (
                     SELECT 1 FROM json_each(r.reviews) dependency WHERE NOT EXISTS (
-                        SELECT 1 FROM artifact_account_grants
+                        SELECT 1 FROM artifact_effective_grants
                         WHERE review=dependency.value AND user_id=r.recipient
                     )
                   ))

@@ -318,7 +318,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
             persistDrawingQueue()
             const addedCanvas = applicable.some(change => change.after?.kind === 'canvas' && !change.before)
             setNotice(addedCanvas && response.status === 400 ? 'Could not add this canvas. Check for a circular link.' :
-              response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
+              response.status === 422 ? 'Manage access to the artifact before adding it to this canvas.' : response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
             await snapshot()
             continue
           }

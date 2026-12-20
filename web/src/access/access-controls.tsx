@@ -8,6 +8,12 @@ export const roleDescriptions: Record<Role, string> = {
   editor: 'Comment, manage threads, and publish internal revisions.',
 }
 
+export const canvasRoleDescriptions: Record<Role, string> = {
+  viewer: 'Open the canvas and its artifacts.',
+  commenter: 'View and comment on the canvas and its artifacts.',
+  editor: 'Edit the canvas and comment on its artifacts.',
+}
+
 const roles: Role[] = ['viewer', 'commenter', 'editor']
 
 export function RoleSelect({ id, label, role, onRole, disabled, compact, organization }:

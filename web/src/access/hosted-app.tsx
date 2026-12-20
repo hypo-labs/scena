@@ -79,9 +79,9 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
     session, onSignOut: () => void logout(), signOutError,
     onSessionEnded: sessionEnded,
   }
-  if (board) return <CanvasApp key={session.user.id} id={board} session={session} onSessionEnded={sessionEnded} />
+  if (board) return <HostedResource key={session.user.id} account={account} board={board} />
   if (!review) return <CatalogApp key={session.user.id} account={account} />
-  return <HostedReview key={session.user.id} account={account} />
+  return <HostedResource key={session.user.id} account={account} />
 }
 
 export type HostedAccount = {
@@ -91,7 +91,7 @@ export type HostedAccount = {
   signOutError: boolean
 }
 
-function HostedReview({ account }: { account: HostedAccount }) {
+function HostedResource({ account, board }: { account: HostedAccount, board?: string }) {
   const [invite, setInvite] = useState(() => new URLSearchParams(location.search).get('invite'))
   const [inviteStatus, setInviteStatus] = useState<'working' | 'pending' | 'unavailable'>(
     invite ? 'working' : 'unavailable',
@@ -104,7 +104,7 @@ function HostedReview({ account }: { account: HostedAccount }) {
     const controller = new AbortController()
     void (async () => {
       try {
-        const status = await redeemInvite(session, invite, controller.signal)
+        const status = await redeemInvite(session, invite, controller.signal, board ? `/api/boards/${encodeURIComponent(board)}/access` : undefined)
         if (controller.signal.aborted) return
         const url = new URL(location.href)
         url.searchParams.delete('invite')
@@ -121,9 +121,13 @@ function HostedReview({ account }: { account: HostedAccount }) {
       }
     })()
     return () => controller.abort()
-  }, [invite, session])
+  }, [invite, session, board])
 
   if (invite && inviteStatus === 'working') return <AccessGate heading="Checking" emphasis="invitation" />
+  if (board) return <CanvasApp id={board} session={session} onSessionEnded={onSessionEnded}
+    renderAccess={(id, onRetry) => <ReviewAccess key={id} resourcePath={`/boards/${encodeURIComponent(id)}`}
+      account={account} denied revoked={false} unavailable={false} onRetry={onRetry}
+      invitePending={id === board && inviteStatus === 'pending'} inviteUnavailable={id === board && Boolean(invite)} />} />
   return <ReviewApp account={account} renderStatus={(props) =>
     <ReviewAccess {...props} account={account}
       invitePending={inviteStatus === 'pending'} inviteUnavailable={Boolean(invite)} />} />
@@ -136,8 +140,10 @@ export type ReviewAccessProps = {
   onRetry: () => Promise<unknown>
 }
 
-function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePending, inviteUnavailable }:
-  ReviewAccessProps & { account: HostedAccount, invitePending: boolean, inviteUnavailable: boolean }) {
+function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePending, inviteUnavailable, resourcePath = location.pathname }:
+  ReviewAccessProps & { account: HostedAccount, invitePending: boolean, inviteUnavailable: boolean, resourcePath?: string }) {
+  const resource = resourcePath.startsWith('/boards/') ? 'canvas' : 'review'
+  const resourceAccess = '/api' + resourcePath + '/access'
   const [status, setStatus] = useState<RequestStatus>(invitePending ? 'pending' : 'none')
   const [asking, setAsking] = useState(false)
   const [message, setMessage] = useState('')
@@ -157,7 +163,7 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
     async function check() {
       let delay = 1800
       try {
-        const next = await requestStatus(controller.signal)
+        const next = await requestStatus(controller.signal, resourceAccess)
         if (controller.signal.aborted) return
         setStatus(next)
         if (next === 'approved') await retry.current()
@@ -176,31 +182,31 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [denied])
+  }, [denied, resourceAccess])
 
-  if (!denied) return unavailable ? <AccessGate heading="Review" emphasis="unavailable"
-    description="Scena could not open this review.">
+  if (!denied) return unavailable ? <AccessGate heading={resource === 'canvas' ? 'Canvas' : 'Review'} emphasis="unavailable"
+    description={`Scena could not open this ${resource}.`}>
     <AccessButton onClick={() => void onRetry().catch(() => {})}>Try again</AccessButton>
-  </AccessGate> : <AccessGate heading="Opening" emphasis="review" />
+  </AccessGate> : <AccessGate heading="Opening" emphasis={resource} />
 
   const removed = status === 'revoked' || revoked
   const pending = status === 'pending'
   const declined = status === 'declined'
   const requesting = asking && !pending && !declined
   const gate = requesting
-    ? { heading: 'Request', emphasis: 'access', description: 'The review owner will see your name, email, and message.' }
+    ? { heading: 'Request', emphasis: 'access', description: `The ${resource} owner will see your name, email, and message.` }
     : pending
-      ? { heading: 'Request', emphasis: 'sent', description: 'If the owner approves your request, the review will open here. You can also return to this link later.' }
+      ? { heading: 'Request', emphasis: 'sent', description: `If the owner approves your request, the ${resource} will open here. You can also return to this link later.` }
       : declined
-        ? { heading: 'Request', emphasis: 'declined', description: 'The review owner declined this request.' }
+        ? { heading: 'Request', emphasis: 'declined', description: `The ${resource} owner declined this request.` }
         : removed
-          ? { heading: 'Access', emphasis: 'removed', description: 'The review owner removed your access. You can send a new request.' }
+          ? { heading: 'Access', emphasis: 'removed', description: `The ${resource} owner removed your access. You can send a new request.` }
           : {
             heading: 'You need',
             emphasis: 'access',
             description: inviteUnavailable
-              ? 'This invitation is unavailable. You can ask the review owner for access.'
-              : 'Only people approved by the review owner can open this link.',
+              ? `This invitation is unavailable. You can ask the ${resource} owner for access.`
+              : `Only people approved by the ${resource} owner can open this link.`,
           }
 
   async function submit() {
@@ -208,7 +214,7 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
     setBusy(true)
     setError('')
     try {
-      const status = await sendRequest(account.session, message.trim())
+      const status = await sendRequest(account.session, message.trim(), resourceAccess)
       setStatus(status)
       if (status === 'approved') await onRetry()
       setAsking(false)

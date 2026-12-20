@@ -10,10 +10,10 @@ import { receiptsForThread, RequestProgress, UnlinkedRequests } from './send-to-
 import type { useAgentReceipts } from './send-to-agent'
 import type { Thread } from '../review/use-review'
 
-export type CardChoice = { kind: 'artifact', review: string, title: string } | { kind: 'canvas', board: string, title: string }
+export type CardChoice = { kind: 'artifact', review: string, title: string, requiresManagement?: boolean } | { kind: 'canvas', board: string, title: string }
 
-export function ArtifactPicker({ board, onAttach, onClose }: {
-  board: string, onAttach: (choice: CardChoice) => void, onClose: () => void
+export function ArtifactPicker({ board, authenticated, contained, onAttach, onClose }: {
+  board: string, authenticated: boolean, contained: ReadonlySet<string>, onAttach: (choice: CardChoice) => void, onClose: () => void
 }) {
   const [canvases, setCanvases] = useState(false)
   const [choices, setChoices] = useState<CardChoice[]>()
@@ -44,14 +44,14 @@ export function ArtifactPicker({ board, onAttach, onClose }: {
           if (!isRecord(row) || typeof row.title !== 'string') return []
           if (canvases) return validBoardId(row.id) && row.id !== board
             ? [{ kind: 'canvas', board: row.id, title: row.title }] : []
-          return typeof row.review === 'string' ? [{ kind: 'artifact', review: row.review, title: row.title }] : []
+          return typeof row.review === 'string' ? [{ kind: 'artifact', review: row.review, title: row.title, requiresManagement: authenticated && row.can_delete === false }] : []
         }))
       } catch {
         if (!controller.signal.aborted) setError(true)
       }
     })()
     return () => controller.abort()
-  }, [attempt, board, canvases])
+  }, [attempt, board, canvases, authenticated])
   const matches = choices?.filter(choice => choice.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   return <section className={drawerClass + ' canvas-picker'} aria-label={title}
     onKeyDown={event => closeOnEscape(event, onClose)}>
@@ -79,8 +79,12 @@ export function ArtifactPicker({ board, onAttach, onClose }: {
           !choices.length ? <p>{canvases ? 'No other canvases available.' : 'Open or publish an HTML artifact in Scena first.'}</p> :
             !matches?.length ? <p>No matching {label}.</p> :
               <ul className="m-0 list-none p-0">{matches.map(choice => <li key={choice.kind === 'canvas' ? choice.board : choice.review}>
-                <ReviewButton className="flex w-full items-center gap-2 text-left text-sm" onClick={() => onAttach(choice)}>
-                  <Icon name={choice.kind === 'canvas' ? 'gallery' : 'file'} /><span className="line-clamp-2">{choice.title}</span>
+                <ReviewButton className="flex w-full items-center gap-2 text-left text-sm"
+                  disabled={choice.kind === 'artifact' && choice.requiresManagement && !contained.has(choice.review)} onClick={() => onAttach(choice)}>
+                  <Icon name={choice.kind === 'canvas' ? 'gallery' : 'file'} />
+                  <span><span className="line-clamp-2">{choice.title}</span>
+                    {choice.kind === 'artifact' && choice.requiresManagement && !contained.has(choice.review) &&
+                      <span className="block text-xs text-muted">Manage access required</span>}</span>
                 </ReviewButton>
               </li>)}</ul>}
     </div>

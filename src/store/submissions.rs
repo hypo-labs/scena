@@ -132,6 +132,12 @@ async fn permission(
                 return Err(StoreError::Forbidden);
             }
             hosted_access::authorize(conn, principal, review, hosted_access::Action::View).await?;
+            let direct_access = sqlx::query_scalar::<_, super::backend::Flag>(
+                "SELECT EXISTS(SELECT 1 FROM artifact_account_grants WHERE review=$1 AND user_id=$2)")
+                .bind(review).bind(&principal.user_id).fetch_one(&mut *conn).await?.0;
+            if !direct_access {
+                return Err(StoreError::Forbidden);
+            }
             let grant =
                 live_grant(conn, review, GrantKind::Account, access, &principal.user_id).await?;
             (

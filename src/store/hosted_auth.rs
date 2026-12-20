@@ -396,6 +396,10 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
                 "UPDATE access_invitations SET revoked=1 WHERE revoked=0",
             ),
             (
+                "board_access_invitations",
+                "UPDATE board_access_invitations SET revoked=1 WHERE revoked=0",
+            ),
+            (
                 "access_preview_tickets",
                 "DELETE FROM access_preview_tickets",
             ),

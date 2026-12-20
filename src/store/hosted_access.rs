@@ -66,7 +66,7 @@ pub(crate) async fn authorize(
 ) -> Result<Capabilities> {
     let kind = live(conn, p).await?;
     let grants: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT role,manage FROM artifact_account_grants WHERE review=$1 AND user_id=$2",
+        "SELECT role,manage FROM artifact_effective_grants WHERE review=$1 AND user_id=$2",
     )
     .bind(review)
     .bind(&p.user_id)
@@ -141,24 +141,57 @@ pub(crate) async fn grant(
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AccessKind {
+    Review,
+    Board,
+}
+
+impl AccessKind {
+    // Select the request and invitation tables for the resource. Both schemas
+    // have the same columns, including the resource reference.
+    fn sql(self, query: &'static str) -> sqlx::AssertSqlSafe<String> {
+        // Only fixed table identifiers are substituted. All inputs remain bound.
+        sqlx::AssertSqlSafe(match self {
+            Self::Review => query.to_owned(),
+            Self::Board => query
+                .replace("access_requests", "board_access_requests")
+                .replace("access_invitations", "board_access_invitations"),
+        })
+    }
+}
+
 // Approvals and redemptions add a permission. An explicit grant edit can lower it.
 async fn grant_at_least(
+    kind: AccessKind,
     conn: &mut AnyConnection,
     id: &str,
     user: &str,
     requested: ArtifactRole,
 ) -> Result<()> {
-    let previous: Option<(String, i64)> =
-        sqlx::query_as("SELECT role,manage FROM artifact_grants WHERE review=$1 AND user_id=$2")
-            .bind(id)
-            .bind(user)
-            .fetch_optional(&mut *conn)
-            .await?;
+    let previous: Option<(String, i64)> = sqlx::query_as(match kind {
+        AccessKind::Review => {
+            "SELECT role,manage FROM artifact_grants WHERE review=$1 AND user_id=$2"
+        }
+        AccessKind::Board => {
+            "SELECT role,manage FROM board_grants WHERE board_id=$1 AND user_id=$2"
+        }
+    })
+    .bind(id)
+    .bind(user)
+    .fetch_optional(&mut *conn)
+    .await?;
     let (role, manage) = match previous {
         Some((role, manage)) => (requested.max(ArtifactRole::parse(&role)?), manage != 0),
         None => (requested, false),
     };
-    grant(conn, id, user, role, manage).await
+    match kind {
+        AccessKind::Review => grant(conn, id, user, role, manage).await,
+        AccessKind::Board => {
+            super::boards::sharing::invalidate_tickets(conn, id).await?;
+            super::boards::grant(conn, id, user, Some(role), manage).await
+        }
+    }
 }
 
 impl Store {
@@ -183,6 +216,9 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         sqlx::raw_sql(super::boards::SLIDE_SCHEMA)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::raw_sql(include_str!("canvas-access.sql"))
             .execute(&mut *tx)
             .await?;
         super::payload::migrate_sqlite(&mut tx).await?;
@@ -233,7 +269,7 @@ pub(crate) struct InviteInput {
 }
 
 async fn in_directory(conn: &mut AnyConnection, review: &str, person: &str) -> Result<bool> {
-    Ok(sqlx::query_scalar::<_,crate::store::backend::Flag>("SELECT EXISTS(SELECT 1 FROM hosted_memberships m JOIN artifact_access a USING(org_id) WHERE a.review=$1 AND m.user_id=$2) OR EXISTS(SELECT 1 FROM artifact_grants WHERE review=$3 AND user_id=$4)")
+    Ok(sqlx::query_scalar::<_,crate::store::backend::Flag>("SELECT EXISTS(SELECT 1 FROM hosted_memberships m JOIN artifact_access a USING(org_id) WHERE a.review=$1 AND m.user_id=$2) OR EXISTS(SELECT 1 FROM artifact_effective_grants WHERE review=$3 AND user_id=$4)")
         .bind(review).bind(person).bind(review).bind(person).fetch_one(conn).await?.0)
 }
 
@@ -309,26 +345,39 @@ pub(crate) async fn decide(
     request: &str,
     input: Decision,
 ) -> Result<()> {
+    decide_for(AccessKind::Review, conn, p, id, request, input).await
+}
+pub(crate) async fn decide_for(
+    kind: AccessKind,
+    conn: &mut AnyConnection,
+    p: &Principal,
+    id: &str,
+    request: &str,
+    input: Decision,
+) -> Result<()> {
     let approve = match input.decision.as_str() {
         "approve" => true,
         "decline" => false,
         _ => return Err(StoreError::Invalid),
     };
-    let person:String=sqlx::query_scalar("UPDATE access_requests SET status=$1 WHERE id=$2 AND review=$3 AND status='pending' RETURNING user_id")
+    if approve && kind == AccessKind::Board {
+        super::boards::sharing::approve_legacy(conn, p, id).await?;
+    }
+    let person:String=sqlx::query_scalar(kind.sql("UPDATE access_requests SET status=$1 WHERE id=$2 AND review=$3 AND status='pending' RETURNING user_id"))
         .bind(if approve {"approved"}else{"declined"}).bind(request).bind(id).fetch_one(&mut *conn).await?;
     if approve {
         let role = match input.role {
             Some(role) => role,
             None => {
                 let invited: Option<String> = sqlx::query_scalar(
-                    "SELECT role FROM access_invitations WHERE review=$1 AND claimant=$2 AND revoked=0
-                     AND redeemed_at IS NULL AND expires_at>unixepoch() ORDER BY rowid DESC LIMIT 1"
+                    kind.sql("SELECT role FROM access_invitations WHERE review=$1 AND claimant=$2 AND revoked=0
+                     AND redeemed_at IS NULL AND expires_at>unixepoch() ORDER BY rowid DESC LIMIT 1")
                 ).bind(id).bind(&person).fetch_optional(&mut *conn).await?;
                 ArtifactRole::parse(invited.as_deref().unwrap_or("viewer"))?
             }
         };
-        grant_at_least(conn, id, &person, role).await?;
-        sqlx::query("UPDATE access_invitations SET redeemed_at=unixepoch() WHERE review=$1 AND claimant=$2 AND revoked=0 AND redeemed_at IS NULL AND expires_at>unixepoch()")
+        grant_at_least(kind, conn, id, &person, role).await?;
+        sqlx::query(kind.sql("UPDATE access_invitations SET redeemed_at=unixepoch() WHERE review=$1 AND claimant=$2 AND revoked=0 AND redeemed_at IS NULL AND expires_at>unixepoch()"))
             .bind(id).bind(&person).execute(&mut *conn).await?;
     }
     audit(conn, p, id, &input.decision, &person).await
@@ -347,7 +396,16 @@ fn person(row: &AnyRow) -> Result<Value> {
         json!({"id":row.try_get::<String,_>("id")?,"name":row.try_get::<String,_>("display_name")?,"email":row.try_get::<Option<String>,_>("email")?}),
     )
 }
+#[cfg(test)]
 pub(crate) async fn management(conn: &mut AnyConnection, id: &str) -> Result<Value> {
+    management_for(conn, id, None).await
+}
+
+pub(crate) async fn management_for(
+    conn: &mut AnyConnection,
+    id: &str,
+    viewer: Option<&str>,
+) -> Result<Value> {
     let org_role: Option<String> =
         sqlx::query_scalar("SELECT org_role FROM artifact_access WHERE review=$1")
             .bind(id)
@@ -355,9 +413,9 @@ pub(crate) async fn management(conn: &mut AnyConnection, id: &str) -> Result<Val
             .await?;
     let rows=sqlx::query("SELECT u.id,u.display_name,u.email,g.role,COALESCE(g.manage,0) manage,CASE WHEN m.role IS NOT NULL THEN a.org_role END inherited
       FROM artifact_access a CROSS JOIN hosted_users u LEFT JOIN artifact_grants g ON g.review=a.review AND g.user_id=u.id
-      LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=u.id WHERE a.review=$1 AND (g.role IS NOT NULL OR (m.role IS NOT NULL AND a.org_role IS NOT NULL))
+      LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=u.id WHERE a.review=$1 AND (g.role IS NOT NULL OR (m.role IS NOT NULL AND a.org_role IS NOT NULL) OR EXISTS(SELECT 1 FROM board_artifact_grants bg WHERE bg.review=a.review AND bg.user_id=u.id))
       ORDER BY u.display_name,u.id").bind(id).fetch_all(&mut *conn).await?;
-    let people = rows
+    let mut people = rows
         .iter()
         .map(|r| {
             let mut v = person(r)?;
@@ -367,14 +425,47 @@ pub(crate) async fn management(conn: &mut AnyConnection, id: &str) -> Result<Val
             Ok(v)
         })
         .collect::<Result<Vec<_>>>()?;
-    let rows = sqlx::query(
+    let sources: Vec<(String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT g.user_id,CASE WHEN EXISTS(SELECT 1 FROM board_account_grants v WHERE v.board_id=g.board_id AND v.user_id=$2) THEN b.title END,
+           CAST(MAX(CASE WHEN g.role='commenter' THEN 2 ELSE 1 END) AS BIGINT)
+         FROM board_artifact_grants g JOIN boards b ON b.id=g.board_id WHERE g.review=$1 GROUP BY g.user_id,g.board_id,b.title",
+    )
+    .bind(id).bind(viewer)
+    .fetch_all(&mut *conn)
+    .await?;
+    for person in &mut people {
+        let inherited: Vec<Value> = sources
+            .iter()
+            .filter(|(user, _, _)| person["id"].as_str() == Some(user.as_str()))
+            .map(|(_, title, rank)| {
+                let mut source = json!({"role": if *rank == 2 {"commenter"} else {"viewer"}});
+                if let Some(title) = title {
+                    source["title"] = json!(title);
+                }
+                source
+            })
+            .collect();
+        person["canvas_sources"] = json!(inherited);
+    }
+    let (requests, invitations) = request_lists(AccessKind::Review, conn, id).await?;
+    Ok(
+        json!({"audience":if org_role.is_some(){"organization"}else{"specific"},"organization_role":org_role.as_deref().unwrap_or("viewer"),"people":people,"requests":requests,"invitations":invitations,"publication":null,"can_publish_publicly":false}),
+    )
+}
+
+pub(crate) async fn request_lists(
+    kind: AccessKind,
+    conn: &mut AnyConnection,
+    id: &str,
+) -> Result<(Vec<Value>, Vec<Value>)> {
+    let rows = sqlx::query(kind.sql(
         "SELECT r.id AS request,r.message,u.id,u.display_name,u.email,
           (SELECT i.role FROM access_invitations i WHERE i.review=r.review AND i.claimant=r.user_id
            AND i.revoked=0 AND i.redeemed_at IS NULL AND i.expires_at>unixepoch()
            ORDER BY i.rowid DESC LIMIT 1) AS invited_role
          FROM access_requests r JOIN hosted_users u ON u.id=r.user_id
          WHERE r.review=$1 AND r.status='pending' ORDER BY r.rowid",
-    )
+    ))
     .bind(id)
     .fetch_all(&mut *conn)
     .await?;
@@ -389,11 +480,15 @@ pub(crate) async fn management(conn: &mut AnyConnection, id: &str) -> Result<Val
             }))
         })
         .collect::<Result<Vec<_>>>()?;
-    let invites:Vec<(String,String,String)>=sqlx::query_as("SELECT id,email,role FROM access_invitations WHERE review=$1 AND revoked=0 AND claimant IS NULL AND expires_at>unixepoch() ORDER BY rowid")
+    let invites:Vec<(String,String,String)>=sqlx::query_as(kind.sql("SELECT id,email,role FROM access_invitations WHERE review=$1 AND revoked=0 AND claimant IS NULL AND expires_at>unixepoch() ORDER BY rowid"))
         .bind(id).fetch_all(conn).await?;
-    Ok(
-        json!({"audience":if org_role.is_some(){"organization"}else{"specific"},"organization_role":org_role.as_deref().unwrap_or("viewer"),"people":people,"requests":requests,"invitations":invites.into_iter().map(|(id,email,role)|json!({ "id":id,"email":email,"role":role})).collect::<Vec<_>>(),"publication":null,"can_publish_publicly":false}),
-    )
+    Ok((
+        requests,
+        invites
+            .into_iter()
+            .map(|(id, email, role)| json!({ "id":id,"email":email,"role":role}))
+            .collect(),
+    ))
 }
 
 pub(crate) async fn request_status(
@@ -401,17 +496,32 @@ pub(crate) async fn request_status(
     p: &Principal,
     id: &str,
 ) -> Result<Value> {
-    match authorize(conn, p, id, Action::View).await {
+    request_status_for(AccessKind::Review, conn, p, id).await
+}
+pub(crate) async fn request_status_for(
+    kind: AccessKind,
+    conn: &mut AnyConnection,
+    p: &Principal,
+    id: &str,
+) -> Result<Value> {
+    let result = match kind {
+        AccessKind::Review => authorize(conn, p, id, Action::View).await.map(|_| ()),
+        AccessKind::Board => super::boards::authorize(conn, Some(p), id)
+            .await
+            .map(|_| ()),
+    };
+    match result {
         Ok(_) => return Ok(json!({"status":"approved"})),
         Err(StoreError::NotFound) => (),
         Err(error) => return Err(error),
     }
-    let record: Option<String> =
-        sqlx::query_scalar("SELECT status FROM access_requests WHERE review=$1 AND user_id=$2")
-            .bind(id)
-            .bind(&p.user_id)
-            .fetch_optional(&mut *conn)
-            .await?;
+    let record: Option<String> = sqlx::query_scalar(
+        kind.sql("SELECT status FROM access_requests WHERE review=$1 AND user_id=$2"),
+    )
+    .bind(id)
+    .bind(&p.user_id)
+    .fetch_optional(&mut *conn)
+    .await?;
     let status = match record.as_deref() {
         Some("approved") => "revoked",
         Some(status) => status,
@@ -425,12 +535,21 @@ pub(crate) async fn request_access(
     id: &str,
     message: &str,
 ) -> Result<Value> {
+    request_access_for(AccessKind::Review, conn, p, id, message).await
+}
+pub(crate) async fn request_access_for(
+    kind: AccessKind,
+    conn: &mut AnyConnection,
+    p: &Principal,
+    id: &str,
+    message: &str,
+) -> Result<Value> {
     if message.chars().count() > 1000 || Uuid::parse_str(id).is_err() {
         return Err(StoreError::Invalid);
     }
-    let pending: i64 = sqlx::query_scalar(
+    let pending: i64 = sqlx::query_scalar(kind.sql(
         "SELECT count(*) FROM access_requests WHERE user_id=$1 AND status='pending' AND review!=$2",
-    )
+    ))
     .bind(&p.user_id)
     .bind(id)
     .fetch_one(&mut *conn)
@@ -439,11 +558,20 @@ pub(crate) async fn request_access(
         return Err(StoreError::Forbidden);
     }
     // Identical replies for all valid review references prevent an artifact existence oracle.
-    sqlx::query("INSERT INTO access_requests(id,review,user_id,status,message) VALUES($1,$2,$3,'pending',$4) ON CONFLICT(review,user_id) DO UPDATE SET status='pending',message=excluded.message WHERE access_requests.status IN ('declined','revoked')")
+    sqlx::query(kind.sql("INSERT INTO access_requests(id,review,user_id,status,message) VALUES($1,$2,$3,'pending',$4) ON CONFLICT(review,user_id) DO UPDATE SET status='pending',message=excluded.message WHERE access_requests.status IN ('declined','revoked')"))
         .bind(Uuid::new_v4().to_string()).bind(id).bind(&p.user_id).bind(message).execute(&mut *conn).await?;
-    request_status(conn, p, id).await
+    request_status_for(kind, conn, p, id).await
 }
 pub(crate) async fn invite(
+    conn: &mut AnyConnection,
+    p: &Principal,
+    id: &str,
+    input: InviteInput,
+) -> Result<String> {
+    invite_for(AccessKind::Review, conn, p, id, input).await
+}
+pub(crate) async fn invite_for(
+    kind: AccessKind,
     conn: &mut AnyConnection,
     p: &Principal,
     id: &str,
@@ -454,7 +582,10 @@ pub(crate) async fn invite(
         return Err(StoreError::Invalid);
     }
     if let Some(person) = &input.user_id {
-        if !in_directory(conn, id, person).await? {
+        if !(match kind {
+            AccessKind::Review => in_directory(conn, id, person).await?,
+            AccessKind::Board => super::boards::sharing::in_directory(conn, id, person).await?,
+        }) {
             return Err(StoreError::NotFound);
         }
         let matches: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
@@ -469,9 +600,12 @@ pub(crate) async fn invite(
             return Err(StoreError::Invalid);
         }
     }
+    if kind == AccessKind::Board {
+        super::boards::sharing::approve_legacy(conn, p, id).await?;
+    }
     let token = secret();
     let invitation = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO access_invitations(id,digest,review,email,bound_user,role,expires_at) VALUES($1,$2,$3,$4,$5,$6,unixepoch()+604800)")
+    sqlx::query(kind.sql("INSERT INTO access_invitations(id,digest,review,email,bound_user,role,expires_at) VALUES($1,$2,$3,$4,$5,$6,unixepoch()+604800)"))
         .bind(&invitation).bind(digest(&token)).bind(id).bind(email).bind(&input.user_id).bind(input.role.name()).execute(&mut *conn).await?;
     audit(conn, p, id, "invite", &invitation).await?;
     Ok(token)
@@ -482,7 +616,16 @@ pub(crate) async fn revoke_invite(
     id: &str,
     invitation: &str,
 ) -> Result<()> {
-    let affected=sqlx::query("UPDATE access_invitations SET revoked=1 WHERE id=$1 AND review=$2 AND claimant IS NULL AND revoked=0")
+    revoke_invite_for(AccessKind::Review, conn, p, id, invitation).await
+}
+pub(crate) async fn revoke_invite_for(
+    kind: AccessKind,
+    conn: &mut AnyConnection,
+    p: &Principal,
+    id: &str,
+    invitation: &str,
+) -> Result<()> {
+    let affected=sqlx::query(kind.sql("UPDATE access_invitations SET revoked=1 WHERE id=$1 AND review=$2 AND claimant IS NULL AND revoked=0"))
         .bind(invitation).bind(id).execute(&mut *conn).await?.rows_affected();
     if affected == 0 {
         return Err(StoreError::NotFound);
@@ -495,24 +638,35 @@ pub(crate) async fn redeem(
     id: &str,
     token: &str,
 ) -> Result<Value> {
+    redeem_for(AccessKind::Review, conn, p, id, token).await
+}
+pub(crate) async fn redeem_for(
+    kind: AccessKind,
+    conn: &mut AnyConnection,
+    p: &Principal,
+    id: &str,
+    token: &str,
+) -> Result<Value> {
     let (invitation,bound,role):(String,Option<String>,String)=sqlx::query_as(
-        "UPDATE access_invitations SET claimant=$1 WHERE digest=$2 AND review=$3 AND revoked=0 AND claimant IS NULL AND expires_at>unixepoch()
-         AND (bound_user IS NULL OR bound_user=$4) AND lower(email)=(SELECT lower(email) FROM hosted_users WHERE id=$5) RETURNING id,bound_user,role")
+        kind.sql("UPDATE access_invitations SET claimant=$1 WHERE digest=$2 AND review=$3 AND revoked=0 AND claimant IS NULL AND expires_at>unixepoch()
+         AND (bound_user IS NULL OR bound_user=$4) AND lower(email)=(SELECT lower(email) FROM hosted_users WHERE id=$5) RETURNING id,bound_user,role"))
         .bind(&p.user_id).bind(digest(token)).bind(id).bind(&p.user_id).bind(&p.user_id).fetch_one(&mut *conn).await?;
     let status = if bound.is_some() {
-        grant_at_least(conn, id, &p.user_id, ArtifactRole::parse(&role)?).await?;
-        sqlx::query("UPDATE access_requests SET status='approved' WHERE review=$1 AND user_id=$2")
-            .bind(id)
-            .bind(&p.user_id)
-            .execute(&mut *conn)
-            .await?;
-        sqlx::query("UPDATE access_invitations SET redeemed_at=unixepoch() WHERE id=$1")
+        grant_at_least(kind, conn, id, &p.user_id, ArtifactRole::parse(&role)?).await?;
+        sqlx::query(
+            kind.sql("UPDATE access_requests SET status='approved' WHERE review=$1 AND user_id=$2"),
+        )
+        .bind(id)
+        .bind(&p.user_id)
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query(kind.sql("UPDATE access_invitations SET redeemed_at=unixepoch() WHERE id=$1"))
             .bind(&invitation)
             .execute(&mut *conn)
             .await?;
         "approved"
     } else {
-        request_access(conn, p, id, "Requested through an invitation").await?;
+        request_access_for(kind, conn, p, id, "Requested through an invitation").await?;
         "pending"
     };
     audit(conn, p, id, "invite_claim", &invitation).await?;
@@ -637,6 +791,9 @@ pub(crate) async fn change_member(
         sqlx::query("INSERT INTO hosted_memberships(org_id,user_id,role) SELECT o.id,u.id,$1 FROM hosted_organizations o,hosted_users u WHERE o.id=$2 AND u.id=$3 ON CONFLICT(org_id,user_id) DO UPDATE SET role=excluded.role RETURNING role")
             .bind(role).bind(org).bind(user).fetch_one(&mut *conn).await?;
     } else {
+        sqlx::query("DELETE FROM access_preview_tickets WHERE credential IN (SELECT id FROM hosted_credentials WHERE user_id=$1)
+             AND review IN (SELECT s.review FROM board_review_shares s JOIN boards b ON b.id=s.board_id WHERE b.org_id=$2)")
+            .bind(user).bind(org).execute(&mut *conn).await?;
         sqlx::query("DELETE FROM hosted_memberships WHERE org_id=$1 AND user_id=$2")
             .bind(org)
             .bind(user)
@@ -736,12 +893,9 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
     let kind = live(conn, p).await?;
     let rows = sqlx::query(review_summary_query!(
         "JOIN artifact_access a USING(review)
-         LEFT JOIN artifact_grants g ON g.review=r.review AND g.user_id=$1
-         LEFT JOIN hosted_memberships m ON m.org_id=a.org_id AND m.user_id=$2
-         WHERE (g.role IS NOT NULL OR (a.org_role IS NOT NULL AND m.role IS NOT NULL))
-         AND ($3!='automation' OR EXISTS(SELECT 1 FROM access_scopes s WHERE s.credential_id=$4 AND s.review=r.review))"
+         WHERE EXISTS(SELECT 1 FROM artifact_effective_grants g WHERE g.review=r.review AND g.user_id=$1)
+         AND ($2!='automation' OR EXISTS(SELECT 1 FROM access_scopes s WHERE s.credential_id=$3 AND s.review=r.review))"
     ))
-    .bind(&p.user_id)
     .bind(&p.user_id)
     .bind(&kind)
     .bind(&p.credential_id)

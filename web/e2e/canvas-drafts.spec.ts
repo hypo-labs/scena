@@ -257,30 +257,46 @@ test('an unavailable object does not erase unrelated queued comments', async ({ 
   })
 })
 
-test('a canvas manager sees existing grant levels and submits API role values', async ({ page, request }) => {
-  await withBoard(request, async (origin, board) => {
-    const url = origin + '/boards/' + board.id
-    const api = origin + '/api/boards/' + board.id
-    await setAccessMode(page, url, 'authenticated')
-    await page.route(origin + '/api/auth/session', route => route.fulfill({
-      json: { providers: [], authenticated: true, csrf_token: 'test', user: { id: 'owner', name: 'Owner', email: null } },
-    }))
-    await page.route(api, route => route.fulfill({ json: { ...board, manage_access: true } }))
-    let role = 'viewer'
-    await page.route(api + '/access', async route => {
-      if (route.request().method() === 'POST') {
+for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  test(`a canvas manager uses the shared access panel at ${viewport.width}px`, async ({ page, request }) => {
+    await page.setViewportSize(viewport)
+    await withBoard(request, async (origin, board) => {
+      const url = origin + '/boards/' + board.id
+      const api = origin + '/api/boards/' + board.id
+      await setAccessMode(page, url, 'authenticated')
+      await page.route(origin + '/api/auth/session', route => route.fulfill({
+        json: { providers: [], authenticated: true, csrf_token: 'test', user: { id: 'owner', name: 'Owner', email: null } },
+      }))
+      await page.route(api, route => route.fulfill({ json: { ...board, manage_access: true } }))
+      let role = 'viewer'
+      await page.route(api + '/access/grants/peer', async route => {
         const payload = route.request().postDataJSON()
+        expect(payload).toMatchObject({ manage_access: false })
         role = payload.role
-        return route.fulfill({ json: {} })
-      }
-      return route.fulfill({ json: { people: [{ id: 'peer', name: 'Alex', role, manage_access: false }] } })
+        return route.fulfill({ status: 204 })
+      })
+      await page.route(api + '/access', route => route.fulfill({ json: {
+        audience: 'specific', organization_role: 'viewer', requests: [], invitations: [],
+        publication: null, can_publish_publicly: false,
+        people: [{ id: 'peer', name: 'Alex', email: null, role, manage_access: false }],
+      } }))
+      await page.route(api + '/access/people?*', route => route.fulfill({
+        json: { people: [{ id: 'new', name: 'New Person', email: null }] },
+      }))
+      await page.goto(url)
+      await page.getByRole('button', { name: 'Manage access' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Manage access' })
+      await expect(dialog).toBeVisible()
+      const grant = dialog.getByRole('combobox', { name: 'Role for Alex' })
+      await expect(grant).toHaveValue('viewer')
+      await grant.selectOption({ label: 'Editor' })
+      await expect.poll(() => role).toBe('editor')
+      await expect(grant).toHaveValue('editor')
+      await dialog.getByRole('button', { name: 'Add people' }).click()
+      await expect(page.getByRole('dialog', { name: 'Add people' })).toBeVisible()
+      await expect(page.getByText('New Person')).toBeVisible()
+      await page.getByRole('button', { name: 'Close access panel' }).click()
+      await expect(page.getByRole('dialog')).toBeHidden()
     })
-    await page.goto(url)
-    await page.getByRole('button', { name: 'Canvas access' }).click()
-    const grant = page.getByRole('combobox', { name: 'Alex' })
-    await expect(grant).toHaveValue('viewer')
-    await grant.selectOption({ label: 'Editor' })
-    await expect.poll(() => role).toBe('editor')
-    await expect(grant).toHaveValue('editor')
   })
-})
+}

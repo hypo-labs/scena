@@ -1,6 +1,7 @@
 pub(crate) mod deletion;
 pub(crate) mod discussions;
 pub(crate) mod requests;
+pub(crate) mod sharing;
 
 use super::{
     hosted_access::{self as access, ArtifactRole},
@@ -675,16 +676,22 @@ pub(crate) async fn authorize(
 ) -> Result<BoardAccess> {
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
-        let (role, manage): (String, i64) = sqlx::query_as(
-            "SELECT role, manage FROM board_grants WHERE board_id=$1 AND user_id=$2",
+        let grants: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT role, manage FROM board_account_grants WHERE board_id=$1 AND user_id=$2",
         )
         .bind(board)
         .bind(&principal.user_id)
-        .fetch_one(conn)
+        .fetch_all(conn)
         .await?;
         return Ok(BoardAccess {
-            role: ArtifactRole::parse(&role)?,
-            manage: manage != 0,
+            role: grants
+                .iter()
+                .map(|(role, _)| ArtifactRole::parse(role))
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .max()
+                .ok_or(StoreError::NotFound)?,
+            manage: grants.iter().any(|(_, manage)| *manage != 0),
         });
     }
     sqlx::query_scalar::<_, String>("SELECT id FROM boards WHERE id=$1")
@@ -705,7 +712,7 @@ pub(crate) async fn list(
         access::human(conn, principal).await?;
         let mut summaries: Vec<Summary> = sqlx::query_as(
             "SELECT b.id,title,version,created_at,updated_at FROM boards b
-             JOIN board_grants g ON g.board_id=b.id WHERE g.user_id=$1 ORDER BY updated_at DESC, b.id",
+             WHERE EXISTS(SELECT 1 FROM board_account_grants g WHERE g.board_id=b.id AND g.user_id=$1) ORDER BY updated_at DESC, b.id",
         )
         .bind(&principal.user_id)
         .fetch_all(&mut *conn)
@@ -878,7 +885,7 @@ pub(crate) async fn visible_object_ids(
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, (json_extract(object, '$.review') IS NOT NULL AND NOT EXISTS (
-                SELECT 1 FROM artifact_account_grants g
+                SELECT 1 FROM artifact_effective_grants g
                 WHERE g.review=json_extract(o.object, '$.review') AND g.user_id=$2
             )) AS hidden,
             json_extract(object, '$.anchor') AS anchor, json_extract(object, '$.frame') AS frame,
@@ -1319,6 +1326,10 @@ pub(crate) async fn mutate(
             }
             if let Some(principal) = principal {
                 access::authorize(conn, principal, review, access::Action::View).await?;
+                if !existing_reviews.contains(review.as_str()) {
+                    sharing::require_manage(conn, principal, review).await?;
+                    sharing::approve(conn, principal, id, review).await?;
+                }
             } else {
                 sqlx::query_scalar::<_, String>("SELECT review FROM registrations WHERE review=$1")
                     .bind(review)
@@ -1449,6 +1460,9 @@ pub(crate) async fn mutate(
         }
         changed = true;
     }
+    if principal.is_some() {
+        sharing::prune(conn, id).await?;
+    }
     if changed {
         sqlx::query("UPDATE boards SET version=version+1, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=$1")
             .bind(id)
@@ -1499,32 +1513,16 @@ fn update_thread(
     Ok(())
 }
 
-#[derive(FromRow, Serialize)]
-struct Person {
-    id: String,
-    name: String,
-    role: Option<String>,
-    #[sqlx(try_from = "super::backend::Flag")]
-    manage_access: bool,
-}
-
-#[derive(Serialize)]
-pub(crate) struct Access {
-    organization_id: String,
-    manage_access: bool,
-    people: Vec<Person>,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Grant {
-    user_id: String,
-    role: Option<ArtifactRole>,
+    pub(crate) user_id: String,
+    pub(crate) role: Option<ArtifactRole>,
     #[serde(default)]
-    manage_access: bool,
+    pub(crate) manage_access: bool,
 }
 
-async fn management_org(
+pub(super) async fn management_org(
     conn: &mut AnyConnection,
     principal: &Principal,
     id: &str,
@@ -1538,30 +1536,7 @@ async fn management_org(
         .await?)
 }
 
-pub(crate) async fn management(
-    conn: &mut AnyConnection,
-    principal: &Principal,
-    id: &str,
-) -> Result<Access> {
-    let organization_id = management_org(conn, principal, id).await?;
-    let people = sqlx::query_as(
-        "SELECT u.id, u.display_name AS name, g.role, COALESCE(g.manage,0) AS manage_access
-         FROM hosted_users u LEFT JOIN board_grants g ON g.user_id=u.id AND g.board_id=$1
-         WHERE g.user_id IS NOT NULL OR EXISTS (SELECT 1 FROM hosted_memberships m WHERE m.org_id=$2 AND m.user_id=u.id)
-         ORDER BY lower(u.display_name),u.id",
-    )
-    .bind(id)
-    .bind(&organization_id)
-    .fetch_all(conn)
-    .await?;
-    Ok(Access {
-        organization_id,
-        manage_access: true,
-        people,
-    })
-}
-
-async fn grant(
+pub(crate) async fn grant(
     conn: &mut AnyConnection,
     id: &str,
     user: &str,
@@ -1613,7 +1588,28 @@ pub(crate) async fn update_grant(
     if !in_directory {
         return Err(StoreError::NotFound);
     }
+    if let Some(role) = input.role {
+        let previous: Option<String> =
+            sqlx::query_scalar("SELECT role FROM board_grants WHERE board_id=$1 AND user_id=$2")
+                .bind(id)
+                .bind(&input.user_id)
+                .fetch_optional(&mut *conn)
+                .await?;
+        if previous
+            .as_deref()
+            .map(ArtifactRole::parse)
+            .transpose()?
+            .is_none_or(|previous| role > previous)
+        {
+            sharing::approve_legacy(conn, principal, id).await?;
+        }
+    }
+    sharing::invalidate_tickets(conn, id).await?;
     grant(conn, id, &input.user_id, input.role, input.manage_access).await?;
+    if input.role.is_none() {
+        sqlx::query("UPDATE board_access_requests SET status='revoked' WHERE review=$1 AND user_id=$2 AND status='approved'")
+            .bind(id).bind(&input.user_id).execute(&mut *conn).await?;
+    }
     let has_manager: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
         "SELECT EXISTS(SELECT 1 FROM board_grants WHERE board_id=$1 AND manage=1)",
     )
