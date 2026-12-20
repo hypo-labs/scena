@@ -641,7 +641,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            6
+            7
         );
     }
     let user = Uuid::new_v4().to_string();
