@@ -20,7 +20,7 @@ Account plans, billing, SSO, cloud folders, team administration, meeting audio, 
 
 ## Where each action goes
 
-Keep Scena Margin's warm panel, paper, focus and active colors in both themes. The document keeps its own colors. Use the [existing control vocabulary](../../DESIGN.md), 18 px Lucide icons, 14 px Instrument Sans labels, 16 px fields, 9 px controls and 13 px panels. Show selection with a pressed background and a checked state. A lock badge distinguishes repetition from selection.
+Keep Scena Margin's warm panel, paper, focus and active colors in both themes. The document keeps its own colors. Use the [existing control vocabulary](../../DESIGN.md), 18 px Lucide icons, 14 px Instrument Sans labels, 16 px fields, 9 px controls and 13 px panels. Show the active tool with a pressed background and a checked state in choosers.
 
 ```text
 Desktop
@@ -48,13 +48,13 @@ Phone
 | Available space | Placement and behavior |
 | --- | --- |
 | Wide, starting at 1024 px | Center eight tool families 20 px above the safe area. Use 36 px fine-pointer targets and 44 px touch targets. Keep history left and view controls right. Move the side controls one row up if their measured bounds meet the dock. Open a 288 px inspector on the free side, 22 px from the edge and 84 px above the bottom. Preserve the camera. |
-| Tablet or split view, at least 600 × 480 px | Keep eight families if they fit. Reuse the saved Bottom, Left or Right position on touch screens. Open choosers toward the board. Put the inspector opposite the dock if at least 320 px of board remains visible. Otherwise use a sheet. Keep Pan with finger and tool lock accessible without a keyboard. |
+| Tablet or split view, at least 600 × 480 px | Keep eight families if they fit. Reuse the saved Bottom, Left or Right position on touch screens. Open choosers toward the board. Put the inspector opposite the dock if at least 320 px of board remains visible. Otherwise use a sheet. Keep Pan with finger accessible without a keyboard. |
 | Narrower than 600 px, shorter than 480 px or insufficient room | Use the six phone targets above. Six 44 px buttons, five 4 px gaps and two 8 px insets use 300 px. Put connectors, text and notes in Insert, Pan and preferences in More. Collapse optional history or view buttons into More before shrinking touch targets. Restore the previous dock position when space returns. |
 | Selection | Show Style, Arrange, Comment and a menu next to the selection. Keep Read label and Send to agent reachable there. Put duplicate, delete, grouping, frame actions, link, lock, library and cover commands in context. Never place a second long strip over the work. On a phone, anchor the short row above the dock if all candidate positions cover the selection. |
 
 Measure the available editor, including safe areas, zoom and open panels. Reuse the obstruction checks in `selection-toolbar.tsx`. A menu can scroll vertically inside the visible viewport. The dock never scrolls. Opening Threads, a picker or a composer replaces an overlapping inspector. Preserve unsent input. Return focus to the initiating control, or the stage if the control disappeared.
 
-On desktop, the family icon selects the last tool and its chevron opens a labeled chooser. On touch, tap a family to see the choices with the current tool checked. Keep the active tool's icon visible after choosing it. A second tap on a repeatable tool toggles its lock. Offer a visible lock as well. A tool change clears that lock. Drawing and erasing continue until the user switches tools. Text and comments open their editors immediately.
+On desktop, the family icon selects the last tool and its chevron opens a labeled chooser. On touch, tap a family to see the choices with the current tool checked. Keep the active tool's icon visible after choosing it. The selected tool stays active after placing an object until the user chooses another tool. Text and comments open their editors immediately.
 
 | Entry | Contents |
 | --- | --- |

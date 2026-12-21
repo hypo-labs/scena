@@ -361,7 +361,6 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     setOpenPreview(objectId)
     setOpenReview(undefined)
     setCommentRequest({ id: objectId, nonce: requestId() })
-    setTool('select')
   }
 
   function addThread(point: Point, object?: CanvasObject) {
@@ -389,7 +388,6 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     updateRequest(target.key, draft)
     sync.editDraft(draftSelection, draft.message, draft.attempt?.attempt)
     setThreadTarget(target)
-    setTool('select')
   }
 
   const transfer = useCanvasTransfer({ board: id, title: board?.title ?? 'Drawing', session, objects: sourceMap, selection: selected,
@@ -1438,7 +1436,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     </header>}
 
     <main ref={stage} className="canvas-stage" data-tool={space ? 'hand' : activeTool} data-preview={!!openPreview || undefined} data-dragging={gestures.dragging || undefined}
-      {...images.drop} onDragOver={event => { if ((event.dataTransfer.types.includes(transfer.libraryDrag) || event.dataTransfer.types.includes(toolDrag))) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } else images.drop.onDragOver(event) }} onDrop={event => { const rect = stage.current?.getBoundingClientRect(); const pos = worldPoint({ x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }, view); const dropped = event.dataTransfer.getData(toolDrag); if (canEdit && draggableTool(dropped)) { event.preventDefault(); if (dropped === 'text' || dropped === 'note') addText(dropped, { x: pos.x - 98, y: pos.y - 50 }); else { const item: CanvasObject = { id: requestId(), kind: dropped, x: pos.x - 80, y: pos.y - 50, w: 160, h: 100, ...(dropped === 'frame' ? { text: 'Frame' } : creationStyles[dropped]) }; sync.update([placeInFrame(item, sourceMap)]); setSelection([item.id]); toolChoice('select') } } else if (!transfer.dropLibrary(event, pos)) images.drop.onDrop(event) }} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
+      {...images.drop} onDragOver={event => { if ((event.dataTransfer.types.includes(transfer.libraryDrag) || event.dataTransfer.types.includes(toolDrag))) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' } else images.drop.onDragOver(event) }} onDrop={event => { const rect = stage.current?.getBoundingClientRect(); const pos = worldPoint({ x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }, view); const dropped = event.dataTransfer.getData(toolDrag); if (canEdit && draggableTool(dropped)) { event.preventDefault(); if (dropped === 'text' || dropped === 'note') addText(dropped, { x: pos.x - 98, y: pos.y - 50 }); else { const item: CanvasObject = { id: requestId(), kind: dropped, x: pos.x - 80, y: pos.y - 50, w: 160, h: 100, ...(dropped === 'frame' ? { text: 'Frame' } : creationStyles[dropped]) }; sync.update([placeInFrame(item, sourceMap)]); setSelection([item.id]) } } else if (!transfer.dropLibrary(event, pos)) images.drop.onDrop(event) }} style={style} aria-label="Canvas workspace" tabIndex={capture ? -1 : 0}
       onPointerDown={capture ? undefined : event => {
         if (event.target instanceof Element && !event.target.closest('[data-ui]')) {
           // Focus from a click should not draw the keyboard focus ring around the board.
@@ -1447,6 +1445,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         }
         if (event.button === 2) rightPress.current = { start: { x: event.clientX, y: event.clientY }, moved: false,
           object: event.target instanceof Element ? event.target.closest<HTMLElement>('[data-object]')?.dataset.object : undefined }
+        if (editing && (activeTool === 'text' || activeTool === 'note') && !(event.target instanceof Element && event.target.closest('[data-ui]'))) return
         if (activeTool === 'laser' && !space && event.button === 0) { laser.point(event, view); return }
         gestures.start(event)
       }}

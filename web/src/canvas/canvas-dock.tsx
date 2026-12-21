@@ -317,7 +317,7 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
     for (const button of event.currentTarget.querySelectorAll<HTMLButtonElement>('button')) button.tabIndex = button === event.target ? 0 : -1
     if (position !== 'bottom') event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
-  const activeOptions = (['styleNext'] as Command[]).filter(controls.enabled)
+  const activeOptions: Command[] = controls.enabled('styleNext') ? ['styleNext'] : []
   function family(id: ToolFamily) {
     const { label, tools } = families[id]
     const current = controls.enabled(remembered[id]) ? remembered[id] : tools.find(controls.enabled) ?? remembered[id]
