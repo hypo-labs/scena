@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronUp, Ellipsis, Lock, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Ellipsis, Plus, Search, X } from 'lucide-react'
 import { Popover } from '@base-ui/react/popover'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -47,18 +47,16 @@ export function useMedia(query: string) {
 
 const compactQuery = '(max-width: 599px), (max-height: 479px)'
 
-function LockBadge() { return <Lock aria-hidden="true" className="canvas-tool-lock" /> }
-
-export function CommandButton({ id, controls, label, locked, buttonRef }: {
-  id: Command, controls: CommandControls, label?: boolean, locked?: boolean, buttonRef?: React.Ref<HTMLButtonElement>
+export function CommandButton({ id, controls, label, buttonRef }: {
+  id: Command, controls: CommandControls, label?: boolean, buttonRef?: React.Ref<HTMLButtonElement>
 }) {
   const { t } = useCanvasLanguage()
   const { label: rawName, icon: Icon } = commands[id]
   const name = t(rawName)
   const shortcut = shortcutLabel(id)
-  return <button ref={buttonRef} type="button" className={buttonClass} data-command={id} aria-description={locked ? t("Keep tool selected") : undefined} aria-label={name} title={name + (shortcut ? ' (' + shortcut + ')' : '')}
+  return <button ref={buttonRef} type="button" className={buttonClass} data-command={id} aria-label={name} title={name + (shortcut ? ' (' + shortcut + ')' : '')}
     disabled={!controls.enabled(id)} draggable={controls.enabled(id) && draggableTool(id)} onDragStart={event => { if (draggableTool(id)) beginToolDrag(event, id) }} aria-pressed={controls.pressed(id)} onClick={event => controls.run(id, event.currentTarget)}>
-    <Icon aria-hidden="true" />{label && <span>{name}</span>}{locked && <LockBadge />}
+    <Icon aria-hidden="true" />{label && <span>{name}</span>}
   </button>
 }
 
@@ -295,7 +293,6 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
     if (layout === measuredLayout.current) onReady()
     return () => { observer.disconnect(); window.visualViewport?.removeEventListener('resize', update); window.visualViewport?.removeEventListener('scroll', update); app.style.removeProperty('--canvas-dock-clearance'); app.style.removeProperty('--canvas-rail-left'); app.style.removeProperty('--canvas-rail-right') }
   }, [layout, position, onReady])
-  const locked = !!controls.pressed('lockTool')
   useLayoutEffect(() => {
     const previous = focusedTool.current
     if (previous && !previous.isConnected && document.activeElement === document.body) {
@@ -320,7 +317,7 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
     for (const button of event.currentTarget.querySelectorAll<HTMLButtonElement>('button')) button.tabIndex = button === event.target ? 0 : -1
     if (position !== 'bottom') event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
-  const activeOptions = (['styleNext', 'lockTool'] as Command[]).filter(controls.enabled)
+  const activeOptions: Command[] = controls.enabled('styleNext') ? ['styleNext'] : []
   function family(id: ToolFamily) {
     const { label, tools } = families[id]
     const current = controls.enabled(remembered[id]) ? remembered[id] : tools.find(controls.enabled) ?? remembered[id]
@@ -331,13 +328,12 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
     const finger = id === 'draw' && coarse && controls.enabled('finger')
     const groups = options.length || finger ? [{ label: '', ids: tools }, ...(options.length ? [{ label: 'Active tool', ids: options }] : []), ...(finger ? [{ label: 'Touch', ids: ['finger'] as Command[] }] : [])] : undefined
     return <div className="canvas-dock-family" data-active={active || undefined}>
-      {split && <CommandButton id={current} controls={controls} locked={active && locked} />}
+      {split && <CommandButton id={current} controls={controls} />}
       <CommandChooser label={label + ' tools'} ids={tools} controls={controls} side={side} sheetLayout={compact}
         groups={groups} grid disabled={!tools.some(controls.enabled)} active={active}
-        description={t(commands[current].label) + (active && locked ? ' · ' + t('Keep tool selected') : '')}>
+        description={t(commands[current].label)}>
         {!split && <Icon aria-hidden="true" />}
         <ChevronDown className="canvas-dock-chevron" aria-hidden="true" />
-        {!split && active && locked && <LockBadge />}
       </CommandChooser>
     </div>
   }
@@ -383,8 +379,8 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
     <div className="canvas-dock-group">{family('draw')}{!small && family('shapes')}{!compact && <>{family('connectors')}{family('text')}</>}</div>
     {!compact && <Divider />}
     <div className="canvas-dock-group"><CommandChooser label="Insert" ids={insert} groups={insertGroups} controls={controls} side={side} active={hiddenInsert} disabled={!insert.some(controls.enabled)} sheetLayout={compact}
-      description={hiddenInsert ? t(commands[tool].label) + (locked ? ' · ' + t('Keep tool selected') : '') : undefined}>
-      <InsertIcon aria-hidden="true" />{hiddenInsert && locked && <LockBadge />}
+      description={hiddenInsert ? t(commands[tool].label) : undefined}>
+      <InsertIcon aria-hidden="true" />
     </CommandChooser><CommandButton id="thread" controls={controls} />{compact && moreButton}</div>
   </div>
   const history = <div className="canvas-dock-group"><CommandButton id="undo" controls={controls} /><CommandButton id="redo" controls={controls} /></div>

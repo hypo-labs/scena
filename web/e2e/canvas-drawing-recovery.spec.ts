@@ -13,6 +13,7 @@ test('replays pending drawing edits once after reload and leaves pending discuss
     await page.mouse.move(420, 350)
     await page.mouse.up()
     await expect(page.getByText('Offline · drawing edits waiting to sync')).toBeVisible()
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
     await page.getByRole('group', { name: 'Selection tools' }).getByRole('button', { name: 'Style' }).click()
     await page.getByRole('region', { name: 'Selection inspector' }).getByLabel('Stroke width').selectOption('5')
     await page.getByRole('button', { name: 'Close inspector' }).click()

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { CanvasObject } from '../src/canvas/model'
-import { withBoard } from './canvas-fixture'
+import { chooseTool, withBoard } from './canvas-fixture'
 
 test.describe('canvas controls on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
@@ -249,5 +249,41 @@ test('shares shortcuts, remembered tools, selection actions and role gates with 
     await expect(palette.getByText('No matching commands')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(workspace).toBeFocused()
+  })
+})
+
+test('keeps the selected tool active after each use until another tool is chosen', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    await page.goto(origin + '/boards/' + board.id)
+    const workspace = page.getByRole('main', { name: 'Canvas workspace' })
+    const count = async () => (await (await request.get(api)).json()).objects.length
+    await chooseTool(page, 'Freehand')
+    for (const [x, y] of [[220, 220], [320, 260]] as const) {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + 90, y + 50)
+      await page.mouse.up()
+      await expect(workspace).toHaveAttribute('data-tool', 'draw')
+    }
+    await expect.poll(count).toBe(2)
+    await chooseTool(page, 'Rectangle')
+    await page.mouse.move(220, 420)
+    await page.mouse.down()
+    await page.mouse.move(340, 500)
+    await page.mouse.up()
+    await expect(workspace).toHaveAttribute('data-tool', 'rect')
+    await expect.poll(count).toBe(3)
+    await chooseTool(page, 'Text')
+    await page.mouse.click(520, 420)
+    await expect(workspace).toHaveAttribute('data-tool', 'text')
+    const editor = page.getByRole('textbox', { name: 'Edit text' })
+    await editor.fill('First text')
+    await page.mouse.click(720, 480)
+    await expect(editor).toBeHidden()
+    await expect(workspace).toHaveAttribute('data-tool', 'text')
+    await expect.poll(count).toBe(4)
+    await page.keyboard.press('v')
+    await expect(workspace).toHaveAttribute('data-tool', 'select')
   })
 })

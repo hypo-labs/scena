@@ -72,7 +72,6 @@ type GestureOptions = {
   conflict: () => void
   notice: (message: string) => void
   activate: (object: CanvasObject, caret?: number) => void
-  created: (tool: Tool) => void
 }
 
 const defaultShape = { w: 160, h: 100 }
@@ -412,7 +411,7 @@ function dragThreshold(pointerType: string) {
 
 export function useCanvasGestures(options: GestureOptions) {
   const { camera, setCamera, objects, selection, setSelection, tool, canEdit, canComment,
-    space, snapSettings, bucketColor, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, notice, activate, created } = options
+    space, snapSettings, bucketColor, panWithFinger, addText, addThread, moveThread, commit, erase, cursor, interrupt, revision, conflict, notice, activate } = options
   const gesture = useRef<Gesture>(undefined)
   const lastClick = useRef<{ id?: string, at: number, point: Point, pointerType: string }>(undefined)
   const lastEndpoint = useRef<{ id: string, end: 'start' | 'end', at: number }>(undefined)
@@ -797,7 +796,6 @@ export function useCanvasGestures(options: GestureOptions) {
     else commit([placeInFrame(object, objects)])
     setSelection([object.id])
     setConnectFrom(undefined)
-    if (ink.tool !== 'draw') created(ink.tool)
   }
 
   function finalizeLine(closed = false) {
@@ -811,7 +809,6 @@ export function useCanvasGestures(options: GestureOptions) {
         const object = mark(pending.ink, end, undefined, true)
         commit([placeInFrame({ ...object, closed: true }, objects)])
         setSelection([object.id])
-        created('line')
       } else commitInk(pending.ink, end, to)
     }
     clearGesture()
@@ -945,7 +942,7 @@ export function useCanvasGestures(options: GestureOptions) {
     } else if (active.kind === 'bucket') {
       if (!active.moved) {
         const fill = bucketFill(end, objects, camera.zoom, bucketColor)
-        if (fill) { commit([fill]); setSelection([fill.id]); created('bucket') }
+        if (fill) { commit([fill]); setSelection([fill.id]) }
         else notice('Choose an unlocked, enclosed region with a simpler outline.')
       }
     } else if (active.kind === 'elbow-segment') {
@@ -1027,7 +1024,6 @@ export function useCanvasGestures(options: GestureOptions) {
           from: previous.id, attachment: attachmentFor(previous, from) }, active.start, active.to, true)
         commit([connection])
         setSelection([connection.id])
-        created('connection')
       }
       setConnectFrom(undefined)
     } else if (active.kind === 'ink') {

@@ -35,6 +35,7 @@ test('shows the toolbar beside new objects and follows drag, zoom and pan', asyn
 
     await tool('Rectangle').click()
     await drag(page, 360, 320, 160, 100)
+    await tool('Select').click()
     await expect(toolbar).toBeVisible()
     const initial = await centeredAbove()
     expect(initial.height).toBeLessThanOrEqual(46)
@@ -85,7 +86,11 @@ test('shows the toolbar beside new objects and follows drag, zoom and pan', asyn
 
     await chooseTool(page, 'Sticky note')
     await page.mouse.click(800, 390)
-    await expect(page.getByRole('textbox', { name: 'Edit sticky note' })).toBeFocused()
+    const editor = page.getByRole('textbox', { name: 'Edit sticky note' })
+    await expect(editor).toBeFocused()
+    await editor.fill('Style me')
+    await tool('Select').click()
+    await expect(editor).toBeHidden()
     await toolbar.getByRole('button', { name: 'Style' }).click()
     await expect(inspector.getByLabel('Sticky note color', { exact: true })).toBeVisible()
     const note = await bounds(page.locator('[data-kind="note"]'))
@@ -185,6 +190,7 @@ for (const [width, height] of [[390, 844], [1120, 760]] as const) {
       await expect(shapes).toBeFocused()
       await expect(dock).toBeVisible()
       await drag(page, 100, 220, 140, 100)
+      await page.getByRole('button', { name: 'Select', exact: true }).click()
       const toolbar = page.getByRole('group', { name: 'Selection tools' })
       const style = toolbar.getByRole('button', { name: 'Style', exact: true })
       const arrange = toolbar.getByRole('button', { name: 'Arrange', exact: true })

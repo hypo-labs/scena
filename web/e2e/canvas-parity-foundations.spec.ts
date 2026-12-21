@@ -32,6 +32,7 @@ test('persists multipoint lines and commits vertex insertion as one undoable edi
     await page.mouse.click(520, 220)
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await objects())[0]?.points?.length).toBe(3)
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
     const midpoint = page.locator('[data-vertex="1"][data-midpoint]')
     await expect(midpoint).toBeVisible()
     const box = (await midpoint.boundingBox())!

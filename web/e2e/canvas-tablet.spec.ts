@@ -55,29 +55,22 @@ test('keeps the chosen side and reveals tools across rotation and split view', a
   })
 })
 
-test('tap a shape tool twice to keep placing shapes, unlock to select after placement', async ({ page, request }) => {
+test('keeps the chosen shape active after each placement until another tool is chosen', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     await page.goto(origin + '/boards/' + board.id)
     const rectangle = page.getByRole('button', { name: 'Shapes tools', exact: true })
-    const lock = page.getByRole('button', { name: 'Keep tool selected' })
     await chooseTool(page, 'Rectangle')
-    await chooseTool(page, 'Rectangle')
-    await rectangle.tap()
-    await expect(lock).toHaveAttribute('aria-pressed', 'true')
-    await page.keyboard.press('Escape')
     for (const y of [220, 440]) {
       await page.touchscreen.tap(300, y)
       await expect(rectangle.locator('svg.lucide-square')).toBeVisible()
       await expect(page.locator('.canvas-stage')).toHaveAttribute('data-tool', 'rect')
     }
-    await rectangle.tap()
-    await lock.tap()
-    await page.touchscreen.tap(300, 660)
-    await expect(page.locator('.canvas-stage')).toHaveAttribute('data-tool', 'select')
     await expect.poll(async () => {
       const saved = await request.get(origin + '/api/boards/' + board.id)
       return (await saved.json()).objects.length
-    }).toBe(3)
+    }).toBe(2)
+    await page.getByRole('button', { name: 'Select', exact: true }).tap()
+    await expect(page.locator('.canvas-stage')).toHaveAttribute('data-tool', 'select')
   })
 })
 
@@ -111,7 +104,7 @@ test('keeps expanded touch controls clear of the bottom toolbar on wide screens'
     const bounds = (await history.boundingBox())!
     expect((await rectangle.boundingBox())!.y).toBe(bounds.y)
     await rectangle.tap()
-    await expect(page.getByRole('button', { name: 'Keep tool selected' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Next drawing style' })).toBeVisible()
     await page.keyboard.press('Escape')
     expect(await history.boundingBox()).toEqual(bounds)
   })

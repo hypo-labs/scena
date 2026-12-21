@@ -99,7 +99,6 @@ export const commands = {
   threads: { label: 'Threads', icon: MessagesSquare, permission: 'view' },
   commentSelection: { label: 'Comment on selection', icon: MessageSquarePlus, permission: 'comment' },
   commentArea: { label: 'Comment area', icon: MessageSquarePlus, permission: 'comment' },
-  lockTool: { label: 'Keep tool selected', icon: Lock, permission: 'edit' },
   finger: { label: 'Pan with finger', icon: Pointer, permission: 'edit' },
   styleNext: { label: 'Next drawing style', icon: PaintBucket, permission: 'edit' },
   style: { label: 'Style', icon: PaintBucket, permission: 'edit' },

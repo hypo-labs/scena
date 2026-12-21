@@ -411,7 +411,6 @@
 .canvas-dock-family .canvas-chooser-trigger .canvas-dock-chevron { width: 11px; height: 11px; }
 .canvas-dock-family .canvas-chooser-trigger:has(svg + .canvas-dock-chevron) > svg:first-child { margin-right: 2px; }
 .canvas-dock-family .canvas-chooser-trigger[data-popup-open] { background: var(--margin-hover); }
-.canvas-dock .review-button .canvas-tool-lock { position: absolute; width: 11px; height: 11px; bottom: 2px; right: 2px; background: var(--margin-panel); border-radius: 3px; }
 .canvas-dock-family-cell { display: block; width: var(--dock-family); flex: none; }
 .canvas-dock-measure { position: absolute; top: 0; left: 0; visibility: hidden; width: max-content; pointer-events: none; }
 .canvas-dock-measure > .canvas-dock-row { width: max-content; border: 1px solid transparent; }

@@ -84,6 +84,7 @@ test('selects a new two-click connection for immediate editing', async ({ page, 
     await chooseTool(page, 'Connect objects')
     await page.locator('[data-object="left"]').first().click()
     await page.locator('[data-object="right"]').first().click()
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
     const tools = page.getByRole('group', { name: 'Selection tools' })
     await expect(tools.getByRole('button', { name: 'Comment on selection' })).toBeVisible()
     await tools.getByRole('button', { name: 'More selection actions' }).click()
