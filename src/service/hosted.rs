@@ -98,7 +98,9 @@ pub(super) fn shell_html(access: &str, preview_origin: &str) -> Html<String> {
     let meta = format!(
         "<head><meta name=\"scena-access\" content=\"{access}\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
     );
-    Html(include_str!("../../web/dist/index.html").replacen("<head>", &meta, 1))
+    Html(crate::brand::shell(
+        &include_str!("../../web/dist/index.html").replacen("<head>", &meta, 1),
+    ))
 }
 
 fn protect_hosted(mut response: Response, csp: &str) -> Response {

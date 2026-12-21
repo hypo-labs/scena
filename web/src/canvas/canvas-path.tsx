@@ -1,5 +1,6 @@
 import { Popover } from '@base-ui/react/popover'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Layers } from 'lucide-react'
+import { brandName } from '../ui/brand'
 import type { CanvasVisit } from './canvas-history'
 
 export function CanvasPath({ parents, title, open }: {
@@ -44,7 +45,7 @@ export function CanvasPath({ parents, title, open }: {
                 <Check aria-hidden="true" className="ms-auto shrink-0" size={16} />
               </div>
             </div>
-            <a href="/" className="canvas-path-catalog min-h-11 items-center px-3 text-muted">Scena catalog</a>
+            <a href="/" className="canvas-path-catalog min-h-11 items-center px-3 text-muted [overflow-wrap:anywhere]">{brandName} catalog</a>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

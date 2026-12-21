@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use std::{
     env,
     fs::{self, DirBuilder, File, OpenOptions},
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -371,6 +371,7 @@ pub async fn start(profile: &Path) -> Result<Owner> {
 
 async fn spawn_owner(profile: &Path, executable: &Path) -> Result<Owner> {
     // The service holds owner.lock through record cleanup, including foreground starts.
+    let mut startup_errors = tempfile::tempfile_in(profile)?;
     let mut child = Command::new(executable)
         .env("SCENA_PROFILE", profile)
         .env("SCENA_DETACH", "1")
@@ -381,14 +382,20 @@ async fn spawn_owner(profile: &Path, executable: &Path) -> Result<Owner> {
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(startup_errors.try_clone()?)
         .spawn()?;
     for _ in 0..200 {
         if let Some(owner) = discover(profile).await {
             return Ok(owner);
         }
         if let Some(status) = child.try_wait()? {
-            bail!("owner startup failed ({status})");
+            // Use a regular file so a running detached owner cannot hold open
+            // the caller's output pipe after the CLI returns.
+            startup_errors.seek(SeekFrom::Start(0))?;
+            let mut details = Vec::new();
+            startup_errors.take(16 * 1024).read_to_end(&mut details)?;
+            let details = String::from_utf8_lossy(&details);
+            bail!("owner startup failed ({status}): {}", details.trim());
         }
         sleep(Duration::from_millis(25)).await;
     }

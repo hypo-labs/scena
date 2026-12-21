@@ -530,7 +530,10 @@ fn login_failure(app: &HostedAuth, path: Option<&str>, description: &str) -> Htm
         return pages::page(
             "Sign-in",
             "unavailable",
-            "Ask your Scena administrator to configure sign-in.",
+            &format!(
+                "Ask your {} administrator to configure sign-in.",
+                crate::brand::instance_name()
+            ),
             "",
         );
     }
@@ -782,8 +785,15 @@ async fn bootstrap_page(
             pages::page(
                 "Sign-in",
                 "required",
-                "Sign in to Scena before setting up the administrator.",
-                &pages::action_link("/", "Return to Scena", true),
+                &format!(
+                    "Sign in to {} before setting up the administrator.",
+                    crate::brand::instance_name()
+                ),
+                &pages::action_link(
+                    "/",
+                    &format!("Return to {}", crate::brand::instance_name()),
+                    true,
+                ),
             ),
         )
             .into_response());
@@ -876,7 +886,11 @@ async fn bootstrap_submit(
         &format!(
             "{}{}",
             account_details(&user),
-            pages::action_link("/", "Return to Scena", true)
+            pages::action_link(
+                "/",
+                &format!("Return to {}", crate::brand::instance_name()),
+                true
+            )
         ),
     )
     .into_response())
@@ -954,7 +968,10 @@ async fn cli_page(
         form_page(
             "Sign-in",
             "unavailable",
-            "Ask your Scena administrator to configure sign-in.",
+            &format!(
+                "Ask your {} administrator to configure sign-in.",
+                crate::brand::instance_name()
+            ),
             "",
         )
     } else {

@@ -135,6 +135,10 @@ async fn public_page(
         .await?
         .ok_or(StoreError::NotFound)?;
     let title = escape_title(&title);
+    let page_title = crate::brand::instance().map_or_else(
+        || title.clone(),
+        |brand| format!("{title} · {}", escape_title(brand.name())),
+    );
     let preview = &app.preview_origin;
     let page = format!(
         r#"<!doctype html>
@@ -142,7 +146,7 @@ async fn public_page(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{title}</title>
+<title>{page_title}</title>
 <style>
 body {{ margin: 0; height: 100dvh; }}
 iframe {{ display: block; width: 100%; height: 100%; min-height: 0; border: 0; }}

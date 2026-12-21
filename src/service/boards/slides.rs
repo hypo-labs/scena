@@ -35,7 +35,7 @@ async fn shell(Path(_): Path<Uuid>) -> Response {
     (
         [(header::CONTENT_SECURITY_POLICY,
             "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors http: https:")],
-        Html(include_str!("../../../web/dist/slides.html")),
+        Html(crate::brand::shell(include_str!("../../../web/dist/slides.html"))),
     ).into_response()
 }
 

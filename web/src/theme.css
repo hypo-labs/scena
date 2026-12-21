@@ -68,6 +68,7 @@
     --margin-text: #382820;
     --margin-muted: #705e52;
     --margin-action: #593628;
+    --canvas-drawing-ink: #593628;
     --margin-on-action: #fffaf4;
     --margin-primary-hover: #48291d;
     --margin-primary-pressed: #3d2116;
@@ -113,6 +114,7 @@
     --margin-text: #f5ebe2;
     --margin-muted: #cdbfb2;
     --margin-action: #f1b18d;
+    --canvas-drawing-ink: #f1b18d;
     --margin-on-action: #321d13;
     --margin-primary-hover: #f6c5a8;
     --margin-primary-pressed: #f9d4be;
@@ -155,6 +157,12 @@
     height: calc(44px + env(safe-area-inset-top));
   }
   .brand-lockup svg { display: block; width: 160px; height: auto; }
+  .brand-symbol { flex: none; width: 26px; height: 22px; object-fit: contain; }
+  .brand-monogram { display: grid; place-items: center; overflow: hidden; border-radius: 5px;
+    font-size: 11px; line-height: 1; font-weight: 650; background: var(--margin-action); color: var(--margin-on-action); }
+  .custom-brand-lockup { display: inline-flex; align-items: center; justify-content: center;
+    gap: 8px; max-width: 100%; font-weight: 650; overflow-wrap: anywhere; }
+  .custom-brand-lockup > span:last-child { min-width: 0; }
 
   .review-stage {
     display: grid;
@@ -573,4 +581,8 @@
     right: max(22px, env(safe-area-inset-right));
     bottom: max(84px, calc(64px + env(safe-area-inset-bottom)));
   }
+}
+
+@layer utilities {
+  :root[data-brand] .text-action { color: var(--margin-action-text); }
 }

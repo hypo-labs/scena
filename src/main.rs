@@ -1,4 +1,5 @@
 mod board_cli;
+mod brand;
 mod browser_link;
 mod connect;
 mod dispatch;
@@ -47,6 +48,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Operation {
+    /// Validate instance branding.
+    Brand {
+        #[command(subcommand)]
+        command: BrandCommand,
+    },
     /// Start a first review locally, on a private network, or on a hosted instance.
     Start(start::Start),
     /// Open a local artifact or reopen an existing review.
@@ -218,6 +224,12 @@ enum Operation {
     Stop,
     /// Update the CLI and existing Scena skill. Restart the current profile if running.
     Update,
+}
+
+#[derive(Subcommand)]
+enum BrandCommand {
+    /// Check a brand JSON file and its local mark.
+    Check { file: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -431,6 +443,14 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     let remote_arg = cli.remote;
     let command = cli.command;
+    if let Operation::Brand {
+        command: BrandCommand::Check { file },
+    } = &command
+    {
+        let brand = brand::load(file)?;
+        println!("Brand OK: {}", brand.name());
+        return Ok(());
+    }
     if let Operation::Serve {
         listen,
         data_dir,
@@ -441,6 +461,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         auth_config,
     } = command
     {
+        brand::initialize()?;
         let listen = listen.or_else(|| {
             std::env::var("SCENA_LISTEN")
                 .ok()
@@ -625,6 +646,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     };
     match command {
         Operation::Start(_)
+        | Operation::Brand { .. }
         | Operation::Serve { .. }
         | Operation::Hosted { .. }
         | Operation::Connect { .. } => unreachable!(),

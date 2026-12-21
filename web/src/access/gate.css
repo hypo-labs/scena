@@ -57,6 +57,11 @@
     margin: 0 auto 44px;
   }
 
+  .access-gate-content .custom-brand-lockup {
+    display: flex;
+    width: fit-content;
+    max-width: 100%;
+  }
   .access-gate-content .brand-lockup svg {
     display: block;
     width: 100%;
@@ -74,6 +79,7 @@
     font: 495 2.8rem/1.06 Fraunces, Georgia, serif;
     letter-spacing: -.038em;
     text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 
   .access-gate h1:focus { outline: none; }
@@ -118,9 +124,11 @@
   @media (hover: hover) {
     .access-gate .access-button:not(:disabled):hover { background: var(--access-hover); }
     .access-gate .access-button-primary:not(:disabled):hover {
-      background: color-mix(in srgb, var(--access-action) 83%, var(--access-rust));
+      background: var(--access-primary-hover, color-mix(in srgb, var(--access-action) 83%, var(--access-rust)));
     }
   }
+
+  :root[data-brand] .access-gate .access-button-primary:enabled:active { background: var(--access-primary-pressed); }
 
   .access-gate :is(.access-button, .access-gate-field):focus-visible {
     outline: 2px solid var(--access-rust);
@@ -249,4 +257,14 @@
   @media (max-width: 370px) {
     .access-ribbon { opacity: .5; }
   }
+}
+
+@layer components {
+  :root[data-brand] .access-gate {
+    --access-action: var(--margin-action);
+    --access-on-action: var(--margin-on-action);
+    --access-primary-hover: var(--margin-primary-hover);
+    --access-primary-pressed: var(--margin-primary-pressed);
+  }
+  :root[data-brand] .access-gate h1 em { color: var(--margin-action-text); }
 }

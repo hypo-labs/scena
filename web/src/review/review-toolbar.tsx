@@ -6,7 +6,8 @@ import type { ReactNode, RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
 import { menuItem, menuPopup } from '../ui/menu'
 import { buttonClass, Icon, IconButton } from '../ui/review-controls'
-import { ThemeOptions } from '../ui/review-theme'
+import { BrandLockup, BrandSymbol, ThemeOptions } from '../ui/review-theme'
+import { brandName, instanceBrand } from '../ui/brand'
 import { guest } from './guest-access'
 import { hosted, localReview } from './use-review'
 import type { Snapshot } from './use-review'
@@ -69,9 +70,9 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
     className="review-toolbar pointer-events-auto flex shrink-0 items-center text-[.875rem]">
     <div id={embedded?.toolsId ?? 'review-toolbar-tools'} className="review-toolbar-tools" inert={!expanded} aria-hidden={!expanded}>
       <div className="flex min-w-0 items-center gap-0.5 whitespace-nowrap [&>*]:max-w-none [&>*]:shrink-0">
-        {hosted && !embedded && <a href="/" aria-label="All artifacts" data-tip="All artifacts"
+        {hosted && !embedded && <a href="/" aria-label="All artifacts" data-tip="All artifacts" title={instanceBrand ? brandName : undefined}
           className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
-          <Icon name="gallery" />
+          {instanceBrand ? <BrandSymbol decorative /> : <Icon name="gallery" />}
         </a>}
         <IconButton ref={inspectButton} icon="locate" label="Pick element" tooltip={phone ? 'Pick element' : undefined} aria-pressed={inspecting || composing}
           aria-busy={bridge.modePending} disabled={!canPick && !inspecting && !composing} className="min-[360px]:px-2" onClick={onInspect}>
@@ -93,6 +94,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           <Menu.Portal>
             <Menu.Positioner data-ui side="top" align="end" sideOffset={6} className="z-20">
               <Menu.Popup className={menuPopup}>
+                {instanceBrand && !embedded && <div className="px-2.5 py-1"><BrandLockup /></div>}
                 {account ? <div className="access-menu-account">
                   <strong>{account.session.user.name || account.session.user.email}</strong>
                   {role && <span>{roleLabels[role]}</span>}

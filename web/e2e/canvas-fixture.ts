@@ -11,7 +11,7 @@ import type { Board } from '../src/canvas/model'
 
 const binary = fileURLToPath(new URL('../../target/debug/scena', import.meta.url))
 
-export async function withBoard(request: APIRequestContext, run: (origin: string, initial: Board) => Promise<void>) {
+export async function withBoard(request: APIRequestContext, run: (origin: string, initial: Board) => Promise<void>, brandFile?: string) {
   const socket = createServer().listen(0, '127.0.0.1')
   await once(socket, 'listening')
   const address = socket.address()
@@ -22,7 +22,8 @@ export async function withBoard(request: APIRequestContext, run: (origin: string
   const origin = 'http://127.0.0.1:' + port
   const data = mkdtempSync(join(tmpdir(), 'scena-canvas-'))
   const server = spawn(binary, ['serve', '--listen', '127.0.0.1:' + port, '--data-dir', data,
-    '--public-url', origin, '--preview-origin', 'http://localhost:' + port])
+    '--public-url', origin, '--preview-origin', 'http://localhost:' + port],
+    { env: { ...process.env, ...(brandFile && { SCENA_BRAND_FILE: brandFile }) } })
   const exited = once(server, 'exit')
   try {
     await expect.poll(async () => request.get(origin + '/healthz').then(response => response.ok(), () => false)).toBe(true)

@@ -9,9 +9,8 @@ import {
 } from 'lucide-react'
 import { buttonClass, ReviewButton } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
-import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
-import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
-import { ThemeMenu, ThemeOptions, useReviewTheme } from '../ui/review-theme'
+import { brandName } from '../ui/brand'
+import { BrandSymbol, ThemeMenu, ThemeOptions, useReviewTheme } from '../ui/review-theme'
 import { menuItem, menuPopup } from '../ui/menu'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
@@ -1388,9 +1387,9 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     {deleting && <DeleteResourceDialog resource={deleting} session={session} onSessionEnded={onSessionEnded}
       onCancel={() => setDeleting(undefined)} onDeleted={() => finishDeletion(deleting)} />}
     {!capture && <header className="canvas-header">
-      {shared ? <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="Scena" width={26} height={22} /> :
-        <a href="/" className="canvas-home" aria-label="Scena catalog">
-          <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="" width={26} height={22} />
+      {shared ? <BrandSymbol /> :
+        <a href="/" className="canvas-home" aria-label={brandName + ' catalog'}>
+          <BrandSymbol decorative />
         </a>}
       <CanvasPath parents={visit.parents} title={board?.title || 'Canvas'} open={navigation.open} />
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}

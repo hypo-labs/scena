@@ -393,7 +393,7 @@ async fn tailnet_admission(
             "<head><meta name=\"scena-access\" content=\"tailnet\">",
             1,
         );
-        return protect(Html(html).into_response());
+        return protect(Html(crate::brand::shell(&html)).into_response());
     }
     let allowed = if path.starts_with("/preview/") {
         app.store
@@ -1223,6 +1223,16 @@ async fn observed(
 }
 
 async fn asset(Path(path): Path<String>) -> Response {
+    if path == "instance-brand.css" {
+        return match crate::brand::instance() {
+            Some(brand) => (
+                [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
+                brand.css(),
+            )
+                .into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
     let file: Option<(&str, &'static [u8])> = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
     match file {
         Some((mime, data)) => ([(header::CONTENT_TYPE, mime)], data).into_response(),
@@ -1234,7 +1244,7 @@ fn review_routes() -> Router<App> {
     Router::new()
         .route(
             "/reviews/{id}",
-            get(async || Html(include_str!("../web/dist/index.html"))),
+            get(async || Html(crate::brand::shell(include_str!("../web/dist/index.html")))),
         )
         .route("/assets/{name}", get(asset))
         .route("/api/reviews/{id}", get(review))

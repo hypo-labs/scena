@@ -502,10 +502,12 @@ fn routes(app: App, scope: Arc<Scope>) -> Router {
         .route(
             "/reviews/{id}",
             get(async || {
-                Html(include_str!("../../web/dist/index.html").replacen(
-                    "<head>",
-                    "<head><meta name=\"scena-access\" content=\"guest\">",
-                    1,
+                Html(crate::brand::shell(
+                    &include_str!("../../web/dist/index.html").replacen(
+                        "<head>",
+                        "<head><meta name=\"scena-access\" content=\"guest\">",
+                        1,
+                    ),
                 ))
             }),
         )

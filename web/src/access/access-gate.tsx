@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { BrandLockup } from '../ui/review-theme'
+import { brandName } from '../ui/brand'
 import leftRibbon from './gate-ribbon-left.svg?no-inline'
 import rightRibbon from './gate-ribbon-right.svg?no-inline'
 
@@ -10,7 +11,7 @@ export function AccessGate({ heading, emphasis, description, children }: {
 }) {
   const title = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
-    document.title = 'Scena'
+    document.title = brandName
     title.current?.focus({ preventScroll: true })
   }, [heading, emphasis])
 

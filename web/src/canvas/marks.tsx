@@ -8,7 +8,7 @@ import { zoomStyle } from './zoom-style'
 import { useLayerMap, useObjectLayer } from './layers'
 import { canRotate, transformBounds, transformRoots } from './transforms'
 
-const defaultColor = 'var(--margin-action)'
+const defaultColor = 'var(--canvas-drawing-ink)'
 
 function markColor(color?: string) {
   return color && /^(?:#[\da-f]{3,8}|[a-z]+)$/i.test(color) ? color : defaultColor

@@ -2154,10 +2154,13 @@ exec sleep 120
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
     .unwrap();
+    let brand = p.dir.path().join("brand.json");
+    fs::write(&brand, r##"{"version":1,"default":{"name":"Guest Studio","light":{"action":"#164778","onAction":"#ffffff"},"dark":{"action":"#a4d6ff","onAction":"#102135"}}}"##).unwrap();
     let source = p.fixture();
     let (owner, page) = url(p
         .cmd()
         .env("PATH", path)
+        .env("SCENA_BRAND_FILE", brand)
         .arg("open")
         .arg(source)
         .output()
@@ -2265,6 +2268,8 @@ exec sleep 120
 
     let shell = check(get(&page, ""), 200);
     assert!(shell.contains("content=\"guest\""));
+    assert!(shell.contains("<title>Guest Studio</title>"));
+    assert!(check(get("/assets/instance-brand.css", ""), 200).contains("--margin-action:#164778"));
     assert!(!shell.contains(id));
     for wrong in [
         "trycloudflare.com",
@@ -4212,4 +4217,130 @@ fn slide_capability_uses_only_its_local_board_listener() {
             .starts_with("HTTP/1.1 204")
     );
     assert!(read(&peer, &path).starts_with("HTTP/1.1 404"));
+}
+
+#[test]
+fn instance_brand_is_loaded_once_and_applies_to_local_and_scoped_shells() {
+    let profile = Profile::new();
+    let file = profile.dir.path().join("brand.json");
+    let mut brand = json!({"version":1,"default":{
+        "name":"North <Studio>",
+        "light":{"action":"#164778","onAction":"#ffffff"},
+        "dark":{"action":"#a4d6ff","onAction":"#102135"}
+    }});
+    fs::write(&file, brand.to_string()).unwrap();
+    let check = profile
+        .cmd()
+        .args(["brand", "check"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(check.status.success());
+    let source = profile.fixture();
+    let (host, review) = url(profile
+        .cmd()
+        .env("SCENA_BRAND_FILE", &file)
+        .arg("open")
+        .arg(&source)
+        .output()
+        .unwrap());
+    let board = profile
+        .cmd()
+        .args(["board", "create", "Variants"])
+        .output()
+        .unwrap();
+    assert!(board.status.success());
+    let board: Value = serde_json::from_slice(&board.stdout).unwrap();
+    let id = board["id"].as_str().unwrap();
+    let board_path = format!("/boards/{id}");
+    let verify = |host: &str, path: &str| {
+        let (head, body) = get(host, path);
+        assert!(head.contains("style-src 'self'"));
+        assert!(head.contains("cache-control: no-store"));
+        assert!(body.contains("<title>North &lt;Studio&gt;</title>"));
+        assert!(body.contains("name=\"scena-brand\""));
+        assert!(!body.contains(file.to_str().unwrap()));
+        let (_, css) = get(host, "/assets/instance-brand.css");
+        assert!(css.contains("--margin-action:#164778"));
+    };
+    for path in ["/", review.as_str(), board_path.as_str()] {
+        verify(&host, path);
+    }
+    let tailnet = profile
+        .cmd()
+        .args([
+            "tailnet",
+            review.trim_start_matches("/reviews/"),
+            "--ip",
+            "127.0.0.1",
+        ])
+        .output()
+        .unwrap();
+    assert!(tailnet.status.success());
+    let tailnet: Value = serde_json::from_slice(&tailnet.stdout).unwrap();
+    let link = url::Url::parse(tailnet["ip_url"].as_str().unwrap()).unwrap();
+    verify(link.authority(), link.path());
+    let snapshot: Value = serde_json::from_str(&get(&host, &format!("/api{review}")).1).unwrap();
+    let preview = snapshot["preview"].as_str().unwrap();
+    let (head, body) = request(
+        &host,
+        "GET",
+        preview,
+        &host,
+        "Sec-Fetch-Dest: iframe\r\nSec-Fetch-Site: same-origin\r\n",
+    );
+    assert!(head.contains("sandbox allow-scripts"));
+    assert!(!body.contains("scena-brand"));
+    assert_eq!(
+        fs::read_to_string(&source).unwrap(),
+        include_str!("fixtures/proposal.html")
+    );
+    let owner: Value = serde_json::from_slice(&fs::read(profile.record()).unwrap()).unwrap();
+    let auth = format!(
+        "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+        owner["token"].as_str().unwrap()
+    );
+    let (_, body) = request_body(
+        &host,
+        "POST",
+        &format!("/owner/boards/{id}/tailnet?role=viewer"),
+        &host,
+        &auth,
+        r#"{"ip":"127.0.0.1"}"#,
+    );
+    let share: Value = serde_json::from_str(&body).unwrap();
+    let link = url::Url::parse(share["url"].as_str().unwrap()).unwrap();
+    verify(link.authority(), link.path());
+    brand["default"]["name"] = json!("Changed");
+    fs::write(&file, brand.to_string()).unwrap();
+    verify(&host, &review);
+    assert!(profile.cmd().arg("stop").status().unwrap().success());
+    let (host, review) = url(profile.open(&source));
+    assert!(!get(&host, &review).1.contains("scena-brand"));
+    assert!(get(&host, &review).1.contains("<title>Scena</title>"));
+}
+
+#[test]
+fn invalid_brand_reports_the_field_before_a_local_owner_starts() {
+    let profile = Profile::new();
+    let file = profile.dir.path().join("invalid-brand.json");
+    fs::write(&file, r##"{"version":1,"default":{"name":"Studio","light":{"action":"#ffffff","onAction":"#ffffff"},"dark":{"action":"#a4d6ff","onAction":"#102135"}}}"##).unwrap();
+    let check = profile
+        .cmd()
+        .args(["brand", "check"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(!check.status.success());
+    assert!(String::from_utf8_lossy(&check.stderr).contains("default.light.onAction"));
+    let opened = profile
+        .cmd()
+        .env("SCENA_BRAND_FILE", &file)
+        .arg("open")
+        .arg(profile.fixture())
+        .output()
+        .unwrap();
+    assert!(!opened.status.success());
+    assert!(String::from_utf8_lossy(&opened.stderr).contains("default.light.onAction"));
+    assert!(!profile.record().exists());
 }

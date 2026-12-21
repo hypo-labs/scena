@@ -118,10 +118,12 @@ async fn admit(
     if req.method() == Method::GET {
         if path == format!("/boards/{id}") {
             return protect(
-                Html(include_str!("../../web/dist/index.html").replacen(
-                    "<head>",
-                    "<head><meta name=\"scena-access\" content=\"board-share\">",
-                    1,
+                Html(crate::brand::shell(
+                    &include_str!("../../web/dist/index.html").replacen(
+                        "<head>",
+                        "<head><meta name=\"scena-access\" content=\"board-share\">",
+                        1,
+                    ),
                 ))
                 .into_response(),
             );

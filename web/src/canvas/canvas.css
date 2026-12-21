@@ -1091,3 +1091,25 @@
   padding-bottom: var(--canvas-safe-bottom);
 }
 .canvas-app:has(> .canvas-view-panel):has(.canvas-dock-bottom[data-compact]) > .canvas-dock-area { visibility: hidden; }
+
+/* Branded editor controls. Drawing colors and board backgrounds use their saved values. */
+:root[data-brand] .canvas-app { --canvas-mark: var(--margin-action); }
+:root[data-brand] .canvas-empty a,
+:root[data-brand] .canvas-pin[data-resolved],
+:root[data-brand] .canvas-artifact:is([data-selected], [data-active]) .canvas-artifact-label > span { color: var(--margin-action-text); }
+:root[data-brand] .canvas-primary:enabled,
+:root[data-brand] .canvas-dock [data-command][aria-pressed="true"]:enabled,
+:root[data-brand] .canvas-dock .canvas-chooser-trigger[data-active]:enabled {
+  background: var(--margin-action);
+  color: var(--margin-on-action);
+}
+:root[data-brand] .canvas-primary:enabled:hover,
+:root[data-brand] .canvas-dock [data-command][aria-pressed="true"]:enabled:hover,
+:root[data-brand] .canvas-dock .canvas-chooser-trigger[data-active]:enabled:hover { background: var(--margin-primary-hover); }
+:root[data-brand] .canvas-primary:enabled:active,
+:root[data-brand] .canvas-primary[aria-expanded="true"],
+:root[data-brand] .canvas-dock [data-command][aria-pressed="true"]:enabled:active,
+:root[data-brand] .canvas-dock .canvas-chooser-trigger[data-active]:enabled:active { background: var(--margin-primary-pressed); }
+:root[data-brand] .canvas-primary:enabled:focus-visible,
+:root[data-brand] .canvas-dock [data-command][aria-pressed="true"]:enabled:focus-visible,
+:root[data-brand] .canvas-dock .canvas-chooser-trigger[data-active]:enabled:focus-visible { outline-color: var(--margin-on-action); }

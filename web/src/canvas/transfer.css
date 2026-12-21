@@ -46,3 +46,7 @@
 .canvas-transfer-export-job { position: absolute; z-index: 30; top: calc(var(--canvas-bar-height) + 56px); left: max(12px, var(--canvas-rail-left, 0px)); display: grid; gap: 8px; width: min(300px, calc(100% - 24px)); padding: 12px; background: var(--margin-panel); color: var(--margin-ink); border: 1px solid var(--margin-border); border-radius: 12px; box-shadow: 0 5px 18px #0002; }
 .canvas-transfer-export-job p { margin: 0; font-size: .875rem; }
 .canvas-transfer-export-job progress { width: 100%; }
+
+:root[data-brand] .canvas-transfer a { color: var(--margin-action-text); }
+:root[data-brand] .canvas-transfer-primary:enabled:hover { background: var(--margin-primary-hover); filter: none; }
+:root[data-brand] .canvas-transfer-primary:enabled:active { background: var(--margin-primary-pressed); filter: none; }

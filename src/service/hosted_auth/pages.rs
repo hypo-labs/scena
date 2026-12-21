@@ -22,7 +22,14 @@ pub(super) fn page(
         .filter(|line| line.trim_start().starts_with("<link rel=\"stylesheet\""))
         .collect::<Vec<_>>()
         .join("\n");
-    render(&stylesheet, heading, emphasis, description, content)
+    render(
+        &stylesheet,
+        heading,
+        emphasis,
+        description,
+        content,
+        crate::brand::instance(),
+    )
 }
 
 fn render(
@@ -31,24 +38,34 @@ fn render(
     emphasis: &str,
     description: &str,
     content: &str,
+    brand: Option<&crate::brand::Brand>,
 ) -> Html<String> {
     // The light and dark masters share a gradient ID.
     let dark_logo = DARK_LOGO.replace("dobra", "scena-dark-fold");
+    let name = brand.map_or("Scena", |brand| brand.name());
+    let name = escape(name);
+    let heading = escape(heading);
+    let emphasis = escape(emphasis);
+    let description = escape(description);
+    let brand_attribute = if brand.is_some() { " data-brand" } else { "" };
+    let brand_head = brand.map(|brand| brand.head()).unwrap_or_default();
+    let brand_lockup = brand.map(|brand| brand.lockup()).unwrap_or_else(|| format!(r#"<span class="brand-lockup" role="img" aria-label="Scena"><span class="access-logo-light" aria-hidden="true">{LIGHT_LOGO}</span><span class="access-logo-dark" aria-hidden="true">{dark_logo}</span></span>"#));
     Html(format!(
         r#"<!doctype html>
-<html lang="en">
+<html lang="en"{brand_attribute}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>{heading} {emphasis} · Scena</title>
+<title>{heading} {emphasis} · {name}</title>
 {stylesheet}
+{brand_head}
 </head>
 <body>
 <div class="access-gate-scroll">
 <main class="access-gate">
 <div class="access-ribbons" aria-hidden="true">{LEFT_RIBBON}{RIGHT_RIBBON}</div>
 <section class="access-gate-content" aria-labelledby="access-heading">
-<span class="brand-lockup" role="img" aria-label="Scena"><span class="access-logo-light" aria-hidden="true">{LIGHT_LOGO}</span><span class="access-logo-dark" aria-hidden="true">{dark_logo}</span></span>
+{brand_lockup}
 <h1 id="access-heading">{heading} <em>{emphasis}</em></h1>
 <p class="access-gate-description">{description}</p>
 {content}
@@ -129,6 +146,43 @@ pub(crate) fn terminal_page() -> Response {
             (header::REFERRER_POLICY, "no-referrer"),
             (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
         ],
-        render(&css, "Return to your", "terminal", "Finish signing in there. You can close this tab.", ""),
+        render(&css, "Return to your", "terminal", "Finish signing in there. You can close this tab.", "", None),
     ).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instance_brand_preserves_provider_labels_and_escapes_server_rendered_gate() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), r##"{"version":1,"default":{"name":"North <&> Studio","light":{"action":"#164778","onAction":"#ffffff"},"dark":{"action":"#a4d6ff","onAction":"#102135"}}}"##).unwrap();
+        let brand = crate::brand::load(file.path()).unwrap();
+        let provider = provider_button("fixture", "Example & identity", true);
+        let Html(html) = render(
+            "",
+            "Sign in",
+            "to continue",
+            "Choose an account.",
+            &provider,
+            Some(&brand),
+        );
+        assert!(html.contains("data-brand"));
+        assert!(html.contains("North &lt;&amp;&gt; Studio"));
+        assert!(html.contains("Continue with Example &amp; identity"));
+        assert!(html.contains("/assets/instance-brand.css"));
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("North <&> Studio"));
+        let Html(default) = render(
+            "",
+            "Sign in",
+            "to continue",
+            "Choose an account.",
+            &provider,
+            None,
+        );
+        assert!(default.contains("aria-label=\"Scena\""));
+        assert!(!default.contains("instance-brand.css"));
+    }
 }

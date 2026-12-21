@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { brandName } from '../ui/brand'
 import { CanvasApp } from '../canvas/route'
 import { CatalogApp } from '../catalog/catalog-app'
 import { ReviewApp } from '../review/review-app'
@@ -10,9 +11,9 @@ import type { Provider, RequestStatus, Session } from './hosted-api'
 
 function SignIn({ providers, review }: { providers: Provider[], review: boolean }) {
   if (!providers.length) return <AccessGate heading="Sign-in" emphasis="unavailable"
-    description="Ask your Scena administrator to configure sign-in." />
+    description={`Ask your ${brandName} administrator to configure sign-in.`} />
 
-  return <AccessGate heading={review ? 'Open a' : 'Sign in to'} emphasis={review ? 'review' : 'Scena'}
+  return <AccessGate heading={review ? 'Open a' : 'Sign in to'} emphasis={review ? 'review' : brandName}
     description={review ? 'Sign in to open this private review.' : 'Sign in to open your artifacts.'}>
     {providers.map((provider, index) => <AccessLink key={provider.id} href={loginUrl(provider)}
       variant={index === 0 ? 'primary' : 'outline'}>
@@ -68,7 +69,7 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
   }
 
   if (loadError) return <AccessGate heading="Sign-in" emphasis="unavailable"
-    description="Scena could not check your session.">
+    description={`${brandName} could not check your session.`}>
     <AccessButton onClick={() => void reloadSession()}>Try again</AccessButton>
   </AccessGate>
   if (!identity) return <AccessGate heading="Checking" emphasis="sign-in" />
@@ -185,7 +186,7 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
   }, [denied, resourceAccess])
 
   if (!denied) return unavailable ? <AccessGate heading={resource === 'canvas' ? 'Canvas' : 'Review'} emphasis="unavailable"
-    description={`Scena could not open this ${resource}.`}>
+    description={`${brandName} could not open this ${resource}.`}>
     <AccessButton onClick={() => void onRetry().catch(() => {})}>Try again</AccessButton>
   </AccessGate> : <AccessGate heading="Opening" emphasis={resource} />
 
