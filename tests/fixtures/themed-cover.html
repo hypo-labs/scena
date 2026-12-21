@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="scena:theme" content="v1">
+  <title>Checkout review cover</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      background: var(--scena-paper, #f8fafc);
+      color: var(--scena-text, #102135);
+    }
+    body { margin: 0; padding: 24px; }
+    main { max-width: 520px; margin: auto; }
+    h1 { font-size: 1.75rem; line-height: 1.15; }
+    section {
+      padding: 16px;
+      background: var(--scena-panel, #e7eef5);
+      border: 1px solid var(--scena-border, #a8b8ca);
+      border-radius: 8px;
+    }
+    label, textarea { display: block; }
+    textarea { box-sizing: border-box; width: 100%; margin: 8px 0 16px; font: inherit; }
+    button {
+      font: inherit;
+      border: 0;
+      border-radius: 4px;
+      padding: 10px 16px;
+      cursor: pointer;
+      background: var(--scena-action, #164778);
+      color: var(--scena-on-action, #ffffff);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Checkout review</h1>
+    <p>Compare the two designs, then record which one is ready for the next review.</p>
+    <section aria-label="Review checklist">
+      <label for="note">Review note</label>
+      <textarea id="note" rows="3"></textarea>
+      <button type="button" id="ready">Mark ready</button>
+      <p id="status" role="status">Draft</p>
+    </section>
+  </main>
+  <script>
+    document.getElementById('ready').addEventListener('click', () => {
+      document.getElementById('status').textContent = 'Ready for review'
+    })
+  </script>
+</body>
+</html>

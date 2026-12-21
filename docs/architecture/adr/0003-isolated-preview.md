@@ -44,6 +44,18 @@ Catalog thumbnails, canvas embeds, and public publication previews use the
 offline policy. The browser makes the external requests using regular web
 APIs. Scena adds no proxy or credential storage for those requests.
 
+## Optional review colors
+
+A preview with `<meta name="scena:theme" content="v1">` in its head advertises
+that version in its ready message. The shell reads six computed Margin
+colors and sends them over the document's existing lifetime port. Changes
+to the root theme attribute or inline style trigger another read. The
+preview validates the whole palette before setting its six `--scena-*`
+properties. The port ties updates to the document that opted in.
+
+The artifact controls its own CSS and provides fallback values for portable
+copies. See [Use the review palette](../../product/artifact-authoring.md#use-the-review-palette).
+
 ## Consequences
 
 The artifact keeps its own layout and interaction in Browse. Scena can offer Inspect without rendering the document inside React. A published application that handles arbitrary uploads needs a dedicated content origin and corresponding access policy.

@@ -3,12 +3,13 @@ import { requestId } from '../request-id'
 import type { Snapshot } from '../review/use-review'
 import { geometryBatchSize, observationQuery, previewMessage } from './preview-protocol'
 import type { AttachmentStatus, Box, DraftCapture, GeometryMeasurement, PreviewCommand, PreviewSelection,
-  RevealBoundary, SubmissionProposal, SubmissionResult, Target, TargetGeometry } from './preview-protocol'
+  PreviewTheme, RevealBoundary, SubmissionProposal, SubmissionResult, Target, TargetGeometry } from './preview-protocol'
 
 export type PreviewMode = 'browse' | 'element' | 'text'
 type Phase = { state: 'loading' | 'ready' | 'timeout' } | { state: 'blocked', resource: string }
 type Session = {
   phase: Phase, document: string | null, revealRequest: string,
+  theme?: 'v1',
   modeRequest?: { request: string, focus: boolean },
   selection?: PreviewSelection | null,
   captureRequest?: { request: string, id: number },
@@ -30,6 +31,16 @@ type Geometry = { key: string, results: ReadonlyMap<string, TargetGeometry>, out
 
 const initialPhase: Phase = { state: 'loading' }
 const noGeometry = new Map<string, TargetGeometry>()
+
+function readPreviewTheme(root: HTMLElement): PreviewTheme | null {
+  const css = getComputedStyle(root)
+  const color = (role: string) => css.getPropertyValue('--margin-' + role).trim()
+  const colors = {
+    action: color('action'), 'on-action': color('on-action'), paper: color('paper'),
+    text: color('text'), panel: color('panel'), border: color('border'),
+  }
+  return Object.values(colors).every(value => /^#[0-9a-f]{6}$/i.test(value)) ? colors : null
+}
 
 export const targetStates: Record<AttachmentStatus, string> = {
   attached: 'Attached',
@@ -314,6 +325,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     if (active.phase.state === 'loading') {
       if (msg.type === 'ready') {
         clearTimeout(timer.current)
+        active.theme = msg.theme
         setSessionId(msg.document)
         showPhase({ state: 'ready' })
         if (mode !== 'browse') applyMode(mode, false)
@@ -411,6 +423,28 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [])
+
+  useLayoutEffect(() => {
+    const active = session.current
+    const port = lifetime.current
+    if (closed || active.phase.state !== 'ready' || !active.document || active.theme !== 'v1' || !port) return
+    const root = document.documentElement
+    let previous = ''
+    const update = () => {
+      if (session.current !== active || !active.document || active.phase.state !== 'ready') return
+      const colors = readPreviewTheme(root)
+      if (!colors) return
+      const key = JSON.stringify(colors)
+      if (key === previous) return
+      previous = key
+      // The lifetime port belongs to one document, even when its WindowProxy survives navigation.
+      port.postMessage({ type: 'theme', version: 'v1', colors })
+    }
+    const observer = new MutationObserver(update)
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'style'] })
+    update()
+    return () => observer.disconnect()
+  }, [closed, generation, phase.state, sessionId])
 
   const updatePresentationActive = useEffectEvent(() => {
     if (events.presentationActive !== undefined && session.current.document) {
