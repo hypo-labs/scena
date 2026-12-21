@@ -264,7 +264,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     channel.port1.addEventListener('close', departed)
     frame.current.contentWindow?.postMessage(JSON.stringify({
       type: 'hello', generation, document: active.document, submissions: !!events.onSubmit,
-      presentation: !!events.onNavigate, presentationActive: events.presentationActive,
+      presentation: !!events.onNavigate, presentationActive: events.presentationActive, theme: 'v1',
     }), '*', [channel.port2])
   }
 

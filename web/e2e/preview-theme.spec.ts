@@ -25,6 +25,8 @@ type ThemeProbe = typeof window & { themeProbe: { packets: ThemePacket[], ports:
 async function probeTheme(page: Page) {
   await page.addInitScript(() => {
     if (window !== top) return
+    // Avoid the first-use dialog's asynchronous return of focus to the toolbar.
+    localStorage.setItem('scena/display-name', '')
     const probe: ThemeProbe['themeProbe'] = (window as ThemeProbe).themeProbe = {
       packets: [], ports: [], ready: [],
     }
@@ -81,6 +83,46 @@ test('validates the theme capability on the current preview ready message', () =
   expect(receive({ ...envelope, theme: 'v1' }, frame, 'http://localhost')).toBeNull()
 })
 
+// Intercept the real hello in a new document before the injected bridge sees it.
+async function interceptHello(page: Page, mode: 'legacy' | 'hold') {
+  await page.addInitScript(mode => {
+    if (window === top) return
+    const intercept = (event: MessageEvent) => {
+      if (event.source !== parent || typeof event.data !== 'string') return
+      const hello = JSON.parse(event.data)
+      if (hello.type !== 'hello') return
+      event.stopImmediatePropagation()
+      removeEventListener('message', intercept, true)
+      document.documentElement.setAttribute('data-test-hello', event.data)
+      if (mode === 'legacy') delete hello.theme
+      const deliver = () => dispatchEvent(new MessageEvent('message', {
+        data: JSON.stringify(hello), source: event.source, origin: event.origin, ports: [...event.ports],
+      }))
+      if (mode === 'hold') addEventListener('release-test-hello', deliver, { once: true })
+      else deliver()
+    }
+    addEventListener('message', intercept, true)
+  }, mode)
+}
+
+test('legacy shell hello with a lifetime port keeps the original ready format', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const review = await publish(request, origin, 'Cover', cover)
+    await probeTheme(page)
+    await interceptHello(page, 'legacy')
+    await page.goto(origin + '/reviews/' + review)
+    await waitForReview(page)
+    const frame = page.frameLocator('iframe[title="Artifact preview"]')
+    const hello = JSON.parse((await frame.locator('html').getAttribute('data-test-hello'))!)
+    expect(hello.theme).toBe('v1')
+    expect(await page.evaluate(() => (window as ThemeProbe).themeProbe.ready.map(data => JSON.parse(data))))
+      .toEqual([{ type: 'ready', generation: hello.generation, document: hello.document }])
+    await expectPalette(frame, null)
+    await expect(frame.getByRole('button', { name: 'Mark ready' })).toHaveCSS('background-color', 'rgb(22, 71, 120)')
+    expect(await page.evaluate(() => (window as ThemeProbe).themeProbe.packets)).toEqual([])
+  })
+})
+
 test('standalone review sends only six colors and updates the same document', async ({ page, request }) => {
   await withBoard(request, async origin => {
     const review = await publish(request, origin, 'Cover', cover)
@@ -98,6 +140,7 @@ test('standalone review sends only six colors and updates the same document', as
       type: 'theme', version: 'v1', colors: light,
     })
     await input.fill('Keep this draft')
+    await expect(input).toBeFocused()
     await input.evaluate((node: HTMLTextAreaElement) => {
       document.body.style.minHeight = '150vh'
       node.setSelectionRange(5, 9)
@@ -109,11 +152,21 @@ test('standalone review sends only six colors and updates the same document', as
     }))
     const original = await state()
     expect(original.scroll).toBeGreaterThan(0)
+    expect(original.focused).toBe(true)
     await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
     await expectPalette(frame, dark)
     await expect(button).toHaveCSS('background-color', 'rgb(241, 177, 141)')
     expect(await state()).toEqual(original)
     expect(await frame.locator('html').evaluate(root => getComputedStyle(root).colorScheme)).toBe('light')
+
+    // Root theme changes also work independently of the system preference.
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light' })
+    await expectPalette(frame, light)
+    expect(await state()).toEqual(original)
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+    await expectPalette(frame, dark)
+    expect(await state()).toEqual(original)
 
     // Future instance and organization palettes use the root's inline Margin variables.
     await page.evaluate(() => {
@@ -180,6 +233,48 @@ test('standalone review sends only six colors and updates the same document', as
       document.documentElement.style.setProperty('--margin-action', '#2b3c4d')
     }, light)
     await expectPalette(frame, { ...custom, action: '#2b3c4d' })
+    expect(await page.evaluate(() => (window as ThemeProbe).themeProbe.ports.length)).toBe(2)
+  })
+})
+
+test('same-generation navigation rejects a stale ready while the new hello is pending', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const review = await publish(request, origin, 'Cover', cover)
+    await probeTheme(page)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.goto(origin + '/reviews/' + review)
+    await waitForReview(page)
+    const frame = page.frameLocator('iframe[title="Artifact preview"]')
+    await expectPalette(frame, light)
+    const pick = page.getByRole('button', { name: 'Pick element', includeHidden: true })
+    await expect(pick).toBeEnabled()
+    await interceptHello(page, 'hold')
+    await frame.locator('html').evaluate(() => location.reload())
+    await expect(frame.locator('html')).toHaveAttribute('data-test-hello', /"type":"hello"/)
+    const hello = JSON.parse((await frame.locator('html').getAttribute('data-test-hello'))!)
+    const previous = await page.evaluate(() => JSON.parse((window as ThemeProbe).themeProbe.ready[0]!))
+    expect(hello.generation).toBe(previous.generation)
+    expect(hello.document).not.toBe(previous.document)
+    await expectPalette(frame, null)
+    await expect(pick).toBeDisabled()
+    await page.evaluate(palette => {
+      const probe = (window as ThemeProbe).themeProbe
+      probe.ports[0]!.postMessage({ type: 'theme', version: 'v1', colors: palette })
+      window.dispatchEvent(new MessageEvent('message', {
+        data: probe.ready[0], origin: 'null',
+        source: document.querySelector('iframe')!.contentWindow,
+      }))
+      document.documentElement.style.setProperty('--margin-action', '#1a2b3c')
+    }, custom)
+    // Let the shell process the replay and the root style mutation before releasing hello.
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    await expect(pick).toBeDisabled()
+    await expectPalette(frame, null)
+    expect(await page.evaluate(() => (window as ThemeProbe).themeProbe.ports.length)).toBe(1)
+    await frame.locator('html').evaluate(() => dispatchEvent(new Event('release-test-hello')))
+    await expectPalette(frame, { ...light, action: '#1a2b3c' })
+    await waitForReview(page)
+    await expect(pick).toBeEnabled()
     expect(await page.evaluate(() => (window as ThemeProbe).themeProbe.ports.length)).toBe(2)
   })
 })

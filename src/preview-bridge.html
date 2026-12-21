@@ -1822,7 +1822,7 @@
       documentId = msg.document
       presentation = msg.presentation === true
       if (presentation) setPresentationActive(msg.presentationActive === true)
-      const theme = !blocked && lifetimePort &&
+      const theme = !blocked && lifetimePort && msg.theme === 'v1' &&
         document.head?.querySelector('meta[name="scena:theme"]')?.content === 'v1'
       if (theme) installTheme(lifetimePort)
       send(blocked ? { type: 'blocked', resource: blocked } : { type: 'ready', ...(theme && { theme: 'v1' }) })

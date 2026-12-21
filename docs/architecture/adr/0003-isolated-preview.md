@@ -46,8 +46,11 @@ APIs. Scena adds no proxy or credential storage for those requests.
 
 ## Optional review colors
 
-A preview with `<meta name="scena:theme" content="v1">` in its head advertises
-that version in its ready message. The shell reads six computed Margin
+A shell that supports review colors advertises `theme: 'v1'` in its hello
+message. A preview with `<meta name="scena:theme" content="v1">` in its head
+echoes that version in its ready message when the hello includes the
+capability and a lifetime port. Older shells and bridges use the original
+ready message. The shell reads six computed Margin
 colors and sends them over the document's existing lifetime port. Changes
 to the root theme attribute or inline style trigger another read. The
 preview validates the whole palette before setting its six `--scena-*`

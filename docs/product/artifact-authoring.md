@@ -101,14 +101,18 @@ the repository root with a fresh local profile.
 run=$(mktemp -d)
 cp tests/fixtures/themed-cover.html "$run/cover.html"
 SCENA_PROFILE="$run/profile" scena open "$run/cover.html"
-# After the review, stop this profile.
-SCENA_PROFILE="$run/profile" scena stop
 ```
 
 In **Preview options**, choose Light, then Dark. Type a review note and switch
 back to check that the input stays intact. Open the same HTML file directly
 in a browser to see its fallback colors. Live captures can use the current
 shell palette. For pixel comparisons, use fixed authored colors.
+
+After the review, stop the temporary profile in the same terminal.
+
+```sh
+SCENA_PROFILE="$run/profile" scena stop
+```
 
 ## What the skill teaches
 
