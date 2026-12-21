@@ -179,7 +179,7 @@ With **Select** active, drag empty space with one finger to move the board. Drag
 
 To annotate with a pen, turn on **Pan with finger** in **More tools** or **Draw tools**. Choose **Freehand**, draw with the pen and drag with your finger to see another part of the board. Turn the option off to edit with your finger again.
 
-Tap **Rectangle** twice to place several rectangles in a row. The closed lock means the tool stays active. Open the active tool family and tap **Keep tool selected** to release it, or choose another tool. This also works for ellipses, diamonds, lines, arrows, connectors and frames.
+Choose **Rectangle** to place several rectangles in a row. The selected tool stays active after each placement until you choose another tool or **Select**. This also works for ellipses, diamonds, lines, arrows, connectors, frames, sticky notes, text, freehand and bucket fills.
 
 Open **More tools** and use **Toolbar position** to choose **Left**, **Right** or **Bottom**. History, zoom and discussions stay at the bottom. The browser remembers the position. In a narrow or short window the toolbar returns to the bottom until there is room again.
 

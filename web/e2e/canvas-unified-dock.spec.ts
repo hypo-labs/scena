@@ -67,10 +67,10 @@ test('keeps More and active family commands reachable and restores focus from th
     const shapes = dock.getByRole('button', { name: 'Shapes tools' })
     await shapes.click()
     const family = page.getByRole('dialog', { name: 'Shapes tools' })
-    await family.getByRole('button', { name: 'Keep tool selected' }).click()
-    await expect(shapes.locator('.canvas-tool-lock')).toBeVisible()
+    await expect(family.getByRole('button', { name: 'Next drawing style' })).toBeVisible()
+    await page.keyboard.press('Escape')
     const menu = await openMore(page)
-    for (const name of ['Threads', 'Command palette', 'Pan', 'Lasso selection', 'Next drawing style', 'Keep tool selected', 'Undo', 'Redo', 'Search canvas', 'Canvas objects', 'Minimap', 'Show grid', 'Snap to grid', 'Canvas preferences', 'View mode', 'Zen mode', 'Keyboard shortcuts', 'Select all', 'Lock all objects', 'Unlock all objects', 'Clear drawing']) {
+    for (const name of ['Threads', 'Command palette', 'Pan', 'Lasso selection', 'Next drawing style', 'Undo', 'Redo', 'Search canvas', 'Canvas objects', 'Minimap', 'Show grid', 'Snap to grid', 'Canvas preferences', 'View mode', 'Zen mode', 'Keyboard shortcuts', 'Select all', 'Lock all objects', 'Unlock all objects', 'Clear drawing']) {
       await expect(menu.getByRole('button', { name, exact: true })).toHaveCount(1)
     }
     await expect(menu.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
@@ -185,10 +185,8 @@ test('navigates the family grid into single-column active tool actions and respe
     await expect(family.getByRole('button', { name: 'Diamond', exact: true })).toBeFocused()
     await page.keyboard.press('ArrowDown')
     await expect(family.getByRole('button', { name: 'Next drawing style' })).toBeFocused()
-    await page.keyboard.press('ArrowDown')
-    await expect(family.getByRole('button', { name: 'Keep tool selected' })).toBeFocused()
     await page.keyboard.press('ArrowUp')
-    await expect(family.getByRole('button', { name: 'Next drawing style' })).toBeFocused()
+    await expect(family.getByRole('button', { name: 'Diamond', exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
     await (await openMore(page)).getByRole('button', { name: 'Canvas preferences' }).click()
     await page.getByLabel('Language').selectOption('ar')

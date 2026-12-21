@@ -249,6 +249,7 @@ test('supports constrained shapes, styles, keyboard nudge and alignment', async 
     await page.mouse.move(390, 315, { steps: 4 })
     await page.mouse.up()
     await page.keyboard.up('Shift')
+    await tool('Select').click()
     await tool('Style').click()
     await tool('Fill shape').click()
     await tool('Dashed stroke').click()

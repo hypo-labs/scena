@@ -103,6 +103,7 @@ test('keeps marks attached when a canvas moves and skips tiny covers', async ({ 
     await drag(60, 80, 100, 70)
     const rect = page.locator('g[data-kind="rect"]')
     const before = (await rect.boundingBox())!
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
     await drag(290, 180, 50, 30)
     await expect.poll(async () => (await rect.boundingBox())?.x).toBeCloseTo(before.x + 50, 0)
     const read = async (): Promise<Board> => (await request.get(api + '/' + parent.id)).json()

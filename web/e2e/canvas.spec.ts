@@ -77,6 +77,7 @@ test('anchors marks over live previews and captures the persisted board', async 
     await expect.poll(async () => (await snapshot()).objects.find(object => object.kind === 'note')?.text)
       .toBe('Check the action')
 
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
     const note = page.locator('[data-kind="note"]')
     const noteBounds = await note.boundingBox()
     if (!noteBounds) throw Error('Note is hidden')

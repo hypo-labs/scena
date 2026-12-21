@@ -39,7 +39,7 @@ import { useBoard } from './use-board'
 import { BoardReviewSync } from '../review/board-review-sync'
 import { phoneReviewLayout } from '../review/review-app'
 import type { Snapshot } from '../review/use-review'
-import { isInkTool, useCanvasGestures } from './use-canvas-gestures'
+import { useCanvasGestures } from './use-canvas-gestures'
 import type { Attachment } from './use-canvas-gestures'
 import { CanvasAccess } from './canvas-access'
 import { shared, boardReviewHeaders, local } from './share'
@@ -127,7 +127,6 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const [tool, setTool] = useState<Tool>('select')
   const dock = useDockPosition(!!sync.participants.length)
   const [panWithFinger, setPanWithFinger] = useState(false)
-  const [locked, setLocked] = useState(false)
   const [remembered, setRemembered] = useState<Record<ToolFamily, Tool>>({ draw: 'draw', shapes: 'rect', connectors: 'arrow', text: 'text' })
   const [creationStyles, setCreationStyles] = useState<Partial<Record<Tool, Appearance>>>(() => {
     try { const entries = Object.entries(JSON.parse(localStorage.getItem('scena.canvas.creation-styles') ?? '{}')); return Object.fromEntries(entries.filter(([tool, style]) => validObject({ id: 'next-mark', kind: tool === 'auto-shape' ? 'draw' : tool === 'bucket' ? 'rect' : tool, x: 0, y: 0, w: 160, h: 100, ...(style as object) }))) } catch { return {} }
@@ -328,10 +327,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     const preference = activeTool === 'auto-shape' ? creationStyles['auto-shape'] : creationStyles[item.kind as Tool]
     return preference && activeTool !== 'bucket' ? pasteAppearance(item, { ...preference, style: { ...item.style, ...preference.style } }) : item
   }
-  const repeatable = isInkTool(activeTool) && activeTool !== 'draw'
-
   function toolChoice(next: Tool) {
-    setLocked(false)
     setTool(next)
     const family = (Object.keys(families) as ToolFamily[]).find(id => families[id].tools.includes(next))
     if (family) setRemembered(current => ({ ...current, [family]: next }))
@@ -351,7 +347,6 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     sync.update([placeInFrame(object, sourceMap, point)])
     setSelection([object.id])
     setEditing({ id: object.id, initial: object.text })
-    setTool('select')
   }
 
   function inspectComment(objectId: string) {
@@ -436,7 +431,6 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     interrupt: () => { interruptFollow(); setOpenPreview(undefined) },
     revision: object => artifactStatuses[object]?.revision, conflict: sync.reportConflict, notice: sync.setNotice,
     activate: (object, caret) => activateObject(object, caret),
-    created: () => { if (!locked) setTool('select') },
   })
   const clipboardNotice = useCanvasClipboard({
     board: id, objects: sourceMap, selection: selected, canCopy: !!board && !capture && !focused && !request && !presentation,
@@ -1244,7 +1238,6 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     selectAll: !!board,
     zoomSelection: !!selected.length,
     commentSelection: !!selected.length,
-    lockTool: repeatable,
     finger: matchMedia('(any-pointer: coarse)').matches,
     styleNext: !!creationObject,
     style: selected.some(id => !['canvas', 'frame', 'thread', 'embed'].includes(byId.get(id)!.kind)) || !!creationObject,
@@ -1285,7 +1278,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     selectAll: () => setSelection(source.map(object => object.id)), zoomSelection, fit,
     zoomIn: () => zoom(1.25), zoomOut: () => zoom(.8), threads: toggleThreads,
     commentSelection: commentOnSelection, commentArea: openArea,
-    lockTool: () => setLocked(value => !value), finger: () => setPanWithFinger(value => !value),
+    finger: () => setPanWithFinger(value => !value),
     style: opener => openInspector('style', opener), styleNext: opener => { openInspector('style', opener); setCreationInspector(true) }, arrange: opener => openInspector('arrange', opener),
     palette: opener => setPalette({ opener }), shortcuts: opener => setPalette({ opener, help: true }),
     search: opener => openViewPanel('search', opener), objects: opener => openViewPanel('objects', opener),
@@ -1300,12 +1293,10 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     run: (id, opener) => {
       if (!controls.enabled(id)) return
       setContextMenu(undefined)
-      if (isTool(id)) {
-        if (repeatable && activeTool === id && opener instanceof HTMLButtonElement) setLocked(value => !value)
-        else toolChoice(id)
-      } else actions[id](opener)
+      if (isTool(id)) toolChoice(id)
+      else actions[id](opener)
     },
-    pressed: id => isTool(id) ? id === activeTool : id === 'lockTool' ? locked : id === 'finger' ? panWithFinger :
+    pressed: id => isTool(id) ? id === activeTool : id === 'finger' ? panWithFinger :
       id === 'styleNext' ? inspector === 'style' && creationInspector : id === 'style' || id === 'arrange' ? inspector === id && !creationInspector : id === 'minimap' ? minimap :
       id === 'grid' ? viewSettings.grid : id === 'snap' ? viewSettings.snap : id === 'viewMode' ? viewOnly :
       id === 'threads' ? threads && !picker : id === 'resetZoom' ? view.zoom === 1 : id === 'zoom25' ? view.zoom === .25 :
@@ -1699,7 +1690,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       </button>}
       {gestures.linePending && <div className="canvas-path-actions canvas-panel" data-ui role="group" aria-label="Path creation"><button type="button" className={buttonClass} onClick={() => gestures.finalizeLine()}>Finish path</button><button type="button" className={buttonClass} onClick={gestures.reset}>Cancel path</button></div>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
-      {(canComment || !!selectedLabels.length || selected.some(id => !!byId.get(id)?.link)) && !focused && !openPreview && (activeTool === 'select' || activeTool === 'hand' || activeTool === 'lasso' || activeTool === 'draw' && !panWithFinger) && !(locked && repeatable) && !!selected.length && <SelectionToolbar stage={stage} view={view}
+      {(canComment || !!selectedLabels.length || selected.some(id => !!byId.get(id)?.link)) && !focused && !openPreview && (activeTool === 'select' || activeTool === 'hand' || activeTool === 'lasso' || activeTool === 'draw' && !panWithFinger) && !!selected.length && <SelectionToolbar stage={stage} view={view}
         selection={selected.map(id => {
           const object = byId.get(id)!
           return clippedBounds(object, byId) ?? visibleBounds(object, byId)

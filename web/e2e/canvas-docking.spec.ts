@@ -29,6 +29,7 @@ test('docks arrows to shapes and reconnects an end by dragging its handle', asyn
     await expect(page.locator('.canvas-bind-hint[data-kind="ellipse"]')).toBeVisible()
     await page.mouse.up()
     await expect.poll(objects).toContainEqual(expect.objectContaining({ kind: 'arrow', from: 'box', to: 'oval' }))
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
     const handle = page.locator('[data-endpoint="end"]')
@@ -83,6 +84,7 @@ test('connects HTML cards by their centers and keeps arrow docking near their bo
     await page.mouse.up()
     await expect.poll(objects).toContainEqual(expect.objectContaining({ kind: 'connection', from: 'second', to: 'third' }))
 
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
     const handle = await page.locator('[data-endpoint="end"]').boundingBox()
     if (!handle) throw Error('Missing connector handle')
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
@@ -130,6 +132,7 @@ test('types a label inside a shape and grows the shape to fit it', async ({ page
     await expect.poll(async () => (await objects())[0]).toMatchObject({ kind: 'diamond', text: 'Decide\nwhether the\nrelease\nships' })
     expect((await objects())[0]!.h).toBeGreaterThan(100)
 
+    await page.getByRole('button', { name: 'Select', exact: true }).click()
     const label = await page.locator('.canvas-shape-label').boundingBox()
     if (!label) throw Error('Missing shape label')
     await page.mouse.dblclick(label.x + label.width / 2, label.y + 12)
