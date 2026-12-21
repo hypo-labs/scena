@@ -26,5 +26,6 @@ Visit the [public documentation](https://scena.marcos.id/docs/) for installation
 | [Canvas presentation research](product/canvas-presentation-benchmark.md) | Presentation and prototype playback benchmark, feature priorities, and graph navigation decisions. |
 | [Architecture](architecture/readme.md) | The stack, preview boundary, comment anchors, and the three deployment modes. |
 | [Architecture decisions](architecture/adr/readme.md) | Decisions and the reasoning behind them. |
+| [White-label RFC](architecture/rfc/0004-white-label.md) | Instance branding, organization selection and opt-in artifact colors. |
 | [Portable hosting RFC](architecture/rfc/0003-portable-hosting.md) | Deployment contract and acceptance checks for one authenticated server. |
 | [Hosted security RFC](architecture/rfc/0002-hosted-security.md) | Historical implementation contract for authenticated hosting. |
