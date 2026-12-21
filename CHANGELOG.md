@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.15.0
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.15.0.webp" aria-label="Share hosted canvases">
+  <source src="/assets/releases/v0.15.0.webm" type="video/webm">
+  <source src="/assets/releases/v0.15.0.mp4" type="video/mp4">
+</video>
+
+[Watch the canvas sharing demo](https://scena.marcos.id/assets/releases/v0.15.0.mp4).
+
+- Share hosted canvases with people in your organization. People who can access a canvas also gain access to its direct HTML artifacts. Manage access from the canvas and review inherited access when sharing artifacts. Grant access to nested canvases separately. [Canvas guide](https://scena.marcos.id/docs/canvas/)
+
+Run `scena update` to update the CLI and eligible copies of the Scena skill. Update manager-owned skills through their skill manager. Restart your agent to load the updated skill.
+
+If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.15.0`. Scena updates the database schema at startup. Keep your existing storage and configuration. [Server maintenance guide](https://scena.marcos.id/docs/operations/)
+
 ## v0.14.0
 
 <video controls playsinline preload="none" poster="/assets/releases/v0.14.0.webp" aria-label="Scena v0.14.0 feature demos">
