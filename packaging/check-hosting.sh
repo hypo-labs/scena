@@ -15,11 +15,32 @@ done
 
 test "$(cat "$recipe/SCENA_IMAGE")" = "$image"
 compose=(docker compose --env-file "$recipe/.env.example" -f "$recipe/compose.yaml")
-"${compose[@]}" --profile proxy config --images | grep -Fx "$image"
-"${compose[@]}" --profile proxy config --services | grep -Fx proxy
+check_authenticated_config() {
+  jq -e --arg image "$image" --arg recipe "$recipe" --arg profile "$1" '
+    def read_only_bind($source; $target):
+      any(.type == "bind" and .source == ($recipe + $source)
+        and .target == $target and .read_only == true);
+    def loopback_port($port):
+      .host_ip == "127.0.0.1" and .target == $port
+      and (.published | tostring) == ($port | tostring) and .protocol == "tcp";
+    .services.scena as $scena
+    | $scena.image == $image
+    and ($scena.volumes | read_only_bind("/auth.json"; "/config/auth.json")
+      and read_only_bind("/secrets"; "/secrets"))
+    and (if $profile == "proxy" then
+      (.services | keys == ["proxy", "scena"])
+      and ($scena.ports // [] | length == 0)
+      and (.services.proxy.ports | length == 2
+        and any(loopback_port(80)) and any(loopback_port(443)))
+    else
+      (.services | keys == ["scena"])
+      and ($scena.ports | length == 1 and all(loopback_port(8787)))
+    end)
+  '
+}
+"${compose[@]}" --profile proxy config --format json | check_authenticated_config proxy
 external=("${compose[@]}" -f "$recipe/compose.external.yaml")
-COMPOSE_PROFILES= "${external[@]}" config --images | grep -Fx "$image"
-test "$(COMPOSE_PROFILES= "${external[@]}" config --services)" = scena
+COMPOSE_PROFILES= "${external[@]}" config --format json | check_authenticated_config external
 
 SCENA_IMAGE=$image SCENA_PUBLIC_URL=https://reviews.example.org \
   SCENA_PREVIEW_ORIGIN=https://preview.example.org SCENA_PROXY_NETWORK=scena-ingress \

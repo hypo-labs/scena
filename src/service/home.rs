@@ -3,11 +3,23 @@
 use super::*;
 use crate::portable;
 
-fn same_origin(app: &Service, headers: &HeaderMap) -> bool {
+pub(super) fn same_origin(app: &Service, headers: &HeaderMap) -> bool {
     // Admission has already rejected every nonmatching Origin.
     headers.contains_key(header::ORIGIN)
         && headers.get_all(header::ORIGIN).iter().count() == 1
         && headers[header::ORIGIN] == app.owner.origin()
+}
+
+pub(super) fn can_manage(app: &Service, headers: &HeaderMap, scope: Option<&str>) -> bool {
+    if headers.get_all(header::AUTHORIZATION).iter().count() != 1 {
+        return false;
+    }
+    if authorized(headers, app) {
+        return !headers.contains_key(header::ORIGIN) || same_origin(app, headers);
+    }
+    same_origin(app, headers)
+        && (can_write(app, "home", headers)
+            || scope.is_some_and(|scope| can_write(app, scope, headers)))
 }
 
 #[derive(Deserialize)]
@@ -22,7 +34,7 @@ pub(super) async fn import(
     headers: HeaderMap,
     Json(input): Json<Import>,
 ) -> Response {
-    if !same_origin(&app, &headers) {
+    if !can_manage(&app, &headers, None) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let doc = match portable::validate_html(input.html.into_bytes(), PathBuf::from("import.html")) {
@@ -49,7 +61,10 @@ pub(super) async fn access(
     Path((kind, id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<String, StoreError> {
-    if !same_origin(&app, &headers) || !can_write(&app, "home", &headers) {
+    if !same_origin(&app, &headers)
+        || headers.get_all(header::AUTHORIZATION).iter().count() != 1
+        || !can_write(&app, "home", &headers)
+    {
         return Err(StoreError::Forbidden);
     }
     let id = id.to_string();

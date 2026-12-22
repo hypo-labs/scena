@@ -3,8 +3,7 @@ import './catalog/catalog.css'
 import './access/access.css'
 // The private launcher verifies the listener before handing the catalog key
 // to this tab. Resource pages still use the same scoped keys as the CLI.
-const homeKey = 'scena/local-home'
-const credential = /^[0-9a-f]{64}$/
+import { homeKey, credential } from './local-access'
 
 async function prepareLocalPage() {
   if (document.querySelector('meta[name="scena-access"]')?.getAttribute('content') !== 'local') return

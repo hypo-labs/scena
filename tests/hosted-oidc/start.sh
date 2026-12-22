@@ -145,8 +145,11 @@ docker run --detach --rm --name "$tag-proxy" --network host \
     --mount "type=bind,src=$run/tls.pem,dst=/qa/tls.pem,readonly" \
     --mount "type=bind,src=$run/tls.key,dst=/qa/tls.key,readonly" \
     caddy:2.11.2-alpine >/dev/null
+# Allow a cold Keycloak to complete its database migration. The final request
+# can take up to five seconds after the retry deadline.
 curl --fail --silent --show-error --cacert "$run/ca.pem" --noproxy '*' \
-    --connect-timeout 3 --max-time 5 --retry 55 --retry-all-errors --retry-delay 1 \
+    --connect-timeout 3 --max-time 5 --retry 180 --retry-max-time 175 \
+    --retry-all-errors --retry-delay 1 \
     "$issuer/.well-known/openid-configuration" -o "$run/discovery.json" \
     2> "$run/discovery.log" || {
         docker logs "$tag-issuer" >&2

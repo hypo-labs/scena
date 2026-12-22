@@ -1,15 +1,16 @@
+import { boardKey } from '../local-access'
+
 const access = document.querySelector('meta[name="scena-access"]')?.getAttribute('content')
 export const shared = access === 'board-share'
 export const local = !access || access === 'local'
 const boardPage = (shared || local) && location.pathname.match(/^\/boards\/([a-f0-9-]+)$/)?.[1]
 
 // Keep the scoped credential out of subsequent navigation and clipboard copies.
-const credentialKey = (board: string) => 'scena/board/boards/' + encodeURIComponent(board)
 export const draftStorageKey = (board: string, userId = '') => 'scena/drafts/boards/' + encodeURIComponent(board) + '/' + userId
 export const drawingStorageKey = (board: string, userId = '') => draftStorageKey(board, userId) + '/drawing'
 const fragment = location.hash.slice(1)
 if (boardPage && /^[a-f0-9]{64}$/.test(fragment)) {
-  const key = credentialKey(boardPage)
+  const key = boardKey(boardPage)
   if (sessionStorage.getItem(key) !== fragment) {
     sessionStorage.removeItem(draftStorageKey(boardPage))
     sessionStorage.removeItem(drawingStorageKey(boardPage))
@@ -19,13 +20,13 @@ if (boardPage && /^[a-f0-9]{64}$/.test(fragment)) {
 }
 
 export function shareHeaders(board: string): Record<string, string> {
-  const token = shared && sessionStorage.getItem(credentialKey(board))
+  const token = shared && sessionStorage.getItem(boardKey(board))
   return token ? { 'X-Scena-Board': token } : {}
 }
 
 export function boardReviewHeaders(board: string, review?: string): Record<string, string> {
   if (!local) return shareHeaders(board)
-  const token = sessionStorage.getItem(credentialKey(board)) || (review && sessionStorage.getItem('/api/reviews/' + encodeURIComponent(review)))
+  const token = sessionStorage.getItem(boardKey(board)) || (review && sessionStorage.getItem('/api/reviews/' + encodeURIComponent(review)))
   return token ? { Authorization: 'Bearer ' + token } : {}
 }
 

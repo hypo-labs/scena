@@ -13,7 +13,9 @@ open the library on the current port. Saved work persists across restarts.
 Keep the private Home launcher to yourself. It authorizes the browser tab to
 open reviews and canvases in that profile as their author. To share one item,
 use a link for that item. A plain local URL in a fresh browser session does
-not carry Home access.
+not carry Home access. If **New canvas** or **Import HTML** is unavailable,
+open Scena from the desktop shortcut or run `scena home`. Use that tab to
+rename or delete items. After `scena stop`, reopen Home to renew access.
 
 ## Start with an agent
 

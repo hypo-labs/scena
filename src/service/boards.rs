@@ -301,8 +301,14 @@ async fn list(
 async fn create(
     State(app): State<Arc<BoardServer>>,
     client: BoardClient,
+    headers: HeaderMap,
     Json(input): Json<db::Create>,
 ) -> Result<(StatusCode, Json<db::Summary>)> {
+    if let Mode::Local(owner) = &app.mode
+        && !super::home::can_manage(owner, &headers, None)
+    {
+        return Err(StoreError::Forbidden.into());
+    }
     let mut tx = client.write(&app).await?;
     let board = db::create(&mut tx, client.0.as_ref(), input).await?;
     tx.commit().await.map_err(StoreError::from)?;
@@ -420,18 +426,28 @@ async fn mutate(
     Ok(response)
 }
 
-fn require_management_origin(
+fn require_management_authority(
     app: &BoardServer,
     client: &BoardClient,
     headers: &HeaderMap,
+    resource: db::deletion::Resource,
+    id: &str,
 ) -> Result<()> {
     if client.1.is_some() {
         return Err(StoreError::Forbidden.into());
     }
-    // Local catalog users have access through the private listener. Require
-    // the browser's exact Origin, as for authenticated management writes.
     let origin = match &app.mode {
-        Mode::Local(owner) => Some(owner.owner.origin()),
+        Mode::Local(owner) => {
+            let scope = match resource {
+                db::deletion::Resource::Review => None,
+                db::deletion::Resource::Board => Some(format!("board-author/{id}")),
+            };
+            return if super::home::can_manage(owner, headers, scope.as_deref()) {
+                Ok(())
+            } else {
+                Err(StoreError::Forbidden.into())
+            };
+        }
         Mode::Trusted(host) => Some(host.app_origin.clone()),
         Mode::Authenticated(_) => None,
     };
@@ -499,7 +515,7 @@ async fn rename(
     input: Rename,
 ) -> Result<StatusCode> {
     use db::deletion::Resource;
-    require_management_origin(app, &client, headers)?;
+    require_management_authority(app, &client, headers, resource, id)?;
     let mut tx = client.write(app).await?;
     db::rename(
         &mut tx,
@@ -549,7 +565,7 @@ async fn delete_resource(
     resource: db::deletion::Resource,
     id: String,
 ) -> Response {
-    if let Err(error) = require_management_origin(&app, &client, headers) {
+    if let Err(error) = require_management_authority(&app, &client, headers, resource, &id) {
         return error.into_response();
     }
     // Once authorized, complete the transaction and local cleanup even if the
@@ -1272,6 +1288,12 @@ mod deletion_tests {
         headers.insert(
             axum::http::header::ORIGIN,
             owner.owner.origin().parse().unwrap(),
+        );
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {}", owner.owner.review_authority("home"))
+                .parse()
+                .unwrap(),
         );
         let mut response = Box::pin(delete_resource(
             app,

@@ -366,6 +366,11 @@ def run(image):
                     INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at)
                     SELECT kind,'user',kind,kind,unixepoch()+3600
                     FROM (VALUES ('browser'), ('cli'), ('automation')) AS kinds(kind);
+                    INSERT INTO hosted_admission_invites(id,digest,email,provider,issuer,expires_at,used_at)
+                    VALUES ('pending','pending-digest','pending@example.test','local','issuer',unixepoch()+3600,NULL),
+                           ('used','used-digest','member@example.test','local','issuer',unixepoch()+3600,unixepoch());
+                    INSERT INTO hosted_oidc_login(state_digest,browser_digest,provider,nonce,verifier,return_to,expires_at,admission)
+                    VALUES ('state','browser','local','nonce','verifier','/',unixepoch()+600,'invite:pending-digest');
                     INSERT INTO registrations(artifact,review,path,revision)
                     VALUES ('artifact','review','artifact','revision');
                     INSERT INTO submission_grants(id,review,kind,access,subject,expires_at)
@@ -376,9 +381,12 @@ def run(image):
                 require(sql("protected_restored", """
                     SELECT count(*) FROM hosted_credentials WHERE revoked_at IS NOT NULL;
                     SELECT count(*) FROM hosted_bootstrap;
-                    SELECT display_name FROM hosted_users;
+                    SELECT display_name FROM hosted_users WHERE id='user' AND admission_source='member' AND disabled=0;
+                    SELECT count(*) FROM hosted_admission_invites WHERE id='pending' AND used_at IS NULL AND revoked_at IS NOT NULL;
+                    SELECT count(*) FROM hosted_admission_invites WHERE id='used' AND used_at IS NOT NULL;
+                    SELECT count(*) FROM hosted_oidc_login;
                     SELECT count(*) FROM submission_grants WHERE revoked_at IS NOT NULL;
-                """).splitlines() == ["3", "0", "Reviewer", "2"], "Unsafe authenticated restore")
+                """).splitlines() == ["3", "0", "Reviewer", "1", "1", "0", "2"], "Unsafe authenticated restore")
                 operator("protected_restored", "hosted", "bootstrap")
         except Exception:
             for container in (app_container, pg_container):

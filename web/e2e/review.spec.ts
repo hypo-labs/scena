@@ -3229,3 +3229,88 @@ test('private home opens author sessions without changing bare links in other ta
     await expect(page.getByRole('button', { name: 'Freehand', exact: true })).toBeEnabled()
   } finally { review.dispose() }
 })
+
+test('local catalog management requires the private Home launcher', async ({ page, context }) => {
+  const review = openReview(fixture)
+  try {
+    const home = JSON.parse(review.cli('home', '--no-browser', '--json'))
+    await page.goto(home.home_url)
+    await expect(page.getByRole('link', { name: 'Service migration', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New canvas' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Import HTML' })).toBeDisabled()
+    await page.getByRole('button', { name: 'Options for Service migration' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Rename' })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: 'Delete artifact' })).toHaveCount(0)
+
+    await page.goto(home.browser_url)
+    await expect(page.getByRole('button', { name: 'Import HTML' })).toBeEnabled()
+    await page.getByRole('button', { name: 'Import HTML' }).click()
+    const importer = page.getByRole('dialog', { name: 'Import HTML' })
+    await importer.getByLabel('HTML file').setInputFiles({ name: 'local-copy.html', mimeType: 'text/html', buffer: Buffer.from(fixture) })
+    await importer.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'local-copy', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Options for local-copy' }).click()
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    const rename = page.getByRole('dialog', { name: 'Rename artifact' })
+    await rename.getByLabel('Title').fill('Local copy')
+    await rename.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('link', { name: 'Local copy', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Options for Local copy' }).click()
+    await page.getByRole('menuitem', { name: 'Delete artifact' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete artifact' }).click()
+    await expect(page.getByRole('link', { name: 'Local copy', exact: true })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'New canvas' }).click()
+    await expect(page.getByRole('heading', { name: 'Untitled canvas' })).toBeVisible()
+    const reader = await context.newPage()
+    try {
+      await reader.goto(page.url())
+      await expect(reader.getByRole('heading', { name: 'Untitled canvas' })).toBeVisible()
+      await expect(reader.getByRole('button', { name: 'Freehand', exact: true })).toBeEnabled()
+      await expect(reader.getByRole('button', { name: 'Canvas options' })).toHaveCount(0)
+    } finally {
+      await reader.close()
+    }
+    await page.getByRole('button', { name: 'Canvas options' }).click()
+    await page.getByRole('menuitem', { name: 'Delete canvas' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete canvas' }).click()
+    await expect(page).toHaveURL(home.home_url)
+  } finally { review.dispose() }
+})
+
+test('a local canvas requires Home access to import a drawing into a new canvas', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    const board = JSON.parse(review.cli('board', 'create', 'Local drawing'))
+    await page.goto(board.browser_url)
+    await expect(page.getByRole('heading', { name: 'Local drawing' })).toBeVisible()
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Import drawing', exact: true }).click()
+    let importer = page.getByRole('dialog', { name: 'Import drawing' })
+    await expect(importer.getByRole('option', { name: 'New canvas' })).toBeDisabled()
+    const drawing = { type: 'excalidraw', version: 2, elements: [{ id: 'box', type: 'rectangle', x: 0, y: 0, width: 200, height: 140 }] }
+    const file = { name: 'separate.excalidraw', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(drawing)) }
+    await importer.locator('input[type=file]').setInputFiles(file)
+    await importer.getByRole('button', { name: 'Insert drawing' }).click()
+    await expect.poll(() => JSON.parse(review.cli('board', 'read', board.id)).objects.length).toBe(1)
+    await expect(page).toHaveURL(board.board_url)
+    const home = JSON.parse(review.cli('home', '--no-browser', '--json'))
+    await page.goto(home.browser_url)
+    await page.getByRole('link', { name: 'Local drawing', exact: true }).click()
+    await page.getByRole('button', { name: 'Insert', exact: true }).click()
+    await page.getByRole('button', { name: 'Import drawing', exact: true }).click()
+    importer = page.getByRole('dialog', { name: 'Import drawing' })
+    await importer.locator('input[type=file]').setInputFiles(file)
+    await importer.getByLabel('Open in').selectOption('new')
+    await importer.getByRole('button', { name: 'Open new canvas' }).click()
+    await expect(page.getByRole('heading', { name: 'separate' })).toBeVisible()
+    await expect(page).not.toHaveURL(board.board_url)
+    const boardId = new URL(page.url()).pathname.split('/').at(-1)!
+    const imported = JSON.parse(review.cli('board', 'read', boardId))
+    expect(imported.objects).toHaveLength(1)
+    await page.getByRole('button', { name: 'Canvas options' }).click()
+    await page.getByRole('menuitem', { name: 'Delete canvas' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete canvas' }).click()
+    await expect(page).toHaveURL(new URL('/', board.board_url).toString())
+  } finally { review.dispose() }
+})

@@ -300,6 +300,154 @@ async fn cli_handoff_and_restore_revoke_all_credentials() {
 }
 
 #[tokio::test]
+async fn restore_revokes_pending_admission_and_preserves_admitted_accounts() {
+    use crate::store::admission::{bootstrap_proof, invite_proof};
+
+    let directory = tempfile::tempdir().unwrap();
+    let data = directory.path().join("active");
+    let snapshot = directory.path().join("protected.sqlite3");
+    let restored_volume = directory.path().join("restored");
+    init(&data).await.unwrap();
+    let store = Store::open_protected(&data).await.unwrap();
+    let issuer = "https://issuer.test";
+    let member_identity = || Identity {
+        email: Some("member@example.test".into()),
+        ..identity(issuer, "member")
+    };
+    let pending_identity = || Identity {
+        email: Some("pending@example.test".into()),
+        ..identity(issuer, "pending")
+    };
+    let bootstrap = bootstrap_proof(&store.issue_bootstrap().await.unwrap());
+    let token = store
+        .complete_oidc_login(
+            identity(issuer, "admin"),
+            None,
+            None,
+            "local",
+            Some(&bootstrap),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    let admin = store.hosted_principal(&token, true).await.unwrap().unwrap();
+    let used = store
+        .admission_invite(&admin, "member@example.test", "local", issuer)
+        .await
+        .unwrap();
+    let member_token = store
+        .complete_oidc_login(
+            member_identity(),
+            None,
+            None,
+            "local",
+            Some(&invite_proof(&used)),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    let member = store
+        .hosted_principal(&member_token, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let pending = store
+        .admission_invite(&admin, "pending@example.test", "local", issuer)
+        .await
+        .unwrap();
+    let proof = invite_proof(&pending);
+    created(
+        store
+            .create_oidc_login(
+                "state",
+                "browser",
+                "local",
+                &Login {
+                    nonce: "nonce".into(),
+                    verifier: "verifier".into(),
+                    return_to: "/".into(),
+                    cli_flow: None,
+                    admission: Some(proof.clone()),
+                },
+            )
+            .await
+            .unwrap(),
+    );
+
+    backup(&data, &snapshot).await.unwrap();
+    store.pool().close().await;
+    restore(&restored_volume, &snapshot).await.unwrap();
+    let restored = Store::open_protected(&restored_volume).await.unwrap();
+    assert!(
+        restored
+            .take_oidc_login("state", "browser", "local")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        restored
+            .complete_oidc_login(pending_identity(), None, None, "local", Some(&proof))
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let token = restored
+        .complete_oidc_login(identity(issuer, "admin"), None, None, "local", None)
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    let restored_admin = restored
+        .hosted_principal(&token, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored_admin.user_id, admin.user_id);
+    let overview = restored.admission_overview(&restored_admin).await.unwrap();
+    assert_eq!(overview.people.len(), 2);
+    assert!(
+        overview
+            .people
+            .iter()
+            .any(|person| person.id == member.user_id && !person.disabled)
+    );
+    let pending = overview
+        .invitations
+        .iter()
+        .find(|invite| invite.email == "pending@example.test")
+        .unwrap();
+    assert!(pending.used_at.is_none());
+    assert!(pending.revoked_at.is_some());
+    let used = overview
+        .invitations
+        .iter()
+        .find(|invite| invite.email == "member@example.test")
+        .unwrap();
+    assert!(used.used_at.is_some());
+
+    let member_token = restored
+        .complete_oidc_login(member_identity(), None, None, "local", None)
+        .await
+        .unwrap()
+        .unwrap()
+        .browser_token
+        .unwrap();
+    let restored_member = restored
+        .hosted_principal(&member_token, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored_member.user_id, member.user_id);
+}
+
+#[tokio::test]
 async fn migration_requires_an_existing_trusted_database() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("missing");
