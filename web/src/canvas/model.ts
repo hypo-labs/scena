@@ -1,3 +1,5 @@
+import { validBrand } from '../ui/brand'
+import type { Brand } from '../ui/brand'
 import { validRole } from '../access/roles'
 import type { Role } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
@@ -107,6 +109,7 @@ export type Board = {
   id: string
   title: string
   organization_id?: string
+  brand?: Brand
   version: number
   role: Role
   context_key: string
@@ -278,6 +281,7 @@ export function validPresence(value: unknown): value is Presence {
 
 export function validBoard(value: unknown): value is Board {
   return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
+    validBrand(value.brand) &&
     (value.cover_locked === undefined || typeof value.cover_locked === 'boolean') &&
     typeof value.context_key === 'string' && Array.isArray(value.screenshots) &&
     (value.background === undefined || validBackground(value.background)) && finite(value.version) && validRole(value.role) && (value.local_author === undefined || typeof value.local_author === 'boolean') && (value.manage_access === undefined || typeof value.manage_access === 'boolean') && Array.isArray(value.objects) && value.objects.length <= MAX_BOARD_OBJECTS && value.objects.every(validObject) &&

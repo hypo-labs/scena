@@ -166,7 +166,7 @@ mod tests {
             "to continue",
             "Choose an account.",
             &provider,
-            Some(&brand),
+            Some(&brand.default),
         );
         assert!(html.contains("data-brand"));
         assert!(html.contains("North &lt;&amp;&gt; Studio"));

@@ -1,11 +1,12 @@
 import { Popover } from '@base-ui/react/popover'
 import { ArrowLeft, Check, ChevronDown, ChevronRight, Layers } from 'lucide-react'
-import { brandName } from '../ui/brand'
+import { useBrand } from '../ui/brand'
 import type { CanvasVisit } from './canvas-history'
 
 export function CanvasPath({ parents, title, open }: {
   parents: CanvasVisit['parents'], title: string, open: (id: string) => void
 }) {
+  const brandName = useBrand()?.name ?? 'Scena'
   const parent = parents.at(-1)
   if (!parent) return <h1 title={title}>{title}</h1>
 

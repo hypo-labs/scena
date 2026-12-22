@@ -2,24 +2,40 @@ use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     fs::OpenOptions,
     io::Read,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
 };
 
 mod png;
 
 const FILE_LIMIT: u64 = 16 * 1024;
 const MARK_LIMIT: u64 = 1024 * 1024;
-static INSTANCE: OnceLock<Option<Brand>> = OnceLock::new();
+static INSTANCE: OnceLock<Option<Arc<Brands>>> = OnceLock::new();
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
     version: u32,
     default: BrandInput,
+    #[serde(default)]
+    organizations: HashMap<String, BrandInput>,
+}
+
+pub(crate) struct Brands {
+    pub(crate) default: Brand,
+    organizations: HashMap<String, Brand>,
+}
+
+impl Brands {
+    pub(crate) fn select(&self, organization: &str) -> &Brand {
+        self.organizations
+            .get(organization)
+            .unwrap_or(&self.default)
+    }
 }
 
 #[derive(Deserialize)]
@@ -38,14 +54,26 @@ struct Pair {
     on_action: String,
 }
 
-/// Validated public identity. A future resource selector can return this same type.
+/// Validated public identity for one brand.
 #[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Brand {
     name: String,
     mark: Option<String>,
     monogram: String,
-    light: Pair,
-    dark: Pair,
+    light: ResolvedPair,
+    dark: ResolvedPair,
+    monogram_icon: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResolvedPair {
+    action: String,
+    on_action: String,
+    action_text: String,
+    hover: String,
+    pressed: String,
 }
 
 fn bounded_file(path: &Path, limit: u64) -> Result<Vec<u8>> {
@@ -60,14 +88,30 @@ fn bounded_file(path: &Path, limit: u64) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(crate) fn load(path: &Path) -> Result<Brand> {
+pub(crate) fn load(path: &Path) -> Result<Brands> {
     let bytes = bounded_file(path, FILE_LIMIT).context("brand file")?;
     let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
     let config: Config =
         serde_path_to_error::deserialize(&mut deserializer).context("brand file JSON")?;
     deserializer.end().context("brand file JSON")?;
     ensure!(config.version == 1, "version must be 1");
-    config.default.validate(path, "default")
+    let default = config.default.validate(path, "default")?;
+    let organizations = config
+        .organizations
+        .into_iter()
+        .map(|(id, input)| {
+            let field = format!("organizations.{id}");
+            ensure!(
+                uuid::Uuid::parse_str(&id).is_ok_and(|uuid| uuid.to_string() == id),
+                "{field} must use a Scena organization UUID"
+            );
+            Ok((id, input.validate(path, &field)?))
+        })
+        .collect::<Result<_>>()?;
+    Ok(Brands {
+        default,
+        organizations,
+    })
 }
 
 impl BrandInput {
@@ -115,12 +159,14 @@ impl BrandInput {
             .take(2)
             .filter_map(|word| word.chars().next())
             .collect::<String>();
+        let monogram_icon = monogram_icon(&monogram, &light);
         Ok(Brand {
             name,
             mark,
             monogram,
-            light,
-            dark,
+            light: light.resolve("#dad1c6"),
+            dark: dark.resolve("#534840"),
+            monogram_icon,
         })
     }
 }
@@ -136,7 +182,7 @@ pub(crate) fn initialize() -> Result<()> {
             load(&path).with_context(|| format!("SCENA_BRAND_FILE {}", path.display()))
         })
         .transpose()?;
-    let _ = INSTANCE.set(brand);
+    let _ = INSTANCE.set(brand.map(Arc::new));
     Ok(())
 }
 
@@ -145,6 +191,10 @@ pub(crate) fn instance_name() -> &'static str {
 }
 
 pub(crate) fn instance() -> Option<&'static Brand> {
+    configured().map(|brands| &brands.default)
+}
+
+pub(crate) fn configured() -> Option<&'static Arc<Brands>> {
     INSTANCE.get().and_then(Option::as_ref)
 }
 
@@ -204,7 +254,7 @@ impl Pair {
         Ok(self)
     }
 
-    fn css(&self, surface: &str) -> String {
+    fn resolve(self, surface: &str) -> ResolvedPair {
         let action = &self.action;
         let ink = &self.on_action;
         let source = rgb(action).unwrap();
@@ -233,11 +283,39 @@ impl Pair {
                 .unwrap()
         };
         let (hover, pressed) = (hex(state(12)), hex(state(24)));
-        let text = hex(text);
+        ResolvedPair {
+            action: self.action,
+            on_action: self.on_action,
+            action_text: hex(text),
+            hover,
+            pressed,
+        }
+    }
+}
+
+impl ResolvedPair {
+    fn css(&self) -> String {
+        let Self {
+            action,
+            on_action,
+            action_text,
+            hover,
+            pressed,
+        } = self;
         format!(
-            "--margin-action:{action};--margin-on-action:{ink};--margin-accent:{action};--margin-accent-ink:{ink};--margin-action-text:{text};--margin-primary-hover:{hover};--margin-primary-pressed:{pressed};"
+            "--margin-action:{action};--margin-on-action:{on_action};--margin-accent:{action};--margin-accent-ink:{on_action};--margin-action-text:{action_text};--margin-primary-hover:{hover};--margin-primary-pressed:{pressed};"
         )
     }
+}
+
+fn monogram_icon(monogram: &str, light: &Pair) -> String {
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="{}"/><text x="16" y="21" font-family="sans-serif" font-size="13" text-anchor="middle" fill="{}">{}</text></svg>"#,
+        light.action,
+        light.on_action,
+        escape(monogram)
+    );
+    format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg))
 }
 
 pub(crate) fn escape(value: &str) -> String {
@@ -254,24 +332,17 @@ impl Brand {
         &self.name
     }
 
-    pub(crate) fn favicon(&self) -> String {
-        self.mark.clone().unwrap_or_else(|| {
-            let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="{}"/><text x="16" y="21" font-family="sans-serif" font-size="13" text-anchor="middle" fill="{}">{}</text></svg>"#, self.light.action, self.light.on_action, escape(&self.monogram));
-            format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg))
-        })
-    }
-
     pub(crate) fn head(&self) -> String {
         format!(
             r#"<meta name="scena-brand" content="{}"><link rel="stylesheet" href="/assets/instance-brand.css"><link rel="icon" href="{}">"#,
             escape(&serde_json::to_string(self).expect("serializable brand")),
-            self.favicon()
+            self.mark.as_deref().unwrap_or(&self.monogram_icon)
         )
     }
 
     pub(crate) fn css(&self) -> String {
-        let light = self.light.css("#dad1c6");
-        let dark = self.dark.css("#534840");
+        let light = self.light.css();
+        let dark = self.dark.css();
         format!(
             "@layer base{{:root{{{light}}}:root[data-theme=dark]{{{dark}}}@media(prefers-color-scheme:dark){{:root:not([data-theme]){{{dark}}}}}}}"
         )
@@ -337,7 +408,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("brand.json");
         std::fs::write(&path, serde_json::to_vec(&value)?)?;
-        load(&path)
+        load(&path).map(|brands| brands.default)
     }
 
     #[test]
@@ -380,7 +451,11 @@ mod tests {
             ),
             ("default/mark", json!("missing.png"), "default.mark"),
             ("default/css", json!("body{}"), "unknown field"),
-            ("organizations", json!({}), "unknown field"),
+            (
+                "organizations",
+                json!({"invalid": config()["default"]}),
+                "organizations.invalid",
+            ),
         ] {
             let mut invalid = config();
             let (parent, key) = field.rsplit_once('/').unwrap_or(("", field));
@@ -399,6 +474,51 @@ mod tests {
     }
 
     #[test]
+    fn organization_entries_are_complete_validated_brands() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("brand.json");
+        let org = uuid::Uuid::new_v4().to_string();
+        let mut value = config();
+        let mut tenant = value["default"].clone();
+        tenant["name"] = json!("Cedar Studio");
+        tenant["mark"] = json!("tenant.png");
+        value["organizations"] = json!({(org.clone()): tenant});
+        std::fs::write(dir.path().join("tenant.png"), png::test_image()).unwrap();
+        std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let brands = load(&path).unwrap();
+        let selected = brands.select(&org);
+        assert_eq!(selected.name(), "Cedar Studio");
+        assert!(
+            selected
+                .mark
+                .as_deref()
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
+        assert_eq!(brands.select("unknown").name(), brands.default.name());
+        assert!(!brands.default.head().contains("Cedar Studio"));
+        assert!(!brands.default.head().contains(&org));
+        let public = serde_json::to_value(selected).unwrap();
+        assert_eq!(public["light"]["hover"], selected.light.hover);
+        assert!(
+            selected
+                .css()
+                .contains(&format!("--margin-primary-hover:{}", selected.light.hover))
+        );
+
+        value["organizations"][&org]["dark"]["action"] = json!("red");
+        assert!(
+            format!("{:#}", from_json(value.clone()).err().unwrap())
+                .contains(&format!("organizations.{org}.dark.action"))
+        );
+        value["organizations"][&org]
+            .as_object_mut()
+            .unwrap()
+            .remove("dark");
+        assert!(format!("{:#}", from_json(value).err().unwrap()).contains("missing field `dark`"));
+    }
+
+    #[test]
     fn local_mark_is_normalized_and_config_is_bounded() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("brand.json");
@@ -408,7 +528,7 @@ mod tests {
         let mark = dir.path().join("mark.png");
         std::fs::write(&mark, png::test_image()).unwrap();
         let brand = load(&path).unwrap();
-        let data = brand.mark.unwrap();
+        let data = brand.default.mark.unwrap();
         let bytes = STANDARD
             .decode(data.strip_prefix("data:image/png;base64,").unwrap())
             .unwrap();

@@ -45,3 +45,6 @@ object_store = { version = "0.14.3", default-features = false, features = ["aws-
 async-trait = "0.1"
 flate2 = "1.1.11"
 png = "0.18.1"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }

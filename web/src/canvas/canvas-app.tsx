@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { buttonClass, ReviewButton } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
-import { brandName } from '../ui/brand'
+import { BrandContext, useResourceBrand } from '../ui/brand'
 import { BrandSymbol, ThemeMenu, ThemeOptions, useReviewTheme } from '../ui/review-theme'
 import { menuItem, menuPopup } from '../ui/menu'
 import { usePageTitle } from '../use-page-title'
@@ -95,7 +95,9 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const [reviewReads] = useState(() => new BoardReviewSync<Snapshot>())
   const sync = useBoard(id, capture, session, onSessionEnded, () => reviewReads.revalidate())
   const { board } = sync
-  usePageTitle(board?.title.trim() || 'Canvas')
+  const brand = useResourceBrand(board?.brand, theme)
+  const brandName = brand?.name ?? 'Scena'
+  usePageTitle(board ? board.title.trim() || 'Canvas' : undefined, brandName)
   const source = board?.objects ?? empty
   const [viewOnly, setViewOnly] = useState(false)
   const [zen, setZen] = useState(false)
@@ -1383,7 +1385,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
 
   if (!capture && !board && sync.access && renderAccess) return renderAccess(id, async () => sync.refresh())
 
-  return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined} data-zen={zen || undefined}>
+  return <BrandContext.Provider value={brand}><div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined} data-zen={zen || undefined}>
     {deleting && <DeleteResourceDialog resource={deleting} session={session} onSessionEnded={onSessionEnded}
       onCancel={() => setDeleting(undefined)} onDeleted={() => finishDeletion(deleting)} />}
     {!capture && <header className="canvas-header">
@@ -1806,5 +1808,5 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         onExit={exitPresentation} onSnapshot={onSnapshot} />
       : <Presentation board={board} initial={presentation} reads={reviewReads}
         snapshots={reviewSnapshots} session={session} onExit={exitPresentation} onSnapshot={onSnapshot} />)}
-  </div>
+  </div></BrandContext.Provider>
 }

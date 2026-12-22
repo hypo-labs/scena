@@ -17,6 +17,8 @@ import { useReplyComposer } from '../threads/reply-composer'
 import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { Icon, ReviewButton } from '../ui/review-controls'
+import { BrandContext, useResourceBrand } from '../ui/brand'
+import { useReviewTheme } from '../ui/review-theme'
 import { usePageTitle } from '../use-page-title'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
@@ -75,7 +77,9 @@ export function ReviewApp({ account, renderStatus }: ReviewProps) {
   useEffect(() => {
     if (access === 'signed-out') onSessionEnded()
   }, [access])
-  usePageTitle(review ? review.title?.trim() || 'Untitled artifact' : undefined)
+  const { theme } = useReviewTheme()
+  const brand = useResourceBrand(account && review?.brand, theme)
+  usePageTitle(review ? review.title?.trim() || 'Untitled artifact' : undefined, brand?.name)
 
   if (guest && (access === 'pin' || access === 'denied')) return <GuestGate access={access} onUnlock={unlocked} />
   if (account && !review && renderStatus) return renderStatus({
@@ -83,7 +87,9 @@ export function ReviewApp({ account, renderStatus }: ReviewProps) {
     revoked: access === 'revoked',
     unavailable: !!connection, onRetry: refresh,
   })
-  return <ReviewSurface state={state} account={account} onObserve={onObserve} />
+  return <BrandContext.Provider value={brand}>
+    <ReviewSurface state={state} account={account} onObserve={onObserve} />
+  </BrandContext.Provider>
 }
 
 export function ReviewSurface({ state, account, onObserve, embedded }: {

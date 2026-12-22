@@ -505,6 +505,315 @@ async fn cli(store: &Store, user: &str) -> String {
 }
 
 #[tokio::test]
+async fn organization_brand_follows_authorized_resource_and_external_grants() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    if matches!(&f.database, Database::Sqlite(_)) {
+        crate::store::hosted_publication::install(f.store.pool())
+            .await
+            .unwrap();
+    }
+    let mut tx = f.store.access_tx().await.unwrap();
+    let other: String =
+        sqlx::query_scalar("SELECT id FROM hosted_organizations WHERE name='Other'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    change_member(&mut tx, &f.outsider, &other, "owner", Some("member"))
+        .await
+        .unwrap();
+    let fallback = create_org(&mut tx, &f.owner, "Fallback", "owner", true)
+        .await
+        .unwrap();
+    let (second, _, _, _, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.outsider,
+        f.store
+            .prepare_revision(doc("other review"), None, None)
+            .await
+            .unwrap(),
+        None,
+        Some("Other review"),
+        Some(&other),
+    )
+    .await
+    .unwrap();
+    grant(&mut tx, &second, "owner", ArtifactRole::Editor, true)
+        .await
+        .unwrap();
+    let (unbranded, _, _, _, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.owner,
+        f.store
+            .prepare_revision(doc("fallback review"), None, None)
+            .await
+            .unwrap(),
+        None,
+        None,
+        fallback["id"].as_str(),
+    )
+    .await
+    .unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({
+            "title": "Mixed canvas", "organization_id": f.migrated_org,
+            "objects": [
+                {"id":"first","kind":"artifact","review":f.id,"x":0,"y":0,"w":320,"h":240},
+                {"id":"second","kind":"artifact","review":second,"x":400,"y":0,"w":320,"h":240}
+            ]
+        }))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    let token = secret();
+    sqlx::query("UPDATE hosted_credentials SET digest=$1 WHERE id=$2")
+        .bind(hosted_auth::credential_digest(&token))
+        .bind(&f.outsider.credential_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let config = tempfile::NamedTempFile::new().unwrap();
+    let brand = |name, light, dark| {
+        json!({"name":name,
+        "light":{"action":light,"onAction":"#ffffff"},
+        "dark":{"action":dark,"onAction":"#102135"}})
+    };
+    std::fs::write(
+        config.path(),
+        serde_json::to_vec(&json!({"version":1,
+            "default":brand("Instance identity", "#164778", "#a4d6ff"),
+            "organizations":{
+                (f.migrated_org.clone()):brand("First identity", "#683050", "#ffbbed"),
+                (other.clone()):brand("Second identity", "#245c35", "#a4e5b5")
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let brands = crate::brand::load(config.path()).unwrap();
+    let expected_first = serde_json::to_value(brands.select(&f.migrated_org)).unwrap();
+    let expected_second = serde_json::to_value(brands.select(&other)).unwrap();
+    let expected_default = serde_json::to_value(&brands.default).unwrap();
+    use crate::service::hosted_auth::{HostedAuth, resource_router};
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Method, Request, StatusCode},
+    };
+    use tower::ServiceExt;
+    let mut store = f.database.open().await;
+    store.1 = f.store.artifacts().clone();
+    store.check_artifacts().await.unwrap();
+    let mut app = HostedAuth::test_app(
+        store,
+        "https://app.example.org",
+        "https://preview.example.org",
+    )
+    .unwrap();
+    std::sync::Arc::get_mut(&mut app).unwrap().brands = Some(std::sync::Arc::new(brands));
+    let router = resource_router(app);
+    let owner = cli(&f.store, "owner").await;
+    let cookie = format!("__Host-scena-session={token}");
+    let request = async |method: Method, path: &str, auth: Option<(&str, &str)>, body: Value| {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", "app.example.org");
+        if let Some((header, value)) = auth {
+            builder = builder.header(header, value);
+        }
+        let body = if body.is_null() {
+            Body::empty()
+        } else {
+            builder = builder.header("content-type", "application/json");
+            Body::from(body.to_string())
+        };
+        router
+            .clone()
+            .oneshot(builder.body(body).unwrap())
+            .await
+            .unwrap()
+    };
+    let bearer = format!("Bearer {owner}");
+    let owner_auth = Some(("authorization", bearer.as_str()));
+    let outsider_auth = Some(("cookie", cookie.as_str()));
+    let first_path = format!("/api/reviews/{}", f.id);
+    let second_path = format!("/api/reviews/{second}");
+    let fallback_path = format!("/api/reviews/{unbranded}");
+    let board_path = format!("/api/boards/{}", board.id);
+    let selected = async |response: axum::response::Response, expected: &Value| {
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+        let value: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap();
+        assert_eq!(&value["brand"], expected);
+        assert!(value.get("organizations").is_none());
+        let serialized = value.to_string();
+        for name in ["Instance identity", "First identity", "Second identity"] {
+            assert_eq!(serialized.contains(name), expected["name"] == name);
+        }
+        value
+    };
+    let no_tenant = async |response: axum::response::Response| {
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(!body.contains("First identity") && !body.contains("Second identity"));
+    };
+    let first = selected(
+        request(Method::GET, &first_path, owner_auth, Value::Null).await,
+        &expected_first,
+    )
+    .await;
+    for (path, expected) in [
+        (&second_path, &expected_second),
+        (&fallback_path, &expected_default),
+        (&board_path, &expected_first),
+    ] {
+        selected(
+            request(Method::GET, path, owner_auth, Value::Null).await,
+            expected,
+        )
+        .await;
+    }
+    let deferred = format!("{second_path}?defer_preview=true");
+    selected(
+        request(Method::GET, &deferred, owner_auth, Value::Null).await,
+        &expected_second,
+    )
+    .await;
+    let saved = request(Method::POST, &board_path, owner_auth,
+        json!({"version":board.version,"put":[{"id":"note","kind":"note","x":0,"y":350,"w":100,"h":100,"text":"Board note"}]})).await;
+    let saved = selected(saved, &expected_first).await;
+    assert_eq!(saved["objects"].as_array().unwrap().len(), 3);
+
+    let publication = request(
+        Method::POST,
+        &format!("{first_path}/access/publication"),
+        owner_auth,
+        json!({"revision":f.rev,"title":first["title"]}),
+    )
+    .await;
+    assert_eq!(publication.status(), 200);
+    let publication: Value =
+        serde_json::from_slice(&to_bytes(publication.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    let url = url::Url::parse(publication["url"].as_str().unwrap()).unwrap();
+    let anonymous = request(Method::GET, url.path(), None, Value::Null).await;
+    assert_eq!(anonymous.status(), 200);
+    no_tenant(anonymous).await;
+
+    // The outsider belongs to the second organization only. Grant the first
+    // review and mixed canvas, then remove both grants through their real APIs.
+    for path in [&first_path, &board_path] {
+        let denied = request(Method::GET, path, outsider_auth, Value::Null).await;
+        assert_eq!(denied.status(), 404);
+        no_tenant(denied).await;
+        assert_eq!(
+            request(Method::GET, path, None, Value::Null).await.status(),
+            401
+        );
+    }
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "outsider", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    boards::grant(
+        &mut tx,
+        &board.id,
+        "outsider",
+        Some(ArtifactRole::Viewer),
+        false,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for (path, expected) in [
+        (&first_path, &expected_first),
+        (&second_path, &expected_second),
+        (&board_path, &expected_first),
+    ] {
+        selected(
+            request(Method::GET, path, outsider_auth, Value::Null).await,
+            expected,
+        )
+        .await;
+    }
+    for path in [
+        "/api/reviews",
+        "/api/boards",
+        "/api/organizations",
+        "/api/auth/session",
+        "/",
+    ] {
+        let response = request(Method::GET, path, outsider_auth, Value::Null).await;
+        assert_eq!(response.status(), 200);
+        no_tenant(response).await;
+    }
+    assert_eq!(
+        request(
+            Method::POST,
+            &format!("{board_path}/access"),
+            owner_auth,
+            json!({"user_id":"outsider","role":null})
+        )
+        .await
+        .status(),
+        204
+    );
+    assert_eq!(
+        request(
+            Method::POST,
+            &format!("{first_path}/access/grants/outsider"),
+            owner_auth,
+            json!({"role":null,"manage_access":false})
+        )
+        .await
+        .status(),
+        204
+    );
+    for path in [&first_path, &board_path] {
+        let denied = request(Method::GET, path, outsider_auth, Value::Null).await;
+        assert_eq!(denied.status(), 404);
+        no_tenant(denied).await;
+        let status = request(
+            Method::GET,
+            &format!("{path}/access/request"),
+            outsider_auth,
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status.status(), 200);
+        no_tenant(status).await;
+    }
+    let p = f
+        .store
+        .hosted_principal(&token, true)
+        .await
+        .unwrap()
+        .unwrap();
+    let logout = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/logout")
+        .header("host", "app.example.org")
+        .header("cookie", &cookie)
+        .header("origin", "https://app.example.org")
+        .header("x-scena-csrf", p.csrf_token().unwrap())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(router.clone().oneshot(logout).await.unwrap().status(), 204);
+    let expired = request(Method::GET, &second_path, outsider_auth, Value::Null).await;
+    assert_eq!(expired.status(), 401);
+    no_tenant(expired).await;
+}
+
+#[tokio::test]
 async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permissions() {
     let f = Fixture::new().await;
     if !matches!(&f.database, Database::Postgres(_)) {

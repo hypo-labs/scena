@@ -286,6 +286,8 @@ struct Board {
     #[serde(skip_serializing_if = "Option::is_none")]
     local_author: Option<bool>,
     presence: Vec<Presence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    brand: Option<crate::brand::Brand>,
 }
 
 async fn list(
@@ -321,7 +323,7 @@ async fn snapshot(
     client: BoardClient,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<Json<Board>> {
+) -> Result<Response> {
     let mut tx = client.read(&app).await?;
     let mut snapshot = db::snapshot(&mut tx, client.0.as_ref(), &id).await?;
     if let Some(role) = client.1 {
@@ -356,7 +358,7 @@ async fn board_response(
     tx: &mut Tx,
     headers: &HeaderMap,
     mut snapshot: db::Snapshot,
-) -> Result<Json<Board>> {
+) -> Result<Response> {
     if client.1.is_some() {
         snapshot.summary.can_delete = false;
     }
@@ -377,12 +379,30 @@ async fn board_response(
     let presence = app
         .visible_presence(tx, id, client.0.as_ref(), Some(&snapshot.objects))
         .await?;
-    Ok(Json(Board {
+    let brand = match &app.mode {
+        Mode::Authenticated(auth) => auth.brands.as_ref().and_then(|brands| {
+            snapshot
+                .organization_id
+                .as_deref()
+                .map(|org| brands.select(org).clone())
+        }),
+        _ => None,
+    };
+    let branded = brand.is_some();
+    let mut response = Json(Board {
+        brand,
         snapshot,
         discussion_access,
         local_author: (matches!(app.mode, Mode::Local(_)) && client.1.is_none()).then_some(manager),
         presence,
-    }))
+    })
+    .into_response();
+    if branded {
+        response
+            .headers_mut()
+            .insert("cache-control", "private, no-store".parse().unwrap());
+    }
+    Ok(response)
 }
 
 async fn mutate(
@@ -391,7 +411,7 @@ async fn mutate(
     Path(id): Path<String>,
     headers: HeaderMap,
     Json(mut input): Json<db::Mutation>,
-) -> Result<Json<Board>> {
+) -> Result<Response> {
     let mut tx = client.write(&app).await?;
     input.agent_allowed = match &app.mode {
         Mode::Authenticated(_) => client

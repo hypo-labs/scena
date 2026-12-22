@@ -27,16 +27,18 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
   const [loadError, setLoadError] = useState(false)
   const [signOutError, setSignOutError] = useState(false)
   const signOutInProgress = useRef(false)
+  const sessionRead = useRef(0)
 
   const reloadSession = useCallback(async (signal?: AbortSignal) => {
+    const read = ++sessionRead.current
     try {
       const fresh = await loadSession(signal)
-      if (signal?.aborted) return
+      if (signal?.aborted || read !== sessionRead.current) return
       if (!fresh.session) clearSubmissionPending()
       setIdentity(fresh)
       setLoadError(false)
     } catch {
-      if (!signal?.aborted) setLoadError(true)
+      if (!signal?.aborted && read === sessionRead.current) setLoadError(true)
     }
   }, [])
 
@@ -58,6 +60,7 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
     setSignOutError(false)
     try {
       await signOut(identity.session)
+      sessionRead.current++
       clearSubmissionPending()
       setIdentity({ providers: identity.providers, session: null })
     } catch (error) {

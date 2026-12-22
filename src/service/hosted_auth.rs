@@ -42,6 +42,7 @@ const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src
 
 pub(crate) struct HostedAuth {
     pub(crate) store: Store,
+    pub(crate) brands: Option<Arc<crate::brand::Brands>>,
     pub(crate) shutdown: tokio::sync::watch::Sender<bool>,
     pub(super) submission_updates: tokio::sync::broadcast::Sender<String>,
     pub(crate) app_origin: String,
@@ -90,6 +91,7 @@ impl HostedAuth {
         let preview_csp = format!("{PREVIEW_CSP}; frame-ancestors {app_origin}").parse()?;
         Ok(Self {
             store,
+            brands: crate::brand::configured().cloned(),
             shutdown: tokio::sync::watch::channel(false).0,
             submission_updates: tokio::sync::broadcast::channel(64).0,
             providers,
@@ -236,10 +238,8 @@ pub async fn serve_authenticated(
         .await
         .with_context(|| format!("binding authenticated listener on {listen}"))?;
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let private = super::hosted_access::router(app.clone())
-        .merge(super::hosted_publication::router(app.clone()));
     let shutdown = app.shutdown.clone();
-    axum::serve(listener, protected_router(app, private))
+    axum::serve(listener, resource_router(app))
         .with_graceful_shutdown(async move {
             tokio::select! {
                 _ = tokio::signal::ctrl_c() => (),
@@ -249,6 +249,12 @@ pub async fn serve_authenticated(
         })
         .await?;
     Ok(())
+}
+
+pub(crate) fn resource_router(app: Arc<HostedAuth>) -> Router {
+    let private = super::hosted_access::router(app.clone())
+        .merge(super::hosted_publication::router(app.clone()));
+    protected_router(app, private)
 }
 
 pub(crate) fn protected_router(app: Arc<HostedAuth>, private: Router) -> Router {
@@ -407,7 +413,14 @@ async fn admission(State(app): State<Arc<HostedAuth>>, request: Request, next: N
     headers
         .entry("referrer-policy")
         .or_insert(HeaderValue::from_static("no-referrer"));
-    headers.insert("cache-control", HeaderValue::from_static("no-store"));
+    // Resource branding may set the stricter private, no-store directive.
+    if headers
+        .get(header::CACHE_CONTROL)
+        .and_then(|value| value.to_str().ok())
+        != Some("private, no-store")
+    {
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
     headers
         .entry("content-security-policy")
         .or_insert_with(|| csp.clone());

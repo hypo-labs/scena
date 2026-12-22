@@ -8,7 +8,7 @@ Visit the [public documentation](https://scena.marcos.id/docs/) for installation
 | [Start your first review](misc/howto-start.md) | Agent prompts, wizard choices, and headless commands for local, shared, and hosted reviews. |
 | [Local review guide](misc/howto-local-review.md) | Profiles, artifact constraints, thread references, and portability checks. |
 | [Canvas guide](misc/howto-canvas.md) | Compare HTML artifacts, draw on previews and share a board with people and agents. |
-| [Brand a Scena instance](misc/howto-brand.md) | Instance name, PNG mark, light and dark action colors, and startup validation. |
+| [Brand a Scena instance](misc/howto-brand.md) | Instance and organization brands, PNG marks, action colors, and startup validation. |
 | [Deploy Scena](misc/howto-self-host.md) | Choose a host, generate configuration, and check the deployment. |
 | [Hosted review guide](misc/howto-hosted-review.md) | Private-IP setup, two ports, persistent storage, and remote publishing. |
 | [Authenticated hosting](misc/howto-authenticated-hosting.md) | Compose, HTTPS, Google and generic OIDC, bootstrap, access, and recovery. |

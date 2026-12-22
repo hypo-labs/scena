@@ -88,10 +88,55 @@ docker compose up -d scena
 On authenticated hosting, check the sign-in page in both color modes.
 The OIDC provider keeps its own name and sign-in page.
 
-All served reviews, canvases, shared links, and access pages use the instance
-brand. Scena rejects an invalid configuration during startup. The process
-keeps the validated values in memory, so editing the file takes effect on
-its next start.
+## Brand an organization
+
+On an authenticated server, a studio can give each client its own brand.
+Use a signed-in CLI session to find the organization's stable ID.
+
+```sh
+scena org list
+```
+
+Add an `organizations` object alongside `default`. Replace the example UUID
+with the organization's ID from the command output.
+
+```json
+{
+  "version": 1,
+  "default": {
+    "name": "North Studio",
+    "light": { "action": "#164778", "onAction": "#ffffff" },
+    "dark": { "action": "#a4d6ff", "onAction": "#102135" }
+  },
+  "organizations": {
+    "4f8b362d-89a1-4bf7-b14e-bba91f4b3dcd": {
+      "name": "Cedar Studio",
+      "light": { "action": "#245c35", "onAction": "#ffffff" },
+      "dark": { "action": "#a4e5b5", "onAction": "#102135" }
+    }
+  }
+}
+```
+
+Each organization entry defines its own name, optional PNG mark, and both
+color pairs. The same validation and file limits apply. A missing entry uses
+`default`. Sign-in, the catalog, access requests, anonymous publications,
+and private or local sharing also use the instance brand.
+
+The organization that owns a review determines its brand, even when a
+reviewer from another organization receives a direct grant. When the same
+review appears on a canvas, the canvas's organization determines the outer
+interface colors and identity throughout editing and presentation.
+
+Validate the complete file with `scena brand check` and restart the server.
+Open a review and a canvas from each organization with an authorized account.
+Then try a direct grant to an account from another organization. Compare the
+name, favicon, and action colors in both modes. Revoke the grant and check the
+access screen, then sign out and check the sign-in page.
+
+Scena keeps the validated configuration in memory. Changes take effect on
+the next server start, and an invalid file prevents startup. The configuration
+requires no database migration or web rebuild.
 
 ## Restore the default appearance
 

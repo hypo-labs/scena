@@ -9,7 +9,7 @@ import { Menu } from '@base-ui/react/menu'
 import type { HostedAccount } from '../access/hosted-app'
 import { buttonClass } from './review-controls'
 import { menuItem, menuPopup } from './menu'
-import { brandName, instanceBrand } from './brand'
+import { useBrand } from './brand'
 
 type Theme = 'light' | 'dark'
 type Preference = Theme | 'system'
@@ -86,15 +86,19 @@ export function ThemeMenu() {
 
 export function BrandSymbol({ decorative = false }: { decorative?: boolean }) {
   const { theme } = useReviewTheme()
+  const brand = useBrand()
+  const brandName = brand?.name ?? 'Scena'
   const alt = decorative ? '' : brandName
-  if (instanceBrand && !instanceBrand.mark) return <span className="brand-symbol brand-monogram" role={decorative ? undefined : 'img'}
-    aria-hidden={decorative || undefined} aria-label={alt || undefined}>{instanceBrand.monogram}</span>
-  return <img className={instanceBrand ? 'brand-symbol' : undefined} src={instanceBrand?.mark ?? (theme === 'dark' ? darkSymbol : lightSymbol)} width={26} height={22} alt={alt} />
+  if (brand && !brand.mark) return <span className="brand-symbol brand-monogram" role={decorative ? undefined : 'img'}
+    aria-hidden={decorative || undefined} aria-label={alt || undefined}>{brand.monogram}</span>
+  return <img className={brand ? 'brand-symbol' : undefined} src={brand?.mark ?? (theme === 'dark' ? darkSymbol : lightSymbol)} width={26} height={22} alt={alt} />
 }
 
 export function BrandLockup() {
   const { theme } = useReviewTheme()
-  if (instanceBrand) return <span role="img" aria-label={brandName} className="brand-lockup custom-brand-lockup">
+  const brand = useBrand()
+  const brandName = brand?.name ?? 'Scena'
+  if (brand) return <span role="img" aria-label={brandName} className="brand-lockup custom-brand-lockup">
     <BrandSymbol decorative /><span aria-hidden="true">{brandName}</span>
   </span>
   return <span role="img" aria-label="Scena" className="brand-lockup inline-block">
@@ -129,6 +133,7 @@ function AccountMenu({ account }: { account: HostedAccount }) {
 export function CatalogHeader({ account, children }: {
   account?: HostedAccount, children?: ReactNode,
 }) {
+  const brandName = useBrand()?.name ?? 'Scena'
   return <header className="brand-bar flex shrink-0 items-center justify-between">
     <a href="/" aria-label={brandName + ' · All artifacts'} className="grid size-11 place-items-center rounded-control">
       <BrandSymbol />

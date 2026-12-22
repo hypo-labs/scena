@@ -228,7 +228,7 @@ async fn snapshot(
     } else {
         guarded(&app, &p, &id, Action::View).await?
     };
-    let result = db::snapshot(
+    let mut result = db::snapshot(
         &mut tx,
         &p,
         &id,
@@ -237,7 +237,23 @@ async fn snapshot(
         query.defer_preview,
     )
     .await?;
+    if let Some(brands) = &app.brands {
+        // The owning organization belongs to this authorized read, including direct grants.
+        let organization: String =
+            sqlx::query_scalar("SELECT org_id FROM artifact_access WHERE review=$1")
+                .bind(&id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(StoreError::from)?;
+        result["brand"] =
+            serde_json::to_value(brands.select(&organization)).map_err(StoreError::from)?;
+    }
     let mut response = Json(result).into_response();
+    if app.brands.is_some() {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, "private, no-store".parse().unwrap());
+    }
     if !query.defer_preview {
         use crate::store::submissions::Caller;
         match Store::submission_scope(&mut tx, &id, Caller::Account(&p)).await {

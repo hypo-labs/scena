@@ -448,7 +448,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     } = &command
     {
         let brand = brand::load(file)?;
-        println!("Brand OK: {}", brand.name());
+        println!("Brand OK: {}", brand.default.name());
         return Ok(());
     }
     if let Operation::Serve {

@@ -162,7 +162,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         if ([401, 403, 404].includes(response.status)) {
           if (!signal.aborted) {
             publishParticipants([])
-            revalidate()
+            revalidate(true)
           }
           return
         }
@@ -211,8 +211,9 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     }
 
     async function snapshot() {
+      checkAccess = false
       const response = await fetch(api, { headers: { ...boardReviewHeaders(id), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(boardTimeout)]) })
-      if (signal.aborted) return
+      if (signal.aborted || checkAccess) return
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         deny(response.status)
         return
@@ -220,7 +221,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       if (!response.ok) throw Error('Board unavailable')
       const next: unknown = await response.json()
       if (!validBoard(next) || next.id !== id) throw Error('Board unavailable')
-      if (signal.aborted) return
+      if (signal.aborted || checkAccess) return
       const initial = !base.current
       if (!capture && next.role === 'viewer') {
         drafts.clear()
@@ -268,10 +269,9 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       let delay = connected() ? connectedPollDelay : pollDelay
       try {
         if (!base.current || !queue.current.length || checkAccess) {
-          checkAccess = false
           await snapshot()
         }
-        for (let patch = queue.current[0]; patch && base.current; patch = queue.current[0]) {
+        for (let patch = queue.current[0]; patch && base.current && !signal.aborted && !checkAccess; patch = queue.current[0]) {
           const current = base.current
           const objects = new Map(current.objects.map(object => [object.id, object]))
           const rebased = patch.changes.map(change => {
@@ -301,6 +301,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
             put: applicable.flatMap(change => change.after ? [change.after] : []),
             remove: applicable.flatMap(change => change.after ? [] : [change.id]),
           }, signal)
+          if (signal.aborted || checkAccess) return
           if (response.status === 409) {
             await snapshot()
             continue
@@ -325,6 +326,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
           if (!response.ok) throw Error('Board write failed')
           const next: unknown = await response.json()
           if (!validBoard(next) || next.id !== id) throw Error('Board unavailable')
+          if (signal.aborted || checkAccess) return
           drafts.finish(patch.changes)
           queue.current.shift()
           base.current = reuseObjects(base.current, next)
@@ -347,8 +349,13 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       void sync()
       schedulePresence()
     }
-    function revalidate() {
+    function revalidate(revoked = false) {
+      if (signal.aborted) return
       checkAccess = true
+      if (revoked && base.current?.brand) {
+        base.current = { ...base.current, brand: undefined }
+        publish()
+      }
       accessChanged()
       void sync()
     }
@@ -361,7 +368,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         revalidate()
         schedulePresence()
       })
-      source.addEventListener('revoked', revalidate)
+      source.addEventListener('revoked', () => revalidate(true))
       source.onerror = reconnect
     }
     window.addEventListener('online', reconnect)

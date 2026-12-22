@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { authenticated, hostedWrite, validCapabilities, validRole } from '../access/hosted-api'
+import { validBrand } from '../ui/brand'
+import type { Brand } from '../ui/brand'
 import { authorHeaders } from '../author-key'
 import type { Capabilities, Role, Session } from '../access/hosted-api'
 import { isRecord, validTarget } from '../preview/preview-protocol'
@@ -44,6 +46,7 @@ export type Snapshot = {
   source_status: 'available' | 'invalid' | 'unavailable'
   threads: Thread[]
   title?: string
+  brand?: Brand
   role?: Role
   capabilities?: Capabilities
   local_write?: boolean
@@ -107,6 +110,7 @@ function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { t
     (value.source_status === 'available' || value.source_status === 'invalid' || value.source_status === 'unavailable') &&
     (typeof value.title === 'string' || (!authenticated && value.title === undefined)) &&
     (!authenticated || (validRole(value.role) && validCapabilities(value.capabilities))) &&
+    validBrand(value.brand) &&
     (value.local_write === undefined || typeof value.local_write === 'boolean') &&
     Array.isArray(value.threads) && value.threads.every(validThread)
 }
@@ -134,6 +138,7 @@ export function clearSubmissionPending() {
   try { sessionStorage.removeItem(submissionPendingKey) } catch {}
 }
 const standalone = /^\/reviews\/[a-f0-9-]{36}$/.test(location.pathname)
+const standaloneReviewId = standalone ? location.pathname.slice('/reviews/'.length) : undefined
 if (standalone && !guest && !authenticated) {
   const fragment = location.hash.slice(1)
   if ((mode === 'hosted' || mode === 'tailnet') && fragment.startsWith('submit=') && secret.test(fragment.slice(7))) {
@@ -275,13 +280,13 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     }
     let response = await request()
     if (guest && response.status === 401 && discardGuestSession()) response = await request()
+    if (signal.aborted || read < appliedRead.current) return
     if (guest && (response.status === 401 || response.status === 403 || response.status === 428)) {
       version.current = undefined
       setReview(undefined)
       setAccess(response.status === 428 ? 'pin' : 'denied')
       return
     }
-    if (read < appliedRead.current) return
     if (response.status === 404 || ((session || boardHeaders) && (response.status === 401 || response.status === 403))) {
       clearAccess(response.status === 401 ? 'signed-out' : heldAccess.current ? 'revoked' : 'denied')
       if (!session && !boardHeaders) setConnection('Review unavailable')
@@ -292,8 +297,8 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       setConnection('')
       return
     }
-    const snapshot = parseSnapshot(await response.json(), reviewId)
-    if (read < appliedRead.current) return
+    const snapshot = parseSnapshot(await response.json(), reviewId ?? standaloneReviewId)
+    if (signal.aborted || read < appliedRead.current) return
     if (standalone && authority && snapshot.local_write === false) {
       authority = null
       sessionStorage.removeItem(api)
@@ -314,7 +319,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
     return snapshot
   }, [session, clearAccess, snapshotApi, reviewId, boardHeaders, boardReads, boardReadKey])
 
-  useEffect(() => () => { inFlight.current.abort() }, [])
+  useLayoutEffect(() => () => { inFlight.current.abort() }, [])
 
   useEffect(() => {
     if (!boardReads || !boardReadKey || !boardHeaders) return
@@ -400,6 +405,7 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
       }
     }
     function revalidate() {
+      if (stopped || inFlight.current.signal.aborted) return
       appliedRead.current = ++lastRead.current
       void sync()
     }
@@ -417,14 +423,13 @@ export function useReview(onObserve: (data: unknown) => void, session?: Session,
           reconnect = window.setTimeout(() => { events = connect() }, 3000)
         }
       }
-      if (session) source.addEventListener('access', sync)
+      if (session) source.addEventListener('access', revalidate)
       source.addEventListener('revoked', () => {
-        if (session) revalidate()
-        else {
-          clearAccess('revoked')
-          setConnection('Review unavailable')
-          source.close()
-        }
+        if (stopped || inFlight.current.signal.aborted) return
+        clearAccess('revoked')
+        source.close()
+        if (session) void refresh().catch(() => setConnection('Review unavailable'))
+        else setConnection('Review unavailable')
       })
       return source
     }
