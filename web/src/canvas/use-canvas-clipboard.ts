@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { requestId } from '../request-id'
-import { lineVertices, visibleBounds, worldBounds } from './geometry'
+import { lineBend, lineVertices, visibleBounds, worldBounds } from './geometry'
 import type { CanvasObject, Point } from './model'
 import { shared } from './share'
 import { containerId, deletionChanges, placeInFrame, removesLastPlacement, remapGroupPaths } from './structure'
@@ -44,7 +44,7 @@ function collect(selection: string[], objects: Map<string, CanvasObject>, remove
       : object.points
     return { ...object, x: parentCopied ? object.x : bounds.x, y: parentCopied ? object.y : bounds.y,
       kind: object.kind === 'connection' && (!from || !to) ? 'arrow' as const : object.kind,
-      anchor, frame, from, to, from_port: from ? object.from_port : undefined, to_port: to ? object.to_port : undefined, points, angle: detached ? undefined : object.angle, flip_x: detached ? undefined : object.flip_x,
+      anchor, frame, from, to, from_port: from ? object.from_port : undefined, to_port: to ? object.to_port : undefined, points, bend: detached ? lineBend(object) || undefined : object.bend, angle: detached ? undefined : object.angle, flip_x: detached ? undefined : object.flip_x,
       flip_y: detached ? undefined : object.flip_y, revision: anchor || from ? object.revision : undefined }
   })
 }

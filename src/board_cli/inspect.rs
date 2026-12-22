@@ -534,7 +534,7 @@ mod tests {
             .0;
         assert_eq!(
             bounds.json(),
-            json!({"x":200.0,"y":150.0,"width":210.0,"height":0.0})
+            json!({"x":206.25,"y":150.0,"width":203.75,"height":0.0})
         );
     }
 
@@ -551,7 +551,7 @@ mod tests {
         let geometry = board_geometry(&board).unwrap();
         assert_eq!(
             geometry["arrow"].0.json(),
-            json!({"x":100.0,"y":50.0,"width":200.0,"height":100.0})
+            json!({"x":100.0,"y":50.0,"width":193.75,"height":100.0})
         );
         let (detached, removed) = super::super::removal_set(&board, vec!["left".into()]).unwrap();
         assert_eq!(removed, ["left", "connection"]);

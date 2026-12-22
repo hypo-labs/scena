@@ -1,5 +1,5 @@
 import { requestId } from '../request-id'
-import { boundsOfPoints, dependentIds, intersects, lineVertices, visibleBounds, worldBounds } from './geometry'
+import { boundsOfPoints, dependentIds, intersects, lineBend, lineVertices, visibleBounds, worldBounds } from './geometry'
 import type { Bounds, CanvasObject, Point } from './model'
 
 type Objects = Map<string, CanvasObject>
@@ -342,7 +342,7 @@ export function deletionChanges(ids: string[], objects: Objects) {
     const points = lineVertices(object, world, objects)
     const bounds = boundsOfPoints(points)
     return [{ ...object, ...bounds, x: bounds.x - (world.x - object.x), y: bounds.y - (world.y - object.y),
-      angle: undefined, flip_x: undefined, flip_y: undefined, from, to,
+      angle: undefined, flip_x: undefined, flip_y: undefined, bend: lineBend(object) || undefined, from, to,
       from_port: from ? object.from_port : undefined, to_port: to ? object.to_port : undefined,
       points: points.map(point => [point.x - bounds.x, point.y - bounds.y] as [number, number]) }]
   })

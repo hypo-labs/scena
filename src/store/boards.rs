@@ -145,6 +145,8 @@ pub(crate) struct Object {
     #[serde(skip_serializing_if = "Option::is_none")]
     fixed_segments: Option<Vec<usize>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    bend: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     filled: Option<bool>,
@@ -545,6 +547,9 @@ impl Object {
             })
             && (transformable || self.flip_x.is_none() && self.flip_y.is_none())
             && (self.closed.is_none() || matches!(self.kind, Kind::Line | Kind::Draw))
+            && self.bend.is_none_or(|bend| {
+                matches!(self.kind, Kind::Arrow | Kind::Connection) && coordinate(bend)
+            })
             && self.fixed_segments.as_ref().is_none_or(|segments| {
                 let mut seen = HashSet::new();
                 edge && !segments.is_empty()

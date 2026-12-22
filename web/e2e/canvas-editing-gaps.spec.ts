@@ -17,7 +17,7 @@ test('snaps to the first equally close guide at the zoom threshold for moves and
   const move = { ...pointer, kind: 'move' as const, objects: [object], target: object.id }
   const resize = { ...pointer, kind: 'resize' as const, object, direction: 'se' }
   const settings = { grid: false, gridSize: 8, snap: false, snapSize: 8, align: true, midpoints: false,
-    equalGaps: false, binding: false, selection: 'overlap', wheel: 'zoom', keymap: 'scena' } as const
+    equalGaps: false, docking: false, binding: false, selection: 'overlap', wheel: 'zoom', keymap: 'scena' } as const
   const a = shape('a', 98.25, 102.25, 40, 40)
   const b = shape('b', 102.25, 98.25, 40, 40)
   for (const active of [move, resize]) {

@@ -47,6 +47,7 @@ export type CanvasObject = Bounds & {
   created_at?: number
   points?: [number, number][]
   fixed_segments?: number[]
+  bend?: number
   color?: string
   filled?: boolean
   dashed?: boolean
@@ -216,6 +217,7 @@ function validAppearance(value: Record<string, unknown>) {
     (value.to_port === undefined || typeof value.to === 'string' && pair(value.to_port) && value.to_port.every(item => range(item, 0, 1))) &&
     (value.layer === undefined || integer(value.layer, -0x80000000, 0x7fffffff)) &&
     (value.closed === undefined || value.kind === 'line' || value.kind === 'draw') &&
+    (value.bend === undefined || ['arrow', 'connection'].includes(String(value.kind)) && finite(value.bend)) &&
     (value.fixed_segments === undefined || ['line', 'arrow', 'connection'].includes(String(value.kind)) &&
       Array.isArray(value.fixed_segments) && value.fixed_segments.length > 0 && Array.isArray(value.points) &&
       value.fixed_segments.every((index: unknown) => integer(index, 1, (value.points as unknown[]).length - 3)) &&

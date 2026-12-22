@@ -60,7 +60,7 @@ export function resizeSelection(items: CanvasObject[], bounds: Bounds, direction
   return items.map(object => {
     const before = worldBounds(object, objects)
     return { ...object, x: object.x + (before.x - pivot.x) * (sx - 1), y: object.y + (before.y - pivot.y) * (sy - 1),
-      w: object.w * sx, h: object.h * sy,
+      w: object.w * sx, h: object.h * sy, bend: object.bend && object.bend * Math.sqrt(sx * sy),
       points: object.points?.map(([x, y]) => [x * sx, y * sy] as [number, number]) }
   })
 }
