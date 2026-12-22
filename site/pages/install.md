@@ -46,6 +46,10 @@ Run `scena` to open Home in your browser and find your local work. Run
 `scena new "Product review"` to create and open a canvas. With no name, the
 canvas is called **Untitled canvas**.
 
+Once you open Home, you can create canvases, edit, and comment in other tabs
+of the same browser profile. If you restart the local service or switch
+browser profiles, run `scena` again.
+
 To add Scena to your desktop application menu, run `scena shortcut` after
 installing the binary. The shortcut invokes the installed CLI and opens Home.
 On Linux it installs `scena.desktop` in `$XDG_DATA_HOME/applications`

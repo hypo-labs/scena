@@ -18,9 +18,11 @@ The binary serves the compiled Vite assets and adds the bridge to accepted HTML 
 ## Local Home access
 
 The private Home launcher verifies the local listener and delivers a separate
-catalog capability in the URL fragment. The tab removes the fragment and keeps
-the capability in session storage. On navigation it exchanges that capability
-for the existing author key of one review or canvas. The exchange requires
+catalog capability in the URL fragment. The tab removes the fragment and validates
+the key with the local service before saving it in local storage. Tabs in the
+same browser profile and origin reuse the key. Home validates it on each load.
+Review and canvas pages exchange it for a resource key in session storage.
+Direct resource links never grant Home access. The exchange requires
 the local origin and a valid Home capability. A resource key cannot perform
 this exchange. Shared listeners do not expose the exchange endpoint.
 Restarting the local owner invalidates its previous capabilities.

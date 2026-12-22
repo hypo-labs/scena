@@ -56,15 +56,26 @@ pub(super) async fn import(
     }
 }
 
+fn valid_home(app: &Service, headers: &HeaderMap) -> bool {
+    same_origin(app, headers)
+        && headers.get_all(header::AUTHORIZATION).iter().count() == 1
+        && can_write(app, "home", headers)
+}
+
+pub(super) async fn validate(State(app): State<App>, headers: HeaderMap) -> StatusCode {
+    if valid_home(&app, &headers) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::FORBIDDEN
+    }
+}
+
 pub(super) async fn access(
     State(app): State<App>,
     Path((kind, id)): Path<(String, Uuid)>,
     headers: HeaderMap,
 ) -> Result<String, StoreError> {
-    if !same_origin(&app, &headers)
-        || headers.get_all(header::AUTHORIZATION).iter().count() != 1
-        || !can_write(&app, "home", &headers)
-    {
+    if !valid_home(&app, &headers) {
         return Err(StoreError::Forbidden);
     }
     let id = id.to_string();

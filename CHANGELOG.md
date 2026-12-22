@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.16.1
+
+Open local Home once with `scena`. You can now close that tab and still create canvases, edit, and comment in other tabs of the same browser profile. Run `scena` again after restarting the local service.
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.16.1.webp" aria-label="Create a canvas in a new tab">
+  <source src="/assets/releases/v0.16.1.webm" type="video/webm">
+  <source src="/assets/releases/v0.16.1.mp4" type="video/mp4">
+</video>
+
+[Watch the demo · Create a canvas in a new tab](https://scena.hypolabs.co/assets/releases/v0.16.1.mp4).
+
+Run `scena update` to install the fix.
+
+**Self-hosting.** This fix only affects local use. If you upgrade to `ghcr.io/hypo-labs/scena:v0.16.1`, follow your usual backup procedure. No configuration changes or migrations are required.
+
 ## v0.16.0
 
 Run `scena` to open **Home** in your browser. Find a local review, create a canvas, or run `scena new "Product review"` to start drawing right away. Run `scena shortcut` to add Home to your desktop applications. If you opened a read-only local catalog, run `scena home` to regain author access. [Open Scena](https://scena.hypolabs.co/docs/install/#open-scena)

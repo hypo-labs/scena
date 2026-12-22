@@ -3205,7 +3205,7 @@ test('form submission distinguishes blank, whitespace and control characters', a
   } finally { review.dispose() }
 })
 
-test('private home opens author sessions without changing bare links in other tabs', async ({ page, context }) => {
+test('private Home authorizes new tabs only in the same browser profile', async ({ page, context, browser }) => {
   const review = openReview(fixture)
   try {
     const home = JSON.parse(review.cli('home', '--no-browser', '--json'))
@@ -3218,8 +3218,19 @@ test('private home opens author sessions without changing bare links in other ta
     const reader = await context.newPage()
     await reader.goto(page.url())
     await prepareControls(reader)
-    await expect(reader.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+    await expect(reader.getByRole('button', { name: 'Pick element', exact: true })).toBeEnabled()
+    await reader.goto(home.home_url)
+    await expect(reader.getByRole('button', { name: 'New canvas' })).toBeEnabled()
     await reader.close()
+    const outsider = await browser.newPage()
+    try {
+      await outsider.goto(page.url())
+      await prepareControls(outsider)
+      await expect(outsider.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+      await outsider.goto(home.home_url + '#' + '0'.repeat(64))
+      await expect(outsider.getByText(/Open Scena Home from the desktop/)).toBeVisible()
+      expect(await outsider.evaluate(() => localStorage.getItem('scena/local-home'))).toBeNull()
+    } finally { await outsider.close() }
     await page.goto(home.home_url)
     const grant = page.waitForResponse(response => response.url().includes('/api/home/boards/'))
     await page.getByRole('button', { name: 'New canvas' }).click()
@@ -3267,7 +3278,7 @@ test('local catalog management requires the private Home launcher', async ({ pag
       await reader.goto(page.url())
       await expect(reader.getByRole('heading', { name: 'Untitled canvas' })).toBeVisible()
       await expect(reader.getByRole('button', { name: 'Freehand', exact: true })).toBeEnabled()
-      await expect(reader.getByRole('button', { name: 'Canvas options' })).toHaveCount(0)
+      await expect(reader.getByRole('button', { name: 'Canvas options' })).toBeVisible()
     } finally {
       await reader.close()
     }

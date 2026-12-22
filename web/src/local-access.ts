@@ -12,8 +12,15 @@ function readKey(key: string): string | null {
   }
 }
 
+// Only expose a Home key after the local service accepts it for this page.
+let validatedHome: string | null = null
+
+export function acceptHome(key: string) {
+  validatedHome = key
+}
+
 export function homeHeaders(): Record<string, string> {
-  const token = readKey(homeKey)
+  const token = validatedHome
   return token ? { Authorization: 'Bearer ' + token } : {}
 }
 

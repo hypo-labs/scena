@@ -106,6 +106,10 @@ fn home_exchanges_only_its_private_key_for_existing_scoped_keys() {
     let (head, scoped) = exchange(&target, &headers);
     assert!(head.contains("200 OK"), "{head}");
     assert_ne!(scoped, key);
+    assert!(exchange("/api/home", &headers).0.contains("204 No Content"));
+    for invalid in [&auth, &origin, &headers.replace(&key, &scoped)] {
+        assert!(exchange("/api/home", invalid).0.contains("403 Forbidden"));
+    }
     let review = |token: &str| -> Value {
         serde_json::from_str(
             &request(
