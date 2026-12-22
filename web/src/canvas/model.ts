@@ -1,5 +1,5 @@
-import { validBrand } from '../ui/brand'
-import type { Brand } from '../ui/brand'
+import { validBrand } from '../ui/brand-model'
+import type { Brand } from '../ui/brand-model'
 import { validRole } from '../access/roles'
 import type { Role } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'

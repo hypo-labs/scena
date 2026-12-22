@@ -3,7 +3,7 @@ import type { Page, Route } from '@playwright/test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Brand } from '../src/ui/brand'
+import type { Brand } from '../src/ui/brand-model'
 import { withBoard } from './canvas-fixture'
 
 const instance = { name: 'Instance Studio', light: { action: '#164778', onAction: '#ffffff' }, dark: { action: '#a4d6ff', onAction: '#102135' } }
