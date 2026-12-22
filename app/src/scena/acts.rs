@@ -16,6 +16,11 @@ use super::{Cli, Place, Subject};
 /// Around what a frame holds, and between things that are placed for the agent.
 const INSIDE: f64 = 40.;
 const BETWEEN: f64 = 180.;
+/// Between two things stacked in a frame: room for an arrow from one to the other and its
+/// label.
+const STACKED: f64 = 72.;
+/// Over a frame, for its name.
+const NAME: f64 = 60.;
 /// How an arrow is routed. A Scena older than the app does not know it.
 const STYLE: &str = "style";
 const NO_CANVAS: &str = "no canvas is open: make one first";
@@ -154,7 +159,7 @@ impl Board {
             .filter(|(_, object)| object.get("frame").and_then(Value::as_str) == Some(frame))
             .filter_map(|(id, _)| self.bounds(id));
         let under = held
-            .map(|[_, top, _, tall]| top + tall + INSIDE)
+            .map(|[_, top, _, tall]| top + tall + STACKED)
             .fold(y + INSIDE, f64::max);
         Some(([x + INSIDE, under, w - 2. * INSIDE], under - y))
     }
@@ -171,7 +176,16 @@ impl Board {
             (right.max(x + w), top.min(y))
         });
         if right == f64::MIN {
-            [0., 0.]
+            // The first thing goes under a title, wherever the agent put that, with room for
+            // the name of a frame.
+            let titles = self
+                .objects
+                .iter()
+                .filter(|(_, object)| object["kind"] == "text");
+            let under = titles
+                .filter_map(|(id, _)| self.bounds(id))
+                .map(|[_, y, _, tall]| y + tall + NAME);
+            [0., under.fold(0., f64::max)]
         } else {
             [right + BETWEEN, top]
         }
@@ -447,9 +461,9 @@ impl Acts {
                     let corner =
                         |least: [f64; 2], [x, y, ..]: [f64; 4]| [least[0].min(x), least[1].min(y)];
                     let [x, y] = all.fold([f64::MAX; 2], corner);
-                    [x, y - h - 60.]
+                    [x, y - h - NAME]
                 }
-                (_, false) => [0., -h - 60.],
+                (_, false) => [0., -h - NAME],
                 _ => at(&line)?,
             };
             let mut step = self.add("text", "text", spot, [w, h], Some(words), &line)?;
@@ -1043,11 +1057,49 @@ mod tests {
             };
             assert_eq!(frames.iter().filter(|frame| holds(frame)).count(), 1);
         }
+        // Two stacked boxes leave room for an arrow between them and its label.
+        let mut tops: Vec<f64> = boxes.iter().filter(|b| b[0] < 280.).map(|b| b[1]).collect();
+        tops.sort_by(f64::total_cmp);
+        assert!(tops[1] - tops[0] >= 80. + STACKED);
         assert!(
             why(&mut acts, r#"{"box":"x","in":"web"}"#)
                 .await
                 .contains("name of a frame")
         );
+    }
+
+    #[tokio::test]
+    async fn a_title_is_never_under_what_comes_after_it() {
+        let apart = |a: [f64; 4], b: [f64; 4]| a[1] + a[3] + NAME <= b[1];
+        // Whether the app chose the place of the title or the agent did.
+        for title in [
+            r#"{"text":"Photo sharing app","size":28}"#,
+            r#"{"text":"Photo sharing app","size":28,"x":0,"y":0}"#,
+        ] {
+            let folder = tempfile::tempdir().unwrap();
+            let mut names = Names::default();
+            names.turn_to(&canvas(Place::Local));
+            let mut acts = acts(folder.path(), names);
+            acts.board = Some(Board::default());
+            for line in [
+                title,
+                r#"{"frame":"Clients","id":"c"}"#,
+                r#"{"frame":"Backend"}"#,
+            ] {
+                drawn(&mut acts, line).await;
+            }
+            let board = acts.board.as_ref().unwrap();
+            let of = |kind: &str| -> Vec<[f64; 4]> {
+                let all = board.objects.iter().filter(|(_, o)| o["kind"] == kind);
+                all.filter_map(|(id, _)| board.bounds(id)).collect()
+            };
+            let (title, frames) = (of("text")[0], of("frame"));
+            assert!(
+                frames.iter().all(|frame| apart(title, *frame)),
+                "{title:?} {frames:?}"
+            );
+            assert_eq!(frames[0][1], frames[1][1]);
+        }
     }
 
     #[test]
