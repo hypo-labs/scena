@@ -126,6 +126,14 @@ fn comment(from: Option<&str>, text: &str) -> Comment {
 
 /// The app's window, drawn and not shown, with its data in `folder`.
 fn open(folder: &Path) -> (HeadlessAppContext, AnyWindowHandle, Entity<Shell>) {
+    open_sized(folder, 1280., 820.)
+}
+
+fn open_sized(
+    folder: &Path,
+    wide: f32,
+    tall: f32,
+) -> (HeadlessAppContext, AnyWindowHandle, Entity<Shell>) {
     let shelf = Shelf::open(folder).unwrap();
     let mut cx = HeadlessAppContext::with_platform(
         Arc::new(gpui_platform_apple::AppleTextSystem::new()),
@@ -141,7 +149,7 @@ fn open(folder: &Path) -> (HeadlessAppContext, AnyWindowHandle, Entity<Shell>) {
     let made: Rc<RefCell<Option<Entity<Shell>>>> = Rc::default();
     let (keep, data) = (made.clone(), folder.to_path_buf());
     let window = cx
-        .open_window(size(px(1280.), px(820.)), move |window, cx| {
+        .open_window(size(px(wide), px(tall)), move |window, cx| {
             let shell = cx.new(|cx| Shell::new(data, shelf, window, cx));
             *keep.borrow_mut() = Some(shell.clone());
             cx.new(|cx| Root::new(shell, window, cx))
@@ -779,5 +787,187 @@ fn film_the_window() {
         (shell.zen, shell.whisper) = (false, false)
     });
     shoot(&mut cx, 45);
+    std::fs::write(folder.join("marks.tsv"), marks.borrow().join("\n")).unwrap();
+}
+
+/// Films the conversation of real turns: a real agent, a real canvas in a Scena of its own.
+/// The page is not drawn here, so another program films it meanwhile, and each frame is named
+/// by the clock for the two to be put together. A file `fit-<n>` tells that program when the
+/// app would bring a first drawing into view.
+///
+/// SCENA_FILM=<folder> SCENA_FILM_CANVAS=<id> SCENA_PROFILE=… SCENA_APP_CLI=… \
+///   cargo test film_real_turns -- --ignored
+#[test]
+#[ignore = "asks a real agent"]
+fn film_real_turns() {
+    let _alone = alone();
+    let folder = std::path::PathBuf::from(std::env::var_os("SCENA_FILM").expect("SCENA_FILM"));
+    let canvas: Uuid = std::env::var("SCENA_FILM_CANVAS").unwrap().parse().unwrap();
+    let canvas = Subject {
+        place: Place::Local,
+        kind: Kind::Canvas,
+        id: canvas,
+    };
+    crate::agent::start_runtime().unwrap();
+    let kept = tempfile::tempdir().unwrap();
+    let (mut cx, window, shell) = open_sized(kept.path(), 1440., 900.);
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    };
+    let marks: RefCell<Vec<String>> = RefCell::default();
+    let mark = |says: &str| marks.borrow_mut().push(format!("{}\t{says}", now()));
+    // Fifteen pictures a second, as the clock runs.
+    let shoot = |cx: &mut HeadlessAppContext| {
+        let began = std::time::Instant::now();
+        for _ in 0..2 {
+            cx.background_executor()
+                .advance_clock(std::time::Duration::from_millis(33));
+            cx.run_until_parked();
+            cx.update_window(window, |_, window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        let image = cx.capture_screenshot(window).unwrap();
+        image
+            .save(folder.join(format!("app-{}.png", now())))
+            .unwrap();
+        let left = std::time::Duration::from_millis(66).saturating_sub(began.elapsed());
+        std::thread::sleep(left);
+    };
+    let act = |cx: &mut HeadlessAppContext, act: &dyn Fn(&mut Shell, &mut Context<Shell>)| {
+        cx.update_window(window, |_, _, cx| {
+            shell.update(cx, |shell, cx| {
+                act(shell, cx);
+                cx.notify();
+            });
+        })
+        .unwrap();
+    };
+    let read = |cx: &mut HeadlessAppContext| {
+        cx.update(|cx| {
+            let shell = shell.read(cx);
+            let talks = shell.talks.read(cx);
+            let talk = talks.talk();
+            (
+                talk.is_some_and(|talk| talk.at_work()),
+                talk.map_or(0, |talk| talk.done),
+                talk.and_then(|talk| talk.asking.clone()),
+            )
+        })
+    };
+    let say = |cx: &mut HeadlessAppContext, words: &str| {
+        let words = words.to_string();
+        act(cx, &move |shell, cx| {
+            let message = Message {
+                words: words.clone(),
+                pictures: vec![],
+                comment: None,
+            };
+            assert!(shell.talks.update(cx, |talks, cx| talks.say(message, cx)));
+        });
+    };
+    // Until the agent rests, and a little longer for the eye.
+    let fits = RefCell::new(0usize);
+    let wait = |cx: &mut HeadlessAppContext, fit: bool| {
+        let began = std::time::Instant::now();
+        let mut fitted = !fit;
+        loop {
+            shoot(cx);
+            let (at_work, done, _) = read(cx);
+            if !fitted && done > 0 {
+                fitted = true;
+                let n = fits.replace_with(|n| *n + 1);
+                std::fs::write(folder.join(format!("fit-{n}")), "").unwrap();
+            }
+            assert!(began.elapsed().as_secs() < 150, "the agent did not finish");
+            if !at_work && began.elapsed().as_secs() >= 2 {
+                break;
+            }
+        }
+        (0..36).for_each(|_| shoot(cx));
+    };
+
+    let workspace = folder.join("work");
+    std::fs::create_dir_all(&workspace).unwrap();
+    act(&mut cx, &|shell, cx| {
+        shell.settings.update(cx, |settings, cx| {
+            settings.appearance = Appearance::Light;
+            settings.workspace = Some(workspace.clone());
+            settings.agent = Some(std::env::var("AGENT").unwrap_or("claude".into()));
+            cx.notify();
+        });
+    });
+    // Scena and the agents are looked for when the window opens.
+    for _ in 0..400 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        cx.run_until_parked();
+        let ready = cx.update(|cx| {
+            let (library, talks) = {
+                let shell = shell.read(cx);
+                (shell.library.clone(), shell.talks.clone())
+            };
+            let _ = library;
+            talks.update(cx, |talks, cx| talks.choice(cx)).is_some()
+        });
+        if ready {
+            break;
+        }
+    }
+    // Without a window that is shown the library is not read: it is given what the app finds.
+    let runtime = crate::agent::start_runtime().unwrap();
+    let cli = runtime
+        .block_on(crate::scena::Cli::find(crate::agent::path()))
+        .unwrap();
+    let listed = item(Kind::Canvas, canvas.id.as_u128(), "Photo sharing app", 0);
+    act(&mut cx, &move |shell, cx| {
+        shell.library.update(cx, |library, cx| {
+            library.cli = Some(cli.clone());
+            library.state = State::Ready;
+            library.items = vec![listed.clone()];
+            cx.notify();
+        });
+    });
+    let beside = canvas.clone();
+    act(&mut cx, &move |shell, cx| {
+        shell.pretend(Some(beside.clone()), Some(String::new()), cx);
+        shell
+            .talks
+            .update(cx, |talks, cx| talks.begin(Some(beside.clone()), cx));
+    });
+    mark("An empty canvas, and its conversation beside it");
+    (0..30).for_each(|_| shoot(&mut cx));
+
+    mark("Asked in the chat, a real agent draws on the canvas as it answers");
+    say(
+        &mut cx,
+        "Draw the architecture of a photo sharing app: the clients, the backend and where photos are kept",
+    );
+    wait(&mut cx, true);
+
+    mark("It changes what it drew, by the names it gave");
+    say(
+        &mut cx,
+        "Make the API gateway red, and add a CDN that serves the photos",
+    );
+    wait(&mut cx, false);
+
+    mark("Asked to check first, the agent asks, and one click answers");
+    say(
+        &mut cx,
+        "I want to add a cache. Ask me where it should go before you draw it",
+    );
+    wait(&mut cx, false);
+    if let (_, _, Some((_, choices))) = read(&mut cx) {
+        (0..30).for_each(|_| shoot(&mut cx));
+        mark("The answer goes to the agent, and the cache is drawn");
+        say(&mut cx, &choices[0]);
+        wait(&mut cx, false);
+    }
     std::fs::write(folder.join("marks.tsv"), marks.borrow().join("\n")).unwrap();
 }
