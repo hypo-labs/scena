@@ -22,7 +22,7 @@ stacked in it. Leave out x and y unless the person asks for a place, or you add 
 A drawing is good when it is read at a glance:
 - Three to five frames, two to five boxes in each, words of one to four.
 - Draw the few arrows that carry the story, mostly from one frame to the next. An arrow over a frame
-  between, or one for every pair, hides it. Label only what is not plain, in one or two words, and only between neighbors.
+  between, or one for every pair, hides it. Label only what is not plain, in one or two words, and only between neighbors. Two arrows to the same box take one label, not two.
 - Colors: {colors}. One or two, with a meaning. Most boxes have none.
 
 Write an HTML artifact only for something to use or look at as a page: a prototype, a calculator, a
