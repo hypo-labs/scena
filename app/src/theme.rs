@@ -360,6 +360,63 @@ mod tests {
         }
     }
 
+    /// The app copies the colors of the web app and reads a few marks of its pages. When the
+    /// web app changes one of them this fails, and says what to bring over.
+    #[test]
+    fn the_web_app_still_has_what_the_app_copies_and_reads() {
+        let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web");
+        let read = |file: &str| {
+            std::fs::read_to_string(web.join(file)).unwrap_or_else(|_| panic!("{file} is gone"))
+        };
+        let css = read("src/theme.css").to_lowercase();
+        for dark in [false, true] {
+            let m = Margin::plain(dark);
+            let named = [
+                ("paper", m.paper),
+                ("heading", m.heading),
+                ("rust", m.rust),
+                ("frame", m.frame),
+                ("panel", m.panel),
+                ("field", m.field),
+                ("border", m.border),
+                ("ink", m.ink),
+                ("muted", m.muted),
+                ("action", m.action),
+            ];
+            for (name, color) in named {
+                let c = Rgba::from(color);
+                let part = |v: f32| (v * 255.).round() as u8;
+                let hex = format!("#{:02x}{:02x}{:02x}", part(c.r), part(c.g), part(c.b));
+                assert!(
+                    css.contains(&hex),
+                    "{name} {hex} (dark {dark}) is not in theme.css"
+                );
+            }
+        }
+        // What `page.js` and `page.rs` look for in a page of Scena.
+        for (file, mark) in [
+            ("index.html", "id=\"root\""),
+            ("src/canvas/route.tsx", "canvas-opening"),
+            ("src/canvas/canvas-app.tsx", "data-selected"),
+            ("src/canvas/canvas-app.tsx", "data-object"),
+            ("src/canvas/canvas-app.tsx", "data-kind"),
+            ("src/canvas/canvas-dock.tsx", "data-command={id}"),
+            ("src/canvas/canvas-dock.tsx", "id=\"fit\""),
+            ("src/ui/review-theme.tsx", "'scena/review-theme'"),
+        ] {
+            assert!(
+                read(file).contains(mark),
+                "{mark} is no longer in web/{file}"
+            );
+        }
+        for font in ["instrument-sans", "fraunces", "fraunces-italic"] {
+            assert!(
+                web.join(format!("src/assets/{font}.woff2")).exists(),
+                "{font}"
+            );
+        }
+    }
+
     #[test]
     fn sizes_step_between_their_ends() {
         assert_eq!(step(1., true), Some(1.1));
