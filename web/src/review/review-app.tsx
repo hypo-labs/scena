@@ -874,7 +874,9 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         data-ui data-review-occluder data-reveal-boundary
         style={panelStyle} className="absolute right-[max(22px,env(safe-area-inset-right))] bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 phone:bottom-16">
         {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
-          {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation /> : preview.attachment}
+          {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation
+            approximate={!!thread && !!preview.geometry.get(thread.thread)?.box}
+            canReplace={!guest && canPick && canManageThreads} /> : preview.attachment}
         </span>}
         {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
           {preview.mode === 'element' ? 'Pick an element' : 'Select new text'}

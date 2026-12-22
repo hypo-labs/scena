@@ -264,7 +264,7 @@ export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extr
   </>
 }
 
-function Conversation({ thread, review, replies, canWrite, attachment, manualReference, agentRequest, requestStatus, feedback, onDeleteMessage, pending, container,
+function Conversation({ thread, review, replies, canWrite, canReplace, attachment, manualReference, agentRequest, requestStatus, feedback, onDeleteMessage, pending, container,
   originalTitle, titleClipped }:
   Extract<Pane, { page: 'conversation' }> & {
     canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode, requestStatus?: ReactNode, feedback: ReactNode,
@@ -278,7 +278,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
       <div role="status">
         {attachment?.status === 'ambiguous' && <div className="mb-2 rounded-control border border-solid border-border bg-field px-2.5 py-2">
-          <UnconfirmedLocation approximate={!!attachment.box} />
+          <UnconfirmedLocation approximate={!!attachment.box} canReplace={!guest && canWrite && canReplace} />
         </div>}
       </div>
       {requestStatus ? <div className="flex min-h-6 items-start gap-2">
@@ -336,13 +336,14 @@ function AttachmentText({ target, text }: { target: Target, text: string }) {
   return <Text className="m-0 text-sm whitespace-pre-wrap">{text}</Text>
 }
 
-export function UnconfirmedLocation({ approximate = false }: { approximate?: boolean }) {
+export function UnconfirmedLocation({ approximate = false, canReplace = false }: { approximate?: boolean, canReplace?: boolean }) {
   return <span className="flex items-start gap-2 text-xs">
     <span className="text-[var(--margin-rust)]"><Icon name="locationUnconfirmed" /></span>
     <span>
-      <strong className="block font-semibold text-ink">{targetStates.ambiguous}</strong>
-      <span className="text-muted">{approximate ? 'The pin shows an approximate location because the target could not be verified.' :
-        'Scena could not find a reliable match for this attachment in the preview.'}</span>
+      <strong className="block font-semibold text-ink">{approximate ? 'Approximate location' : targetStates.ambiguous}</strong>
+      <span className="text-muted">{approximate ? 'The pin shows an estimated location. Your comment is saved.' :
+        "Your comment is saved. Scena couldn't match the attachment to one location in the preview."}
+        {canReplace && ' Choose Replace attachment in Thread actions to select the location again.'}</span>
     </span>
   </span>
 }

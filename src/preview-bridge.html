@@ -306,7 +306,7 @@
     }
     for (const fragment of fragments(element)) {
       const clip = clipBounds(fragment.host, reachable, false, projection)
-      const rect = projectedRect(fragment.rect, fragment.host, projection)
+      const rect = projectedRect(fragment.rect, fragment.range?.startContainer || fragment.host, projection)
       if (projection && clip.hitTest) continue
       if (reachable) clip.hitTest = false
       if (intersects(rect, clip)) yield { ...fragment, rect, clip }
@@ -622,7 +622,7 @@
         const fringe = Math.max(leftInk, rightInk) < 1
         const inline = fringe && inlineContainer(el)
         for (const fragment of fragments) {
-          const r = projectedRect(fragment, el, projection)
+          const r = projectedRect(fragment, child, projection)
           addFragment(child, { left: r.left - leftInk, right: r.right + rightInk,
             top: r.top, bottom: r.bottom }, clip, { fringe, inline, advanceLeft: r.left, advanceRight: r.right })
           if (topInk || bottomInk) addFragment(child, { left: r.left, right: r.right,
@@ -749,7 +749,7 @@
           const range = document.createRange()
           range.setStart(node, start)
           range.setEnd(node, end)
-          const rects = Array.from(range.getClientRects(), rect => projectedRect(rect, parent, projection))
+          const rects = Array.from(range.getClientRects(), rect => projectedRect(rect, node, projection))
             .filter(r => r.width && r.height)
           if (rects.some(r => intersects(r, clip))) {
             remaining -= count
@@ -795,7 +795,7 @@
                 range.setStart(node, start)
                 start += char.length
                 range.setEnd(node, start)
-                const glyph = Array.from(range.getClientRects(), rect => projectedRect(rect, parent, projection))
+                const glyph = Array.from(range.getClientRects(), rect => projectedRect(rect, node, projection))
                   .filter(r => r.width && r.height)
                 if (glyph.length && glyph.every(r => contained(r) && contrasts(r))) visible += char
                 else {
@@ -1301,67 +1301,142 @@
     return new Set(Array.from(document.fonts).filter(face => face.status === 'loaded')
       .map(face => familyName(face.family)).filter(name => embedded.has(name)))
   }
-  function explicitSelectionEvidence(el, range, literal) {
-    // Verify only the selected quote when the automatic evidence collector
-    // cannot prepare the document. Resolution treats the target as incomplete.
+  function explicitSelectionScene() {
     if (uncertainComposition || document.adoptedStyleSheets.length ||
-        document.getAnimations().length || CSS.highlights?.size || literal.length > 8192) return null
+        document.getAnimations().length || CSS.highlights?.size) return null
     const loaded = document.fonts.size ? embeddedFontFamilies() : new Set()
     const supportedStyles = supportedScene(true)
     if (!supportedStyles && !loaded.size) return null
     const declaredFonts = new Set(Array.from(document.fonts, face => familyName(face.family)))
-    const identity = locator(el, 'range')
-    if (!identity) return null
+    readCanvasColors()
+    return { explicitSelection: true, selectionStyles: supportedStyles, loaded, declaredFonts }
+  }
+  function verifyExplicitRange(range, literal, scene, viewport = false, context = false) {
+    if (!scene || literal.length > 8192 || (context && !scene.selectionStyles)) return false
+    const { loaded, declaredFonts, selectionStyles: supportedStyles, projection } = scene
     const bounded = rect => rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
     let usesEmbeddedFont = false, raw = '', fragments = 0
     const checkedHosts = new Set()
-    readCanvasColors()
-    const covers = paintBoxes({ explicitSelection: true, selectionStyles: supportedStyles })
-    if (!covers) return null
+    const covers = paintBoxes(scene)
+    if (!covers) return false
     for (const fragment of selectedText(range)) {
-      if (!fragment) return null
+      if (!fragment) return false
       const parent = fragment.startContainer.parentElement
-      if (!parent || parent.closest(nonPublicText + ',svg,math,[inert]')) return null
+      if (!parent || parent.closest(nonPublicText + ',svg,math,[inert]')) return false
       const css = getComputedStyle(parent)
       const families = css.fontFamily.split(',').map(familyName)
       const embedded = loaded.has(families[0])
-      if (!embedded && families.some(name => declaredFonts.has(name))) return null
+      if (!embedded && families.some(name => declaredFonts.has(name))) return false
       const chunk = fragment.toString()
       raw += chunk
-      if (raw.length > 8192) return null
+      if (raw.length > 8192) return false
       if (!chunk.trim()) continue
+      // Context is automatic evidence. Keep it within the known system-font
+      // subset even when the explicitly selected quote uses an embedded font.
+      if (context && (embedded || !supportedPaint(css, false, true))) return false
       if (!textRendered(parent) || css.webkitTextSecurity !== 'none' || css.textTransform !== 'none' ||
-          css.userSelect === 'none' || /\p{Bidi_Control}/u.test(chunk)) return null
+          css.userSelect === 'none' || /\p{Bidi_Control}/u.test(chunk)) return false
       // Hit testing returns the host for its own generated paint.
       for (let host = parent; host && !checkedHosts.has(host); host = host.parentElement) {
         for (const side of ['::before', '::after']) {
           const style = getComputedStyle(host, side)
           if (!['none', 'normal'].includes(style.content) && style.display !== 'none' &&
               style.visibility === 'visible' && style.opacity !== '0' &&
-              (!supportedStyles || !plainInlineLabel(style) || !covers.some(cover => cover.host === host && cover.side === side))) return null
+              (!supportedStyles || !plainInlineLabel(style) || !covers.some(cover => cover.host === host && cover.side === side))) return false
         }
         checkedHosts.add(host)
       }
-      const clip = clipBounds(parent, false, false, undefined, true, supportedStyles)
-      const backdrop = contrastBounds(parent)
-      if (clip.uncertain || clip.hitTest) return null
-      const rects = Array.from(fragment.getClientRects()).filter(rect => rect.width && rect.height)
-      if (!rects.length || (fragments += rects.length) > 128) return null
+      const clip = clipBounds(parent, false, false, projection, true, supportedStyles)
+      const backdrop = contrastBounds(parent, projection)
+      if (clip.uncertain || clip.hitTest) return false
+      const rects = Array.from(fragment.getClientRects(), rect => projectedRect(rect, fragment.startContainer, projection))
+        .filter(rect => rect.width && rect.height)
+      if (!rects.length || (fragments += rects.length) > 128) return false
       for (const rect of rects) {
         const contains = box => rect.left >= box.left && rect.right <= box.right &&
           rect.top >= box.top && rect.bottom <= box.bottom
-        if (!bounded(rect) || !contains(clip) || (backdrop && !backdrop.some(contains))) return null
+        if ((viewport && !bounded(rect)) || !contains(clip) || (backdrop && !backdrop.some(contains))) return false
         if (covers.some(cover => !cover.el?.contains(fragment.startContainer) &&
             cover.left < rect.right && cover.right > rect.left &&
             cover.top < rect.bottom && cover.bottom > rect.top &&
-            !(supportedStyles && adjacentInline(cover, parent, rect, rects.length === 1 ? chunk : null)))) return null
+            !(supportedStyles && adjacentInline(cover, parent, rect, rects.length === 1 ? chunk : null)))) return false
       }
       usesEmbeddedFont ||= embedded
     }
     // Native selection may insert paragraph separators or collapse whitespace.
     // Compare the characters before letting the literal leave the preview.
-    if ((!supportedStyles && !usesEmbeddedFont) || literal.replace(/\s/gu, '') !== raw.replace(/\s/gu, '')) return null
-    return { ...identity, ...literalExcerpt(literal), before: '', after: '', incomplete: true }
+    return (supportedStyles || usesEmbeddedFont) && literal.replace(/\s/gu, '') === raw.replace(/\s/gu, '')
+  }
+  // Search the DOM without exporting unverified text. Keep hidden runs in
+  // the index so a duplicate in another runtime state cannot prove uniqueness.
+  function explicitPassageIndex(el) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: node => node.nodeType === Node.ELEMENT_NODE && node.matches('script,style,noscript,template')
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    })
+    const points = []
+    let text = '', visited = 0, chars = 0, lastBlock
+    function append(c, point) {
+      if (/\s/u.test(c)) c = ' '
+      if (c === ' ' && (!text || text.endsWith(' '))) return
+      text += c
+      points.push(point)
+    }
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (++visited > 2048) return null
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.nodeName === 'BR') append(' ')
+        continue
+      }
+      if ((chars += node.length) > 8192) return null
+      let block = node.parentElement
+      while (block !== el && ['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement
+      if (lastBlock && lastBlock !== block) append(' ')
+      for (let offset = 0; offset < node.length; offset++) append(node.data[offset], { node, offset })
+      lastBlock = block
+    }
+    return { text, points }
+  }
+  function indexedRange(index, start, end) {
+    const first = index.points[start], last = index.points[end - 1]
+    if (!first || !last) return null
+    const range = document.createRange()
+    range.setStart(first.node, first.offset)
+    range.setEnd(last.node, last.offset + 1)
+    return range
+  }
+  function surroundingRanges(index, start, end) {
+    const left = Array.from(index.text.slice(0, start).trimEnd()).slice(-256).join('').trimStart()
+    const right = Array.from(index.text.slice(end).trimStart()).slice(0, 256).join('').trimEnd()
+    const leftEnd = index.text.slice(0, start).trimEnd().length
+    const rightStart = index.text.length - index.text.slice(end).trimStart().length
+    return {
+      before: { text: left, range: left && indexedRange(index, leftEnd - left.length, leftEnd) },
+      after: { text: right, range: right && indexedRange(index, rightStart, rightStart + right.length) }
+    }
+  }
+  function verifiedSurroundings(index, start, end, scene) {
+    const surroundings = surroundingRanges(index, start, end)
+    const verify = side => side.range && verifyExplicitRange(side.range, side.text, scene, false, true) ? side.text : ''
+    return { before: verify(surroundings.before), after: verify(surroundings.after) }
+  }
+  function explicitSelectionEvidence(el, range, literal) {
+    const identity = locator(el, 'range')
+    const scene = explicitSelectionScene()
+    if (!identity || !verifyExplicitRange(range, literal, scene, true)) return null
+    const index = explicitPassageIndex(el)
+    let context = { before: '', after: '' }
+    if (index) {
+      const quote = normalizeQuote(literal)
+      for (let offset = index.text.indexOf(quote); offset >= 0; offset = index.text.indexOf(quote, offset + 1)) {
+        const candidate = indexedRange(index, offset, offset + quote.length)
+        if (!candidate || range.comparePoint(candidate.startContainer, candidate.startOffset) !== 0 ||
+            range.comparePoint(candidate.endContainer, candidate.endOffset) !== 0) continue
+        context = verifiedSurroundings(index, offset, offset + quote.length, scene)
+        break
+      }
+    }
+    return { ...identity, ...literalExcerpt(literal), ...context, incomplete: true }
   }
   function rangeBoxes(range) {
     if (!range || range.collapsed || !range.commonAncestorContainer.isConnected) return []
@@ -1465,7 +1540,7 @@
   }
   // Predict translations in ordinary scrollports using current layout. Each
   // port's contents move together, while its own clip stays in place.
-  function scrollProjection(firstPort, rect, delta = scrollDelta) {
+  function scrollProjection(firstPort, rect, delta = scrollDelta, explicit = false) {
     const projection = new Map()
     const root = document.scrollingElement
     const axis = (value, max, delta) => {
@@ -1483,7 +1558,7 @@
       const y = scrollY ? delta(rect.top, rect.bottom, top, top + port.clientHeight) : 0
       if (!x && !y) continue
       if (css.direction !== 'ltr' || css.writingMode !== 'horizontal-tb' ||
-          !supportedPaint(css) || clipBounds(port).uncertain) return null
+          !supportedPaint(css, explicit, explicit) || clipBounds(port, false, false, undefined, explicit, explicit).uncertain) return null
       const offset = { x: axis(port.scrollLeft, port.scrollWidth - port.clientWidth, x),
         y: axis(port.scrollTop, port.scrollHeight - port.clientHeight, y) }
       if (!offset.x && !offset.y) continue
@@ -1493,7 +1568,16 @@
     }
     return projection
   }
-  function* scrollFragments(el, kind) {
+  function* scrollFragments(el, kind, range) {
+    if (range) {
+      for (const fragment of selectedText(range)) {
+        if (!fragment) { yield []; return }
+        for (const rect of fragment.getClientRects()) {
+          if (rect.width && rect.height) yield [fragment.startContainer, rect]
+        }
+      }
+      return
+    }
     if (kind !== 'range') {
       for (const fragment of anchorFragments(el, true)) {
         yield [fragment.range?.startContainer || fragment.host, fragment.rect]
@@ -1512,12 +1596,12 @@
       }
     }
   }
-  function projections(el, kind, budget) {
+  function projections(el, kind, budget, range) {
     const plans = []
     let fragments = 0
-    for (const [node, rect] of scrollFragments(el, kind)) {
+    for (const [node, rect] of scrollFragments(el, kind, range)) {
       if (!node || ++fragments > 1024) return null
-      const plan = scrollProjection(node.parentElement, rect)
+      const plan = scrollProjection(node.parentElement, rect, scrollDelta, !!range)
       if (!plan) return null
       if (!plan.size || plans.some(other => plan.size === other.size &&
           Array.from(plan).every(([port, offset]) => other.get(port)?.x === offset.x &&
@@ -1565,7 +1649,110 @@
     if (hidden) return { status: 'hidden' }
     return atPath?.localName === target.tag ? ambiguous : { status: 'removed' }
   }
-  function resolveTarget(target) {
+  function explicitContextMatch(target, match, scene) {
+    const surroundings = surroundingRanges(match.index, match.offset, match.end)
+    let uncertain = false
+    for (const side of ['before', 'after']) {
+      if (!target[side]) continue
+      const candidate = surroundings[side]
+      if (candidate.text && (!candidate.range ||
+          !verifyExplicitRange(candidate.range, candidate.text, scene, false, true))) uncertain = true
+      else if (candidate.text !== target[side]) return 'different'
+    }
+    if (target.context) {
+      // Older incomplete automatic ranges can include context outside the
+      // containing element. Verify it with the original evidence collector.
+      const selectors = lineSelectors
+      try {
+        if (!prepareCapture()) return 'uncertain'
+        const current = containerContext(match.el, { projection: scene.projection })
+        if (!current) return 'uncertain'
+        if (!sameSurroundings(current, target.context)) return 'different'
+      } finally { lineSelectors = selectors }
+    }
+    return uncertain ? 'uncertain' : 'match'
+  }
+  function resolveExplicitRange(target, sameRevision) {
+    const quote = normalizeQuote(target.quote)
+    if (!quote || (target.truncated && Array.from(target.quote).length === 2000)) return ambiguous
+    const atPath = located(target.path)
+    const candidates = document.getElementsByTagName(target.tag)
+    if (candidates.length > 128) return ambiguous
+    const matches = []
+    for (const el of candidates) {
+      const index = explicitPassageIndex(el)
+      if (!index) return ambiguous
+      let occurrences = 0
+      for (let offset = index.text.indexOf(quote); offset >= 0; offset = index.text.indexOf(quote, offset + 1)) {
+        if (++occurrences > 128) return ambiguous
+        const end = offset + quote.length
+        const range = indexedRange(index, offset, end)
+        if (!range) return ambiguous
+        // A nested container can index the same range twice. Keep the one
+        // whose actual containing element matches the original target's kind.
+        const exact = rangeContainer(range) === el
+        const duplicate = matches.find(match => match.range.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
+          match.range.compareBoundaryPoints(Range.END_TO_END, range) === 0)
+        if (duplicate) {
+          if (exact && !duplicate.exact) Object.assign(duplicate, { el, index, offset, end, exact })
+        } else matches.push({ el, range, index, offset, end, exact })
+        if (matches.length > 32) return ambiguous
+      }
+    }
+    if (!matches.length) return atPath?.localName === target.tag ? ambiguous : { status: 'removed' }
+    const hasContext = !!(target.before || target.after || target.context)
+    // A locator from a different source revision is only a hint. A legacy
+    // quote with no context requires a unique match at its original location.
+    const inOriginalLocation = match => sameRevision && atPath?.localName === target.tag &&
+      atPath.contains(match.range.commonAncestorContainer) && matches.length === 1
+    if (!hasContext && !inOriginalLocation(matches[0])) return ambiguous
+    const scene = explicitSelectionScene()
+    let attached, uncertain = false, hidden = false
+    const budget = { remaining: 24 }
+    for (const match of matches) {
+      const { el, range, exact } = match
+      const originalLocation = inOriginalLocation(match)
+      if ((!exact && !originalLocation) || el.closest(privateContent + ',[aria-hidden="true"],svg,math,[inert]')) {
+        uncertain = true
+        continue
+      }
+      const selected = Array.from(selectedText(range))
+      if (selected.some(fragment => !fragment ||
+          fragment.startContainer.parentElement.closest(privateContent + ',[aria-hidden="true"],svg,math,[inert]'))) {
+        uncertain = true
+        continue
+      }
+      if (originalLocation) {
+        const surroundings = surroundingRanges(match.index, match.offset, match.end)
+        if ((target.before && surroundings.before.text !== target.before) ||
+            (target.after && surroundings.after.text !== target.after)) return ambiguous
+      }
+      if (originalLocation &&
+          selected.every(fragment => !fragment.toString().trim() || !textRendered(fragment.startContainer.parentElement))) {
+        hidden = true
+        continue
+      }
+      if (!scene) { uncertain = true; continue }
+      const plans = projections(el, 'range', budget, range)
+      if (!plans) { uncertain = true; continue }
+      let verified = false
+      for (const projection of [undefined, ...plans]) {
+        const current = projection ? { ...scene, projection, boxes: undefined, rects: undefined } : scene
+        if (!verifyExplicitRange(range, target.quote, current)) continue
+        const context = originalLocation && !target.context ? 'match' : explicitContextMatch(target, match, current)
+        if (context === 'uncertain') continue
+        verified = true
+        if (context === 'different') continue
+        if (attached && attached.range !== range) return ambiguous
+        attached = { status: 'attached', el, range, projection }
+        break
+      }
+      if (!verified) uncertain = true
+    }
+    if (attached && !uncertain && !hidden) return attached
+    return !uncertain && hidden ? { status: 'hidden' } : ambiguous
+  }
+  function resolveTarget(target, sameRevision = false) {
     if (target.anchor) {
       const matches = Array.from(document.querySelectorAll('[data-scena-anchor]')).filter(el => anchorId(el) === target.anchor)
       if (!matches.length) return { status: 'removed' }
@@ -1593,7 +1780,7 @@
       }
       return visible ? ambiguous : { status: 'hidden' }
     }
-    return target.incomplete ? ambiguous : resolveRendered(target)
+    return target.incomplete ? (target.kind === 'range' ? resolveExplicitRange(target, sameRevision) : ambiguous) : resolveRendered(target)
   }
   const revealScrolls = new Map()
   for (const type of ['scroll', 'scrollend']) {
@@ -1626,13 +1813,7 @@
     for (const [port, offset] of projection)
       scrollForReveal(port, port.scrollLeft + offset.x, port.scrollTop + offset.y)
   }
-  function revealMatch({ el, range, projection }, command) {
-    const host = range?.startContainer.parentElement
-    const rect = range ? projectedRect(range.getClientRects()[0], host, projection)
-      : anchorFragments(el, false, projection).next().value?.rect
-    if (!rect) return false
-    const x = scrollDelta(rect.left, rect.right, 0, innerWidth)
-    const center = Math.max(0, Math.min(innerWidth, (rect.left + rect.right) / 2 - x))
+  function revealHeight(command, center) {
     const boundaries = Array.isArray(command.boundaries) ? command.boundaries.slice(0, 8) : []
     let height = innerHeight
     for (const boundary of boundaries) {
@@ -1640,6 +1821,15 @@
       const [left, right, top] = boundary
       if (left <= center && center <= right) height = Math.min(height, top - 6)
     }
+    return height
+  }
+  function revealMatch({ el, range, projection }, command) {
+    const rect = range ? projectedRect(range.getClientRects()[0], range.startContainer, projection)
+      : anchorFragments(el, false, projection).next().value?.rect
+    if (!rect) return false
+    const x = scrollDelta(rect.left, rect.right, 0, innerWidth)
+    const center = Math.max(0, Math.min(innerWidth, (rect.left + rect.right) / 2 - x))
+    const height = revealHeight(command, center)
     if (height <= 0) return false
     let y = resizeScrollDelta(rect.top, rect.bottom, 0, height)
     if (y && rect.height < height) y = (rect.top + rect.bottom - height) / 2
@@ -1657,7 +1847,7 @@
     if (command.scrollOnly !== true) highlight(el, 'revealed', range)
     return true
   }
-  let highlightState, highlightedRange, highlightHint, highlightedCapture
+  let highlightState, highlightedRange, highlightHint, highlightedCapture, activeRangeReveal
   let highlightFrame, previousHighlight
   let highlightViewport
   function hoverLabel(el) {
@@ -1676,7 +1866,7 @@
     if (!rect?.width || !rect.height) return
     const node = highlightedRange?.commonAncestorContainer || anchor.range?.startContainer || anchor.host
     const firstPort = highlightedRange && node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement
-    const projection = scrollProjection(firstPort, rect, resizeScrollDelta)
+    const projection = scrollProjection(firstPort, rect, resizeScrollDelta, !!activeRangeReveal)
     if (!projection) return
     applyScrollProjection(projection)
     const current = highlightedRange?.getBoundingClientRect() || projectedRect(rect, node, projection)
@@ -1757,7 +1947,7 @@
   const pickedElements = new Map()
   const locatorKey = target => target.tag + ':' + target.path.join('.')
   function displayTarget({ target, sameRevision }) {
-    const resolved = resolveTarget(target)
+    const resolved = resolveTarget(target, sameRevision)
     if (resolved.status !== 'ambiguous' || !sameRevision || target.kind === 'range') return resolved
     // A unique authored anchor or the exact element picked in this document
     // can show a location while the saved evidence remains unconfirmed.
@@ -1833,6 +2023,26 @@
     if (!watchingGeometry || geometryFrame) return
     geometryFrame = requestAnimationFrame(() => {
       geometryFrame = null
+      // Revalidate a live reveal without scrolling. The request remains
+      // active until the reader leaves the reveal view.
+      if (activeRangeReveal) {
+        const { command } = activeRangeReveal
+        const current = displayTarget(command)
+        const rect = current.range?.getClientRects()[0]
+        const height = rect ? revealHeight(command, Math.max(0, Math.min(innerWidth, (rect.left + rect.right) / 2))) : 0
+        const visible = current.status === 'attached' && !current.projection && current.range && height > 0 &&
+          visibleTargetBox(current.el, current.range, height)
+        const status = current.status === 'attached' && !visible ? 'hidden' : current.status
+        if (!visible) highlight(null)
+        else if (!highlightedRange ||
+            current.range.compareBoundaryPoints(Range.START_TO_START, highlightedRange) ||
+            current.range.compareBoundaryPoints(Range.END_TO_END, highlightedRange))
+          highlight(current.el, 'revealed', current.range)
+        if (status !== activeRangeReveal.status) {
+          activeRangeReveal.status = status
+          send({ type: 'attachment', request: command.request, status })
+        }
+      }
       send({ type: 'geometry-dirty' })
     })
   }
@@ -1875,6 +2085,7 @@
         typeof msg.text === 'boolean' &&
         (msg.capture === null || (typeof msg.capture?.id === 'string' && /^[a-f0-9-]{36}$/.test(msg.capture.id) &&
           ['comment', 'replacement'].includes(msg.capture.kind)))) {
+      activeRangeReveal = null
       inspect = msg.inspect
       textMode = inspect && msg.text === true
       tap = pointer = null
@@ -1914,11 +2125,18 @@
     }
     const reveal = msg.type === 'reveal'
     if ((reveal || msg.type === 'observe') && msg.target && typeof msg.target === 'object' &&
-        validStoredTarget(msg.target) && typeof msg.request === 'string' && msg.request.length <= 64) {
-      if (reveal) highlight(null)
-      const resolved = reveal ? displayTarget(msg) : resolveTarget(msg.target)
+        validStoredTarget(msg.target) && typeof msg.sameRevision === 'boolean' && typeof msg.request === 'string' && msg.request.length <= 64) {
+      if (reveal) {
+        activeRangeReveal = null
+        highlight(null)
+      }
+      const resolved = reveal ? displayTarget(msg) : resolveTarget(msg.target, msg.sameRevision)
       const status = reveal && resolved.el && !revealMatch(resolved, msg) ? 'ambiguous'
         : !reveal && resolved.projection ? 'hidden' : resolved.status
+      if (reveal && msg.scrollOnly !== true && msg.target.kind === 'range' && msg.target.incomplete) {
+        activeRangeReveal = { command: msg, status }
+        watchGeometry()
+      }
       send({ type: reveal ? 'attachment' : 'observation', request: msg.request, status })
     }
   })
