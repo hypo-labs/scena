@@ -1884,6 +1884,7 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
     await tools.getByRole('button', { name: 'Comment on selection' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check the heading')
     await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await expect(page.getByText('Goes to the board owner’s agents.')).toBeVisible()
     await page.getByRole('button', { name: 'Post and send' }).click()
     await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
     const { requests } = JSON.parse(review.cli('board', 'requests', 'list', id))

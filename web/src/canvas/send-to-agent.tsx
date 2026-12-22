@@ -42,7 +42,7 @@ type Selection = { selection: string[], region?: Bounds, version: number }
 type Context = Selection & { context_key?: string, previews: Record<string, ArtifactStatus> }
 type ObservedContext = { key: string, revisions: [string, string][] }
 type Payload = Selection & { discussion?: { name: string, point?: Point }, review_thread?: ReviewSource, attempt: string, observed_context: string, message?: string, agent_session?: string }
-type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' | 'check' }
+type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' | 'check' | 'ended' }
 type DraftUpdate = AgentDraft | ((current: AgentDraft) => AgentDraft)
 export type AgentDraft = {
   sendToAgent?: boolean
@@ -92,6 +92,7 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
 
 const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
 const requestUnavailable = (board?: Board) => local && (!board || !(board.local_author ?? !!boardReviewHeaders(board.id).Authorization))
+const agentName = (agent: Presence) => (agent.name ? personName(agent) : 'Agent') + ' · ' + agent.session.slice(0, 6)
 
 export function RequestProgress({ receipt }: { receipt: Receipt }) {
   const [label, Symbol] = progress[receipt.status]
@@ -307,18 +308,19 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const title = useId()
   const field = useId()
   const targetInfo = useId()
+  const choicesId = useId()
   const section = useRef<HTMLElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const chooseAgent = useRef<HTMLButtonElement>(null)
   const sending = useRef(false)
   const [working, setWorking] = useState(false)
+  const [choosing, setChoosing] = useState(false)
   const autoStarted = useRef(false)
   const { context, target, message, feedback, observed } = draft
   const { selection, region, version, context_key } = context
   const agents = people.filter(person => person.can_receive)
-  const listener = local || shared ? agents.find(agent => agent.listening) : undefined
   const receiver = agents.find(agent => agent.session === target)
-  const destination = session ? 'My account queue' : shared ? 'Owner’s board queue' : 'Board queue'
-  const unavailable = !!target && !receiver
+  const unavailable = !!target && (!receiver || feedback?.kind === 'ended')
   const retry = feedback?.kind === 'retry'
   const { missing, stale, previewReady, previewUnavailable } = requestReadiness(draft, objects, previews)
   const needsLauncher = requestUnavailable(board)
@@ -327,7 +329,19 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const validComment = !post || !!message.trim() && message.length <= 1000
   const canSend = validComment && !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))
   const canSubmit = delivery ? canSend : validComment && !missing
-  const live = receiver?.listening ? receiver : !target ? listener : undefined
+  const defaultHint = session ? 'Waits for one of your agents.' : shared ? 'Goes to the board owner’s agents.' :
+    agents.length > 0 ? 'Any available agent on this board can pick it up.' : 'No agent connected. The request will wait on this board.'
+  const canChoose = delivery && !needsLauncher && (agents.length > 0 || !!target)
+  const chooser = canChoose && <ReviewButton ref={chooseAgent} type="button" className="agent-choose"
+    aria-expanded={choosing} aria-controls={choosing ? choicesId : undefined} disabled={working || retry}
+    onClick={() => setChoosing(current => !current)}>{target ? 'Change agent' : 'Choose agent'}</ReviewButton>
+
+  function selectAgent(next: string) {
+    update(current => ({ ...current, target: next,
+      feedback: current.feedback?.kind === 'error' || current.feedback?.kind === 'ended' ? undefined : current.feedback }))
+    setChoosing(false)
+    chooseAgent.current?.focus()
+  }
 
   const reportContext = useEffectEvent((checked: Context, result?: ObservedContext, problem?: Feedback) => {
     update(current => current.context === checked ? { ...current, observed: result, feedback: problem } : current)
@@ -406,7 +420,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       let problem: Feedback
       if (response.status === 409) {
         const ended = (await response.text()).includes('agent session is no longer available')
-        problem = ended ? { kind: 'error', text: 'That agent session ended. Choose another recipient.' } :
+        problem = ended ? { kind: 'ended', text: 'Session ended. Choose another agent or use the default.' } :
           { kind: 'stale', text: 'The canvas changed. Review the context before sending.' }
         if (!ended) onConflict()
       } else if (response.status === 429) problem = { kind: 'error', text: 'Too many requests are waiting. Try again after an agent picks one up.' }
@@ -460,17 +474,24 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
             event.preventDefault()
             if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
           }} />
-        {!needsLauncher && <label className="canvas-discuss-option">
-          <input type="checkbox" checked={delivery} disabled={working || retry}
-            onChange={event => update(current => ({ ...current, sendToAgent: event.target.checked }))} />
-          Send to agent
-        </label>}
+        {!needsLauncher && <div className="agent-delivery-controls">
+          <label className="canvas-discuss-option">
+            <input type="checkbox" checked={delivery} disabled={working || retry}
+              onChange={event => {
+                setChoosing(false)
+                update(current => ({ ...current, sendToAgent: event.target.checked, target: '',
+                  feedback: current.feedback?.kind === 'error' || current.feedback?.kind === 'ended' ? undefined : current.feedback }))
+              }} />
+            Send to agent
+          </label>
+          {chooser}
+        </div>}
         {publicContext && <small>Anyone who can see this board can read this comment.</small>}
       </>}
       {!post && automatic && !working && !canSend && <p>Comment posted. Agent delivery is pending.</p>}
       {delivery && needsLauncher && <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p>}
       {delivery && !needsLauncher && <>
-        {feedback && !working && <p role="alert">{feedback.text}</p>}
+        {feedback && feedback.kind !== 'ended' && !working && <p role="alert">{feedback.text}</p>}
         {!retry && stale && !missing && <div className="agent-stale">
           {feedback?.kind !== 'stale' && <p role="status">The canvas changed. Review this context before sending.</p>}
           <ReviewButton type="button" disabled={pending || working}
@@ -484,20 +505,24 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         </>}
       </>}
       {!retry && missing && <p role="alert">Part of this selection was removed.</p>}
-      <footer>
-        {delivery && !needsLauncher && <div className="agent-recipient">
-          {(agents.length > 0 || target) ? <select className="review-field min-h-11 rounded-control px-2" aria-label="Recipient" value={target} disabled={working || retry} aria-describedby={targetInfo}
-            onChange={event => {
-              const next = event.target.value
-              update(current => ({ ...current, target: next, feedback: current.feedback?.kind === 'error' ? undefined : current.feedback }))
-            }}>
-            <option value="">{destination}</option>
-            {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)}{agent.listening ? ' · Listening' : ''}</option>)}
-            {unavailable && <option value={target}>Session ended</option>}
-          </select> : <strong>{destination}</strong>}
-          <small id={targetInfo}>{live ? personName(live) + ' is listening' : unavailable ? 'Choose an available recipient.' : 'Waits for agent pickup'}</small>
+      {delivery && !needsLauncher && <div className="agent-recipient">
+        {!post && chooser && <div className="agent-delivery-controls justify-end">{chooser}</div>}
+        <small id={targetInfo} aria-live="polite">{unavailable ? 'Selected session · ' + target.slice(0, 6) : receiver ?
+          'Only ' + agentName(receiver) + (receiver.listening ? ' · Listening' : ' · Not listening') : defaultHint}</small>
+        {unavailable && !retry && <p role="alert">Session ended. Choose another agent or use the default.</p>}
+        {canChoose && choosing && <div className="agent-choices" id={choicesId} role="group" aria-label="Agent choices">
+          <ReviewButton type="button" aria-pressed={!target} disabled={working || retry} onClick={() => selectAgent('')}>
+            <span>Any available agent</span><small>{defaultHint}</small>
+          </ReviewButton>
+          {agents.map(agent => <ReviewButton key={agent.session} type="button" aria-pressed={agent.session === target}
+            disabled={working || retry} onClick={() => selectAgent(agent.session)}>
+            <span>{agentName(agent)}</span>
+            <small>Only this session · {agent.listening ? 'Listening' : 'Not listening'}</small>
+          </ReviewButton>)}
         </div>}
-        <ReviewButton primary type="submit" disabled={!canSubmit}>
+      </div>}
+      <footer>
+        <ReviewButton primary type="submit" disabled={!canSubmit} aria-describedby={delivery && !needsLauncher ? targetInfo : undefined}>
           {delivery && <Send aria-hidden="true" />}
           {working ? 'Sending…' : retry ? 'Retry request' : delivery ? post ? 'Post and send' : 'Send request' : postLabel}
         </ReviewButton>

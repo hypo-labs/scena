@@ -20,6 +20,8 @@ test('posts once after a lost receipt and links both requests to one conversatio
     const send = page.getByRole('checkbox', { name: 'Send to agent' })
     await comment.fill('Align this')
     await send.check()
+    await expect(page.getByText('No agent connected. The request will wait on this board.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Choose agent' })).toHaveCount(0)
     await expect(comment).toHaveValue('Align this')
     await comment.fill('Align left')
     await send.uncheck()

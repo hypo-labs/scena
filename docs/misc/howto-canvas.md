@@ -159,7 +159,7 @@ The centered toolbar keeps Undo, Redo, zoom and Fit canvas available as the draw
 
 ## Create drawings and prototypes with an agent
 
-Choose **Generate diagram with agent** to ask an agent to draw a diagram from text. Select objects first to include them as context. Enter the requirements, choose the recipient, then choose **Post and send**. An agent connected to the board queue can read the request and add native shapes and connections.
+Choose **Generate diagram with agent** to ask an agent to draw a diagram from text. Select objects first to include them as context. Enter the requirements and choose **Post and send**. To direct the request to a specific session, use **Choose agent**. An agent can read the request and add native shapes and connections.
 
 Select a wireframe and choose **Turn wireframe into HTML** to request an interactive artifact. The agent can publish its result and add the artifact to the board. Open the returned card with **Interact with preview**. Select the card and choose **Copy HTML source** to copy its document when your access permits it. Follow the request in **Threads**. See [Work together](#work-together) to connect an agent.
 
@@ -296,7 +296,7 @@ For canvases created before inherited access, existing grants keep their origina
 Select an object and choose **Comment on selection**. For a region, choose **Comment area** in the header and drag across the board. Write the comment where you want the discussion to happen.
 
 - To start a discussion, choose **Post comment**. The agent queue stays empty for that comment.
-- To ask an agent to work on the comment or reply, check **Send to agent**, confirm the recipient and choose **Post and send**. Scena saves the canvas message and the request together.
+- To ask an agent to work on the comment or reply, check **Send to agent** and choose **Post and send**. Scena saves the canvas message and the request together.
 - To forward a discussion, use the paper airplane in the thread header. The agent receives the posted discussion. Any reply you are still writing stays in the editor.
 
 Anyone who can see the thread can read your message. A comment on an area or multiple objects creates a pin visible to everyone on the board. Check the audience before quoting a restricted artifact.
@@ -304,10 +304,16 @@ Anyone who can see the thread can read your message. A comment on an area or mul
 When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the board can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
 
 The board keeps requests pending until acknowledgment. At capacity, a hosted board can reclaim a slot from a recipient who lost access.
-A local board has a default queue for the profile owner. A hosted board defaults
-to a queue for your account. Choose an active agent to send to that agent's
-named session. A scoped Tailnet commenter or editor can submit a request to the
-local owner's queue. Only the owner can read and acknowledge that queue.
+A local board has a default queue for the profile owner. An authenticated
+hosted board defaults to a queue for your account. A scoped Tailnet commenter
+or editor can submit a request to the local owner's queue. Only the owner can
+read and acknowledge that queue. Requests can wait in these queues even when
+no agents are connected.
+
+When an agent is connected, **Choose agent** opens the list of eligible
+sessions. Select one to restrict pickup to that session. If the selected
+session ends before submission, Scena keeps the draft and blocks the send.
+Choose another agent or select **Any available agent** to return to the default.
 
 List and handle requests with the same profile or hosted CLI account.
 
