@@ -3280,15 +3280,19 @@ test('a local canvas requires Home access to import a drawing into a new canvas'
     await page.getByRole('button', { name: 'Import drawing', exact: true }).click()
     let importer = page.getByRole('dialog', { name: 'Import drawing' })
     await expect(importer.getByRole('option', { name: 'New canvas' })).toBeDisabled()
-    await expect(importer.getByRole('button', { name: 'Insert drawing' })).toBeDisabled()
+    const drawing = { type: 'excalidraw', version: 2, elements: [{ id: 'box', type: 'rectangle', x: 0, y: 0, width: 200, height: 140 }] }
+    const file = { name: 'separate.excalidraw', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(drawing)) }
+    await importer.locator('input[type=file]').setInputFiles(file)
+    await importer.getByRole('button', { name: 'Insert drawing' }).click()
+    await expect.poll(() => JSON.parse(review.cli('board', 'read', board.id)).objects.length).toBe(1)
+    await expect(page).toHaveURL(board.board_url)
     const home = JSON.parse(review.cli('home', '--no-browser', '--json'))
     await page.goto(home.browser_url)
     await page.getByRole('link', { name: 'Local drawing', exact: true }).click()
     await page.getByRole('button', { name: 'Insert', exact: true }).click()
     await page.getByRole('button', { name: 'Import drawing', exact: true }).click()
     importer = page.getByRole('dialog', { name: 'Import drawing' })
-    const drawing = { type: 'excalidraw', version: 2, elements: [{ id: 'box', type: 'rectangle', x: 0, y: 0, width: 200, height: 140 }] }
-    await importer.locator('input[type=file]').setInputFiles({ name: 'separate.excalidraw', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(drawing)) })
+    await importer.locator('input[type=file]').setInputFiles(file)
     await importer.getByLabel('Open in').selectOption('new')
     await importer.getByRole('button', { name: 'Open new canvas' }).click()
     await expect(page.getByRole('heading', { name: 'separate' })).toBeVisible()
