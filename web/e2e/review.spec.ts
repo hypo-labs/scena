@@ -2372,8 +2372,9 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
     await tools.getByRole('button', { name: 'Comment on selection' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check the heading')
     await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await expect(page.getByText('Goes to the board owner’s agents.')).toBeVisible()
     await page.getByRole('button', { name: 'Post and send' }).click()
-    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    await expect(page.locator('.agent-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
     const { requests } = JSON.parse(review.cli('board', 'requests', 'list', id))
     expect(requests).toHaveLength(1)
     const detail = JSON.parse(review.cli('board', 'requests', 'show', requests[0].request))
@@ -2383,6 +2384,13 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
     await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
     const discussion = page.getByRole('complementary', { name: /Canvas thread/ })
     await discussion.getByRole('textbox', { name: 'Reply' }).fill('Keep this heading')
+    const actions = discussion.getByRole('button', { name: 'Thread actions' })
+    await actions.click()
+    await expect(page.getByRole('menuitem', { name: 'Delete thread…' })).toHaveCount(0)
+    await page.getByRole('menuitem', { name: 'Send conversation to agent…' }).click()
+    await discussion.getByRole('button', { name: 'Cancel' }).click()
+    await expect(actions).toBeFocused()
+    await expect(discussion.getByRole('textbox', { name: 'Reply' })).toHaveValue('Keep this heading')
     await discussion.getByRole('checkbox', { name: 'Send to agent' }).check()
     const sent = page.waitForResponse(response => response.request().method() === 'POST' &&
       response.url().endsWith('/api/boards/' + id + '/requests'))
@@ -2399,7 +2407,7 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
 
     await expect(inbox.getByRole('button', { name: /Check the heading/ })).toBeVisible()
     review.cli('board', 'requests', 'start', requests[0].request)
-    await expect(inbox.getByText('In progress', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(inbox.getByText('Agent working', { exact: true })).toBeVisible({ timeout: 10_000 })
 
     await other.goto(ip_url)
     await other.getByRole('button', { name: 'Threads', exact: true }).click()

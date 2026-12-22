@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import { Check, CircleAlert, Clock3, Copy, Play, Scan, Send } from 'lucide-react'
+import { Check, CircleAlert, ClipboardCheck, Clock3, Copy, LoaderCircle, Scan, Send } from 'lucide-react'
 import { authorHeaders } from '../author-key'
 import { requestId } from '../request-id'
 import type { Session } from '../access/hosted-api'
@@ -15,20 +15,19 @@ import { boardReviewHeaders, local, shared } from './share'
 import './send-to-agent.css'
 
 const progress = {
-  expired: ['Posted and sent. Receipt expired.', Check],
-  queued: ['Queued', Clock3],
-  working: ['In progress', Play],
-  completed: ['Completed', Check],
-  failed: ['Failed', CircleAlert],
+  expired: ['Receipt expired', CircleAlert],
+  queued: ['Waiting for agent', Clock3],
+  working: ['Agent working', LoaderCircle],
+  completed: ['Request completed', Check],
+  failed: ['Request failed', CircleAlert],
   delivery_unconfirmed: ['Delivery unconfirmed', CircleAlert],
-  acknowledged: ['Acknowledged', Check],
+  acknowledged: ['Agent received request', ClipboardCheck],
 } as const
 export type RequestStatus = keyof typeof progress
 
 export function RequestNotice({ status }: { status: RequestStatus }) {
   const [label, Glyph] = progress[status]
-  return <><Glyph aria-hidden="true" />{status === 'acknowledged' ? 'Acknowledged by agent'
-    : status === 'delivery_unconfirmed' || status === 'expired' ? label : 'Request ' + label.toLowerCase()}</>
+  return <><Glyph aria-hidden="true" />{label}</>
 }
 
 type ReviewSource = { review: string, thread: string }
@@ -42,13 +41,14 @@ type Selection = { selection: string[], region?: Bounds, version: number }
 type Context = Selection & { context_key?: string, previews: Record<string, ArtifactStatus> }
 type ObservedContext = { key: string, revisions: [string, string][] }
 type Payload = Selection & { discussion?: { name: string, point?: Point }, review_thread?: ReviewSource, attempt: string, observed_context: string, message?: string, agent_session?: string }
-type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' | 'check' }
+type Feedback = { text: string, kind: 'retry' | 'stale' | 'error' | 'check' | 'ended' }
 type DraftUpdate = AgentDraft | ((current: AgentDraft) => AgentDraft)
 export type AgentDraft = {
   sendToAgent?: boolean
   context: Context
   message: string
   target: string
+  rejectedSessions?: string[]
   observed?: ObservedContext
   attempt?: Payload
   feedback?: Feedback
@@ -86,12 +86,13 @@ function parseReceipt(value: unknown, board: string): Receipt | undefined {
     status,
     destination: typeof value.agent_session === 'string'
       ? (typeof value.agent_name === 'string' && value.agent_name || 'Agent') + ' · ' + value.agent_session.slice(0, 6)
-      : 'Board queue',
+      : 'Any available agent',
   }
 }
 
 const requestApi = (board: string) => '/api/boards/' + encodeURIComponent(board) + '/requests'
 const requestUnavailable = (board?: Board) => local && (!board || !(board.local_author ?? !!boardReviewHeaders(board.id).Authorization))
+const agentName = (agent: Presence) => (agent.name ? personName(agent) : 'Agent') + ' · ' + agent.session.slice(0, 6)
 
 export function RequestProgress({ receipt }: { receipt: Receipt }) {
   const [label, Symbol] = progress[receipt.status]
@@ -113,13 +114,14 @@ function RequestRow({ board, item, showTarget }: { board: string, item: Receipt,
   return <li>
     <div>
       <RequestProgress receipt={item} />
-      <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
-      <small>{item.sender && item.sender + ' → '}{item.destination}</small>
+      <small>{item.sender && item.sender + ' · '}
+        <time dateTime={item.createdAt} title={date.toLocaleString()}>{date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time></small>
+      <small>{item.destination}</small>
       {showTarget && <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
         {' · '}{item.id.slice(0, 8)}</small>}
     </div>
     <ReviewButton aria-label="Copy request reference" title="Copy request reference" onClick={() => void copyReference()}>
-      {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+      {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />} {copy === 'copied' ? 'Copied' : 'Copy reference'}
     </ReviewButton>
     {copy === 'manual' && <input className="review-field col-span-full min-h-11 rounded-control px-2" aria-label="Request reference"
       autoFocus readOnly value={reference} onFocus={event => event.currentTarget.select()} />}
@@ -184,13 +186,13 @@ export function receiptsForThread(receipts: Receipt[] | undefined, target: { can
 export function ThreadRequestStatus({ board, receipts }: { board: string, receipts: Receipt[] }) {
   const latest = receipts[0]
   if (!latest) return null
-  return <details className="agent-thread-status min-w-0 flex-1 text-right text-xs">
-    <summary className="cursor-pointer" aria-label={'Agent request: ' + progress[latest.status][0] + ', ' + latest.destination}>
+  return <details className="agent-thread-status min-w-0 text-xs">
+    <summary className="cursor-pointer" aria-label={'Agent request: ' + progress[latest.status][0]}>
       <span role="status" className="agent-thread-progress">
-        <RequestProgress receipt={latest} /><span className="truncate" title={latest.destination}>{latest.destination}</span>
+        <RequestProgress receipt={latest} />
       </span>
     </summary>
-    <ul className="agent-receipts mt-1 text-left" aria-label="Agent requests">
+    <ul className="agent-receipts text-left" aria-label="Agent requests">
       {receipts.map(item => <RequestRow key={item.id} item={item} board={board} />)}
     </ul>
   </details>
@@ -307,27 +309,102 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const title = useId()
   const field = useId()
   const targetInfo = useId()
+  const choicesId = useId()
   const section = useRef<HTMLElement>(null)
+  const form = useRef<HTMLFormElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  const chooseAgent = useRef<HTMLButtonElement>(null)
+  const sendOption = useRef<HTMLInputElement>(null)
   const sending = useRef(false)
   const [working, setWorking] = useState(false)
+  const [choosing, setChoosing] = useState(false)
+  const [replyFocused, setReplyFocused] = useState(false)
+  const replyPointer = useRef(false)
   const autoStarted = useRef(false)
   const { context, target, message, feedback, observed } = draft
   const { selection, region, version, context_key } = context
-  const agents = people.filter(person => person.can_receive)
-  const listener = local || shared ? agents.find(agent => agent.listening) : undefined
+  const agents = people.filter(person => person.can_receive && !draft.rejectedSessions?.includes(person.session))
   const receiver = agents.find(agent => agent.session === target)
-  const destination = session ? 'My account queue' : shared ? 'Owner’s board queue' : 'Board queue'
-  const unavailable = !!target && !receiver
+  const unavailable = !!target && (!receiver || feedback?.kind === 'ended')
   const retry = feedback?.kind === 'retry'
   const { missing, stale, previewReady, previewUnavailable } = requestReadiness(draft, objects, previews)
   const needsLauncher = requestUnavailable(board)
   const delivery = !post || !!draft.sendToAgent
+  const reply = !!post?.reply
+  const expanded = !reply || replyFocused || !!message || delivery || working
+  const forward = !post && !reviewSource && !automatic
   const checking = delivery && !!context_key && !needsLauncher && !missing && !pending && !feedback && !observed
   const validComment = !post || !!message.trim() && message.length <= 1000
   const canSend = validComment && !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))
   const canSubmit = delivery ? canSend : validComment && !missing
-  const live = receiver?.listening ? receiver : !target ? listener : undefined
+  const defaultHint = session ? 'Waits for one of your agents.' : shared ? 'Goes to the board owner’s agents.' :
+    agents.length > 0 ? 'Any available agent on this board can pick it up.' : 'No agent connected. The request will wait on this board.'
+  const canChoose = delivery && !needsLauncher && (agents.length > 0 || !!target)
+  const chooser = canChoose && <ReviewButton ref={chooseAgent} type="button" className="agent-choose"
+    aria-expanded={choosing} aria-controls={choosing ? choicesId : undefined} disabled={working || retry}
+    onClick={() => setChoosing(current => !current)}>{target ? 'Change agent' : 'Choose agent'}</ReviewButton>
+
+  function setDelivery(checked: boolean) {
+    setChoosing(false)
+    update(current => ({ ...current, sendToAgent: checked, target: '',
+      feedback: current.feedback?.kind === 'error' || current.feedback?.kind === 'ended' ? undefined : current.feedback }))
+  }
+
+  useEffect(() => {
+    if (!reply) return
+    let timer = 0
+    function pointerDown() {
+      window.clearTimeout(timer)
+      replyPointer.current = true
+    }
+    function pointerFinished(event: Event) {
+      if (!replyPointer.current) return
+      const inside = event.target instanceof Node && form.current?.contains(event.target)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        replyPointer.current = false
+        if (!inside) {
+          const active = document.activeElement
+          if (active instanceof HTMLElement && form.current?.contains(active)) active.blur()
+          setReplyFocused(false)
+        }
+      }, 0)
+    }
+    const keyDown = () => { window.clearTimeout(timer); replyPointer.current = false }
+    document.addEventListener('pointerdown', pointerDown, true)
+    document.addEventListener('click', pointerFinished, true)
+    document.addEventListener('pointercancel', pointerFinished, true)
+    document.addEventListener('keydown', keyDown, true)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('pointerdown', pointerDown, true)
+      document.removeEventListener('click', pointerFinished, true)
+      document.removeEventListener('pointercancel', pointerFinished, true)
+      document.removeEventListener('keydown', keyDown, true)
+    }
+  }, [reply])
+
+  function selectAgent(next: string) {
+    update(current => ({ ...current, target: next,
+      feedback: current.feedback?.kind === 'error' || current.feedback?.kind === 'ended' ? undefined : current.feedback }))
+    setChoosing(false)
+    if (next || agents.length) chooseAgent.current?.focus()
+    else (sendOption.current ?? section.current)?.focus()
+  }
+
+  useLayoutEffect(() => {
+    if (canChoose || !choosing) return
+    setChoosing(false)
+    if (document.activeElement === document.body) (sendOption.current ?? section.current)?.focus()
+  }, [canChoose, choosing])
+
+  const forgetDepartedSessions = useEffectEvent(() => {
+    const rejected = draft.rejectedSessions
+    if (!rejected?.length) return
+    const remaining = rejected.filter(id => people.some(person => person.session === id && person.can_receive))
+    if (remaining.length !== rejected.length) update(current => ({ ...current, rejectedSessions: remaining }))
+  })
+  useEffect(() => { forgetDepartedSessions() }, [people, draft.rejectedSessions])
 
   const reportContext = useEffectEvent((checked: Context, result?: ObservedContext, problem?: Feedback) => {
     update(current => current.context === checked ? { ...current, observed: result, feedback: problem } : current)
@@ -372,6 +449,12 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
 
   function close() { if (!sending.current) onClose() }
 
+  function collapseReply() {
+    if (!reply) return
+    setReplyFocused(false)
+    if (section.current?.contains(document.activeElement)) section.current.focus({ preventScroll: true })
+  }
+
   async function send() {
     if (!canSend || sending.current) return
     const payload = retry ? draft.attempt : observed && {
@@ -396,17 +479,19 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         const receipt = parseReceipt(await response.json(), board.id)
         if (!receipt) throw Error()
         if (payload.discussion && !receipt.canvasThread) throw Error()
+        collapseReply()
         onSent(receipt.status, receipt.canvasThread)
         return
       }
       if (response.status === 410 && payload.discussion && await response.text() === 'Discussion posted; receipt expired') {
+        collapseReply()
         onSent('expired')
         return
       }
       let problem: Feedback
       if (response.status === 409) {
         const ended = (await response.text()).includes('agent session is no longer available')
-        problem = ended ? { kind: 'error', text: 'That agent session ended. Choose another recipient.' } :
+        problem = ended ? { kind: 'ended', text: 'Session ended. Choose another agent or use the default.' } :
           { kind: 'stale', text: 'The canvas changed. Review the context before sending.' }
         if (!ended) onConflict()
       } else if (response.status === 429) problem = { kind: 'error', text: 'Too many requests are waiting. Try again after an agent picks one up.' }
@@ -414,7 +499,9 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       else if (response.status === 413 || response.status === 400) problem = { kind: 'error', text: 'Choose fewer objects or a smaller area.' }
       else if ([401, 403, 404].includes(response.status)) problem = { kind: 'error', text: 'You or the agent can no longer access this context.' }
       else throw Error()
-      update({ ...draft, attempt: undefined, feedback: problem })
+      update({ ...draft, attempt: undefined, feedback: problem,
+        rejectedSessions: problem.kind === 'ended' && payload.agent_session
+          ? [...(draft.rejectedSessions ?? []), payload.agent_session] : draft.rejectedSessions })
     } catch {
       update({ ...draft, attempt: payload, feedback: unconfirmed })
     } finally {
@@ -433,22 +520,51 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   }, [automatic, canSend, retry])
 
   const postLabel = post?.reply ? 'Post reply' : 'Post comment'
-  return <section ref={section} tabIndex={-1} data-agent-panel className="agent-request"
+  const deliveryOption = !needsLauncher && <label className="canvas-discuss-option">
+    <input ref={sendOption} type="checkbox" checked={delivery} disabled={working || retry}
+      onChange={event => setDelivery(event.target.checked)} />
+    Send to agent
+  </label>
+  const submitButton = <ReviewButton primary type="submit" disabled={!canSubmit} aria-describedby={delivery && !needsLauncher ? targetInfo : undefined}>
+    {delivery && <Send aria-hidden="true" />}
+    {working ? 'Sending…' : retry ? 'Retry request' : delivery ? post ? 'Post and send' : 'Send request' : postLabel}
+  </ReviewButton>
+  return <section ref={section} tabIndex={-1} data-agent-panel className="agent-request" data-reply={reply || undefined} data-expanded={reply && expanded || undefined}
+    data-forward={forward || undefined}
     aria-labelledby={post ? undefined : title}
-    onKeyDown={event => { if (!post && event.key === 'Escape') { event.preventDefault(); close() } }}>
-    <form onSubmit={event => {
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return }
+      if (!post) { event.preventDefault(); close() }
+      else if (reply && expanded && !message && !working && !retry) {
+        event.preventDefault()
+        if (delivery) setDelivery(false)
+        collapseReply()
+      }
+    }}>
+    <form ref={form} onFocus={reply ? () => setReplyFocused(true) : undefined}
+      onBlur={reply ? event => {
+        // Leave controls in place until the pointer click has activated its target.
+        if (replyPointer.current) return
+        if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setReplyFocused(false)
+      } : undefined}
+      onSubmit={event => {
       event.preventDefault()
       if (!canSubmit) return
       if (delivery) void send()
-      else post?.onPost(message.trim())
+      else {
+        post?.onPost(message.trim())
+        collapseReply()
+      }
     }}>
       {!post && <header className="agent-request-header">
-        <h2 className="inbox-heading" id={title}>Send conversation</h2>
-        <IconButton icon="close" label="Close send to agent" title="Close send to agent" disabled={working} onClick={close} />
+        <h2 className="inbox-heading" id={title}>{forward ? 'Send conversation to agent?' : 'Send conversation'}</h2>
+        {!forward && <IconButton icon="close" label="Close send to agent" title="Close send to agent" disabled={working} onClick={close} />}
       </header>}
+      {forward && <p>Only posted messages are included. Your draft stays here.</p>}
       {post && <>
-        <label className="mt-2 text-[.8125rem] font-semibold" htmlFor={field}>{post.reply ? 'Reply' : 'Comment'}</label>
-        <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={1000} rows={2}
+        <label className={reply ? 'sr-only' : 'mt-2 text-[.8125rem] font-semibold'} htmlFor={field}>{reply ? 'Reply' : 'Comment'}</label>
+        <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={1000} rows={expanded ? 2 : 1}
           placeholder={post.reply ? 'Add a reply…' : 'What should change?'} onChange={event => {
             const text = event.target.value
             post.onEdit(text)
@@ -460,17 +576,17 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
             event.preventDefault()
             if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
           }} />
-        {!needsLauncher && <label className="canvas-discuss-option">
-          <input type="checkbox" checked={delivery} disabled={working || retry}
-            onChange={event => update(current => ({ ...current, sendToAgent: event.target.checked }))} />
-          Send to agent
-        </label>}
+        {!reply && !needsLauncher && <div className="agent-delivery-controls">
+          {deliveryOption}
+          {chooser}
+        </div>}
         {publicContext && <small>Anyone who can see this board can read this comment.</small>}
       </>}
+      {reply && expanded && <footer>{deliveryOption}{submitButton}</footer>}
       {!post && automatic && !working && !canSend && <p>Comment posted. Agent delivery is pending.</p>}
       {delivery && needsLauncher && <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p>}
       {delivery && !needsLauncher && <>
-        {feedback && !working && <p role="alert">{feedback.text}</p>}
+        {feedback && feedback.kind !== 'ended' && !working && <p role="alert">{feedback.text}</p>}
         {!retry && stale && !missing && <div className="agent-stale">
           {feedback?.kind !== 'stale' && <p role="status">The canvas changed. Review this context before sending.</p>}
           <ReviewButton type="button" disabled={pending || working}
@@ -484,24 +600,26 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         </>}
       </>}
       {!retry && missing && <p role="alert">Part of this selection was removed.</p>}
-      <footer>
-        {delivery && !needsLauncher && <div className="agent-recipient">
-          {(agents.length > 0 || target) ? <select className="review-field min-h-11 rounded-control px-2" aria-label="Recipient" value={target} disabled={working || retry} aria-describedby={targetInfo}
-            onChange={event => {
-              const next = event.target.value
-              update(current => ({ ...current, target: next, feedback: current.feedback?.kind === 'error' ? undefined : current.feedback }))
-            }}>
-            <option value="">{destination}</option>
-            {agents.map(agent => <option key={agent.session} value={agent.session}>{personName(agent)} · {agent.session.slice(0, 6)}{agent.listening ? ' · Listening' : ''}</option>)}
-            {unavailable && <option value={target}>Session ended</option>}
-          </select> : <strong>{destination}</strong>}
-          <small id={targetInfo}>{live ? personName(live) + ' is listening' : unavailable ? 'Choose an available recipient.' : 'Waits for agent pickup'}</small>
+      {delivery && !needsLauncher && <div className="agent-recipient">
+        {(!post || reply) && chooser && <div className="agent-delivery-controls justify-end">{chooser}</div>}
+        <small id={targetInfo} aria-live="polite">{unavailable ? 'Selected session · ' + target.slice(0, 6) : receiver ?
+          'Only ' + agentName(receiver) + (receiver.listening ? ' · Listening' : ' · Not listening') : defaultHint}</small>
+        {unavailable && !retry && <p role="alert">Session ended. Choose another agent or use the default.</p>}
+        {canChoose && choosing && <div className="agent-choices" id={choicesId} role="group" aria-label="Agent choices">
+          <ReviewButton type="button" aria-pressed={!target} disabled={working || retry} onClick={() => selectAgent('')}>
+            <span>Any available agent</span><small>{defaultHint}</small>
+          </ReviewButton>
+          {agents.map(agent => <ReviewButton key={agent.session} type="button" aria-pressed={agent.session === target}
+            disabled={working || retry} onClick={() => selectAgent(agent.session)}>
+            <span>{agentName(agent)}</span>
+            <small>Only this session · {agent.listening ? 'Listening' : 'Not listening'}</small>
+          </ReviewButton>)}
         </div>}
-        <ReviewButton primary type="submit" disabled={!canSubmit}>
-          {delivery && <Send aria-hidden="true" />}
-          {working ? 'Sending…' : retry ? 'Retry request' : delivery ? post ? 'Post and send' : 'Send request' : postLabel}
-        </ReviewButton>
-      </footer>
+      </div>}
+      {!reply && <footer>
+        {forward && <ReviewButton type="button" disabled={working} onClick={close}>Cancel</ReviewButton>}
+        {submitButton}
+      </footer>}
       {delivery && pending && !retry && <small role="status">Saving changes…</small>}
     </form>
   </section>

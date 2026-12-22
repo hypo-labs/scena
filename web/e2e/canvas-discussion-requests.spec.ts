@@ -1,6 +1,92 @@
 import { expect, test } from '@playwright/test'
 import { withBoard } from './canvas-fixture'
 
+test('closes the choices when the last agent leaves and restores keyboard focus', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const session = '1a50cf03-b929-4fff-bda9-657a500f7377'
+    async function connect() {
+      expect((await request.post(api + '/presence', { data: { session, agent: true, name: 'Codex' } })).ok()).toBe(true)
+    }
+    async function leave() {
+      expect((await request.post(api + '/presence', { data: { session, leave: true } })).ok()).toBe(true)
+    }
+    await connect()
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    const comment = page.getByRole('textbox', { name: 'Comment', exact: true })
+    const send = page.getByRole('checkbox', { name: 'Send to agent' })
+    const choose = page.getByRole('button', { name: 'Choose agent' })
+    const choices = page.getByRole('group', { name: 'Agent choices' })
+    await comment.fill('Keep my draft')
+    await send.check()
+    await choose.click()
+    await expect(choices).toBeVisible()
+    await leave()
+    await expect(choices).toHaveCount(0)
+    await expect(choose).toHaveCount(0)
+    await expect(send).toBeFocused()
+    await connect()
+    await expect(choose).toHaveAttribute('aria-expanded', 'false')
+    await choose.click()
+    await choices.getByRole('button', { name: /Codex/ }).click()
+    await leave()
+    await expect(page.getByRole('alert')).toHaveText('Session ended. Choose another agent or use the default.')
+    await page.getByRole('button', { name: 'Change agent' }).press('Enter')
+    await choices.getByRole('button', { name: /Any available agent/ }).press('Enter')
+    await expect(send).toBeFocused()
+    await expect(choices).toHaveCount(0)
+    await expect(comment).toHaveValue('Keep my draft')
+    await expect(page.getByRole('button', { name: 'Post and send' })).toBeEnabled()
+  })
+})
+
+test('excludes a rejected session until its presence changes', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const first = '1a50cf03-b929-4fff-bda9-657a500f7377'
+    const second = '1b50cf03-b929-4fff-bda9-657a500f7377'
+    for (const [session, name] of [[first, 'Codex'], [second, 'Claude']]) {
+      expect((await request.post(api + '/presence', { data: { session, agent: true, name } })).ok()).toBe(true)
+    }
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() === 'POST' && route.request().postDataJSON().agent_session === first) {
+        return route.fulfill({ status: 409, body: 'The selected agent session is no longer available.' })
+      }
+      await route.continue()
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    const comment = page.getByRole('textbox', { name: 'Comment', exact: true })
+    const choose = page.getByRole('button', { name: 'Choose agent' })
+    const change = page.getByRole('button', { name: 'Change agent' })
+    const choices = page.getByRole('group', { name: 'Agent choices' })
+    const codex = choices.getByRole('button', { name: /Codex/ })
+    const submit = page.getByRole('button', { name: 'Post and send' })
+    await comment.fill('Keep the context')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await choose.click()
+    await codex.click()
+    await submit.click()
+    await expect(page.getByRole('alert')).toHaveText('Session ended. Choose another agent or use the default.')
+    await expect(submit).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Follow Codex' })).toBeVisible()
+    await change.click()
+    await expect(codex).toHaveCount(0)
+    await choices.getByRole('button', { name: /Any available agent/ }).click()
+    await choose.click()
+    await expect(codex).toHaveCount(0)
+    await choices.getByRole('button', { name: /Claude/ }).click()
+    await expect(comment).toHaveValue('Keep the context')
+    await submit.click()
+    await expect(comment).toBeHidden()
+    const { requests } = await (await request.get(api + '/requests')).json()
+    expect(requests).toMatchObject([{ agent_session: second }])
+  })
+})
+
 test('posts once after a lost receipt and links both requests to one conversation', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const api = origin + '/api/boards/' + board.id
@@ -20,6 +106,8 @@ test('posts once after a lost receipt and links both requests to one conversatio
     const send = page.getByRole('checkbox', { name: 'Send to agent' })
     await comment.fill('Align this')
     await send.check()
+    await expect(page.getByText('No agent connected. The request will wait on this board.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Choose agent' })).toHaveCount(0)
     await expect(comment).toHaveValue('Align this')
     await comment.fill('Align left')
     await send.uncheck()
@@ -47,7 +135,7 @@ test('posts once after a lost receipt and links both requests to one conversatio
     const link = inbox.getByRole('button', { name: /Align left/ })
     await expect(link).toHaveCount(1)
     await link.click()
-    await expect(page.getByText('Queued', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('Waiting for agent', { exact: true }).first()).toBeVisible()
     await expect(reply).toBeVisible()
   })
 })
@@ -81,10 +169,70 @@ test('offers one comment action on a sticky and keeps ordinary comments outside 
     await expect(send).not.toBeChecked()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Discuss here')
     await page.getByRole('button', { name: 'Post comment' }).click()
-    await expect(page.getByRole('textbox', { name: 'Reply', exact: true })).toBeVisible()
+    const reply = page.getByRole('textbox', { name: 'Reply', exact: true })
+    await expect(reply).toBeVisible()
+    await expect(reply).toHaveCSS('height', '44px')
+    await expect(send).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Post reply' })).toHaveCount(0)
+    await reply.focus()
+    await expect(reply).toHaveCSS('height', '84px')
     await expect(send).not.toBeChecked()
+    await expect(page.getByRole('button', { name: 'Post reply' })).toBeDisabled()
+    await page.getByRole('heading', { name: 'Thread #1' }).focus()
+    await expect(reply).toHaveCSS('height', '44px')
+    await expect(send).toHaveCount(0)
+    await reply.fill('Keep this reply')
+    await page.getByRole('heading', { name: 'Thread #1' }).focus()
+    await expect(reply).toHaveValue('Keep this reply')
+    await expect(reply).toHaveCSS('height', '84px')
+    await expect(send).not.toBeChecked()
+    await page.getByRole('button', { name: 'Post reply' }).click()
+    await expect(reply).toHaveValue('')
+    await expect(reply).toHaveCSS('height', '44px')
     expect((await (await request.get(api + '/requests')).json()).requests).toEqual([])
     await expect(page.getByRole('button', { name: 'Recent requests' })).toHaveCount(0)
+    await reply.focus()
+    await reply.press('Escape')
+    await expect(reply).toHaveCSS('height', '44px')
+    const editor = page.locator('[data-agent-panel]')
+    await expect(editor).toBeFocused()
+    await editor.press('Escape')
+    await expect(reply).toHaveCount(0)
+  })
+})
+
+test.describe('reply editor on touch', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('keeps the empty reply expanded while the send label receives a tap', async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      const api = origin + '/api/boards/' + board.id
+      const thread = { id: 'feedback', kind: 'thread', x: 100, y: 100, w: 24, h: 24,
+        messages: [{ name: 'Reviewer', text: 'Initial feedback' }] }
+      expect((await request.post(api, { data: { version: board.version, put: [thread] } })).ok()).toBe(true)
+      await page.goto(origin + '/boards/' + board.id)
+      await page.getByRole('button', { name: 'Thread 1', exact: true }).tap()
+      const reply = page.getByRole('textbox', { name: 'Reply', exact: true })
+      const label = page.locator('label.canvas-discuss-option')
+      const checkbox = page.getByRole('checkbox', { name: 'Send to agent' })
+      await reply.tap()
+      // Reproduce a browser blurring the textarea before the label's click reaches the checkbox.
+      await label.evaluate(node => node.addEventListener('pointerdown', () => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      }, { once: true }))
+      await label.tap({ position: { x: 80, y: 20 } })
+      await expect(checkbox).toBeChecked()
+      await expect(page.getByRole('button', { name: 'Post and send' })).toBeDisabled()
+      await label.tap({ position: { x: 80, y: 20 } })
+      await expect(checkbox).not.toBeChecked()
+      await page.getByRole('heading', { name: 'Thread #1' }).tap()
+      await expect(reply).toHaveCSS('height', '44px')
+      await expect(checkbox).toHaveCount(0)
+      await reply.tap()
+      await page.getByRole('button', { name: 'Resolve', exact: true }).tap()
+      await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible()
+      await expect(reply).toHaveCSS('height', '44px')
+    })
   })
 })
 
@@ -131,7 +279,7 @@ test('stops retrying an already posted discussion after its receipt expires', as
     await page.getByRole('checkbox', { name: 'Send to agent' }).check()
     await page.getByRole('button', { name: 'Post and send' }).click()
     await page.getByRole('button', { name: 'Retry request' }).click()
-    await expect(page.getByText('Posted and sent. Receipt expired.')).toBeVisible()
+    await expect(page.getByText('Receipt expired')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Retry request' })).toHaveCount(0)
     expect(posts).toBe(2)
   })
@@ -194,7 +342,7 @@ test('retrying an HTML handoff after losing the receipt never reposts the commen
     await dialog.getByRole('checkbox', { name: 'Send to agent' }).check()
     await dialog.getByRole('button', { name: 'Post and send' }).click()
     await dialog.getByRole('button', { name: 'Retry request' }).click()
-    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
     expect(attempts).toHaveLength(2)
     expect(attempts[1]).toBe(attempts[0])
     const { threads } = await (await request.get(origin + '/api/reviews/' + review)).json()

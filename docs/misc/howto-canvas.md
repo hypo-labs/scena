@@ -171,7 +171,7 @@ The centered toolbar keeps Undo, Redo, zoom and Fit canvas available as the draw
 
 ## Create drawings and prototypes with an agent
 
-Choose **Generate diagram with agent** to ask an agent to draw a diagram from text. Select objects first to include them as context. Enter the requirements, choose the recipient, then choose **Post and send**. An agent connected to the board queue can read the request and add native shapes and connections.
+Choose **Generate diagram with agent** to ask an agent to draw a diagram from text. Select objects first to include them as context. Enter the requirements and choose **Post and send**. To direct the request to a specific session, use **Choose agent**. An agent can read the request and add native shapes and connections.
 
 Select a wireframe and choose **Turn wireframe into HTML** to request an interactive artifact. The agent can publish its result and add the artifact to the board. Open the returned card with **Interact with preview**. Select the card and choose **Copy HTML source** to copy its document when your access permits it. Follow the request in **Threads**. See [Work together](#work-together) to connect an agent.
 
@@ -306,18 +306,27 @@ For canvases created before inherited access, existing grants keep their origina
 Select an object and choose **Comment on selection**. For a region, choose **Comment area** in the header and drag across the board. Write the comment where you want the discussion to happen.
 
 - To start a discussion, choose **Post comment**. The agent queue stays empty for that comment.
-- To ask an agent to work on the comment or reply, check **Send to agent**, confirm the recipient and choose **Post and send**. Scena saves the canvas message and the request together.
-- To forward a discussion, use the paper airplane in the thread header. The agent receives the posted discussion. Any reply you are still writing stays in the editor.
+- To ask an agent to work on the comment or reply, check **Send to agent** and choose **Post and send**. Scena saves the canvas message and the request together.
+- To reply, open the thread and choose **Add a reply…**. The editor expands when you start writing. Your draft stays available when you leave the field or reopen the thread.
+- To forward a discussion, open **Thread actions**, choose **Send conversation to agent…**, and confirm with **Send request**. The request includes the posted discussion. Any reply you are still writing stays in the editor.
 
 Anyone who can see the thread can read your message. A comment on an area or multiple objects creates a pin visible to everyone on the board. Check the audience before quoting a restricted artifact.
+
+Use **Resolve** to mark a conversation as resolved and **Reopen** to open it again. The thread and message menus offer deletion actions where you have permission. Confirm the deletion to remove the whole thread or one message. Sent agent requests remain in the history.
 
 When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the board can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
 
 The board keeps requests pending until acknowledgment. At capacity, a hosted board can reclaim a slot from a recipient who lost access.
-A local board has a default queue for the profile owner. A hosted board defaults
-to a queue for your account. Choose an active agent to send to that agent's
-named session. A scoped Tailnet commenter or editor can submit a request to the
-local owner's queue. Only the owner can read and acknowledge that queue.
+A local board has a default queue for the profile owner. An authenticated
+hosted board defaults to a queue for your account. A scoped Tailnet commenter
+or editor can submit a request to the local owner's queue. Only the owner can
+read and acknowledge that queue. Requests can wait in these queues even when
+no agents are connected.
+
+When an agent is connected, **Choose agent** opens the list of eligible
+sessions. Select one to restrict pickup to that session. If the selected
+session ends before submission, Scena keeps the draft and blocks the send.
+Choose another agent or select **Any available agent** to return to the default.
 
 List and handle requests with the same profile or hosted CLI account.
 
@@ -333,15 +342,18 @@ scena board requests complete "$board/$request"
 Use `scena board requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
 
 Open **Threads** and select **Agent** to find requests and agent replies.
-Open a conversation to check delivery status and the recipient. The filter
-also lists older requests without a conversation. On Tailscale, receipts
+Open a conversation to see the latest request status below the messages. Expand
+that row to see the request history, including each destination and the copyable
+reference. The filter also lists older requests without a conversation. On Tailscale, receipts
 belong to the browser profile and address that sent the request. Changing
 the hostname or port, or clearing site data, can hide those receipts.
-Use **Copy request reference** to look up the saved context. The board marks a
-request **In progress** when the agent runs `start`. If the work fails, run
+Use **Copy reference** to look up the saved context. A new request shows
+**Waiting for agent**. It changes to **Agent working** when the agent runs
+`start` and **Request completed** after `complete`. If the work fails, run
 `scena board requests fail "$board/$request"`. Both `complete` and `fail`
 acknowledge the request and release the next item. Older consumers can still
-use `ack` to acknowledge a request without reporting an outcome.
+use `ack` to acknowledge a request without reporting an outcome. Scena shows
+**Agent received request** for that acknowledgment.
 
 The list returns immediately. Watch waits for a pending request and prints its
 reference. Use `--agent-session "$session"` to receive a named queue, or

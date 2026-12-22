@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import { Menu } from '@base-ui/react/menu'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react'
 import { isRecord } from '../preview/preview-protocol'
-import { ConversationMessage, DeleteConfirmation, MessageActions, ResolutionStatus, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
+import { ConversationMessage, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
-import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
+import { buttonClass, Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
+import { menuItem, menuPopup } from '../ui/menu'
 import { validBoardId } from './model'
 import type { Board, CanvasObject } from './model'
 import { receiptsForThread, RequestProgress, UnlinkedRequests } from './send-to-agent'
@@ -146,7 +148,7 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, agentRecei
       : item.thread.actor?.role === 'agent' || item.thread.replies.some(reply => reply.actor?.role === 'agent')
     if (!latest && !agentMessage) return []
     return [{ ...row, detail: <span className="mt-1 flex h-4 items-center gap-2 text-xs text-muted">
-      {latest && <><RequestProgress receipt={latest} /><span className="truncate" title={latest.destination}>{latest.destination}</span></>}
+      {latest && <RequestProgress receipt={latest} />}
     </span> }]
   })
   type InboxItem = typeof rows[number]['item']
@@ -174,6 +176,32 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, agentRecei
   </dialog>
 }
 
+function CanvasActions({ label, onSend, onDelete, triggerRef }: {
+  label: string, onSend?: (opener: HTMLButtonElement) => void, onDelete?: (opener: HTMLButtonElement) => void,
+  triggerRef?: RefObject<HTMLButtonElement | null>
+}) {
+  const localTrigger = useRef<HTMLButtonElement>(null)
+  const trigger = triggerRef ?? localTrigger
+  return <Menu.Root>
+    <Menu.Trigger ref={trigger} className={buttonClass + ' canvas-thread-menu inline-flex items-center justify-center px-0'} aria-label={label}>
+      <Icon name="more" />
+    </Menu.Trigger>
+    <Menu.Portal>
+      <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
+        <Menu.Popup className={menuPopup}>
+          {onSend && <Menu.Item className={menuItem} onClick={() => trigger.current && onSend(trigger.current)}>
+            Send conversation to agent…
+          </Menu.Item>}
+          {onDelete && <Menu.Item className={menuItem + ' text-[var(--margin-rust)]'}
+            onClick={() => trigger.current && onDelete(trigger.current)}>
+            {label === 'Thread actions' ? 'Delete thread…' : 'Delete message…'}
+          </Menu.Item>}
+        </Menu.Popup>
+      </Menu.Positioner>
+    </Menu.Portal>
+  </Menu.Root>
+}
+
 export function ThreadPanel({ thread, target, canComment, staleRevision, onClose, onResolve,
   composer, onSend, agentRequest, requestStatus, aboveSpace, onBack, number, rights, onDelete }: {
   rights?: { thread: boolean, messages: number[] }
@@ -192,54 +220,79 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
   onBack?: () => void
   number?: number
 }) {
-  const [confirm, setConfirm] = useState<string>()
-  const snapshot = JSON.stringify(thread?.messages)
-  const cancel = () => setConfirm(undefined)
-  if (rights?.thread && confirm && confirm === snapshot) {
-    return <dialog open data-page="delete" role="complementary" aria-label="Delete thread"
-      className={drawerClass + ' canvas-discussion'} onKeyDown={event => closeOnEscape(event, cancel)}>
-      <header className="flex min-h-10 touch:min-h-12 items-center px-[var(--drawer-gutter)]">
-        <h2 className="inbox-heading m-0">Delete thread?</h2>
-      </header>
-      <DeleteConfirmation page="delete" count={thread?.messages?.length ?? 0} pending={false}
-        onCancel={cancel} onConfirm={() => onDelete(null)} />
-    </dialog>
+  const [confirm, setConfirm] = useState<{ index: number | null, snapshot: string, opener: HTMLButtonElement }>()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const confirmationHeading = useRef<HTMLHeadingElement>(null)
+  const threadActions = useRef<HTMLButtonElement>(null)
+  const forwarding = !!agentRequest
+  const wasForwarding = useRef(forwarding)
+  const snapshot = JSON.stringify(thread?.messages ?? [])
+  const deleting = confirm && confirm.snapshot === snapshot && (confirm.index === null ? rights?.thread :
+    canComment && rights?.messages.includes(confirm.index) && !thread?.messages?.[confirm.index]?.deleted) ? confirm : undefined
+  useLayoutEffect(() => {
+    if (deleting) confirmationHeading.current?.focus({ preventScroll: true })
+  }, [deleting])
+  useLayoutEffect(() => {
+    if (wasForwarding.current && !forwarding) (threadActions.current ?? heading.current)?.focus({ preventScroll: true })
+    wasForwarding.current = forwarding
+  }, [forwarding])
+  function cancel() {
+    const opener = confirm?.opener
+    setConfirm(undefined)
+    requestAnimationFrame(() => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+      else heading.current?.focus({ preventScroll: true })
+    })
   }
-  const title = thread ? 'Canvas thread' + (number ? ' #' + number : '') : 'Canvas comment'
-  const statusControl = thread?.resolved ? 'Reopen' : 'Resolve'
-  return <dialog open role="complementary" className={drawerClass + ' canvas-discussion'} aria-label={title}
+  const title = thread ? 'Thread' + (number ? ' #' + number : '') : 'Canvas comment'
+  const panelLabel = deleting ? deleting.index === null ? 'Delete thread' : 'Delete message' : thread ? 'Canvas thread' + (number ? ' #' + number : '') : title
+  const hidden = !!agentRequest || !!deleting
+  const deleteLabel = deleting?.index === null ? 'Delete thread' : 'Delete message'
+  return <dialog open role="complementary" className={drawerClass + ' canvas-discussion'}
+    aria-label={panelLabel}
     data-above={aboveSpace !== undefined || undefined} style={aboveSpace === undefined ? undefined : {
       '--comment-area-space': aboveSpace + 'px',
     } as CSSProperties}
-    onKeyDown={event => closeOnEscape(event, onClose)}>
-    <header className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1">
+    onKeyDown={event => closeOnEscape(event, deleting ? cancel : onClose)}>
+    <header className={hidden ? 'hidden' : thread ? 'canvas-thread-header' : 'flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1'}>
       {onBack && <IconButton icon="left" label="Back to canvas inbox" onClick={onBack} />}
-      {thread ? <span className="flex-1" /> : <h2 className="inbox-heading m-0 flex-1">{title}</h2>}
-      {thread && onSend && <IconButton icon="send" label="Send to agent" title="Send to agent"
-        aria-expanded={!!agentRequest} onClick={event => onSend(thread, event.currentTarget)} />}
-      {thread && canComment && <IconButton icon={thread.resolved ? 'reopen' : 'check'}
-        label={statusControl} title={statusControl} onClick={onResolve} />}
-      {rights?.thread && <MessageActions wholeThread pending={false} onDelete={() => setConfirm(snapshot)} />}
+      <div className="min-w-0 flex-1">
+        <h2 ref={heading} tabIndex={-1} className={thread ? 'canvas-thread-heading m-0' : 'inbox-heading m-0'}>{title}</h2>
+        {thread?.resolved && <span role="status" className="block text-xs text-muted">Resolved</span>}
+      </div>
+      {thread && canComment && <ReviewButton onClick={onResolve}>{thread.resolved ? 'Reopen' : 'Resolve'}</ReviewButton>}
+      {thread && (onSend || rights?.thread) && <CanvasActions triggerRef={threadActions} label="Thread actions"
+        onSend={onSend && (opener => onSend(thread, opener))}
+        onDelete={rights?.thread ? opener => setConfirm({ index: null, snapshot, opener }) : undefined} />}
       <IconButton icon="close" label="Close thread" onClick={onClose} />
     </header>
-    {thread && <h2 className="inbox-heading m-0 px-[var(--drawer-gutter)]">{title}</h2>}
-    {(target?.label || thread) && <div className={drawerScroll}>
+    {(target?.label || thread) && <div className={hidden ? 'hidden' : drawerScroll + (thread ? ' canvas-thread-content' : '')}>
       {target?.label && <div className="review-attachment flex items-center gap-2 rounded-control border px-3 py-2">
         <span className="text-muted"><Icon name="file" /></span><span>{target.label}</span>
       </div>}
       {staleRevision && <p className="my-1 text-xs text-muted">Started on an earlier artifact revision.</p>}
-      {thread && <div className="flex min-h-6 items-start gap-2">
-        <div className="min-w-0 pt-1"><ResolutionStatus resolved={!!thread.resolved} /></div>
-        {requestStatus}
-      </div>}
       {!!thread?.messages?.length && <article aria-label="Conversation" className="mb-2 grid gap-3">
         {thread.messages.map((message, index) => <ConversationMessage key={message.id ?? index}
-          body={message.text} deleted={message.deleted} reply={index > 0}
+          body={message.text} deleted={message.deleted} reply={index > 0} hideReviewerRole
           actor={{ role: message.agent ? 'agent' : 'reviewer', name: message.agent && message.name === 'Agent' ? undefined : message.name }}
           actions={canComment && !message.deleted && rights?.messages.includes(index) &&
-            <MessageActions pending={false} reply={index > 0} onDelete={() => onDelete(index)} />} />)}
+            <CanvasActions label={index > 0 ? 'Reply actions' : 'Comment actions'}
+              onDelete={opener => setConfirm({ index, snapshot, opener })} />} />)}
       </article>}
+      {requestStatus}
     </div>}
-    {agentRequest ?? composer}
+    {deleting ? <>
+      <header className="flex min-h-11 items-center px-[var(--drawer-gutter)]">
+        <h2 ref={confirmationHeading} tabIndex={-1} className="inbox-heading m-0">{deleteLabel}?</h2>
+      </header>
+      <div className={drawerScroll}>
+        <p className="my-1 text-[.9375rem]">{deleting.index === null ? `This permanently deletes ${thread?.messages?.length ?? 0} ${thread?.messages?.length === 1 ? 'message' : 'messages'}. Sent requests stay in the history.` :
+          'Only this message will be removed. Replies and sent requests stay.'}</p>
+      </div>
+      <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
+        <ReviewButton onClick={cancel}>Cancel</ReviewButton>
+        <ReviewButton primary onClick={() => { cancel(); onDelete(deleting.index) }}>{deleteLabel}</ReviewButton>
+      </div>
+    </> : agentRequest ?? composer}
   </dialog>
 }
