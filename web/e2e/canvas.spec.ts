@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Board, CanvasObject } from '../src/canvas/model'
+import { retainPreviewState } from '../src/canvas/model'
 import { chooseTool, withBoard } from './canvas-fixture'
 
 const html = '<!doctype html><button onclick="this.textContent = \'Updated\'">Run</button>'
@@ -197,5 +198,54 @@ test('keeps the submitted comment when the canvas rejects an edit', async ({ pag
     await page.reload()
     await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeVisible()
     await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
+  })
+})
+
+test('drops deleted preview state and keeps surviving cards intact', () => {
+  const bounds = { x: 0, y: 0, w: 320, h: 240 }
+  const objects = new Map<string, CanvasObject>([
+    ['kept', { ...bounds, id: 'kept', kind: 'artifact', review: 'review' }],
+    ['photo', { ...bounds, id: 'photo', kind: 'image', image: 'image' }],
+    ['changed', { ...bounds, id: 'changed', kind: 'note' }],
+  ])
+  const previous = { kept: { revision: 'a' }, photo: { revision: 'b' }, removed: { revision: 'c' }, changed: { revision: 'd' } }
+  const current = retainPreviewState(previous, objects)
+  expect(current).toEqual({ kept: previous.kept, photo: previous.photo })
+  expect(current.kept).toBe(previous.kept)
+  expect(previous.removed.revision).toBe('c')
+  expect(retainPreviewState(current, objects)).toBe(current)
+  expect(retainPreviewState(current, new Map())).toEqual({})
+})
+
+test('keeps an Alt-drag preview ready when a peer edits the board mid-drag', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const published = await request.post(origin + '/api/publish', { data: { title: 'Prototype', html } })
+    const { review_id: review } = await published.json()
+    const snapshot = async () => await (await request.get(api)).json() as Board
+    const card = { id: 'original', kind: 'artifact', x: 0, y: 0, w: 260, h: 220, review }
+    expect((await request.post(api, { data: { version: board.version, put: [card] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    const original = page.locator('article[data-object="original"]')
+    await expect(original.frameLocator('iframe').getByText('Run')).toBeVisible()
+    const box = (await original.boundingBox())!
+    const x = box.x + box.width / 2, y = box.y + box.height / 2
+    await page.keyboard.down('Alt')
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 310, y, { steps: 6 })
+    const copy = page.locator('article[data-kind="artifact"]:not([data-object="original"])')
+    await expect(copy.frameLocator('iframe').getByText('Run')).toBeVisible()
+    await expect(copy.getByRole('status')).toHaveCount(0)
+    const peer = { id: 'peer', kind: 'note', x: -200, y: 0, w: 150, h: 150, text: 'Peer edit' }
+    expect((await request.post(api, { data: { version: (await snapshot()).version, put: [peer] } })).ok()).toBe(true)
+    await expect(page.getByText('Peer edit')).toBeVisible()
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    await expect.poll(async () => (await snapshot()).objects.length).toBe(3)
+    await page.getByRole('group', { name: 'Selection tools' }).getByRole('button', { name: 'Comment on selection' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Review the copy')
+    await page.getByRole('checkbox', { name: 'Send to agent', exact: true }).check()
+    await expect(page.getByRole('button', { name: 'Post and send', exact: true })).toBeEnabled()
   })
 })

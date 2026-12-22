@@ -31,7 +31,7 @@ import { clippedBounds, clippingFrame, elbowSegments, frameClipPath, fitCamera, 
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
 import type { Bounds, Camera, CanvasObject, Laser, Point, Presence, SlideCommand, SlidePlayback } from './model'
-import { MAX_BOARD_OBJECTS, sameObject, validObject } from './model'
+import { MAX_BOARD_OBJECTS, retainPreviewState, sameObject, validObject } from './model'
 import { zoomStyle } from './zoom-style'
 import { commandForKey, families, isTool, permitted } from './tools'
 import type { Command, CommandControls, Tool, ToolFamily } from './tools'
@@ -441,6 +441,13 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   })
   // Camera and presence changes leave world geometry untouched.
   const { objectDraft } = gestures
+  const hasObjectDraft = objectDraft.length > 0
+  useEffect(() => {
+    // An Alt-drag copy can report readiness before it enters the board.
+    if (hasObjectDraft) return
+    setReviewSnapshots(previous => retainPreviewState(previous, sourceMap))
+    setArtifactStatuses(previous => retainPreviewState(previous, sourceMap))
+  }, [hasObjectDraft, sourceMap])
   const overrides = useMemo(() => new Map(objectDraft.map(object => [object.id, object])), [objectDraft])
   const objects = useMemo(() => {
     if (!overrides.size && !editing?.h) return source
