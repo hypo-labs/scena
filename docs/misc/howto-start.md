@@ -1,6 +1,6 @@
 # Start your first Scena review
 
-[Install Scena](howto-install.md) on the computer with your HTML file.
+[Install Scena](https://scena.hypolabs.co/docs/install/) on the computer with your HTML file.
 If you installed the Scena skill, restart your coding agent and try a prompt
 below. To choose in a terminal, run `scena start` for a sample or
 `scena start ./proposal.html` for your file. Clear `SCENA_REMOTE` first if
@@ -47,7 +47,7 @@ that matter. Keep your source files on your laptop.
    and reload the review to confirm the server stays online.
 
 If the page opens but the artifact does not load, check the preview port
-from the laptop. If the server already runs, reuse its URL and volume.
+from the laptop. If the server already runs, reuse its URL and existing storage.
 
 ### Private or public server with sign-in
 
@@ -96,5 +96,6 @@ Pass `--organization` with the organization ID if you belong to several.
 scena start --remote "$APP_URL" --headless --json
 ```
 
-Open the returned URL and confirm the artifact loads. Keep author links
-and command output containing private links out of shared logs.
+Open the returned `browser_url` and confirm the artifact loads. Check
+`browser_access` for the link's capabilities. Keep author links and command
+output containing private links out of shared logs.

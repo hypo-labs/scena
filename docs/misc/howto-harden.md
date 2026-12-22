@@ -51,7 +51,7 @@ that the reader can open the intended review and post a comment if allowed.
   tokens and private review content out of chat, logs and build artifacts.
 - Give each automation job the minimum role on one review and an expiration.
   [Revoke its credential](howto-authenticated-hosting.md) when the job ends.
-- Verify [release provenance](howto-install.md) before installing on a server.
+- Verify [release provenance](https://scena.hypolabs.co/docs/install/#verify-the-release-workflow) before installing on a server.
   The hosting archive records the published image digest in `SCENA_IMAGE`.
 
 ## Record the running configuration
@@ -79,7 +79,7 @@ volume is `scena-data`. Save any reverse proxy configuration separately.
 
 The commands below back up SQLite. For PostgreSQL, see
 [PostgreSQL backup and restore](howto-postgres.md#back-up-and-restore).
-For external artifact storage, back up the artifact location as well.
+For external artifact storage, follow the [paired database and artifact backup](howto-artifact-storage.md#back-up-and-restore) procedure.
 
 Keep the Compose project, original image digest and volume name. A restart
 test checks persistence. A recovery test needs a separate copy of the data.

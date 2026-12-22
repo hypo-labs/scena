@@ -9,7 +9,7 @@ export function prepareFilm() {
   const film = readFileSync(new URL("./public/assets/scena-film.mp4", import.meta.url));
   const digest = createHash("sha256").update(film).digest("hex");
   const folder = "assets/film/" + digest.slice(0, 12);
-  const parts: { url: string; size: number }[] = [];
+  const parts: { url: string; start: number; end: number }[] = [];
   const segments: number[] = [];
   let index = 0;
   let trailer = film.length;
@@ -36,16 +36,14 @@ export function prepareFilm() {
     "#EXT-X-TARGETDURATION:" + Math.ceil(Math.max(...seconds)),
     "#EXT-X-INDEPENDENT-SEGMENTS", '#EXT-X-MAP:URI="init.mp4"',
   ];
-  const add = (name: string, size: number) => parts.push({ url: "/" + folder + "/" + name, size });
-  add("init.mp4", index);
-  add("index.bin", segments[0] - index);
+  const add = (name: string, start: number, end: number) =>
+    parts.push({ url: "/" + folder + "/" + name, start, end });
+  add("init.mp4", 0, index);
   segments.forEach((start, i) => {
     const name = i + ".m4s";
-    add(name, (segments[i + 1] ?? trailer) - start);
+    add(name, start, segments[i + 1] ?? trailer);
     playlist.push("#EXTINF:" + seconds[i].toFixed(6) + ",", name);
   });
-  // Keep the random-access index on the MP4, outside the last HLS segment.
-  if (trailer < film.length) add("seek.bin", film.length - trailer);
   playlist.push("#EXT-X-ENDLIST", "");
   const metadata = { etag: '"' + digest + '"', parts, playlist: "/" + folder + "/index.m3u8" };
   mkdirSync(new URL("./.astro/", import.meta.url), { recursive: true });
@@ -54,13 +52,9 @@ export function prepareFilm() {
   return ({ dir }: { dir: URL }) => {
     const root = fileURLToPath(dir);
     mkdirSync(join(root, folder), { recursive: true });
-    let offset = 0;
     for (const part of parts) {
-      writeFileSync(join(root, part.url), film.subarray(offset, offset + part.size));
-      offset += part.size;
+      writeFileSync(join(root, part.url), film.subarray(part.start, part.end));
     }
     writeFileSync(join(root, folder, "index.m3u8"), playlist.join("\n"));
-    // Keep the full file for local preview. Workers serves it from the same parts.
-    writeFileSync(join(root, ".assetsignore"), "/assets/scena-film.mp4\n");
   };
 }

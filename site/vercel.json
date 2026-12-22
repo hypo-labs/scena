@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "astro",
+  "trailingSlash": true,
+  "redirects": [
+    { "source": "/docs/hardening", "destination": "/docs/operations/", "statusCode": 301 },
+    { "source": "/docs/hardening/", "destination": "/docs/operations/", "statusCode": 301 },
+    { "source": "/docs/hardening/index.md", "destination": "/docs/operations/index.md", "statusCode": 301 }
+  ],
+  "headers": [
+    {
+      "source": "/assets/film/(.*).m3u8",
+      "headers": [{ "key": "Content-Type", "value": "application/vnd.apple.mpegurl" }]
+    },
+    {
+      "source": "/assets/film/(.*).m4s",
+      "headers": [{ "key": "Content-Type", "value": "video/mp4" }]
+    }
+  ]
+}

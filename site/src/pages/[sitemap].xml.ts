@@ -3,7 +3,7 @@ import { pages } from "../../guides.ts";
 import { examples } from "../../examples.ts";
 
 export function getStaticPaths() {
-  return process.env.SITE_URL ? [{ params: { sitemap: "sitemap" } }] : [];
+  return [{ params: { sitemap: "sitemap" } }];
 }
 
 export const GET: APIRoute = ({ site }) => {

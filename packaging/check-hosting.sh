@@ -33,8 +33,9 @@ SCENA_IMAGE=$image SCENA_PUBLIC_URL=https://reviews.example.org \
 for config in "$recipe"/deploy/fly/{fly,fly-prepare}.toml; do
   grep -Fx "  image = \"$image\"" "$config"
 done
-for guide in README.md docs/misc/howto-{authenticated-hosting,fly,harden,local-review,portainer}.md \
-  .agents/skills/scena/references/browser-preview.md; do
+for guide in README.md docs/misc/howto-{artifact-storage,authenticated-hosting,canvas,fly,harden,hosted-review,local-review,postgres,portainer,self-host,start}.md \
+  .agents/skills/scena/references/browser-preview.md deploy/kubernetes/postgres.yaml \
+  deploy/postgres/after-restore.sql deploy/authenticated/auth.oidc.example.json; do
   test -s "$recipe/$guide"
 done
 

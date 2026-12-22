@@ -1,35 +1,19 @@
-# ADR 0011 — Organization ownership and artifact access
+# ADR 0011 — Hosted identity and resource access
 
-**Status** Accepted for authenticated hosting.
+**Status** Accepted.
 
-## Context
+Use OIDC for identity and map `(issuer, subject)` to a stable Scena user. Verified email can identify an invitation, with explicit approval for an unbound account. Scena owns organization membership, role grants, and revocable browser, CLI, and scoped automation credentials. Bootstrap binds the first administrator with a single-use local credential before Scena creates the first account.
 
-Each hosted review has an authority and an editable source elsewhere. An
-organization needs to own the hosted artifact while letting a reviewer
-outside its roster collaborate on one review.
+New accounts require a one-time invitation tied to a provider, issuer and verified email. Administrators can also allow an exact Google Workspace domain from the validated hosted-domain claim or enable open sign-in. Upgrades preserve existing accounts. Scena checks admission and issues credentials in one write transaction. Disabling an account revokes its credentials and pending CLI handoffs.
 
-## Decision
+Admission alone grants no organization or review access. An administrator who manages a review can include a review grant in a provider-bound invitation. Scena records the grant when the recipient accepts. An email match alone cannot merge accounts or confer organization membership.
 
-Assign every authenticated hosted artifact to one organization. A direct
-grant names a Scena user. The organization audience can supply Viewer or
-Commenter to active members. Direct grants and approved canvas placements can raise that role. See [ADR 0013](0013-collaborative-canvas.md) for the canvas policy. Keep Manage
-access separate from Editor. Organization administration and artifact
-recovery use distinct actions. As a result, a roster administrator uses the
-same rules as other users for ordinary reads.
+Browser sessions use host-only, Secure, HttpOnly cookies on the app origin. Validate write origin and CSRF protection. Bind login transactions to their browser, provider, return path, state, nonce, and PKCE verifier. Validate token signature, issuer, audience and lifetime before creating a session. CLI and automation credentials have independent scopes and lifetimes. Scena uses provider public keys for token verification and client secrets for provider authentication. Reassess [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071.html) if the OIDC dependency or signing-key usage changes.
 
-Use one server policy for every surface that handles protected review data.
-Resolve organization, artifact and action together. Authorize writes in the
-same transaction as the change. Clients use the returned capabilities to show
-available actions. An authenticated person can request access with the link.
-Require an explicit grant for access. Owners and admins can perform
-an audited recovery without granting routine access to every artifact.
+Each authenticated artifact or canvas belongs to one organization. Its effective role combines authorized direct grants, organization audience, and approved canvas placements. Manage access is independent of Editor. Organization administrators have an explicit, audited recovery action. Ordinary reads follow the same artifact policy for all users.
 
-## Consequences
+Authorize every protected surface, including revision history, exports, streams and preview tickets. Resolve identity, resource, and action in the write transaction. Filter inaccessible rows and counts. On loss of access, revoke future reads and protected event delivery. Keep access requests scoped to the requesting user until approval.
 
-An editor can publish an internal revision while another person manages
-access. Scoped invitations and the people directory preserve organization
-boundaries. Migrate older hosted artifacts to a restricted organization and
-preserve the review history. Use a distinct persisted storage mode that
-current trusted-hosted binaries refuse to open.
-[Deployment authority](0005-deployment-modes.md) ·
-[Hosted security RFC](../rfc/0002-hosted-security.md).
+A public link pins one approved revision and title under a separate publication identity. Only a manager can publish or withdraw it. Withdrawing stops future delivery. Internal discussions and identities remain protected. The [preview contract](0003-isolated-preview.md) applies to public and private revisions.
+
+Trusted private hosting grants access by network reachability. An explicit migration upgrades a trusted store into authenticated mode, preserving resource history and preventing the old mode from reopening it.

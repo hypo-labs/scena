@@ -75,6 +75,16 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  await page.goto("/docs/start/");
+  assert.equal(
+    await page.getByRole("link", { name: "create a guest invite" }).getAttribute("href"),
+    "/docs/sharing/#invite-a-guest",
+  );
+  await page.goto("/docs/canvas/");
+  assert.equal(
+    await page.getByRole("link", { name: "browser link fields" }).getAttribute("href"),
+    "/docs/delivery/#browser-link-fields",
+  );
   await page.goto("/changelog/");
   for (const video of await page.locator("article video").all()) {
     const sources = await video.locator("source").all();
@@ -138,7 +148,7 @@ try {
   assert.match(await artifact.locator("#recipe code").innerText(), /--accept-full-access/);
   assert.match(await artifact.locator("#app-access").innerText(), /download all reviews/);
   assert(await artifact.isVisible("#private-steps"));
-  assert.equal(await artifact.locator("#guide-address").innerText(), "scena.marcos.id/docs/self-hosting/");
+  assert.equal(await artifact.locator("#guide-address").innerText(), "scena.hypolabs.co/docs/self-hosting/");
   assert(await artifact.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await artifact.click('[data-host="fly"]');
   assert(await artifact.isVisible("#authenticated-steps"));

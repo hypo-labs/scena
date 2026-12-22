@@ -105,9 +105,9 @@ the existing discussion. Run this check in your cluster before production.
 ## Upload limits
 
 An HTML file can be up to 5 MiB. A canvas PNG can be up to 4 MiB and have
-up to 4096 pixels on each side. Per board, Scena allows up to 1024 uploaded
-images and 64 MiB of uploaded image bytes. Context screenshots have a
-separate 64 MiB budget per board. The same limits apply to every backend.
+up to 4096 pixels on each side. The server allows up to 4096 uploaded images
+and 128 MiB of uploaded image bytes per board. Drawing import and transfer
+have separate limits. Context screenshots have a separate 64 MiB budget per board. The same limits apply to every backend.
 
 ## Back up and restore
 

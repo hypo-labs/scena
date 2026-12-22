@@ -14,4 +14,4 @@ Your editor or agent saves the file. Scena watches for changes, refreshes the pr
 
 <!-- hosted -->
 
-The app handles access and comments. A sandboxed frame loads the artifact from a separate origin. Both hostnames route to one Scena process. It stores the HTML, revisions, accounts and threads in SQLite on a dedicated volume. Run one replica. See [Deploy Scena](/docs/deploy/) for storage and proxy requirements.
+The app handles access and comments. A sandboxed frame loads the artifact from a separate origin. Both hostnames route to one Scena process. The server stores review state, accounts, and threads in SQLite on a persistent volume or in PostgreSQL. By default, the database also holds HTML and PNGs. You can move new artifact bytes to a persistent filesystem or an S3-compatible store. Run one replica. See [hosting configuration](/docs/configuration/#hosted-service-and-client) for storage options and [Deploy Scena](/docs/deploy/) for proxy requirements.

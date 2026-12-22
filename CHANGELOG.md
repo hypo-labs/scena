@@ -7,13 +7,13 @@
   <source src="/assets/releases/v0.15.0.mp4" type="video/mp4">
 </video>
 
-[Watch the canvas sharing demo](https://scena.marcos.id/assets/releases/v0.15.0.mp4).
+[Watch the canvas sharing demo](https://scena.hypolabs.co/assets/releases/v0.15.0.mp4).
 
-- Share hosted canvases with people in your organization. People who can access a canvas also gain access to its direct HTML artifacts. Manage access from the canvas and review inherited access when sharing artifacts. Grant access to nested canvases separately. [Canvas guide](https://scena.marcos.id/docs/canvas/)
+- Share hosted canvases with people in your organization. People who can access a canvas also gain access to its direct HTML artifacts. Manage access from the canvas and review inherited access when sharing artifacts. Grant access to nested canvases separately. [Canvas guide](https://scena.hypolabs.co/docs/canvas/)
 
 Run `scena update` to update the CLI and eligible copies of the Scena skill. Update manager-owned skills through their skill manager. Restart your agent to load the updated skill.
 
-If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.15.0`. Scena updates the database schema at startup. Keep your existing storage and configuration. [Server maintenance guide](https://scena.marcos.id/docs/operations/)
+If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.15.0`. Scena updates the database schema at startup. Keep your existing storage and configuration. [Server maintenance guide](https://scena.hypolabs.co/docs/operations/)
 
 ## v0.14.0
 
@@ -22,7 +22,7 @@ If you self-host Scena, back up your database and artifact files before upgradin
   <source src="/assets/releases/v0.14.0.mp4" type="video/mp4">
 </video>
 
-[Watch the v0.14.0 feature demos](https://scena.marcos.id/assets/releases/v0.14.0.mp4).
+[Watch the v0.14.0 feature demos](https://scena.hypolabs.co/assets/releases/v0.14.0.mp4).
 
 - Draw and edit with a centered toolbar that keeps history, zoom and drawing tools together. On phones, open Insert and More tools to reach the remaining commands. Fit the canvas above the toolbar and beside open panels.
 - Set stroke, fill, font, opacity and drawing style. Rotate, resize, align, group, lock and reorder objects. Edit polygon vertices, route arrows around obstacles, bind text to shapes and adjust pie slices. Crop images, fill enclosed regions, convert pen strokes to shapes and restore marks during an eraser gesture.
@@ -32,11 +32,11 @@ If you self-host Scena, back up your database and artifact files before upgradin
 - Arrange frames into slides, reveal objects in steps, keep presenter notes, and navigate with a phone remote or a live audience. Use the laser pointer to highlight details. Export PDF and PowerPoint, or publish a read-only presentation link with optional downloads.
 - Delete artifacts and canvases from the catalog or canvas. Use the private `browser_url` from the CLI to comment on HTML in a local canvas. The plain board URL supports canvas edits and discussion. Agents now return an accessible link before agreeing on which feedback to monitor.
 
-[Canvas guide](https://scena.marcos.id/docs/canvas/) · [Local review guide](https://scena.marcos.id/docs/delivery/)
+[Canvas guide](https://scena.hypolabs.co/docs/canvas/) · [Local review guide](https://scena.hypolabs.co/docs/delivery/)
 
 Run `scena update` to update the CLI and eligible copies of the Scena skill. Update manager-owned skills through their skill manager. Restart your agent to load the updated skill.
 
-If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.14.0`. Scena updates its schema at startup and fixes an authenticated SQLite upgrade failure. Keep your existing storage and configuration. [Server maintenance guide](https://scena.marcos.id/docs/operations/)
+If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.14.0`. Scena updates its schema at startup and fixes an authenticated SQLite upgrade failure. Keep your existing storage and configuration. [Server maintenance guide](https://scena.hypolabs.co/docs/operations/)
 
 ## v0.13.0
 
@@ -45,21 +45,21 @@ If you self-host Scena, back up your database and artifact files before upgradin
   <source src="/assets/releases/v0.13.0.mp4" type="video/mp4">
 </video>
 
-[Watch the v0.13.0 feature demos](https://scena.marcos.id/assets/releases/v0.13.0.mp4).
+[Watch the v0.13.0 feature demos](https://scena.hypolabs.co/assets/releases/v0.13.0.mp4).
 
-- Connect HTML artifacts on a canvas and choose **Present** to walk through a slide deck or clickable prototype. At a fork, choose the next screen. **Back** retraces your steps. [Presentation guide](https://scena.marcos.id/docs/canvas/#present-connected-artifacts)
-- Put a canvas inside another canvas. Pick an HTML artifact as its cover, open the canvas in the same tab, then use the back arrow to return. [Canvas guide](https://scena.marcos.id/docs/canvas/#put-a-canvas-inside-another-canvas)
-- Collect form responses from another device with `scena tailnet REVIEW_ID --submit`. On hosted reviews, grant permission to submit and process responses separately. [Form submission guide](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review)
-- Fetch optional live data from HTTPS APIs in a standalone artifact. Approve exact destinations for the current revision, then enable access in the review shell. [Live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api)
+- Connect HTML artifacts on a canvas and choose **Present** to walk through a slide deck or clickable prototype. At a fork, choose the next screen. **Back** retraces your steps. [Presentation guide](https://scena.hypolabs.co/docs/canvas/#present-connected-artifacts)
+- Put a canvas inside another canvas. Pick an HTML artifact as its cover, open the canvas in the same tab, then use the back arrow to return. [Canvas guide](https://scena.hypolabs.co/docs/canvas/#put-a-canvas-inside-another-canvas)
+- Collect form responses from another device with `scena tailnet REVIEW_ID --submit`. On hosted reviews, grant permission to submit and process responses separately. [Form submission guide](https://scena.hypolabs.co/docs/delivery/#receive-form-submissions-from-a-local-review)
+- Fetch optional live data from HTTPS APIs in a standalone artifact. Approve exact destinations for the current revision, then enable access in the review shell. [Live data guide](https://scena.hypolabs.co/docs/artifacts/#fetch-live-data-from-an-api)
 - Connect shapes, notes, images and text on a canvas with arrows that follow them as you move them. The target highlights before you release the arrow. Drag either end to reconnect it.
 - Add labels inside rectangles, ellipses and diamonds. Notes and shapes grow as you type, and text boxes fit their content.
 - Read canvas threads and reply on tablets without the discussion being clipped by the drawer.
-- Draw with a pen and navigate the canvas with your finger. Move the toolbar to either side of the screen, or keep a shape tool selected to place several objects in a row. [Canvas guide](https://scena.marcos.id/docs/canvas/#use-a-tablet)
+- Draw with a pen and navigate the canvas with your finger. Move the toolbar to either side of the screen, or keep a shape tool selected to place several objects in a row. [Canvas guide](https://scena.hypolabs.co/docs/canvas/#use-a-tablet)
 - Choose **Automatic** to follow your system theme, or select **Light** or **Dark**.
 
 Run `scena update` to update the CLI and eligible copies of the Scena skill. If a skill manager handles your installation, update the skill there. Restart your agent to load the updated skill.
 
-If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.13.0`. Scena updates the database schema at startup. Keep your existing configuration and update the CLI on machines that process responses. [Server maintenance guide](https://scena.marcos.id/docs/operations/)
+If you self-host Scena, back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.13.0`. Scena updates the database schema at startup. Keep your existing configuration and update the CLI on machines that process responses. [Server maintenance guide](https://scena.hypolabs.co/docs/operations/)
 
 ## v0.12.0
 
@@ -68,12 +68,12 @@ If you self-host Scena, back up your database and artifact files before upgradin
 
 Update your local installation with `scena update`.
 
-If you self-host Scena, back up your data and update your deployment to `ghcr.io/hypo-labs/scena:v0.12.0`. You can keep your existing storage and configuration. [Server maintenance guide](https://scena.marcos.id/docs/operations/)
+If you self-host Scena, back up your data and update your deployment to `ghcr.io/hypo-labs/scena:v0.12.0`. You can keep your existing storage and configuration. [Server maintenance guide](https://scena.hypolabs.co/docs/operations/)
 
 ## v0.11.0
 
 - Select a passage while browsing an artifact and choose **Comment** to discuss it without leaving Browse mode.
-- Ask your agent to build an interactive form that sends structured answers from a local review. Scena shows the values for your approval and confirms when the response is ready for your agent. [Try the rollout form](https://scena.marcos.id/docs/delivery/#try-the-rollout-form)
+- Ask your agent to build an interactive form that sends structured answers from a local review. Scena shows the values for your approval and confirms when the response is ready for your agent. [Try the rollout form](https://scena.hypolabs.co/docs/delivery/#try-the-rollout-form)
 - If the connection drops while sending a form, retry the same response without creating a duplicate. Scena restores the original values if you reload the tab.
 
 Run `scena update` to upgrade the CLI and an eligible copy of the Scena skill. Restart your agent to load the updated skill.
@@ -82,8 +82,8 @@ If you self-host Scena, back up your data and update to `ghcr.io/hypo-labs/scena
 
 ## v0.10.0
 
-- Collect structured form responses from a local artifact and let your agent process them when it is ready. Run `scena submissions list` to see responses or `scena submissions watch` to wait for one. The queue survives restarts. [Local submission guide](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review)
-- Update Scena and its agent skill with the same command. Scena reports each result separately and backs up eligible skill installations, including your local edits. Use your skill manager for installations it manages. [Update guide](https://scena.marcos.id/docs/update/)
+- Collect structured form responses from a local artifact and let your agent process them when it is ready. Run `scena submissions list` to see responses or `scena submissions watch` to wait for one. The queue survives restarts. [Local submission guide](https://scena.hypolabs.co/docs/delivery/#receive-form-submissions-from-a-local-review)
+- Update Scena and its agent skill with the same command. Scena reports each result separately and backs up eligible skill installations, including your local edits. Use your skill manager for installations it manages. [Update guide](https://scena.hypolabs.co/docs/update/)
 
 Run `scena update` to upgrade the CLI. Run it again with v0.10.0 to update an eligible copy of the skill, then restart your agent to load it.
 
@@ -137,9 +137,9 @@ For a hosted instance, back up your data and update the server image to `ghcr.io
 
 - Back up a running private server with `scena hosted backup`. Check the snapshot with `scena hosted doctor --backup` and restore it to empty storage. Restoring preserves the access mode and revokes authenticated sessions and credentials.
 - Run `scena hosted doctor --private-ip ADDRESS` from a trusted device to check the app and preview ports.
-- Check data ownership and permissions before upgrading. Scena rejects group or world writable data directories and database files readable by other users. For a private v0.6.0 server, [copy the volume before upgrading](https://scena.marcos.id/docs/hardening/).
+- Check data ownership and permissions before upgrading. Scena rejects group or world writable data directories and database files readable by other users. For a private v0.6.0 server, [copy the volume before upgrading](https://scena.hypolabs.co/docs/hardening/).
 - Add `--verify-provenance` to the installer to require a GitHub attestation for the downloaded archive. The default install still checks SHA-256.
-- The [automation guide](https://scena.marcos.id/docs/authenticated-hosting/) now saves the credential ID for revocation.
+- The [automation guide](https://scena.hypolabs.co/docs/authenticated-hosting/) now saves the credential ID for revocation.
 
 ## v0.6.0
 
@@ -149,18 +149,18 @@ For a hosted instance, back up your data and update the server image to `ghcr.io
 - For sign-in on a private or public network, use two HTTPS hostnames with Google or OIDC. Provider-assigned names work when TLS and callback registration allow them. Compose can deploy directly. Portainer and Fly.io generate files for deployment on the platform.
 - Existing instances keep their current storage and authentication. Use **Existing server** to publish to one. Trusted reverse proxies must preserve the original Host header. The CLI no longer follows HTTP redirects when uploading reviews.
 
-[Choose a setup for your first review](https://scena.marcos.id/docs/start/)
+[Choose a setup for your first review](https://scena.hypolabs.co/docs/start/)
 
 ## v0.5.0
 
 - Run `scena hosted setup` to generate files for Docker Compose, Portainer or Fly.io. Choose Caddy or your own proxy. With Compose, add `--deploy` to start a new local instance.
 - Check storage, backups, sign-in and both HTTPS origins with `scena hosted doctor`. Publish a sample with `scena hosted first-review`.
 - Use the Linux image for amd64 or arm64. The `scena-hosting-v0.5.0.tar.gz` archive includes deployment files pinned to the image digest.
-- Explore [how self-hosting works](https://scena.marcos.id/examples/self-hosting/). Download the interactive HTML guide or install the optional `scena-self-host` operator skill from the [deployment guide](https://scena.marcos.id/docs/deploy/).
+- Explore [how self-hosting works](https://scena.hypolabs.co/examples/self-hosting/). Download the interactive HTML guide or install the optional `scena-self-host` operator skill from the [deployment guide](https://scena.hypolabs.co/docs/deploy/).
 
 Run `scena update` to update your CLI.
 
-For an existing server, [back up the database](https://scena.marcos.id/docs/authenticated-hosting/#upgrade-back-up-or-restore) before changing the image. Keep the same Compose project and volume. Trusted servers still require an explicit migration to enable sign-in.
+For an existing server, [back up the database](https://scena.hypolabs.co/docs/authenticated-hosting/#upgrade-back-up-or-restore) before changing the image. Keep the same Compose project and volume. Trusted servers still require an explicit migration to enable sign-in.
 
 ## v0.4.0
 
@@ -168,8 +168,8 @@ For an existing server, [back up the database](https://scena.marcos.id/docs/auth
 - Sign in from the CLI with `scena auth login`. Issue expiring credentials scoped to one review for automation.
 - Open a thread to scroll to its target in the preview. Thread titles for text selections use the first eight words, up to 72 characters. Scena can now match unique authored anchors across revisions even when the target has no captured text.
 - Run `scena update` to see progress in the terminal while Scena downloads and installs the update.
-- Choose Paper, Folio, Index, Signal, or Punch with a named taste such as `--taste folio` in the Scena skill. [Taste examples](https://scena.marcos.id/#tastes)
-- Browse the new site for interactive artifacts and searchable guides. [Scena documentation](https://scena.marcos.id/docs/)
+- Choose Paper, Folio, Index, Signal, or Punch with a named taste such as `--taste folio` in the Scena skill. [Taste examples](https://scena.hypolabs.co/#tastes)
+- Browse the new site for interactive artifacts and searchable guides. [Scena documentation](https://scena.hypolabs.co/docs/)
 
 Run `scena update` to upgrade the binary. Reopen active reviews after the service restarts. Update the skill through your original installation method to use named tastes.
 

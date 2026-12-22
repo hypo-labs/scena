@@ -16,8 +16,6 @@ Your agent can reuse your design system as long as the result works as [standalo
 
 [Compare five treatments of the same passage](/#tastes). A taste gives your agent a palette, type choices, and spacing guidance. You can change any of them.
 
-The [current skill](https://github.com/hypo-labs/scena/blob/main/.agents/skills/scena/SKILL.md) accepts a taste name. If your installed skill only describes Paper, follow the [earlier syntax](#paper-only-skill) below.
-
 Use one name after `--taste` in a skill prompt. In Codex, try this.
 
 ```text
@@ -26,7 +24,7 @@ $scena --taste folio Turn launch.md into a one-page brief. Put the decision firs
 
 In an agent that uses slash commands, try `/scena --taste signal Trace the steps in a cache miss.` The flag belongs to the skill. You still open the file with `scena open`.
 
-If you omit the flag, your agent chooses a direction based on your prompt. With the new skill, `--taste` without a name asks you to choose one.
+If you omit the flag, your agent chooses a direction based on your prompt. A bare `--taste` asks you to choose one.
 
 | Taste | Direction |
 | --- | --- |
@@ -38,13 +36,8 @@ If you omit the flag, your agent chooses a direction based on your prompt. With 
 
 ## Paper-only skill
 
-The skill distributed with Scena v0.3.0 uses a bare flag for Paper. In that version, use this form instead of supplying a name.
-
-```text
-$scena --taste Turn launch.md into a one-page brief. Put the decision first.
-```
-
-[Check how to update your skill](/docs/update/).
+Scena v0.3.0 shipped a skill where a bare `--taste` selected Paper.
+[Update your skill](/docs/update/) to choose from all five tastes.
 
 ## Choose a structure separately
 

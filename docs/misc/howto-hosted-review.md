@@ -11,7 +11,7 @@ stable IPv4 address. It serves HTTP without DNS, TLS, or a sign-in provider.
 ## Requirements
 
 - Install Scena v0.6.1 or later and Docker with Compose on the server.
-  [Install the CLI](howto-install.md)
+  [Install the CLI](https://scena.hypolabs.co/docs/install/)
 - Choose a stable private IPv4 address on the Docker host. Setup accepts
   RFC 1918 addresses, including `192.168.1.20`, and shared VPN addresses in
   `100.64.0.0/10`. Use `127.0.0.1` for a test on the server itself.
@@ -176,4 +176,4 @@ service. Pass `--allow-insecure-submissions` when issuing each grant and on
 each processor queue command. On a plain LAN this carries credentials and
 responses over unencrypted HTTP.
 
-[Confirm and process a response](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+[Confirm and process a response](https://scena.hypolabs.co/docs/delivery/#receive-form-submissions-from-a-local-review).

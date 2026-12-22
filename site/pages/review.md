@@ -1,10 +1,10 @@
-# Scena review interface
+# Review controls
 
 A reviewer should be able to point to what they mean. A comment keeps the target or quote with its conversation. Opening the thread takes the reviewer back to the same context when Scena can still find it.
 
 ## Find a canvas or artifact
 
-**Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](../misc/howto-canvas.md) let reviewers mark several previews and discuss them together. **Reviews** still lists individual HTML discussions.
+**Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](/docs/canvas/) let reviewers mark several previews and discuss them together. **Reviews** still lists individual HTML discussions.
 
 **Artifacts** shows everything you can open. Search by title, change the sort order, or switch to the compact list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
 
@@ -14,7 +14,7 @@ During a temporary outage, the catalog keeps the last list it loaded. Select **T
 
 ## Open the review controls
 
-The artifact fills the viewport. Select the small chevron at the bottom to show **Pick element**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly. [Design system](../../DESIGN.md) · [Decision](../architecture/adr/0009-margin-review-interface.md)
+The artifact fills the viewport. Select the small chevron at the bottom to show **Pick element**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly.
 
 Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers your name in this browser for the current origin. Authenticated reviews use your account.
 
@@ -28,15 +28,20 @@ When the author approves API destinations for the current revision,
 **Connections Off** appears beside the chevron, even when the toolbar is
 collapsed. Open it to inspect the destinations and select **Allow**. The
 artifact can send data from your browser to those origins. Choose **Keep off**
-to continue offline. Changing access reloads the preview, so unsaved artifact
+to continue offline. Trust the artifact before allowing requests. Changing
+access reloads the preview, so unsaved artifact
 state may be lost.
 
 In a local, private-network, or signed-in review, check **Remember for this
 version in this browser** to reuse your choice on another visit. A new revision
-or a revoked and reissued grant requires new consent. Select **Connections On**
+or a revoked and reissued grant requires new consent. The choice applies to
+the current review and approval, and to your account when signed in.
+Select **Connections On**
 and then **Turn off** to reload offline and clear the remembered choice.
-Invite readers choose for each visit. Canvas previews always use the offline
-policy.
+Invite readers choose for each visit. Canvas previews, thumbnails, and
+anonymous public publications stay offline. See [live data from an API](/docs/artifacts/#fetch-live-data-from-an-api) for author approval.
+
+<!-- toolbar -->
 
 ## Use the artifact and select a target
 
@@ -52,7 +57,7 @@ In the comment field, press **Enter** or select **Post comment** to post. Press 
 
 ## Follow a conversation
 
-The toolbar’s **Threads** control shows the number of open threads. When the Inbox opens, show search, Open and Resolved filters, and an excerpt from each comment. Show numbered pins for visible open threads. Skip pins covered by review chrome. The list still reaches threads below the fold or with missing targets.
+The toolbar’s **Threads** control shows the number of open threads. The Inbox has search, Open and Resolved filters, and an excerpt from each comment. Numbered pins mark visible open threads. Use the Inbox to find threads below the fold or with missing targets.
 
 Open a thread from the Inbox or a pin to scroll to its attachment. Scena outlines the target while the conversation is open and the target is visible. The thread title uses the first eight words of the selected text, up to 72 characters, with `...` when shortened. When the target has no captured text, Scena uses a short label such as Image.
 
@@ -64,9 +69,9 @@ Scena locates a unique authored anchor even when text capture is incomplete. Con
 
 When an embedded font prevents verification, Scena can keep an explicitly selected quote from visible text. The thread shows **Location unconfirmed**.
 
-Keep the reply field below the messages and the submit button on its own row. The button stays in place while disabled. Use **Resolve** or **Reopen** in the conversation header. Anyone who can read the local review can change its thread status, and Scena offers Undo. **Copy reference** remains in the thread menu. The copied reference gives the agent access to the stored location evidence. Keep draft text when a reviewer leaves a thread and returns.
+Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. The thread menu includes **Copy reference** for sharing the conversation with your agent. Scena preserves draft text when you leave a thread and return.
 
-Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the owner CLI **Agent**. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
+Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the local owner CLI **Agent**. Authenticated reviews display the account name for agents. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
 On desktop, the Inbox and comment draft open over the lower-right corner of the artifact. The artifact keeps its size, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. The backdrop keeps the target sharp when a conversation is open. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
 
@@ -97,25 +102,16 @@ and shared canvas links recognize anonymous authors in the browser that posted.
 | Canvas, image, video, or nested frame | Pick the containing element. |
 | Hidden or unmounted content | Show the current state. Let the reviewer navigate to the target when the artifact can reveal it. |
 
-Keep a thread attached when the revised artifact still provides enough evidence for its target. If several targets match, preserve the original label or quote and show **Needs review**. If the target disappears, show **Target removed**. Keep the draft text through revisions and ask the reviewer to pick a target in the current revision when necessary. [Selector evidence and resolution](../architecture/readme.md#comment-anchors)
+Scena keeps a thread attached when the revised HTML still provides enough evidence for its target. If several targets match, the original label or quote stays visible with **Needs review**. If the target disappears, the thread shows **Target removed**. Scena preserves draft text and asks you to pick a target in the current revision when necessary.
 
 ## Review checks
 
-- Pick a nested control, unmarked element, multiline passage, and SVG node without activating the artifact.
-- Verify tap, scroll, native selection handles, keyboard focus, and Escape in Chromium and on iOS Safari.
-- Open Inbox, pin, and target links after moving, duplicating, or removing the target. Test both palette extremes and a visually dense artifact.
-- Keep drafts and their context through live reload. Check the drawer with the phone keyboard open and the desktop panel over a scrolled artifact.
-- Confirm the artifact still works outside Scena.
+After an edit, open the thread and compare the new attachment with the original
+one if the target changed. Try the affected interaction and resolve the thread
+when the change addresses the feedback.
 
 ## Canvas interactions
 
-Use the same comment composer, conversation rows and inbox controls on the canvas and in HTML reviews. Keep the pin's location explicit. A board pin tracks coordinates. A review pin follows an HTML target across placements. Keep the request next to the selection or discussion. Show the target and destination before sending. Return focus to the canvas or conversation after submission.
-
-| Interaction | Design reference | Scena behavior |
-| --- | --- | --- |
-| Draw and organize | [Excalidraw tools](https://github.com/excalidraw/excalidraw) and [frames](https://plus.excalidraw.com/docs/sdk/codebase/frames) | Keep marks editable. Frame a selection, name it and move its contents together. |
-| Crop or group | [tldraw frames](https://tldraw.dev/sdk-features/frame-shape) and [groups](https://tldraw.dev/sdk-features/groups) | Frame edges clip content and inspection results. Groups preserve the existing coordinate system. |
-| Start writing | [tldraw text](https://tldraw.dev/sdk-features/text-shape) | Double-click empty space to type. Double-click a frame title to rename it. |
-| Follow a collaborator | [Figma spotlight](https://help.figma.com/hc/en-us/articles/360040322673-Present-to-collaborators-using-spotlight) | Choose a named participant. Agent cursors glide between positions. With reduced motion enabled, they jump directly to the target. |
-
-These interactions use Scena's DOM and SVG editor. Scena does not import Excalidraw libraries or scene files.
+Use [Canvas](/docs/canvas/) to arrange previews, import Excalidraw drawings,
+draw annotations, and discuss a selection. Open **Threads** on the canvas to
+find both canvas and HTML conversations.

@@ -5,7 +5,7 @@ import { diagram } from "./maps.ts";
 
 const repo = "https://github.com/hypo-labs/scena";
 const sources = import.meta.glob<string>(
-  ["./pages/*.md", "../docs/{misc,product}/*.md", "../CHANGELOG.md"],
+  ["./pages/*.md", "../docs/misc/*.md", "../CHANGELOG.md"],
   { eager: true, query: "?raw", import: "default" },
 );
 export const stripped = (s: string) =>
@@ -17,9 +17,9 @@ export const stripped = (s: string) =>
     .replaceAll("&gt;", ">")
     .trim();
 const groups: Record<string, string[]> = {
-  "Get started": ["introduction", "quickstart", "start", "install", "update"],
+  "Get started": ["introduction", "install", "quickstart", "start", "update"],
   Create: ["agents", "artifacts", "tastes", "portability"],
-  "Local reviews": ["local", "profiles", "review", "threads", "delivery"],
+  Review: ["local", "profiles", "review", "threads", "delivery"],
   Collaborate: [
     "canvas",
     "sharing",
@@ -44,7 +44,6 @@ const groups: Record<string, string[]> = {
 };
 const imported: Record<string, [string, string]> = {
   start: ["docs/misc/howto-start.md", "Choose a review setup"],
-  review: ["docs/product/review-ui.md", "Review controls"],
   delivery: ["docs/misc/howto-local-review.md", "Agent delivery"],
   canvas: ["docs/misc/howto-canvas.md", "Canvas"],
   operations: ["docs/misc/howto-harden.md", "Maintain a hosted instance"],
@@ -80,9 +79,10 @@ function content(slug: string, group: string): Page {
   const title = label || md.split("\n")[0].slice(2);
   if (slug === "delivery")
     md =
-      "# Agent delivery\n\nUse the local CLI to read threads or send comments to a coding agent. [Set up the agent](/docs/agents/) first.\n\n" +
+      "# Agent delivery\n\nConnect a coding agent to a local review's feedback queue, or process form responses from local and hosted reviews. [Set up the agent](/docs/agents/) first.\n\n" +
+      "## Read all comments in a review\n\nUse [Threads](/docs/threads/#find-and-read-a-thread) to read a conversation and its target evidence. The queue below delivers the comments you choose to send.\n\n" +
       md.slice(
-        md.indexOf("## Read all comments"),
+        md.indexOf("## Send a comment to your agent"),
         md.indexOf("## Read a review on another device"),
       );
   if (slug === "changelog")
@@ -94,30 +94,29 @@ function content(slug: string, group: string): Page {
     md =
       md.replace("## Requirements", "<!-- hosted -->\n\n## Requirements") +
       "\n\nSee [backup, restore and updates](/docs/operations/) before changing the server.\n";
-  if (slug === "review")
-    md = md.replace(
-      "## Use the artifact",
-      "<!-- toolbar -->\n\n## Use the artifact",
-    );
   md = md
     .replace(/^# .+/, "# " + title)
     .replace(/\]\(([^)]+)\)/g, (original, link: string) => {
+      if (link.startsWith("https://scena.hypolabs.co/docs/"))
+        return "](" + link.replace("https://scena.hypolabs.co", "")
+          .replace(/^\/docs\/hardening\//, "/docs/operations/") + ")";
       if (/^(?:[a-z]+:|#|\/)/i.test(link)) return original;
       const [rel, hash] = link.split("#");
       const path = normalize(join(dirname(file), rel));
-      const found = path === "docs/misc/howto-install.md"
-        ? "install"
-        : Object.keys(imported).find((k) => imported[k][0] === path);
-      const internal =
-        path === "docs/misc/howto-local-review.md"
-          ? "local"
-          : path === "docs/product/artifact-authoring.md"
-            ? "artifacts"
-            : found;
+      if (path === "docs/misc/howto-local-review.md") {
+        if (hash === "invite-a-guest-through-a-quick-tunnel")
+          return "](/docs/sharing/#invite-a-guest)";
+        if (hash === "browser-link-fields")
+          return "](/docs/delivery/#browser-link-fields)";
+        if (!hash) return "](/docs/local/)";
+        // A source-only section must retain its anchor on the source document.
+        return "](" + repo + "/blob/main/" + path + "#" + hash + ")";
+      }
+      const internal = Object.keys(imported).find((k) => imported[k][0] === path);
       return (
         "](" +
         (internal ? route(internal) : repo + "/blob/main/" + path) +
-        (hash && internal !== "local" ? "#" + hash : "") +
+        (hash ? "#" + hash : "") +
         ")"
       );
     });
