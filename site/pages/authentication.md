@@ -43,8 +43,19 @@ For an existing team, set `ORG_ID` to the target organization's ID, then publish
 scena publish ./proposal.html --organization "$ORG_ID"
 ```
 
+### Manage who signs in
+
+Authenticated hosting starts with invitation-only sign-in. An administrator
+can open **Administration** from the account menu, create a one-time
+invitation for a verified email address and provider, and copy the link.
+Invitations expire after seven days. **Sign-in & access** also supports a
+Google Workspace domain or explicit open sign-in.
+
+Existing accounts retain access on upgrade. Administrators can disable an
+account and revoke its browser, CLI, and automation credentials.
+
 ### Grant access
 
-In **Manage access**, assign Viewer, Commenter, or Editor. Permission to manage access is separate. Invitations and access requests let the owner check a reviewer's identity before granting access.
+In **Manage access**, assign Viewer, Commenter, or Editor. Permission to manage access is separate. Invitations and access requests let the owner check a reviewer's identity before granting access. An administrator who manages a review can include sign-in access in the same invitation.
 
 A public link points to the selected HTML revision. Publishing a new internal revision leaves that link pinned to the original version.

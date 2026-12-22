@@ -110,7 +110,7 @@ pub async fn run(args: Doctor) -> Result<()> {
                         Some(false) => Check::new(
                             "administrator",
                             Status::Warn,
-                            "Run scena hosted bootstrap on the server and finish /auth/bootstrap.",
+                            "Run scena hosted bootstrap on the server. Enter the code at /auth/bootstrap and sign in.",
                         ),
                         None => Check::new(
                             "administrator",

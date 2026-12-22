@@ -21,7 +21,15 @@ Use separate browser, CLI, and automation credentials issued by Scena. A
 browser session stays on the app origin. The CLI obtains a revocable
 credential through an external browser. Automation receives a scoped
 credential with a defined lifetime. Bind the first administrator through
-local bootstrap.
+local bootstrap before the first account is created.
+
+New accounts require a short-lived, one-use invitation bound to a verified
+email and configured provider. Administrators can allow an exact Google
+Workspace domain using the validated hosted-domain claim or enable open
+sign-in. Existing accounts retain admission during upgrades. Account
+admission and review permissions are independent. Disabling an account
+revokes all Scena credentials and outstanding CLI handoffs. The admission
+decision and credential creation run in a single database write transaction.
 
 Use `openidconnect` 4.1.0 for discovery, code exchange, and ID-token
 verification. Its RSA dependency is covered by RUSTSEC-2023-0071. The

@@ -151,8 +151,8 @@ database. Keep the original directory and project name during upgrades.
 
 Complete [administrator bootstrap](howto-authenticated-hosting.md#bootstrap-and-share-a-review).
 If you choose **New server** in `scena start`, the wizard can issue the
-one-time code after Compose starts. Sign in through the browser before
-requesting the code. Enter it at the app's `/auth/bootstrap` page.
+one-time code after Compose starts. Enter it at the app's `/auth/bootstrap`
+page, then sign in with your administrator account.
 To resume on your workstation, run `scena start --remote https://reviews.example.org`
 with your app URL and choose or create an organization.
 Sign in from your CLI and publish a sample.

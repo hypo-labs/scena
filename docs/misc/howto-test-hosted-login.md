@@ -57,9 +57,10 @@ curl -fsS --cacert "$SSL_CERT_FILE" "$SCENA_REMOTE/healthz"
 curl -fsS --cacert "$SSL_CERT_FILE" https://127.0.0.2:18444/healthz
 ```
 
-Sign in as the owner in the browser. Run
+Run
 `target/debug/scena hosted bootstrap --data-dir "$RUN/data"` and enter the
-code privately on the app's `/auth/bootstrap` page. Then start CLI login.
+code privately on the app's `/auth/bootstrap` page. Sign in as the owner,
+then start CLI login.
 
 ```sh
 target/debug/scena auth login --no-browser

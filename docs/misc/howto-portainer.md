@@ -98,7 +98,7 @@ scena hosted doctor --public-url https://reviews.example.org \
 
 ## Bootstrap the administrator
 
-Sign in using the app hostname. In Portainer, open the Scena container's
+In Portainer, open the Scena container's
 **Console** and connect using `/bin/sh` as user `scena`. Run the following.
 
 ```sh
@@ -106,7 +106,7 @@ scena hosted bootstrap --data-dir /data
 ```
 
 Enter the one-time credential at `https://reviews.example.org/auth/bootstrap`
-in the signed-in browser. Sign in from your local CLI.
+in your browser. Sign in as the administrator, then connect your local CLI.
 
 ```sh
 export SCENA_REMOTE=https://reviews.example.org

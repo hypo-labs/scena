@@ -66,7 +66,7 @@ kubectl apply -f deploy/kubernetes/postgres.yaml
 kubectl rollout status deployment/scena
 ```
 
-Sign in through the app as the first administrator. Get the bootstrap code and enter it at `/auth/bootstrap` on the app host. Keep the code private.
+Get the bootstrap code and enter it at `/auth/bootstrap` on the app host. Then sign in as the first administrator. Keep the code private.
 
 ```sh
 kubectl exec deployment/scena -- scena hosted bootstrap
