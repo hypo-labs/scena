@@ -16,6 +16,7 @@ import { menuItem, menuPopup } from '../ui/menu'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
+import { resourceHeaders } from '../local-access'
 import { DeleteResourceDialog, DeleteResourceItem, ResourceMenu, type DeleteResource } from '../ui/delete-resource'
 import { CanvasCard } from './canvas-card'
 import { CanvasPath } from './canvas-path'
@@ -1415,7 +1416,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         {!focused && !compactHeader && <ThemeMenu />}
         {canComment && !focused && !smallHeader && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
           aria-expanded={!!(areaPicker || area)} onClick={event => controls.run('commentArea', event.currentTarget)}><MessageSquarePlus /></button>}
-        {!shared && !focused && !compactHeader && board && (!session || board.manage_access) && <ResourceMenu
+        {!shared && !focused && !compactHeader && board && (!session || board.manage_access) && (!local || !!resourceHeaders('canvas', id).Authorization) && <ResourceMenu
           resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options">{!viewOnly && <PublishedSlidesAccess board={board} session={session} />}</ResourceMenu>}
         {!focused && compactHeader && <Menu.Root>
           <Menu.Trigger ref={optionsButton} className={buttonClass + ' grid place-items-center'} aria-label="Canvas options" title="Canvas options">
@@ -1426,7 +1427,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
               {canComment && smallHeader && <Menu.Item className={menuItem + ' gap-2'} onClick={() => controls.run('commentArea', optionsButton.current ?? undefined)}><MessageSquarePlus size={16} />Comment area</Menu.Item>}
               <ThemeOptions />
               {board && !viewOnly && <PublishedSlidesAccess board={board} session={session} />}
-              {!shared && board && (!session || board.manage_access) && <DeleteResourceItem kind="canvas" onClick={() => setDeleting({ kind: 'canvas', id, title: board.title })} />}
+              {!shared && board && (!session || board.manage_access) && (!local || !!resourceHeaders('canvas', id).Authorization) && <DeleteResourceItem kind="canvas" onClick={() => setDeleting({ kind: 'canvas', id, title: board.title })} />}
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
         </Menu.Root>}
@@ -1485,7 +1486,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         {gestures.markDraft?.kind === 'frame' && <FrameCard scale={view.zoom} draft object={gestures.markDraft} />}
         {visibleCanvases.map(object => <CanvasCard key={object.id + object.board} object={object} bounds={worldBounds(object, byId)}
           clipPath={clipFor(object)} scale={view.zoom} selected={selected.includes(object.id) || gestures.connectFrom === object.id}
-          canEdit={canEdit} placeholder={capture || shared} onDelete={!capture && !shared ? setDeleting : undefined} onOpen={() => activateObject(object)} />)}
+          canEdit={canEdit} placeholder={capture || shared} onDelete={!capture && !shared && (!local || object.board && resourceHeaders('canvas', object.board).Authorization) ? setDeleting : undefined} onOpen={() => activateObject(object)} />)}
         {!clean && displayed.filter(object => String(object.kind) === 'embed').map(object => <WebEmbed key={object.id}
           object={object} bounds={worldBounds(object, byId)} scale={view.zoom} clipPath={clipFor(object)} canEdit={canEdit}
           selected={selected.includes(object.id)} interactive={!capture && activeEmbed === object.id} onActivate={() => { interruptFollow(); setActiveEmbed(object.id); setTool('select') }} />)}
@@ -1502,7 +1503,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           key={object.id + (object.review ?? '')} object={object}
           bounds={bounds} viewport={captureBounds} reads={reviewReads} focusMode={!!focused}
           capture={capture} boardId={id} boardRole={board?.role}
-          session={session} onDelete={!capture && !shared ? setDeleting : undefined} scale={focused && openPreview === object.id ? 1 : view.zoom}
+          session={session} onDelete={!capture && !shared && (!local || object.review && resourceHeaders('artifact', object.review).Authorization) ? setDeleting : undefined} scale={focused && openPreview === object.id ? 1 : view.zoom}
           reviewPanel={{
             onWrite: navigation.trackWrite,
             open: openReview?.artifact === object.id && !picker,

@@ -2489,7 +2489,12 @@ exec sleep 120
             "POST",
             &format!("{api}/delete"),
             &owner,
-            &format!("Origin: http://{owner}\r\n"),
+            &format!(
+                "Origin: http://{owner}\r\nAuthorization: Bearer {}\r\n",
+                serde_json::from_slice::<Value>(&fs::read(p.record()).unwrap()).unwrap()["token"]
+                    .as_str()
+                    .unwrap()
+            ),
         ),
         204,
     );
@@ -2609,7 +2614,12 @@ fn local_boards_serialize_concurrent_edits_and_keep_presence_ephemeral() {
         "POST",
         "/api/boards",
         &host,
-        json_headers,
+        &format!(
+            "{json_headers}Authorization: Bearer {}\r\n",
+            serde_json::from_slice::<Value>(&fs::read(profile.record()).unwrap()).unwrap()["token"]
+                .as_str()
+                .unwrap()
+        ),
         r#"{"title":"Shared sketch"}"#,
     );
     assert!(head.starts_with("HTTP/1.1 201"), "{head} {body}");
@@ -2783,7 +2793,15 @@ fn board_links_scope_artifacts_and_apply_roles_on_the_server() {
         let (_, body) = request(peer, "GET", &api, peer, &headers);
         let state: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(state["role"], role);
-        for path in [format!("{api}/delete"), format!("/api{review}/delete")] {
+        for path in [
+            format!("{api}/delete"),
+            format!("/api{review}/delete"),
+            format!("{api}/rename"),
+            format!("/api{review}/rename"),
+            format!("/api/home/boards/{id}"),
+            "/api/publish".to_owned(),
+            "/api/boards".to_owned(),
+        ] {
             assert!(
                 request(peer, "POST", &path, peer, &headers)
                     .0
@@ -4041,7 +4059,10 @@ fn deleting_local_review_preserves_the_source_and_old_registration_stays_deleted
             "POST",
             &format!("/api/boards/{board_id}/delete"),
             &host,
-            &format!("Origin: http://{host}\r\n")
+            &format!(
+                "Origin: http://{host}\r\nAuthorization: Bearer {}\r\n",
+                owner["token"].as_str().unwrap()
+            )
         )
         .0
         .starts_with("HTTP/1.1 204")
@@ -4071,7 +4092,10 @@ fn deleting_local_review_preserves_the_source_and_old_registration_stays_deleted
             "POST",
             &delete,
             &host,
-            &format!("Origin: http://{host}\r\n")
+            &format!(
+                "Origin: http://{host}\r\nAuthorization: Bearer {}\r\n",
+                owner["token"].as_str().unwrap()
+            )
         )
         .0
         .starts_with("HTTP/1.1 204")

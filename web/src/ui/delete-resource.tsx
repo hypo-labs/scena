@@ -3,6 +3,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import { Menu } from '@base-ui/react/menu'
 import { Ellipsis, Trash2 } from 'lucide-react'
 import { hostedWrite, type Session } from '../access/hosted-api'
+import { resourceHeaders } from '../local-access'
 import { menuItem, menuPopup } from './menu'
 import { buttonClass, ReviewButton } from './review-controls'
 
@@ -43,7 +44,7 @@ export function DeleteResourceDialog({ resource, session, onCancel, onDeleted, o
     setError('')
     const path = '/api/' + (resource.kind === 'artifact' ? 'reviews' : 'boards') + '/' + encodeURIComponent(resource.id) + '/delete'
     try {
-      const response = await (session ? hostedWrite(path, session) : fetch(path, { method: 'POST', referrerPolicy: 'same-origin', signal: AbortSignal.timeout(60000) }))
+      const response = await (session ? hostedWrite(path, session) : fetch(path, { method: 'POST', headers: resourceHeaders(resource.kind, resource.id), referrerPolicy: 'same-origin', signal: AbortSignal.timeout(60000) }))
       if (response.status === 401 && session) { onSessionEnded?.(); return }
       if (!response.ok) {
         setError(response.status === 403 ? 'You no longer have permission to delete this item.' : 'Could not delete this item. Refresh the page and try again.')

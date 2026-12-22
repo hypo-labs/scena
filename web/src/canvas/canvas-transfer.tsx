@@ -15,7 +15,8 @@ import { createImportedBoard, materializeDrawing } from './import-board'
 import { worldBounds } from './geometry'
 import { clipboardMaxPixels } from './tiled-png'
 import { portableLink } from './portable-link'
-import { shared } from './share'
+import { shared, local } from './share'
+import { homeHeaders } from '../local-access'
 import type { CanvasObject, Point, Board } from './model'
 import './transfer.css'
 
@@ -435,7 +436,8 @@ export function useCanvasTransfer(props: Props) {
         }} />
         {!incoming && <label>Drawing JSON<textarea value={source} placeholder="Paste an Excalidraw scene" onChange={event => setSource(event.target.value)} spellCheck={false} /></label>}
         {incoming !== undefined && <p className="canvas-transfer-summary">{parseDrawing(incoming).elements.length} elements ready to import.</p>}
-        <label>Open in<select value={destination} onChange={event => setDestination(event.target.value as typeof destination)}><option value="insert">Current canvas</option><option value="new" disabled={shared}>New canvas</option></select></label>
+        {local && !homeHeaders().Authorization && <p>Open this canvas from Scena Home to import a drawing into a new canvas.</p>}
+        <label>Open in<select value={destination} onChange={event => setDestination(event.target.value as typeof destination)}><option value="insert">Current canvas</option><option value="new" disabled={shared || local && !homeHeaders().Authorization}>New canvas</option></select></label>
         {destination === 'new' && <label>Canvas name<input value={newTitle} onChange={event => setNewTitle(event.target.value)}/></label>}
         <label className="canvas-transfer-check"><input type="checkbox" checked={importBackground} onChange={event => setImportBackground(event.target.checked)}/> Use drawing background</label>
         <button className="canvas-transfer-primary" disabled={pending || (!incoming && !source.trim()) || destination === 'new' && (!newTitle.trim() || props.saving)} onClick={() => void run(importCurrent)}>{destination === 'new' ? 'Open new canvas' : 'Insert drawing'}</button>

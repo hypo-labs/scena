@@ -4,6 +4,7 @@ import type { HostedAccount } from '../access/hosted-app'
 import { isRecord } from '../preview/preview-protocol'
 import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
 import { hostedWrite } from '../access/hosted-api'
+import { homeHeaders, resourceHeaders } from '../local-access'
 import { ArtifactItem } from './artifact-item'
 import { ReviewButton } from '../ui/review-controls'
 import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
@@ -147,14 +148,14 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
 
   const destination = organizations?.find(org => org.id === organization) ?? organizations?.[0]
   const destinationName = account ? destination?.name ?? 'No organization' : local ? 'This computer' : location.host
-  const canCreate = !publishing && (!account || !!destination)
+  const canCreate = !publishing && (!account || !!destination) && (!local || !!homeHeaders().Authorization)
   const blocked = boardList.status === 'loading' || reviewList.status === 'loading' ||
     (boardList.status === 'denied' || boardList.status === 'failed' && !boardList.items) &&
     (reviewList.status === 'denied' || reviewList.status === 'failed' && !reviewList.items)
 
-  async function write(path: string, payload: object) {
+  async function write(path: string, payload: object, authorization = homeHeaders()) {
     const response = await (account ? hostedWrite(path, account.session, payload, 'POST', undefined, 60000) :
-      fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      fetch(path, { method: 'POST', headers: { ...authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         referrerPolicy: 'same-origin', signal: AbortSignal.timeout(60000) }))
     if (response.status === 401 && account) account.onSessionEnded()
     if (!response.ok) throw Error()
@@ -193,7 +194,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   async function renameResource(title: string) {
     if (!renaming) return
     const collection = renaming.kind === 'canvas' ? 'boards' : 'reviews'
-    await write('/api/' + collection + '/' + encodeURIComponent(renaming.id) + '/rename', { title })
+    await write('/api/' + collection + '/' + encodeURIComponent(renaming.id) + '/rename', { title }, resourceHeaders(renaming.kind, renaming.id))
     if (renaming.kind === 'artifact') setReviewList(previous => 'items' in previous && previous.items ?
       { ...previous, items: previous.items.map(item => item.review === renaming.id ? { ...item, title } : item) } : previous)
     else setBoardList(previous => 'items' in previous && previous.items ?
@@ -294,6 +295,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             </div>}
           </div>
         </div>
+        {local && !homeHeaders().Authorization && <p role="status">Open Scena Home from the desktop or run <code>scena home</code> to create artifacts and canvases.</p>}
         {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
           organizations && <p role="status">Join an organization to create or import artifacts.</p>)}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
@@ -320,8 +322,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         </>}
         {shown.length > 0 && <ul className="catalog-grid m-0 grid list-none px-0" data-catalog={view}>
           {shown.map(item => 'id' in item
-            ? <CanvasItem key={'board-' + item.id} board={item} onDelete={setDeleting} onRename={setRenaming} />
-            : <ArtifactItem key={item.review} item={item} view={view} onDelete={setDeleting} onRename={setRenaming} />)}
+            ? <CanvasItem key={'board-' + item.id} board={local ? { ...item, can_delete: !!resourceHeaders('canvas', item.id).Authorization } : item} onDelete={setDeleting} onRename={setRenaming} />
+            : <ArtifactItem key={item.review} item={local ? { ...item, can_delete: !!resourceHeaders('artifact', item.review).Authorization } : item} view={view} onDelete={setDeleting} onRename={setRenaming} />)}
         </ul>}
         {complete && !shown.length && <section className="catalog-empty">
           {query.trim() || !conversations && kind !== 'All types' || conversations && openOnly ? <>
