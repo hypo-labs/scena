@@ -2,18 +2,18 @@ name: Site
 
 on:
   pull_request:
-    paths:
-      - site/**
-      - docs/**
-      - CHANGELOG.md
-      - .github/workflows/site.yml
   push:
     branches: [main]
     paths:
       - site/**
-      - docs/**
+      - docs/misc/*.md
+      - .github/ci.py
       - CHANGELOG.md
       - .github/workflows/site.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -22,18 +22,26 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: site
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - name: Select checks
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 .github/ci.py >> "$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.site == 'true'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
           cache: npm
           cache-dependency-path: site/package-lock.json
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - name: Verify public pages
+        if: steps.changes.outputs.site == 'true'
+        working-directory: site
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm test

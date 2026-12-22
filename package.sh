@@ -21,13 +21,9 @@ package="scena-${version#scena }-${platform}-${rust_target%%-*}"
 stage=$(mktemp -d target/.package.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 
-mkdir -p "$stage/$package"/{bin,skills,fixtures}
+mkdir -p "$stage/$package/bin"
 install -m 755 "$binary" "$stage/$package/bin/scena"
-cp -R .agents/skills/{scena,scena-self-host} "$stage/$package/skills/"
-install -m 644 tests/fixtures/proposal.html "$stage/$package/fixtures/proposal.html"
-install -m 644 README.md LICENSE "$stage/$package/"
-find "$stage/$package" -type d -exec chmod 755 {} +
-find "$stage/$package/skills" -type f -exec chmod 644 {} +
+./packaging/stage-docs.sh "$stage/$package"
 
 if [[ $platform = linux ]]; then
   tar --sort=name --format=gnu --mtime=@0 --numeric-owner --owner=0 --group=0 \

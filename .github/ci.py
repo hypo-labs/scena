@@ -1,0 +1,64 @@
+"""Select checks from the actual merge tree, including deletions and both ends of moves."""
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+# The site imports selected guides from a wider Vite glob.
+PUBLIC = set(re.findall(r"""['"](docs/misc/[^'"]+\.md)['"]""", (ROOT / "site/guides.ts").read_text()))
+HOSTING = PUBLIC | {
+    "docs/misc/howto-artifact-storage.md",
+    "docs/misc/howto-postgres.md",
+    "docs/architecture/adr/0003-isolated-preview.md",
+    ".agents/skills/scena/references/browser-preview.md",
+    "packaging/hosting.sh",
+    "packaging/check-hosting.sh",
+    "packaging/hosting-readme.md",
+}
+CLI = {"README.md", "LICENSE", "tests/fixtures/proposal.html"}
+RELEASE = {
+    "Cargo.toml", "Cargo.lock", "build.rs", "CHANGELOG.md", "Dockerfile",
+    ".dockerignore", "install.sh", "package.sh", ".github/workflows/release.yml",
+    "scripts/qa-postgres", "scripts/qa-artifact-storage", ".github/ci.py",
+}
+
+
+def requires_build(path):
+    if path in RELEASE:  # Includes CHANGELOG.md, which controls publication.
+        return True
+    if path in HOSTING or path.lower().endswith(".md"):
+        return False
+    if path.startswith("web/e2e/") or path == "web/playwright.config.ts":
+        return False
+    return path.startswith(("src/", "web/", "packaging/", ".cargo/", "deploy/"))
+
+
+def checks(paths):
+    selected = set()
+    for path in paths:
+        if path in PUBLIC or path.startswith("site/") or path in {
+            "CHANGELOG.md", ".github/workflows/site.yml", ".github/ci.py",
+        }:
+            selected.add("site")
+        if path in HOSTING:
+            selected.add("hosting")
+        if path in CLI or path.startswith((".agents/skills/scena/", ".agents/skills/scena-self-host/")):
+            selected.add("cli")
+        if requires_build(path):
+            selected.update(("build", "cli", "hosting"))
+    return selected
+
+
+if __name__ == "__main__":
+    # For pull_request, checkout provides the synthetic merge and its two parents.
+    base = os.environ["BASE_SHA"]
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+        parent = subprocess.check_output(["git", "rev-parse", "HEAD^1"], text=True).strip()
+        if parent != base:
+            raise SystemExit("Unexpected merge base")
+    diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"])
+    selected = checks(os.fsdecode(diff).split("\0"))
+    for name in ("build", "hosting", "cli", "site"):
+        print(f"{name}={'true' if name in selected else 'false'}")

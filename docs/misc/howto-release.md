@@ -12,6 +12,17 @@ Use the Rust version in `Cargo.toml`, a native glibc Linux or macOS toolchain, N
 
 The script builds the UI and embeds it in the executable. Extract the matching archive under `target/` and use its `bin/scena`. The archive contains the Scena and operator skills, both HTML starters, and a proposal fixture. Release builds cover Linux and macOS on x86-64 and ARM64. Linux uses Ubuntu 22.04 and macOS targets 11 or later.
 
+## Pull request checks
+
+[Release](../../.github/workflows/release.yml) and [Site](../../.github/workflows/site.yml) compare the proposed merge with its first parent. [The selector](../../.github/ci.py) checks both paths of a rename. Run `python3 -B .github/test_ci.py` when changing the rules.
+
+- Site tests public pages, imported guides and the changelog. Keep the guide paths in [guides.ts](../../site/guides.ts) in sync with the site build.
+- Hosting checks the extracted archive, local links and Compose configuration. Update the selector when adding guides to [hosting.sh](../../packaging/hosting.sh).
+- `./packaging/check-docs.sh` stages the CLI files without compiling Rust. It checks skill links in the staged files and README links in the checkout.
+- Runtime, installer and release changes run all four native builds and both Linux container checks. Container checks run alongside packaging. Only releases upload the archives.
+
+Use `Release checks` and the Site workflow’s `check` for branch protection. The release check accepts skipped jobs only when the selector excludes them. New commits cancel older runs for the same PR. Publication on main runs the full release matrix independently of PR selection.
+
 ## Installer and updater contracts
 
 The default installer replaces only the binary at `~/.local/bin/scena`. Binary-only installation leaves skills and symlinks untouched. `--with-skill` installs the main Scena skill and both starters at `~/.agents/skills/scena` by default. The operator skill is managed separately. Never overwrite manager-owned symlinks during an update. `scena update` replaces eligible existing copies and keeps a backup in the current profile. Preserve the separate CLI and skill outcomes.
@@ -22,7 +33,7 @@ The installer verifies the archive checksum. The optional `--verify-provenance` 
 
 ## Hosting bundle
 
-On Linux, use GNU tools, Docker Compose, git, and jq to generate and verify a version-matched bundle with a release image or digest.
+On Linux, use GNU tools, Docker Compose, Git, Python 3.9 or later, and jq to generate and verify a version-matched bundle with a release image or digest.
 
 ```sh
 packaging/hosting.sh v0.15.0
