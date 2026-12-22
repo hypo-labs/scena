@@ -1,0 +1,41 @@
+import unittest
+
+from ci import PUBLIC, checks
+
+
+class Selection(unittest.TestCase):
+    def test_contributor_docs(self):
+        for path in ("docs/misc/howto-release.md", "docs/readme.md", "web/README.md",
+                     "deploy/private/README.md", "src/notes.md"):
+            self.assertEqual(checks([path]), set(), path)
+        self.assertEqual(checks(["CHANGELOG.md"]), {"site", "build", "cli", "hosting"})
+
+    def test_archives(self):
+        self.assertEqual(checks(["README.md"]), {"cli"})
+        self.assertEqual(checks([".agents/skills/scena/references/browser-preview.md"]),
+                         {"hosting", "cli"})
+        self.assertEqual(checks(["docs/misc/howto-postgres.md"]), {"hosting"})
+        self.assertEqual(checks(["site/pages/install.md"]), {"site"})
+        self.assertIn("docs/misc/howto-start.md", PUBLIC)
+        for guide in PUBLIC:
+            self.assertEqual(checks([guide]), {"site", "hosting"})
+
+    def test_pr_90(self):
+        # Representative paths from 228db52, including the fixture move.
+        paths = ["packaging/hosting.sh", "packaging/check-hosting.sh", "packaging/hosting-readme.md",
+                 "docs/architecture/adr/0003-isolated-preview.md", "docs/misc/howto-start.md",
+                 "web/AGENTS.md", "web/e2e/review.spec.ts", "tests/fixtures/the-river-returns.html",
+                 "site/guides.ts"]
+        self.assertEqual(checks(paths), {"hosting", "site"})
+
+    def test_runtime_and_release(self):
+        for path in ("src/main.rs", "web/src/App.tsx", "Cargo.lock", "install.sh", "package.sh",
+                     "deploy/private/compose.yaml", "Dockerfile", "packaging/publish-release.sh",
+                     ".github/workflows/release.yml", "scripts/qa-postgres"):
+            self.assertEqual(checks([path]), {"build", "cli", "hosting"}, path)
+        self.assertEqual(checks(["site/pages/install.md", "src/main.rs"]),
+                         {"site", "build", "cli", "hosting"})
+
+
+if __name__ == "__main__":
+    unittest.main()

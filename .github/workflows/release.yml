@@ -3,26 +3,6 @@ name: Release
 on:
   pull_request:
     branches: [main]
-    paths:
-      - .agents/skills/scena/**
-      - .agents/skills/scena-self-host/**
-      - .dockerignore
-      - .github/workflows/release.yml
-      - CHANGELOG.md
-      - Cargo.toml
-      - Cargo.lock
-      - Dockerfile
-      - build.rs
-      - deploy/**
-      - docs/architecture/adr/0003-isolated-preview.md
-      - docs/misc/howto-*.md
-      - install.sh
-      - package.sh
-      - packaging/**
-      - scripts/qa-postgres
-      - scripts/qa-artifact-storage
-      - src/**
-      - web/**
   push:
     branches: [main]
     paths:
@@ -34,6 +14,10 @@ on:
         description: Release tag for the current version on main
         type: string
         required: true
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -51,6 +35,8 @@ jobs:
     name: Check release metadata
     runs-on: ubuntu-22.04
     outputs:
+      build: ${{ steps.changes.outputs.build }}
+      hosting: ${{ steps.changes.outputs.hosting }}
       version: ${{ steps.metadata.outputs.version }}
       tag: ${{ steps.metadata.outputs.tag }}
       rust-version: ${{ steps.metadata.outputs.rust-version }}
@@ -58,8 +44,20 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          fetch-depth: 0
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+      - name: Select checks
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 .github/ci.py >> "$GITHUB_OUTPUT"
+      - name: Test check selection
+        if: github.event_name == 'pull_request'
+        run: python3 -B .github/test_ci.py
+      - name: Verify CLI documentation
+        if: steps.changes.outputs.cli == 'true'
+        run: ./packaging/check-docs.sh
       - id: metadata
         env:
           BEFORE_SHA: ${{ github.event.before }}
@@ -67,7 +65,7 @@ jobs:
 
   build:
     name: Build and test (${{ matrix.platform }})
-    if: github.event_name == 'pull_request' || needs.prepare.outputs.publish == 'true'
+    if: needs.prepare.outputs.build == 'true' || needs.prepare.outputs.publish == 'true'
     needs: prepare
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -98,6 +96,12 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup override set "$RUST_VERSION"
+      - name: Cache Rust dependencies for subsequent PR revisions
+        if: github.event_name == 'pull_request'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.platform }}
+          cache-bin: false
       - name: Package and verify installation
         id: archive
         env:
@@ -111,8 +115,34 @@ jobs:
           archive="target/scena-$VERSION-$PLATFORM.tar.gz"
           ./packaging/check-install.sh "$archive"
           printf 'path=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+      - if: needs.prepare.outputs.publish == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: scena-${{ matrix.platform }}
+          path: ${{ steps.archive.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  container:
+    name: Verify container (${{ matrix.platform }})
+    needs: prepare
+    if: github.event_name == 'pull_request' && needs.prepare.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            platform: linux-x86_64
+          - runner: ubuntu-22.04-arm
+            platform: linux-aarch64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - name: Verify container runtime
-        if: github.event_name == 'pull_request' && runner.os == 'Linux'
         run: |
           docker build --tag scena:release-check .
           docker run --rm scena:release-check --help | grep -F 'Usage: scena serve'
@@ -123,22 +153,15 @@ jobs:
             touch /data/write-check
           '
       - name: Verify PostgreSQL storage and recovery
-        if: github.event_name == 'pull_request' && matrix.platform == 'linux-x86_64'
+        if: matrix.platform == 'linux-x86_64'
         run: scripts/qa-postgres --image scena:release-check
       - name: Verify filesystem and S3-compatible artifact storage
-        if: github.event_name == 'pull_request' && matrix.platform == 'linux-x86_64'
+        if: matrix.platform == 'linux-x86_64'
         run: scripts/qa-artifact-storage --image scena:release-check
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: scena-${{ matrix.platform }}
-          path: ${{ steps.archive.outputs.path }}
-          if-no-files-found: error
-          compression-level: 0
-          overwrite: true
 
   hosting:
     name: Package and verify hosting recipe
-    if: github.event_name == 'pull_request' || needs.prepare.outputs.publish == 'true'
+    if: needs.prepare.outputs.hosting == 'true' || needs.prepare.outputs.publish == 'true'
     needs: prepare
     runs-on: ubuntu-22.04
     steps:
@@ -153,13 +176,40 @@ jobs:
           archive=$(./packaging/hosting.sh "$TAG")
           ./packaging/check-hosting.sh "$archive" "$IMAGE_REPOSITORY:$TAG"
           printf 'path=%s\n' "$archive" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - if: needs.prepare.outputs.publish == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: scena-hosting
           path: ${{ steps.archive.outputs.path }}
           if-no-files-found: error
           compression-level: 0
           overwrite: true
+
+  release-check:
+    name: Release checks
+    if: always() && github.event_name == 'pull_request'
+    needs: [prepare, build, container, hosting]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Require every selected job to succeed
+        env:
+          PREPARE: ${{ needs.prepare.result }}
+          BUILD: ${{ needs.build.result }}
+          CONTAINER: ${{ needs.container.result }}
+          HOSTING: ${{ needs.hosting.result }}
+          EXPECT_BUILD: ${{ needs.prepare.outputs.build }}
+          EXPECT_HOSTING: ${{ needs.prepare.outputs.hosting }}
+        run: |
+          test "$PREPARE" = success
+          check_job() {
+            case "$1:$2" in
+              true:success|false:skipped) return 0 ;;
+              *) echo "Unexpected job result for $3 ($1:$2)" >&2; exit 1 ;;
+            esac
+          }
+          check_job "$EXPECT_BUILD" "$BUILD" build
+          check_job "$EXPECT_BUILD" "$CONTAINER" container
+          check_job "$EXPECT_HOSTING" "$HOSTING" hosting
 
   image:
     name: Build and attest image (${{ matrix.arch }})

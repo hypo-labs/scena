@@ -34,10 +34,11 @@ for config in "$recipe"/deploy/fly/{fly,fly-prepare}.toml; do
   grep -Fx "  image = \"$image\"" "$config"
 done
 for guide in README.md docs/misc/howto-{artifact-storage,authenticated-hosting,canvas,fly,harden,hosted-review,local-review,postgres,portainer,self-host,start}.md \
-  .agents/skills/scena/references/browser-preview.md deploy/kubernetes/postgres.yaml \
+  docs/architecture/adr/0003-isolated-preview.md .agents/skills/scena/references/browser-preview.md deploy/kubernetes/postgres.yaml \
   deploy/postgres/after-restore.sql deploy/authenticated/auth.oidc.example.json; do
   test -s "$recipe/$guide"
 done
+python3 "$(dirname -- "${BASH_SOURCE[0]}")/check-links.py" "$recipe"
 
 SCENA_IMAGE=$image PRIVATE_IP=127.0.0.1 APP_PORT=8787 PREVIEW_PORT=8788 \
   docker compose -f "$recipe/deploy/private/compose.yaml" config --format json \
