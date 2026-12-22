@@ -3196,3 +3196,28 @@ test('form submission distinguishes blank, whitespace and control characters', a
     await expect(fields.nth(5).locator('mark')).toHaveText('U+202E')
   } finally { review.dispose() }
 })
+
+test('private home opens author sessions without changing bare links in other tabs', async ({ page, context }) => {
+  const review = openReview(fixture)
+  try {
+    const home = JSON.parse(review.cli('home', '--no-browser', '--json'))
+    await page.goto(home.browser_url)
+    await expect(page.getByRole('button', { name: 'New canvas' })).toBeVisible()
+    await expect(page).toHaveURL(home.home_url)
+    await page.getByRole('link', { name: 'Service migration', exact: true }).click()
+    await prepareControls(page)
+    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeEnabled()
+    const reader = await context.newPage()
+    await reader.goto(page.url())
+    await prepareControls(reader)
+    await expect(reader.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+    await reader.close()
+    await page.goto(home.home_url)
+    const grant = page.waitForResponse(response => response.url().includes('/api/home/boards/'))
+    await page.getByRole('button', { name: 'New canvas' }).click()
+    expect((await grant).ok()).toBeTruthy()
+    await expect(page.getByRole('heading', { name: 'Untitled canvas' })).toBeVisible()
+    await expect(page.getByText(/scena board open/)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Freehand', exact: true })).toBeEnabled()
+  } finally { review.dispose() }
+})

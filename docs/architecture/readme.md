@@ -15,6 +15,16 @@ Workspace ---- file watch ---> HTTP API      SQLite or PostgreSQL
 
 The binary serves the compiled Vite assets and adds the bridge to accepted HTML revisions. The browser handles selection, presentation, and rendering. Server operations own writes, permissions, revision identity, and durable feedback. SSE signals changes and clients refresh their authorized state after reconnecting.
 
+## Local Home access
+
+The private Home launcher verifies the local listener and delivers a separate
+catalog capability in the URL fragment. The tab removes the fragment and keeps
+the capability in session storage. On navigation it exchanges that capability
+for the existing author key of one review or canvas. The exchange requires
+the local origin and a valid Home capability. A resource key cannot perform
+this exchange. Shared listeners do not expose the exchange endpoint.
+Restarting the local owner invalidates its previous capabilities.
+
 ## Implementation boundaries
 
 | Area | Source |

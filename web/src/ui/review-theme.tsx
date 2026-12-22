@@ -67,13 +67,14 @@ export function ThemeOptions() {
   </Menu.RadioGroup>
 }
 
-export function ThemeMenu() {
+export function ThemeMenu({ showLabel = false }: { showLabel?: boolean }) {
   const { preference } = useReviewTheme()
   const mode = modes.find(mode => mode.value === preference)!
   const title = 'Color theme · ' + mode.label
   return <Menu.Root>
-    <Menu.Trigger className={buttonClass + ' grid place-items-center'} aria-label={title} title={title}>
+    <Menu.Trigger className={buttonClass + (showLabel ? ' catalog-theme inline-flex items-center gap-1.5' : ' grid place-items-center')} aria-label={title} title={title}>
       <mode.Icon aria-hidden size={18} />
+      {showLabel && <span>{mode.label}</span>}
     </Menu.Trigger>
     <Menu.Portal>
       <Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
@@ -118,13 +119,16 @@ export function CatalogHeader({ account, children }: {
   account?: HostedAccount, children?: ReactNode,
 }) {
   const { theme } = useReviewTheme()
-  return <header className="brand-bar flex shrink-0 items-center justify-between">
-    <a href="/" aria-label="Scena · All artifacts" className="grid size-11 place-items-center rounded-control">
+  return <header className="catalog-bar flex shrink-0 items-center justify-between">
+    <div className="catalog-brand">
+    <a href="/" aria-label="Scena · All artifacts" className="inline-grid place-items-center rounded-control">
       <img src={theme === 'dark' ? darkSymbol : lightSymbol} width={26} height={22} alt="Scena" />
     </a>
-    <div className="flex items-center">
-      {children}
-      <ThemeMenu />
+    <span className="catalog-separator" aria-hidden="true" />
+    {children}
+    </div>
+    <div className="catalog-header-actions flex items-center">
+      <ThemeMenu showLabel />
       {account && <AccountMenu account={account} />}
     </div>
   </header>

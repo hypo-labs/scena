@@ -2,6 +2,8 @@
 
 Update the CLI and an existing Scena skill in one command.
 
+After updating, run `scena` to open Home. If you moved the binary, run `scena shortcut` again to update the desktop shortcut.
+
 ## Update the CLI
 
 ```sh

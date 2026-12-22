@@ -1,3 +1,6 @@
+#[path = "runtime/home.rs"]
+mod home;
+
 #[path = "runtime/connect.rs"]
 mod connect;
 

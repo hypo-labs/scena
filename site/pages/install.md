@@ -40,6 +40,19 @@ scena --version
 
 [Start your first review](/docs/quickstart/), [change the install location](/docs/configuration/#installer), or [update Scena](/docs/update/).
 
+## Open Scena
+
+Run `scena` to open Home in your browser and find your local work. Run
+`scena new "Product review"` to create and open a canvas. With no name, the
+canvas is called **Untitled canvas**.
+
+To add Scena to your desktop application menu, run `scena shortcut` after
+installing the binary. The shortcut invokes the installed CLI and opens Home.
+On Linux it installs `scena.desktop` in `$XDG_DATA_HOME/applications`
+(default `~/.local/share/applications`). On macOS it creates
+`~/Applications/Scena Home.app`. The shortcut is optional. Run the command
+again if you move the binary, or delete the shortcut to remove it.
+
 ## Verify the release workflow
 
 From v0.6.1, add `--verify-provenance` to require a GitHub attestation

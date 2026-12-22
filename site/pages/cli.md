@@ -2,6 +2,16 @@
 
 Use the Scena CLI to open HTML, manage local review access, or work with a hosted review. Run `scena --help` for the commands supported by your installed version.
 
+## Open Home or create a canvas
+
+Run `scena` or `scena home` to open Home in the browser. Run `scena new "Product review"` to create a canvas and open it immediately. Use `scena shortcut` to [install a desktop shortcut](/docs/install/#open-scena).
+
+Home and new canvases use the local profile. If `SCENA_REMOTE` or `SCENA_BOARD_LINK`
+is set, run `scena home --local` or `scena new --local` to choose the local
+profile explicitly. For scripts, use `scena home --no-browser --json` or
+`scena new --no-browser --json`. Open the returned private `launcher_url`
+on the same computer.
+
 ## Start a review
 
 Run `scena start [PATH]` to choose where to open, share, or publish a review.

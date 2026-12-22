@@ -40,7 +40,8 @@ Scena is experimental. Commands and storage formats may change. See the
 ## Get started
 
 The CLI runs on Linux and macOS on x86-64 and ARM64. Start with the
-[installation guide](https://scena.hypolabs.co/docs/install/), then
+[installation guide](https://scena.hypolabs.co/docs/install/), then run `scena`
+to open Home in your browser. Run `scena new` to start an empty canvas or
 [open the built-in sample](https://scena.hypolabs.co/docs/start/).
 
 Run `scena update` to update the CLI and an existing Scena skill.
