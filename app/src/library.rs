@@ -1,0 +1,138 @@
+//! What the chosen Scena holds, as the sidebar lists it.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use gpui::{AppContext as _, Context, Task};
+use url::Url;
+
+use crate::agent;
+use crate::scena::{Cli, Item, Kind, Place, Subject};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    Loading,
+    Ready,
+    /// A hosted instance this profile is not signed in to.
+    SignIn(Url),
+    Failed(String),
+}
+
+pub struct Library {
+    /// None until Scena was found on this Mac.
+    pub cli: Option<Cli>,
+    pub place: Place,
+    pub items: Vec<Item>,
+    pub state: State,
+    reading: Option<Task<()>>,
+}
+
+impl Library {
+    pub fn new(place: Place, cx: &mut Context<Self>) -> Self {
+        let mut this = Self {
+            cli: None,
+            place,
+            items: vec![],
+            state: State::Loading,
+            reading: None,
+        };
+        // Tests say themselves what there is.
+        if !cfg!(test) {
+            this.find(cx);
+        }
+        this
+    }
+
+    /// Looks for Scena, and reads what it holds.
+    pub fn find(&mut self, cx: &mut Context<Self>) {
+        self.state = State::Loading;
+        // The login shell is asked for the PATH first, off this thread.
+        let path = cx.background_spawn(async { agent::path().clone() });
+        self.reading = Some(cx.spawn(async move |this, cx| {
+            let path = path.await;
+            let found = work(async move { Cli::find(&path).await }).await;
+            let _ = this.update(cx, |this, cx| {
+                match found {
+                    Ok(cli) => {
+                        this.cli = Some(cli);
+                        this.refresh(cx);
+                    }
+                    Err(error) => this.state = State::Failed(format!("{error:#}")),
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    pub fn turn_to(&mut self, place: Place, cx: &mut Context<Self>) {
+        if self.place != place {
+            self.place = place;
+            self.items.clear();
+            self.state = State::Loading;
+            self.refresh(cx);
+            cx.notify();
+        }
+    }
+
+    /// Reads the lists again. What is shown stays until the answer comes.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        let Some(cli) = self.cli.clone() else { return };
+        let place = self.place.clone();
+        self.reading = Some(cx.spawn(async move |this, cx| {
+            let asked = place.clone();
+            let read = work(async move {
+                let list = cli.list(&asked).await;
+                let out = match (&list, &asked) {
+                    (Err(_), Place::Host(origin)) => !cli.signed_in(origin).await,
+                    _ => false,
+                };
+                Ok((list, out))
+            })
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                let (items, state) = match (read, &place) {
+                    (Ok((Ok(items), _)), _) => (items, State::Ready),
+                    (Ok((Err(_), true)), Place::Host(origin)) => {
+                        (vec![], State::SignIn(origin.clone()))
+                    }
+                    (Ok((Err(error), _)) | Err(error), _) => (
+                        std::mem::take(&mut this.items),
+                        State::Failed(format!("{error:#}")),
+                    ),
+                };
+                if this.items != items || this.state != state {
+                    (this.items, this.state) = (items, state);
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    pub fn title(&self, subject: &Subject) -> Option<String> {
+        self.items
+            .iter()
+            .find(|item| item.subject == *subject)
+            .map(|item| item.title.clone())
+    }
+
+    pub fn of(&self, kind: Kind) -> impl Iterator<Item = &Item> {
+        self.items
+            .iter()
+            .filter(move |item| item.subject.kind == kind)
+    }
+}
+
+/// Runs Scena's commands where they can be waited for without holding the window.
+pub async fn work<T: Send + 'static>(
+    task: impl Future<Output = Result<T>> + Send + 'static,
+) -> Result<T> {
+    agent::start_runtime()?.spawn(task).await?
+}
+
+/// The one HTML file among those dropped or chosen, or none.
+pub fn html_of(files: &[PathBuf]) -> Option<PathBuf> {
+    files
+        .iter()
+        .find(|file| crate::scena::is_html(file))
+        .cloned()
+}

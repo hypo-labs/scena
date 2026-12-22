@@ -1,0 +1,78 @@
+# How to build and test the desktop app
+
+The app in `app/` runs on macOS 14 or later. It is a Cargo workspace of its own, with its own lockfile and [toolchain](../../app/rust-toolchain.toml), because GPUI needs a newer Rust than the CLI. The CLI's checks and releases do not build it. [ADR 0016](../architecture/adr/0016-desktop-app.md) defines what the app may do.
+
+## Build and open it
+
+```sh
+app/mac/bundle.sh --open
+```
+
+This builds the review interface if it is missing, then the CLI and the app, and puts both in `app/dist/Scena.app`. Pass `--debug` for a quicker development build. Set `SIGN_IDENTITY` to a Developer ID certificate to sign it for other Macs. The script does not notarize the app.
+
+You need Rust through rustup, Node.js, Xcode's command line tools, and a signed-in coding agent that Yokai can start: Claude Code, Codex, Cursor or OpenCode.
+
+## Try a change without your own data
+
+| Variable | What it sets |
+| --- | --- |
+| `SCENA_APP_HOME` | The app's folder: settings, conversations and pasted pictures |
+| `SCENA_PROFILE` | The Scena profile |
+| `SCENA_APP_CLI` | The `scena` program to use instead of the bundled one |
+
+New artifacts go to `~/Scena` unless **Settings** → **Agent** names another folder. Without `SCENA_APP_HOME` the app uses `~/Library/Application Support/co.hypolabs.scena`.
+
+## Check it
+
+Run these from `app/`:
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+After a visual change, draw every state as a PNG, light and dark. No window opens. Scena's page is not in these pictures, so open the app to check it:
+
+```sh
+mkdir -p /tmp/scena-paint
+SCENA_PAINT=/tmp/scena-paint cargo test paint
+```
+
+Two tests need a real Scena and are skipped by default. Point them at a throwaway profile. The second one spends two turns of your agent's quota. It asks for a drawing on an empty canvas, then for a change to a selected shape, and prints how long the first change took. Run it before and after you change a guide, and look at the canvas it names:
+
+```sh
+mkdir -p -m 700 /tmp/scena-trial
+export SCENA_PROFILE=/tmp/scena-trial SCENA_APP_CLI="$PWD/../target/debug/scena"
+cargo test a_comment_goes_round -- --ignored
+AGENT=claude cargo test a_real_agent -- --ignored --nocapture
+```
+
+## Where things are
+
+| Path | What it holds |
+| --- | --- |
+| `src/scena/` | The client: the command line, the agent's lines, the brief it is given, comments |
+| `src/scena/guide*.md` | What the agent is told: a common part, and one for each place it can be in |
+| `src/agent/` | Agents on this Mac, their models, the sandbox and one turn |
+| `src/talk/` | Conversations, and the rows they are drawn as |
+| `src/ui/` | The window, the sidebar, the chat and settings |
+| `src/page.rs` | The web view, and the app's only unsafe code |
+| `src/page.js` | What the page tells the app: when it is ready, and what is selected |
+| `src/theme.rs` | The values of `web/src/theme.css`, the bundled fonts, and how text is set: its size, typeface, weight and contrast |
+| `src/motion.rs` | The springs of the window, the resistance of a panel's edge, and how new things arrive |
+| `assets/fonts/build.py` | Cuts the bundled fonts from the variable fonts in `web/src/assets/` |
+
+## Type and motion
+
+Write every length in a view with `theme::px`, which grows with the text size the person chose (⌘+, ⌘−, ⌘0, or **Settings**, then **General**). Use `theme::fixed` only for the geometry of the window itself: where a panel or the page is. Set weights with `theme::weight`, so that **Bolder text** applies. The page in the web view is zoomed by the same share.
+
+GPUI cannot set the axes of a variable font, so each weight is a file. After the fonts in `web/src/assets/` change, run `python3 app/assets/fonts/build.py` with `fonttools` and `brotli` installed.
+
+What a key or a button moves uses a spring that does not overshoot. A panel edge let go by the hand uses one that does, once. New rows and cards fade in and rise with `ui::arrive`. Everything is still at once when macOS is set to reduce motion. `the_window_comes_to_rest` fails if anything keeps asking for frames.
+
+GPUI, `gpui_platform` and `gpui-component` move together, pinned to versions that accept each other. Keep `yokai`, `tori` and `koi-shared` on one tag.
+
+## Toward iPad and iPhone
+
+GPUI runs on iOS, but two parts of the app do not carry over. GPUI composites native views on macOS only, so `src/page.rs` needs another way to place the web view. iOS apps cannot start other programs, so `src/agent/` and `src/scena/cli.rs` need a remote counterpart. The conversation model, the theme and the views do not depend on either.

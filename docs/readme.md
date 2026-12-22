@@ -10,6 +10,7 @@ Start with the [glossary map](../GLOSSARY-MAP.md) for domain terms and the bound
 - [Product principles](../PRODUCT.md) and [brand artwork](brand/readme.md).
 - [Scena Margin](../DESIGN.md) covers [color roles](../DESIGN.md#colors), [adaptive layout](../DESIGN.md#layout) and [control behavior](../DESIGN.md#components).
 - [Development and QA](misc/howto-develop-and-test.md).
+- [Desktop app](misc/howto-desktop-app.md).
 - [Release and distribution](misc/howto-release.md).
 - [Site maintenance](misc/howto-site.md).
 

@@ -1,0 +1,1027 @@
+//! The conversations: kept in a folder, any number at work at once, each beside the canvases
+//! and artifacts it is about.
+
+mod rows;
+
+pub use rows::{Row, said};
+
+use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result};
+use futures::StreamExt as _;
+use gpui::{AppContext as _, Context, Entity, EventEmitter, SharedString, Task};
+use gpui_component::message_scroller::MessageScrollerState;
+use serde::{Deserialize, Serialize};
+use tori::CancelToken;
+use yokai::chat::diagnose::{Diagnosis, Remedy};
+use yokai::chat::store::{Kept, Store, Titled};
+use yokai::chat::{Chat, Choice, Entry, Picture, Role};
+
+use crate::agent::{self, Ahead, Catalog, Done, End, Heard, Order};
+use crate::library::{Library, work};
+use crate::page::{Eye, Selected};
+use crate::scena::{self, Act, Asked, Comment, Listener, Names, Subject};
+use crate::settings::{Feedback, Settings, write_private};
+
+/// What is known of a conversation besides what was said.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct About {
+    /// What it is about, the latest first.
+    pub subjects: Vec<Subject>,
+    names: Names,
+    faults: Option<String>,
+    /// Answered, and not looked at since.
+    pub fresh: bool,
+}
+
+/// Something to say: typed by the person, or a comment they handed over.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub words: String,
+    pub pictures: Vec<Picture>,
+    pub comment: Option<Comment>,
+}
+
+struct Turn {
+    cancel: CancelToken,
+    /// The agent is there.
+    open: bool,
+    /// Its first entry, and the first of its rows. What came before does not change.
+    first: usize,
+    base: usize,
+    comment: Option<Comment>,
+    began: Instant,
+    /// The person has more to say: the next message goes as soon as this one stops.
+    hurry: bool,
+}
+
+pub struct Talk {
+    kept: Kept,
+    entries: Vec<Entry>,
+    pub rows: Vec<Row>,
+    pub scroller: Entity<MessageScrollerState>,
+    turn: Option<Turn>,
+    pub trouble: Option<Diagnosis>,
+    pub queue: VecDeque<Message>,
+    pub done: usize,
+    /// What the agent asked the person, until they answer.
+    pub asking: Option<(SharedString, Vec<SharedString>)>,
+}
+
+impl Talk {
+    fn new(kept: Kept, cx: &mut Context<Talks>) -> Self {
+        let entries = kept.chat.thread().entries().to_vec();
+        let rows = rows::rows(&entries, usize::MAX);
+        let scroller = cx.new(|cx| MessageScrollerState::new(rows.len(), cx));
+        Self {
+            kept,
+            entries,
+            rows,
+            scroller,
+            turn: None,
+            trouble: None,
+            queue: VecDeque::new(),
+            done: 0,
+            asking: None,
+        }
+    }
+
+    pub fn at_work(&self) -> bool {
+        self.turn.is_some()
+    }
+
+    /// What the agent is doing now, and for how long this turn has run. There is always
+    /// something to say while it works: silence reads as a turn that hangs.
+    pub fn status(&self) -> Option<(SharedString, Duration)> {
+        let turn = self.turn.as_ref()?;
+        let says: SharedString = match self.rows.get(turn.base..).and_then(<[Row]>::last) {
+            _ if !turn.open => "Starting the agent".into(),
+            Some(Row::Work { live: true, .. }) => "Working".into(),
+            Some(Row::Agent {
+                live: true,
+                thinking: Some(_),
+                ..
+            }) => "Thinking".into(),
+            Some(Row::Agent {
+                live: true,
+                text,
+                changes,
+                ..
+            }) if text.is_empty() && *changes > 0 => match self.done {
+                0 => "Changing what is open".into(),
+                1 => "Changing what is open, 1 done".into(),
+                n => format!("Changing what is open, {n} done").into(),
+            },
+            Some(Row::Agent { live: true, .. }) => "Writing".into(),
+            Some(Row::Plan(_)) => "Planning".into(),
+            _ => "Thinking".into(),
+        };
+        Some((says, turn.began.elapsed()))
+    }
+
+    pub fn choice(&self) -> &Choice {
+        self.kept.chat.choice()
+    }
+
+    /// Draws the entries again, and tells the list only of the rows that differ.
+    fn redraw(&mut self, cx: &mut Context<Talks>) {
+        let (from, base, live) = match &self.turn {
+            Some(turn) => (turn.first.min(self.entries.len()), turn.base, 0),
+            None => (0, 0, usize::MAX),
+        };
+        let next = rows::rows(&self.entries[from..], live);
+        let same = self.rows[base..]
+            .iter()
+            .zip(&next)
+            .take_while(|(a, b)| a == b)
+            .count();
+        if same == next.len() && base + same == self.rows.len() {
+            return;
+        }
+        let (old, new) = (base + same..self.rows.len(), next.len() - same);
+        self.rows.truncate(base + same);
+        self.rows.extend(next.into_iter().skip(same));
+        self.scroller
+            .update(cx, |list, cx| list.splice(old, new, cx));
+    }
+}
+
+pub enum TalkEvent {
+    /// The agent made or opened something in the conversation in front.
+    Show(Subject),
+    /// Something was drawn on a canvas that was empty.
+    Drew,
+    /// The lists changed: a title, who is at work, what was answered.
+    Listed,
+    /// Another conversation came to the front.
+    Turned,
+}
+
+/// The conversations on disk, opened before there is a window to show them.
+pub struct Shelf {
+    store: Arc<Store>,
+    about_file: PathBuf,
+    titles: Vec<Titled>,
+    about: HashMap<u64, About>,
+    pictures: PathBuf,
+}
+
+impl Shelf {
+    pub fn open(folder: &Path) -> Result<Self> {
+        let store = Arc::new(Store::open(folder.join("chats"))?);
+        let titles = store.titles()?.chats;
+        let about_file = folder.join("chats.json");
+        let about = std::fs::read(&about_file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        Ok(Self {
+            store,
+            about_file,
+            titles,
+            about,
+            pictures: folder.join("pictures"),
+        })
+    }
+}
+
+pub struct Talks {
+    store: Arc<Store>,
+    about_file: PathBuf,
+    /// Saves in the order they were asked for.
+    save: futures::channel::mpsc::UnboundedSender<Kept>,
+    _saving: Task<()>,
+    pub titles: Vec<Titled>,
+    pub about: HashMap<u64, About>,
+    talks: HashMap<u64, Talk>,
+    /// The one shown. None is a new one, which exists once something is said.
+    pub front: Option<u64>,
+    /// What a new conversation would be about.
+    pub beside: Option<Subject>,
+    /// Who answers in a new conversation.
+    pick: Option<Choice>,
+    /// Comments waiting for the person to hand them over.
+    pub inbox: Vec<Comment>,
+    listening: Option<(Subject, String, Listener, Task<()>)>,
+    pub problem: Option<SharedString>,
+    /// What is selected on the canvas that is open.
+    pub selected: Vec<Selected>,
+    /// The size of the page in the window.
+    pub page: [f32; 2],
+    /// Pictures the page that is open.
+    pub eye: Option<Eye>,
+    pictures: PathBuf,
+    /// The agent called ahead: for which conversation, None for a new one, and with what choice.
+    ahead: Option<(Option<u64>, Choice, Ahead)>,
+    preparing: Option<Task<()>>,
+    settings: Entity<Settings>,
+    catalog: Entity<Catalog>,
+    library: Entity<Library>,
+}
+
+impl EventEmitter<TalkEvent> for Talks {}
+
+impl Talks {
+    pub fn new(
+        shelf: Shelf,
+        settings: Entity<Settings>,
+        catalog: Entity<Catalog>,
+        library: Entity<Library>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let Shelf {
+            store,
+            about_file,
+            titles,
+            about,
+            pictures,
+        } = shelf;
+        let (save, mut saves) = futures::channel::mpsc::unbounded::<Kept>();
+        let kept_in = store.clone();
+        let saving = cx.background_spawn(async move {
+            while let Some(mut kept) = saves.next().await {
+                if let Err(error) = kept_in.save(&mut kept) {
+                    eprintln!("scena: {error:#}");
+                }
+            }
+        });
+        // Who may answer, and where Scena is, are found after the window opens.
+        cx.observe(&catalog, |this, _, cx| {
+            this.listen(cx);
+            this.prepare(cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe(&library, |this, _, cx| this.listen(cx)).detach();
+        cx.observe(&settings, |this, _, cx| {
+            this.listen(cx);
+            cx.notify();
+        })
+        .detach();
+        Self {
+            store,
+            about_file,
+            save,
+            _saving: saving,
+            titles,
+            about,
+            talks: HashMap::new(),
+            front: None,
+            beside: None,
+            pick: None,
+            inbox: vec![],
+            listening: None,
+            problem: None,
+            selected: vec![],
+            page: [900., 700.],
+            eye: None,
+            pictures,
+            ahead: None,
+            preparing: None,
+            settings,
+            catalog,
+            library,
+        }
+    }
+
+    /// A conversation that says `entries`, for drawing. From `live` on it is at work.
+    #[cfg(test)]
+    pub fn stage(
+        &mut self,
+        words: &str,
+        entries: Vec<Entry>,
+        live: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        let message = Message {
+            words: words.into(),
+            pictures: vec![],
+            comment: None,
+        };
+        let id = self.make(&message, cx).unwrap();
+        let talk = self.talks.get_mut(&id).unwrap();
+        talk.entries = entries;
+        talk.rows = rows::rows(&talk.entries[..live.unwrap_or_default()], usize::MAX);
+        let settled = talk.rows.len();
+        talk.scroller.update(cx, |list, cx| list.reset(settled, cx));
+        talk.turn = live.map(|first| Turn {
+            cancel: CancelToken::new(),
+            open: true,
+            first,
+            base: settled,
+            comment: None,
+            // Long enough ago for the time to show in a picture of it.
+            began: Instant::now() - Duration::from_secs(12),
+            hurry: false,
+        });
+        talk.redraw(cx);
+        self.turned(cx);
+    }
+
+    #[cfg(test)]
+    pub fn front_mut(&mut self) -> &mut Talk {
+        self.talks.get_mut(&self.front.unwrap()).unwrap()
+    }
+
+    pub fn talk(&self) -> Option<&Talk> {
+        self.talks.get(&self.front?)
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        let front = self.front?;
+        self.titles
+            .iter()
+            .find(|t| t.id == front)
+            .map(|t| t.title.as_str())
+    }
+
+    pub fn is_at_work(&self, id: u64) -> bool {
+        self.talks.get(&id).is_some_and(Talk::at_work)
+    }
+
+    /// Who answers in the conversation in front.
+    pub fn choice(&self, cx: &Context<impl Sized>) -> Option<Choice> {
+        if let Some(talk) = self.talk() {
+            return Some(talk.choice().clone());
+        }
+        self.pick.clone().or_else(|| {
+            let settings = self.settings.read(cx);
+            let agent = self.catalog.read(cx).usual(settings)?;
+            Some(settings.choice(&agent))
+        })
+    }
+
+    // ---- Going from one to another ----------------------------------------------------------
+
+    /// A new conversation, about `subject` when something is open.
+    pub fn begin(&mut self, subject: Option<Subject>, cx: &mut Context<Self>) {
+        self.front = None;
+        self.beside = subject;
+        self.pick = None;
+        self.turned(cx);
+    }
+
+    pub fn show(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Err(error) = self.load(id, cx) {
+            self.problem = Some(format!("{error:#}").into());
+            cx.notify();
+            return;
+        }
+        self.front = Some(id);
+        let about = self.about.entry(id).or_default();
+        about.fresh = false;
+        self.beside = about.subjects.first().cloned();
+        self.turned(cx);
+    }
+
+    /// Brings the conversation about `subject` to the front: the one there if it is about it,
+    /// else the latest, else a new one.
+    pub fn about(&mut self, subject: &Subject, cx: &mut Context<Self>) {
+        let is_about = |id: u64| {
+            self.about
+                .get(&id)
+                .is_some_and(|about| about.subjects.contains(subject))
+        };
+        let latest = || {
+            let mut known: Vec<&Titled> = self
+                .titles
+                .iter()
+                .filter(|t| !t.archived && is_about(t.id))
+                .collect();
+            known.sort_by_key(|t| std::cmp::Reverse(t.used));
+            known.first().map(|t| t.id)
+        };
+        match self.front.filter(|id| is_about(*id)).or_else(latest) {
+            Some(id) if self.front == Some(id) => {
+                self.connect(id, subject.clone());
+                self.beside = Some(subject.clone());
+                self.turned(cx);
+            }
+            Some(id) => {
+                self.connect(id, subject.clone());
+                self.show(id, cx);
+            }
+            None => self.begin(Some(subject.clone()), cx),
+        }
+    }
+
+    fn turned(&mut self, cx: &mut Context<Self>) {
+        self.problem = None;
+        self.listen(cx);
+        self.prepare(cx);
+        cx.emit(TalkEvent::Turned);
+        self.listed(cx);
+    }
+
+    fn listed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(TalkEvent::Listed);
+        cx.notify();
+    }
+
+    fn load(&mut self, id: u64, cx: &mut Context<Self>) -> Result<()> {
+        if !self.talks.contains_key(&id) {
+            let kept = self.store.load(id)?.context("that conversation is gone")?;
+            self.talks.insert(id, Talk::new(kept, cx));
+        }
+        Ok(())
+    }
+
+    fn connect(&mut self, id: u64, subject: Subject) {
+        let about = self.about.entry(id).or_default();
+        about.subjects.retain(|known| *known != subject);
+        about.subjects.insert(0, subject);
+        about.subjects.truncate(12);
+        self.save_about();
+    }
+
+    fn save_about(&self) {
+        let kept = serde_json::to_vec(&self.about).map_err(anyhow::Error::from);
+        if let Err(error) = kept.and_then(|bytes| write_private(&self.about_file, &bytes)) {
+            eprintln!("scena: {error:#}");
+        }
+    }
+
+    /// Calls the agent before it is asked anything, once the person stays somewhere: the first
+    /// message then waits for no start. A new conversation has said nothing yet, so the agent
+    /// called for one serves any other.
+    fn prepare(&mut self, cx: &mut Context<Self>) {
+        const STAYS: Duration = Duration::from_millis(400);
+        let Some(choice) = self.choice(cx) else {
+            return;
+        };
+        let of = self.front;
+        let ready = |ahead: &(Option<u64>, Choice, Ahead)| ahead.0 == of && ahead.1 == choice;
+        if self.ahead.as_ref().is_some_and(ready) || of.is_some_and(|id| self.is_at_work(id)) {
+            return;
+        }
+        self.preparing = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(STAYS).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.front != of || cfg!(test) {
+                    return;
+                }
+                let folders = this.folders(cx);
+                let mut chat = match this.talk() {
+                    Some(talk) => talk.kept.chat.clone(),
+                    None => new_chat(folders[0].clone(), choice.clone()),
+                };
+                chat.choose(this.catalog.read(cx).checked(choice.clone()));
+                if std::fs::create_dir_all(&folders[0]).is_ok()
+                    && let Some(ahead) = agent::prepare(chat, folders)
+                {
+                    this.ahead = Some((of, choice, ahead));
+                }
+            });
+        }));
+    }
+
+    /// The page tells what is selected.
+    pub fn select(&mut self, selected: Vec<Selected>, cx: &mut Context<Self>) {
+        if self.selected != selected {
+            self.selected = selected;
+            cx.notify();
+        }
+    }
+
+    fn folders(&self, cx: &Context<Self>) -> Vec<PathBuf> {
+        let settings = self.settings.read(cx);
+        std::iter::once(settings.workspace())
+            .chain(settings.folders.iter().cloned())
+            .collect()
+    }
+
+    // ---- Saying something -------------------------------------------------------------------
+
+    /// Says something in the conversation in front. While its agent works, it waits its turn.
+    /// False when nobody can answer: the words stay with the person.
+    pub fn say(&mut self, message: Message, cx: &mut Context<Self>) -> bool {
+        let id = match self.front {
+            Some(id) => id,
+            None => match self.make(&message, cx) {
+                Ok(id) => id,
+                Err(error) => {
+                    self.problem = Some(format!("{error:#}").into());
+                    cx.notify();
+                    return false;
+                }
+            },
+        };
+        if let Some(talk) = self.talks.get_mut(&id) {
+            // Whatever they say answers what was asked.
+            talk.asking = None;
+            talk.queue.push_back(message);
+        }
+        self.next(id, cx);
+        true
+    }
+
+    fn make(&mut self, message: &Message, cx: &mut Context<Self>) -> Result<u64> {
+        let choice = self
+            .choice(cx)
+            .context("No coding agent was found on this Mac")?;
+        let folder = self.settings.read(cx).workspace();
+        std::fs::create_dir_all(&folder)
+            .with_context(|| format!("{} could not be made", folder.display()))?;
+        let chat = new_chat(folder, choice);
+        let mut kept = self.store.add(chat)?;
+        let words = message
+            .comment
+            .as_ref()
+            .map_or(&message.words, |comment| &comment.text);
+        kept.title = title(words);
+        let id = kept.id;
+        self.titles.insert(
+            0,
+            Titled {
+                id,
+                title: kept.title.clone(),
+                made: kept.made,
+                used: kept.used,
+                archived: false,
+            },
+        );
+        self.talks.insert(id, Talk::new(kept, cx));
+        self.front = Some(id);
+        if let Some(subject) = self.beside.clone() {
+            self.connect(id, subject);
+        }
+        Ok(id)
+    }
+
+    /// Takes the next message of `id`, when its agent is free.
+    fn next(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(talk) = self.talks.get_mut(&id).filter(|talk| !talk.at_work()) else {
+            return cx.notify();
+        };
+        let Some(message) = talk.queue.pop_front() else {
+            return self.listed(cx);
+        };
+        let words = match &message.comment {
+            Some(comment) => rows::words(comment),
+            None => message.words,
+        };
+        self.turn(id, Some((words, message.pictures)), message.comment, cx);
+    }
+
+    fn turn(
+        &mut self,
+        id: u64,
+        words: Option<(String, Vec<Picture>)>,
+        comment: Option<Comment>,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = self.settings.read(cx);
+        let (workspace, folders) = (settings.workspace(), settings.folders.clone());
+        let cli = self.library.read(cx).cli.clone();
+        let about = self.about.entry(id).or_default().clone();
+        let front = self.front == Some(id);
+        // The one called for this conversation, or for a new one that this has just become.
+        let begun = self
+            .talks
+            .get(&id)
+            .is_some_and(|talk| talk.entries.is_empty());
+        let agent = self.talks.get(&id).map(|talk| talk.choice().agent.clone());
+        let ahead = self.ahead.take_if(|(of, choice, _)| {
+            (*of == Some(id) || of.is_none() && begun) && Some(&choice.agent) == agent.as_ref()
+        });
+        let ahead = ahead.map(|(.., ahead)| ahead);
+        let Some(talk) = self.talks.get_mut(&id) else {
+            return;
+        };
+        let catalog = self.catalog.read(cx);
+        let mut chat = talk.kept.chat.clone();
+        chat.choose(catalog.checked(chat.choice().clone()));
+        if let Some(mode) = catalog.mode(&chat.choice().agent) {
+            chat = chat.with_session_option("Mode", mode);
+        }
+        if let (Some(cli), Some(comment)) = (cli.clone(), comment.clone()) {
+            let begun = async move {
+                scena::start(&cli, &comment).await;
+                Ok(())
+            };
+            cx.spawn(async move |_, _| work(begun).await).detach();
+        }
+        let order = Order {
+            others: catalog.menu(&chat.choice().agent),
+            chat,
+            words: words.clone(),
+            cli,
+            asked: Asked {
+                subject: about.subjects.first().cloned(),
+                selected: match front {
+                    true => self.selected.iter().map(|one| one.id.clone()).collect(),
+                    false => vec![],
+                },
+                page: self.page,
+                workspace,
+                folders,
+            },
+            names: about.names,
+            faults: about.faults,
+            ahead,
+            // The page in the window is that of the conversation in front.
+            sight: self.eye.as_ref().filter(|_| front).map(|eye| eye()),
+            pictures: self.pictures.clone(),
+        };
+        let cancel = CancelToken::new();
+        let mut told = match agent::run(order, cancel.clone()) {
+            Ok(told) => told,
+            Err(error) => {
+                self.problem = Some(format!("{error:#}").into());
+                return cx.notify();
+            }
+        };
+        let (first, base) = (talk.entries.len(), talk.rows.len());
+        // The message shows at once. The turn reports the same entry when it begins.
+        if let Some((text, pictures)) = words {
+            let pictures = pictures.into_iter().map(|picture| picture.path).collect();
+            talk.entries.push(Entry::Person { text, pictures });
+        }
+        talk.trouble = None;
+        talk.done = 0;
+        talk.turn = Some(Turn {
+            cancel,
+            open: false,
+            first,
+            base,
+            comment,
+            began: Instant::now(),
+            hurry: false,
+        });
+        talk.redraw(cx);
+        talk.scroller.update(cx, |list, cx| list.scroll_to_end(cx));
+        cx.spawn(async move |this, cx| {
+            // Whatever came since the last frame is drawn once.
+            while let Some(heard) = told.next().await {
+                let mut all = vec![heard];
+                while let Ok(more) = told.try_recv() {
+                    all.push(more);
+                }
+                if this.update(cx, |this, cx| this.hear(id, all, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        self.listed(cx);
+    }
+
+    fn hear(&mut self, id: u64, all: Vec<Heard>, cx: &mut Context<Self>) {
+        let mut over = None;
+        for heard in all {
+            let Some(talk) = self.talks.get_mut(&id) else {
+                return;
+            };
+            match heard {
+                Heard::Open => {
+                    if let Some(turn) = &mut talk.turn {
+                        turn.open = true;
+                    }
+                }
+                Heard::Entry(at, entry) if at < talk.entries.len() => talk.entries[at] = entry,
+                Heard::Entry(_, entry) => talk.entries.push(entry),
+                Heard::Cut(at) => talk.entries.truncate(at),
+                Heard::Act(Act::Show(subject)) => {
+                    talk.done += 1;
+                    self.connect(id, subject.clone());
+                    self.library.update(cx, |library, cx| library.refresh(cx));
+                    if self.front == Some(id) {
+                        self.beside = Some(subject.clone());
+                        cx.emit(TalkEvent::Show(subject));
+                    }
+                }
+                Heard::Act(Act::Drew { count, fit }) => {
+                    talk.done += count;
+                    if fit && self.front == Some(id) {
+                        cx.emit(TalkEvent::Drew);
+                    }
+                }
+                Heard::Act(Act::Ask { question, choices }) => {
+                    let choices = choices.into_iter().map(SharedString::from).collect();
+                    talk.asking = Some((question.into(), choices));
+                }
+                Heard::Act(Act::Failed { .. }) => {}
+                Heard::Over(done) => over = Some(done),
+            }
+        }
+        if let Some(talk) = self.talks.get_mut(&id) {
+            talk.redraw(cx);
+        }
+        match over {
+            Some(done) => self.over(id, *done, cx),
+            None => cx.notify(),
+        }
+    }
+
+    fn over(&mut self, id: u64, done: Done, cx: &mut Context<Self>) {
+        let front = self.front == Some(id);
+        let Some(talk) = self.talks.get_mut(&id) else {
+            return;
+        };
+        // A model picked while the agent worked is for the next turn.
+        let choice = talk.kept.chat.choice().clone();
+        talk.kept.chat = done.chat;
+        talk.kept.chat.choose(choice);
+        talk.entries = talk.kept.chat.thread().entries().to_vec();
+        let turn = talk.turn.take();
+        let hurry = turn.as_ref().is_some_and(|turn| turn.hurry);
+        // Once: an agent that is told again what it was told would go round.
+        let own = turn.as_ref().and_then(|turn| talk.entries.get(turn.first));
+        let own = matches!(own, Some(Entry::Person { text, .. }) if rows::is_not_done(text));
+        let not_done = done
+            .faults
+            .as_ref()
+            .map_or(0, |faults| faults.lines().count());
+        let comment = turn.and_then(|turn| turn.comment);
+        talk.redraw(cx);
+        let _ = self.save.unbounded_send(talk.kept.clone());
+
+        let answered = matches!(done.end, End::Answered);
+        let answer = said(&talk.kept.chat.thread().last_answer());
+        if let End::Failed(diagnosis) = done.end {
+            talk.trouble = Some(diagnosis);
+        }
+        if let Some(kept) = self.titles.iter_mut().find(|t| t.id == id) {
+            kept.used = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(kept.used, |now| now.as_secs());
+        }
+        let about = self.about.entry(id).or_default();
+        about.names = done.names;
+        about.faults = done.faults;
+        about.fresh = answered && !front;
+        self.save_about();
+        if let Some(comment) = comment {
+            match answered {
+                true => self.settle(comment, Some(answer), cx),
+                // It was not answered: the person decides again.
+                false => self.inbox.push(comment),
+            }
+        }
+        self.library.update(cx, |library, cx| library.refresh(cx));
+        // Scena answered the agent too: what it refused goes back, and the agent corrects it
+        // before the person has to ask.
+        if answered && not_done > 0 && !own && !hurry {
+            self.turn(id, Some((rows::not_done(not_done), vec![])), None, cx);
+            return;
+        }
+        if answered && not_done > 0 {
+            let says = match not_done {
+                1 => "Scena could not make 1 of the changes.".to_string(),
+                n => format!("Scena could not make {n} of the changes."),
+            };
+            self.problem = Some(says.into());
+        }
+        if answered || hurry {
+            self.next(id, cx);
+        }
+        self.listed(cx);
+    }
+
+    /// Sends the answer back to where the comment is, or only lets it go.
+    fn settle(&mut self, comment: Comment, answer: Option<String>, cx: &mut Context<Self>) {
+        let Some(cli) = self.library.read(cx).cli.clone() else {
+            return;
+        };
+        let answer = answer.map(|answer| match answer.is_empty() {
+            true => "Done.".into(),
+            false => answer,
+        });
+        cx.spawn(async move |this, cx| {
+            let sent =
+                work(async move { scena::finish(&cli, &comment, answer.as_deref()).await }).await;
+            if let Err(error) = sent {
+                let _ = this.update(cx, |this, cx| {
+                    let why = format!("The reply did not reach Scena: {error:#}");
+                    this.problem = Some(why.into());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    // ---- While it works ---------------------------------------------------------------------
+
+    pub fn stop(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(turn) = self.talks.get(&id).and_then(|talk| talk.turn.as_ref()) {
+            turn.cancel.cancel();
+        }
+        cx.notify();
+    }
+
+    /// Stops the answer so that what waits is said now.
+    pub fn hurry(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.front else { return };
+        let Some(talk) = self.talks.get_mut(&id) else {
+            return;
+        };
+        match &mut talk.turn {
+            Some(turn) => {
+                turn.hurry = true;
+                turn.cancel.cancel();
+                cx.notify();
+            }
+            None => self.next(id, cx),
+        }
+    }
+
+    /// Takes a waiting message back, to change it or to leave it.
+    pub fn unqueue(&mut self, at: usize, cx: &mut Context<Self>) -> Option<Message> {
+        let id = self.front?;
+        let message = self.talks.get_mut(&id)?.queue.remove(at)?;
+        if let Some(comment) = &message.comment {
+            self.inbox.push(comment.clone());
+        }
+        cx.notify();
+        Some(message)
+    }
+
+    /// Follows a way out of a turn that failed.
+    pub fn remedy(&mut self, remedy: &Remedy, cx: &mut Context<Self>) {
+        let Some(id) = self.front else { return };
+        if let Remedy::Choose(choice) = remedy {
+            self.pick(choice.clone(), cx);
+        }
+        match remedy {
+            Remedy::Leave => {
+                if let Some(talk) = self.talks.get_mut(&id) {
+                    talk.trouble = None;
+                }
+                cx.notify();
+            }
+            _ => self.turn(id, None, None, cx),
+        }
+    }
+
+    pub fn pick(&mut self, choice: Choice, cx: &mut Context<Self>) {
+        match self.front.and_then(|id| self.talks.get_mut(&id)) {
+            Some(talk) => {
+                talk.kept.chat.choose(choice);
+                let _ = self.save.unbounded_send(talk.kept.clone());
+            }
+            None => self.pick = Some(choice),
+        }
+        self.listen(cx);
+        self.prepare(cx);
+        cx.notify();
+    }
+
+    // ---- Comments from Scena ----------------------------------------------------------------
+
+    /// Listens to what is open, under the name of who answers here.
+    fn listen(&mut self, cx: &mut Context<Self>) {
+        let cli = self.library.read(cx).cli.clone();
+        let on = self.settings.read(cx).listen;
+        let wanted = self
+            .beside
+            .clone()
+            .filter(|_| on)
+            .zip(self.choice(cx).map(|choice| agent::name(&choice.agent)))
+            .zip(cli);
+        let Some(((subject, name), cli)) = wanted else {
+            self.listening = None;
+            return;
+        };
+        if self
+            .listening
+            .as_ref()
+            .is_some_and(|(s, n, ..)| *s == subject && *n == name)
+        {
+            return;
+        }
+        // The queue of a canvas is left before it is joined again.
+        self.listening = None;
+        let Ok(runtime) = agent::start_runtime() else {
+            return;
+        };
+        let (listener, mut told) = scena::listen(cli, subject.clone(), name.clone(), runtime);
+        let task = cx.spawn(async move |this, cx| {
+            while let Some(comment) = told.next().await {
+                if this
+                    .update(cx, |this, cx| this.arrived(comment, cx))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+        self.listening = Some((subject, name, listener, task));
+    }
+
+    fn arrived(&mut self, comment: Comment, cx: &mut Context<Self>) {
+        let known = |other: &Comment| other.source == comment.source;
+        let in_hand = self.talks.values().any(|talk| {
+            talk.queue
+                .iter()
+                .filter_map(|m| m.comment.as_ref())
+                .any(known)
+                || talk
+                    .turn
+                    .as_ref()
+                    .and_then(|t| t.comment.as_ref())
+                    .is_some_and(known)
+        });
+        // Scena says a comment again when the listening began again.
+        if in_hand || self.inbox.iter().any(known) {
+            return;
+        }
+        let starts = self.settings.read(cx).feedback == Feedback::Start;
+        self.inbox.push(comment.clone());
+        // Only the person's own comments may start work without them.
+        if starts && comment.from.is_none() {
+            self.hand_over(&comment, cx);
+        }
+        self.listed(cx);
+    }
+
+    /// The person hands a comment to the agent.
+    pub fn hand_over(&mut self, comment: &Comment, cx: &mut Context<Self>) {
+        let message = Message {
+            words: String::new(),
+            pictures: vec![],
+            comment: Some(comment.clone()),
+        };
+        if self.say(message, cx) {
+            self.inbox.retain(|other| other != comment);
+        }
+        cx.notify();
+    }
+
+    /// Lets a comment go. It stays in Scena, and is not sent to the agent again.
+    pub fn dismiss(&mut self, comment: &Comment, cx: &mut Context<Self>) {
+        self.inbox.retain(|other| other != comment);
+        self.settle(comment.clone(), None, cx);
+        cx.notify();
+    }
+
+    // ---- Keeping them -----------------------------------------------------------------------
+
+    pub fn archive(&mut self, id: u64, away: bool, cx: &mut Context<Self>) {
+        if self.is_at_work(id) {
+            return;
+        }
+        match self.store.archive(id, away) {
+            Ok(_) => {
+                if let Some(titled) = self.titles.iter_mut().find(|t| t.id == id) {
+                    titled.archived = away;
+                }
+                self.talks.remove(&id);
+                if self.front == Some(id) {
+                    let beside = self.beside.clone();
+                    self.begin(beside, cx);
+                }
+            }
+            Err(error) => self.problem = Some(format!("{error:#}").into()),
+        }
+        self.listed(cx);
+    }
+
+    /// Ends every turn and stops listening, before the app closes.
+    pub fn close(&mut self) {
+        self.listening = None;
+        for turn in self.talks.values().filter_map(|talk| talk.turn.as_ref()) {
+            turn.cancel.cancel();
+        }
+    }
+}
+
+/// The agent writes in its folders and nowhere else, which its sandbox sees to. What a turn
+/// changed is seen in Scena, so it is not looked up in Git.
+fn new_chat(folder: PathBuf, choice: Choice) -> Chat {
+    Chat::new(folder, Role::Write, choice).with_artifacts(false)
+}
+
+fn title(words: &str) -> String {
+    const LONG: usize = 60;
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= LONG {
+        return if line.is_empty() {
+            "New chat".into()
+        } else {
+            line
+        };
+    }
+    let cut: String = line.chars().take(LONG - 1).collect();
+    let whole = cut
+        .rsplit_once(' ')
+        .map_or(cut.as_str(), |(whole, _)| whole);
+    format!("{whole}…")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_are_short_and_whole() {
+        assert_eq!(title("  A checkout\nflow "), "A checkout flow");
+        assert_eq!(title(" "), "New chat");
+        let long = title(&"word ".repeat(40));
+        assert!(long.ends_with("word…") && long.chars().count() <= 60);
+    }
+}
