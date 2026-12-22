@@ -66,7 +66,7 @@ To pin both the installer and the build, set `SCENA_SOURCE_SHA` to the
 commands in a fresh directory. Adjust the version when upgrading.
 
 ```sh
-export SCENA_REF=v0.15.0
+export SCENA_REF=v0.16.0
 : "${SCENA_SOURCE_SHA:?Set the reviewed release commit first}"
 export SCENA_SOURCE_SHA
 curl -fsSL "https://raw.githubusercontent.com/hypo-labs/scena/$SCENA_SOURCE_SHA/install.sh" -o install.sh &&

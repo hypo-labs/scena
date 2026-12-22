@@ -1,5 +1,58 @@
 # Changelog
 
+## v0.16.0
+
+Run `scena` to open **Home** in your browser. Find a local review, create a canvas, or run `scena new "Product review"` to start drawing right away. Run `scena shortcut` to add Home to your desktop applications. If you opened a read-only local catalog, run `scena home` to regain author access. [Open Scena](https://scena.hypolabs.co/docs/install/#open-scena)
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.16.0-home.webp" aria-label="Open Home and draw several objects">
+  <source src="/assets/releases/v0.16.0-home.webm" type="video/webm">
+  <source src="/assets/releases/v0.16.0-home.mp4" type="video/mp4">
+</video>
+
+[Watch the demo · Open Home and draw several objects](https://scena.hypolabs.co/assets/releases/v0.16.0-home.mp4).
+
+- **Keep drawing.** Place several shapes or sticky notes without choosing the tool again. Switch to **Select** when you finish. Large catalogs now refresh faster, and snapping and saving take less time on crowded canvases.
+- **Send feedback to an agent.** Check **Send to agent** on a comment or reply. Use **Choose agent** to pick a connected session, then **Post and send**. In **Threads**, filter by **Agent** or forward a conversation without sending your unfinished reply. [Canvas guide](https://scena.hypolabs.co/docs/canvas/)
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.16.0-conversations.webp" aria-label="Send and follow canvas feedback">
+  <source src="/assets/releases/v0.16.0-conversations.webm" type="video/webm">
+  <source src="/assets/releases/v0.16.0-conversations.mp4" type="video/mp4">
+</video>
+
+[Watch the demo · Send and follow canvas feedback](https://scena.hypolabs.co/assets/releases/v0.16.0-conversations.mp4).
+
+- **Comment on selected text.** Select a passage in a document or interactive HTML starter, including text in a table cell. Scena keeps the comment attached to the verified selection. If a temporary storage failure interrupts a local preview refresh, Scena retries without asking you to save again. [Review guide](https://scena.hypolabs.co/docs/review/)
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.16.0-review.webp" aria-label="Comment on a passage and see a local edit">
+  <source src="/assets/releases/v0.16.0-review.webm" type="video/webm">
+  <source src="/assets/releases/v0.16.0-review.mp4" type="video/mp4">
+</video>
+
+[Watch the demo · Comment on a passage and see a local edit](https://scena.hypolabs.co/assets/releases/v0.16.0-review.mp4).
+
+- **Keep editing a shared canvas.** When a collaborator removes the preview you’re using, your next click can select a shape. Scena releases stored preview state for removed cards and retries closed event streams as capacity returns.
+- **Export large drawings faster.** Choose PNG in **Export drawing**, then **Run in background**. You can keep editing while the export captures the drawing as it was when you started.
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.16.0-export.webp" aria-label="Select a shape and export a large canvas">
+  <source src="/assets/releases/v0.16.0-export.webm" type="video/webm">
+  <source src="/assets/releases/v0.16.0-export.mp4" type="video/mp4">
+</video>
+
+[Watch the demo · Select a shape and export a large canvas](https://scena.hypolabs.co/assets/releases/v0.16.0-export.mp4).
+
+- **Manage hosted sign-in.** On authenticated servers, new accounts need an invitation by default. Existing accounts keep their access. In **Administration**, invite someone by email and provider, disable an account, or change the sign-in policy. A sign-in invitation alone grants no access to private work. [Manage sign-in](https://scena.hypolabs.co/docs/authentication/#manage-who-signs-in)
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.16.0-invites.webp" aria-label="Manage sign-in invitations">
+  <source src="/assets/releases/v0.16.0-invites.webm" type="video/webm">
+  <source src="/assets/releases/v0.16.0-invites.mp4" type="video/mp4">
+</video>
+
+[Watch the demo · Manage sign-in invitations](https://scena.hypolabs.co/assets/releases/v0.16.0-invites.mp4).
+
+Run `scena update` to update the CLI and eligible copies of the Scena skill. Update manager-owned skills through their skill manager. Restart your agent to load the updated skill.
+
+**Self-hosters.** Back up your database and artifact files before upgrading to `ghcr.io/hypo-labs/scena:v0.16.0`. Keep your storage and configuration. Scena updates the schema at startup. On authenticated servers, review **Administration → Sign-in & access** if you want to allow a Google Workspace domain or open sign-in. [Upgrade and recovery guide](https://scena.hypolabs.co/docs/operations/)
+
 ## v0.15.0
 
 <video controls playsinline preload="none" poster="/assets/releases/v0.15.0.webp" aria-label="Share hosted canvases">
