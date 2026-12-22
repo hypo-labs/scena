@@ -311,6 +311,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const targetInfo = useId()
   const choicesId = useId()
   const section = useRef<HTMLElement>(null)
+  const form = useRef<HTMLFormElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const chooseAgent = useRef<HTMLButtonElement>(null)
   const sendOption = useRef<HTMLInputElement>(null)
@@ -318,6 +319,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const [working, setWorking] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const [replyFocused, setReplyFocused] = useState(false)
+  const replyPointer = useRef(false)
   const autoStarted = useRef(false)
   const { context, target, message, feedback, observed } = draft
   const { selection, region, version, context_key } = context
@@ -341,6 +343,46 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const chooser = canChoose && <ReviewButton ref={chooseAgent} type="button" className="agent-choose"
     aria-expanded={choosing} aria-controls={choosing ? choicesId : undefined} disabled={working || retry}
     onClick={() => setChoosing(current => !current)}>{target ? 'Change agent' : 'Choose agent'}</ReviewButton>
+
+  function setDelivery(checked: boolean) {
+    setChoosing(false)
+    update(current => ({ ...current, sendToAgent: checked, target: '',
+      feedback: current.feedback?.kind === 'error' || current.feedback?.kind === 'ended' ? undefined : current.feedback }))
+  }
+
+  useEffect(() => {
+    if (!reply) return
+    let timer = 0
+    function pointerDown() {
+      window.clearTimeout(timer)
+      replyPointer.current = true
+    }
+    function pointerFinished(event: Event) {
+      if (!replyPointer.current) return
+      const inside = event.target instanceof Node && form.current?.contains(event.target)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        replyPointer.current = false
+        if (!inside) {
+          const active = document.activeElement
+          if (active instanceof HTMLElement && form.current?.contains(active)) active.blur()
+          setReplyFocused(false)
+        }
+      }, 0)
+    }
+    const keyDown = () => { window.clearTimeout(timer); replyPointer.current = false }
+    document.addEventListener('pointerdown', pointerDown, true)
+    document.addEventListener('click', pointerFinished, true)
+    document.addEventListener('pointercancel', pointerFinished, true)
+    document.addEventListener('keydown', keyDown, true)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('pointerdown', pointerDown, true)
+      document.removeEventListener('click', pointerFinished, true)
+      document.removeEventListener('pointercancel', pointerFinished, true)
+      document.removeEventListener('keydown', keyDown, true)
+    }
+  }, [reply])
 
   function selectAgent(next: string) {
     update(current => ({ ...current, target: next,
@@ -480,11 +522,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const postLabel = post?.reply ? 'Post reply' : 'Post comment'
   const deliveryOption = !needsLauncher && <label className="canvas-discuss-option">
     <input ref={sendOption} type="checkbox" checked={delivery} disabled={working || retry}
-      onChange={event => {
-        setChoosing(false)
-        update(current => ({ ...current, sendToAgent: event.target.checked, target: '',
-          feedback: current.feedback?.kind === 'error' || current.feedback?.kind === 'ended' ? undefined : current.feedback }))
-      }} />
+      onChange={event => setDelivery(event.target.checked)} />
     Send to agent
   </label>
   const submitButton = <ReviewButton primary type="submit" disabled={!canSubmit} aria-describedby={delivery && !needsLauncher ? targetInfo : undefined}>
@@ -494,9 +532,20 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   return <section ref={section} tabIndex={-1} data-agent-panel className="agent-request" data-reply={reply || undefined} data-expanded={reply && expanded || undefined}
     data-forward={forward || undefined}
     aria-labelledby={post ? undefined : title}
-    onKeyDown={event => { if (!post && event.key === 'Escape') { event.preventDefault(); close() } }}>
-    <form onFocus={reply ? () => setReplyFocused(true) : undefined}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return }
+      if (!post) { event.preventDefault(); close() }
+      else if (reply && expanded && !message && !working && !retry) {
+        event.preventDefault()
+        if (delivery) setDelivery(false)
+        collapseReply()
+      }
+    }}>
+    <form ref={form} onFocus={reply ? () => setReplyFocused(true) : undefined}
       onBlur={reply ? event => {
+        // Leave controls in place until the pointer click has activated its target.
+        if (replyPointer.current) return
         if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setReplyFocused(false)
       } : undefined}
       onSubmit={event => {

@@ -1,6 +1,6 @@
 import { Menu } from '@base-ui/react/menu'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react'
 import { isRecord } from '../preview/preview-protocol'
 import { ConversationMessage, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
@@ -176,10 +176,12 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, agentRecei
   </dialog>
 }
 
-function CanvasActions({ label, onSend, onDelete }: {
-  label: string, onSend?: (opener: HTMLButtonElement) => void, onDelete?: (opener: HTMLButtonElement) => void
+function CanvasActions({ label, onSend, onDelete, triggerRef }: {
+  label: string, onSend?: (opener: HTMLButtonElement) => void, onDelete?: (opener: HTMLButtonElement) => void,
+  triggerRef?: RefObject<HTMLButtonElement | null>
 }) {
-  const trigger = useRef<HTMLButtonElement>(null)
+  const localTrigger = useRef<HTMLButtonElement>(null)
+  const trigger = triggerRef ?? localTrigger
   return <Menu.Root>
     <Menu.Trigger ref={trigger} className={buttonClass + ' canvas-thread-menu inline-flex items-center justify-center px-0'} aria-label={label}>
       <Icon name="more" />
@@ -221,12 +223,19 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
   const [confirm, setConfirm] = useState<{ index: number | null, snapshot: string, opener: HTMLButtonElement }>()
   const heading = useRef<HTMLHeadingElement>(null)
   const confirmationHeading = useRef<HTMLHeadingElement>(null)
+  const threadActions = useRef<HTMLButtonElement>(null)
+  const forwarding = !!agentRequest
+  const wasForwarding = useRef(forwarding)
   const snapshot = JSON.stringify(thread?.messages ?? [])
   const deleting = confirm && confirm.snapshot === snapshot && (confirm.index === null ? rights?.thread :
     canComment && rights?.messages.includes(confirm.index) && !thread?.messages?.[confirm.index]?.deleted) ? confirm : undefined
   useLayoutEffect(() => {
     if (deleting) confirmationHeading.current?.focus({ preventScroll: true })
   }, [deleting])
+  useLayoutEffect(() => {
+    if (wasForwarding.current && !forwarding) (threadActions.current ?? heading.current)?.focus({ preventScroll: true })
+    wasForwarding.current = forwarding
+  }, [forwarding])
   function cancel() {
     const opener = confirm?.opener
     setConfirm(undefined)
@@ -252,7 +261,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
         {thread?.resolved && <span role="status" className="block text-xs text-muted">Resolved</span>}
       </div>
       {thread && canComment && <ReviewButton onClick={onResolve}>{thread.resolved ? 'Reopen' : 'Resolve'}</ReviewButton>}
-      {thread && (onSend || rights?.thread) && <CanvasActions label="Thread actions"
+      {thread && (onSend || rights?.thread) && <CanvasActions triggerRef={threadActions} label="Thread actions"
         onSend={onSend && (opener => onSend(thread, opener))}
         onDelete={rights?.thread ? opener => setConfirm({ index: null, snapshot, opener }) : undefined} />}
       <IconButton icon="close" label="Close thread" onClick={onClose} />

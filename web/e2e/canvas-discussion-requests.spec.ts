@@ -191,6 +191,48 @@ test('offers one comment action on a sticky and keeps ordinary comments outside 
     await expect(reply).toHaveCSS('height', '44px')
     expect((await (await request.get(api + '/requests')).json()).requests).toEqual([])
     await expect(page.getByRole('button', { name: 'Recent requests' })).toHaveCount(0)
+    await reply.focus()
+    await reply.press('Escape')
+    await expect(reply).toHaveCSS('height', '44px')
+    const editor = page.locator('[data-agent-panel]')
+    await expect(editor).toBeFocused()
+    await editor.press('Escape')
+    await expect(reply).toHaveCount(0)
+  })
+})
+
+test.describe('reply editor on touch', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('keeps the empty reply expanded while the send label receives a tap', async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      const api = origin + '/api/boards/' + board.id
+      const thread = { id: 'feedback', kind: 'thread', x: 100, y: 100, w: 24, h: 24,
+        messages: [{ name: 'Reviewer', text: 'Initial feedback' }] }
+      expect((await request.post(api, { data: { version: board.version, put: [thread] } })).ok()).toBe(true)
+      await page.goto(origin + '/boards/' + board.id)
+      await page.getByRole('button', { name: 'Thread 1', exact: true }).tap()
+      const reply = page.getByRole('textbox', { name: 'Reply', exact: true })
+      const label = page.locator('label.canvas-discuss-option')
+      const checkbox = page.getByRole('checkbox', { name: 'Send to agent' })
+      await reply.tap()
+      // Reproduce a browser blurring the textarea before the label's click reaches the checkbox.
+      await label.evaluate(node => node.addEventListener('pointerdown', () => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      }, { once: true }))
+      await label.tap({ position: { x: 80, y: 20 } })
+      await expect(checkbox).toBeChecked()
+      await expect(page.getByRole('button', { name: 'Post and send' })).toBeDisabled()
+      await label.tap({ position: { x: 80, y: 20 } })
+      await expect(checkbox).not.toBeChecked()
+      await page.getByRole('heading', { name: 'Thread #1' }).tap()
+      await expect(reply).toHaveCSS('height', '44px')
+      await expect(checkbox).toHaveCount(0)
+      await reply.tap()
+      await page.getByRole('button', { name: 'Resolve', exact: true }).tap()
+      await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible()
+      await expect(reply).toHaveCSS('height', '44px')
+    })
   })
 })
 
