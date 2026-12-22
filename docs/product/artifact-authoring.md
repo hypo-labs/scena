@@ -59,6 +59,61 @@ submission access on Scena v0.13.0 or later. See the
 [button example](https://scena.marcos.id/docs/artifacts/#send-a-form-response)
 and [field limits and destinations](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
 
+## Use the review palette
+
+A canvas cover sheet can follow the review's colors while the checkout
+designs next to it keep their authored styles. Add this tag to the head
+of the cover sheet.
+
+```html
+<meta name="scena:theme" content="v1">
+<style>
+  button {
+    background: var(--scena-action, #164778);
+    color: var(--scena-on-action, #ffffff);
+  }
+</style>
+```
+
+Scena supplies six CSS custom properties in opted-in previews.
+Each value is a six-digit sRGB hex color from the current review palette.
+
+| Property | Use |
+| --- | --- |
+| `--scena-action` | Primary controls |
+| `--scena-on-action` | Text on primary controls |
+| `--scena-paper` | Page background |
+| `--scena-text` | Body text |
+| `--scena-panel` | Panel background |
+| `--scena-border` | Panel borders |
+
+They update when the reviewer changes between Automatic, Light, and Dark
+or when the shell palette changes. The HTML document stays mounted.
+Choose the selectors, layout, typography, and `color-scheme` in your own CSS.
+Give every property a fallback for standalone use, older Scena versions,
+and previews without a bridge. An unsupported marker version also uses
+these fallbacks. Leave out the tag to use authored colors throughout a review.
+
+Try the [checkout cover sheet](../../tests/fixtures/themed-cover.html) from
+the repository root with a fresh local profile.
+
+```sh
+run=$(mktemp -d)
+cp tests/fixtures/themed-cover.html "$run/cover.html"
+SCENA_PROFILE="$run/profile" scena open "$run/cover.html"
+```
+
+In **Preview options**, choose Light, then Dark. Type a review note and switch
+back to check that the input stays intact. Open the same HTML file directly
+in a browser to see its fallback colors. Live captures can use the current
+shell palette. For pixel comparisons, use fixed authored colors.
+
+After the review, stop the temporary profile in the same terminal.
+
+```sh
+SCENA_PROFILE="$run/profile" scena stop
+```
+
 ## What the skill teaches
 
 The skill’s main instructions should fit on a short read. They should help an agent make the following decisions.

@@ -21,6 +21,7 @@ export type TargetGeometry = { status: AttachmentStatus, box: Box | null, outlin
 export type GeometryTarget = { target: Target, sameRevision: boolean }
 export type GeometryMeasurement = GeometryTarget & { outline?: boolean }
 export const geometryBatchSize = 4
+export type PreviewTheme = Record<'action' | 'on-action' | 'paper' | 'text' | 'panel' | 'border', string>
 export type PreviewCommand =
   | { type: 'mode', inspect: boolean, text: boolean, capture: DraftCapture | null, request: string }
   | { type: 'capture-selection', id: number, request: string }
@@ -40,7 +41,8 @@ export type SubmissionProposal = {
 }
 
 type PreviewMessage = { generation: string, document: string } & (
-  | { type: 'ready' | 'browse' | 'escape' | 'geometry-dirty' }
+  | { type: 'ready', theme?: 'v1' }
+  | { type: 'browse' | 'escape' | 'geometry-dirty' }
   | { type: 'blocked', resource: string }
   | { type: 'submit', request: number, form: unknown }
   | { type: 'navigate', destination: string }
@@ -125,6 +127,8 @@ function validMessage(msg: unknown, generation: string, documentId: string, size
   const fields = Object.keys(msg).length
   switch (msg.type) {
     case 'ready':
+      return (fields === 3 && !('theme' in msg) && size <= 200) ||
+        (fields === 4 && msg.theme === 'v1' && size <= 220)
     case 'browse':
     case 'escape':
     case 'geometry-dirty':

@@ -13,6 +13,20 @@
   addEventListener('play', event => {
     if (presentation && !presentationActive && event.target instanceof HTMLMediaElement) event.target.pause()
   }, true)
+  function installTheme(port) {
+    const roles = ['action', 'on-action', 'paper', 'text', 'panel', 'border']
+    port.addEventListener('message', ({ data }) => {
+      if (blocked || !data || data.type !== 'theme' || data.version !== 'v1' ||
+          Object.keys(data).length !== 3) return
+      const colors = data.colors
+      if (!colors || typeof colors !== 'object' || Array.isArray(colors) ||
+          Object.keys(colors).length !== roles.length ||
+          !roles.every(role => typeof colors[role] === 'string' && colors[role].length === 7 &&
+            /^#[0-9a-f]{6}$/i.test(colors[role]))) return
+      for (const role of roles) document.documentElement.style.setProperty('--scena-' + role, colors[role])
+    })
+    port.start()
+  }
   // Offer a proposal only. The parent owns confirmation, credentials and retries.
   function installSubmissions(port) {
     if ('scena' in window) return
@@ -1808,7 +1822,10 @@
       documentId = msg.document
       presentation = msg.presentation === true
       if (presentation) setPresentationActive(msg.presentationActive === true)
-      send(blocked ? { type: 'blocked', resource: blocked } : { type: 'ready' })
+      const theme = !blocked && lifetimePort && msg.theme === 'v1' &&
+        document.head?.querySelector('meta[name="scena:theme"]')?.content === 'v1'
+      if (theme) installTheme(lifetimePort)
+      send(blocked ? { type: 'blocked', resource: blocked } : { type: 'ready', ...(theme && { theme: 'v1' }) })
       if (!blocked && lifetimePort && msg.submissions === true) installSubmissions(lifetimePort)
       return
     }
