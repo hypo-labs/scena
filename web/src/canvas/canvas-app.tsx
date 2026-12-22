@@ -31,7 +31,7 @@ import { clippedBounds, clippingFrame, elbowSegments, frameClipPath, fitCamera, 
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
 import type { Bounds, Camera, CanvasObject, Laser, Point, Presence, SlideCommand, SlidePlayback } from './model'
-import { MAX_BOARD_OBJECTS, sameObject, validObject } from './model'
+import { MAX_BOARD_OBJECTS, retainPreviewState, sameObject, validObject } from './model'
 import { zoomStyle } from './zoom-style'
 import { commandForKey, families, isTool, permitted } from './tools'
 import type { Command, CommandControls, Tool, ToolFamily } from './tools'
@@ -193,6 +193,10 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const reactionTimer = useRef(0)
   const fitsOnLoad = useRef(!!visit.view)
   const sourceMap = useMemo(() => new Map(source.map(object => [object.id, object])), [source])
+  useEffect(() => {
+    setReviewSnapshots(previous => retainPreviewState(previous, sourceMap))
+    setArtifactStatuses(previous => retainPreviewState(previous, sourceMap))
+  }, [sourceMap])
   const focused = focus && focus === openPreview && sourceMap.has(focus)
   const selected = selection.filter(id => sourceMap.has(id))
   const collaborators = board ? sync.participants : []

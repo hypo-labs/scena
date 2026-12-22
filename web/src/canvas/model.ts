@@ -342,3 +342,15 @@ export function rebaseThread(change: Change, objects: ReadonlyMap<string, Canvas
   return { ...change, before: current,
     after: saved ? current : { ...current, messages: [...existing, ...appended] } }
 }
+
+// Canvas-wide preview state outlives individual cards, including those hidden by presentation mode.
+export function retainPreviewState<T>(previous: Record<string, T>, objects: ReadonlyMap<string, CanvasObject>) {
+  let next = previous
+  for (const id of Object.keys(previous)) {
+    const object = objects.get(id)
+    if (object?.kind === 'artifact' || object?.kind === 'image') continue
+    if (next === previous) next = { ...previous }
+    delete next[id]
+  }
+  return next
+}
