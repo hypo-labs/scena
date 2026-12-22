@@ -1319,6 +1319,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             "/boards/{id}",
             get(async || hosted::shell_html("local", "")),
         )
+        .route("/api/home", post(home::validate))
         .route("/api/home/{kind}/{id}", post(home::access))
         .route(
             "/api/publish",
