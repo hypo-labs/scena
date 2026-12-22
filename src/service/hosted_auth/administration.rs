@@ -1,7 +1,7 @@
 use super::*;
 use crate::store::{
     StoreError,
-    admission::{Overview, Policy},
+    admission::{MemberStatus, Overview, Policy},
 };
 
 pub(super) fn router(app: Arc<HostedAuth>) -> Router {
@@ -101,8 +101,9 @@ async fn revoke_invite(
 
 #[derive(Deserialize)]
 struct MemberUpdate {
-    disabled: bool,
-    admin: bool,
+    expected: MemberStatus,
+    #[serde(flatten)]
+    next: MemberStatus,
 }
 
 async fn member(
@@ -113,7 +114,7 @@ async fn member(
 ) -> Result<StatusCode, StoreError> {
     let principal = browser(&app, &headers, true).await?;
     app.store
-        .admission_member(&principal, &id, input.disabled, input.admin)
+        .admission_member(&principal, &id, input.expected, input.next)
         .await?;
     app.board_presence.notify_access();
     Ok(StatusCode::NO_CONTENT)
@@ -123,8 +124,7 @@ async fn member(
 struct PolicyUpdate {
     mode: String,
     domain: Option<String>,
-    #[serde(default)]
-    affected: Vec<String>,
+    impact: String,
 }
 
 async fn policy(
@@ -148,7 +148,7 @@ async fn policy(
                 mode: input.mode,
                 domain: input.domain,
             },
-            &input.affected,
+            &input.impact,
         )
         .await?;
     app.board_presence.notify_access();

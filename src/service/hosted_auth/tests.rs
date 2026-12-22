@@ -5,6 +5,7 @@ use crate::store::hosted_auth;
 fn return_paths_and_loopback_urls_allow_only_expected_destinations() {
     let valid = "/reviews/64e56c64-a131-46d6-bfec-9c2f28d70e80?panel=discussion#thread";
     assert_eq!(safe_return(Some(valid)), valid);
+    assert_eq!(safe_return(Some("/administration")), "/administration");
     for invalid in [
         "https://outside.test/",
         "//outside.test/",
@@ -208,19 +209,21 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
         authorized("/api/write").send().await.unwrap().status(),
         StatusCode::NO_CONTENT
     );
+    let mut impact = String::new();
     for (cookie, status) in [
         (&cookies[0], StatusCode::OK),
         (&cookies[1], StatusCode::FORBIDDEN),
     ] {
-        assert_eq!(
-            request(Method::GET, app_host, "/api/administration")
-                .header(header::COOKIE, cookie)
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            status
-        );
+        let response = request(Method::GET, app_host, "/api/administration")
+            .header(header::COOKIE, cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        if status == StatusCode::OK {
+            let overview: serde_json::Value = response.json().await.unwrap();
+            impact = overview["impact"].as_str().unwrap().to_owned();
+        }
     }
     assert_eq!(
         request(Method::GET, app_host, "/api/administration")
@@ -234,7 +237,7 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
     assert_eq!(
         request(Method::POST, app_host, "/api/administration/policy")
             .header(header::COOKIE, &cookies[0])
-            .json(&serde_json::json!({"mode":"open","domain":null}))
+            .json(&serde_json::json!({"mode":"open","domain":null,"impact":impact}))
             .send()
             .await
             .unwrap()
@@ -243,7 +246,7 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
     );
     assert_eq!(
         authorized("/api/administration/policy")
-            .json(&serde_json::json!({"mode":"open","domain":null}))
+            .json(&serde_json::json!({"mode":"open","domain":null,"impact":impact}))
             .send()
             .await
             .unwrap()
@@ -252,7 +255,7 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
     );
     assert_eq!(
         authorized("/api/administration/people/first")
-            .json(&serde_json::json!({"admin":false,"disabled":true}))
+            .json(&serde_json::json!({"admin":false,"disabled":true,"expected":{"admin":true,"disabled":false}}))
             .send()
             .await
             .unwrap()

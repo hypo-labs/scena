@@ -30,7 +30,11 @@ callback. [OIDC Core](https://openid.net/specs/openid-connect-core-1_0.html) ·
 Identify a provider account by `(issuer, subject)` and map it to a stable
 Scena user ID. Bind an invitation to a user ID only when the manager selects
 that identity. A recipient of an email-only invitation needs a verified address
-and manager approval. Matching email cannot merge accounts or grant organization membership.
+and manager approval. A combined instance and review invitation can grant
+review access on redemption when an instance administrator with review
+management permission issues it. It binds the verified email to the configured
+provider and issuer. Matching email cannot merge accounts or grant
+organization membership.
 Use a local one-time bootstrap credential to bind the first instance admin.
 Consume it and record the assignment in one transaction.
 

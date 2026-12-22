@@ -515,6 +515,7 @@ fn safe_return(value: Option<&str>) -> String {
         return "/".into();
     }
     if path == "/"
+        || path == "/administration"
         || path
             .strip_prefix("/reviews/")
             .or_else(|| path.strip_prefix("/boards/"))
@@ -608,6 +609,7 @@ async fn start_login(
     let provider = app.provider(id).ok_or(StatusCode::NOT_FOUND)?;
     let browser = random_token().map_err(internal)?;
     let cli = cli_flow.is_some();
+    let form_navigation = cli || admission.is_some();
     let (url, state, mut login) = provider.authorize(return_to, cli_flow).await;
     login.admission = admission;
     let stored = app
@@ -616,14 +618,14 @@ async fn start_login(
         .await
         .map_err(internal)?;
     accept_pending(stored)?;
-    // A warm SSO session can redirect straight back to the CLI. Chromium applies
-    // the consent form's CSP to that entire chain. Start a new navigation instead.
-    let mut response = if cli {
+    // Form submissions inherit the same-origin form CSP across redirects.
+    // Start a new navigation before leaving for the provider.
+    let mut response = if form_navigation {
         (
             [("refresh", format!("0; url={url}"))],
             pages::page(
                 "Signing in to the",
-                "Scena CLI",
+                if cli { "Scena CLI" } else { "Scena instance" },
                 "If your browser doesn’t redirect you, continue below.",
                 &pages::action_link(url.as_str(), "Continue to sign in", true),
             ),

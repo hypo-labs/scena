@@ -33,6 +33,12 @@ pub(crate) struct Policy {
     pub domain: Option<String>,
 }
 
+#[derive(Deserialize, PartialEq)]
+pub(crate) struct MemberStatus {
+    pub admin: bool,
+    pub disabled: bool,
+}
+
 #[derive(FromRow, Serialize)]
 pub(crate) struct Member {
     pub id: String,
@@ -59,8 +65,24 @@ pub(crate) struct Invitation {
 #[derive(Serialize)]
 pub(crate) struct Overview {
     pub policy: Policy,
+    pub impact: String,
     pub people: Vec<Member>,
     pub invitations: Vec<Invitation>,
+}
+
+async fn domain_users(tx: &mut Transaction<'_, Any>) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT id FROM hosted_users WHERE admission_source='domain' AND disabled=0 ORDER BY id",
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+fn impact(policy: &Policy, users: &[String]) -> String {
+    digest(
+        "admission-impact",
+        &serde_json::json!([policy, users]).to_string(),
+    )
 }
 
 async fn policy(tx: &mut Transaction<'_, Any>) -> Result<Policy, sqlx::Error> {
@@ -97,7 +119,7 @@ pub(super) async fn admit(
     provider: &str,
     proof: Option<&str>,
     cli: bool,
-) -> Result<Option<String>, sqlx::Error> {
+) -> Result<Option<(String, Option<(String, String)>)>, sqlx::Error> {
     let existing: Option<(String, String, i32)> = sqlx::query_as(
         "SELECT id,admission_source,disabled FROM hosted_users WHERE issuer=$1 AND subject=$2",
     )
@@ -187,7 +209,7 @@ pub(super) async fn admit(
         .bind(Uuid::new_v4().to_string()).bind(identity.issuer).bind(identity.subject)
         .bind(identity.email).bind(identity.display_name).bind(i32::from(admin)).bind(source)
         .fetch_one(&mut **tx).await?;
-    if let Some(invitation) = review_invitation {
+    let claim = if let Some(invitation) = review_invitation {
         // The separate review invitation remains subject to its own revocation
         // and expiry. Only the administrator who also manages the review can
         // create this linked permission.
@@ -215,12 +237,15 @@ pub(super) async fn admit(
         .await
         .map_err(|_| sqlx::Error::Protocol("could not grant invited review".into()))?;
         sqlx::query("UPDATE access_requests SET status='approved' WHERE review=$1 AND user_id=$2")
-            .bind(review)
+            .bind(&review)
             .bind(&user_id)
             .execute(&mut **tx)
             .await?;
-    }
-    Ok(Some(user_id))
+        Some((review, invitation))
+    } else {
+        None
+    };
+    Ok(Some((user_id, claim)))
 }
 
 async fn authorized(tx: &mut Transaction<'_, Any>, principal: &Principal) -> AccessResult<()> {
@@ -257,8 +282,11 @@ impl Store {
     pub(crate) async fn admission_overview(&self, principal: &Principal) -> AccessResult<Overview> {
         let mut tx = backend::write(&self.0).await?;
         authorized(&mut tx, principal).await?;
+        let policy = policy(&mut tx).await?;
+        let impact = impact(&policy, &domain_users(&mut tx).await?);
         let overview = Overview {
-            policy: policy(&mut tx).await?,
+            policy,
+            impact,
             people: sqlx::query_as("SELECT id,display_name AS name,email,issuer,instance_admin AS admin,disabled,admission_source FROM hosted_users ORDER BY lower(display_name),id")
                 .fetch_all(&mut *tx).await?,
             invitations: sqlx::query_as("SELECT id,email,provider,expires_at,used_at,revoked_at FROM hosted_admission_invites ORDER BY expires_at DESC,id")
@@ -351,13 +379,15 @@ impl Store {
     ) -> AccessResult<()> {
         let mut tx = backend::write(&self.0).await?;
         authorized(&mut tx, principal).await?;
-        let linked: Option<String> = sqlx::query_scalar("SELECT review_invitation FROM hosted_admission_invites WHERE id=$1 AND used_at IS NULL AND review_invitation IS NOT NULL")
+        let linked: Option<(String,String)> = sqlx::query_as("SELECT review_invitation,review FROM hosted_admission_invites WHERE id=$1 AND used_at IS NULL AND revoked_at IS NULL AND review_invitation IS NOT NULL")
             .bind(id).fetch_optional(&mut *tx).await?;
-        if let Some(invitation) = linked {
-            sqlx::query("UPDATE access_invitations SET revoked=1 WHERE id=$1 AND claimant IS NULL")
-                .bind(invitation)
-                .execute(&mut *tx)
-                .await?;
+        if let Some((invitation, review)) = linked {
+            match super::hosted_access::revoke_invite(&mut tx, principal, &review, &invitation)
+                .await
+            {
+                Ok(()) | Err(StoreError::NotFound) => {}
+                Err(error) => return Err(error),
+            }
         }
         sqlx::query("UPDATE hosted_admission_invites SET revoked_at=coalesce(revoked_at,unixepoch()) WHERE id=$1 AND used_at IS NULL")
             .bind(id).execute(&mut *tx).await?;
@@ -369,13 +399,22 @@ impl Store {
         &self,
         principal: &Principal,
         id: &str,
-        disabled: bool,
-        admin: bool,
+        expected: MemberStatus,
+        next: MemberStatus,
     ) -> AccessResult<()> {
         let mut tx = backend::write(&self.0).await?;
         authorized(&mut tx, principal).await?;
         let previous: Member = sqlx::query_as("SELECT id,display_name AS name,email,issuer,instance_admin AS admin,disabled,admission_source FROM hosted_users WHERE id=$1")
             .bind(id).fetch_optional(&mut *tx).await?.ok_or(StoreError::NotFound)?;
+        if expected
+            != (MemberStatus {
+                admin: previous.admin,
+                disabled: previous.disabled,
+            })
+        {
+            return Err(StoreError::LifecycleChanged);
+        }
+        let MemberStatus { admin, disabled } = next;
         if previous.admin && !previous.disabled && (disabled || !admin) {
             let count: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM hosted_users WHERE instance_admin=1 AND disabled=0",
@@ -400,7 +439,7 @@ impl Store {
         &self,
         principal: &Principal,
         next: Policy,
-        expected_affected: &[String],
+        expected_impact: &str,
     ) -> AccessResult<()> {
         let domain = next.domain.map(|value| value.trim().to_ascii_lowercase());
         if !matches!(next.mode.as_str(), "invite" | "domain" | "open")
@@ -412,14 +451,11 @@ impl Store {
         let mut tx = backend::write(&self.0).await?;
         authorized(&mut tx, principal).await?;
         let current = policy(&mut tx).await?;
+        let users = domain_users(&mut tx).await?;
+        if expected_impact != impact(&current, &users) {
+            return Err(StoreError::LifecycleChanged);
+        }
         if current.mode == "domain" && (next.mode != "domain" || current.domain != domain) {
-            let users: Vec<String> = sqlx::query_scalar("SELECT id FROM hosted_users WHERE admission_source='domain' AND disabled=0 ORDER BY id")
-                .fetch_all(&mut *tx).await?;
-            let mut expected = expected_affected.to_vec();
-            expected.sort();
-            if users != expected {
-                return Err(StoreError::LifecycleChanged);
-            }
             sqlx::query(
                 "UPDATE hosted_users SET disabled=1 WHERE admission_source='domain' AND disabled=0",
             )

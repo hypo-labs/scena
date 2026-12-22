@@ -181,7 +181,7 @@ export async function createInvitation(session: Session, invitee: { email: strin
 export type AdmissionMember = Person & { admin: boolean, disabled: boolean, issuer: string, admission_source: 'member' | 'domain' }
 export type AdmissionInvitation = { id: string, email: string, provider: string, expires_at: number, used_at: number | null, revoked_at: number | null }
 export type AdmissionPolicy = { mode: 'invite' | 'domain' | 'open', domain: string | null }
-export type AdmissionOverview = { people: AdmissionMember[], invitations: AdmissionInvitation[], providers: Provider[], policy: AdmissionPolicy, google_workspace: boolean }
+export type AdmissionOverview = { people: AdmissionMember[], invitations: AdmissionInvitation[], providers: Provider[], policy: AdmissionPolicy, impact: string, google_workspace: boolean }
 
 function validAdmissionMember(value: unknown): value is AdmissionMember {
   return isRecord(value) && typeof value.admin === 'boolean' && typeof value.disabled === 'boolean' &&
@@ -201,9 +201,9 @@ export async function loadAdministration(): Promise<AdmissionOverview> {
   if (!isRecord(data) || !Array.isArray(data.people) || !data.people.every(validAdmissionMember) ||
     !Array.isArray(data.invitations) || !data.invitations.every(validAdmissionInvitation) ||
     !Array.isArray(data.providers) || !data.providers.every(validProvider) ||
-    !validAdmissionPolicy(data.policy) || typeof data.google_workspace !== 'boolean') throw Error()
+    !validAdmissionPolicy(data.policy) || typeof data.impact !== 'string' || typeof data.google_workspace !== 'boolean') throw Error()
   return { people: data.people, invitations: data.invitations, providers: data.providers,
-    policy: data.policy, google_workspace: data.google_workspace }
+    policy: data.policy, impact: data.impact, google_workspace: data.google_workspace }
 }
 
 export async function invitationUrl(response: Response) {

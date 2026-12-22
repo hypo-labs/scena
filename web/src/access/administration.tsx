@@ -31,13 +31,13 @@ export function Administration({ account }: { account: HostedAccount }) {
     setProvider(previous => previous || overview.providers[0]?.id || '')
   }, [])
 
-  function showError(reason: unknown) {
+  async function showError(reason: unknown) {
     if (reason instanceof HostedError && reason.status === 401) account.onSessionEnded()
     else if (reason instanceof HostedError && reason.status === 403) setError('Administrator access is required.')
     else if (reason instanceof HostedError && reason.status === 409) {
       setConfirmPolicy(false)
-      setError('The members affected by this change have changed. Review the current list and try again.')
-      void load().catch(() => {})
+      setError('Access has changed since you opened this page. Review the current settings and try again.')
+      await load().catch(() => setData(undefined))
     }
     else if (reason instanceof HostedError && reason.status === 422) setError('At least one active administrator is required.')
     else setError('Could not complete the request. Check your input and try again.')
@@ -62,7 +62,7 @@ export function Administration({ account }: { account: HostedAccount }) {
       await load()
       setConfirmPolicy(false)
     } catch (reason) {
-      showError(reason)
+      await showError(reason)
     } finally {
       setBusy(false)
     }
@@ -81,6 +81,7 @@ export function Administration({ account }: { account: HostedAccount }) {
     (mode !== 'domain' || domain.trim().toLowerCase() !== data.policy.domain)
     ? data.people.filter(person => !person.disabled && person.admission_source === 'domain') : []
   const changed = !!data && (data.policy.mode !== mode || (mode === 'domain' && domain.trim().toLowerCase() !== data.policy.domain))
+  const activeAccounts = data?.people.filter(person => !person.disabled).length || 0
   const activeAdmins = data?.people.filter(person => person.admin && !person.disabled).length || 0
 
   return <div className="catalog administration">
@@ -97,7 +98,7 @@ export function Administration({ account }: { account: HostedAccount }) {
       {!data && !error && <p role="status">Loading…</p>}
       {data && tab === 'people' && <>
         <div className="administration-section-head">
-          <div><h2>People</h2><p>{data.people.filter(person => !person.disabled).length} active accounts</p></div>
+          <div><h2>People</h2><p>{activeAccounts} active {activeAccounts === 1 ? 'account' : 'accounts'}</p></div>
           <ReviewButton primary onClick={() => { setInviting(true); setLink('') }}><UserPlus size={16} aria-hidden /> Invite someone</ReviewButton>
         </div>
         {inviting && <section className="administration-card">
@@ -129,11 +130,11 @@ export function Administration({ account }: { account: HostedAccount }) {
             <span className="administration-status">{person.disabled ? 'Disabled' : person.admin ? 'Administrator' : person.admission_source === 'domain' ? 'Workspace member' : 'Member'}</span>
             <div className="administration-actions">
               <ReviewButton disabled={busy || person.disabled || person.admin && activeAdmins === 1}
-                onClick={() => void perform('/people/' + person.id, { admin: !person.admin, disabled: false })}>
+                onClick={() => void perform('/people/' + person.id, { admin: !person.admin, disabled: false, expected: { admin: person.admin, disabled: person.disabled } })}>
                 {person.admin ? 'Remove admin' : 'Make admin'}
               </ReviewButton>
               <ReviewButton disabled={busy || !person.disabled && person.admin && activeAdmins === 1}
-                onClick={() => void perform('/people/' + person.id, { admin: person.admin, disabled: !person.disabled })}>
+                onClick={() => void perform('/people/' + person.id, { admin: person.admin, disabled: !person.disabled, expected: { admin: person.admin, disabled: person.disabled } })}>
                 {person.disabled ? 'Restore access' : 'Disable'}
               </ReviewButton>
             </div>
@@ -158,7 +159,7 @@ export function Administration({ account }: { account: HostedAccount }) {
         <form className="administration-card" onSubmit={event => {
           event.preventDefault()
           if (affected.length && !confirmPolicy) { setConfirmPolicy(true); return }
-          void perform('/policy', { mode, domain: mode === 'domain' ? domain : null, affected: affected.map(person => person.id) })
+          void perform('/policy', { mode, domain: mode === 'domain' ? domain : null, impact: data.impact })
         }}>
           <label className="administration-option">
             <input type="radio" name="admission-mode" checked={mode === 'invite'} onChange={() => { setMode('invite'); setConfirmPolicy(false) }} />

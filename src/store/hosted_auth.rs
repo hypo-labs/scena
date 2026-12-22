@@ -550,7 +550,7 @@ impl Store {
     ) -> Result<Option<CompletedLogin>> {
         let token = random_token()?;
         let mut tx = super::backend::write(&self.0).await?;
-        let Some(user_id) =
+        let Some((user_id, claim)) =
             super::admission::admit(&mut tx, identity, provider, admission, cli_flow.is_some())
                 .await?
         else {
@@ -575,7 +575,7 @@ impl Store {
             };
             completion.cli_redirect = Some((callback, token));
         } else {
-            insert_credential(
+            let principal = insert_credential(
                 &mut tx,
                 &user_id,
                 CredentialKind::Browser,
@@ -583,6 +583,16 @@ impl Store {
                 BROWSER_TTL,
             )
             .await?;
+            if let Some((review, invitation)) = claim {
+                super::hosted_access::audit(
+                    &mut tx,
+                    &principal,
+                    &review,
+                    "invite_claim",
+                    &invitation,
+                )
+                .await?;
+            }
             if let Some(old) = old_browser_token {
                 sqlx::query(
                     "UPDATE hosted_credentials SET revoked_at = unixepoch()
@@ -703,11 +713,11 @@ async fn insert_credential(
     kind: CredentialKind,
     token: &str,
     ttl: i64,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO hosted_credentials(id, user_id, kind, digest, expires_at) VALUES ($1, $2, $3, $4, unixepoch() + $5)")
+) -> Result<Principal, sqlx::Error> {
+    sqlx::query_as("INSERT INTO hosted_credentials(id, user_id, kind, digest, expires_at) VALUES ($1, $2, $3, $4, unixepoch() + $5)
+        RETURNING id AS credential_id,user_id,kind,expires_at")
         .bind(Uuid::new_v4().to_string()).bind(user).bind(kind.name()).bind(credential_digest(token)).bind(ttl)
-        .execute(&mut **tx).await?;
-    Ok(())
+        .fetch_one(&mut **tx).await
 }
 
 #[cfg(test)]

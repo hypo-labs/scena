@@ -4375,8 +4375,131 @@ async fn canvas_role_changes_preserve_tickets_for_unaffected_accounts() {
 }
 
 #[tokio::test]
+async fn admission_rejects_stale_administrator_actions() {
+    use crate::store::admission::MemberStatus;
+    let (_db, store) = Database::new().await;
+    let first = account(&store, "first-admin", true).await;
+    let second = account(&store, "second-admin", true).await;
+    let member = account(&store, "member", false).await;
+    let status = |admin, disabled| MemberStatus { admin, disabled };
+    store
+        .admission_member(
+            &first,
+            &member.user_id,
+            status(false, false),
+            status(false, true),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        store
+            .admission_member(
+                &second,
+                &member.user_id,
+                status(false, false),
+                status(true, false)
+            )
+            .await,
+        Err(StoreError::LifecycleChanged)
+    ));
+    store
+        .admission_member(
+            &first,
+            &member.user_id,
+            status(false, true),
+            status(true, true),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        store
+            .admission_member(
+                &second,
+                &member.user_id,
+                status(false, true),
+                status(false, false)
+            )
+            .await,
+        Err(StoreError::LifecycleChanged)
+    ));
+    let overview = store.admission_overview(&second).await.unwrap();
+    let member = overview
+        .people
+        .iter()
+        .find(|person| person.id == member.user_id)
+        .unwrap();
+    assert!(member.disabled && member.admin);
+}
+
+#[tokio::test]
+async fn admission_policy_fingerprint_scales_and_detects_stale_impact() {
+    use crate::store::admission::Policy;
+    let (_db, store) = Database::new().await;
+    let admin = account(&store, "admin", true).await;
+    let initial = store.admission_overview(&admin).await.unwrap();
+    store
+        .admission_policy(
+            &admin,
+            Policy {
+                mode: "domain".into(),
+                domain: Some("example.org".into()),
+            },
+            &initial.impact,
+        )
+        .await
+        .unwrap();
+    let empty = store.admission_overview(&admin).await.unwrap();
+    let mut tx = store.access_tx().await.unwrap();
+    for _ in 0..120 {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO hosted_users(id,issuer,subject,display_name,admission_source) VALUES($1,'https://accounts.google.com',$1,$1,'domain')")
+            .bind(id).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let closed = || Policy {
+        mode: "invite".into(),
+        domain: None,
+    };
+    assert!(matches!(
+        store
+            .admission_policy(&admin, closed(), &empty.impact)
+            .await,
+        Err(StoreError::LifecycleChanged)
+    ));
+    assert!(matches!(
+        store
+            .admission_policy(&admin, closed(), &initial.impact)
+            .await,
+        Err(StoreError::LifecycleChanged)
+    ));
+    let overview = store.admission_overview(&admin).await.unwrap();
+    assert_eq!(overview.impact.len(), 64);
+    assert_eq!(
+        overview
+            .people
+            .iter()
+            .filter(|person| person.admission_source == "domain" && !person.disabled)
+            .count(),
+        120
+    );
+    store
+        .admission_policy(&admin, closed(), &overview.impact)
+        .await
+        .unwrap();
+    let overview = store.admission_overview(&admin).await.unwrap();
+    assert_eq!(
+        overview
+            .people
+            .iter()
+            .filter(|person| person.admission_source == "domain" && person.disabled)
+            .count(),
+        120
+    );
+}
+
+#[tokio::test]
 async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends() {
-    use crate::store::admission::{Policy, bootstrap_proof, invite_proof};
+    use crate::store::admission::{MemberStatus, Policy, bootstrap_proof, invite_proof};
     use hosted_auth::Identity;
     let (_db, store) = Database::new().await;
     let identity = |subject: &str, email: Option<&str>, issuer: &str, hd: Option<&str>| Identity {
@@ -4386,6 +4509,7 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
         display_name: subject.into(),
         hosted_domain: hd.map(str::to_owned),
     };
+    let status = |admin, disabled| MemberStatus { admin, disabled };
     let google = "https://accounts.google.com";
     let admin_identity = || identity("admin", Some("admin@example.org"), google, None);
     assert!(
@@ -4419,13 +4543,23 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
     );
     assert!(
         store
-            .admission_member(&admin, &admin.user_id, true, true)
+            .admission_member(
+                &admin,
+                &admin.user_id,
+                status(true, false),
+                status(true, true)
+            )
             .await
             .is_err()
     );
     assert!(
         store
-            .admission_member(&admin, &admin.user_id, false, false)
+            .admission_member(
+                &admin,
+                &admin.user_id,
+                status(true, false),
+                status(false, false)
+            )
             .await
             .is_err()
     );
@@ -4529,7 +4663,7 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
                 mode: "domain".into(),
                 domain: Some("team.example.org".into()),
             },
-            &[],
+            &store.admission_overview(&admin).await.unwrap().impact,
         )
         .await
         .unwrap();
@@ -4618,7 +4752,7 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
                 mode: "open".into(),
                 domain: None,
             },
-            &[managed_user.user_id.clone()],
+            &store.admission_overview(&admin).await.unwrap().impact,
         )
         .await
         .unwrap();
@@ -4671,7 +4805,12 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
             .is_some()
     );
     store
-        .admission_member(&admin, &managed_user.user_id, false, false)
+        .admission_member(
+            &admin,
+            &managed_user.user_id,
+            status(false, true),
+            status(false, false),
+        )
         .await
         .unwrap();
     assert!(
@@ -4682,7 +4821,12 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
             .is_some()
     );
     store
-        .admission_member(&admin, &lia.user_id, true, false)
+        .admission_member(
+            &admin,
+            &lia.user_id,
+            status(false, false),
+            status(false, true),
+        )
         .await
         .unwrap();
     assert!(
@@ -4735,6 +4879,14 @@ async fn administrator_review_invites_grant_admission_and_review_access() {
         )
         .await
         .unwrap();
+    let overview = store.admission_overview(&fixture.owner).await.unwrap();
+    let id = &overview.invitations[0].id;
+    let review_invite: String =
+        sqlx::query_scalar("SELECT review_invitation FROM hosted_admission_invites WHERE id=$1")
+            .bind(id)
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
     let proof = crate::store::admission::invite_proof(&token);
     let session = store
         .complete_oidc_login(identity(), None, None, "local", Some(&proof))
@@ -4759,7 +4911,52 @@ async fn administrator_review_invites_grant_admission_and_review_access() {
             .await
             .is_err()
     );
+    let audit: (String, String, String) = sqlx::query_as("SELECT actor,credential,subject FROM access_audit WHERE resource=$1 AND event='invite_claim'")
+        .bind(&fixture.id).fetch_one(&mut *tx).await.unwrap();
+    assert_eq!(audit, (new.user_id, new.credential_id, review_invite));
     tx.commit().await.unwrap();
+
+    store
+        .admission_review_invite(
+            &fixture.owner,
+            "revoked@example.org",
+            "local",
+            issuer,
+            &fixture.id,
+            ArtifactRole::Viewer,
+        )
+        .await
+        .unwrap();
+    let overview = store.admission_overview(&fixture.owner).await.unwrap();
+    let revoked = overview
+        .invitations
+        .iter()
+        .find(|invitation| invitation.email == "revoked@example.org")
+        .unwrap();
+    let review_invite: String =
+        sqlx::query_scalar("SELECT review_invitation FROM hosted_admission_invites WHERE id=$1")
+            .bind(&revoked.id)
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    store
+        .admission_revoke_invite(&fixture.owner, &revoked.id)
+        .await
+        .unwrap();
+    store
+        .admission_revoke_invite(&fixture.owner, &revoked.id)
+        .await
+        .unwrap();
+    let audit: Vec<(String, String, String)> = sqlx::query_as("SELECT actor,credential,subject FROM access_audit WHERE resource=$1 AND event='invite_revoke'")
+        .bind(&fixture.id).fetch_all(store.pool()).await.unwrap();
+    assert_eq!(
+        audit,
+        vec![(
+            fixture.owner.user_id,
+            fixture.owner.credential_id,
+            review_invite
+        )]
+    );
 }
 
 #[tokio::test]

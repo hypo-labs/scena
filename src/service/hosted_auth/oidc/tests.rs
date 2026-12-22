@@ -126,7 +126,7 @@ fn verifies_signed_claims_and_binds_only_verified_email() {
 }
 
 #[tokio::test]
-async fn cli_consent_ends_the_form_navigation_before_sso_redirects() {
+async fn login_forms_end_navigation_before_sso_redirects() {
     use super::super::{HostedAuth, start_login};
     use crate::store::{Store, hosted_auth};
     let dir = tempfile::tempdir().unwrap();
@@ -150,6 +150,20 @@ async fn cli_consent_ends_the_form_navigation_before_sso_redirects() {
             .starts_with("0; url=https://issuer.example.test/authorize?")
     );
     assert!(!cli.headers().contains_key("location"));
+    for proof in ["bootstrap:proof", "invite:proof"] {
+        let admission = start_login(&app, "fixture", "/".into(), None, Some(proof.into()))
+            .await
+            .ok()
+            .unwrap();
+        assert_eq!(admission.status(), 200);
+        assert!(
+            admission.headers()["refresh"]
+                .to_str()
+                .unwrap()
+                .starts_with("0; url=https://issuer.example.test/authorize?")
+        );
+        assert!(!admission.headers().contains_key("location"));
+    }
     let browser = start_login(&app, "fixture", "/".into(), None, None)
         .await
         .ok()
