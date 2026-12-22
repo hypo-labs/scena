@@ -247,6 +247,10 @@ impl Acts {
             if !self.done.insert(line.clone()) {
                 continue;
             }
+            // What is taken away has to be there: what waits to be drawn is drawn first.
+            if line.contains("\"remove\"") {
+                acts.extend(self.draw(std::mem::take(&mut changes)).await);
+            }
             match self.read(&line).await {
                 Ok(Step::Done(act)) => {
                     self.showed |= matches!(act, Act::Show(_));
@@ -263,8 +267,14 @@ impl Acts {
                 }),
             }
         }
+        acts.extend(self.draw(changes).await);
+        acts
+    }
+
+    /// Puts what the lines add and change on the canvas, as one change where that can be.
+    async fn draw(&mut self, changes: Vec<(String, Vec<Change>)>) -> Vec<Act> {
         if changes.is_empty() {
-            return acts;
+            return vec![];
         }
         let all: Vec<Change> = changes
             .iter()
@@ -272,13 +282,13 @@ impl Acts {
             .collect();
         if self.apply(&all).await.is_ok() {
             self.showed = true;
-            acts.push(Act::Drew {
+            return vec![Act::Drew {
                 count: changes.len(),
                 fit: self.blank,
-            });
-            return acts;
+            }];
         }
         // One bad line spoils the whole change: they go one by one, and only it fails.
+        let mut acts = vec![];
         for (line, change) in changes {
             acts.push(match self.apply(&change).await {
                 Ok(()) => {
@@ -1127,6 +1137,12 @@ mod tests {
             opened.url
         );
         cli.open_home(&Place::Local).await.unwrap();
+        // Settings says which Scena answers here: the one this command line just started.
+        let service = cli.service().await.unwrap();
+        assert_eq!(
+            (service.version.as_str(), service.stale),
+            (cli.version.as_str(), false)
+        );
 
         let mut names = Names::default();
         names.turn_to(&canvas);
@@ -1143,10 +1159,10 @@ mod tests {
             r#"{"connect":["phone","gw"],"dashed":true}"#,
             r#"{"note":"Which one is faster?","id":"q"}"#,
             r#"{"edit":"gw","text":"API gateway","color":"red"}"#,
+            // In the same answer as what it takes away.
+            r#"{"remove":"q"}"#,
         ];
-        let mut done = acts.take(lines.map(String::from).into()).await;
-        // What is taken away has to be on the canvas already.
-        done.extend(acts.take(vec![r#"{"remove":"q"}"#.into()]).await);
+        let done = acts.take(lines.map(String::from).into()).await;
         let failed: Vec<_> = done
             .iter()
             .filter(|act| matches!(act, Act::Failed { .. }))

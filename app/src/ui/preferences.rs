@@ -20,7 +20,7 @@ use url::Url;
 use super::{heading, icon, icon_button, many, small, word_button};
 use crate::agent::{self, Catalog, effort_name};
 use crate::library::{Library, work};
-use crate::scena::{Address, Place, address, subject_of};
+use crate::scena::{Address, Place, Service, address, subject_of};
 use crate::settings::{Feedback, Liking, Settings, Shared, check_grant, home};
 use crate::theme::{Appearance, Margin, R_CONTROL, SIZES, Typeface, fixed, margin, px, weight};
 
@@ -49,6 +49,8 @@ pub struct Preferences {
     pub tab: Tab,
     field: Entity<InputState>,
     access: HashMap<Url, Access>,
+    /// The Scena that answers on this Mac, once it was asked.
+    service: Option<Result<Service, SharedString>>,
     problem: Option<SharedString>,
 }
 
@@ -78,6 +80,7 @@ impl Preferences {
             tab: Tab::Agent,
             field,
             access: HashMap::new(),
+            service: None,
             problem: None,
         }
     }
@@ -90,7 +93,61 @@ impl Preferences {
         if let Some(agent) = self.catalog.read(cx).usual(self.settings.read(cx)) {
             self.ask(&agent, false, cx);
         }
+        if let Some(cli) = self.library.read(cx).cli.clone() {
+            cx.spawn(async move |this, cx| {
+                let found = work(async move { cli.service().await }).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.service = Some(found.map_err(|error| format!("{error:#}").into()));
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         cx.notify();
+    }
+
+    /// The versions this app is made of and works with, one to a line: what a report of a
+    /// fault should begin with.
+    fn versions(&self, cx: &App) -> Vec<(&'static str, String, bool)> {
+        let app = match env!("SCENA_APP_COMMIT") {
+            "" => env!("CARGO_PKG_VERSION").to_string(),
+            commit => format!("{} ({commit})", env!("CARGO_PKG_VERSION")),
+        };
+        let cli = match &self.library.read(cx).cli {
+            Some(cli) => format!("{}, {}", cli.version, shorter(cli.program())),
+            None => "not found".into(),
+        };
+        let (service, stale) = match &self.service {
+            None => ("looking".to_string(), false),
+            Some(Err(why)) => (format!("not known: {why}"), false),
+            Some(Ok(service)) => {
+                let long = match service.running.as_secs() {
+                    days @ 172_800.. => format!("{} days", days / 86_400),
+                    hours @ 7_200.. => format!("{} hours", hours / 3_600),
+                    short => format!("{} minutes", short.div_ceil(60)),
+                };
+                let program = shorter(&service.program);
+                match service.stale {
+                    // The file is newer than the process: what runs is older than it says.
+                    true => (
+                        format!(
+                            "started {long} ago, before {program} was updated to {}. Run \
+                             scena update to restart it",
+                            service.version
+                        ),
+                        true,
+                    ),
+                    false => (format!("{}, {program}, for {long}", service.version), false),
+                }
+            }
+        };
+        vec![
+            ("Scena for macOS", app, false),
+            ("Scena command line", cli, false),
+            ("Scena on this Mac", service, stale),
+            ("Yokai (Koi)", env!("KOI_VERSION").into(), false),
+            ("GPUI", env!("GPUI_VERSION").into(), false),
+        ]
     }
 
     fn ask(&self, agent: &str, anew: bool, cx: &mut Context<Self>) {
@@ -615,6 +672,7 @@ impl Preferences {
                     })),
             )
             .child(resize(true));
+        let versions = self.versions(cx);
         let keys = [
             ("Larger or smaller text", "⌘+  ⌘−"),
             ("Text as designed", "⌘0"),
@@ -671,6 +729,34 @@ impl Preferences {
                         })),
                 ),
             )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(part("Versions", m))
+                    .child(icon_button("copy-versions", IconName::Copy, "Copy", {
+                        let all = versions.clone();
+                        move |_, _, cx| {
+                            let lines: Vec<_> = all
+                                .iter()
+                                .map(|(name, says, _)| format!("{name}: {says}"))
+                                .collect();
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                lines.join("\n"),
+                            ));
+                        }
+                    })),
+            )
+            .children(versions.into_iter().map(|(name, says, warns)| {
+                let color = if warns { m.rust } else { m.muted };
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(12.))
+                    .child(div().w(px(150.)).flex_none().child(name))
+                    .child(div().flex_1().min_w_0().text_color(color).child(says))
+            }))
             .child(part("Keys", m))
             .children(
                 keys.map(|(what, key)| {
