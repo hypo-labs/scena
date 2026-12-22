@@ -133,16 +133,16 @@ scena hosted doctor --public-url "$APP" --preview-origin "$PREVIEW"
 docker compose exec scena scena hosted doctor --data-dir /data
 ```
 
-1. Sign in to the app with the administrator's account.
-2. From your deployment directory, generate the one-time bootstrap credential.
+1. From your deployment directory, generate the one-time bootstrap credential.
 
    ```sh
    docker compose exec scena scena hosted bootstrap --data-dir /data
    ```
 
-3. Open `https://reviews.example.org/auth/bootstrap` in the signed-in
-   browser. Enter the credential and confirm. Keep it out of chat and logs.
-4. Sign in to the same app from the author's CLI. Publish the built-in
+2. Open `https://reviews.example.org/auth/bootstrap` in your browser. Enter
+   the code and choose your administrator account at the sign-in provider.
+   Keep the code out of chat and logs.
+3. Sign in to the same app from the author's CLI. Publish the built-in
    sample in a new organization.
 
    ```sh
@@ -156,12 +156,14 @@ docker compose exec scena scena hosted doctor --data-dir /data
    `scena hosted first-review --organization "$ORG_ID"` with its ID.
    To publish your own file, run `scena publish ./proposal.html --organization "$ORG_ID"`.
 
-5. Open the printed review URL. In **Manage access**, grant a member Viewer,
+4. Open the printed review URL. In **Manage access**, grant a member Viewer,
    Commenter, or Editor. For an external reviewer, create an invitation
-   or share the review URL so they can request access. If you type an email
-   address, the recipient signs in with a verified address and waits for
-   approval. Confirm their identity and role in **Requests**.
-6. In a separate browser profile, sign in as the reviewer. Open the
+   or share the review URL so they can request access. A recipient with an
+   account signs in with a verified address and waits for approval. Confirm
+   their identity and role in **Requests**.
+5. Invite the reviewer through **Administration** or include sign-in access
+   in the review invitation. In a separate browser profile, sign in as the
+   reviewer. Open the
    review, submit a comment with Commenter access, and verify it appears
    in the owner's Inbox. Remove the reviewer's grant and verify the
    resulting capabilities in their open session.
@@ -173,6 +175,29 @@ HTML and title shown in the confirmation. If the review changes while the
 confirmation is open, review the current revision before publishing again.
 A later internal revision leaves an existing public link pinned.
 Withdraw it to stop new public responses.
+
+## Manage sign-in access
+
+New accounts need an invitation by default. Open the account menu and choose
+**Administration**. On **People**, choose **Invite someone**, enter the email
+address, and select the sign-in provider. Copy the one-time link and share it
+with the recipient. It expires after seven days. You can revoke a pending
+invitation from this page.
+
+On **Sign-in & access**, you can allow managed accounts from one exact Google
+Workspace domain. Scena checks the signed ID token's hosted-domain claim.
+You can also explicitly allow open sign-in. When you upgrade a hosted server, existing accounts retain access. Review
+private access grants separately.
+
+A new account starts with an empty catalog. An administrator who also manages
+a review can include sign-in access when creating a review invitation. The
+recipient receives both permissions after signing in with the invited account.
+
+Disabling a person revokes their browser, CLI, and automation credentials.
+Their existing reviews and comments stay available to other authorized people.
+Restore their access from **People**. Scena protects the last active
+administrator. Changing or removing a Workspace domain disables accounts
+admitted solely through that domain.
 
 ## Use the CLI from another machine
 

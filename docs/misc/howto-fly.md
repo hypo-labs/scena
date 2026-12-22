@@ -95,7 +95,7 @@ absolute paths, and ownership if the server never listens.
 
 ## Bootstrap the administrator
 
-Sign in to the app in your browser. Run this command as a Fly app operator.
+Run this command as a Fly app operator.
 
 ```sh
 fly ssh console --app "$FLY_APP" --user scena --command \
@@ -103,7 +103,7 @@ fly ssh console --app "$FLY_APP" --user scena --command \
 ```
 
 Enter the one-time credential at `https://reviews.example.org/auth/bootstrap`
-in the signed-in browser. Sign in from your local CLI.
+in your browser. Sign in as the administrator, then connect your local CLI.
 
 ```sh
 export SCENA_REMOTE=https://reviews.example.org

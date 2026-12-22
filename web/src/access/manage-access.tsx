@@ -4,7 +4,7 @@ import { IconButton, PanelFilters, ReviewButton } from '../ui/review-controls'
 import { Person } from './access-person'
 import { RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { AddPeople } from './add-people'
-import { changeAccess as updateAccess, createInvitation, HostedError, loadAccess, roleLabels } from './hosted-api'
+import { changeAccess as updateAccess, createInvitation, createReviewAdmission, HostedError, loadAccess, roleLabels } from './hosted-api'
 import type { AccessOverview, Member, Person as Identity, Role } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 
@@ -39,6 +39,7 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
   const [selection, setSelection] = useState<Identity[]>([])
   const [role, setRole] = useState<Role>('viewer')
   const [inviting, setInviting] = useState('')
+  const [admissionProvider, setAdmissionProvider] = useState('')
   const [invitedPerson, setInvitedPerson] = useState<Identity>()
   const [actionsFor, setActionsFor] = useState<string>()
   const [removing, setRemoving] = useState<string>()
@@ -144,6 +145,7 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
   function openInvite(email = '', person?: Identity) {
     setInviting(email)
     setInvitedPerson(person)
+    setAdmissionProvider('')
     setSubpage('invite')
     setView('people')
     setNotice('')
@@ -263,7 +265,9 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
         const email = inviting.trim()
         void mutate(async () => {
           const invitee = invitedPerson ? { email, user_id: invitedPerson.id } : { email }
-          const url = await createInvitation(session, invitee, role, resourcePath)
+          const url = admissionProvider
+            ? await createReviewAdmission(session, email, admissionProvider, role, resourcePath)
+            : await createInvitation(session, invitee, role, resourcePath)
           closeSubpage()
           void copyLink(url, 'Invitation link', true)
         }, 'Invitation created.')
@@ -275,7 +279,14 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
         </label>}
         <label htmlFor="invite-role">Role</label>
         <RoleSelect id="invite-role" label="Invitation role" role={role} onRole={setRole} disabled={busy} />
-        <p className="access-role-detail">Share the invitation link with the named recipient.</p>
+        {!canvas && !invitedPerson && session.user.instance_admin && !!session.providers?.length && <label htmlFor="review-admission-provider">
+          Scena sign-in access
+          <select id="review-admission-provider" className="review-field" value={admissionProvider} onChange={event => setAdmissionProvider(event.target.value)}>
+            <option value="">Review invitation only</option>
+            {session.providers.map(provider => <option key={provider.id} value={provider.id}>Include sign-in via {provider.label}</option>)}
+          </select>
+        </label>}
+        <p className="access-role-detail">{admissionProvider ? 'The recipient can sign in and open this review after accepting the one-time invitation.' : 'Share the invitation link with the named recipient. New accounts need an administrator invitation to sign in.'}</p>
       </form>}
       {!subpage && overview && tab === 'people' && <>
         {canvas && <p className="access-role-detail">People with canvas access can open its current and future artifacts. Commenters and editors can also comment on them.</p>}

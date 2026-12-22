@@ -7,6 +7,7 @@ fn identity(issuer: &str, subject: &str) -> Identity {
         subject: subject.to_owned(),
         email: Some("reviewer@example.test".to_owned()),
         display_name: "Fixture reviewer".to_owned(),
+        hosted_domain: None,
     }
 }
 
@@ -18,8 +19,10 @@ fn created<T>(result: PendingLogin<T>) -> T {
 }
 
 async fn sign_in(store: &Store, issuer: &str, subject: &str) -> (String, Principal) {
+    sqlx::query("INSERT INTO hosted_users(id,issuer,subject,display_name) VALUES($1,$2,$3,'Fixture') ON CONFLICT(issuer,subject) DO NOTHING")
+        .bind(Uuid::new_v4().to_string()).bind(issuer).bind(subject).execute(store.pool()).await.unwrap();
     let credential = store
-        .complete_oidc_login(identity(issuer, subject), None, None)
+        .complete_oidc_login(identity(issuer, subject), None, None, "local", None)
         .await
         .unwrap()
         .unwrap()
@@ -43,6 +46,7 @@ async fn login_state_binds_browser_and_provider_and_can_only_be_consumed_once() 
         verifier: "verifier".to_owned(),
         return_to: "/reviews/existing?panel=discussion".to_owned(),
         cli_flow: None,
+        admission: None,
     };
     store
         .create_oidc_login("state", "first browser", "local", &login)
@@ -109,12 +113,38 @@ async fn same_subject_keeps_an_identity_and_bootstrap_has_one_winner() {
 
     let previous = store.issue_bootstrap().await.unwrap();
     let current = store.issue_bootstrap().await.unwrap();
-    assert!(!store.redeem_bootstrap(&first, &previous).await.unwrap());
-    let (a, b) = tokio::join!(
-        store.redeem_bootstrap(&first, &current),
-        store.redeem_bootstrap(&other, &current)
+    let stale = crate::store::admission::bootstrap_proof(&previous);
+    let proof = crate::store::admission::bootstrap_proof(&current);
+    assert!(
+        store
+            .complete_oidc_login(
+                identity("https://issuer-a.test", "subject"),
+                None,
+                None,
+                "local",
+                Some(&stale)
+            )
+            .await
+            .unwrap()
+            .is_none()
     );
-    let (a, b) = (a.unwrap(), b.unwrap());
+    let (a, b) = tokio::join!(
+        store.complete_oidc_login(
+            identity("https://issuer-a.test", "subject"),
+            None,
+            None,
+            "local",
+            Some(&proof)
+        ),
+        store.complete_oidc_login(
+            identity("https://issuer-b.test", "subject"),
+            None,
+            None,
+            "local",
+            Some(&proof)
+        )
+    );
+    let (a, b) = (a.unwrap().is_some(), b.unwrap().is_some());
     assert_ne!(a, b);
     assert_eq!(
         store
@@ -157,6 +187,8 @@ async fn cli_handoff_and_restore_revoke_all_credentials() {
             identity("https://issuer.test", "subject"),
             Some(&flow),
             Some(&browser_token),
+            "local",
+            None,
         )
         .await
         .unwrap()
@@ -252,7 +284,19 @@ async fn cli_handoff_and_restore_revoke_all_credentials() {
     assert!(!restored.cli_login_pending(&retained_flow).await.unwrap());
     let (_, new) = sign_in(&restored, "https://issuer.test", "subject").await;
     assert_eq!(new.user_id, browser.user_id);
-    assert!(!restored.redeem_bootstrap(&new, &bootstrap).await.unwrap());
+    assert!(
+        restored
+            .complete_oidc_login(
+                identity("https://issuer.test", "subject"),
+                None,
+                None,
+                "local",
+                Some(&crate::store::admission::bootstrap_proof(&bootstrap))
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -404,6 +448,7 @@ async fn pending_login_caps_are_atomic_across_store_connections() {
         verifier: "verifier".to_owned(),
         return_to: "/".to_owned(),
         cli_flow: None,
+        admission: None,
     };
     sqlx::query("WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM sequence WHERE n < ?)
         INSERT INTO hosted_oidc_login(state_digest,browser_digest,provider,nonce,verifier,return_to,expires_at)

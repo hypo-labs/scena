@@ -1,3 +1,4 @@
+mod admission;
 mod database;
 
 use super::*;
@@ -531,6 +532,9 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         "DROP TABLE submission_grants, submission_instance, submissions;
         DROP VIEW artifact_effective_grants, board_artifact_grants, board_account_grants;
         DROP TABLE board_access_invitations, board_access_requests, board_review_shares, board_audiences;
+        DROP TABLE hosted_admission_invites, hosted_admission_policy;
+        ALTER TABLE hosted_users DROP COLUMN admission_source, DROP COLUMN disabled;
+        ALTER TABLE hosted_oidc_login DROP COLUMN admission;
         UPDATE scena_schema SET version=3;",
     )
     .execute(f.store.pool())
@@ -564,6 +568,9 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
     sqlx::raw_sql("DROP TABLE preview_connections;
         DROP VIEW artifact_effective_grants, board_artifact_grants, board_account_grants;
         DROP TABLE board_access_invitations, board_access_requests, board_review_shares, board_audiences;
+        DROP TABLE hosted_admission_invites, hosted_admission_policy;
+        ALTER TABLE hosted_users DROP COLUMN admission_source, DROP COLUMN disabled;
+        ALTER TABLE hosted_oidc_login DROP COLUMN admission;
         UPDATE scena_schema SET version=3;")
         .execute(merged.pool())
         .await
@@ -573,7 +580,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 7);
+    assert_eq!(version, 8);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())
@@ -630,7 +637,10 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
     if matches!(&f.database, Database::Postgres(_)) {
         sqlx::raw_sql(
             "DROP TABLE submission_grants, submission_instance, submissions, preview_connections;
-             UPDATE scena_schema SET version=2;",
+             DROP TABLE hosted_admission_invites, hosted_admission_policy;
+        ALTER TABLE hosted_users DROP COLUMN admission_source, DROP COLUMN disabled;
+        ALTER TABLE hosted_oidc_login DROP COLUMN admission;
+        UPDATE scena_schema SET version=2;",
         )
         .execute(f.store.pool())
         .await
@@ -641,7 +651,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            7
+            8
         );
     }
     let user = Uuid::new_v4().to_string();
@@ -2630,6 +2640,8 @@ async fn hosted_board_dispatch_stream_is_scoped_and_revocable() {
             404
         );
     }
+    sqlx::query("INSERT INTO hosted_users(id,issuer,subject,display_name) VALUES('browser','https://issuer.example.org','browser','Browser')")
+        .execute(fixture.store.pool()).await.unwrap();
     let browser_token = fixture
         .store
         .complete_oidc_login(
@@ -2638,8 +2650,11 @@ async fn hosted_board_dispatch_stream_is_scoped_and_revocable() {
                 subject: "browser".into(),
                 email: None,
                 display_name: "Browser".into(),
+                hosted_domain: None,
             },
             None,
+            None,
+            "provider",
             None,
         )
         .await
@@ -3102,6 +3117,7 @@ async fn bootstrap_and_login_survive_reopening_the_store() {
         verifier: "verifier".into(),
         return_to: "/reviews".into(),
         cli_flow: None,
+        admission: Some(crate::store::admission::bootstrap_proof(&token)),
     };
     assert!(matches!(
         store
@@ -3123,9 +3139,16 @@ async fn bootstrap_and_login_survive_reopening_the_store() {
         subject: "first".into(),
         email: None,
         display_name: "First admin".into(),
+        hosted_domain: None,
     };
     let browser = store
-        .complete_oidc_login(identity, None, None)
+        .complete_oidc_login(
+            identity,
+            None,
+            None,
+            "provider",
+            pending.admission.as_deref(),
+        )
         .await
         .unwrap()
         .unwrap()
@@ -3136,7 +3159,6 @@ async fn bootstrap_and_login_survive_reopening_the_store() {
         .await
         .unwrap()
         .unwrap();
-    assert!(store.redeem_bootstrap(&principal, &token).await.unwrap());
     assert!(
         store
             .hosted_user(&principal.user_id)

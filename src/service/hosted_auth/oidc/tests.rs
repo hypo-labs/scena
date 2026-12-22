@@ -14,7 +14,11 @@ const ISSUER: &str = "https://issuer.example.test";
 const SECRET: &str = "scena-oidc-test-secret-only";
 
 fn provider() -> Provider {
-    let issuer = IssuerUrl::new(ISSUER.to_owned()).unwrap();
+    provider_for(ISSUER)
+}
+
+fn provider_for(origin: &str) -> Provider {
+    let issuer = IssuerUrl::new(origin.to_owned()).unwrap();
     let metadata = CoreProviderMetadata::new(
         issuer.clone(),
         AuthUrl::new(format!("{ISSUER}/authorize")).unwrap(),
@@ -122,7 +126,7 @@ fn verifies_signed_claims_and_binds_only_verified_email() {
 }
 
 #[tokio::test]
-async fn cli_consent_ends_the_form_navigation_before_sso_redirects() {
+async fn login_forms_end_navigation_before_sso_redirects() {
     use super::super::{HostedAuth, start_login};
     use crate::store::{Store, hosted_auth};
     let dir = tempfile::tempdir().unwrap();
@@ -134,7 +138,7 @@ async fn cli_consent_ends_the_form_navigation_before_sso_redirects() {
         vec![provider()],
     )
     .unwrap();
-    let cli = start_login(&app, "fixture", "/".into(), Some("flow".into()))
+    let cli = start_login(&app, "fixture", "/".into(), Some("flow".into()), None)
         .await
         .ok()
         .unwrap();
@@ -146,10 +150,72 @@ async fn cli_consent_ends_the_form_navigation_before_sso_redirects() {
             .starts_with("0; url=https://issuer.example.test/authorize?")
     );
     assert!(!cli.headers().contains_key("location"));
-    let browser = start_login(&app, "fixture", "/".into(), None)
+    for proof in ["bootstrap:proof", "invite:proof"] {
+        let admission = start_login(&app, "fixture", "/".into(), None, Some(proof.into()))
+            .await
+            .ok()
+            .unwrap();
+        assert_eq!(admission.status(), 200);
+        assert!(
+            admission.headers()["refresh"]
+                .to_str()
+                .unwrap()
+                .starts_with("0; url=https://issuer.example.test/authorize?")
+        );
+        assert!(!admission.headers().contains_key("location"));
+    }
+    let browser = start_login(&app, "fixture", "/".into(), None, None)
         .await
         .ok()
         .unwrap();
     assert_eq!(browser.status(), 303);
     assert!(browser.headers().contains_key("location"));
+}
+
+#[test]
+fn hosted_domain_comes_from_the_verified_google_token() {
+    use hmac::{Hmac, Mac};
+    use sha2::Sha256;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let make_token = |issuer: &str, verified: bool, hd: Value| {
+        let claims = json!({"iss":issuer,"sub":"stable","aud":"scena","exp":now+300,
+            "iat":now,"nonce":"fixture-nonce","email":"person@team.example","email_verified":verified,"hd":hd});
+        let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256","typ":"JWT"}"#);
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
+        let input = format!("{header}.{payload}");
+        let mut mac = Hmac::<Sha256>::new_from_slice(SECRET.as_bytes()).unwrap();
+        mac.update(input.as_bytes());
+        let signed = format!(
+            "{input}.{}",
+            URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+        );
+        let id_token: CoreIdToken = signed.parse().unwrap();
+        CoreTokenResponse::new(
+            AccessToken::new("access".into()),
+            CoreTokenType::Bearer,
+            CoreIdTokenFields::new(Some(id_token), EmptyExtraTokenFields {}),
+        )
+    };
+    let nonce = Nonce::new("fixture-nonce".into());
+    for (issuer, verified, hd, expected) in [
+        (
+            GOOGLE_ISSUER,
+            true,
+            json!("team.example"),
+            Some("team.example"),
+        ),
+        (GOOGLE_ISSUER, true, Value::Null, None),
+        (GOOGLE_ISSUER, false, json!("team.example"), None),
+        (ISSUER, true, json!("team.example"), None),
+    ] {
+        let provider = provider_for(issuer);
+        let client = provider.client(provider.keys.try_read().unwrap().metadata.clone());
+        let identity = provider
+            .verify_token(&client, &make_token(issuer, verified, hd), &nonce)
+            .unwrap();
+        assert_eq!(identity.hosted_domain.as_deref(), expected);
+    }
 }

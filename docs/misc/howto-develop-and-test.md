@@ -161,9 +161,9 @@ curl -fsS --cacert "$SSL_CERT_FILE" "$SCENA_REMOTE/healthz"
 curl -fsS --cacert "$SSL_CERT_FILE" https://127.0.0.2:18444/healthz
 ```
 
-Sign in as the owner in the browser. Run
+Run
 `target/debug/scena hosted bootstrap --data-dir "$RUN/data"` and enter the
-code privately on the app's `/auth/bootstrap` page. Then start CLI login.
+code privately on the app's `/auth/bootstrap` page. Sign in as the owner, then start CLI login.
 
 ```sh
 target/debug/scena auth login --no-browser
@@ -197,7 +197,8 @@ python3 tests/hosted-oidc/check-upgrade.py \
 | --- | --- |
 | Fresh browser opens a private review link | One configured provider button is shown. The original relative review URL survives the OIDC round trip. The unauthenticated response contains no review data. |
 | Approved local account signs in | The server records the configured issuer and subject. Reload sees the same session. The review opens after the account has Viewer access. |
-| Another verified user signs in | The server establishes a separate session. Membership and artifact grants follow the authorization policy. |
+| A new user signs in without an invitation under the default policy | The server denies access before creating an account or issuing credentials. |
+| The user accepts a sign-in invitation with the correct provider and verified email | The server establishes a separate session. Private reviews still require their own grants. |
 | Wrong password or cancelled consent at the issuer | The browser remains signed out and can retry. |
 | Expired or reused login transaction, mismatched state or invalid token | The callback fails without creating or extending a session. |
 | Logout and replay against a protected route | The server refuses the old session. Another user in a separate browser context stays signed in. |

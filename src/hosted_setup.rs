@@ -173,13 +173,13 @@ pub(crate) fn guided() -> Result<Option<String>> {
         && plan.mode == "authenticated"
     {
         let sign_in = format!(
-            "Sign in at {} with your administrator account first. Keep this terminal private.",
+            "Open {}/auth/bootstrap to set up the first administrator. Keep this terminal private.",
             plan.app_url
         );
         if wizard::choose(
             "Set up the first administrator",
             &[
-                ("Show a one-time code after signing in", &sign_in),
+                ("Show a one-time code", &sign_in),
                 (
                     "Finish later",
                     "Use the saved deployment instructions to resume after DNS and TLS are ready.",
@@ -191,7 +191,7 @@ pub(crate) fn guided() -> Result<Option<String>> {
         }
         let code = docker.bootstrap(&plan)?;
         let instruction = format!(
-            "Enter the code at {}/auth/bootstrap and return here after confirmation.\n\n{}",
+            "Enter the code at {}/auth/bootstrap, sign in, and return here.\n\n{}",
             plan.app_url,
             code.trim()
         );
@@ -405,7 +405,7 @@ impl Bundle {
             "docker compose exec scena scena hosted doctor --data-dir /data".to_owned(),
             format!("Sign in at {app_url} with the administrator account."),
             "docker compose exec scena scena hosted bootstrap --data-dir /data".to_owned(),
-            format!("Enter the one-time credential at {app_url}/auth/bootstrap."),
+            format!("Enter the one-time credential at {app_url}/auth/bootstrap, then sign in."),
             format!("export SCENA_REMOTE={app_url}"),
             format!("After bootstrap, run scena start --remote {app_url} to sign in and publish a sample."),
             "For headless publication after scena auth login, run scena hosted first-review --create-organization Product."

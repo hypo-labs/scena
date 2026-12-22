@@ -74,8 +74,10 @@ for every CLI call. Use separate browser contexts for each run.
   `target/debug/scena --remote "$app" publish "$artifact"`.
 - **Authenticated.** Open the printed app URL. Follow
   [Hosted login QA](../../../docs/misc/howto-develop-and-test.md#hosted-login-qa) to set up
-  certificate trust, sign in as the owner, bootstrap, and publish the first
-  review. Open that review as the requester in a second Playwright context.
+  certificate trust, enter the bootstrap code, sign in as the owner and publish
+  the first review. Verify the requester cannot sign in without an invitation
+  in a second Playwright context. Create a sign-in invitation in Administration,
+  accept it as the requester, then open the private review in that context.
   Request access, grant it as the owner, and verify the requester can open the
   preview. Revoke the grant and verify the requester loses access in the open tab.
 
