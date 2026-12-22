@@ -4,9 +4,10 @@ Use the [public documentation](https://scena.hypolabs.co/docs/) for installing S
 
 ## Contributor references
 
-- [Architecture overview](architecture/readme.md) and [six architecture decisions](architecture/adr/readme.md).
+- [Architecture overview](architecture/readme.md) and [seven architecture decisions](architecture/adr/readme.md).
 - [Product principles](../PRODUCT.md), [design system](../DESIGN.md), and [brandbook](brand/readme.md).
 - [Development and QA](misc/howto-develop-and-test.md).
+- [Desktop app](misc/howto-desktop-app.md).
 - [Release and distribution](misc/howto-release.md).
 - [Site maintenance](misc/howto-site.md).
 

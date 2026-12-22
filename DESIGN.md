@@ -117,6 +117,7 @@ Use blue for the target outline, label and translucent fill over the artifact. U
 | Review | Use Instrument Sans for desktop panel headings, controls and conversations. Use Fraunces for dialog headings and phone drawer titles. |
 | [Canvas](web/src/canvas/canvas.css) | Set the board title in Fraunces at 1.1rem, or 1rem on narrow screens. Use Instrument Sans for controls. |
 | [Catalog](web/src/catalog/catalog-app.tsx) and [sign-in](web/src/access/gate.css) | Use Fraunces with rust italics for emphasis. Catalog titles scale from 2.625rem to 3.5rem. |
+| [Desktop app](app/src/theme.rs) | Use Fraunces for the opening question, the title of what is open and Settings. Use Instrument Sans for the sidebar, controls and conversation. |
 | [Public site](site/fonts.css) | Use Fraunces for display headings and DM Sans for body text and controls. |
 
 ## Layout
@@ -134,6 +135,8 @@ At widths up to 850 px, open the Inbox in a bottom drawer at 80% of the visible 
 Keep the active tool visible in the [canvas dock](web/src/canvas/canvas-dock.tsx). On narrow screens, put view controls above the drawing tools. On tablets, the tools can move to a side rail. Keep inspectors clear of the dock.
 
 In [presentations](web/src/canvas/presentation.css), reserve space below the artifact for the centered toolbar while it's visible.
+
+In the [desktop app](app/src/ui/shell.rs), center the conversation until something is open, then move it beside the work. In zen mode, show only the work. Float the conversation at the lower right when the user asks for it. Let the user resize the sidebar and the conversation by their edge. Resist beyond the least and the most width, and put the panel away when the edge is let go well under the least. Scale all text and its spacing together with the text size the user chose.
 
 ## Elevation & Depth
 

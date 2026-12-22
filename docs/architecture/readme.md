@@ -35,6 +35,7 @@ Restarting the local owner invalidates its previous capabilities.
 | HTTP, preview, and hosted access | [src/service/](../../src/service/) |
 | Review and canvas persistence | [src/store/](../../src/store/), [src/store.rs](../../src/store.rs) |
 | Browser UI | [web/src/](../../web/src/) |
+| Desktop app | [app/](../../app/) |
 | Artifact bridge | [src/preview-bridge.html](../../src/preview-bridge.html), [web/src/preview/](../../web/src/preview/) |
 | Deployment and packaging | [deploy/](../../deploy/), [packaging/](../../packaging/) |
 
@@ -50,4 +51,4 @@ The local owner CLI and the private Home launcher can create, rename, and delete
 
 The app and preview have distinct origins on hosted servers. Trusted-network hosting grants access through reachability. Authenticated hosting uses OIDC and resource grants.
 
-The [six architecture decisions](adr/readme.md) define the contracts for isolation, identity, delivery, access, collaboration, and storage. See [development and QA](../misc/howto-develop-and-test.md) for verification and the [public docs](https://scena.hypolabs.co/docs/) for user workflows.
+The [seven architecture decisions](adr/readme.md) define the contracts for isolation, identity, delivery, access, collaboration, and storage. See [development and QA](../misc/howto-develop-and-test.md) for verification and the [public docs](https://scena.hypolabs.co/docs/) for user workflows.

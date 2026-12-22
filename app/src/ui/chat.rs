@@ -1,0 +1,1275 @@
+//! The conversation. Alone it sits in the middle of the window; with something open it moves
+//! beside it. The field is always at hand: what is said while the agent works waits its turn.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result};
+use gpui::{
+    AnyElement, App, ClipboardEntry, ClipboardItem, Context, Div, Entity, EventEmitter,
+    FocusHandle, Focusable, FontStyle, FontWeight, HighlightStyle, IntoElement, PathPromptOptions,
+    Render, SharedString, StyledText, Task, Window, div, prelude::*,
+};
+use gpui_component::Sizable as _;
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_component::message_scroller::MessageScroller;
+use gpui_component::text::TextView;
+use gpui_component_assets::IconName;
+use yokai::chat::diagnose::{Cause, Diagnosis};
+use yokai::chat::thread::PlanState;
+use yokai::chat::{Choice, Picture};
+
+use super::{arrive, breath, card, heading, icon, icon_button, small, word_button};
+use crate::agent::{self, Catalog, effort_name};
+use crate::motion::ARRIVE;
+use crate::scena::{Comment, Kind};
+use crate::settings::{Settings, check_grant, home};
+use crate::talk::{Message, Row, TalkEvent, Talks};
+use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, margin, px, weight};
+
+/// The longest line of conversation, wherever it sits.
+const COLUMN: f32 = 680.;
+const FIRST_HINT: &str = "Ask for something to look at";
+
+pub enum ChatEvent {
+    Hide,
+    New,
+    /// An HTML file to open for review.
+    File(PathBuf),
+}
+
+pub struct Chat {
+    talks: Entity<Talks>,
+    settings: Entity<Settings>,
+    catalog: Entity<Catalog>,
+    field: Entity<TextareaState>,
+    /// What was typed and not said, by conversation.
+    drafts: HashMap<Option<u64>, (String, Vec<Picture>)>,
+    shown: Option<u64>,
+    pictures: Vec<Picture>,
+    pictures_dir: PathBuf,
+    unfolded: HashSet<(u64, usize)>,
+    /// The file of the open artifact, when it is outside the folders the agent may edit.
+    pub outside: Option<PathBuf>,
+    /// What is open: the chat is about it.
+    pub about: Option<(Kind, SharedString)>,
+    /// Alone in the window, not beside anything.
+    pub alone: bool,
+    /// Over the page, in zen: it has no heading of its own.
+    pub floating: bool,
+    hint: &'static str,
+    /// Counts the seconds of a turn, also when nothing else is drawn.
+    ticking: Option<Task<()>>,
+    /// How many rows of each conversation were drawn, and the first of those that are new.
+    drawn: HashMap<u64, usize>,
+    born: Option<(u64, usize, Instant)>,
+    problem: Option<SharedString>,
+}
+
+impl EventEmitter<ChatEvent> for Chat {}
+
+impl Focusable for Chat {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.field.focus_handle(cx)
+    }
+}
+
+impl Chat {
+    pub fn new(
+        talks: Entity<Talks>,
+        settings: Entity<Settings>,
+        catalog: Entity<Catalog>,
+        pictures_dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let field = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 10)
+                .submit_on_enter(true)
+                .placeholder(FIRST_HINT)
+        });
+        cx.subscribe_in(&field, window, |this, _, event, window, cx| match event {
+            InputEvent::PressEnter {
+                secondary: true, ..
+            } => {
+                this.send(window, cx);
+                this.talks.update(cx, |talks, cx| talks.hurry(cx));
+            }
+            InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
+            // The send button follows whether there is something to say.
+            InputEvent::Change => cx.notify(),
+            _ => {}
+        })
+        .detach();
+        cx.observe(&talks, |this, _, cx| {
+            this.tick(cx);
+            cx.notify();
+        })
+        .detach();
+        cx.subscribe_in(&talks, window, |this, _, event, window, cx| {
+            if matches!(event, TalkEvent::Turned) {
+                this.turned(window, cx);
+            }
+        })
+        .detach();
+        cx.observe(&catalog, |_, _, cx| cx.notify()).detach();
+        Self {
+            talks,
+            settings,
+            catalog,
+            field,
+            drafts: HashMap::new(),
+            shown: None,
+            pictures: vec![],
+            pictures_dir,
+            unfolded: HashSet::new(),
+            outside: None,
+            about: None,
+            alone: true,
+            floating: false,
+            hint: FIRST_HINT,
+            ticking: None,
+            drawn: HashMap::new(),
+            born: None,
+            problem: None,
+        }
+    }
+
+    /// Another conversation is in front: each keeps its own draft.
+    fn turned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.talks.read(cx).front;
+        if front == self.shown {
+            return;
+        }
+        let draft = (
+            self.field.read(cx).value().to_string(),
+            std::mem::take(&mut self.pictures),
+        );
+        // What was typed in a new conversation became its first message.
+        self.drafts.insert(self.shown, draft);
+        let (text, pictures) = self.drafts.remove(&front).unwrap_or_default();
+        self.pictures = pictures;
+        self.field
+            .update(cx, |field, cx| field.set_value(text, window, cx));
+        self.shown = front;
+        self.problem = None;
+    }
+
+    /// Draws once a second while the agent works: the time it has taken is on show.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let talks = self.talks.read(cx);
+        if !talks.talk().is_some_and(|talk| talk.at_work()) {
+            self.ticking = None;
+        } else if self.ticking.is_none() {
+            self.ticking = Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        return;
+                    }
+                }
+            }));
+        }
+    }
+
+    /// Notes which rows are new since the last drawing, so that they arrive and the rest, which
+    /// the list draws again as it scrolls, stay as they are.
+    fn note_new(&mut self, cx: &App) {
+        let talks = self.talks.read(cx);
+        let (Some(id), Some(talk)) = (talks.front, talks.talk()) else {
+            return;
+        };
+        let now = talk.rows.len();
+        let fresh = |when: &Instant| when.elapsed() < ARRIVE * 2;
+        match self.drawn.insert(id, now) {
+            Some(before) if now > before => {
+                let still = self.born.filter(|(of, _, when)| *of == id && fresh(when));
+                let from = still.map_or(before, |(_, from, _)| from.min(before));
+                self.born = Some((id, from, Instant::now()));
+            }
+            _ => {}
+        }
+    }
+
+    fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let words = self.field.read(cx).value().trim().to_string();
+        if words.is_empty() {
+            return;
+        }
+        let message = Message {
+            words,
+            pictures: self.pictures.clone(),
+            comment: None,
+        };
+        if self.talks.update(cx, |talks, cx| talks.say(message, cx)) {
+            self.pictures.clear();
+            self.field
+                .update(cx, |field, cx| field.set_value("", window, cx));
+            self.shown = self.talks.read(cx).front;
+        }
+        cx.notify();
+    }
+
+    fn write(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.field.update(cx, |field, cx| {
+            field.set_value("", window, cx);
+            field.insert(words.to_string(), window, cx);
+            field.focus(window, cx);
+        });
+        cx.notify();
+    }
+
+    /// Takes files dropped or chosen: a page is opened, pictures go with the next message.
+    pub fn take(&mut self, files: &[PathBuf], cx: &mut Context<Self>) {
+        if let Some(page) = crate::library::html_of(files) {
+            return cx.emit(ChatEvent::File(page));
+        }
+        let pictures: Vec<Picture> = files.iter().filter_map(Picture::at).collect();
+        self.problem = pictures
+            .is_empty()
+            .then(|| "Add an HTML file to open it, or a PNG, JPEG, GIF or WebP picture.".into());
+        self.pictures.extend(pictures);
+        self.pictures.truncate(tori::PROMPT_IMAGES);
+        cx.notify();
+    }
+
+    fn choose(&mut self, cx: &mut Context<Self>) {
+        let asked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Add".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(files))) = asked.await {
+                let _ = this.update(cx, |this, cx| this.take(&files, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// A picture in the clipboard goes with the message. Text is left to the field.
+    fn paste(&mut self, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
+        let image = item.entries().iter().find_map(|entry| match entry {
+            ClipboardEntry::Image(image) => Some(image),
+            _ => None,
+        });
+        let Some(image) = image else { return false };
+        match keep_picture(&self.pictures_dir, image) {
+            Ok(picture) => self.pictures.push(picture),
+            Err(error) => self.problem = Some(format!("{error:#}").into()),
+        }
+        cx.notify();
+        true
+    }
+
+    // ---- What was said -----------------------------------------------------------------------
+
+    fn welcome(&self, m: Margin, cx: &mut Context<Self>) -> Div {
+        let kind = self
+            .talks
+            .read(cx)
+            .beside
+            .as_ref()
+            .map(|subject| subject.kind);
+        // Those about what is open can be sent as they are. The others are begun for the person.
+        let (ideas, ready): ([&str; 3], bool) = match kind {
+            None => (
+                [
+                    "Sketch a landing page for ",
+                    "Compare these options side by side on a canvas: ",
+                    "Turn these notes into a one-page brief: ",
+                ],
+                false,
+            ),
+            Some(Kind::Artifact) => (
+                [
+                    "What would you improve here?",
+                    "Go through the open comments",
+                    "Make an alternative to compare it with",
+                ],
+                true,
+            ),
+            Some(Kind::Canvas) => (
+                [
+                    "What is missing on this canvas?",
+                    "Arrange this in reading order",
+                    "Connect these into a flow",
+                ],
+                true,
+            ),
+        };
+        let title: AnyElement = match kind {
+            None => {
+                let words = "What should we make?";
+                let at = words.len() - "make?".len()..words.len() - 1;
+                let mark = HighlightStyle {
+                    color: Some(m.rust),
+                    font_style: Some(FontStyle::Italic),
+                    ..Default::default()
+                };
+                div()
+                    .font_family(heading_font(true))
+                    .font_weight(weight(FontWeight::MEDIUM))
+                    .text_size(px(38.))
+                    .line_height(px(43.))
+                    .text_color(m.heading)
+                    .child(StyledText::new(words).with_highlights([(at, mark)]))
+                    .into_any_element()
+            }
+            Some(Kind::Artifact) => heading("About this artifact", 24., m).into_any_element(),
+            Some(Kind::Canvas) => heading("On this canvas", 24., m).into_any_element(),
+        };
+        let ideas = ideas.into_iter().enumerate().map(|(at, words)| {
+            let says = words.trim_end().trim_end_matches([':', ' ']);
+            let says = if ready {
+                says.to_string()
+            } else {
+                format!("{says}…")
+            };
+            let idea = div()
+                .id(("idea", at))
+                .px(px(12.))
+                .py(px(8.))
+                .rounded(px(R_CONTROL))
+                .border_1()
+                .border_color(m.border)
+                .text_size(px(14.))
+                .text_color(m.muted)
+                .cursor_pointer()
+                .hover(|idea| idea.bg(m.hover).text_color(m.ink))
+                .active(|idea| idea.bg(m.pressed))
+                .child(says)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.write(words, window, cx);
+                    if ready {
+                        this.send(window, cx);
+                    }
+                }));
+            arrive(idea, ("idea-in", at), at + 1, cx)
+        });
+        let ideas: Vec<_> = ideas.collect();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(20.))
+            .child(arrive(div().child(title), "title-in", 0, cx))
+            .child(match self.alone {
+                true => div().flex().flex_wrap().gap(px(8.)).children(ideas),
+                false => div()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap(px(8.))
+                    .children(ideas),
+            })
+    }
+
+    fn row(&self, at: usize, m: Margin, cx: &mut Context<Self>) -> AnyElement {
+        let talks = self.talks.read(cx);
+        let (Some(id), Some(talk)) = (talks.front, talks.talk()) else {
+            return div().into_any_element();
+        };
+        let Some(row) = talk.rows.get(at).cloned() else {
+            return div().into_any_element();
+        };
+        let done = talk.done;
+        let new = self
+            .born
+            .is_some_and(|(of, from, when)| of == id && at >= from && when.elapsed() < ARRIVE * 2);
+        let column = div().w_full().max_w(px(COLUMN)).mx_auto().px(px(20.));
+        let row = match row {
+            Row::Person {
+                text,
+                comment,
+                pictures,
+            } => div().flex().justify_end().child(
+                div()
+                    .max_w(gpui::relative(0.86))
+                    .px(px(14.))
+                    .py(px(9.))
+                    .rounded(px(R_SURFACE))
+                    .bg(m.active)
+                    .text_size(px(15.))
+                    .line_height(px(21.6))
+                    .children(comment.map(|from| {
+                        div()
+                            .pb(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(12.))
+                            .text_color(m.rust)
+                            .child(icon(IconName::CornerDownRight, 13., m.rust))
+                            .child(from)
+                    }))
+                    .child(text)
+                    .when(pictures > 0, |bubble| {
+                        let says = match pictures {
+                            1 => "1 picture".to_string(),
+                            n => format!("{n} pictures"),
+                        };
+                        bubble.child(small(says, m))
+                    }),
+            ),
+            Row::Agent {
+                text,
+                thinking,
+                changes,
+                live,
+            } => {
+                let copy = text.clone();
+                div()
+                    .group("answer")
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .text_size(px(15.))
+                    .line_height(px(21.6))
+                    .children(thinking.map(|thought| {
+                        div()
+                            .italic()
+                            .text_size(px(13.))
+                            .text_color(m.muted)
+                            .child(thought)
+                    }))
+                    .when(!text.is_empty(), |answer| {
+                        answer.child(
+                            TextView::markdown(
+                                SharedString::from(format!("answer-{id}-{at}")),
+                                text,
+                            )
+                            .selectable(true)
+                            .stream_fade(live),
+                        )
+                    })
+                    .when(changes > 0, |answer| {
+                        let says = match (live, changes) {
+                            (true, _) if done > 0 => format!("Working in Scena, {done} done"),
+                            (true, _) => "Working in Scena".into(),
+                            (_, 1) => "1 change in Scena".into(),
+                            (_, n) => format!("{n} changes in Scena"),
+                        };
+                        answer.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(px(13.))
+                                .text_color(m.muted)
+                                .child(icon(IconName::Shapes, 14., m.rust))
+                                .child(says),
+                        )
+                    })
+                    .when(!live && !copy.is_empty(), |answer| {
+                        answer.child(
+                            div()
+                                .absolute()
+                                .top(px(-6.))
+                                .right(px(-8.))
+                                .rounded(px(R_CONTROL))
+                                .bg(m.paper)
+                                .invisible()
+                                .group_hover("answer", |button| button.visible())
+                                .child(icon_button(
+                                    ("copy", at),
+                                    IconName::Copy,
+                                    "Copy",
+                                    move |_, _, cx| {
+                                        let text = ClipboardItem::new_string(copy.to_string());
+                                        cx.write_to_clipboard(text);
+                                    },
+                                )),
+                        )
+                    })
+            }
+            Row::Work { title, steps, live } => {
+                let key = (id, at);
+                let open = self.unfolded.contains(&key);
+                let failed = steps.iter().any(|step| step.failed);
+                let mark = if failed {
+                    IconName::TriangleAlert
+                } else {
+                    IconName::Wrench
+                };
+                div()
+                    .child(
+                        div()
+                            .id(("work", at))
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .text_size(px(13.))
+                            .text_color(m.muted)
+                            .cursor_pointer()
+                            .hover(|row| row.text_color(m.ink))
+                            .child(icon(mark, 14., if live { m.rust } else { m.muted }))
+                            .child(div().min_w_0().truncate().child(title))
+                            .when(steps.len() > 1, |row| {
+                                let name = if open {
+                                    IconName::ChevronUp
+                                } else {
+                                    IconName::ChevronDown
+                                };
+                                row.child(icon(name, 13., m.muted))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.unfolded.remove(&key) {
+                                    this.unfolded.insert(key);
+                                }
+                                this.remeasure(at, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .when(open && steps.len() > 1, |work| {
+                        work.child(
+                            div()
+                                .mt(px(6.))
+                                .ml(px(6.))
+                                .pl(px(14.))
+                                .border_l_1()
+                                .border_color(m.border)
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.))
+                                .children(steps.into_iter().map(|step| {
+                                    let color = if step.failed { m.rust } else { m.muted };
+                                    small(step.title, m).truncate().text_color(color)
+                                })),
+                        )
+                    })
+            }
+            Row::Plan(items) => {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .children(items.into_iter().map(|(text, state)| {
+                        let (name, color) = match state {
+                            PlanState::Done => (IconName::CircleCheck, m.muted),
+                            PlanState::Running => (IconName::ArrowRight, m.rust),
+                            _ => (IconName::Dash, m.muted),
+                        };
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(8.))
+                            .text_size(px(13.))
+                            .child(icon(name, 14., color).mt(px(3.)))
+                            .child(div().flex_1().child(text))
+                    }))
+            }
+            Row::Notice(notice) => small(notice, m),
+            Row::End(end) => small(end, m).text_size(px(11.)),
+        };
+        match new {
+            true => column
+                .child(arrive(row, ("row-in", at), 0, cx))
+                .into_any_element(),
+            false => column.child(row).into_any_element(),
+        }
+    }
+
+    fn remeasure(&self, at: usize, cx: &mut Context<Self>) {
+        if let Some(talk) = self.talks.read(cx).talk() {
+            let list = talk.scroller.clone();
+            list.update(cx, |list, cx| list.remeasure_items(at..at + 1, cx));
+        }
+    }
+
+    // ---- Above the field ---------------------------------------------------------------------
+
+    /// A turn that failed: why, and what can be done about it.
+    fn trouble(&self, trouble: &Diagnosis, agent: &str, m: Margin, cx: &mut Context<Self>) -> Div {
+        let sign_in = trouble.cause == Cause::Login;
+        let (title, says) = match (sign_in, agent::login(agent)) {
+            (true, Some(command)) => (
+                format!("{} needs you to sign in", agent::name(agent)),
+                format!("Run {command} in a terminal, then try again."),
+            ),
+            (true, None) => (
+                format!("{} needs you to sign in", agent::name(agent)),
+                "Sign in with its own app, then try again.".into(),
+            ),
+            _ => (
+                trouble.title.clone(),
+                trouble.summary.chars().take(280).collect(),
+            ),
+        };
+        let ways = trouble
+            .remedies
+            .iter()
+            .take(3)
+            .enumerate()
+            .map(|(at, (label, remedy))| {
+                let remedy = remedy.clone();
+                word_button(
+                    ("way", at),
+                    label.clone(),
+                    at == 0,
+                    cx.listener(move |this, _, _, cx| {
+                        this.talks.update(cx, |talks, cx| talks.remedy(&remedy, cx));
+                    }),
+                )
+            });
+        card(m)
+            .child(div().font_weight(weight(FontWeight::SEMIBOLD)).child(title))
+            .child(small(says, m))
+            .child(div().flex().flex_wrap().gap(px(8.)).children(ways))
+    }
+
+    /// What the agent asked. An answer is one click, or whatever the person types instead.
+    fn asked(
+        &self,
+        question: &SharedString,
+        choices: &[SharedString],
+        m: Margin,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let answers = choices.iter().enumerate().map(|(at, choice)| {
+            let words = choice.to_string();
+            word_button(
+                ("answer", at),
+                choice.clone(),
+                false,
+                cx.listener(move |this, _, _, cx| {
+                    let message = Message {
+                        words: words.clone(),
+                        pictures: vec![],
+                        comment: None,
+                    };
+                    this.talks.update(cx, |talks, cx| talks.say(message, cx));
+                }),
+            )
+        });
+        card(m)
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .child(icon(IconName::MessageSquare, 14., m.rust).mt(px(3.)))
+                    .child(div().flex_1().child(question.clone())),
+            )
+            .child(div().flex().flex_wrap().gap(px(8.)).children(answers))
+    }
+
+    /// A comment sent to the agent from Scena, until the person decides.
+    fn comment(&self, at: usize, comment: &Comment, m: Margin, cx: &mut Context<Self>) -> Div {
+        let who = comment.from.clone().unwrap_or_else(|| "You".into());
+        let (take, leave) = (comment.clone(), comment.clone());
+        card(m)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(m.muted)
+                    .child(icon(IconName::CornerDownRight, 13., m.rust))
+                    .child(
+                        div()
+                            .truncate()
+                            .child(format!("{who} on {}", comment.about)),
+                    ),
+            )
+            .child(div().line_clamp(4).child(comment.text.clone()))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(word_button(
+                        ("take", at),
+                        "Hand to the agent",
+                        true,
+                        cx.listener(move |this, _, _, cx| {
+                            this.talks
+                                .update(cx, |talks, cx| talks.hand_over(&take, cx));
+                        }),
+                    ))
+                    .child(word_button(
+                        ("leave", at),
+                        "Dismiss",
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.talks.update(cx, |talks, cx| talks.dismiss(&leave, cx));
+                        }),
+                    )),
+            )
+    }
+
+    /// The artifact's own file is where the agent may not write.
+    fn elsewhere(&self, file: &Path, m: Margin, cx: &mut Context<Self>) -> Div {
+        let folder = file.parent().unwrap_or(file).to_path_buf();
+        let name = folder
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let can = check_grant(&folder, &home()).is_ok();
+        let copy = file.to_path_buf();
+        card(m)
+            .child(small(
+                "The agent can see this artifact but not change its file, which is outside your \
+                 Scena folder.",
+                m,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .when(can, |ways| {
+                        ways.child(word_button(
+                            "allow",
+                            format!("Allow edits in {name}"),
+                            false,
+                            cx.listener(move |this, _, _, cx| {
+                                let folder = folder.clone();
+                                this.outside = None;
+                                this.settings.update(cx, |settings, cx| {
+                                    settings.folders.push(folder);
+                                    cx.notify();
+                                });
+                            }),
+                        ))
+                    })
+                    .child(word_button(
+                        "copy-file",
+                        "Work on a copy",
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            let folder = this.settings.read(cx).workspace();
+                            match copy_into(&copy, &folder) {
+                                Ok(file) => cx.emit(ChatEvent::File(file)),
+                                Err(error) => this.problem = Some(format!("{error:#}").into()),
+                            }
+                            cx.notify();
+                        }),
+                    )),
+            )
+    }
+
+    fn queued(&self, at: usize, message: &Message, m: Margin, cx: &mut Context<Self>) -> Div {
+        let says = message
+            .comment
+            .as_ref()
+            .map_or(&message.words, |comment| &comment.text);
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .pl(px(12.))
+            .rounded(px(R_CONTROL))
+            .bg(m.panel)
+            .text_size(px(13.))
+            .text_color(m.muted)
+            .child(div().flex_1().min_w_0().truncate().child(says.clone()))
+            .child(icon_button(
+                ("unqueue", at),
+                IconName::PencilLine,
+                "Take it back to change it",
+                cx.listener(move |this, _, window, cx| {
+                    let back = this.talks.update(cx, |talks, cx| talks.unqueue(at, cx));
+                    if let Some(message) = back.filter(|message| message.comment.is_none()) {
+                        let typed = this.field.read(cx).value();
+                        let words = match typed.trim().is_empty() {
+                            true => message.words,
+                            false => format!("{}\n{typed}", message.words),
+                        };
+                        this.pictures.extend(message.pictures);
+                        this.write(&words, window, cx);
+                    }
+                }),
+            ))
+    }
+
+    /// Who answers: agent, model and effort in one place.
+    fn who(&self, m: Margin, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let talks = self.talks.clone();
+        let choice = talks.update(cx, |talks, cx| talks.choice(cx))?;
+        let catalog = self.catalog.read(cx);
+        let agents = catalog.agents.clone()?;
+        let offer = catalog.offers.get(&choice.agent).cloned();
+        let model = catalog.model_name(&choice);
+        let says = match (&model, &choice.effort) {
+            (Some(model), Some(effort)) => {
+                format!("{model}, {}", effort_name(effort).to_lowercase())
+            }
+            (Some(model), None) => model.clone(),
+            (None, _) => agent::name(&choice.agent),
+        };
+        let settings = self.settings.clone();
+        let pick = move |choice: Choice, cx: &mut App| {
+            talks.update(cx, |talks, cx| talks.pick(choice, cx));
+        };
+        Some(
+            Button::new("who")
+                .ghost()
+                .small()
+                .label(says)
+                .text_color(m.muted)
+                .dropdown_caret(true)
+                .tooltip("Who answers")
+                .dropdown_menu_with_anchor(gpui::Anchor::BottomLeft, move |menu, _, cx| {
+                    let settings = settings.read(cx).clone();
+                    let mut menu = menu.scrollable(true).max_h(px(420.)).label("Agent");
+                    for agent in &agents {
+                        let (pick, to) = (pick.clone(), settings.choice(agent));
+                        let item = PopupMenuItem::new(agent::name(agent))
+                            .checked(*agent == choice.agent)
+                            .on_click(move |_, _, cx: &mut App| pick(to.clone(), cx));
+                        menu = menu.item(item);
+                    }
+                    let Some(offer) = &offer else { return menu };
+                    menu = menu.separator().label("Model");
+                    let now = choice.model.as_ref().or(offer.own.as_ref());
+                    for model in &offer.models {
+                        let to = Choice {
+                            model: Some(model.id.clone()),
+                            ..choice.clone()
+                        };
+                        let pick = pick.clone();
+                        let item = PopupMenuItem::new(model.name.clone())
+                            .checked(now == Some(&model.id))
+                            .on_click(move |_, _, cx: &mut App| pick(to.clone(), cx));
+                        menu = menu.item(item);
+                    }
+                    if !offer.efforts.is_empty() {
+                        menu = menu.separator().label("Effort");
+                    }
+                    for effort in &offer.efforts {
+                        let to = Choice {
+                            effort: Some(effort.clone()),
+                            ..choice.clone()
+                        };
+                        let pick = pick.clone();
+                        let item = PopupMenuItem::new(effort_name(effort))
+                            .checked(choice.effort.as_ref() == Some(effort))
+                            .on_click(move |_, _, cx: &mut App| pick(to.clone(), cx));
+                        menu = menu.item(item);
+                    }
+                    menu
+                })
+                .into_any_element(),
+        )
+    }
+
+    /// What the field says while it is empty follows what is open.
+    fn hint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let talks = self.talks.read(cx);
+        let at_work = talks.talk().is_some_and(|talk| talk.at_work());
+        let hint = match (at_work, talks.beside.as_ref().map(|subject| subject.kind)) {
+            (true, _) => "Say what comes next",
+            _ if !talks.selected.is_empty() => "Ask about what you selected, or change it",
+            (_, Some(Kind::Canvas)) => "Ask about this canvas, or change it",
+            (_, Some(Kind::Artifact)) => "Ask about this artifact, or change it",
+            (_, None) => FIRST_HINT,
+        };
+        if self.hint != hint {
+            self.hint = hint;
+            self.field
+                .update(cx, |field, cx| field.set_placeholder(hint, window, cx));
+        }
+    }
+
+    /// What the next message is about: the canvas or artifact that is open, and what is selected
+    /// on it. It follows the page as the person clicks.
+    fn tie(&self, m: Margin, cx: &App) -> Option<Div> {
+        let (kind, title) = self.about.clone()?;
+        let name = if kind == Kind::Canvas {
+            IconName::Shapes
+        } else {
+            IconName::File
+        };
+        let selected = &self.talks.read(cx).selected;
+        let says: Option<String> = match selected.as_slice() {
+            [] => None,
+            [one] if !one.label.is_empty() => Some(format!("\u{201c}{}\u{201d}", one.label)),
+            [one] => Some(format!(
+                "1 {}",
+                if one.kind.is_empty() {
+                    "object"
+                } else {
+                    &one.kind
+                }
+            )),
+            many => Some(format!("{} selected", many.len())),
+        };
+        let chosen = says.is_some();
+        Some(
+            div()
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(m.muted)
+                .child(icon(name, 13., if chosen { m.rust } else { m.muted }))
+                .child(div().flex_none().max_w(px(150.)).truncate().child(title))
+                .children(says.map(|says| {
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .px(px(6.))
+                        .rounded(px(5.))
+                        .bg(m.active)
+                        .text_color(m.ink)
+                        .child(says)
+                })),
+        )
+    }
+
+    fn composer(&self, window: &Window, m: Margin, cx: &mut Context<Self>) -> Div {
+        let talks = self.talks.read(cx);
+        let (at_work, front) = (talks.talk().is_some_and(|talk| talk.at_work()), talks.front);
+        let focused = self.field.focus_handle(cx).is_focused(window);
+        let empty = self.field.read(cx).value().trim().is_empty();
+        let me = cx.entity();
+        let act = if at_work && empty {
+            Button::new("stop")
+                .outline()
+                .icon(icon(IconName::Square, 13., m.ink))
+                .size(px(32.))
+                .tooltip("Stop (⌘.)")
+                .accessibility_label("Stop")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(id) = front {
+                        this.talks.update(cx, |talks, cx| talks.stop(id, cx));
+                    }
+                }))
+        } else {
+            let says = if at_work {
+                "Say it next (↵), or now (⌘↵)"
+            } else {
+                "Send (↵)"
+            };
+            Button::new("send")
+                .primary()
+                .icon(icon(IconName::ArrowUp, 16., m.on_action))
+                .size(px(32.))
+                .tooltip(says)
+                .accessibility_label("Send")
+                .when(empty, |button| button.opacity(0.45))
+                .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
+        };
+        let pictures = self.pictures.iter().enumerate().map(|(at, picture)| {
+            let name = picture
+                .path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .pl(px(6.))
+                .rounded(px(R_CONTROL))
+                .bg(m.panel)
+                .child(
+                    gpui::img(picture.path.clone())
+                        .size(px(28.))
+                        .rounded(px(5.))
+                        .object_fit(gpui::ObjectFit::Cover),
+                )
+                .child(small(name, m).max_w(px(140.)).truncate())
+                .child(icon_button(
+                    ("remove-picture", at),
+                    IconName::Close,
+                    "Remove",
+                    cx.listener(move |this, _, _, cx| {
+                        if at < this.pictures.len() {
+                            this.pictures.remove(at);
+                        }
+                        cx.notify();
+                    }),
+                ))
+        });
+        let pictures: Vec<_> = pictures.collect();
+        div()
+            .rounded(px(R_SURFACE))
+            .border_1()
+            .border_color(if focused { m.focus } else { m.field_border })
+            .bg(m.field)
+            .px(px(8.))
+            .pt(px(8.))
+            .pb(px(6.))
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .children(self.tie(m, cx))
+            .when(!pictures.is_empty(), |field| {
+                field.child(div().flex().flex_wrap().gap(px(6.)).children(pictures))
+            })
+            .child(
+                div().text_size(px(15.)).child(
+                    Textarea::new(&self.field)
+                        .appearance(false)
+                        .bordered(false)
+                        .aria_label("Message")
+                        .on_paste(move |item, _, cx| {
+                            me.update(cx, |this, cx| this.paste(item, cx))
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .child(icon_button(
+                                "attach",
+                                IconName::Paperclip,
+                                "Add a picture or an HTML file",
+                                cx.listener(|this, _, _, cx| this.choose(cx)),
+                            ))
+                            .children(self.who(m, cx)),
+                    )
+                    .child(act),
+            )
+    }
+
+    fn foot(&self, window: &Window, m: Margin, cx: &mut Context<Self>) -> Div {
+        let talks = self.talks.read(cx);
+        let (inbox, problem) = (talks.inbox.clone(), talks.problem.clone());
+        let talk = talks.talk();
+        let trouble =
+            talk.and_then(|talk| talk.trouble.clone().zip(Some(talk.choice().agent.clone())));
+        let asking = talk.and_then(|talk| talk.asking.clone());
+        let queue: Vec<Message> = talk
+            .map(|talk| talk.queue.iter().cloned().collect())
+            .unwrap_or_default();
+        let trouble = trouble.map(|(trouble, agent)| {
+            arrive(self.trouble(&trouble, &agent, m, cx), "trouble-in", 0, cx)
+        });
+        let inbox: Vec<_> = inbox
+            .iter()
+            .enumerate()
+            .map(|(at, one)| arrive(self.comment(at, one, m, cx), ("comment-in", at), at, cx))
+            .collect();
+        let queue: Vec<_> = queue
+            .iter()
+            .enumerate()
+            .map(|(at, one)| arrive(self.queued(at, one, m, cx), ("queued-in", at), 0, cx))
+            .collect();
+        let outside = self
+            .outside
+            .clone()
+            .map(|file| arrive(self.elsewhere(&file, m, cx), "elsewhere-in", 0, cx));
+        let problem = self.problem.clone().or(problem);
+        div()
+            .w_full()
+            .max_w(px(COLUMN))
+            .mx_auto()
+            .px(px(14.))
+            .pb(px(14.))
+            .flex()
+            .flex_none()
+            .flex_col()
+            .gap(px(8.))
+            .children(trouble)
+            .children(asking.map(|(question, choices)| {
+                arrive(self.asked(&question, &choices, m, cx), "asked-in", 0, cx)
+            }))
+            .children(inbox)
+            .children(outside)
+            .children(queue)
+            .children(problem.map(|problem| {
+                div()
+                    .px(px(4.))
+                    .text_size(px(13.))
+                    .text_color(m.rust)
+                    .child(problem)
+            }))
+            .child(self.composer(window, m, cx))
+    }
+
+    fn head(&self, _: Margin, cx: &mut Context<Self>) -> Div {
+        let title = self
+            .talks
+            .read(cx)
+            .title()
+            .unwrap_or("New chat")
+            .to_string();
+        div()
+            .h(px(52.))
+            .flex_none()
+            .pl(px(20.))
+            .pr(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(15.))
+                    .font_weight(weight(FontWeight::SEMIBOLD))
+                    .child(title),
+            )
+            .child(icon_button(
+                "new-here",
+                IconName::SquarePen,
+                "New chat (⌘N)",
+                cx.listener(|_, _, _, cx| cx.emit(ChatEvent::New)),
+            ))
+            .child(icon_button(
+                "hide-chat",
+                IconName::PanelRight,
+                "Hide the chat (⌘L)",
+                cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Hide)),
+            ))
+    }
+}
+
+/// Keeps a pasted picture where a later turn still finds it.
+fn keep_picture(folder: &Path, image: &gpui::Image) -> Result<Picture> {
+    let end = match image.format() {
+        gpui::ImageFormat::Png => "png",
+        gpui::ImageFormat::Jpeg => "jpg",
+        gpui::ImageFormat::Gif => "gif",
+        gpui::ImageFormat::Webp => "webp",
+        _ => anyhow::bail!("agents take PNG, JPEG, GIF and WebP pictures"),
+    };
+    std::fs::create_dir_all(folder)?;
+    let file = folder.join(format!("{}.{end}", uuid::Uuid::new_v4()));
+    crate::settings::write_private(&file, image.bytes())?;
+    Picture::at(file).context("that picture cannot be sent")
+}
+
+/// Copies an artifact into the agent's folder, under a name nothing there has.
+fn copy_into(file: &Path, folder: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
+    let stem = file
+        .file_stem()
+        .context("that file has no name")?
+        .to_string_lossy()
+        .into_owned();
+    let to = (1..)
+        .map(|n| match n {
+            1 => folder.join(format!("{stem}.html")),
+            n => folder.join(format!("{stem}-{n}.html")),
+        })
+        .find(|to| !to.exists())
+        .context("no name is free")?;
+    std::fs::copy(file, &to).with_context(|| format!("{} could not be copied", file.display()))?;
+    Ok(to)
+}
+
+impl Render for Chat {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.hint(window, cx);
+        self.note_new(cx);
+        let m = margin(cx);
+        let talks = self.talks.read(cx);
+        let (scroller, waiting) = match talks.talk() {
+            Some(talk) => (Some(talk.scroller.clone()), talk.status()),
+            None => (None, None),
+        };
+        let panel = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            // Over the page it lies on a rounded sheet, which has the color.
+            .when(!self.floating, |panel| panel.bg(m.paper))
+            .text_color(m.ink)
+            .text_size(px(14.))
+            .when(!self.alone && !self.floating, |panel| {
+                panel.child(self.head(m, cx))
+            });
+        let Some(scroller) = scroller else {
+            let foot = self.foot(window, m, cx);
+            let welcome = div()
+                .w_full()
+                .max_w(px(COLUMN))
+                .mx_auto()
+                .px(px(20.))
+                .child(self.welcome(m, cx));
+            // Alone, the field is where the eyes are: under the question.
+            return match self.alone {
+                true => panel
+                    .justify_center()
+                    .gap(px(22.))
+                    .child(welcome)
+                    .child(foot),
+                false => panel
+                    .child(
+                        div()
+                            .id("welcome")
+                            .flex_1()
+                            .min_h_0()
+                            .pt(px(12.))
+                            .overflow_y_scroll()
+                            .child(welcome),
+                    )
+                    .child(foot),
+            };
+        };
+        let me = cx.entity();
+        panel
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .when(self.alone, |list| list.pt(px(40.)))
+                    .child(
+                        MessageScroller::new("messages", scroller, move |at, _, cx| {
+                            me.update(cx, |this, cx| this.row(at, margin(cx), cx))
+                        })
+                        .size_full()
+                        .with_row_style(gpui::StyleRefinement::default().pb(px(14.)))
+                        .with_bottom_fade(m.paper),
+                    ),
+            )
+            .children(waiting.map(|(says, long)| {
+                // The time shows once a turn is long enough to wonder about.
+                let long = match long.as_secs() {
+                    0..=3 => None,
+                    short @ 4..=59 => Some(format!("{short} s")),
+                    long => Some(format!("{} min {} s", long / 60, long % 60)),
+                };
+                div()
+                    .w_full()
+                    .max_w(px(COLUMN))
+                    .mx_auto()
+                    .px(px(20.))
+                    .pb(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(13.))
+                    .text_color(m.muted)
+                    .child(breath(m, cx))
+                    .child(div().text_color(m.ink).child(says))
+                    .children(long)
+            }))
+            .child(self.foot(window, m, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_never_replaces_a_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("plan.html");
+        std::fs::write(&file, "one").unwrap();
+        let to = folder.path().join("scena");
+        assert_eq!(copy_into(&file, &to).unwrap(), to.join("plan.html"));
+        assert_eq!(copy_into(&file, &to).unwrap(), to.join("plan-2.html"));
+    }
+}

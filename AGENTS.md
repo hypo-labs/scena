@@ -7,6 +7,7 @@ Keep documentation in US English. Use kebab-case filenames under `docs/`. Update
 | Task | Read |
 | --- | --- |
 | Development, build, tests, hosted QA | [Development and QA](docs/misc/howto-develop-and-test.md) |
+| Desktop app in `app/` | [Desktop app](docs/misc/howto-desktop-app.md), [ADR 0015](docs/architecture/adr/0015-desktop-app.md) |
 | Installation, updates, packaging, skill distribution | [Release and distribution](docs/misc/howto-release.md), `install.sh` |
 | Public site | [Site maintenance](docs/misc/howto-site.md) |
 | Browser QA or video evidence | [Scena QA](.agents/skills/scena-qa/SKILL.md), [Scena video](.agents/skills/scena-video/SKILL.md) |

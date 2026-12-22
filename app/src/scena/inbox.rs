@@ -1,0 +1,439 @@
+//! Comments sent to the agent from inside Scena, and the way back. While a conversation is
+//! beside its canvas or artifact the app is the consumer of that queue: Scena keeps a comment
+//! until it is answered or let go here, so nothing is lost if the app closes in between.
+
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use serde::Deserialize;
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt as _, BufReader};
+use uuid::Uuid;
+
+use super::{Cli, Kind, Place, Subject};
+
+/// Between two tries, when Scena stops or cannot be reached.
+const AGAIN: Duration = Duration::from_secs(5);
+/// What is quoted of a comment and what surrounds it.
+const QUOTED: usize = 6_000;
+
+/// Which queue a comment is in, by Scena's reference.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// `<review>/<thread>`
+    Thread(String),
+    /// `<board>/<request>`, with the canvas conversation or HTML thread to answer in.
+    Request {
+        reference: String,
+        canvas_thread: Option<String>,
+        review_thread: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Comment {
+    pub source: Source,
+    pub place: Place,
+    /// Who wrote it, as Scena knows them. None is the person at this Mac.
+    pub from: Option<String>,
+    /// What it is about, in a few words.
+    pub about: String,
+    pub text: String,
+    /// The rest the agent is shown: earlier replies, the objects selected.
+    pub context: String,
+}
+
+/// Listens until it is dropped. The processes it started end with it.
+pub struct Listener(tokio::task::JoinHandle<()>);
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Listens to what is sent to the agent from `subject`. `agent` is the name the canvas shows.
+pub fn listen(
+    cli: Cli,
+    subject: Subject,
+    agent: String,
+    runtime: &tokio::runtime::Runtime,
+) -> (Listener, UnboundedReceiver<Comment>) {
+    let (tell, told) = unbounded();
+    let task = runtime.spawn(async move {
+        loop {
+            let heard = match subject.kind {
+                Kind::Canvas => canvas(&cli, &subject, &agent, &tell).await,
+                Kind::Artifact => artifact(&cli, &subject, &tell).await,
+            };
+            if tell.is_closed() {
+                return;
+            }
+            if let Err(error) = heard {
+                eprintln!("scena: comments are not heard for now: {error:#}");
+            }
+            tokio::time::sleep(AGAIN).await;
+        }
+    });
+    (Listener(task), told)
+}
+
+async fn artifact(cli: &Cli, subject: &Subject, tell: &UnboundedSender<Comment>) -> Result<()> {
+    if subject.place != Place::Local {
+        // Hosted reviews have no queue to watch: their comments are read with the review.
+        return std::future::pending().await;
+    }
+    #[derive(Deserialize)]
+    struct Event {
+        thread: String,
+    }
+    let id = subject.id.to_string();
+    let mut watch = Follow::start(cli, &subject.place, &["threads", "watch", &id, "--follow"])?;
+    loop {
+        let event: Event = watch.next().await?;
+        let shown: Value = cli
+            .json(
+                &subject.place,
+                &["threads", "show", &event.thread, "--json"],
+            )
+            .await?;
+        let _ = tell.unbounded_send(thread_comment(event.thread, &shown));
+    }
+}
+
+async fn canvas(
+    cli: &Cli,
+    subject: &Subject,
+    agent: &str,
+    tell: &UnboundedSender<Comment>,
+) -> Result<()> {
+    #[derive(Deserialize)]
+    struct Event {
+        request: String,
+    }
+    let (board, session) = (subject.id.to_string(), Uuid::new_v4().to_string());
+    // Present on the canvas under the agent's name, which is where comments are sent to.
+    let join = [
+        "board",
+        "join",
+        &board,
+        "--session",
+        &session,
+        "--name",
+        agent,
+        "--follow",
+    ];
+    let mut presence = Follow::start(cli, &subject.place, &join)?;
+    let _: Value = presence.next().await?;
+    let args = [
+        "board",
+        "requests",
+        "watch",
+        &board,
+        "--agent-session",
+        &session,
+        "--follow",
+    ];
+    let mut watch = Follow::start(cli, &subject.place, &args)?;
+    loop {
+        let event: Event = watch.next().await?;
+        let shown: Value = cli
+            .json(
+                &subject.place,
+                &["board", "requests", "show", &event.request],
+            )
+            .await?;
+        let read = cli.read_board(subject).await.unwrap_or_default();
+        let _ = tell.unbounded_send(request_comment(event.request, subject, &shown, &read));
+    }
+}
+
+/// A command that writes one JSON event to a line, for as long as it runs.
+struct Follow {
+    watch: tokio::process::Child,
+    lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+}
+
+impl Follow {
+    fn start(cli: &Cli, place: &Place, args: &[&str]) -> Result<Self> {
+        let mut watch = cli
+            .watching(place, args)
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        let lines = BufReader::new(watch.stdout.take().context("no output")?).lines();
+        Ok(Self { watch, lines })
+    }
+
+    async fn next<E: serde::de::DeserializeOwned>(&mut self) -> Result<E> {
+        match self.lines.next_line().await? {
+            Some(line) => Ok(serde_json::from_str(&line)?),
+            None => anyhow::bail!("Scena stopped listening ({})", self.watch.wait().await?),
+        }
+    }
+}
+
+fn short(text: &str, most: usize) -> String {
+    let mut out: String = text.chars().take(most).collect();
+    if out.len() < text.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// Who wrote something, unless it was the person at this Mac. A guest is never taken for them,
+/// whatever name was typed.
+fn author(actor: &Value) -> Option<String> {
+    let name = actor["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty());
+    let own = actor["role"] == "author"
+        && actor["invite_id"].is_null()
+        && actor["principal_id"].is_null();
+    (!own).then(|| short(name.unwrap_or("Someone"), 60))
+}
+
+fn thread_comment(reference: String, shown: &Value) -> Comment {
+    let label = shown["original_target"]["label"]
+        .as_str()
+        .unwrap_or("the artifact");
+    let quote = shown["original_target"]["quote"]
+        .as_str()
+        .unwrap_or_default();
+    let replies = shown["quoted_content"]["replies"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let body = shown["quoted_content"]["body"].as_str().unwrap_or_default();
+    // What is asked now is the last thing a person said.
+    let last = replies
+        .iter()
+        .rev()
+        .find(|reply| reply["actor"]["role"] != "agent");
+    let mut context = String::new();
+    if !quote.is_empty() {
+        context.push_str(&format!("Quoted from the artifact: {quote}\n"));
+    }
+    if last.is_some() {
+        context.push_str(&format!("The conversation began with: {body}\n"));
+    }
+    Comment {
+        source: Source::Thread(reference),
+        place: Place::Local,
+        from: author(last.map_or(&shown["actor"], |reply| &reply["actor"])),
+        about: short(label, 60),
+        text: last
+            .and_then(|reply| reply["body"].as_str())
+            .unwrap_or(body)
+            .into(),
+        context: short(&context, QUOTED),
+    }
+}
+
+fn request_comment(reference: String, subject: &Subject, shown: &Value, board: &Value) -> Comment {
+    let objects = shown["objects"].as_array().cloned().unwrap_or_default();
+    let canvas_thread = shown["canvas_thread"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| {
+            // One conversation selected is the one to answer in.
+            match objects.as_slice() {
+                [only] if only["kind"] == "thread" => only["id"].as_str().map(String::from),
+                _ => None,
+            }
+        });
+    let review_thread = shown["review_thread"]["review"]
+        .as_str()
+        .zip(shown["review_thread"]["thread"].as_str())
+        .map(|(review, thread)| format!("{review}/{thread}"));
+    let messages = |object: &Value| object["messages"].as_array().cloned().unwrap_or_default();
+    let said = canvas_thread.as_ref().and_then(|thread| {
+        let all = board["objects"].as_array()?;
+        let last = messages(all.iter().find(|o| o["id"] == thread.as_str())?).pop()?;
+        last["text"].as_str().map(String::from)
+    });
+    let text = shown["message"].as_str().map(String::from).or(said);
+    let about = match objects.as_slice() {
+        [] => "an area of the canvas".into(),
+        [one] => match one["text"].as_str().filter(|text| !text.trim().is_empty()) {
+            Some(text) => short(text.trim(), 60),
+            None => format!("one {}", one["kind"].as_str().unwrap_or("object")),
+        },
+        many => format!("{} objects", many.len()),
+    };
+    let own = shown["sent_by_you"] == true && subject.place == Place::Local;
+    Comment {
+        source: Source::Request {
+            reference,
+            canvas_thread,
+            review_thread,
+        },
+        place: subject.place.clone(),
+        from: (!own).then(|| {
+            let name = shown["sender_name"].as_str();
+            short(name.unwrap_or("Someone on the canvas"), 60)
+        }),
+        about,
+        text: text.unwrap_or_else(|| "Look at what is selected.".into()),
+        context: short(
+            &format!("Selected on the canvas: {}", Value::from(objects)),
+            QUOTED,
+        ),
+    }
+}
+
+/// Tells Scena that work on a comment began.
+pub async fn start(cli: &Cli, comment: &Comment) {
+    if let Source::Request { reference, .. } = &comment.source {
+        let _ = cli
+            .json::<Value>(&comment.place, &["board", "requests", "start", reference])
+            .await;
+    }
+}
+
+/// Answers where the comment was made, and lets Scena send the next one. Without an answer the
+/// comment is only released.
+pub async fn finish(cli: &Cli, comment: &Comment, answer: Option<&str>) -> Result<()> {
+    let run = async |args: &[&str]| cli.quiet(&comment.place, args).await;
+    let reply = async |command: &[&str], thread: &str, attempt: &str| match answer {
+        Some(answer) => {
+            // The same attempt twice is one reply.
+            let tail = ["--body", answer, "--attempt", attempt];
+            run(&[command, &["reply", thread], &tail].concat()).await
+        }
+        None => Ok(()),
+    };
+    match &comment.source {
+        Source::Thread(reference) => {
+            let attempt = reference.split('/').next_back().unwrap_or_default();
+            reply(&["threads"], reference, attempt).await?;
+            run(&["threads", "ack", reference]).await
+        }
+        Source::Request {
+            reference,
+            canvas_thread,
+            review_thread,
+        } => {
+            let (board, attempt) = reference
+                .split_once('/')
+                .context("a request has two parts")?;
+            if let Some(thread) = review_thread {
+                reply(&["threads"], thread, attempt).await?;
+            } else if let Some(thread) = canvas_thread {
+                reply(&["board"], &format!("{board}/{thread}"), attempt).await?;
+            }
+            let end = if answer.is_some() { "complete" } else { "ack" };
+            run(&["board", "requests", end, reference]).await
+        }
+    }
+}
+
+/// What people do in Scena, for the trials of [`crate::agent`].
+#[cfg(test)]
+pub mod said_in_test {
+    use super::*;
+
+    /// The session the agent joined under, once it is there.
+    pub async fn session(cli: &Cli, canvas: &Subject) -> String {
+        for _ in 0..100 {
+            let board = cli.read_board(canvas).await.unwrap();
+            if let Some(session) = board["presence"][0]["session"].as_str() {
+                return session.into();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the agent did not join");
+    }
+
+    pub async fn send(cli: &Cli, canvas: &Subject, session: &str, words: &str) {
+        let id = canvas.id.to_string();
+        let args = [
+            "board", "requests", "send", &id, "--region", "0", "0", "10", "10",
+        ];
+        let args = [&args[..], &["--message", words, "--agent-session", session]].concat();
+        cli.quiet(&canvas.place, &args).await.unwrap();
+    }
+
+    pub async fn statuses(cli: &Cli, canvas: &Subject) -> Vec<String> {
+        let id = canvas.id.to_string();
+        let list: Value = cli
+            .json(&canvas.place, &["board", "requests", "list", &id])
+            .await
+            .unwrap();
+        let list = list
+            .as_array()
+            .or(list["requests"].as_array())
+            .unwrap()
+            .clone();
+        list.iter()
+            .filter_map(|one| one["status"].as_str().map(String::from))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_guest_is_never_the_author() {
+        assert_eq!(author(&json!({"role":"author"})), None);
+        assert_eq!(author(&json!({"role":"author","name":"Ada"})), None);
+        let guest = json!({"role":"author","name":"Ada","invite_id":"x"});
+        assert_eq!(author(&guest), Some("Ada".into()));
+        assert_eq!(author(&json!({"role":"reviewer"})), Some("Someone".into()));
+        assert_eq!(author(&Value::Null), Some("Someone".into()));
+    }
+
+    #[test]
+    fn the_latest_word_of_a_thread_is_what_is_asked() {
+        let shown = json!({
+            "actor": {"role":"author"},
+            "original_target": {"label":"Pay","quote":"Pay now"},
+            "quoted_content": {"body":"Too small","replies":[
+                {"actor":{"role":"agent"},"body":"Made it larger"},
+                {"actor":{"role":"reviewer","name":"Lin"},"body":"Larger still"},
+                {"actor":{"role":"agent"},"body":"Noted"}
+            ]}
+        });
+        let comment = thread_comment("r/t".into(), &shown);
+        assert_eq!(
+            (comment.text.as_str(), comment.from.as_deref()),
+            ("Larger still", Some("Lin"))
+        );
+        assert!(comment.context.contains("Too small") && comment.context.contains("Pay now"));
+    }
+
+    #[test]
+    fn a_request_knows_where_its_answer_goes() {
+        let subject = Subject {
+            place: Place::Local,
+            kind: Kind::Canvas,
+            id: Uuid::nil(),
+        };
+        let shown =
+            json!({"message": null, "sent_by_you": true, "objects": [{"id":"th","kind":"thread"}]});
+        let board =
+            json!({"objects":[{"id":"th","kind":"thread","messages":[{"text":"Why two steps?"}]}]});
+        let comment = request_comment("b/r".into(), &subject, &shown, &board);
+        assert_eq!(
+            (comment.text.as_str(), comment.from),
+            ("Why two steps?", None)
+        );
+        let Source::Request { canvas_thread, .. } = comment.source else {
+            panic!()
+        };
+        assert_eq!(canvas_thread.as_deref(), Some("th"));
+        let hosted = Subject {
+            place: Place::Host(url::Url::parse("https://t.example/").unwrap()),
+            ..subject
+        };
+        assert!(
+            request_comment("b/r".into(), &hosted, &shown, &board)
+                .from
+                .is_some()
+        );
+    }
+}
