@@ -4,11 +4,31 @@ import { bucketFill, enclosedRegion } from '../src/canvas/bucket-fill'
 import { elbowSegments, labelBounds, lineRoute, lineVertices, worldBounds } from '../src/canvas/geometry'
 import { duplicateSelection, resizeMembership } from '../src/canvas/structure'
 import { exportDrawing, importDrawing } from '../src/canvas/interchange'
-import { moveElbowSegment, moveEnd } from '../src/canvas/use-canvas-gestures'
+import { moveElbowSegment, moveEnd, snapMovement } from '../src/canvas/use-canvas-gestures'
 import { chooseTool, withBoard } from './canvas-fixture'
 
 const shape = (id: string, x: number, y: number, w = 100, h = 100): CanvasObject => ({ id, kind: 'rect', x, y, w, h })
 const asMap = (...objects: CanvasObject[]) => new Map(objects.map(object => [object.id, object]))
+
+test('snaps to the first equally close guide at the zoom threshold for moves and resizes', () => {
+  const start = { x: 0, y: 0 }
+  const pointer = { pointer: 1, pointerType: 'mouse', start, screenStart: start, moved: true }
+  const object = shape('moving', 0.25, 0.25)
+  const move = { ...pointer, kind: 'move' as const, objects: [object], target: object.id }
+  const resize = { ...pointer, kind: 'resize' as const, object, direction: 'se' }
+  const settings = { grid: false, gridSize: 8, snap: false, snapSize: 8, align: true, midpoints: false,
+    equalGaps: false, binding: false, selection: 'overlap', wheel: 'zoom', keymap: 'scena' } as const
+  const a = shape('a', 98.25, 102.25, 40, 40)
+  const b = shape('b', 102.25, 98.25, 40, 40)
+  for (const active of [move, resize]) {
+    expect(snapMovement(active, start, asMap(object, a, b), settings, 4))
+      .toEqual({ point: { x: -2, y: 2 }, guides: { x: a.x, y: a.y } })
+    expect(snapMovement(active, start, asMap(object, b, a), settings, 4))
+      .toEqual({ point: { x: 2, y: -2 }, guides: { x: b.x, y: b.y } })
+    expect(snapMovement(active, start, asMap(object, a, b), settings, 5))
+      .toEqual({ point: start, guides: {} })
+  }
+})
 
 test('duplicates a single pie wedge in place, rotates its label, and wraps angles', () => {
   const wedge: CanvasObject = { ...shape('wedge', 10, 20, 200, 200), kind: 'ellipse',

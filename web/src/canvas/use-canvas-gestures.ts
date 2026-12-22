@@ -324,7 +324,7 @@ function lassoHits(points: Point[], bounds: Bounds, contain: boolean) {
   })
 }
 
-function snapMovement(active: Extract<Gesture, { kind: 'move' | 'resize' }>, end: Point, objects: Map<string, CanvasObject>,
+export function snapMovement(active: Extract<Gesture, { kind: 'move' | 'resize' }>, end: Point, objects: Map<string, CanvasObject>,
   settings: ViewPreferences, zoom: number) {
   const roots = active.kind === 'move' ? active.objects : [active.object]
   if (!roots.length) return { point: end, guides: {} }
@@ -335,12 +335,15 @@ function snapMovement(active: Extract<Gesture, { kind: 'move' | 'resize' }>, end
   const bottom = Math.max(...bounds.map(box => box.y + box.h))
   const point = { ...end }
   const guides: Partial<Point> = {}
-  const moving = new Set(roots.map(object => object.id))
-  const others = [...objects.values()].flatMap(object => {
-    if (moving.has(object.id) || moving.has(object.frame ?? '') || moving.has(object.anchor ?? '') || object.kind === 'thread' || line(object)) return []
-    const box = clippedBounds(object, objects)
-    return box ? [box] : []
-  })
+  const others: Bounds[] = []
+  if (settings.align || settings.midpoints || (settings.equalGaps && active.kind === 'move')) {
+    const moving = new Set(roots.map(object => object.id))
+    for (const object of objects.values()) {
+      if (moving.has(object.id) || moving.has(object.frame ?? '') || moving.has(object.anchor ?? '') || object.kind === 'thread' || line(object)) continue
+      const box = clippedBounds(object, objects)
+      if (box) others.push(box)
+    }
+  }
   for (const axis of ['x', 'y'] as const) {
     const lower = axis === 'x' ? x : y
     const upper = axis === 'x' ? right : bottom
@@ -349,19 +352,27 @@ function snapMovement(active: Extract<Gesture, { kind: 'move' | 'resize' }>, end
     const edge = active.kind === 'resize' ? upper : lower
     if (settings.snap) point[axis] += Math.round((edge + delta) / settings.snapSize) * settings.snapSize - edge - delta
     const shifted = point[axis] - active.start[axis]
-    const candidates: { delta: number, guide: number }[] = []
+    let bestDelta = Infinity
+    let bestGuide = 0
+    function consider(delta: number, guide: number) {
+      // Keep the first guide on ties, including ties with equal gaps.
+      if (Math.abs(delta) < Math.abs(bestDelta)) {
+        bestDelta = delta
+        bestGuide = guide
+      }
+    }
     const start = active.kind === 'resize' ? lower : lower + shifted
     const end = upper + shifted
     const mid = (start + end) / 2
     for (const box of others) {
       if (settings.align) {
         for (const own of active.kind === 'resize' ? [end] : [start, end]) {
-          for (const target of [box[axis], box[axis] + box[size]]) candidates.push({ delta: target - own, guide: target })
+          for (const target of [box[axis], box[axis] + box[size]]) consider(target - own, target)
         }
       }
       if (settings.midpoints) {
         const target = box[axis] + box[size] / 2
-        candidates.push({ delta: (target - mid) * (active.kind === 'resize' ? 2 : 1), guide: target })
+        consider((target - mid) * (active.kind === 'resize' ? 2 : 1), target)
       }
     }
     if (settings.equalGaps && active.kind === 'move') {
@@ -369,13 +380,12 @@ function snapMovement(active: Extract<Gesture, { kind: 'move' | 'resize' }>, end
       const right = others.filter(box => box[axis] >= mid).sort((a, b) => a[axis] - b[axis])[0]
       if (left && right && right[axis] - left[axis] - left[size] >= end - start) {
         const target = (right[axis] + left[axis] + left[size]) / 2
-        candidates.push({ delta: target - mid, guide: target })
+        consider(target - mid, target)
       }
     }
-    const best = candidates.sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta))[0]
-    if (best && Math.abs(best.delta) <= 8 / zoom) {
-      point[axis] += best.delta
-      guides[axis] = best.guide
+    if (Math.abs(bestDelta) <= 8 / zoom) {
+      point[axis] += bestDelta
+      guides[axis] = bestGuide
     }
   }
   return { point, guides }
