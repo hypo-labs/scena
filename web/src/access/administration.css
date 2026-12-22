@@ -7,8 +7,17 @@
   .administration-muted, .administration-section-head p { color: var(--margin-muted); font-size: .875rem; }
   .administration-back { display: inline-flex; gap: 8px; align-items: center; font-size: .875rem; color: var(--margin-muted); }
   .administration-tabs { display: flex; gap: 26px; margin-top: 24px; border-bottom: 1px solid var(--margin-border); }
-  .administration-tabs button { padding: 12px 0; font-weight: 600; color: var(--margin-muted); border-bottom: 2px solid transparent; }
-  .administration-tabs button[aria-pressed="true"] { border-color: var(--margin-rust); color: var(--margin-heading); }
+  .administration-tabs button {
+    padding: 12px 0;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--margin-muted);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .administration-tabs button:is(:hover, [aria-pressed="true"]) { color: var(--margin-heading); }
+  .administration-tabs button[aria-pressed="true"] { border-bottom-color: var(--margin-rust); }
   .administration-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 12px; }
   .administration-section-head h2 { margin: 0; }
   .administration-card { display: grid; gap: 12px; padding: 20px; margin: 16px 0; background: var(--margin-panel); border: 1px solid var(--margin-border); border-radius: var(--radius-surface); }
@@ -23,7 +32,7 @@
   .administration-status { color: var(--margin-muted); font-size: .8125rem; }
   .administration-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: end; }
   .administration-option { display: flex; align-items: start; gap: 12px; padding: 8px 0; }
-  .administration-option input { margin: 4px 0 0; }
+  .administration-option input { margin: 4px 0 0; accent-color: var(--margin-action); }
   .administration-option small { display: block; margin-top: 3px; font-weight: 400; color: var(--margin-muted); }
   .administration-domain { display: grid; gap: 6px; margin-inline-start: 26px; }
   .administration-impact { border: 1px solid var(--margin-border); border-radius: var(--radius-control); padding: 12px; font-size: .875rem; }
