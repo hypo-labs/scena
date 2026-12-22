@@ -5,7 +5,7 @@ export const reviewApi = '/api' + location.pathname
 
 export type Person = { id: string, name: string, email: string | null }
 export type Provider = { id: string, label: string, login_url: string }
-export type Session = { user: Person, csrf_token: string }
+export type Session = { user: Person & { instance_admin?: boolean }, csrf_token: string, providers?: Provider[] }
 export type Role = 'viewer' | 'commenter' | 'editor'
 export type Audience = 'specific' | 'organization'
 export type OrganizationRole = Exclude<Role, 'editor'>
@@ -113,12 +113,12 @@ async function read(path: string, signal?: AbortSignal): Promise<unknown> {
   return response.json()
 }
 
-export async function loadSession(signal?: AbortSignal): Promise<{ providers: Provider[], session: Session | null }> {
+export async function loadSession(signal?: AbortSignal): Promise<{ providers: Provider[], session: Session | null, setupRequired?: boolean }> {
   const data = await read('/api/auth/session', signal)
   if (!isRecord(data) || !Array.isArray(data.providers) || !data.providers.every(validProvider)) throw Error()
-  if (data.authenticated === false) return { providers: data.providers, session: null }
+  if (data.authenticated === false) return { providers: data.providers, session: null, setupRequired: data.setup_required === true }
   if (data.authenticated !== true || !validPerson(data.user) || typeof data.csrf_token !== 'string') throw Error()
-  return { providers: data.providers, session: { user: data.user, csrf_token: data.csrf_token } }
+  return { providers: data.providers, session: { user: { ...data.user, instance_admin: 'instance_admin' in data.user && data.user.instance_admin === true }, csrf_token: data.csrf_token, providers: data.providers } }
 }
 
 export function loginUrl(provider: Provider) {
@@ -176,6 +176,14 @@ export async function createInvitation(session: Session, invitee: { email: strin
   const url = new URL(data.url, location.origin)
   if (url.pathname !== resourcePath || !url.searchParams.has('invite')) throw Error()
   return url.href
+}
+
+export async function createReviewAdmission(session: Session, email: string, provider: string, role: Role, resourcePath: string) {
+  const id = resourcePath.slice('/reviews/'.length)
+  const response = await requireOk(await hostedWrite('/api/administration/reviews/' + encodeURIComponent(id) + '/invitations', session, { email, provider, role }))
+  const data: unknown = await response.json()
+  if (!isRecord(data) || !sameOriginPath(data.url, '/auth/invite/')) throw Error()
+  return new URL(data.url, location.origin).href
 }
 
 export async function loadPreviewTicket(api: string, session: Session, revision: string, preview: string, signal: AbortSignal, connect?: string) {

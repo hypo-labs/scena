@@ -1,0 +1,36 @@
+@layer components {
+  .administration { min-height: 100dvh; }
+  .administration-main { max-width: 960px; margin: auto; padding: 36px 28px 64px; }
+  .administration h1 { font-size: 2rem; margin: 22px 0 4px; font-weight: 650; letter-spacing: -.035em; }
+  .administration h2 { font-size: 1.25rem; margin: 26px 0 12px; font-weight: 650; }
+  .administration h3 { font-size: 1rem; font-weight: 650; }
+  .administration-muted, .administration-section-head p { color: var(--margin-muted); font-size: .875rem; }
+  .administration-back { display: inline-flex; gap: 8px; align-items: center; font-size: .875rem; color: var(--margin-muted); }
+  .administration-tabs { display: flex; gap: 26px; margin-top: 24px; border-bottom: 1px solid var(--margin-border); }
+  .administration-tabs button { padding: 12px 0; font-weight: 600; color: var(--margin-muted); border-bottom: 2px solid transparent; }
+  .administration-tabs button[aria-pressed="true"] { border-color: var(--margin-rust); color: var(--margin-heading); }
+  .administration-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 12px; }
+  .administration-section-head h2 { margin: 0; }
+  .administration-card { display: grid; gap: 12px; padding: 20px; margin: 16px 0; background: var(--margin-panel); border: 1px solid var(--margin-border); border-radius: var(--radius-surface); }
+  .administration-card form { display: grid; gap: 8px; }
+  .administration-card label { font-weight: 600; font-size: .875rem; }
+  .administration-card .review-field { min-width: 0; width: 100%; padding: 9px 10px; border-radius: var(--radius-control); }
+  .administration-input-row { display: flex; gap: 8px; }
+  .administration-input-row button { white-space: nowrap; }
+  .administration-list { padding: 0; margin: 0; list-style: none; border-top: 1px solid var(--margin-border); }
+  .administration-list li { display: grid; grid-template-columns: minmax(0, 1fr) 130px auto; align-items: center; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--margin-border); font-size: .875rem; }
+  .administration-list li strong { overflow-wrap: anywhere; }
+  .administration-status { color: var(--margin-muted); font-size: .8125rem; }
+  .administration-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: end; }
+  .administration-option { display: flex; align-items: start; gap: 12px; padding: 8px 0; }
+  .administration-option input { margin: 4px 0 0; }
+  .administration-option small { display: block; margin-top: 3px; font-weight: 400; color: var(--margin-muted); }
+  .administration-domain { display: grid; gap: 6px; margin-inline-start: 26px; }
+  .administration-impact { border: 1px solid var(--margin-border); border-radius: var(--radius-control); padding: 12px; font-size: .875rem; }
+  .administration-impact ul { margin: 8px 0; padding-inline-start: 22px; }
+  @media (max-width: 620px) {
+    .administration-main { padding: 24px 16px 48px; }
+    .administration-list li { grid-template-columns: minmax(0, 1fr) auto; }
+    .administration-list li .administration-actions { grid-column: 1 / -1; }
+  }
+}

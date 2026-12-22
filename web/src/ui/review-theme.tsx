@@ -107,6 +107,7 @@ function AccountMenu({ account }: { account: HostedAccount }) {
             <strong>{label}</strong>
             {name && email && <span>{email}</span>}
           </div>
+          {account.session.user.instance_admin && <Menu.Item className={menuItem} onClick={() => { location.href = "/administration" }}>Administration</Menu.Item>}
           <Menu.Item className={menuItem} onClick={account.onSignOut}>Sign out</Menu.Item>
         </Menu.Popup>
       </Menu.Positioner>

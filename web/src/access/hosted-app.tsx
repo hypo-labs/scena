@@ -5,10 +5,11 @@ import { ReviewApp } from '../review/review-app'
 import { clearSubmissionPending } from '../review/use-review'
 import { AccessButton, AccessGate, AccessLink } from './access-gate'
 import { Person } from './access-person'
+import { Administration } from './administration'
 import { HostedError, loadSession, loginUrl, redeemInvite, requestStatus, sendRequest, signOut } from './hosted-api'
 import type { Provider, RequestStatus, Session } from './hosted-api'
 
-function SignIn({ providers, review }: { providers: Provider[], review: boolean }) {
+function SignIn({ providers, review, setupRequired }: { providers: Provider[], review: boolean, setupRequired?: boolean }) {
   if (!providers.length) return <AccessGate heading="Sign-in" emphasis="unavailable"
     description="Ask your Scena administrator to configure sign-in." />
 
@@ -18,6 +19,7 @@ function SignIn({ providers, review }: { providers: Provider[], review: boolean 
       variant={index === 0 ? 'primary' : 'outline'}>
       Continue with {provider.label}
     </AccessLink>)}
+    {setupRequired && <AccessLink href="/auth/bootstrap" variant="plain">Set up the administrator</AccessLink>}
   </AccessGate>
 }
 
@@ -72,13 +74,14 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
     <AccessButton onClick={() => void reloadSession()}>Try again</AccessButton>
   </AccessGate>
   if (!identity) return <AccessGate heading="Checking" emphasis="sign-in" />
-  if (!identity.session) return <SignIn providers={identity.providers} review={review} />
+  if (!identity.session) return <SignIn providers={identity.providers} review={review} setupRequired={identity.setupRequired} />
 
   const { session } = identity
   const account = {
     session, onSignOut: () => void logout(), signOutError,
     onSessionEnded: sessionEnded,
   }
+  if (location.pathname === "/administration") return <Administration account={account} />
   if (board) return <HostedResource key={session.user.id} account={account} board={board} />
   if (!review) return <CatalogApp key={session.user.id} account={account} />
   return <HostedResource key={session.user.id} account={account} />
