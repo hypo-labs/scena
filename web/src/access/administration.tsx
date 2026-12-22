@@ -3,15 +3,10 @@ import { ArrowLeft, Copy, UserPlus } from 'lucide-react'
 import { CatalogHeader } from '../ui/review-theme'
 import { ReviewButton } from '../ui/review-controls'
 import { Person } from './access-person'
-import { hostedWrite, HostedError } from './hosted-api'
-import type { Person as Identity, Provider } from './hosted-api'
+import { hostedWrite, HostedError, invitationUrl, loadAdministration } from './hosted-api'
+import type { AdmissionOverview as Overview, AdmissionPolicy as Policy } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 import './administration.css'
-
-type Member = Identity & { admin: boolean, disabled: boolean, issuer: string, admission_source: string }
-type Invitation = { id: string, email: string, provider: string, expires_at: number, used_at: number | null, revoked_at: number | null }
-type Policy = { mode: 'invite' | 'domain' | 'open', domain: string | null }
-type Overview = { people: Member[], invitations: Invitation[], providers: Provider[], policy: Policy, google_workspace: boolean }
 
 export function Administration({ account }: { account: HostedAccount }) {
   const { session } = account
@@ -29,9 +24,7 @@ export function Administration({ account }: { account: HostedAccount }) {
   const [confirmPolicy, setConfirmPolicy] = useState(false)
 
   const load = useCallback(async () => {
-    const response = await fetch('/api/administration', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
-    if (!response.ok) throw new HostedError(response.status)
-    const overview: Overview = await response.json()
+    const overview = await loadAdministration()
     setData(overview)
     setMode(overview.policy.mode)
     setDomain(overview.policy.domain || '')
@@ -62,8 +55,7 @@ export function Administration({ account }: { account: HostedAccount }) {
       const response = await hostedWrite('/api/administration' + path, session, payload)
       if (!response.ok) throw new HostedError(response.status)
       if (receiveLink) {
-        const result = await response.json()
-        setLink(result.url)
+        setLink(await invitationUrl(response))
         setCopied(false)
         setEmail('')
       }
