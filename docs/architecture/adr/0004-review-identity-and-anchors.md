@@ -12,7 +12,7 @@ Persist separate artifact, review, and thread identities. Scope thread reads and
 
 Support element picking and native text ranges. Reuse authored anchor IDs while they identify the same thing and retire them on removal. For unmarked elements, match a locator with context. For text, use a quote with surrounding text and a containing element. Reattach automatically only when the evidence supports one match. Keep a thread visible and explain ambiguous, missing, and temporarily unavailable targets.
 
-Capture evidence when the reviewer confirms a selection. If an embedded font prevents verification, retain the bounded quote from the visible selection as incomplete evidence. Its attachment remains unconfirmed.
+Capture evidence when the reviewer confirms a selection. Some stylesheets and embedded fonts prevent automatic matching. If the bridge can verify the selected text is visible, retain its bounded quote as incomplete evidence. Its attachment remains unconfirmed.
 
 ## Consequences
 

@@ -1349,8 +1349,183 @@ test('places a pin on the exposed part of an authored target', async ({ page }) 
   }
 })
 
-test('comments on partial selections and changes the target without losing the draft', async ({ page }) => {
-  const review = openReview(fixture.replace('</nav>', '</nav><div id="passages">' +
+for (const { name, html, selector, quote } of [
+  {
+    name: 'an unused CSS variable',
+    html: fixture.replace('</style>', ':root { --unused: 1; }</style>'),
+    selector: '#replication',
+    quote: 'Replicate traffic',
+  },
+  {
+    name: 'unrelated letter spacing',
+    html: fixture.replace('</style>', 'nav { letter-spacing: 1px; }</style>'),
+    selector: '#replication',
+    quote: 'Replicate traffic',
+  },
+  {
+    name: 'an unrelated embedded font',
+    html: fixture.replace('</style>', '@font-face { font-family: Custom; src: url(data:font/woff2;base64,' +
+      readFileSync(new URL('../../.agents/skills/scena/assets/taste/instrument-sans.woff2', import.meta.url)).toString('base64') +
+      '); } h1 { font-family: Custom; }</style>'),
+    selector: '#replication',
+    quote: 'Replicate traffic',
+  },
+  {
+    name: 'the document starter',
+    html: readFileSync(new URL('../../.agents/skills/scena/assets/document/index.html', import.meta.url), 'utf8'),
+    selector: 'header p',
+    quote: 'Start with 5% of live traffic',
+  },
+  {
+    name: 'the interactive starter',
+    html: readFileSync(new URL('../../.agents/skills/scena/assets/interactive/index.html', import.meta.url), 'utf8'),
+    selector: 'header p',
+    quote: 'Rehearse the rollout',
+  },
+  {
+    name: 'a document starter table cell',
+    html: readFileSync(new URL('../../.agents/skills/scena/assets/document/index.html', import.meta.url), 'utf8'),
+    selector: 'tbody tr:first-child td:last-child',
+    quote: 'Observe both metrics',
+  },
+  {
+    name: 'the interactive starter active step',
+    html: readFileSync(new URL('../../.agents/skills/scena/assets/interactive/index.html', import.meta.url), 'utf8'),
+    selector: 'li[aria-current]',
+    quote: 'Canary · 5%',
+  },
+]) {
+  test(`posts and reloads a native selection in ${name}`, async ({ page }) => {
+    const review = openReview(html)
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.locator('iframe[title="Artifact preview"]')
+      const passage = frame.contentFrame().locator(selector)
+      await passage.evaluate(() => document.fonts.ready.then(() => {}))
+      const bounds = (await frame.boundingBox())!
+      const points = await passage.evaluate((element, quote) => {
+        const node = element.firstChild!
+        const offset = node.textContent!.indexOf(quote)
+        if (offset < 0) throw Error('Quote is missing from the passage')
+        const point = (index: number) => {
+          const range = document.createRange()
+          range.setStart(node, index)
+          range.collapse(true)
+          const rect = range.getBoundingClientRect()
+          return [rect.x, rect.y + rect.height / 2] as const
+        }
+        return [point(offset), point(offset + quote.length)] as const
+      }, quote)
+      await page.mouse.move(bounds.x + points[0][0], bounds.y + points[0][1])
+      await page.mouse.down()
+      await page.mouse.move(bounds.x + points[1][0], bounds.y + points[1][1], { steps: 10 })
+      await page.mouse.up()
+      await expect.poll(() => passage.evaluate(() => window.getSelection()?.toString())).toBe(quote)
+      await page.getByRole('button', { name: 'Comment on selected text', exact: true }).click()
+      await expect(page.getByText(quote, { exact: true })).toBeVisible()
+      await expect(page.locator('[data-scena-outline]')).toHaveCount(1)
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check this statement.')
+      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+      await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+      await page.reload()
+      await openOnlyThread(page)
+      await expect(page.getByRole('heading', { name: `Thread #1: ${quote}` })).toBeVisible()
+      await expect(page.getByText('Check this statement.', { exact: true })).toBeVisible()
+      await expect(page.getByRole('status').filter({ hasText: 'Location unconfirmed' })).toBeVisible()
+      await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
+    } finally {
+      review.dispose()
+    }
+  })
+}
+
+test('rejects private and occluded text in the native selection fallback', async ({ page }) => {
+  const review = openReview(fixture.replace('</style>', ':root { --unused: 1; }</style>')
+    .replace('Replicate traffic', 'Replicate <span aria-hidden="true">private</span> traffic'))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const passage = page.frameLocator('iframe[title="Artifact preview"]').locator('#replication')
+    const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
+    const invalid = page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })
+    const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+    await passage.evaluate(node => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      window.getSelection()?.addRange(range)
+    })
+    await action.click()
+    await expect(invalid).toBeVisible()
+    await expect(field).toHaveCount(0)
+
+    await passage.evaluate(node => {
+      const range = document.createRange()
+      range.setStart(node.firstChild!, 0)
+      range.setEnd(node.firstChild!, 9)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      const rect = range.getBoundingClientRect()
+      const cover = document.createElement('div')
+      cover.id = 'partial-cover'
+      Object.assign(cover.style, {
+        position: 'fixed', left: rect.left + rect.width * .2 + 'px',
+        top: rect.top + rect.height * .25 + 'px', width: '5px', height: '3px',
+        backgroundColor: '#000', pointerEvents: 'none',
+      })
+      document.body.append(cover)
+    })
+    await action.click()
+    await expect(invalid).toBeVisible()
+    await expect(field).toHaveCount(0)
+    await page.frameLocator('iframe[title="Artifact preview"]').locator('#partial-cover').evaluate(node => node.remove())
+    await action.click()
+    await expect(page.getByText('Replicate', { exact: true })).toBeVisible()
+    await expect(field).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
+test('rejects an underline that can cover text outside its range', async ({ page }) => {
+  const review = openReview(fixture.replace('</style>', ':root { --unused: 1; }</style>'))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const passage = page.frameLocator('iframe[title="Artifact preview"]').locator('#replication')
+    const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
+    await passage.evaluate(node => {
+      const range = document.createRange()
+      range.setStart(node.firstChild!, 0)
+      range.setEnd(node.firstChild!, 17)
+      window.getSelection()?.addRange(range)
+      const rect = range.getBoundingClientRect()
+      const cover = document.createElement('a')
+      cover.id = 'underline-cover'
+      cover.href = '#'
+      cover.textContent = 'MMMMM'
+      Object.assign(cover.style, {
+        position: 'fixed', left: rect.left + 'px', top: rect.top - 220 + 'px',
+        font: '80px Arial', color: 'black', textUnderlineOffset: '150px', pointerEvents: 'none',
+      })
+      document.body.append(cover)
+    })
+    await action.click()
+    await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+    await page.frameLocator('iframe[title="Artifact preview"]').locator('#underline-cover').evaluate(node => node.remove())
+    await action.click()
+    await expect(page.getByText('Replicate traffic', { exact: true })).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
+for (const fallback of [false, true]) {
+test(`comments on partial selections and changes the target without losing the draft${fallback ? ' with CSS variables' : ''}`, async ({ page }) => {
+  const html = fallback ? fixture.replace('</style>', ':root { --unused: 1; }</style>') : fixture
+  const review = openReview(html.replace('</nav>', '</nav><div id="passages">' +
     '<p id="first">relatório holds <strong>the key</strong>.</p><p id="second">Read the next line.</p></div>'))
   try {
     await page.goto(review.launcher)
@@ -1463,6 +1638,7 @@ test('comments on partial selections and changes the target without losing the d
     review.dispose()
   }
 })
+}
 
 test('captures the exact selection when the browser collapses it while moving focus to Comment', async ({ page }) => {
   const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Check the relatório before posting.</p>'))
