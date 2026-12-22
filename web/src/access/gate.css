@@ -87,6 +87,7 @@
 
   .access-gate-description {
     max-width: 36ch;
+    overflow-wrap: anywhere;
     margin: 15px auto 28px;
     color: var(--access-muted);
     font-size: 1.0625rem;

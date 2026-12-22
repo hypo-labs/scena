@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { withBoard } from './canvas-fixture'
 
-const name = 'North Studio <&> ' + 'LongName'.repeat(7)
+const name = 'North<&>' + 'LongName'.repeat(9)
 const colors = { light: { action: '#164778', onAction: '#ffffff' }, dark: { action: '#a4d6ff', onAction: '#102135' } }
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQv8BD/kD/YURmXYAAAAASUVORK5CYII=', 'base64')
 const html = '<!doctype html><style>body{background:#44aa66;color:#181818}</style><h1>Authored colors</h1>'
@@ -91,6 +91,12 @@ for (const branded of [false, true]) {
         await page.screenshot({ path: info.outputPath('login-phone-dark.png') })
         await page.setViewportSize({ width: 1280, height: 820 })
         await page.screenshot({ path: info.outputPath('login-desktop-dark.png') })
+        await page.route(origin + '/api/auth/session', route => route.fulfill({ json: { authenticated: false, providers: [] } }))
+        await page.setViewportSize({ width: 320, height: 720 })
+        await page.reload()
+        const description = page.getByText('Ask your ' + label + ' administrator to configure sign-in.')
+        await expect(description).toBeVisible()
+        expect(await description.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
       }, branded ? config : undefined)
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -98,14 +104,14 @@ for (const branded of [false, true]) {
   })
 }
 
-test('catalog errors use the validated brand text color', async ({ page, request }) => {
+test('catalog errors and selected frame titles stay legible', async ({ page, request }) => {
   const dir = mkdtempSync(join(tmpdir(), 'scena-brand-'))
   const config = join(dir, 'brand.json')
   writeFileSync(config, JSON.stringify({ version: 1, default: {
     name, ...colors, light: { action: '#757575', onAction: '#000000' },
   } }))
   try {
-    await withBoard(request, async origin => {
+    await withBoard(request, async (origin, board) => {
       await page.emulateMedia({ colorScheme: 'light' })
       await page.route(origin + '/api/reviews', route => route.fulfill({ status: 503 }))
       await page.route(origin + '/api/publish', route => route.fulfill({ status: 400, body: 'Publish rejected' }))
@@ -117,9 +123,15 @@ test('catalog errors use the validated brand text color', async ({ page, request
       await expect(publishError).toBeVisible()
       for (const error of [listError, publishError]) {
         // This accepted action color has less than 4.5:1 contrast on paper.
-        // The derived text color must have the stronger contrast.
-        await expect(error).toHaveCSS('color', 'rgb(91, 91, 91)')
+        // Errors keep the same rust color for every brand.
+        await expect(error).toHaveCSS('color', 'rgb(174, 66, 30)')
       }
+      expect((await request.post(origin + '/api/boards/' + board.id, { data: {
+        version: board.version, put: [{ id: 'start', kind: 'frame', text: 'Opening', x: 0, y: 0, w: 640, h: 360 }],
+      } })).ok()).toBe(true)
+      await page.goto(origin + '/boards/' + board.id)
+      await page.locator('button.canvas-frame-title').click()
+      await expect(page.locator('.canvas-frame[data-selected] .canvas-frame-title')).toHaveCSS('color', 'rgb(91, 91, 91)')
     }, config)
   } finally {
     rmSync(dir, { recursive: true, force: true })

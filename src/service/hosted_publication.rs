@@ -135,7 +135,17 @@ async fn public_page(
         .await?
         .ok_or(StoreError::NotFound)?;
     let title = escape_title(&title);
-    let page_title = crate::brand::instance().map_or_else(
+    let brand = crate::brand::instance();
+    let icon = brand
+        .map(|b| format!(r#"<link rel="icon" href="{}">"#, b.favicon()))
+        .unwrap_or_default();
+    // Only the outer publication page needs the embedded image. Never allow a network source.
+    let images = if brand.is_some() {
+        " img-src data:;"
+    } else {
+        ""
+    };
+    let page_title = brand.map_or_else(
         || title.clone(),
         |brand| format!("{title} · {}", escape_title(brand.name())),
     );
@@ -146,7 +156,7 @@ async fn public_page(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{page_title}</title>
+<title>{page_title}</title>{icon}
 <style>
 body {{ margin: 0; height: 100dvh; }}
 iframe {{ display: block; width: 100%; height: 100%; min-height: 0; border: 0; }}
@@ -156,7 +166,7 @@ iframe {{ display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
 </body></html>"#
     );
     let policy = format!(
-        "default-src 'none'; style-src 'unsafe-inline'; frame-src {preview}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        "default-src 'none';{images} style-src 'unsafe-inline'; frame-src {preview}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     );
     Ok(([(header::CONTENT_SECURITY_POLICY, policy)], Html(page)).into_response())
 }

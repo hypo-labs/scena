@@ -5,7 +5,7 @@
 }
 
 .canvas-frame:is([data-selected], [data-draft]) { --frame-outline: var(--canvas-mark); }
-.canvas-frame[data-selected] .canvas-frame-title { color: var(--canvas-mark); }
+.canvas-frame[data-selected] .canvas-frame-title { color: var(--margin-action-text, var(--canvas-mark)); }
 
 .canvas-frame-border {
   position: absolute;
