@@ -67,7 +67,7 @@ Choose **Show on artifact** in the conversation header to set the conversation a
 
 Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. The conversation explains when Scena can only estimate the location. The thread stays available in the Inbox.
 
-When an embedded font prevents verification, Scena can keep an explicitly selected quote from visible text. The thread shows **Location unconfirmed**.
+When a stylesheet or embedded font prevents collecting complete anchor evidence, Scena keeps a verified selected quote. A unique quote at the original location can restore the pin in the same revision. After a source edit, matching also requires verified surrounding text. If the location cannot be verified, the conversation shows **Couldn't locate attachment**. The comment stays available, and reviewers with permission can choose **Replace attachment** from Thread actions.
 
 Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. The thread menu includes **Copy reference** for sharing the conversation with your agent. Scena preserves draft text when you leave a thread and return.
 

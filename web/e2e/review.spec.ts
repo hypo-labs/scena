@@ -923,7 +923,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await expect(outline).toBeInViewport()
     expect((await outline.boundingBox())?.width).toBeCloseTo((await lower.boundingBox())?.width ?? 0)
     await expect.poll(() => lower.evaluate(() => window.scrollY)).toBeGreaterThan(200)
-    await expect(page.getByRole('status').filter({ hasText: 'Location unconfirmed' })).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toHaveCount(0)
     await page.getByRole('button', { name: 'Show on artifact' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
     await expect(pin).toBeVisible()
@@ -1047,7 +1047,7 @@ test('reattaches authored targets with embedded fonts and indicates duplicate an
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Review the opening title.')
     await page.getByRole('button', { name: 'Post comment' }).click()
     const outline = page.locator('[data-scena-attachment-outline]').first()
-    const uncertainty = page.getByRole('status').filter({ hasText: 'Location unconfirmed' })
+    const uncertainty = page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })
 
     await expect(page.getByRole('button', { name: 'Threads, 1 open' })).toBeVisible()
     await page.reload()
@@ -1064,11 +1064,11 @@ test('reattaches authored targets with embedded fonts and indicates duplicate an
     await expect(preview.getByText('Duplicate target', { exact: true })).toBeVisible()
     await expect(uncertainty).toBeVisible()
     await expect(uncertainty.locator('svg.lucide-map-pin-off')).toBeVisible()
-    await expect(uncertainty.getByText('Scena could not find a reliable match for this attachment in the preview.')).toBeVisible()
+    await expect(uncertainty.getByText("Your comment is saved. Scena couldn't match the attachment to one location in the preview.", { exact: false })).toBeVisible()
     await expect(uncertainty.getByRole('button')).toHaveCount(0)
     await expect(outline).toHaveCount(0)
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(uncertainty.getByText('Scena could not find a reliable match for this attachment in the preview.')).toBeInViewport()
+    await expect(uncertainty.getByText("Your comment is saved. Scena couldn't match the attachment to one location in the preview.", { exact: false })).toBeInViewport()
   } finally {
     review.dispose()
   }
@@ -1349,8 +1349,495 @@ test('places a pin on the exposed part of an authored target', async ({ page }) 
   }
 })
 
-test('comments on partial selections and changes the target without losing the draft', async ({ page }) => {
-  const review = openReview(fixture.replace('</nav>', '</nav><div id="passages">' +
+for (const { name, html, selector, quote } of [
+  {
+    name: 'an unused CSS variable',
+    html: fixture.replace('</style>', ':root { --unused: 1; }</style>'),
+    selector: '#replication',
+    quote: 'Replicate traffic',
+  },
+  {
+    name: 'unrelated letter spacing',
+    html: fixture.replace('</style>', 'nav { letter-spacing: 1px; }</style>'),
+    selector: '#replication',
+    quote: 'Replicate traffic',
+  },
+  {
+    name: 'an unrelated embedded font',
+    html: fixture.replace('</style>', '@font-face { font-family: Custom; src: url(data:font/woff2;base64,' +
+      readFileSync(new URL('../../.agents/skills/scena/assets/taste/instrument-sans.woff2', import.meta.url)).toString('base64') +
+      '); } h1 { font-family: Custom; }</style>'),
+    selector: '#replication',
+    quote: 'Replicate traffic',
+  },
+  {
+    name: 'the document starter',
+    html: readFileSync(new URL('../../.agents/skills/scena/assets/document/index.html', import.meta.url), 'utf8'),
+    selector: 'header p',
+    quote: 'Start with 5% of live traffic',
+  },
+  {
+    name: 'the interactive starter',
+    html: readFileSync(new URL('../../.agents/skills/scena/assets/interactive/index.html', import.meta.url), 'utf8'),
+    selector: 'header p',
+    quote: 'Rehearse the rollout',
+  },
+  {
+    name: 'a document starter table cell',
+    html: readFileSync(new URL('../../.agents/skills/scena/assets/document/index.html', import.meta.url), 'utf8'),
+    selector: 'tbody tr:first-child td:last-child',
+    quote: 'Observe both metrics',
+  },
+  {
+    name: 'the interactive starter active step',
+    html: readFileSync(new URL('../../.agents/skills/scena/assets/interactive/index.html', import.meta.url), 'utf8'),
+    selector: 'li[aria-current]',
+    quote: 'Canary · 5%',
+  },
+]) {
+  test(`posts and reloads a native selection in ${name}`, async ({ page }) => {
+    const review = openReview(html)
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.locator('iframe[title="Artifact preview"]')
+      const passage = frame.contentFrame().locator(selector)
+      await passage.evaluate(() => document.fonts.ready.then(() => {}))
+      const bounds = (await frame.boundingBox())!
+      const points = await passage.evaluate((element, quote) => {
+        const node = element.firstChild!
+        const offset = node.textContent!.indexOf(quote)
+        if (offset < 0) throw Error('Quote is missing from the passage')
+        const point = (index: number) => {
+          const range = document.createRange()
+          range.setStart(node, index)
+          range.collapse(true)
+          const rect = range.getBoundingClientRect()
+          return [rect.x, rect.y + rect.height / 2] as const
+        }
+        return [point(offset), point(offset + quote.length)] as const
+      }, quote)
+      await page.mouse.move(bounds.x + points[0][0], bounds.y + points[0][1])
+      await page.mouse.down()
+      await page.mouse.move(bounds.x + points[1][0], bounds.y + points[1][1], { steps: 10 })
+      await page.mouse.up()
+      await expect.poll(() => passage.evaluate(() => window.getSelection()?.toString())).toBe(quote)
+      await page.getByRole('button', { name: 'Comment on selected text', exact: true }).click()
+      await expect(page.getByText(quote, { exact: true })).toBeVisible()
+      await expect(page.locator('[data-scena-outline]')).toHaveCount(1)
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check this statement.')
+      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+      await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+      const pin = page.getByRole('button', { name: `Thread 1: ${quote}`, exact: true })
+      await expect(pin).toBeVisible()
+      await page.reload()
+      await openOnlyThread(page)
+      await expect(page.getByRole('heading', { name: `Thread #1: ${quote}` })).toBeVisible()
+      await expect(page.getByText('Check this statement.', { exact: true })).toBeVisible()
+      await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toHaveCount(0)
+      await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
+      await expect(pin).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
+}
+
+test('recovers a legacy incomplete quote and drops its pin when runtime content becomes uncertain', async ({ page }) => {
+  const html = fixture.replace('</style>', ':root { --unused: 1; }</style>')
+  const review = openReview(html)
+  try {
+    // Simulate a target persisted by the first version of the native fallback.
+    await page.route('**/threads', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      const data = route.request().postDataJSON()
+      await route.continue({ postData: JSON.stringify({ ...data,
+        target: { ...data.target, before: '', after: '' } }) })
+    })
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe[title="Artifact preview"]')
+    const passage = frame.locator('#replication')
+    const quote = 'Replicate traffic'
+    await passage.evaluate((element, quote) => {
+      window.getSelection()?.setBaseAndExtent(element.firstChild!, 0, element.firstChild!, quote.length)
+    }, quote)
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Legacy quote.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    const pin = page.getByRole('button', { name: `Thread 1: ${quote}`, exact: true })
+    await expect(pin).toBeVisible()
+    const saved = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    expect(saved.threads[0].current_target).toMatchObject({ quote, incomplete: true, before: '', after: '' })
+    await page.unroute('**/threads')
+    await page.reload()
+    await openOnlyThread(page)
+    const outline = page.locator('[data-scena-attachment-outline]').first()
+    const unavailable = page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })
+    await expect(outline).toBeVisible()
+    const reference = saved.review + '/' + saved.threads[0].thread
+    await expect.poll(() => JSON.parse(review.cli('threads', 'show', reference, '--json')).current_target_status).toBe('attached')
+
+    await passage.evaluate(node => {
+      const duplicate = node.cloneNode(true) as HTMLElement
+      duplicate.id = 'duplicate'
+      duplicate.hidden = true
+      node.after(duplicate)
+    })
+    await expect(pin).toHaveCount(0)
+    await expect(unavailable).toBeVisible()
+    await expect(outline).toHaveCount(0)
+    await frame.locator('#duplicate').evaluate(node => node.remove())
+    await expect(outline).toBeVisible()
+
+    await passage.evaluate(node => (node as HTMLElement).hidden = true)
+    await expect(page.getByText('Target hidden', { exact: true })).toBeVisible()
+    await expect(outline).toHaveCount(0)
+    await passage.evaluate(node => (node as HTMLElement).hidden = false)
+    await expect(outline).toBeVisible()
+
+    await passage.evaluate(node => {
+      const range = document.createRange()
+      range.setStart(node.firstChild!, 0)
+      range.setEnd(node.firstChild!, 17)
+      const rect = range.getBoundingClientRect()
+      const cover = document.createElement('div')
+      cover.id = 'runtime-cover'
+      Object.assign(cover.style, { position: 'fixed', left: rect.left + 3 + 'px',
+        top: rect.top + 2 + 'px', width: '5px', height: '3px', backgroundColor: 'black', pointerEvents: 'none' })
+      document.body.append(cover)
+    })
+    await expect(outline).toHaveCount(0)
+    await expect(unavailable).toBeVisible()
+    await frame.locator('#runtime-cover').evaluate(node => node.remove())
+    await expect(outline).toBeVisible()
+
+    await passage.evaluate(node => node.textContent = 'Changed traffic to the new service.')
+    await expect(unavailable).toBeVisible()
+    await expect(pin).toHaveCount(0)
+    await passage.evaluate(node => node.textContent = 'Replicate traffic to the new service.')
+    await expect(outline).toBeVisible()
+
+    writeFileSync(review.source, html.replace('<h1>Service migration</h1>', '<h1>Service migration revised</h1>'))
+    await expect(frame.getByRole('heading', { name: 'Service migration revised' })).toBeVisible()
+    await expect(unavailable).toBeVisible()
+    await expect(outline).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('checks outer context from a previously incomplete automatic range', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.route('**/threads', async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      const data = route.request().postDataJSON()
+      await route.continue({ postData: JSON.stringify({ ...data,
+        target: { ...data.target, incomplete: true } }) })
+    })
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe[title="Artifact preview"]')
+    await frame.locator('#replication').evaluate(node =>
+      window.getSelection()?.setBaseAndExtent(node.firstChild!, 0, node.firstChild!, 17))
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Legacy outer context.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    const pin = page.getByRole('button', { name: 'Thread 1: Replicate traffic', exact: true })
+    await expect(pin).toBeVisible()
+    const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    expect(snapshot.threads[0].current_target).toMatchObject({ incomplete: true, context: {
+      before: 'Service migration 1. Replicate 2. Cut over', after: ''
+    } })
+    await openOnlyThread(page)
+    await expect(page.locator('[data-scena-attachment-outline]').first()).toBeVisible()
+    writeFileSync(review.source, fixture.replace('<h1>Service migration</h1>', '<h1>Service migration revised</h1>'))
+    await expect(frame.getByRole('heading', { name: 'Service migration revised' })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toBeVisible()
+    await expect(pin).toHaveCount(0)
+    await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('uses verified quote context to disambiguate an attachment after a source revision', async ({ page }) => {
+  const original = '<section id="replication">Replicate traffic to the new service.</section>'
+  const duplicate = '<section id="duplicate">Replicate traffic for another service.</section>'
+  const html = fixture.replace('</style>', ':root { --unused: 1; }</style>').replace(original, original + duplicate)
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe[title="Artifact preview"]')
+    const passage = frame.locator('#replication')
+    await passage.evaluate(node => window.getSelection()?.setBaseAndExtent(node.firstChild!, 0, node.firstChild!, 17))
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Contextual quote.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    const pin = page.getByRole('button', { name: 'Thread 1: Replicate traffic', exact: true })
+    await expect(pin).toBeVisible()
+    const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    expect(snapshot.threads[0].current_target).toMatchObject({ incomplete: true, after: 'to the new service.' })
+    await openOnlyThread(page)
+    const outline = page.locator('[data-scena-attachment-outline]').first()
+    const unavailable = page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })
+    await expect(outline).toBeVisible()
+
+    writeFileSync(review.source, html.replace(original + duplicate, duplicate + original))
+    await expect.poll(() => passage.evaluate(node => node.previousElementSibling?.id)).toBe('duplicate')
+    await expect(outline).toBeVisible()
+    await expect.poll(async () => Math.abs((await outline.boundingBox())!.y - (await passage.boundingBox())!.y)).toBeLessThan(8)
+    await expect(unavailable).toHaveCount(0)
+    expect(JSON.parse(review.cli('threads', 'show', snapshot.review + '/' + snapshot.threads[0].thread, '--json')).current_target_status).toBe('attached')
+    await page.getByRole('button', { name: 'Show on artifact' }).click()
+    await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toBeVisible()
+    await expect(page.locator('[data-scena-outline]')).toBeVisible()
+    await frame.locator('#duplicate').evaluate(node => node.textContent = 'Replicate traffic to the new service.')
+    await expect(pin).toHaveCount(0)
+    await expect(page.locator('[data-scena-outline]')).toHaveCount(0)
+    await expect(unavailable).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Back to thread' }).click()
+    await expect(unavailable).toBeVisible()
+    await expect(unavailable.getByText(/Choose Replace attachment/)).toBeVisible()
+    await frame.locator('#duplicate').evaluate(node => node.textContent = 'Replicate traffic for another service.')
+    await expect(outline).toBeVisible()
+    await passage.evaluate(node => node.textContent = 'Changed traffic to the new service.')
+    await expect(unavailable).toBeVisible()
+    await expect(outline).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('reveals an incomplete quote in a nested scrollport without scrolling during measurement', async ({ page }) => {
+  const html = fixture.replace('</style>', ':root { --unused: 1; }</style>').replace('</body>',
+    '<div id="scrollport" style="height:140px;overflow:auto;margin-top:800px">' +
+    '<div style="height:500px"></div><p id="lower">Check the lower target.</p>' +
+    '<div style="height:100px"></div></div></body>')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe[title="Artifact preview"]')
+    const lower = frame.locator('#lower')
+    await lower.evaluate(node => {
+      node.scrollIntoView()
+      window.getSelection()?.setBaseAndExtent(node.firstChild!, 0, node.firstChild!, 22)
+    })
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Reveal this range.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    const pin = page.getByRole('button', { name: 'Thread 1: Check the lower target', exact: true })
+    await expect(pin).toBeVisible()
+    await page.reload()
+    await prepareControls(page)
+    await lower.evaluate(node => {
+      node.parentElement!.scrollTop = 0
+      window.scrollTo(0, 0)
+    })
+    await expect(pin).toHaveCount(0)
+    expect(await lower.evaluate(node => [window.scrollY, node.parentElement!.scrollTop])).toEqual([0, 0])
+    await openOnlyThread(page)
+    await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
+    await expect.poll(() => lower.evaluate(node => node.parentElement!.scrollTop)).toBeGreaterThan(300)
+    await expect.poll(() => lower.evaluate(() => window.scrollY)).toBeGreaterThan(200)
+    await expect(pin).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
+test('reveals an automatic text range directly inside a nested scrollport', async ({ page }) => {
+  const review = openReview(fixture.replace('</body>',
+    '<div id="scrollport" style="height:140px;overflow:auto;margin-top:800px">' +
+    '<div style="height:500px"></div>Check the lower target.' +
+    '<div style="height:100px"></div></div></body>'))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const port = page.frameLocator('iframe[title="Artifact preview"]').locator('#scrollport')
+    await port.evaluate(node => {
+      node.scrollIntoView()
+      node.scrollTop = 500
+      const text = node.childNodes[1]!
+      window.getSelection()?.setBaseAndExtent(text, 0, text, 22)
+    })
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Direct scroll range.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    const pin = page.getByRole('button', { name: 'Thread 1: Check the lower target', exact: true })
+    await expect(pin).toBeVisible()
+    const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    expect(snapshot.threads[0].current_target.incomplete).toBeUndefined()
+    await page.reload()
+    await prepareControls(page)
+    await port.evaluate(node => { node.scrollTop = 0; window.scrollTo(0, 0) })
+    await expect(pin).toHaveCount(0)
+    expect(await port.evaluate(node => [window.scrollY, node.scrollTop])).toEqual([0, 0])
+    await openOnlyThread(page)
+    await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
+    await expect.poll(() => port.evaluate(node => node.scrollTop)).toBeGreaterThan(300)
+    await expect(pin).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
+test('restores a fallback multi-node quote without exporting adjacent private context', async ({ page }) => {
+  const html = fixture.replace('</style>', ':root { --unused: 1; }</style>')
+    .replace('</nav>', '</nav><div id="passages"><p id="first">relatório holds <strong>the key</strong>.</p>' +
+      '<p id="second">Read the next line.<span aria-hidden="true">Private text.</span></p></div>')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const frame = page.frameLocator('iframe[title="Artifact preview"]')
+    await frame.locator('#passages').evaluate(node => {
+      const first = node.querySelector('#first')!.firstChild!
+      const second = node.querySelector('#second')!.firstChild!
+      window.getSelection()?.setBaseAndExtent(second, 4, first, 2)
+    })
+    const quote = 'latório holds the key.\n\nRead'
+    await expect.poll(() => frame.locator('#passages').evaluate(() => window.getSelection()?.toString())).toBe(quote)
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Multi-node selection.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    const pin = page.getByRole('button', { name: 'Thread 1: latório holds the key. Read', exact: true })
+    await expect(pin).toBeVisible()
+    const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    expect(snapshot.threads[0].current_target).toMatchObject({ quote, before: 're', after: '', incomplete: true })
+    expect(JSON.stringify(snapshot.threads[0])).not.toContain('Private text.')
+    await page.reload()
+    await openOnlyThread(page)
+    await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(2)
+    await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('reattaches a native fallback quote selected at element boundaries', async ({ page }) => {
+  const html = fixture.replace('</style>', ':root { --unused: 1; }</style>')
+    .replace('</nav>', '</nav><div id="wrapper"><p id="whole">Whole selected paragraph.</p></div>')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const paragraph = page.frameLocator('iframe[title="Artifact preview"]').locator('#whole')
+    await paragraph.evaluate(node => {
+      const range = document.createRange()
+      range.selectNode(node)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+    })
+    await page.getByRole('button', { name: 'Comment on selected text' }).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Whole paragraph.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Thread 1: Whole selected paragraph.', exact: true })).toBeVisible()
+    await page.reload()
+    await openOnlyThread(page)
+    await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
+    await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('rejects private and occluded text in the native selection fallback', async ({ page }) => {
+  const review = openReview(fixture.replace('</style>', ':root { --unused: 1; }</style>')
+    .replace('Replicate traffic', 'Replicate <span aria-hidden="true">private</span> traffic'))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const passage = page.frameLocator('iframe[title="Artifact preview"]').locator('#replication')
+    const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
+    const invalid = page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })
+    const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+    await passage.evaluate(node => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      window.getSelection()?.addRange(range)
+    })
+    await action.click()
+    await expect(invalid).toBeVisible()
+    await expect(field).toHaveCount(0)
+
+    // Start the cover check with a fresh notice. The previous rejection
+    // otherwise remains visible while a new capture request is pending.
+    await page.reload()
+    await prepareControls(page)
+    await expect(invalid).toHaveCount(0)
+    await passage.evaluate(node => {
+      const range = document.createRange()
+      range.setStart(node.firstChild!, 0)
+      range.setEnd(node.firstChild!, 9)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      const rect = range.getBoundingClientRect()
+      const cover = document.createElement('div')
+      cover.id = 'partial-cover'
+      Object.assign(cover.style, {
+        position: 'fixed', left: rect.left + rect.width * .2 + 'px',
+        top: rect.top + rect.height * .25 + 'px', width: '5px', height: '3px',
+        backgroundColor: '#000', pointerEvents: 'none',
+      })
+      document.body.append(cover)
+    })
+    await action.click()
+    await expect(invalid).toBeVisible()
+    await expect(field).toHaveCount(0)
+    await page.frameLocator('iframe[title="Artifact preview"]').locator('#partial-cover').evaluate(node => node.remove())
+    await action.click()
+    await expect(page.getByText('Replicate', { exact: true })).toBeVisible()
+    await expect(field).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
+test('rejects an underline that can cover text outside its range', async ({ page }) => {
+  const review = openReview(fixture.replace('</style>', ':root { --unused: 1; }</style>'))
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const passage = page.frameLocator('iframe[title="Artifact preview"]').locator('#replication')
+    const action = page.getByRole('button', { name: 'Comment on selected text', exact: true })
+    await passage.evaluate(node => {
+      const range = document.createRange()
+      range.setStart(node.firstChild!, 0)
+      range.setEnd(node.firstChild!, 17)
+      window.getSelection()?.addRange(range)
+      const rect = range.getBoundingClientRect()
+      const cover = document.createElement('a')
+      cover.id = 'underline-cover'
+      cover.href = '#'
+      cover.textContent = 'MMMMM'
+      Object.assign(cover.style, {
+        position: 'fixed', left: rect.left + 'px', top: rect.top - 220 + 'px',
+        font: '80px Arial', color: 'black', textUnderlineOffset: '150px', pointerEvents: 'none',
+      })
+      document.body.append(cover)
+    })
+    await action.click()
+    await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+    await page.frameLocator('iframe[title="Artifact preview"]').locator('#underline-cover').evaluate(node => node.remove())
+    await action.click()
+    await expect(page.getByText('Replicate traffic', { exact: true })).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
+for (const fallback of [false, true]) {
+test(`comments on partial selections and changes the target without losing the draft${fallback ? ' with CSS variables' : ''}`, async ({ page }) => {
+  const html = fallback ? fixture.replace('</style>', ':root { --unused: 1; }</style>') : fixture
+  const review = openReview(html.replace('</nav>', '</nav><div id="passages">' +
     '<p id="first">relatório holds <strong>the key</strong>.</p><p id="second">Read the next line.</p></div>'))
   try {
     await page.goto(review.launcher)
@@ -1463,6 +1950,7 @@ test('comments on partial selections and changes the target without losing the d
     review.dispose()
   }
 })
+}
 
 test('captures the exact selection when the browser collapses it while moving focus to Comment', async ({ page }) => {
   const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Check the relatório before posting.</p>'))
@@ -1586,8 +2074,8 @@ test('keeps an explicit Paper quote as incomplete evidence through a source revi
     await page.getByRole('button', { name: 'Post comment', exact: true }).click()
     await openOnlyThread(page)
     await expect(page.getByRole('heading', { name: 'Thread #1: closed' })).toBeVisible()
-    await expect(page.getByRole('status').filter({ hasText: 'Location unconfirmed' })).toBeVisible()
-    await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toHaveCount(0)
+    await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
   } finally {
     review.dispose()
   }

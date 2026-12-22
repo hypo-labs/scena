@@ -172,9 +172,11 @@
   }
   // Text capture supports flat, opaque HTML paint with solid backgrounds.
   // Inspect navigation can still use layout for targets outside this subset.
-  function supportedPaint(css, allowCustomFonts = false) {
-    return ['inline', 'block', 'inline-block', 'flow-root', 'contents', 'flex', 'inline-flex',
-      'grid', 'inline-grid', 'list-item'].includes(css.display) &&
+  function supportedPaint(css, allowCustomFonts = false, allowTable = false) {
+    const tableDisplay = allowTable && ['table', 'inline-table', 'table-row', 'table-cell',
+      'table-caption', 'table-row-group', 'table-header-group', 'table-footer-group'].includes(css.display)
+    return (tableDisplay || ['inline', 'block', 'inline-block', 'flow-root', 'contents', 'flex', 'inline-flex',
+      'grid', 'inline-grid', 'list-item'].includes(css.display)) &&
       css.transform === 'none' && css.translate === 'none' && css.scale === 'none' &&
       css.rotate === 'none' && css.perspective === 'none' && css.transformStyle === 'flat' &&
       css.backfaceVisibility === 'visible' && css.zoom === '1' &&
@@ -191,7 +193,7 @@
   }
   // A range does not identify the glyphs painted by a first-line or first-letter rule.
   let lineSelectors = []
-  function clipBounds(element, reachable = false, occluder = false, projection, allowCustomFonts = false) {
+  function clipBounds(element, reachable = false, occluder = false, projection, allowCustomFonts = false, allowTable = false) {
     const root = document.scrollingElement || document.documentElement
     const width = Math.max(innerWidth, root.scrollWidth)
     let left = getComputedStyle(root).direction === 'rtl' ? innerWidth - width - scrollX : -scrollX
@@ -224,7 +226,7 @@
         }
         continue
       }
-      if (!supportedPaint(css, allowCustomFonts)) uncertain = true
+      if (!supportedPaint(css, allowCustomFonts, allowTable)) uncertain = true
       // Paint containment clips descendants even with visible overflow.
       // Omit their text until we can establish the painted containment edge.
       const paintContained = /\b(paint|content|strict)\b/.test(css.contain)
@@ -304,7 +306,7 @@
     }
     for (const fragment of fragments(element)) {
       const clip = clipBounds(fragment.host, reachable, false, projection)
-      const rect = projectedRect(fragment.rect, fragment.host, projection)
+      const rect = projectedRect(fragment.rect, fragment.range?.startContainer || fragment.host, projection)
       if (projection && clip.hitTest) continue
       if (reachable) clip.hitTest = false
       if (intersects(rect, clip)) yield { ...fragment, rect, clip }
@@ -361,10 +363,11 @@
     return null
   }
   const inkMetrics = document.createElement('canvas').getContext('2d')
-  function literalInk(css, rect) {
-    // For a single ASCII word, matching advance and font metrics locate the
+  function literalInk(css, rect, explicitSelection = false) {
+    // For a short literal run, matching advance and font metrics locate the
     // baseline and ink inside its generated inline fragment.
-    const word = /^"( *[!-~]{1,64} *)"$/.exec(css.content)?.[1]
+    const pattern = explicitSelection ? /^"([ -~·]{1,64})"$/ : /^"( *[!-~]{1,64} *)"$/
+    const word = pattern.exec(css.content)?.[1]
     if (!inkMetrics || !word || word.includes('\\') || css.direction !== 'ltr' ||
         css.writingMode !== 'horizontal-tb' || !css.font) return null
     inkMetrics.font = css.font
@@ -432,14 +435,19 @@
       let boxHost = el
       while (boxHost && getComputedStyle(boxHost).display === 'contents') boxHost = boxHost.parentElement
       if (!boxHost?.checkVisibility({ opacityProperty: true })) continue
-      if (details.fontSelection && !boundedFontPaint(hostStyle)) return null
+      if (details.explicitSelection && !boundedSelectionPaint(hostStyle, details.selectionStyles)) return null
+      // A custom underline can extend beyond the range rect. Bound it for a
+      // normal text-only host, and reject propagation through other elements.
+      const customUnderline = details.selectionStyles && hostStyle.textUnderlineOffset !== 'auto'
+      if (customUnderline && (el.children.length ||
+          ['::before', '::after'].some(side => !['none', 'normal'].includes(getComputedStyle(el, side).content)))) return null
       const bounds = () => projectedRect(el.getBoundingClientRect(), el, projection)
       const clip = clipBounds(el, false, true, projection)
       if (hostStyle.display.includes('list-item')) {
         const marker = getComputedStyle(el, '::marker')
         if (marker.visibility === 'visible' && marker.content !== 'none' &&
             (marker.content !== 'normal' || hostStyle.listStyleType !== 'none' || hostStyle.listStyleImage !== 'none')) {
-          if (details.fontSelection && !boundedFontPaint(marker)) return null
+          if (details.explicitSelection && !boundedSelectionPaint(marker, details.selectionStyles)) return null
           // Plain outside markers end at the item's inline start. For other
           // compositions the browser exposes no marker rectangle.
           const plain = hostStyle.listStylePosition === 'outside' && hostStyle.direction === 'ltr' &&
@@ -447,7 +455,24 @@
             (marker.content === 'normal' || /^"[A-Za-z0-9 .]+"$/.test(marker.content)) &&
             marker.fontStyle === 'normal' && marker.textShadow === 'none' && !clipBounds(el).uncertain
           if (!plain) return null
-          boxes.push({left: -Infinity, top: -Infinity, bottom: Infinity,
+          let top = -Infinity, bottom = Infinity
+          // A default bullet on a text-only list item shares the text line.
+          // Bound its possible vertical ink conservatively using that line.
+          if (details.selectionStyles && !document.fonts.size &&
+              ['disc', 'circle', 'square'].includes(hostStyle.listStyleType) && marker.content === 'normal' &&
+              marker.fontSize === hostStyle.fontSize && marker.lineHeight === hostStyle.lineHeight &&
+              ['none', 'normal'].includes(getComputedStyle(el, '::before').content) &&
+              el.childNodes.length === 1 && el.firstChild.nodeType === Node.TEXT_NODE) {
+            const range = document.createRange()
+            range.selectNodeContents(el.firstChild)
+            const rect = range.getBoundingClientRect()
+            const margin = 2 * Math.max(parseFloat(marker.fontSize), rect.height)
+            if (Number.isFinite(margin) && rect.height) {
+              top = Math.min(rect.top, bounds().top) - margin
+              bottom = Math.max(rect.bottom, bounds().bottom) + margin
+            }
+          }
+          boxes.push({left: -Infinity, top, bottom,
             right: bounds().left + el.clientLeft + parseFloat(hostStyle.paddingLeft)})
         }
       }
@@ -455,7 +480,8 @@
         const css = getComputedStyle(el, side)
         if (['none', 'normal'].includes(css.content) || css.display === 'none' ||
             css.visibility !== 'visible' || css.opacity === '0') continue
-        if (details.fontSelection && !boundedFontPaint(css)) return null
+        if (details.explicitSelection && (!boundedSelectionPaint(css, details.selectionStyles) ||
+            (details.selectionStyles && css.textUnderlineOffset && css.textUnderlineOffset !== 'auto'))) return null
         if (projection && ['fixed', 'sticky'].includes(css.position)) return null
         if (css.display.includes('list-item') || css.boxShadow !== 'none') return null
         if (css.content !== '""' && clip.transformed) return null
@@ -463,7 +489,7 @@
           const rect = pseudoRect(el, side, details)
           if (!rect) return null
           boxes.push({host: el, side, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom})
-          const ink = literalInk(css, rect) || counterInk(css, rect)
+          const ink = literalInk(css, rect, details.selectionStyles) || counterInk(css, rect)
           if (!ink) return null
           boxes.push({ host: el, side, ...ink, line: rect,
             fringe: Math.max(rect.left - ink.left, ink.right - rect.right) < 1,
@@ -558,13 +584,13 @@
         const fragments = range.getClientRects()
         // In the explicit font fallback, a short slanted word can be measured
         // as one run. Its ink bounds still serve only as possible cover.
-        const slantedWord = details.fontSelection && fragments.length === 1 && hostStyle.font &&
+        const slantedWord = details.explicitSelection && fragments.length === 1 && hostStyle.font &&
           child.length <= 128 && /^\S+$/u.test(child.data)
         if (fragments.length > 4096 || (fragments.length && hostStyle.fontStyle !== 'normal' && !slantedWord)) return null
         if (!fragments.length || hiddenBack) continue
         // Directional controls can reorder adjacent text across inline nodes.
         if (/\p{Bidi_Control}/u.test(child.data)) return null
-        if (hostStyle.webkitTextFillColor === 'rgba(0, 0, 0, 0)' &&
+        if (!customUnderline && hostStyle.webkitTextFillColor === 'rgba(0, 0, 0, 0)' &&
             hostStyle.textShadow === 'none' && hostStyle.webkitTextStrokeWidth === '0px') continue
         // Range rectangles use viewport units. Local ink bearings cannot
         // extend those bounds reliably through a transformed ancestor.
@@ -596,11 +622,13 @@
         const fringe = Math.max(leftInk, rightInk) < 1
         const inline = fringe && inlineContainer(el)
         for (const fragment of fragments) {
-          const r = projectedRect(fragment, el, projection)
+          const r = projectedRect(fragment, child, projection)
           addFragment(child, { left: r.left - leftInk, right: r.right + rightInk,
             top: r.top, bottom: r.bottom }, clip, { fringe, inline, advanceLeft: r.left, advanceRight: r.right })
           if (topInk || bottomInk) addFragment(child, { left: r.left, right: r.right,
             top: r.top - topInk, bottom: r.bottom + bottomInk }, clip, { verticalInk: true })
+          if (customUnderline) addFragment(child, { left: r.left, right: r.right,
+            top: r.top, bottom: r.bottom + 2 * parseFloat(hostStyle.fontSize) }, clip)
           if (boxes.length > 4096) return null
         }
       }
@@ -721,7 +749,7 @@
           const range = document.createRange()
           range.setStart(node, start)
           range.setEnd(node, end)
-          const rects = Array.from(range.getClientRects(), rect => projectedRect(rect, parent, projection))
+          const rects = Array.from(range.getClientRects(), rect => projectedRect(rect, node, projection))
             .filter(r => r.width && r.height)
           if (rects.some(r => intersects(r, clip))) {
             remaining -= count
@@ -767,7 +795,7 @@
                 range.setStart(node, start)
                 start += char.length
                 range.setEnd(node, start)
-                const glyph = Array.from(range.getClientRects(), rect => projectedRect(rect, parent, projection))
+                const glyph = Array.from(range.getClientRects(), rect => projectedRect(rect, node, projection))
                   .filter(r => r.width && r.height)
                 if (glyph.length && glyph.every(r => contained(r) && contrasts(r))) visible += char
                 else {
@@ -1037,23 +1065,41 @@
     // Opacity affects its subtree but cannot extend paint beyond its bounds.
     return css.filter === 'none' || /^opacity\([\d.]+%?\)$/.test(css.filter)
   }
-  function boundedFontPaint(css) {
+  function boundedSelectionPaint(css, selectionStyles = false) {
+    const offset = css.textUnderlineOffset
     return boundedFilter(css) && css.outlineStyle === 'none' && css.textShadow === 'none' &&
       css.webkitTextStrokeWidth === '0px' && css.webkitBoxReflect === 'none' &&
-      /^0(?:px)?(?: 0(?:px)?){0,3}$/.test(css.borderImageOutset)
+      /^0(?:px)?(?: 0(?:px)?){0,3}$/.test(css.borderImageOutset) &&
+      (!selectionStyles || (
+        (!offset || offset === 'auto' || (css.position === 'static' && css.writingMode === 'horizontal-tb' &&
+          /^\d+(?:\.\d+)?px$/.test(offset) && parseFloat(offset) <= parseFloat(css.fontSize) / 4 &&
+          css.textDecorationThickness === 'auto')) &&
+        (!css.letterSpacing || css.letterSpacing === 'normal' || /^\d+(?:\.\d+)?px$/.test(css.letterSpacing))))
   }
-  function supportedScene() {
+  // These declarations are compatible with the bounded native-range check.
+  // Keep automatic evidence on its existing, narrower stylesheet subset.
+  declarations.cssText = `
+    margin-block:0; margin-inline:0; padding-block:0; padding-inline:0;
+    border:0 solid black; border-block:0 solid black; border-inline:0 solid black;
+    border-collapse:collapse; text-align:start; vertical-align:top;
+    text-underline-offset:auto; letter-spacing:normal; outline:0 solid black; outline-offset:0;
+    break-after:auto; break-before:auto; break-inside:auto;
+    list-style:none; accent-color:auto; cursor:auto; transition:none
+  `
+  const selectionProperties = new Set(declarations)
+  function supportedScene(explicitSelection = false) {
     if (uncertainComposition || document.getAnimations().length) return false
     lineSelectors = []
     let budget = 8192
     const supported = style => {
       for (const property of style) {
-        if (--budget < 0 || !supportedProperties.has(property)) return false
+        if (--budget < 0 || (!supportedProperties.has(property) &&
+            !(explicitSelection && (property.startsWith('--') || selectionProperties.has(property))))) return false
       }
       return true
     }
     // Font faces can substitute unrelated or empty glyphs for source characters.
-    if (document.fonts.size || document.adoptedStyleSheets.length ||
+    if ((!explicitSelection && document.fonts.size) || document.adoptedStyleSheets.length ||
         CSS.highlights?.size) return false
     function supportedRules(rules, depth = 0) {
       if (depth > 16) return false
@@ -1065,6 +1111,7 @@
           continue
         }
         if (typeof CSSLayerStatementRule !== 'undefined' && rule instanceof CSSLayerStatementRule) continue
+        if (explicitSelection && rule instanceof CSSFontFaceRule) continue
         if (!(rule instanceof CSSStyleRule) || rule.cssRules.length ||
             /::(?!before\b|after\b|marker\b|first-line\b|first-letter\b)/i.test(rule.selectorText) ||
             !supported(rule.style)) return false
@@ -1185,7 +1232,7 @@
   function rangeEvidence(range, literal) {
     const el = rangeContainer(range)
     if (!el || !el.isConnected || el.closest(nonPublicText)) return null
-    if (!prepareCapture()) return fontSelectionEvidence(el, range, literal)
+    if (!prepareCapture()) return explicitSelectionEvidence(el, range, literal)
     const index = passageIndex(el)
     let first = -1, last = -1
     for (let i = 0; i < index.points.length; i++) {
@@ -1195,7 +1242,7 @@
       if (first < 0) first = i
       last = i
     }
-    if (first < 0 || normalizeQuote(literal) !== index.text.slice(first, last + 1).trim()) return null
+    if (first < 0 || normalizeQuote(literal) !== index.text.slice(first, last + 1).trim()) return explicitSelectionEvidence(el, range, literal)
     const target = passageTarget(el, index, first, last + 1)
     if (target) {
       Object.assign(target, literalExcerpt(literal, target.truncated))
@@ -1254,60 +1301,142 @@
     return new Set(Array.from(document.fonts).filter(face => face.status === 'loaded')
       .map(face => familyName(face.family)).filter(name => embedded.has(name)))
   }
-  function fontSelectionEvidence(el, range, literal) {
-    // Retain the explicit native selection for an embedded font. Resolution
-    // still treats the target as incomplete.
-    if (!document.fonts.size || uncertainComposition || document.adoptedStyleSheets.length ||
-        document.getAnimations().length || CSS.highlights?.size || literal.length > 8192) return null
-    const loaded = embeddedFontFamilies()
-    if (!loaded.size) return null
-    const identity = locator(el, 'range')
-    if (!identity) return null
-    const bounded = rect => rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
-    let usesFont = false, raw = '', fragments = 0
-    const checkedHosts = new Set()
+  function explicitSelectionScene() {
+    if (uncertainComposition || document.adoptedStyleSheets.length ||
+        document.getAnimations().length || CSS.highlights?.size) return null
+    const loaded = document.fonts.size ? embeddedFontFamilies() : new Set()
+    const supportedStyles = supportedScene(true)
+    if (!supportedStyles && !loaded.size) return null
+    const declaredFonts = new Set(Array.from(document.fonts, face => familyName(face.family)))
     readCanvasColors()
-    const covers = paintBoxes({ fontSelection: true })
-    if (!covers) return null
+    return { explicitSelection: true, selectionStyles: supportedStyles, loaded, declaredFonts }
+  }
+  function verifyExplicitRange(range, literal, scene, viewport = false, context = false) {
+    if (!scene || literal.length > 8192 || (context && !scene.selectionStyles)) return false
+    const { loaded, declaredFonts, selectionStyles: supportedStyles, projection } = scene
+    const bounded = rect => rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+    let usesEmbeddedFont = false, raw = '', fragments = 0
+    const checkedHosts = new Set()
+    const covers = paintBoxes(scene)
+    if (!covers) return false
     for (const fragment of selectedText(range)) {
-      if (!fragment) return null
+      if (!fragment) return false
       const parent = fragment.startContainer.parentElement
-      if (!parent || parent.closest(nonPublicText + ',svg,math,[inert]')) return null
+      if (!parent || parent.closest(nonPublicText + ',svg,math,[inert]')) return false
       const css = getComputedStyle(parent)
+      const families = css.fontFamily.split(',').map(familyName)
+      const embedded = loaded.has(families[0])
+      if (!embedded && families.some(name => declaredFonts.has(name))) return false
       const chunk = fragment.toString()
       raw += chunk
-      if (raw.length > 8192) return null
+      if (raw.length > 8192) return false
       if (!chunk.trim()) continue
+      // Context is automatic evidence. Keep it within the known system-font
+      // subset even when the explicitly selected quote uses an embedded font.
+      if (context && (embedded || !supportedPaint(css, false, true))) return false
       if (!textRendered(parent) || css.webkitTextSecurity !== 'none' || css.textTransform !== 'none' ||
-          css.userSelect === 'none' || /\p{Bidi_Control}/u.test(chunk)) return null
+          css.userSelect === 'none' || /\p{Bidi_Control}/u.test(chunk)) return false
       // Hit testing returns the host for its own generated paint.
       for (let host = parent; host && !checkedHosts.has(host); host = host.parentElement) {
         for (const side of ['::before', '::after']) {
           const style = getComputedStyle(host, side)
           if (!['none', 'normal'].includes(style.content) && style.display !== 'none' &&
-              style.visibility === 'visible' && style.opacity !== '0') return null
+              style.visibility === 'visible' && style.opacity !== '0' &&
+              (!supportedStyles || !plainInlineLabel(style) || !covers.some(cover => cover.host === host && cover.side === side))) return false
         }
         checkedHosts.add(host)
       }
-      const clip = clipBounds(parent, false, false, undefined, true)
-      const backdrop = contrastBounds(parent)
-      if (clip.uncertain || clip.hitTest) return null
-      const rects = Array.from(fragment.getClientRects()).filter(rect => rect.width && rect.height)
-      if (!rects.length || (fragments += rects.length) > 128) return null
+      const clip = clipBounds(parent, false, false, projection, true, supportedStyles)
+      const backdrop = contrastBounds(parent, projection)
+      if (clip.uncertain || clip.hitTest) return false
+      const rects = Array.from(fragment.getClientRects(), rect => projectedRect(rect, fragment.startContainer, projection))
+        .filter(rect => rect.width && rect.height)
+      if (!rects.length || (fragments += rects.length) > 128) return false
       for (const rect of rects) {
         const contains = box => rect.left >= box.left && rect.right <= box.right &&
           rect.top >= box.top && rect.bottom <= box.bottom
-        if (!bounded(rect) || !contains(clip) || (backdrop && !backdrop.some(contains))) return null
+        if ((viewport && !bounded(rect)) || !contains(clip) || (backdrop && !backdrop.some(contains))) return false
         if (covers.some(cover => !cover.el?.contains(fragment.startContainer) &&
             cover.left < rect.right && cover.right > rect.left &&
-            cover.top < rect.bottom && cover.bottom > rect.top)) return null
+            cover.top < rect.bottom && cover.bottom > rect.top &&
+            !(supportedStyles && adjacentInline(cover, parent, rect, rects.length === 1 ? chunk : null)))) return false
       }
-      usesFont ||= loaded.has(familyName(css.fontFamily.split(',')[0]))
+      usesEmbeddedFont ||= embedded
     }
     // Native selection may insert paragraph separators or collapse whitespace.
     // Compare the characters before letting the literal leave the preview.
-    if (!usesFont || literal.replace(/\s/gu, '') !== raw.replace(/\s/gu, '')) return null
-    return { ...identity, ...literalExcerpt(literal), before: '', after: '', incomplete: true }
+    return (supportedStyles || usesEmbeddedFont) && literal.replace(/\s/gu, '') === raw.replace(/\s/gu, '')
+  }
+  // Search the DOM without exporting unverified text. Keep hidden runs in
+  // the index so a duplicate in another runtime state cannot prove uniqueness.
+  function explicitPassageIndex(el) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: node => node.nodeType === Node.ELEMENT_NODE && node.matches('script,style,noscript,template')
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    })
+    const points = []
+    let text = '', visited = 0, chars = 0, lastBlock
+    function append(c, point) {
+      if (/\s/u.test(c)) c = ' '
+      if (c === ' ' && (!text || text.endsWith(' '))) return
+      text += c
+      points.push(point)
+    }
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (++visited > 2048) return null
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        if (node.nodeName === 'BR') append(' ')
+        continue
+      }
+      if ((chars += node.length) > 8192) return null
+      let block = node.parentElement
+      while (block !== el && ['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement
+      if (lastBlock && lastBlock !== block) append(' ')
+      for (let offset = 0; offset < node.length; offset++) append(node.data[offset], { node, offset })
+      lastBlock = block
+    }
+    return { text, points }
+  }
+  function indexedRange(index, start, end) {
+    const first = index.points[start], last = index.points[end - 1]
+    if (!first || !last) return null
+    const range = document.createRange()
+    range.setStart(first.node, first.offset)
+    range.setEnd(last.node, last.offset + 1)
+    return range
+  }
+  function surroundingRanges(index, start, end) {
+    const left = Array.from(index.text.slice(0, start).trimEnd()).slice(-256).join('').trimStart()
+    const right = Array.from(index.text.slice(end).trimStart()).slice(0, 256).join('').trimEnd()
+    const leftEnd = index.text.slice(0, start).trimEnd().length
+    const rightStart = index.text.length - index.text.slice(end).trimStart().length
+    return {
+      before: { text: left, range: left && indexedRange(index, leftEnd - left.length, leftEnd) },
+      after: { text: right, range: right && indexedRange(index, rightStart, rightStart + right.length) }
+    }
+  }
+  function verifiedSurroundings(index, start, end, scene) {
+    const surroundings = surroundingRanges(index, start, end)
+    const verify = side => side.range && verifyExplicitRange(side.range, side.text, scene, false, true) ? side.text : ''
+    return { before: verify(surroundings.before), after: verify(surroundings.after) }
+  }
+  function explicitSelectionEvidence(el, range, literal) {
+    const identity = locator(el, 'range')
+    const scene = explicitSelectionScene()
+    if (!identity || !verifyExplicitRange(range, literal, scene, true)) return null
+    const index = explicitPassageIndex(el)
+    let context = { before: '', after: '' }
+    if (index) {
+      const quote = normalizeQuote(literal)
+      for (let offset = index.text.indexOf(quote); offset >= 0; offset = index.text.indexOf(quote, offset + 1)) {
+        const candidate = indexedRange(index, offset, offset + quote.length)
+        if (!candidate || range.comparePoint(candidate.startContainer, candidate.startOffset) !== 0 ||
+            range.comparePoint(candidate.endContainer, candidate.endOffset) !== 0) continue
+        context = verifiedSurroundings(index, offset, offset + quote.length, scene)
+        break
+      }
+    }
+    return { ...identity, ...literalExcerpt(literal), ...context, incomplete: true }
   }
   function rangeBoxes(range) {
     if (!range || range.collapsed || !range.commonAncestorContainer.isConnected) return []
@@ -1411,7 +1540,7 @@
   }
   // Predict translations in ordinary scrollports using current layout. Each
   // port's contents move together, while its own clip stays in place.
-  function scrollProjection(firstPort, rect, delta = scrollDelta) {
+  function scrollProjection(firstPort, rect, delta = scrollDelta, explicit = false) {
     const projection = new Map()
     const root = document.scrollingElement
     const axis = (value, max, delta) => {
@@ -1429,7 +1558,7 @@
       const y = scrollY ? delta(rect.top, rect.bottom, top, top + port.clientHeight) : 0
       if (!x && !y) continue
       if (css.direction !== 'ltr' || css.writingMode !== 'horizontal-tb' ||
-          !supportedPaint(css) || clipBounds(port).uncertain) return null
+          !supportedPaint(css, explicit, explicit) || clipBounds(port, false, false, undefined, explicit, explicit).uncertain) return null
       const offset = { x: axis(port.scrollLeft, port.scrollWidth - port.clientWidth, x),
         y: axis(port.scrollTop, port.scrollHeight - port.clientHeight, y) }
       if (!offset.x && !offset.y) continue
@@ -1439,7 +1568,16 @@
     }
     return projection
   }
-  function* scrollFragments(el, kind) {
+  function* scrollFragments(el, kind, range) {
+    if (range) {
+      for (const fragment of selectedText(range)) {
+        if (!fragment) { yield []; return }
+        for (const rect of fragment.getClientRects()) {
+          if (rect.width && rect.height) yield [fragment.startContainer, rect]
+        }
+      }
+      return
+    }
     if (kind !== 'range') {
       for (const fragment of anchorFragments(el, true)) {
         yield [fragment.range?.startContainer || fragment.host, fragment.rect]
@@ -1458,12 +1596,12 @@
       }
     }
   }
-  function projections(el, kind, budget) {
+  function projections(el, kind, budget, range) {
     const plans = []
     let fragments = 0
-    for (const [node, rect] of scrollFragments(el, kind)) {
+    for (const [node, rect] of scrollFragments(el, kind, range)) {
       if (!node || ++fragments > 1024) return null
-      const plan = scrollProjection(node.parentElement, rect)
+      const plan = scrollProjection(node.parentElement, rect, scrollDelta, !!range)
       if (!plan) return null
       if (!plan.size || plans.some(other => plan.size === other.size &&
           Array.from(plan).every(([port, offset]) => other.get(port)?.x === offset.x &&
@@ -1511,7 +1649,110 @@
     if (hidden) return { status: 'hidden' }
     return atPath?.localName === target.tag ? ambiguous : { status: 'removed' }
   }
-  function resolveTarget(target) {
+  function explicitContextMatch(target, match, scene) {
+    const surroundings = surroundingRanges(match.index, match.offset, match.end)
+    let uncertain = false
+    for (const side of ['before', 'after']) {
+      if (!target[side]) continue
+      const candidate = surroundings[side]
+      if (candidate.text && (!candidate.range ||
+          !verifyExplicitRange(candidate.range, candidate.text, scene, false, true))) uncertain = true
+      else if (candidate.text !== target[side]) return 'different'
+    }
+    if (target.context) {
+      // Older incomplete automatic ranges can include context outside the
+      // containing element. Verify it with the original evidence collector.
+      const selectors = lineSelectors
+      try {
+        if (!prepareCapture()) return 'uncertain'
+        const current = containerContext(match.el, { projection: scene.projection })
+        if (!current) return 'uncertain'
+        if (!sameSurroundings(current, target.context)) return 'different'
+      } finally { lineSelectors = selectors }
+    }
+    return uncertain ? 'uncertain' : 'match'
+  }
+  function resolveExplicitRange(target, sameRevision) {
+    const quote = normalizeQuote(target.quote)
+    if (!quote || (target.truncated && Array.from(target.quote).length === 2000)) return ambiguous
+    const atPath = located(target.path)
+    const candidates = document.getElementsByTagName(target.tag)
+    if (candidates.length > 128) return ambiguous
+    const matches = []
+    for (const el of candidates) {
+      const index = explicitPassageIndex(el)
+      if (!index) return ambiguous
+      let occurrences = 0
+      for (let offset = index.text.indexOf(quote); offset >= 0; offset = index.text.indexOf(quote, offset + 1)) {
+        if (++occurrences > 128) return ambiguous
+        const end = offset + quote.length
+        const range = indexedRange(index, offset, end)
+        if (!range) return ambiguous
+        // A nested container can index the same range twice. Keep the one
+        // whose actual containing element matches the original target's kind.
+        const exact = rangeContainer(range) === el
+        const duplicate = matches.find(match => match.range.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
+          match.range.compareBoundaryPoints(Range.END_TO_END, range) === 0)
+        if (duplicate) {
+          if (exact && !duplicate.exact) Object.assign(duplicate, { el, index, offset, end, exact })
+        } else matches.push({ el, range, index, offset, end, exact })
+        if (matches.length > 32) return ambiguous
+      }
+    }
+    if (!matches.length) return atPath?.localName === target.tag ? ambiguous : { status: 'removed' }
+    const hasContext = !!(target.before || target.after || target.context)
+    // A locator from a different source revision is only a hint. A legacy
+    // quote with no context requires a unique match at its original location.
+    const inOriginalLocation = match => sameRevision && atPath?.localName === target.tag &&
+      atPath.contains(match.range.commonAncestorContainer) && matches.length === 1
+    if (!hasContext && !inOriginalLocation(matches[0])) return ambiguous
+    const scene = explicitSelectionScene()
+    let attached, uncertain = false, hidden = false
+    const budget = { remaining: 24 }
+    for (const match of matches) {
+      const { el, range, exact } = match
+      const originalLocation = inOriginalLocation(match)
+      if ((!exact && !originalLocation) || el.closest(privateContent + ',[aria-hidden="true"],svg,math,[inert]')) {
+        uncertain = true
+        continue
+      }
+      const selected = Array.from(selectedText(range))
+      if (selected.some(fragment => !fragment ||
+          fragment.startContainer.parentElement.closest(privateContent + ',[aria-hidden="true"],svg,math,[inert]'))) {
+        uncertain = true
+        continue
+      }
+      if (originalLocation) {
+        const surroundings = surroundingRanges(match.index, match.offset, match.end)
+        if ((target.before && surroundings.before.text !== target.before) ||
+            (target.after && surroundings.after.text !== target.after)) return ambiguous
+      }
+      if (originalLocation &&
+          selected.every(fragment => !fragment.toString().trim() || !textRendered(fragment.startContainer.parentElement))) {
+        hidden = true
+        continue
+      }
+      if (!scene) { uncertain = true; continue }
+      const plans = projections(el, 'range', budget, range)
+      if (!plans) { uncertain = true; continue }
+      let verified = false
+      for (const projection of [undefined, ...plans]) {
+        const current = projection ? { ...scene, projection, boxes: undefined, rects: undefined } : scene
+        if (!verifyExplicitRange(range, target.quote, current)) continue
+        const context = originalLocation && !target.context ? 'match' : explicitContextMatch(target, match, current)
+        if (context === 'uncertain') continue
+        verified = true
+        if (context === 'different') continue
+        if (attached && attached.range !== range) return ambiguous
+        attached = { status: 'attached', el, range, projection }
+        break
+      }
+      if (!verified) uncertain = true
+    }
+    if (attached && !uncertain && !hidden) return attached
+    return !uncertain && hidden ? { status: 'hidden' } : ambiguous
+  }
+  function resolveTarget(target, sameRevision = false) {
     if (target.anchor) {
       const matches = Array.from(document.querySelectorAll('[data-scena-anchor]')).filter(el => anchorId(el) === target.anchor)
       if (!matches.length) return { status: 'removed' }
@@ -1539,7 +1780,7 @@
       }
       return visible ? ambiguous : { status: 'hidden' }
     }
-    return target.incomplete ? ambiguous : resolveRendered(target)
+    return target.incomplete ? (target.kind === 'range' ? resolveExplicitRange(target, sameRevision) : ambiguous) : resolveRendered(target)
   }
   const revealScrolls = new Map()
   for (const type of ['scroll', 'scrollend']) {
@@ -1572,13 +1813,7 @@
     for (const [port, offset] of projection)
       scrollForReveal(port, port.scrollLeft + offset.x, port.scrollTop + offset.y)
   }
-  function revealMatch({ el, range, projection }, command) {
-    const host = range?.startContainer.parentElement
-    const rect = range ? projectedRect(range.getClientRects()[0], host, projection)
-      : anchorFragments(el, false, projection).next().value?.rect
-    if (!rect) return false
-    const x = scrollDelta(rect.left, rect.right, 0, innerWidth)
-    const center = Math.max(0, Math.min(innerWidth, (rect.left + rect.right) / 2 - x))
+  function revealHeight(command, center) {
     const boundaries = Array.isArray(command.boundaries) ? command.boundaries.slice(0, 8) : []
     let height = innerHeight
     for (const boundary of boundaries) {
@@ -1586,6 +1821,15 @@
       const [left, right, top] = boundary
       if (left <= center && center <= right) height = Math.min(height, top - 6)
     }
+    return height
+  }
+  function revealMatch({ el, range, projection }, command) {
+    const rect = range ? projectedRect(range.getClientRects()[0], range.startContainer, projection)
+      : anchorFragments(el, false, projection).next().value?.rect
+    if (!rect) return false
+    const x = scrollDelta(rect.left, rect.right, 0, innerWidth)
+    const center = Math.max(0, Math.min(innerWidth, (rect.left + rect.right) / 2 - x))
+    const height = revealHeight(command, center)
     if (height <= 0) return false
     let y = resizeScrollDelta(rect.top, rect.bottom, 0, height)
     if (y && rect.height < height) y = (rect.top + rect.bottom - height) / 2
@@ -1603,7 +1847,7 @@
     if (command.scrollOnly !== true) highlight(el, 'revealed', range)
     return true
   }
-  let highlightState, highlightedRange, highlightHint, highlightedCapture
+  let highlightState, highlightedRange, highlightHint, highlightedCapture, activeRangeReveal
   let highlightFrame, previousHighlight
   let highlightViewport
   function hoverLabel(el) {
@@ -1622,7 +1866,7 @@
     if (!rect?.width || !rect.height) return
     const node = highlightedRange?.commonAncestorContainer || anchor.range?.startContainer || anchor.host
     const firstPort = highlightedRange && node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement
-    const projection = scrollProjection(firstPort, rect, resizeScrollDelta)
+    const projection = scrollProjection(firstPort, rect, resizeScrollDelta, !!activeRangeReveal)
     if (!projection) return
     applyScrollProjection(projection)
     const current = highlightedRange?.getBoundingClientRect() || projectedRect(rect, node, projection)
@@ -1703,7 +1947,7 @@
   const pickedElements = new Map()
   const locatorKey = target => target.tag + ':' + target.path.join('.')
   function displayTarget({ target, sameRevision }) {
-    const resolved = resolveTarget(target)
+    const resolved = resolveTarget(target, sameRevision)
     if (resolved.status !== 'ambiguous' || !sameRevision || target.kind === 'range') return resolved
     // A unique authored anchor or the exact element picked in this document
     // can show a location while the saved evidence remains unconfirmed.
@@ -1779,6 +2023,26 @@
     if (!watchingGeometry || geometryFrame) return
     geometryFrame = requestAnimationFrame(() => {
       geometryFrame = null
+      // Revalidate a live reveal without scrolling. The request remains
+      // active until the reader leaves the reveal view.
+      if (activeRangeReveal) {
+        const { command } = activeRangeReveal
+        const current = displayTarget(command)
+        const rect = current.range?.getClientRects()[0]
+        const height = rect ? revealHeight(command, Math.max(0, Math.min(innerWidth, (rect.left + rect.right) / 2))) : 0
+        const visible = current.status === 'attached' && !current.projection && current.range && height > 0 &&
+          visibleTargetBox(current.el, current.range, height)
+        const status = current.status === 'attached' && !visible ? 'hidden' : current.status
+        if (!visible) highlight(null)
+        else if (!highlightedRange ||
+            current.range.compareBoundaryPoints(Range.START_TO_START, highlightedRange) ||
+            current.range.compareBoundaryPoints(Range.END_TO_END, highlightedRange))
+          highlight(current.el, 'revealed', current.range)
+        if (status !== activeRangeReveal.status) {
+          activeRangeReveal.status = status
+          send({ type: 'attachment', request: command.request, status })
+        }
+      }
       send({ type: 'geometry-dirty' })
     })
   }
@@ -1821,6 +2085,7 @@
         typeof msg.text === 'boolean' &&
         (msg.capture === null || (typeof msg.capture?.id === 'string' && /^[a-f0-9-]{36}$/.test(msg.capture.id) &&
           ['comment', 'replacement'].includes(msg.capture.kind)))) {
+      activeRangeReveal = null
       inspect = msg.inspect
       textMode = inspect && msg.text === true
       tap = pointer = null
@@ -1860,11 +2125,18 @@
     }
     const reveal = msg.type === 'reveal'
     if ((reveal || msg.type === 'observe') && msg.target && typeof msg.target === 'object' &&
-        validStoredTarget(msg.target) && typeof msg.request === 'string' && msg.request.length <= 64) {
-      if (reveal) highlight(null)
-      const resolved = reveal ? displayTarget(msg) : resolveTarget(msg.target)
+        validStoredTarget(msg.target) && typeof msg.sameRevision === 'boolean' && typeof msg.request === 'string' && msg.request.length <= 64) {
+      if (reveal) {
+        activeRangeReveal = null
+        highlight(null)
+      }
+      const resolved = reveal ? displayTarget(msg) : resolveTarget(msg.target, msg.sameRevision)
       const status = reveal && resolved.el && !revealMatch(resolved, msg) ? 'ambiguous'
         : !reveal && resolved.projection ? 'hidden' : resolved.status
+      if (reveal && msg.scrollOnly !== true && msg.target.kind === 'range' && msg.target.incomplete) {
+        activeRangeReveal = { command: msg, status }
+        watchGeometry()
+      }
       send({ type: reveal ? 'attachment' : 'observation', request: msg.request, status })
     }
   })
