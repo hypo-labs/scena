@@ -1460,6 +1460,11 @@ test('rejects private and occluded text in the native selection fallback', async
     await expect(invalid).toBeVisible()
     await expect(field).toHaveCount(0)
 
+    // Start the cover check with a fresh notice. The previous rejection
+    // otherwise remains visible while a new capture request is pending.
+    await page.reload()
+    await prepareControls(page)
+    await expect(invalid).toHaveCount(0)
     await passage.evaluate(node => {
       const range = document.createRange()
       range.setStart(node.firstChild!, 0)
