@@ -44,6 +44,8 @@ Restarting the local owner invalidates its previous capabilities.
 | Peer link | A scoped listener grants access to the same local review or board while its owner runs. |
 | Hosted | One server holds published revisions, permissions, and discussion. SQLite or PostgreSQL stores metadata. SQLite, PostgreSQL, filesystem, or S3 stores artifact bytes according to configuration. |
 
+The local owner CLI and the private Home launcher can create, rename, and delete catalog items. Browser requests also require the owner's exact origin. A private canvas launcher can rename or delete its own canvas. Review keys and peer links grant no catalog management rights. Restarting the owner invalidates the browser keys.
+
 The app and preview have distinct origins on hosted servers. Trusted-network hosting grants access through reachability. Authenticated hosting uses OIDC and resource grants.
 
 The [six architecture decisions](adr/readme.md) define the contracts for isolation, identity, delivery, access, collaboration, and storage. See [development and QA](../misc/howto-develop-and-test.md) for verification and the [public docs](https://scena.hypolabs.co/docs/) for user workflows.

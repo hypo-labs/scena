@@ -49,6 +49,8 @@ Scena also removes marks and connections attached to deleted placements.
 To remove a card from one canvas, select it and use **Delete selection**. You can
 undo that edit. Deleting an artifact or canvas through its menu is permanent.
 On an authenticated server, you need management access to the item itself.
+For local work, open Home with `scena home` to manage the whole catalog.
+The private launcher for one canvas lets you rename or delete that canvas.
 Local peer links and guest review links cannot delete artifacts or canvases.
 
 ## Present connected artifacts
@@ -163,7 +165,7 @@ The centered toolbar keeps Undo, Redo, zoom and Fit canvas available as the draw
 
 ## Move drawings between files
 
-- Choose **Import drawing** to open an Excalidraw drawing. Insert its objects into the current canvas or create a separate canvas. Confirm before replacing drawings on a board. The import preserves unrelated artifact placements and discussions.
+- Choose **Import drawing** to open an Excalidraw drawing. Insert its objects into the current canvas or create a separate canvas. To create a separate local canvas, open the current canvas from Home first. Confirm before replacing drawings on a board. The import preserves unrelated artifact placements and discussions.
 - Choose **Export drawing** to save an Excalidraw file or export PNG or SVG. Select the whole board, a frame or the current selection. Set the scale, padding and background. Enable embedded drawing data to reopen the drawing from its image. Large PNG exports show progress. Choose Run in background to continue drawing, or cancel the export. PNG export supports up to 300 megapixels and 100,000 pixels per side. Clipboard PNGs use at most 40 megapixels.
 - Open **Drawing library** to save reusable drawings. Select items to insert or export, or drag an item onto the board. Import a library file to use it again. Your personal library belongs to this browser.
 - Choose **Mermaid diagram** to preview source and insert a supported diagram. Source-only diagrams retain the Mermaid text. Choose **Data chart** to turn tabular data into editable bar, line or radar charts.
