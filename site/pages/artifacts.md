@@ -100,18 +100,9 @@ origins, including a non-default port when required, with no paths, credentials,
 query strings, fragments, or wildcards. An artifact may declare up to 16
 origins. Approve only the ones it needs.
 
-When a standalone review has approved destinations, **Connections Off** appears
-beside the review controls. Open it to see the exact origins and select **Allow**
-to enable requests for this visit. Select **Keep off** to continue browsing
-with the offline fallback. Trust the artifact before you allow requests.
-Changing access reloads the preview, so save any work in the artifact first.
-
-For local, private-network, and signed-in reviews, check **Remember for this
-version in this browser** to reuse your choice on the next visit. This setting
-applies to the current review and approval, and to your account when signed in.
-On an invite link, access lasts for the current visit. Open **Connections On**
-and choose **Turn off** to reload offline and clear any remembered choice.
-Canvas previews, thumbnails, and anonymous public publications stay offline.
+After approving destinations, readers can [allow connections](/docs/review/#allow-external-connections)
+in a standalone review. Canvas previews, thumbnails, and anonymous public
+publications stay offline.
 
 The author's approval applies to the current artifact revision. A file edit
 or new published revision needs new approval, even if the origins stay the
@@ -134,50 +125,12 @@ images, and frames remain blocked.
 ## Send a form response
 
 Use a button to pass field values to Scena. The review shell shows the
-destination and answers for confirmation. The same file still works offline.
+destination and answers for confirmation. Include a copyable fallback when
+the form opens outside Scena.
 
-```html
-<label for="priority">Rollout priority</label>
-<input id="priority" value="Recovery">
-<button id="send" type="button">Review response</button>
-<p id="status" role="status"></p>
-<pre id="copy" hidden></pre>
-<script>
-  const send = document.querySelector('#send')
-  const copy = document.querySelector('#copy')
-  const status = document.querySelector('#status')
-  send.addEventListener('click', async () => {
-    if (send.getAttribute('aria-disabled') === 'true') return
-    const priority = document.querySelector('#priority').value
-    send.setAttribute('aria-disabled', 'true')
-    copy.hidden = true
-    status.textContent = ''
-    try {
-      const result = await window.scena?.submit?.({
-        formId: 'rollout',
-        values: { priority }
-      })
-      if (result?.status === 'queued') {
-        status.textContent = 'Response saved.'
-      } else if (result?.status === 'cancelled') {
-        status.textContent = 'You can edit your answer.'
-      } else {
-        status.textContent = result?.status === 'unknown'
-          ? 'Check the queue before sending again.'
-          : 'Copy your answer below.'
-        copy.textContent = 'Rollout priority: ' + priority
-        copy.hidden = false
-      }
-    } finally {
-      send.removeAttribute('aria-disabled')
-    }
-  })
-</script>
-```
-
-Use Scena v0.11.0 or later for the local workflow. See the
-[submission guide](/docs/delivery/#receive-form-submissions-from-a-local-review)
-for other destinations, field limits, and queue commands.
+See the [form example](/docs/delivery/#connect-your-own-button) and the
+[submission API](/docs/delivery/#submission-api) for field limits, access,
+and the response lifecycle.
 
 ## Check the result
 

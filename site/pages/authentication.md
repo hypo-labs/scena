@@ -26,22 +26,9 @@ For Google or another OpenID Connect provider, follow the [authenticated hosting
 
 ### Sign in and publish
 
-After the operator initializes the instance and bootstraps an administrator, connect the CLI to the application origin.
-
-```sh
-export SCENA_REMOTE=https://reviews.example.org
-scena auth login
-scena auth status
-scena org list
-```
-
-For a new team, an administrator can run `scena hosted first-review --create-organization Product` to create the organization and publish a sample.
-
-For an existing team, set `ORG_ID` to the target organization's ID, then publish as an editor.
-
-```sh
-scena publish ./proposal.html --organization "$ORG_ID"
-```
+After the operator initializes the instance and bootstraps an administrator,
+[sign in and publish](/docs/publishing/#publish-a-new-review) from your CLI.
+Use the same account in the browser to manage review access.
 
 ### Grant access
 

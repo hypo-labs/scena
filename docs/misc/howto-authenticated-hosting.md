@@ -19,7 +19,7 @@ reach both names. Scena also needs outbound HTTPS to the identity provider.
 The examples use [Docker Compose](../../deploy/authenticated/compose.yaml).
 Install Docker with its Compose plugin. Install the same Scena version on
 the author's machine. [Choose a deployment](howto-self-host.md) for the setup wizard and other platforms.
-[Install the CLI](howto-install.md)
+[Install the CLI](https://scena.hypolabs.co/docs/install/)
 
 ## Configure DNS, TLS, and sign-in
 
