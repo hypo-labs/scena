@@ -102,13 +102,25 @@ test('opens a drawing in a new canvas and undoes objects and background together
 test('renders a real tiled PNG above forty megapixels with its board background', async ({ page, request }) => {
   await withBoard(request, async (origin, initial) => {
     const api = origin + '/api/boards/' + initial.id
-    expect((await request.post(api, { data: { version: initial.version, background: '#eeddcc', put: [{ id: 'box', kind: 'rect', x: 0, y: 0, w: 6600, h: 6200, color: '#ff0000', stroke: 6 }] } })).ok()).toBe(true)
+    expect((await request.post(api, { data: { version: initial.version, background: '#eeddcc', put: [
+      { id: 'box', kind: 'rect', x: 0, y: 0, w: 8600, h: 4800, color: '#ff0000', stroke: 6 },
+      { id: 'seam', kind: 'rect', x: 8150, y: 200, w: 100, h: 100, style: { background: '#136a89' } },
+    ] } })).ok()).toBe(true)
     await page.goto(origin + '/boards/' + initial.id)
     await page.getByRole('button', { name: 'Insert', exact: true }).click()
     await page.getByRole('button', { name: 'Export drawing', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Export drawing' })
     await dialog.getByLabel('Format').selectOption('png')
     await dialog.getByLabel('Padding').fill('0')
+    const decodes = await page.evaluateHandle(() => {
+      const count = { value: 0 }
+      const decode = HTMLImageElement.prototype.decode
+      HTMLImageElement.prototype.decode = function () {
+        if (this.src.startsWith('blob:')) count.value++
+        return decode.call(this)
+      }
+      return count
+    })
     const download = page.waitForEvent('download', { timeout: 60_000 })
     await dialog.getByRole('button', { name: 'Download', exact: true }).click()
     await dialog.getByRole('button', { name: 'Run in background' }).click()
@@ -119,17 +131,21 @@ test('renders a real tiled PNG above forty megapixels with its board background'
     await page.keyboard.press('v')
     await expect(page.getByRole('main', { name: 'Canvas workspace' })).toBeFocused()
     const bytes = await readFile((await (await download).path())!)
-    expect(bytes.readUInt32BE(16)).toBeGreaterThanOrEqual(6600)
-    expect(bytes.readUInt32BE(20)).toBeGreaterThanOrEqual(6200)
-    expect(bytes.readUInt32BE(16) * bytes.readUInt32BE(20)).toBeGreaterThan(40_000_000)
-    const pixel = await page.evaluate(async base64 => {
+    expect(bytes.readUInt32BE(16)).toBe(8600)
+    expect(bytes.readUInt32BE(20)).toBe(4800)
+    // Twenty 8 MiB bands, with at most two SVG decodes per band.
+    expect(await decodes.evaluate(count => count.value)).toBeLessThanOrEqual(40)
+    const pixels = await page.evaluate(async base64 => {
       const image = new Image(); image.src = 'data:image/png;base64,' + base64; await image.decode()
       const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1
       const context = canvas.getContext('2d')!
-      context.drawImage(image, 3300, 3100, 1, 1, 0, 0, 1, 1)
-      return Array.from(context.getImageData(0, 0, 1, 1).data)
+      const pixel = (x: number, y: number) => {
+        context.drawImage(image, x, y, 1, 1, 0, 0, 1, 1)
+        return Array.from(context.getImageData(0, 0, 1, 1).data)
+      }
+      return [pixel(3300, 3100), pixel(8191, 242), pixel(8192, 243)]
     }, bytes.toString('base64'))
-    expect(pixel).toEqual([238, 221, 204, 255])
+    expect(pixels).toEqual([[238, 221, 204, 255], [19, 106, 137, 255], [19, 106, 137, 255]])
     await expect(job.getByText('Drawing exported.')).toBeVisible()
     await job.getByRole('button', { name: 'Dismiss export result' }).click()
     await expect(job).toBeHidden()
