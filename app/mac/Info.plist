@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>co.hypolabs.scena</string>
+<key>CFBundleName</key><string>Scena</string>
+<key>CFBundleDisplayName</key><string>Scena</string>
+<key>CFBundleExecutable</key><string>scena-app</string>
+<key>CFBundleIconFile</key><string>Scena</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>HTML artifact</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>Alternate</string>
+<key>LSItemContentTypes</key><array><string>public.html</string></array>
+</dict></array>
+<key>NSHighResolutionCapable</key><true/>
+<!-- Scena serves reviews from this Mac over loopback, and private instances over HTTP. The
+     exception covers pages in the web view only. -->
+<key>NSAppTransportSecurity</key><dict>
+<key>NSAllowsLocalNetworking</key><true/>
+<key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+</dict>
+</dict></plist>

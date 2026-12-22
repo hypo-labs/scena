@@ -1,0 +1,298 @@
+//! A conversation as it is drawn. Rows are made when something happens, never while drawing,
+//! and tool calls in a run become one line that says what was done.
+
+use gpui::SharedString;
+use yokai::chat::commands::Commands;
+use yokai::chat::thread::PlanState;
+use yokai::chat::{Entry, ToolState};
+
+use crate::agent;
+use crate::scena::{BLOCK, Comment};
+
+/// Begins a message the person handed over from Scena.
+const FROM_SCENA: &str = "[From Scena]";
+const CONTEXT: &str = "\n\n[Context]\n";
+/// Begins what the app says to the agent when Scena did not do all it asked.
+const NOT_DONE: &str = "[Scena did not do all of that]";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    Person {
+        text: SharedString,
+        comment: Option<SharedString>,
+        pictures: usize,
+    },
+    Agent {
+        text: SharedString,
+        thinking: Option<SharedString>,
+        changes: usize,
+        live: bool,
+    },
+    Work {
+        title: SharedString,
+        steps: Vec<Step>,
+        live: bool,
+    },
+    Plan(Vec<(SharedString, PlanState)>),
+    Notice(SharedString),
+    End(SharedString),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Step {
+    pub title: SharedString,
+    pub failed: bool,
+}
+
+/// What the agent is sent for a comment. [`rows`] reads the first line back.
+pub fn words(comment: &Comment) -> String {
+    let who = comment.from.as_deref().unwrap_or("You");
+    let mut words = format!("{FROM_SCENA} {who} on {}\n{}", comment.about, comment.text);
+    if !comment.context.trim().is_empty() {
+        words.push_str(CONTEXT);
+        words.push_str(comment.context.trim());
+    }
+    words
+}
+
+/// What the agent is told when `faults` lines of its answer were not carried out. The lines
+/// themselves are in its instructions.
+pub fn not_done(faults: usize) -> String {
+    let lines = match faults {
+        1 => "1 line".to_string(),
+        n => format!("{n} lines"),
+    };
+    format!(
+        "{NOT_DONE} {lines} of your answer could not be carried out. They are listed in your \
+         instructions, each with the reason. Write only the corrected lines now, and say in one \
+         sentence what is different. If a line cannot be done at all, say so plainly."
+    )
+}
+
+/// Whether a message is the app's own, about lines that were not done.
+pub fn is_not_done(words: &str) -> bool {
+    words.starts_with(NOT_DONE)
+}
+
+/// The rows of `entries`. Those from `live` on belong to the turn at work.
+pub fn rows(entries: &[Entry], live: usize) -> Vec<Row> {
+    let commands = Commands::new(BLOCK);
+    let last = entries.len().saturating_sub(1);
+    let mut rows: Vec<Row> = vec![];
+    for (at, entry) in entries.iter().enumerate() {
+        let now = at >= live;
+        match entry {
+            Entry::Person { text, pictures } => rows.push(person(
+                text,
+                pictures.iter().filter(|file| !agent::is_seen(file)).count(),
+            )),
+            Entry::Agent { text, thought } => {
+                let parted = commands.part(text, !now);
+                let said = parted.said.trim();
+                let quiet = said.is_empty() && parted.lines.is_empty();
+                let thinking = (now && at == last && quiet && !thought.trim().is_empty())
+                    .then(|| yokai::chat::last_words(thought, 140).into());
+                if quiet && thinking.is_none() {
+                    continue;
+                }
+                rows.push(Row::Agent {
+                    text: said.to_string().into(),
+                    thinking,
+                    changes: parted.lines.len(),
+                    live: now && at == last,
+                });
+            }
+            Entry::Tool(tool) => {
+                let title = tool.title.lines().next().unwrap_or_default().trim();
+                let step = Step {
+                    title: title.to_string().into(),
+                    failed: tool.state == ToolState::Failed,
+                };
+                let at_work = now && !tool.state.finished();
+                match rows.last_mut() {
+                    Some(Row::Work { steps, live, .. }) => {
+                        steps.push(step);
+                        *live |= at_work;
+                    }
+                    _ => rows.push(Row::Work {
+                        title: SharedString::default(),
+                        steps: vec![step],
+                        live: at_work,
+                    }),
+                }
+            }
+            Entry::Plan(items) => rows.push(Row::Plan(
+                items
+                    .iter()
+                    .map(|item| (item.text.clone().into(), item.state))
+                    .collect(),
+            )),
+            Entry::Notice(notice) if notice.contains("picture") => {
+                rows.push(Row::Notice(notice.clone().into()));
+            }
+            Entry::Notice(_) => {}
+            Entry::End(end) if end.error.is_none() => {
+                let time = match end.seconds.round().max(1.) as u64 {
+                    long @ 60.. => format!("{} min {} s", long / 60, long % 60),
+                    short => format!("{short} s"),
+                };
+                rows.push(Row::End(
+                    format!("{}, {time}", agent::name(&end.agent)).into(),
+                ));
+            }
+            Entry::End(_) => {}
+        }
+    }
+    for row in &mut rows {
+        if let Row::Work { title, steps, live } = row {
+            *title = match (*live, steps.last()) {
+                (true, Some(step)) => step.title.clone(),
+                _ => done(steps),
+            };
+        }
+    }
+    rows
+}
+
+/// "Worked in 4 steps", or the one step there was.
+fn done(steps: &[Step]) -> SharedString {
+    match steps {
+        [one] => one.title.clone(),
+        many => format!("Worked in {} steps", many.len()).into(),
+    }
+}
+
+fn person(text: &str, pictures: usize) -> Row {
+    if is_not_done(text) {
+        return Row::Notice("Scena could not do all of that. The agent is correcting it.".into());
+    }
+    let Some(rest) = text.strip_prefix(FROM_SCENA) else {
+        return Row::Person {
+            text: text.to_string().into(),
+            comment: None,
+            pictures,
+        };
+    };
+    let rest = rest.split_once(CONTEXT).map_or(rest, |(said, _)| said);
+    let (head, said) = rest.split_once('\n').unwrap_or((rest, ""));
+    Row::Person {
+        text: said.trim().to_string().into(),
+        comment: Some(head.trim().to_string().into()),
+        pictures,
+    }
+}
+
+/// The part of an answer that is for people: what goes back to Scena as the reply.
+pub fn said(answer: &str) -> String {
+    Commands::new(BLOCK)
+        .part(answer, true)
+        .said
+        .trim()
+        .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scena::{Place, Source};
+    use yokai::chat::Tool;
+
+    fn agent(text: &str, thought: &str) -> Entry {
+        Entry::Agent {
+            text: text.into(),
+            thought: thought.into(),
+        }
+    }
+
+    fn tool(title: &str, state: ToolState) -> Entry {
+        Entry::Tool(Tool {
+            id: title.into(),
+            title: title.into(),
+            kind: "edit".into(),
+            state,
+            files: vec![],
+            output: String::new(),
+            diffs: vec![],
+        })
+    }
+
+    #[test]
+    fn commands_are_counted_and_not_shown() {
+        let answer = "Done.\n\n```scena\n{\"open\":\"a.html\"}\n{\"note\":\"x\"}\n```\n";
+        let made = rows(&[agent(answer, "")], usize::MAX);
+        assert_eq!(
+            made,
+            [Row::Agent {
+                text: "Done.".into(),
+                thinking: None,
+                changes: 2,
+                live: false
+            }]
+        );
+        assert_eq!(said(answer), "Done.");
+    }
+
+    #[test]
+    fn a_run_of_tools_is_one_line() {
+        let entries = [
+            tool("Read a.html", ToolState::Done),
+            tool("Edit a.html", ToolState::Running),
+        ];
+        let Row::Work { title, steps, live } = &rows(&entries, 0)[0] else {
+            panic!()
+        };
+        assert_eq!(
+            (title.as_ref(), steps.len(), *live),
+            ("Edit a.html", 2, true)
+        );
+        let Row::Work { title, live, .. } = &rows(&entries, usize::MAX)[0] else {
+            panic!()
+        };
+        assert_eq!((title.as_ref(), *live), ("Worked in 2 steps", false));
+    }
+
+    #[test]
+    fn thinking_shows_only_until_there_are_words() {
+        let made = rows(&[agent("", "Weighing two layouts")], 0);
+        assert!(matches!(
+            &made[0],
+            Row::Agent {
+                thinking: Some(_),
+                ..
+            }
+        ));
+        assert!(rows(&[agent("", "Weighing two layouts")], usize::MAX).is_empty());
+        let made = rows(&[agent("Here", "Weighing")], 0);
+        assert!(matches!(&made[0], Row::Agent { thinking: None, .. }));
+    }
+
+    #[test]
+    fn what_scena_did_not_do_is_a_quiet_line() {
+        let sent = not_done(2);
+        assert!(is_not_done(&sent) && sent.contains("2 lines"));
+        assert!(matches!(person(&sent, 0), Row::Notice(_)));
+        assert!(!is_not_done("Make it red"));
+    }
+
+    #[test]
+    fn a_comment_is_read_back_without_its_context() {
+        let comment = Comment {
+            source: Source::Thread("r/t".into()),
+            place: Place::Local,
+            from: Some("Lin".into()),
+            about: "Pay".into(),
+            text: "Larger, please".into(),
+            context: "Quoted from the artifact: Pay now".into(),
+        };
+        let sent = words(&comment);
+        assert!(sent.contains("Pay now"));
+        assert_eq!(
+            person(&sent, 0),
+            Row::Person {
+                text: "Larger, please".into(),
+                comment: Some("Lin on Pay".into()),
+                pictures: 0
+            }
+        );
+    }
+}

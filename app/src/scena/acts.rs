@@ -1,0 +1,1084 @@
+//! What the agent asks of Scena, one JSON object to a line in its answer. Each line is a
+//! request from a language model: every field is checked, files must lie in folders the person
+//! gave the agent, and only what the agent added itself can be taken away.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
+
+use anyhow::{Context as _, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use super::{Cli, Place, Subject};
+
+/// Around what a frame holds, and between things that are placed for the agent.
+const INSIDE: f64 = 40.;
+const BETWEEN: f64 = 180.;
+/// How an arrow is routed. A Scena older than the app does not know it.
+const STYLE: &str = "style";
+const NO_CANVAS: &str = "no canvas is open: make one first";
+const TITLE: usize = 120;
+const NOTE: usize = 4_000;
+/// A canvas is wide, not endless.
+const FAR: f64 = 200_000.;
+/// How many objects are given names when a canvas is read.
+pub const NAMED: usize = 150;
+/// The colors of Scena's own palette, by name.
+pub const COLORS: [(&str, &str); 6] = [
+    ("brown", "#593628"),
+    ("red", "#e03131"),
+    ("green", "#2f9e44"),
+    ("blue", "#1971c2"),
+    ("orange", "#f08c00"),
+    ("purple", "#9c36b5"),
+];
+
+/// The canvas a conversation works on and what the agent calls the things there.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Names {
+    pub canvas: Option<Subject>,
+    objects: BTreeMap<String, String>,
+    /// Objects the agent added: those it may also remove.
+    own: BTreeSet<String>,
+}
+
+impl Names {
+    /// Turns to a canvas. The names of another do not carry over.
+    pub fn turn_to(&mut self, canvas: &Subject) {
+        if self.canvas.as_ref() != Some(canvas) {
+            *self = Self {
+                canvas: Some(canvas.clone()),
+                ..Self::default()
+            };
+        }
+    }
+
+    /// Leaves the canvas, for an artifact that is open alone.
+    pub fn leave(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The name of an object, given now if it had none.
+    pub fn name(&mut self, id: &str, kind: &str) -> String {
+        if let Some((name, _)) = self.objects.iter().find(|(_, known)| *known == id) {
+            return name.clone();
+        }
+        let name = (1..)
+            .map(|n| format!("{kind}-{n}"))
+            .find(|name| !self.objects.contains_key(name))
+            .unwrap_or_default();
+        self.objects.insert(name.clone(), id.into());
+        name
+    }
+
+    fn id(&self, name: &str) -> Result<String> {
+        self.objects
+            .get(name)
+            .cloned()
+            .with_context(|| format!("nothing here is called {name}"))
+    }
+
+    fn added(&mut self, name: Option<&str>, kind: &str, id: String) {
+        self.own.insert(id.clone());
+        match name.filter(|name| !name.is_empty()) {
+            Some(name) => drop(self.objects.insert(name.into(), id)),
+            None => drop(self.name(&id, kind)),
+        }
+    }
+}
+
+/// What came of a line.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// Something to look at: a new artifact, or a canvas that was made.
+    Show(Subject),
+    /// So many things changed on the canvas. `fit` when it was empty before this answer: what
+    /// is drawn is then brought into view.
+    Drew {
+        count: usize,
+        fit: bool,
+    },
+    /// A question for the person, with the answers the agent can go on from.
+    Ask {
+        question: String,
+        choices: Vec<String>,
+    },
+    Failed {
+        line: String,
+        why: String,
+    },
+}
+
+/// The canvas as last read, to change it without asking for it before every line.
+#[derive(Default)]
+struct Board {
+    version: u64,
+    objects: BTreeMap<String, Map<String, Value>>,
+}
+
+impl Board {
+    fn of(read: &Value) -> Self {
+        let objects = read["objects"].as_array().into_iter().flatten();
+        Self {
+            version: read["version"].as_u64().unwrap_or_default(),
+            objects: objects
+                .filter_map(|o| Some((o["id"].as_str()?.to_string(), o.as_object()?.clone())))
+                .collect(),
+        }
+    }
+
+    /// `[x, y, width, height]` on the canvas. What is in a frame is kept by its place in it.
+    fn bounds(&self, id: &str) -> Option<[f64; 4]> {
+        let object = self.objects.get(id)?;
+        let side = |key: &str| object.get(key).and_then(Value::as_f64).unwrap_or(0.);
+        let [x, y] = self.origin(object);
+        Some([x + side("x"), y + side("y"), side("w"), side("h")])
+    }
+
+    /// Where the place of an object is counted from.
+    fn origin(&self, object: &Map<String, Value>) -> [f64; 2] {
+        let frame = object.get("frame").and_then(Value::as_str);
+        let frame = frame.and_then(|frame| self.objects.get(frame));
+        ["x", "y"].map(|key| frame.and_then(|f| f.get(key)?.as_f64()).unwrap_or(0.))
+    }
+
+    /// The next place in a frame: under what it holds. With it, how tall the frame has to be.
+    fn next_in(&self, frame: &str) -> Option<([f64; 3], f64)> {
+        let [x, y, w, _] = self.bounds(frame)?;
+        let held = self
+            .objects
+            .iter()
+            .filter(|(_, object)| object.get("frame").and_then(Value::as_str) == Some(frame))
+            .filter_map(|(id, _)| self.bounds(id));
+        let under = held
+            .map(|[_, top, _, tall]| top + tall + INSIDE)
+            .fold(y + INSIDE, f64::max);
+        Some(([x + INSIDE, under, w - 2. * INSIDE], under - y))
+    }
+
+    /// A place clear of everything: right of it all, level with the top.
+    fn free(&self) -> [f64; 2] {
+        // A title is wide and lies over the rest: what comes next goes under it.
+        let all = self
+            .objects
+            .iter()
+            .filter(|(_, object)| object["kind"] != "text");
+        let all = all.filter_map(|(id, _)| self.bounds(id));
+        let (right, top) = all.fold((f64::MIN, f64::MAX), |(right, top), [x, y, w, _]| {
+            (right.max(x + w), top.min(y))
+        });
+        if right == f64::MIN {
+            [0., 0.]
+        } else {
+            [right + BETWEEN, top]
+        }
+    }
+}
+
+/// One change to a canvas: a whole new object, or fields of one that is there.
+#[derive(Clone)]
+enum Change {
+    Add(Map<String, Value>),
+    Edit(String, Map<String, Value>),
+}
+
+/// A line, understood.
+enum Step {
+    Done(Act),
+    Change(Vec<Change>),
+}
+
+pub struct Acts {
+    cli: Cli,
+    workspace: PathBuf,
+    /// The folders files may come from, links followed.
+    roots: Vec<PathBuf>,
+    pub names: Names,
+    board: Option<Board>,
+    /// The canvas had nothing on it when this answer began.
+    blank: bool,
+    done: HashSet<String>,
+    showed: bool,
+    /// This Scena is older than the app and does not know how arrows bend: they go straight.
+    straight: bool,
+}
+
+impl Acts {
+    pub fn new(cli: Cli, workspace: PathBuf, folders: &[PathBuf], names: Names) -> Self {
+        let roots = std::iter::once(&workspace)
+            .chain(folders)
+            .filter_map(|folder| folder.canonicalize().ok())
+            .collect();
+        Self {
+            cli,
+            workspace,
+            roots,
+            names,
+            board: None,
+            blank: false,
+            done: HashSet::new(),
+            showed: false,
+            straight: false,
+        }
+    }
+
+    /// Carries out the lines that came together, as one change to the canvas where that can be.
+    /// An agent that begins its answer again repeats lines: each is done once.
+    pub async fn take(&mut self, lines: Vec<String>) -> Vec<Act> {
+        let (mut acts, mut changes): (_, Vec<(String, Vec<Change>)>) = (vec![], vec![]);
+        for line in lines {
+            if !self.done.insert(line.clone()) {
+                continue;
+            }
+            match self.read(&line).await {
+                Ok(Step::Done(act)) => {
+                    self.showed |= matches!(act, Act::Show(_));
+                    acts.push(act);
+                }
+                Ok(Step::Change(change)) => {
+                    // The lines after it can already name it, and lie under it.
+                    change.iter().for_each(|change| self.foresee(change));
+                    changes.push((line, change));
+                }
+                Err(error) => acts.push(Act::Failed {
+                    line,
+                    why: format!("{error:#}"),
+                }),
+            }
+        }
+        if changes.is_empty() {
+            return acts;
+        }
+        let all: Vec<Change> = changes
+            .iter()
+            .flat_map(|(_, change)| change.clone())
+            .collect();
+        if self.apply(&all).await.is_ok() {
+            self.showed = true;
+            acts.push(Act::Drew {
+                count: changes.len(),
+                fit: self.blank,
+            });
+            return acts;
+        }
+        // One bad line spoils the whole change: they go one by one, and only it fails.
+        for (line, change) in changes {
+            acts.push(match self.apply(&change).await {
+                Ok(()) => {
+                    self.showed = true;
+                    Act::Drew {
+                        count: 1,
+                        fit: self.blank,
+                    }
+                }
+                Err(error) => Act::Failed {
+                    line,
+                    why: format!("{error:#}"),
+                },
+            });
+        }
+        acts
+    }
+
+    /// Reads the canvas: its version, and what people changed on it.
+    async fn look(&mut self) -> Result<&Board> {
+        let canvas = self.names.canvas.clone().context(NO_CANVAS)?;
+        let read = Board::of(&self.cli.read_board(&canvas).await?);
+        Ok(self.board.insert(read))
+    }
+
+    /// The canvas as last read, or read now for the first time in this answer.
+    async fn board(&mut self) -> Result<&Board> {
+        if self.board.is_none() {
+            let blank = self.look().await?.objects.is_empty();
+            self.blank = blank;
+        }
+        self.board.as_ref().context(NO_CANVAS)
+    }
+
+    /// Puts a change that was not sent yet on the canvas as it is known here.
+    fn foresee(&mut self, change: &Change) {
+        let Some(board) = &mut self.board else { return };
+        match change {
+            Change::Add(object) => {
+                board.objects.insert(id_of(object), object.clone());
+            }
+            Change::Edit(id, fields) => {
+                if let Some(object) = board.objects.get_mut(id) {
+                    object.extend(fields.clone());
+                }
+            }
+        }
+    }
+
+    async fn apply(&mut self, changes: &[Change]) -> Result<()> {
+        const TRIES: usize = 4;
+        let canvas = self.names.canvas.clone().context(NO_CANVAS)?;
+        for tried in 1..=TRIES {
+            if tried > 1 || self.board.is_none() {
+                // Someone changed the canvas meanwhile. Their change is kept, and ours goes on it.
+                self.look().await?;
+            }
+            let board = self.board.as_ref().context(NO_CANVAS)?;
+            let mut put: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
+            for change in changes {
+                match change {
+                    Change::Add(object) => drop(put.insert(id_of(object), object.clone())),
+                    Change::Edit(id, fields) => {
+                        let now = put.get(id).or_else(|| board.objects.get(id));
+                        let mut object = now.cloned().context("that is no longer on the canvas")?;
+                        object.extend(fields.clone());
+                        put.insert(id.clone(), object);
+                    }
+                }
+            }
+            let mut put: Vec<_> = put.into_values().collect();
+            let bent = put.iter().any(|object| object.contains_key(STYLE));
+            if self.straight {
+                put.iter_mut().for_each(|object| drop(object.remove(STYLE)));
+            }
+            let patch = json!({ "version": board.version, "put": put, "remove": [] });
+            match self.cli.apply(&canvas, &patch).await {
+                Ok(read) => {
+                    self.board = Some(Board::of(&read));
+                    return Ok(());
+                }
+                Err(error) if tried < TRIES && format!("{error:#}").contains("409") => {}
+                // An older Scena refuses what it does not know. The arrow matters, not its bend.
+                Err(_) if tried < TRIES && bent && !self.straight => self.straight = true,
+                Err(error) => {
+                    // What was foreseen did not come.
+                    self.board = None;
+                    return Err(error);
+                }
+            }
+        }
+        bail!("the canvas keeps changing")
+    }
+
+    async fn read(&mut self, line: &str) -> Result<Step> {
+        let line: Map<String, Value> =
+            serde_json::from_str(line).context("this is not one JSON object")?;
+        let has = |key: &str| line.contains_key(key);
+        if has("ask") {
+            return ask(&line).map(Step::Done);
+        }
+        if has("open") || has("place") {
+            let key = if has("open") { "open" } else { "place" };
+            let file = self.file(text(&line, key, 400)?)?;
+            // On a canvas the work stays on the canvas.
+            if key == "place" || self.names.canvas.is_some() {
+                return self.place(&file, &line).await;
+            }
+            return Ok(Step::Done(Act::Show(
+                self.cli.open_file(&file).await?.subject,
+            )));
+        }
+        if has("canvas") {
+            ensure!(
+                self.names.canvas.is_none(),
+                "you are on a canvas already: draw on it. The person makes new ones"
+            );
+            let title = text(&line, "canvas", TITLE)?;
+            let canvas = self.cli.new_canvas(&Place::Local, title).await?;
+            self.names.turn_to(&canvas);
+            self.board().await?;
+            return Ok(Step::Done(Act::Show(canvas)));
+        }
+        self.board().await?;
+        if has("edit") || has("move") {
+            return self.edit(&line, if has("edit") { "edit" } else { "move" });
+        }
+        if has("remove") {
+            return self.remove(text(&line, "remove", TITLE)?).await;
+        }
+        if has("connect") {
+            return self.connect(&line);
+        }
+        if has("box") {
+            let words = text(&line, "box", NOTE)?;
+            let kind = match line.get("shape").and_then(Value::as_str) {
+                None | Some("rect" | "rectangle" | "box") => "rect",
+                Some(shape @ ("ellipse" | "diamond")) => shape,
+                Some(_) => bail!("\"shape\" is rect, ellipse or diamond"),
+            };
+            if let Some(frame) = line.get("in") {
+                return self.inside(frame, kind, words, &line);
+            }
+            let w = size(&line, "width")?.unwrap_or(200.);
+            // Words that do not fit are worse than a taller box.
+            let least = lines_of(words, w - 32., 16.) * 24. + 28.;
+            let h = size(&line, "height")?.unwrap_or(80.).max(least);
+            let spot = self.spot(&line)?;
+            return self.add(kind, "box", spot, [w, h], Some(words), &line);
+        }
+        if has("frame") {
+            let title = text(&line, "frame", TITLE)?.replace(char::is_control, " ");
+            // Without a size it grows with what is put in it.
+            let w = size(&line, "width")?.unwrap_or(280.);
+            let h = size(&line, "height")?.unwrap_or(120.);
+            let spot = self.spot(&line)?;
+            return self.add("frame", "frame", spot, [w, h], Some(&title), &line);
+        }
+        if has("note") {
+            let words = text(&line, "note", NOTE)?;
+            let h = (lines_of(words, 208., 16.) * 24. + 40.).max(160.);
+            let spot = self.spot(&line)?;
+            return self.add("note", "note", spot, [240., h], Some(words), &line);
+        }
+        if has("text") {
+            let words = text(&line, "text", NOTE)?;
+            let tall = if has("size") {
+                number(&line, "size")?
+            } else {
+                20.
+            };
+            ensure!((8. ..=128.).contains(&tall), "\"size\" is 8 to 128");
+            let longest = words.lines().map(|l| l.chars().count()).max().unwrap_or(1) as f64;
+            let w = size(&line, "width")?.unwrap_or((longest * tall * 0.62).max(40.));
+            let h = lines_of(words, w, tall) * tall * 1.4 + 24.;
+            let spot = match (&self.board, placed(&line)) {
+                // A title goes over it all, clear of the names of the frames.
+                (Some(board), false) if !board.objects.is_empty() => {
+                    let all = board.objects.keys().filter_map(|id| board.bounds(id));
+                    let corner =
+                        |least: [f64; 2], [x, y, ..]: [f64; 4]| [least[0].min(x), least[1].min(y)];
+                    let [x, y] = all.fold([f64::MAX; 2], corner);
+                    [x, y - h - 60.]
+                }
+                (_, false) => [0., -h - 60.],
+                _ => at(&line)?,
+            };
+            let mut step = self.add("text", "text", spot, [w, h], Some(words), &line)?;
+            if let Step::Change(changes) = &mut step
+                && let [Change::Add(object), ..] = changes.as_mut_slice()
+            {
+                object.insert("font_size".into(), (tall.round() as u64).into());
+            }
+            return Ok(step);
+        }
+        bail!("Scena takes no such line")
+    }
+
+    /// A new object, under the name the line gives it.
+    fn add(
+        &mut self,
+        kind: &str,
+        called: &str,
+        [x, y]: [f64; 2],
+        [w, h]: [f64; 2],
+        words: Option<&str>,
+        line: &Map<String, Value>,
+    ) -> Result<Step> {
+        let id = Uuid::new_v4().to_string();
+        let mut object = Map::new();
+        for (key, value) in [("id", json!(id)), ("kind", json!(kind)), ("x", json!(x))] {
+            object.insert(key.into(), value);
+        }
+        for (key, value) in [("y", y), ("w", w), ("h", h)] {
+            object.insert(key.into(), value.into());
+        }
+        if let Some(words) = words {
+            object.insert("text".into(), words.into());
+        }
+        looks(line, &mut object)?;
+        self.names
+            .added(line.get("id").and_then(Value::as_str), called, id);
+        Ok(Step::Change(vec![Change::Add(object)]))
+    }
+
+    /// Where a line puts something, or else a place that is free.
+    fn spot(&self, line: &Map<String, Value>) -> Result<[f64; 2]> {
+        if placed(line) {
+            return at(line);
+        }
+        Ok(self.board.as_ref().map_or([0., 0.], Board::free))
+    }
+
+    /// A shape in a frame, under what is there. The frame grows to hold it.
+    fn inside(
+        &mut self,
+        frame: &Value,
+        kind: &str,
+        words: &str,
+        line: &Map<String, Value>,
+    ) -> Result<Step> {
+        let id = self.names.id(frame.as_str().unwrap_or_default())?;
+        let board = self.board.as_ref().context(NO_CANVAS)?;
+        let is_frame = board
+            .objects
+            .get(&id)
+            .is_some_and(|object| object["kind"] == "frame");
+        ensure!(is_frame, "\"in\" takes the name of a frame");
+        let ([x, y, w], under) = board.next_in(&id).context("that frame is gone")?;
+        let h = (lines_of(words, w - 32., 16.) * 24. + 28.).max(80.);
+        let [left, top, ..] = board.bounds(&id).context("that frame is gone")?;
+        let tall = board
+            .bounds(&id)
+            .map_or(0., |[.., tall]| tall)
+            .max(under + h + INSIDE);
+        let mut step = self.add(kind, "box", [x - left, y - top], [w, h], Some(words), line)?;
+        if let Step::Change(changes) = &mut step {
+            if let [Change::Add(object)] = changes.as_mut_slice() {
+                object.insert("frame".into(), id.clone().into());
+            }
+            changes.push(Change::Edit(
+                id,
+                Map::from_iter([("h".to_string(), tall.into())]),
+            ));
+        }
+        Ok(step)
+    }
+
+    async fn place(&mut self, file: &Path, line: &Map<String, Value>) -> Result<Step> {
+        let canvas = self.names.canvas.clone().context(NO_CANVAS)?;
+        ensure!(
+            canvas.place == Place::Local,
+            "placing a file on {} would publish it. That is for the person to do",
+            canvas.place.name()
+        );
+        let review = self.cli.open_file(file).await?.subject.id.to_string();
+        let board = self.board().await?;
+        let shows =
+            |o: &Map<String, Value>| o.get("review").and_then(Value::as_str) == Some(&review);
+        if board.objects.values().any(shows) {
+            // An artifact that is there redraws by itself.
+            return Ok(Step::Done(Act::Drew {
+                count: 1,
+                fit: false,
+            }));
+        }
+        let spot = if placed(line) {
+            at(line)?
+        } else {
+            board.free()
+        };
+        let sides = [
+            size(line, "width")?.unwrap_or(640.),
+            size(line, "height")?.unwrap_or(480.),
+        ];
+        let mut step = self.add("artifact", "artifact", spot, sides, None, line)?;
+        if let Step::Change(changes) = &mut step
+            && let [Change::Add(object), ..] = changes.as_mut_slice()
+        {
+            object.insert("review".into(), review.into());
+        }
+        Ok(step)
+    }
+
+    fn connect(&mut self, line: &Map<String, Value>) -> Result<Step> {
+        let ends = line["connect"]
+            .as_array()
+            .context("\"connect\" takes two names")?;
+        let [from, to] = ends.as_slice() else {
+            bail!("\"connect\" takes two names")
+        };
+        let end = |value: &Value| self.names.id(value.as_str().unwrap_or_default());
+        let (from, to) = (end(from)?, end(to)?);
+        ensure!(from != to, "\"connect\" takes two different things");
+        let board = self.board.as_ref().context(NO_CANVAS)?;
+        let middle = |id: &str| {
+            let [x, y, w, h] = board
+                .bounds(id)
+                .context("that is no longer on the canvas")?;
+            Ok::<_, anyhow::Error>([x + w / 2., y + h / 2.])
+        };
+        let ([ax, ay], [bx, by]) = (middle(&from)?, middle(&to)?);
+        // Presentations follow connections between artifacts. The rest are arrows.
+        let page = |id: &str| {
+            board
+                .objects
+                .get(id)
+                .is_some_and(|o| o["kind"] == "artifact")
+        };
+        let kind = if page(&from) && page(&to) {
+            "connection"
+        } else {
+            "arrow"
+        };
+        let words = match line.contains_key("label") {
+            true => Some(text(line, "label", TITLE)?),
+            false => None,
+        };
+        let (spot, sides) = ([ax.min(bx), ay.min(by)], [(bx - ax).abs(), (by - ay).abs()]);
+        let mut step = self.add(kind, "arrow", spot, sides, words, line)?;
+        if let Step::Change(changes) = &mut step
+            && let [Change::Add(object), ..] = changes.as_mut_slice()
+        {
+            object.insert("from".into(), from.into());
+            object.insert("to".into(), to.into());
+            object.insert(STYLE.into(), json!({ "route": "elbow" }));
+        }
+        Ok(step)
+    }
+
+    fn edit(&self, line: &Map<String, Value>, key: &str) -> Result<Step> {
+        let id = self.names.id(text(line, key, TITLE)?)?;
+        let mut fields = Map::new();
+        for key in ["x", "y"] {
+            if line.contains_key(key) {
+                let value = number(line, key)?;
+                ensure!(value.abs() <= FAR, "that is too far away");
+                let board = self.board.as_ref();
+                let object = board.and_then(|board| Some((board, board.objects.get(&id)?)));
+                let [x, y] = object.map_or([0., 0.], |(board, object)| board.origin(object));
+                let value = value - if key == "x" { x } else { y };
+                fields.insert(key.into(), value.into());
+            }
+        }
+        for (key, field) in [("width", "w"), ("height", "h")] {
+            if let Some(value) = size(line, key)? {
+                fields.insert(field.into(), value.into());
+            }
+        }
+        if line.contains_key("text") {
+            fields.insert("text".into(), text(line, "text", NOTE)?.into());
+        }
+        looks(line, &mut fields)?;
+        ensure!(!fields.is_empty(), "say what to change");
+        Ok(Step::Change(vec![Change::Edit(id, fields)]))
+    }
+
+    async fn remove(&mut self, name: &str) -> Result<Step> {
+        let id = self.names.id(name)?;
+        ensure!(
+            self.names.own.contains(&id),
+            "{name} was not added by you. Ask the person to remove it"
+        );
+        let canvas = self.names.canvas.clone().context(NO_CANVAS)?;
+        // The command also lets go of the arrows that were attached to it.
+        let args = ["board", "remove", &canvas.id.to_string(), &id];
+        self.cli.quiet(&canvas.place, &args).await?;
+        self.names.own.remove(&id);
+        self.names.objects.retain(|_, known| *known != id);
+        self.look().await?;
+        Ok(Step::Done(Act::Drew {
+            count: 1,
+            fit: false,
+        }))
+    }
+
+    /// The file a line names: HTML, in a folder the person gave the agent.
+    fn file(&self, name: &str) -> Result<PathBuf> {
+        let named = Path::new(name);
+        ensure!(
+            !named.components().any(|part| part == Component::ParentDir),
+            "name the file without .."
+        );
+        let file = self.workspace.join(named);
+        let file = file
+            .canonicalize()
+            .with_context(|| format!("there is no file {name}"))?;
+        ensure!(
+            self.roots.iter().any(|root| file.starts_with(root)),
+            "{name} is outside the folders you were given"
+        );
+        ensure!(
+            is_html(&file) && file.is_file(),
+            "{name} is not an HTML file"
+        );
+        Ok(file)
+    }
+
+    /// An artifact written since `began` that no line showed: agents sometimes forget to.
+    pub async fn forgotten(&mut self, began: SystemTime) -> Option<Act> {
+        if self.showed {
+            return None;
+        }
+        let newest = std::fs::read_dir(&self.workspace)
+            .ok()?
+            .flatten()
+            .filter(|entry| is_html(&entry.path()))
+            .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+            .filter(|(changed, _)| *changed >= began)
+            .max()?;
+        let line = json!({ "open": newest.1.file_name()?.to_str()? }).to_string();
+        self.take(vec![line])
+            .await
+            .pop()
+            .filter(|act| !matches!(act, Act::Failed { .. }))
+    }
+}
+
+pub fn is_html(file: &Path) -> bool {
+    file.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
+}
+
+fn id_of(object: &Map<String, Value>) -> String {
+    object
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .into()
+}
+
+/// A question, and two to four short answers to choose from.
+fn ask(line: &Map<String, Value>) -> Result<Act> {
+    const ANSWER: usize = 60;
+    let question = text(line, "ask", 280)?.to_string();
+    let choices = line.get("choices").and_then(Value::as_array);
+    let choices: Vec<String> = choices
+        .context("\"choices\" takes two to four short answers")?
+        .iter()
+        .filter_map(|choice| Some(choice.as_str()?.trim().to_string()))
+        .filter(|choice| !choice.is_empty() && choice.chars().count() <= ANSWER)
+        .collect();
+    ensure!(
+        (2..=4).contains(&choices.len()),
+        "\"choices\" takes two to four answers of at most {ANSWER} characters"
+    );
+    Ok(Act::Ask { question, choices })
+}
+
+fn text<'a>(line: &'a Map<String, Value>, key: &str, most: usize) -> Result<&'a str> {
+    let text = line[key]
+        .as_str()
+        .with_context(|| format!("\"{key}\" takes text"))?
+        .trim();
+    ensure!(!text.is_empty(), "\"{key}\" is empty");
+    ensure!(
+        text.chars().count() <= most,
+        "\"{key}\" is longer than {most} characters"
+    );
+    Ok(text)
+}
+
+fn number(line: &Map<String, Value>, key: &str) -> Result<f64> {
+    line.get(key)
+        .and_then(Value::as_f64)
+        .with_context(|| format!("\"{key}\" takes a number"))
+}
+
+fn placed(line: &Map<String, Value>) -> bool {
+    line.contains_key("x") && line.contains_key("y")
+}
+
+fn at(line: &Map<String, Value>) -> Result<[f64; 2]> {
+    let spot = [number(line, "x")?, number(line, "y")?];
+    ensure!(spot.iter().all(|v| v.abs() <= FAR), "that is too far away");
+    Ok(spot)
+}
+
+fn size(line: &Map<String, Value>, key: &str) -> Result<Option<f64>> {
+    if !line.contains_key(key) {
+        return Ok(None);
+    }
+    let size = number(line, key)?;
+    ensure!((8. ..=20_000.).contains(&size), "\"{key}\" is 8 to 20000");
+    Ok(Some(size))
+}
+
+/// How many lines words take in a width, generously.
+fn lines_of(words: &str, width: f64, tall: f64) -> f64 {
+    let fit = (width / (tall * 0.56)).floor().max(1.);
+    words
+        .lines()
+        .map(|line| (line.chars().count() as f64 / fit).ceil().max(1.))
+        .sum()
+}
+
+/// The color and the strokes a line asks for.
+fn looks(line: &Map<String, Value>, object: &mut Map<String, Value>) -> Result<()> {
+    if line.contains_key("color") {
+        let name = text(line, "color", 20)?.to_lowercase();
+        let known = COLORS.iter().find(|(known, _)| *known == name);
+        let (_, color) = known.with_context(|| format!("there is no color {name}"))?;
+        object.insert("color".into(), (*color).into());
+    }
+    for key in ["filled", "dashed"] {
+        if let Some(on) = line.get(key) {
+            let on = on
+                .as_bool()
+                .with_context(|| format!("\"{key}\" is true or false"))?;
+            object.insert(key.into(), on.into());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scena::Kind;
+
+    fn canvas(place: Place) -> Subject {
+        Subject {
+            place,
+            kind: Kind::Canvas,
+            id: Uuid::nil(),
+        }
+    }
+
+    fn acts(workspace: &Path, names: Names) -> Acts {
+        // A Scena that cannot be started: a line that passed its checks says so.
+        let cli = Cli::nowhere();
+        Acts::new(cli, workspace.into(), &[], names)
+    }
+
+    async fn why(acts: &mut Acts, line: &str) -> String {
+        match acts.take(vec![line.into()]).await.pop() {
+            Some(Act::Failed { why, .. }) => why,
+            other => panic!("{line} gave {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn files_stay_in_the_folders_given() {
+        let folder = tempfile::tempdir().unwrap();
+        let (inside, outside) = (folder.path().join("in"), folder.path().join("out"));
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(inside.join("a.html"), "").unwrap();
+        std::fs::write(inside.join("a.txt"), "").unwrap();
+        std::fs::write(outside.join("b.html"), "").unwrap();
+        std::os::unix::fs::symlink(outside.join("b.html"), inside.join("link.html")).unwrap();
+        let mut acts = acts(&inside, Names::default());
+        assert!(
+            why(&mut acts, r#"{"open":"a.html"}"#)
+                .await
+                .contains("could not be started")
+        );
+        assert!(
+            why(&mut acts, r#"{"open":"a.txt"}"#)
+                .await
+                .contains("not an HTML")
+        );
+        assert!(
+            why(&mut acts, r#"{"open":"../out/b.html"}"#)
+                .await
+                .contains("without ..")
+        );
+        assert!(
+            why(&mut acts, r#"{"open":"link.html"}"#)
+                .await
+                .contains("outside")
+        );
+        let absolute = format!(r#"{{"open":"{}"}}"#, outside.join("b.html").display());
+        assert!(why(&mut acts, &absolute).await.contains("outside"));
+    }
+
+    #[tokio::test]
+    async fn only_what_the_agent_added_is_removed() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut names = Names::default();
+        names.turn_to(&canvas(Place::Local));
+        let theirs = names.name("object-of-the-person", "note");
+        names.added(Some("mine"), "note", "object-of-the-agent".into());
+        let mut acts = acts(folder.path(), names);
+        acts.board = Some(Board::default());
+        let line = format!(r#"{{"remove":"{theirs}"}}"#);
+        assert!(why(&mut acts, &line).await.contains("not added by you"));
+        assert!(
+            why(&mut acts, r#"{"remove":"mine"}"#)
+                .await
+                .contains("could not be started")
+        );
+        assert!(
+            why(&mut acts, r#"{"remove":"ghost"}"#)
+                .await
+                .contains("nothing here")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_file_is_not_published_by_the_agent() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("a.html"), "").unwrap();
+        let mut names = Names::default();
+        names.turn_to(&canvas(Place::Host(
+            url::Url::parse("https://team.example/").unwrap(),
+        )));
+        let mut acts = acts(folder.path(), names);
+        assert!(
+            why(&mut acts, r#"{"place":"a.html","x":0,"y":0}"#)
+                .await
+                .contains("publish")
+        );
+    }
+
+    #[tokio::test]
+    async fn lines_are_checked_and_done_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut acts = acts(folder.path(), Names::default());
+        assert!(
+            why(&mut acts, r#"{"note":"hi","x":0,"y":0}"#)
+                .await
+                .contains("no canvas")
+        );
+        assert!(
+            acts.take(vec![r#"{"note":"hi","x":0,"y":0}"#.into()])
+                .await
+                .is_empty()
+        );
+        acts.names.turn_to(&canvas(Place::Local));
+        acts.board = Some(Board::default());
+        assert!(
+            why(&mut acts, r#"{"note":"hi","x":"0","y":0}"#)
+                .await
+                .contains("a number")
+        );
+        assert!(
+            why(&mut acts, r#"{"note":"hi","x":1e9,"y":0}"#)
+                .await
+                .contains("too far")
+        );
+        assert!(
+            why(&mut acts, r#"{"connect":["a"]}"#)
+                .await
+                .contains("two names")
+        );
+        assert!(
+            why(&mut acts, r#"{"drop":"everything"}"#)
+                .await
+                .contains("no such line")
+        );
+        assert!(why(&mut acts, "nonsense").await.contains("JSON"));
+    }
+
+    /// What a line would add, with the canvas as it is known.
+    async fn drawn(acts: &mut Acts, line: &str) -> Map<String, Value> {
+        let Ok(Step::Change(mut changes)) = acts.read(line).await else {
+            panic!("{line}")
+        };
+        changes.iter().for_each(|change| acts.foresee(change));
+        let Change::Add(object) = changes.remove(0) else {
+            panic!("{line} adds nothing")
+        };
+        object
+    }
+
+    #[tokio::test]
+    async fn shapes_hold_their_words_and_arrows_find_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut names = Names::default();
+        names.turn_to(&canvas(Place::Local));
+        let mut acts = acts(folder.path(), names);
+        acts.board = Some(Board::default());
+        let gate = drawn(
+            &mut acts,
+            r#"{"box":"Gateway","x":0,"y":0,"id":"gw","color":"blue"}"#,
+        )
+        .await;
+        assert_eq!(
+            (gate["w"].as_f64(), gate["h"].as_f64()),
+            (Some(200.), Some(80.))
+        );
+        assert_eq!(gate["color"], "#1971c2");
+        let long = format!(
+            r#"{{"box":"{}","x":400,"y":0,"id":"db"}}"#,
+            "many words ".repeat(20)
+        );
+        assert!(drawn(&mut acts, &long).await["h"].as_f64().unwrap() > 200.);
+        // Both ends were drawn by the same answer, and not sent yet.
+        let arrow = drawn(&mut acts, r#"{"connect":["gw","db"],"label":"reads"}"#).await;
+        assert_eq!(
+            (&arrow["kind"], &arrow["from"]),
+            (&json!("arrow"), &gate["id"])
+        );
+        assert!(
+            why(&mut acts, r#"{"box":"x","x":0,"y":0,"color":"url(x)"}"#)
+                .await
+                .contains("no color")
+        );
+        assert!(
+            why(&mut acts, r#"{"canvas":"Another"}"#)
+                .await
+                .contains("already")
+        );
+        let Ok(Step::Change(changes)) = acts
+            .read(r#"{"edit":"gw","text":"Edge","width":300}"#)
+            .await
+        else {
+            panic!()
+        };
+        let [Change::Edit(id, fields)] = changes.as_slice() else {
+            panic!()
+        };
+        assert_eq!(
+            (json!(id), &fields["text"], &fields["w"]),
+            (gate["id"].clone(), &json!("Edge"), &json!(300.))
+        );
+        assert_eq!(acts.board.as_ref().unwrap().free(), [780., 0.]);
+    }
+
+    #[tokio::test]
+    async fn what_is_put_in_a_frame_never_overlaps() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut names = Names::default();
+        names.turn_to(&canvas(Place::Local));
+        let mut acts = acts(folder.path(), names);
+        acts.board = Some(Board::default());
+        for line in [
+            r#"{"frame":"Clients","id":"c"}"#,
+            r#"{"box":"Web","in":"c","id":"web"}"#,
+            r#"{"box":"A phone, a tablet and everything else people carry around","in":"c"}"#,
+            r#"{"frame":"Backend","id":"b"}"#,
+            r#"{"box":"Gateway","in":"b","id":"gw"}"#,
+            r#"{"text":"How it works","size":28}"#,
+        ] {
+            drawn(&mut acts, line).await;
+        }
+        let board = acts.board.as_ref().unwrap();
+        let of = |kind: &str| -> Vec<[f64; 4]> {
+            let all = board.objects.iter().filter(|(_, o)| o["kind"] == kind);
+            all.filter_map(|(id, _)| board.bounds(id)).collect()
+        };
+        let apart = |a: &[f64; 4], b: &[f64; 4]| {
+            a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1]
+        };
+        let (frames, boxes) = (of("frame"), of("rect"));
+        assert!(apart(&frames[0], &frames[1]) && apart(&frames[0], &of("text")[0]));
+        for (at, one) in boxes.iter().enumerate() {
+            assert!(boxes[at + 1..].iter().all(|other| apart(one, other)));
+            let holds = |f: &[f64; 4]| {
+                f[0] < one[0]
+                    && f[1] < one[1]
+                    && f[0] + f[2] > one[0] + one[2]
+                    && f[1] + f[3] > one[1] + one[3]
+            };
+            assert_eq!(frames.iter().filter(|frame| holds(frame)).count(), 1);
+        }
+        assert!(
+            why(&mut acts, r#"{"box":"x","in":"web"}"#)
+                .await
+                .contains("name of a frame")
+        );
+    }
+
+    #[test]
+    fn a_question_takes_a_few_short_answers() {
+        let read = |line: &str| ask(&serde_json::from_str(line).unwrap());
+        let asked = read(r#"{"ask":"Which one?","choices":["A list"," A board ",""]}"#).unwrap();
+        let Act::Ask { question, choices } = asked else {
+            panic!()
+        };
+        assert_eq!(
+            (question.as_str(), choices),
+            ("Which one?", vec!["A list".to_string(), "A board".into()])
+        );
+        assert!(read(r#"{"ask":"Which one?"}"#).is_err());
+        assert!(read(r#"{"ask":"Which one?","choices":["Only this"]}"#).is_err());
+    }
+
+    #[test]
+    fn names_last_as_long_as_the_canvas() {
+        let mut names = Names::default();
+        names.turn_to(&canvas(Place::Local));
+        assert_eq!(names.name("x", "note"), "note-1");
+        assert_eq!(names.name("y", "note"), "note-2");
+        assert_eq!(names.name("x", "note"), "note-1");
+        names.turn_to(&canvas(Place::Local));
+        assert_eq!(names.id("note-2").unwrap(), "y");
+        let other = Subject {
+            id: Uuid::max(),
+            ..canvas(Place::Local)
+        };
+        names.turn_to(&other);
+        assert!(names.id("note-1").is_err());
+    }
+}

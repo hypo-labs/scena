@@ -49,6 +49,7 @@ ID create a new resource on each request.
 | HTTP, preview, and hosted access | [src/service/](../../src/service/) |
 | Review and canvas persistence | [src/store/](../../src/store/), [src/store.rs](../../src/store.rs) |
 | Browser UI | [web/src/](../../web/src/) |
+| Desktop app | [app/](../../app/) |
 | Artifact bridge | [src/preview-bridge.html](../../src/preview-bridge.html), [web/src/preview/](../../web/src/preview/) |
 | Deployment and packaging | [deploy/](../../deploy/), [packaging/](../../packaging/) |
 

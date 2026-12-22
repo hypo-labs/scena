@@ -1,0 +1,204 @@
+//! The window: a sidebar, Scena in the middle and the conversation beside it.
+
+mod chat;
+#[cfg(test)]
+mod paint;
+mod preferences;
+mod shell;
+mod sidebar;
+
+pub use shell::{Shell, bind, menus};
+
+use std::borrow::Cow;
+
+use gpui::{
+    Animation, AnimationExt as _, AnyElement, App, AssetSource, ClickEvent, Div, ElementId,
+    FontWeight, IntoElement, SharedString, Stateful, Window, div, prelude::*,
+};
+use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::{Icon, Sizable as _};
+use gpui_component_assets::{Assets as ComponentIcons, IconName, icon_assets};
+
+use crate::motion::{ARRIVE, STAGGER, staggered};
+use crate::theme::{Margin, R_CONTROL, heading_font, px, weight};
+
+icon_assets!(
+    ScenaIcons,
+    [
+        Archive,
+        ArchiveRestore,
+        CornerDownRight,
+        FilePlus,
+        Focus,
+        FolderPlus,
+        House,
+        Image,
+        Link,
+        LogIn,
+        MessageSquare,
+        Monitor,
+        Paperclip,
+        PencilLine,
+        Server,
+        Shapes,
+        SquarePen,
+        Wrench
+    ]
+);
+
+const SYMBOL: &str = "icons/scena-symbol.svg";
+
+/// Scena's symbol, the icons picked above and those the controls draw.
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        if path == SYMBOL {
+            let symbol = include_bytes!("../../assets/icons/scena-symbol.svg");
+            return Ok(Some(Cow::Borrowed(symbol)));
+        }
+        match ScenaIcons.load(path)? {
+            Some(icon) => Ok(Some(icon)),
+            None => ComponentIcons.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        ComponentIcons.list(path)
+    }
+}
+
+/// The symbol keeps its proportions: 26 by 22, as on Scena's Home.
+fn symbol(m: Margin, height: f32) -> impl IntoElement {
+    gpui::svg()
+        .path(SYMBOL)
+        .w(px(height * 26. / 22.))
+        .h(px(height))
+        .text_color(m.action)
+}
+
+fn icon(name: IconName, side: f32, color: gpui::Hsla) -> Icon {
+    Icon::new(name).size(px(side)).text_color(color)
+}
+
+/// A quiet button that is only an icon, 32 px, with its name in a tooltip.
+fn icon_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    says: impl Into<SharedString>,
+    act: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let says = says.into();
+    Button::new(id)
+        .ghost()
+        .icon(Icon::new(name).size(px(16.)))
+        .size(px(32.))
+        .accessibility_label(says.clone())
+        .tooltip(says)
+        .on_click(act)
+}
+
+/// A button with words. The primary one is espresso on paper.
+fn word_button(
+    id: impl Into<ElementId>,
+    says: impl Into<SharedString>,
+    primary: bool,
+    act: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let button = Button::new(id)
+        .label(says)
+        .small()
+        .h(px(32.))
+        .px(px(12.))
+        .on_click(act);
+    if primary {
+        button.primary()
+    } else {
+        button.outline()
+    }
+}
+
+fn heading(words: impl Into<SharedString>, size: f32, m: Margin) -> Div {
+    div()
+        .font_family(heading_font(size >= 30.))
+        .font_weight(weight(FontWeight::MEDIUM))
+        .text_size(px(size))
+        .line_height(px(size * 1.14))
+        .text_color(m.heading)
+        .child(words.into())
+}
+
+fn small(words: impl Into<SharedString>, m: Margin) -> Div {
+    div()
+        .text_size(px(12.))
+        .line_height(px(17.))
+        .text_color(m.muted)
+        .child(words.into())
+}
+
+/// A row that can be chosen, as in the sidebar.
+fn row(id: impl Into<ElementId>, chosen: bool, m: Margin) -> Stateful<Div> {
+    div()
+        .id(id)
+        .h(px(32.))
+        .px(px(8.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(9.))
+        .rounded(px(R_CONTROL))
+        .cursor_pointer()
+        .text_size(px(14.))
+        .when(chosen, |row| {
+            row.bg(m.active).font_weight(weight(FontWeight::MEDIUM))
+        })
+        .when(!chosen, |row| row.hover(|row| row.bg(m.hover)))
+        .active(|row| row.bg(m.pressed))
+}
+
+/// Something that needs a word from the person, above the field.
+fn card(m: Margin) -> Div {
+    div()
+        .p(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .rounded(px(R_CONTROL))
+        .border_1()
+        .border_color(m.border)
+        .bg(m.panel)
+}
+
+/// Lets what is new arrive: it fades in and rises into place. `turn` is its turn among several
+/// that come together. With "Reduce motion" it is simply there.
+fn arrive<E>(what: E, id: impl Into<ElementId>, turn: usize, cx: &App) -> AnyElement
+where
+    E: Styled + IntoElement + 'static,
+{
+    if cx.reduce_motion() {
+        return what.into_any_element();
+    }
+    let whole = ARRIVE + STAGGER * turn as u32;
+    what.with_animation(id, Animation::new(whole), move |what, at| {
+        let there = staggered(at, turn, whole);
+        what.opacity(there).relative().top(px(8. * (1. - there)))
+    })
+    .into_any_element()
+}
+
+/// A dot that breathes while something is awaited.
+fn breath(m: Margin, cx: &App) -> AnyElement {
+    let dot = div().size(px(7.)).flex_none().rounded_full().bg(m.rust);
+    if cx.reduce_motion() {
+        return dot.into_any_element();
+    }
+    let slow = Animation::new(std::time::Duration::from_millis(1400)).repeat();
+    dot.with_animation("breath", slow, |dot, at| {
+        dot.opacity(0.35 + 0.65 * (0.5 - 0.5 * (at * std::f32::consts::TAU).cos()))
+    })
+    .into_any_element()
+}
+
+fn many(all: Vec<impl IntoElement>) -> Vec<AnyElement> {
+    all.into_iter().map(IntoElement::into_any_element).collect()
+}
