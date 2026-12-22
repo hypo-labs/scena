@@ -1,3 +1,6 @@
+import './theme.css'
+import './catalog/catalog.css'
+import './access/access.css'
 // The private launcher verifies the listener before handing the catalog key
 // to this tab. Resource pages still use the same scoped keys as the CLI.
 const homeKey = 'scena/local-home'

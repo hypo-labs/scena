@@ -1236,7 +1236,7 @@ fn review_routes() -> Router<App> {
     Router::new()
         .route(
             "/reviews/{id}",
-            get(async || Html(include_str!("../web/dist/index.html"))),
+            get(async || hosted::shell_html("local", "")),
         )
         .route("/assets/{name}", get(asset))
         .route("/api/reviews/{id}", get(review))

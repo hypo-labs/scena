@@ -7,7 +7,8 @@ import { buttonClass, Icon } from '../ui/review-controls'
 import { menuItem, menuPopup } from '../ui/menu'
 import { formatTime } from './artifact-item'
 import { validBoard as validSnapshot, type Board, type CanvasObject } from '../canvas/model'
-import { layerOrder, line, visibleBounds, worldBounds } from '../canvas/geometry'
+import { authenticated } from '../access/hosted-api'
+import { layerOrder, line, clippedBounds, clippingFrame, worldBounds } from '../canvas/geometry'
 import { Mark, markProps } from '../canvas/marks'
 
 export type BoardSummary = { id: string, title: string, version: number, updated_at: string, can_delete?: boolean }
@@ -45,6 +46,7 @@ function PreviewObject({ object, byId, board }: {
     }
     return [...chunks, part]
   }).slice(0, Math.max(1, Math.min(20, Math.floor((h - inset) / (font * 1.2)))))
+  const crop = object.crop ?? { x: 0, y: 0, w: 1, h: 1 }
   const rotate = (object.angle ?? 0) * 180 / Math.PI
   const transform = `translate(${x + w / 2} ${y + h / 2}) rotate(${rotate}) scale(${object.flip_x ? -1 : 1} ${object.flip_y ? -1 : 1}) translate(${-w / 2} ${-h / 2})`
   const fill = safeColor(object.style?.background) ?? (object.kind === 'note' ? '#f2d18f' : object.kind === 'frame' ? 'none' : 'var(--margin-panel)')
@@ -52,7 +54,10 @@ function PreviewObject({ object, byId, board }: {
     {mark && <Mark {...markProps(object, byId)} />}
     <g transform={transform} opacity={(object.style?.opacity ?? 100) / 100}>
       {object.kind === 'image' && object.image
-        ? <image href={'/api/boards/' + encodeURIComponent(board) + '/images/' + object.image} width={w} height={h} />
+        ? <svg width={w} height={h} overflow="hidden">
+          <image href={'/api/boards/' + encodeURIComponent(board) + '/images/' + object.image}
+            x={-crop.x * w / crop.w} y={-crop.y * h / crop.h} width={w / crop.w} height={h / crop.h} preserveAspectRatio="none" />
+        </svg>
         : !mark && object.kind !== 'text' && <rect width={w} height={h} rx={object.kind === 'note' ? 3 : 5}
           fill={fill} stroke={object.kind === 'note' ? 'none' : color} strokeWidth={2} />}
       {text && <svg width={w} height={h} overflow="hidden">
@@ -68,6 +73,8 @@ function PreviewObject({ object, byId, board }: {
 function CanvasMap({ board }: { board: BoardSummary }) {
   const ref = useRef<HTMLDivElement>(null)
   const [snapshot, setSnapshot] = useState<Board>()
+  // Access to a nested resource can change without a new board version.
+  const accessRefresh = authenticated ? board : undefined
   useEffect(() => {
     const controller = new AbortController()
     const observer = new IntersectionObserver(([entry]) => {
@@ -75,28 +82,37 @@ function CanvasMap({ board }: { board: BoardSummary }) {
       observer.disconnect()
       void fetch('/api/boards/' + encodeURIComponent(board.id), { signal: controller.signal })
         .then(async response => {
-          if (!response.ok) return
+          if (!response.ok) throw Error()
           const data: unknown = await response.json()
-          if (!controller.signal.aborted && validSnapshot(data)) setSnapshot(data)
-        }).catch(() => {})
+          if (!controller.signal.aborted) setSnapshot(validSnapshot(data) ? data : undefined)
+        }).catch(() => { if (!controller.signal.aborted) setSnapshot(undefined) })
     })
     observer.observe(ref.current!)
     return () => { controller.abort(); observer.disconnect() }
-  }, [board.id, board.version])
+  }, [board.id, board.version, accessRefresh])
 
   const objects = snapshot?.objects ?? []
   const byId = new Map(objects.map(object => [object.id, object]))
   const visible = objects.filter(object => !object.anchor && object.kind !== 'thread')
-  const boxes = visible.map(object => visibleBounds(object, byId))
+  const boxes = visible.flatMap(object => clippedBounds(object, byId) ?? [])
   const left = Math.min(...boxes.map(box => box.x))
   const top = Math.min(...boxes.map(box => box.y))
   const width = Math.max(...boxes.map(box => box.x + box.w)) - left
   const height = Math.max(...boxes.map(box => box.y + box.h)) - top
   const pad = Math.max(width, height, 100) / 9
   return <div ref={ref} aria-hidden="true" className="catalog-sheet canvas-map" style={{ backgroundColor: snapshot?.background || undefined }}>
-    {visible.length > 0 && <svg className="absolute size-full"
+    {boxes.length > 0 && <svg className="absolute size-full"
       viewBox={[left - pad, top - pad, width + 2 * pad, height + 2 * pad].join(' ')}>
-      {visible.sort(layerOrder).map(object => <PreviewObject key={object.id} object={object} byId={byId} board={board.id} />)}
+      <defs>{visible.filter(object => object.kind === 'frame').map(frame =>
+        <clipPath key={frame.id} id={`frame-${board.id}-${frame.id}`}>
+          <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} />
+        </clipPath>)}</defs>
+      {visible.sort(layerOrder).map(object => {
+        const frame = clippingFrame(object, byId)
+        return <g key={object.id} clipPath={frame && `url(#frame-${board.id}-${frame.id})`}>
+          <PreviewObject object={object} byId={byId} board={board.id} />
+        </g>
+      })}
     </svg>}
   </div>
 }
@@ -113,7 +129,7 @@ export function CanvasItem({ board, onDelete, onRename }: {
     </div>
     <div className="catalog-foot">
       <span className="catalog-badges"><PanelsTopLeft aria-hidden size={14} strokeWidth={1.6} />
-        <span>Canvas · <time dateTime={board.updated_at} title={board.updated_at}>{formatTime(board.updated_at)}</time></span>
+        <span><span>Canvas</span> · <time dateTime={board.updated_at} title={board.updated_at}>{formatTime(board.updated_at)}</time></span>
       </span>
     </div>
     <Menu.Root>

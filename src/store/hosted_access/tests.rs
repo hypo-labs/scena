@@ -4392,6 +4392,24 @@ async fn catalog_rename_requires_management_and_preserves_the_revision() {
     let changed = list(&mut tx, &f.member).await.unwrap();
     assert_eq!(changed[0].title, "Renamed");
     assert_eq!(changed[0].revision, f.rev);
+    let updated = f
+        .store
+        .prepare_revision(doc("updated"), Some(&f.id), None)
+        .await
+        .unwrap();
+    let (_, revision, _, title, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.member,
+        updated,
+        Some(&f.id),
+        Some("Changed"),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_ne!(revision, f.rev);
+    assert_eq!(title, "Renamed");
     let entry = boards::list(&mut tx, Some(&f.member)).await.unwrap();
     assert_eq!(entry[0].version, board.version + 1);
     assert_eq!(serde_json::to_value(&entry[0]).unwrap()["title"], "Renamed");
