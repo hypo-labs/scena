@@ -1,194 +1,216 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, Copy, UserPlus } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Server, UserPlus } from 'lucide-react'
 import { CatalogHeader } from '../ui/review-theme'
 import { ReviewButton } from '../ui/review-controls'
-import { Person } from './access-person'
 import { hostedWrite, HostedError, invitationUrl, loadAdministration } from './hosted-api'
-import type { AdmissionOverview as Overview, AdmissionPolicy as Policy } from './hosted-api'
+import type { AdmissionOverview, AdmissionPolicy } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
+import { Directory, invitationStatus, providerName } from './administration-directory'
+import { PolicyForm, PolicyReview, policyChanged } from './administration-policy'
+import { CreateInvitation, InvitationDetails, InvitationReady, PersonDetails } from './administration-details'
+import { Drawer, DrawerTitle, Actions, Note, type Change } from './administration-controls'
 import './administration.css'
+
+const tabs = { people: 'People', invitations: 'Invitations', policy: 'Sign-in & access' }
+type Tab = keyof typeof tabs
+type Panel =
+  | { kind: 'invite' | 'review' }
+  | { kind: 'person' | 'invitation', id: string }
+  | { kind: 'ready', link: string, email: string, provider: string }
+  | { kind: 'discard', destination: Tab | 'home' }
+
+function warnOnLeave(event: BeforeUnloadEvent) {
+  event.preventDefault()
+}
 
 export function Administration({ account }: { account: HostedAccount }) {
   const { session } = account
-  const [tab, setTab] = useState<'people' | 'access'>('people')
-  const [data, setData] = useState<Overview>()
+  const [tab, setTab] = useState<Tab>('people')
+  const [data, setData] = useState<AdmissionOverview>()
+  const [draft, setDraft] = useState<AdmissionPolicy>()
+  const [panel, setPanel] = useState<Panel>()
   const [error, setError] = useState('')
+  const [toast, setToast] = useState('')
+  const [directoryVersion, setDirectoryVersion] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [inviting, setInviting] = useState(false)
-  const [email, setEmail] = useState('')
-  const [provider, setProvider] = useState('')
-  const [link, setLink] = useState('')
-  const [copied, setCopied] = useState(false)
-  const [mode, setMode] = useState<Policy['mode']>('invite')
-  const [domain, setDomain] = useState('')
-  const [confirmPolicy, setConfirmPolicy] = useState(false)
+  const saving = useRef(false)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const dirty = data && draft && policyChanged(data.policy, draft)
 
-  const load = useCallback(async () => {
-    const overview = await loadAdministration()
-    setData(overview)
-    setMode(overview.policy.mode)
-    setDomain(overview.policy.domain || '')
-    setProvider(previous => previous || overview.providers[0]?.id || '')
-  }, [])
+  function handleAccessError(reason: unknown) {
+    if (!(reason instanceof HostedError) || ![401, 403].includes(reason.status)) return false
+    setPanel(undefined)
+    setData(undefined)
+    setDraft(undefined)
+    if (reason.status === 401) account.onSessionEnded()
+    else setError('Administrator access is required.')
+    return true
+  }
 
-  async function showError(reason: unknown) {
-    if (reason instanceof HostedError && reason.status === 401) account.onSessionEnded()
-    else if (reason instanceof HostedError && reason.status === 403) setError('Administrator access is required.')
-    else if (reason instanceof HostedError && reason.status === 409) {
-      setConfirmPolicy(false)
-      setError('Access has changed since you opened this page. Review the current settings and try again.')
-      await load().catch(() => setData(undefined))
+  async function refresh(message = '') {
+    try {
+      const current = await loadAdministration()
+      setData(current)
+      setError(message)
+      return current
+    } catch (reason) {
+      if (!handleAccessError(reason)) {
+        setData(undefined)
+        setError('Could not load the current settings. Reload the page to try again.')
+      }
     }
-    else if (reason instanceof HostedError && reason.status === 422) setError('At least one active administrator is required.')
-    else setError('Could not complete the request. Check your input and try again.')
   }
 
   useEffect(() => {
-    void load().catch(showError)
-  }, [load])
+    if (session.user.instance_admin) void refresh()
+    else setError('Administrator access is required.')
+  }, [session.user.id, session.user.instance_admin])
 
-  async function perform(path: string, payload?: object, receiveLink = false) {
-    if (busy) return
+  useEffect(() => {
+    document.title = tabs[tab] + ' · Administration · Scena'
+  }, [tab])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  useEffect(() => {
+    if (!dirty) return
+    window.addEventListener('beforeunload', warnOnLeave)
+    return () => window.removeEventListener('beforeunload', warnOnLeave)
+  }, [dirty])
+
+  function navigate(next: Tab | 'home') {
+    setPanel(undefined)
+    setDraft(undefined)
+    setToast('')
+    if (next === 'home') {
+      window.removeEventListener('beforeunload', warnOnLeave)
+      location.assign('/')
+    } else {
+      setTab(next)
+    }
+  }
+
+  async function save(change: Change) {
+    if (saving.current || !data) return
+    saving.current = true
     setBusy(true)
     setError('')
     try {
-      const response = await hostedWrite('/api/administration' + path, session, payload)
+      const response = await hostedWrite('/api/administration' + change.path, session, change.payload)
       if (!response.ok) throw new HostedError(response.status)
-      if (receiveLink) {
-        setLink(await invitationUrl(response))
-        setCopied(false)
-        setEmail('')
+      if (change.path === '/invitations') {
+        const link = await invitationUrl(response)
+        setPanel({ kind: 'ready', link, email: change.payload.email, provider: providerName(data.providers, change.payload.provider) })
+        setDirectoryVersion(value => value + 1)
+        await refresh()
+        return
       }
-      await load()
-      setConfirmPolicy(false)
+      if (change.self) {
+        account.onSessionEnded()
+        return
+      }
+      const current = await refresh()
+      setPanel(undefined)
+      setDraft(undefined)
+      if (!current) return
+      // A recipient can accept the invitation while revocation is in flight.
+      if (panel?.kind === 'invitation') {
+        const item = current.invitations.find(invitation => invitation.id === panel.id)
+        if (!item || invitationStatus(item) !== 'Revoked') {
+          setError('Invitation status changed. Review the current list.')
+          return
+        }
+      }
+      setToast(change.message)
     } catch (reason) {
-      await showError(reason)
+      if (handleAccessError(reason)) return
+      if (reason instanceof HostedError && [409, 422].includes(reason.status)) {
+        await refresh(reason.status === 422 ? 'At least one active administrator is required.'
+          : 'Access has changed. Review the current settings and try again.')
+        setPanel(undefined)
+        setDraft(undefined)
+      } else if (change.path === '/invitations' && !(reason instanceof HostedError)) {
+        await refresh('Could not retrieve the link. Check Invitations and revoke any unused link before trying again.')
+        setPanel(undefined)
+      } else {
+        setError('Could not complete the request. Check your input and try again.')
+      }
     } finally {
+      saving.current = false
       setBusy(false)
     }
   }
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(link)
-      setCopied(true)
-    } catch {
-      setError('Could not copy the link. Select the link to copy it.')
-    }
+  function close() {
+    if (busy) return
+    if (data) setError('')
+    setPanel(undefined)
   }
 
-  const affected = data?.policy.mode === 'domain' &&
-    (mode !== 'domain' || domain.trim().toLowerCase() !== data.policy.domain)
-    ? data.people.filter(person => !person.disabled && person.admission_source === 'domain') : []
-  const changed = !!data && (data.policy.mode !== mode || (mode === 'domain' && domain.trim().toLowerCase() !== data.policy.domain))
-  const activeAccounts = data?.people.filter(person => !person.disabled).length || 0
-  const activeAdmins = data?.people.filter(person => person.admin && !person.disabled).length || 0
-
-  return <div className="catalog administration">
-    <CatalogHeader account={account} />
-    <main className="administration-main">
-      <a className="administration-back" href="/"><ArrowLeft size={16} aria-hidden /> All artifacts</a>
-      <h1>Administration</h1>
-      <p className="administration-muted">Manage who can sign in to Scena.</p>
-      <nav className="administration-tabs" aria-label="Administration">
-        <button aria-pressed={tab === 'people'} onClick={() => setTab('people')}>People</button>
-        <button aria-pressed={tab === 'access'} onClick={() => setTab('access')}>Sign-in &amp; access</button>
-      </nav>
-      {error && <p role="alert" className="access-gate-error">{error}</p>}
-      {!data && !error && <p role="status">Loading…</p>}
-      {data && tab === 'people' && <>
-        <div className="administration-section-head">
-          <div><h2>People</h2><p>{activeAccounts} active {activeAccounts === 1 ? 'account' : 'accounts'}</p></div>
-          <ReviewButton primary onClick={() => { setInviting(true); setLink('') }}><UserPlus size={16} aria-hidden /> Invite someone</ReviewButton>
-        </div>
-        {inviting && <section className="administration-card">
-          <h3>Invite someone</h3>
-          <p className="administration-muted">Create a one-time link valid for seven days. Share it with the person you invite.</p>
-          {link ? <>
-            <label htmlFor="admission-link">Invitation link</label>
-            <div className="administration-input-row">
-              <input id="admission-link" className="review-field" readOnly value={link} onFocus={event => event.target.select()} />
-              <ReviewButton primary onClick={() => void copy()}><Copy size={16} aria-hidden /> {copied ? 'Copied' : 'Copy link'}</ReviewButton>
-            </div>
-            <ReviewButton onClick={() => { setLink(''); setInviting(false) }}>Done</ReviewButton>
-          </> : <form onSubmit={event => { event.preventDefault(); void perform('/invitations', { email, provider }, true) }}>
-            <label htmlFor="admission-email">Email address</label>
-            <input id="admission-email" className="review-field" type="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="name@example.com" />
-            <label htmlFor="admission-provider">Sign-in provider</label>
-            <select id="admission-provider" className="review-field" required value={provider} onChange={event => setProvider(event.target.value)}>
-              {data.providers.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
-            <div className="administration-actions">
-              <ReviewButton onClick={() => setInviting(false)}>Cancel</ReviewButton>
-              <ReviewButton primary type="submit" disabled={busy || !provider}>Create invitation</ReviewButton>
-            </div>
-          </form>}
-        </section>}
-        <ul className="administration-list">
-          {data.people.map(person => <li key={person.id}>
-            <Person person={person} />
-            <span className="administration-status">{person.disabled ? 'Disabled' : person.admin ? 'Administrator' : person.admission_source === 'domain' ? 'Workspace member' : 'Member'}</span>
-            <div className="administration-actions">
-              <ReviewButton disabled={busy || person.disabled || person.admin && activeAdmins === 1}
-                onClick={() => void perform('/people/' + person.id, { admin: !person.admin, disabled: false, expected: { admin: person.admin, disabled: person.disabled } })}>
-                {person.admin ? 'Remove admin' : 'Make admin'}
-              </ReviewButton>
-              <ReviewButton disabled={busy || !person.disabled && person.admin && activeAdmins === 1}
-                onClick={() => void perform('/people/' + person.id, { admin: person.admin, disabled: !person.disabled, expected: { admin: person.admin, disabled: person.disabled } })}>
-                {person.disabled ? 'Restore access' : 'Disable'}
-              </ReviewButton>
-            </div>
-          </li>)}
-        </ul>
-        <h2>Invitations</h2>
-        {!data.invitations.length && <p className="administration-muted">No invitations yet.</p>}
-        <ul className="administration-list">
-          {data.invitations.map(invite => {
-            const expired = invite.expires_at * 1000 <= Date.now()
-            const status = invite.used_at ? 'Accepted' : invite.revoked_at ? 'Revoked' : expired ? 'Expired' : 'Pending'
-            return <li key={invite.id}>
-              <div><strong>{invite.email}</strong><p className="administration-muted">{data.providers.find(p => p.id === invite.provider)?.label || invite.provider} · Expires {new Date(invite.expires_at * 1000).toLocaleDateString()}</p></div>
-              <span className="administration-status">{status}</span>
-              {status === 'Pending' && <ReviewButton disabled={busy} onClick={() => void perform('/invitations/' + invite.id)}>Revoke</ReviewButton>}
-            </li>
-          })}
-        </ul>
-      </>}
-      {data && tab === 'access' && <>
-        <h2>Who can sign in?</h2>
-        <form className="administration-card" onSubmit={event => {
-          event.preventDefault()
-          if (affected.length && !confirmPolicy) { setConfirmPolicy(true); return }
-          void perform('/policy', { mode, domain: mode === 'domain' ? domain : null, impact: data.impact })
-        }}>
-          <label className="administration-option">
-            <input type="radio" name="admission-mode" checked={mode === 'invite'} onChange={() => { setMode('invite'); setConfirmPolicy(false) }} />
-            <span><strong>Invitation only</strong><small>New people need an invitation from an administrator.</small></span>
-          </label>
-          <label className="administration-option">
-            <input type="radio" name="admission-mode" checked={mode === 'domain'} disabled={!data.google_workspace && data.policy.mode !== 'domain'} onChange={() => { setMode('domain'); setConfirmPolicy(false) }} />
-            <span><strong>Allow managed accounts</strong><small>Google Workspace accounts from the exact domain can sign in. Invitations still work.</small></span>
-          </label>
-          {mode === 'domain' && <div className="administration-domain">
-            <label htmlFor="workspace-domain">Google Workspace domain</label>
-            <input id="workspace-domain" required className="review-field" value={domain} onChange={event => { setDomain(event.target.value); setConfirmPolicy(false) }} placeholder="example.org" />
-          </div>}
-          <label className="administration-option">
-            <input type="radio" name="admission-mode" checked={mode === 'open'} onChange={() => { setMode('open'); setConfirmPolicy(false) }} />
-            <span><strong>Open sign-in</strong><small>Anyone who can sign in with a configured provider can create an account.</small></span>
-          </label>
-          {affected.length > 0 && <div className="administration-impact">
-            <strong>{affected.length} {affected.length === 1 ? 'person will' : 'people will'} lose access.</strong>
-            <ul>{affected.map(person => <li key={person.id}>{person.name} ({person.email || person.id})</li>)}</ul>
-            <p>Their sessions and credentials will be revoked. Their review history will remain.</p>
-          </div>}
-          <div className="administration-actions">
-            {confirmPolicy && <ReviewButton onClick={() => setConfirmPolicy(false)}>Cancel</ReviewButton>}
-            <ReviewButton primary type="submit" disabled={busy || !changed}>{confirmPolicy ? 'Confirm access change' : 'Save changes'}</ReviewButton>
-          </div>
-        </form>
-        <p className="administration-muted">Signing in grants access to Scena. Private reviews and organizations have their own access permissions.</p>
-      </>}
+  const pending = data?.invitations.filter(item => invitationStatus(item) === 'Pending').length
+  const person = panel?.kind === 'person' && data?.people.find(item => item.id === panel.id)
+  const invitation = panel?.kind === 'invitation' && data?.invitations.find(item => item.id === panel.id)
+  const controls = { busy, error, close, save }
+  return <div className="catalog h-dvh overflow-y-auto administration" onClickCapture={event => {
+    if (dirty && !event.metaKey && !event.ctrlKey && !event.shiftKey &&
+      event.target instanceof Element && event.target.closest('a[href="/"]')) {
+      event.preventDefault()
+      setPanel({ kind: 'discard', destination: 'home' })
+    }
+  }}>
+    <CatalogHeader account={account}>
+      <div className="catalog-context"><Server size={18} strokeWidth={1.65} aria-hidden /><span>{location.host}</span></div>
+    </CatalogHeader>
+    <main className="catalog-main">
+      <div className="catalog-hero">
+        <h1 ref={heading} tabIndex={-1}>Administration</h1>
+        {data && tab !== 'policy' && <div className="catalog-hero-actions">
+          <ReviewButton className="catalog-btn" primary disabled={busy} onClick={() => { setError(''); setPanel({ kind: 'invite' }) }}>
+            <UserPlus size={18} strokeWidth={1.65} aria-hidden /><span>Invite<span className="admin-long"> someone</span></span>
+          </ReviewButton>
+        </div>}
+      </div>
+      {data && <div className="catalog-nav">
+        <nav className="catalog-tabs" aria-label="Administration">
+          {(Object.keys(tabs) as Tab[]).map(key => <ReviewButton key={key} className="catalog-tab" aria-pressed={key === tab}
+            onClick={() => {
+              if (key !== tab) dirty ? setPanel({ kind: 'discard', destination: key }) : navigate(key)
+            }}>
+            {tabs[key]}
+            {key === 'people' && <small>{data.people.length}</small>}
+            {key === 'invitations' && !!pending && <small aria-label={pending + ' pending'}>{pending}</small>}
+          </ReviewButton>)}
+        </nav>
+      </div>}
+      <div className="admin-content">
+        {!panel && error && <Note warning>{error}</Note>}
+        {!data && !error && <p role="status">Loading…</p>}
+        {data && tab !== 'policy' && <Directory key={tab + directoryVersion} tab={tab} data={data} userId={session.user.id} pending={pending}
+          open={id => {
+            if (busy) return
+            setError('')
+            setPanel({ kind: tab === 'people' ? 'person' : 'invitation', id })
+          }} />}
+        {data && tab === 'policy' && <PolicyForm data={data} draft={draft ?? data.policy} update={setDraft}
+          busy={busy} review={() => { setError(''); setPanel({ kind: 'review' }) }} />}
+      </div>
+      <div role="status" className="admin-toast">{toast}</div>
     </main>
+    {panel && <Drawer busy={busy} protectLink={panel.kind === 'ready'} close={close} fallback={heading}>
+      {panel.kind === 'invite' && data && <CreateInvitation providers={data.providers} {...controls} />}
+      {panel.kind === 'ready' && <InvitationReady {...panel} {...controls} />}
+      {person && data && <PersonDetails person={person} data={data} self={person.id === session.user.id} {...controls} />}
+      {invitation && data && <InvitationDetails invitation={invitation} providers={data.providers} {...controls} />}
+      {panel.kind === 'review' && draft && data && <PolicyReview data={data} draft={draft} {...controls} />}
+      {panel.kind === 'discard' && <>
+        <DrawerTitle>Discard changes?</DrawerTitle>
+        <p>Your sign-in policy has unsaved changes.</p>
+        <Actions label="Discard changes" critical cancel={close} confirm={() => navigate(panel.destination)} />
+      </>}
+    </Drawer>}
   </div>
 }
