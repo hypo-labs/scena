@@ -121,6 +121,12 @@ Use blue for the target outline, label and translucent fill over the artifact. U
 
 ## Layout
 
+Home uses a 58 px header, or 54 px at widths up to 680 px, plus the top safe area. Pair the 26 × 22 px Scena symbol with an 18 px monitor, server or people icon for the destination. Show a chevron only when the user can switch organizations.
+
+At widths up to 620 px, split the search field’s width between **Import HTML** and **New canvas**. Keep a 12 px gap and a minimum height of 44 px. Support touch, keyboard and file drops in the import dialog.
+
+Use one loading screen while the editor and canvas data load. Delay the Scena logo and progress indicator by 160 ms so fast loads skip them.
+
 Center the review toolbar at the bottom. On desktop, anchor the panel at the lower right and scroll the conversation inside it. Keep the reply field in reach.
 
 At widths up to 850 px, open the Inbox in a bottom drawer at 80% of the visible height. Use the same layout on coarse-pointer screens up to 500 px tall. Fit the drawer to the visible viewport when the keyboard opens. Respect safe areas.

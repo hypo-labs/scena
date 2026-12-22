@@ -25,7 +25,7 @@ export type PreviewCommand =
   | { type: 'mode', inspect: boolean, text: boolean, capture: DraftCapture | null, request: string }
   | { type: 'capture-selection', id: number, request: string }
   | { type: 'selection-focus', id: number, focused: boolean }
-  | { type: 'observe', target: Target, request: string }
+  | ({ type: 'observe', request: string } & GeometryTarget)
   | ({ type: 'reveal', request: string, boundaries: RevealBoundary[], scrollOnly: boolean } & GeometryTarget)
   | { type: 'measure', targets: GeometryMeasurement[], request: string }
   | { type: 'presentation-active', active: boolean }

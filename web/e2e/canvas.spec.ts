@@ -153,9 +153,7 @@ test('creates a canvas in the catalog and rejects an outdated screenshot', async
   await withBoard(request, async (origin) => {
     await page.goto(origin)
     await page.getByRole('button', { name: 'New canvas' }).click()
-    await page.getByLabel('Canvas name').fill('Release plan')
-    await page.getByRole('button', { name: 'Create canvas' }).click()
-    await expect(page.getByRole('heading', { name: 'Release plan' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Untitled canvas' })).toBeVisible()
     const api = origin + '/api' + new URL(page.url()).pathname
     const snapshot = async () => await (await request.get(api)).json() as Board
     const before = await snapshot()
@@ -172,7 +170,7 @@ test('creates a canvas in the catalog and rejects an outdated screenshot', async
     expect((await snapshot()).screenshots).toEqual(['memo'])
     expect(await (await request.get(api + '/context/memo')).body()).toEqual(png)
     await page.getByRole('link', { name: 'Scena catalog' }).click()
-    const entry = page.getByRole('listitem').filter({ hasText: 'Release plan' })
+    const entry = page.getByRole('listitem').filter({ hasText: 'Untitled canvas' })
     await expect(entry.getByText('Canvas', { exact: true })).toBeVisible()
     await entry.getByRole('link').click()
     await expect(page.getByText('Release notes')).toBeVisible()

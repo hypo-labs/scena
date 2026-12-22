@@ -53,8 +53,12 @@ pub(super) struct HostedService {
 pub(super) type HostedApp = Arc<HostedService>;
 
 impl HostedService {
-    pub(super) fn notify_deleted_review(&self, id: &str) {
+    pub(super) fn notify_review(&self, id: &str) {
         let _ = self.updates.send(id.to_owned());
+    }
+
+    pub(super) fn notify_deleted_review(&self, id: &str) {
+        self.notify_review(id);
         let _ = self.submission_updates.send(id.to_owned());
     }
 

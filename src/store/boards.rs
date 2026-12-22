@@ -89,6 +89,8 @@ impl Snapshot {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Create {
     title: String,
+    #[serde(default)]
+    automatic_title: bool,
     organization_id: Option<String>,
     background: Option<String>,
     #[serde(default)]
@@ -629,31 +631,36 @@ fn valid_link(value: &str, kind: Kind) -> bool {
 // Navigation credentials must never enter a shared drawing snapshot or request.
 fn contains_scena_link_secret(url: &url::Url) -> bool {
     let path = url.path().to_ascii_lowercase();
+    let secret_fragment = url.fragment().is_some_and(|fragment| {
+        fragment.len() == 64 && fragment.bytes().all(|byte| byte.is_ascii_hexdigit())
+    });
+    if path == "/" && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")) {
+        return secret_fragment;
+    }
     if !["/boards/", "/reviews/", "/preview/", "/slides/"]
         .iter()
         .any(|prefix| path.starts_with(prefix))
     {
         return false;
     }
-    url.fragment().is_some_and(|fragment| {
-        fragment.len() == 64 && fragment.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }) || url.query_pairs().any(|(key, _)| {
-        matches!(
-            key.to_ascii_lowercase().as_str(),
-            "token"
-                | "access_token"
-                | "credential"
-                | "grant"
-                | "reload"
-                | "connect"
-                | "proof"
-                | "key"
-                | "ticket"
-                | "remote"
-                | "pair"
-                | "submission"
-        )
-    })
+    secret_fragment
+        || url.query_pairs().any(|(key, _)| {
+            matches!(
+                key.to_ascii_lowercase().as_str(),
+                "token"
+                    | "access_token"
+                    | "credential"
+                    | "grant"
+                    | "reload"
+                    | "connect"
+                    | "proof"
+                    | "key"
+                    | "ticket"
+                    | "remote"
+                    | "pair"
+                    | "submission"
+            )
+        })
 }
 
 fn valid_color(value: &str) -> bool {
@@ -755,6 +762,62 @@ pub(crate) async fn prune_images(conn: &mut AnyConnection, board: &str) -> Resul
     ).bind(board).execute(conn).await?.rows_affected())
 }
 
+pub(crate) async fn rename(
+    conn: &mut AnyConnection,
+    principal: Option<&Principal>,
+    resource: deletion::Resource,
+    id: &str,
+    title: &str,
+    local: bool,
+) -> Result<()> {
+    use deletion::Resource;
+    let title = title.trim();
+    if title.is_empty()
+        || title.chars().any(char::is_control)
+        || match resource {
+            Resource::Board => title.len() > 200,
+            Resource::Review => title.chars().count() > 160,
+        }
+    {
+        return Err(StoreError::Invalid);
+    }
+    let query = match resource {
+        Resource::Board => {
+            let rights = authorize(conn, principal, id).await?;
+            if let Some(p) = principal {
+                if !rights.manage {
+                    return Err(StoreError::Forbidden);
+                }
+                access::audit(conn, p, id, "board_rename", id).await?;
+            }
+            "UPDATE boards SET title=$1,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=$2"
+        }
+        Resource::Review => {
+            if let Some(p) = principal {
+                access::authorize(conn, p, id, access::Action::Manage).await?;
+                access::audit(conn, p, id, "review_rename", id).await?;
+            }
+            // Local file refreshes must preserve a title explicitly chosen in the catalog.
+            if local {
+                "UPDATE registrations SET title=$1,manual_title=1,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=$2"
+            } else {
+                "UPDATE registrations SET title=$1,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=$2"
+            }
+        }
+    };
+    if sqlx::query(query)
+        .bind(title)
+        .bind(id)
+        .execute(conn)
+        .await?
+        .rows_affected()
+        == 0
+    {
+        return Err(StoreError::NotFound);
+    }
+    Ok(())
+}
+
 pub(crate) async fn create(
     conn: &mut AnyConnection,
     principal: Option<&Principal>,
@@ -778,6 +841,32 @@ pub(crate) async fn create(
         }
         None if input.organization_id.is_some() => return Err(StoreError::Invalid),
         None => None,
+    };
+    // Allocate names under the existing serialized write transaction. Only
+    // consider boards the creator can see, including direct grants.
+    let generated;
+    let title = if input.automatic_title {
+        if title != "Untitled canvas" {
+            return Err(StoreError::Invalid);
+        }
+        let taken: HashSet<String> = list(conn, principal)
+            .await?
+            .into_iter()
+            .map(|b| b.title)
+            .collect();
+        generated = (1..)
+            .map(|n| {
+                if n == 1 {
+                    title.to_owned()
+                } else {
+                    format!("{title} {n}")
+                }
+            })
+            .find(|name| !taken.contains(name))
+            .expect("finite catalog");
+        generated.as_str()
+    } else {
+        title
     };
     let board = Uuid::new_v4().to_string();
     let mut summary: Summary = sqlx::query_as(
@@ -1691,6 +1780,9 @@ mod tests {
         for link in [
             format!("https://scena.example/boards/id#{secret}"),
             format!("https://scena.example/preview/id?Ticket={secret}"),
+            format!("http://127.0.0.1:9090/#{secret}"),
+            format!("http://localhost:9090/#{secret}"),
+            format!("http://[::1]:9090/#{secret}"),
             "https://scena.example/boards/id?remote=peer&pair=id#key".into(),
         ] {
             assert!(!valid_link(&link, Kind::Rect));
@@ -1699,6 +1791,13 @@ mod tests {
             "https://scena.example/boards/id?object=box",
             Kind::Rect
         ));
+        for link in [
+            format!("https://example.com/#{secret}"),
+            format!("http://127.0.0.1:9090/help#{secret}"),
+            "http://127.0.0.1:9090/?key=value#section".into(),
+        ] {
+            assert!(valid_link(&link, Kind::Rect));
+        }
     }
 
     #[test]

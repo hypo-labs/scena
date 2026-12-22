@@ -34,7 +34,7 @@ const noGeometry = new Map<string, TargetGeometry>()
 export const targetStates: Record<AttachmentStatus, string> = {
   attached: 'Attached',
   hidden: 'Target hidden',
-  ambiguous: 'Location unconfirmed',
+  ambiguous: "Couldn't locate attachment",
   removed: 'Target removed',
 }
 
@@ -142,7 +142,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     for (const [id, expires] of requests) if (expires <= now) requests.delete(id)
     if (requests.size >= 32) return
     requests.set(query.request, now + 5000)
-    send({ type: 'observe', target: thread.current_target, request: query.request })
+    send({ type: 'observe', target: thread.current_target, sameRevision: thread.current_revision === review.revision, request: query.request })
   }
 
   function showPhase(next: Phase) {

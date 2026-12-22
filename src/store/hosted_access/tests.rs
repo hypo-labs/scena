@@ -4374,3 +4374,66 @@ async fn canvas_role_changes_preserve_tickets_for_unaffected_accounts() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn catalog_rename_requires_management_and_preserves_the_revision() {
+    use crate::store::boards::{self, deletion::Resource};
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Original"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    grant(&mut tx, &f.id, "member", ArtifactRole::Editor, false)
+        .await
+        .unwrap();
+    boards::update_grant(
+        &mut tx,
+        &f.owner,
+        &board.id,
+        serde_json::from_value(json!({"user_id":"member","role":"editor"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    for (resource, id) in [(Resource::Review, &f.id), (Resource::Board, &board.id)] {
+        assert!(matches!(
+            boards::rename(&mut tx, Some(&f.member), resource, id, "Changed", false).await,
+            Err(StoreError::Forbidden)
+        ));
+        assert!(matches!(
+            boards::rename(&mut tx, Some(&f.owner), resource, id, "  ", false).await,
+            Err(StoreError::Invalid)
+        ));
+        boards::rename(&mut tx, Some(&f.owner), resource, id, "Renamed", false)
+            .await
+            .unwrap();
+    }
+    let changed = list(&mut tx, &f.member).await.unwrap();
+    assert_eq!(changed[0].title, "Renamed");
+    assert_eq!(changed[0].revision, f.rev);
+    let updated = f
+        .store
+        .prepare_revision(doc("updated"), Some(&f.id), None)
+        .await
+        .unwrap();
+    let (_, revision, _, title, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.member,
+        updated,
+        Some(&f.id),
+        Some("Changed"),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_ne!(revision, f.rev);
+    assert_eq!(title, "Renamed");
+    let entry = boards::list(&mut tx, Some(&f.member)).await.unwrap();
+    assert_eq!(entry[0].version, board.version + 1);
+    assert_eq!(serde_json::to_value(&entry[0]).unwrap()["title"], "Renamed");
+    tx.commit().await.unwrap();
+}

@@ -707,6 +707,11 @@ impl Store {
         }
         for (table, column, migration) in [
             (
+                "registrations",
+                "manual_title",
+                "ALTER TABLE registrations ADD COLUMN manual_title INTEGER NOT NULL DEFAULT 0",
+            ),
+            (
                 "threads",
                 "actor",
                 "ALTER TABLE threads ADD COLUMN actor TEXT",
@@ -803,14 +808,14 @@ impl Store {
         let mut tx = self.0.begin().await?;
         let title = crate::portable::extract_title(&doc.html);
         let changed = if let Some(review) = expected {
-            sqlx::query("UPDATE registrations SET revision=$1,source_status='available',title=$2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE review=$3 AND path=$4 AND (revision!=$1 OR source_status!='available')")
+            sqlx::query("UPDATE registrations SET revision=$1,source_status='available',title=CASE WHEN manual_title=1 THEN title ELSE $2 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE review=$3 AND path=$4 AND (revision!=$1 OR source_status!='available')")
                 .bind(&revision).bind(title).bind(review).bind(path).execute(&mut *tx).await?
         } else {
             sqlx::query(
             "INSERT INTO registrations(artifact,review,path,revision,title,created_at,updated_at)
             VALUES($1,$2,$3,$4,$5,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))
             ON CONFLICT(path) DO UPDATE SET revision=excluded.revision,source_status='available',
-            title=excluded.title,updated_at=excluded.updated_at,version=version+1
+            title=CASE WHEN manual_title=1 THEN title ELSE excluded.title END,updated_at=excluded.updated_at,version=version+1
             WHERE revision!=excluded.revision OR source_status!='available'",
         )
         .bind(Uuid::new_v4().to_string())

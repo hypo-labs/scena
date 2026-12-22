@@ -850,9 +850,9 @@ pub(crate) async fn authorize_publish(
     p: &Principal,
     review: Option<&str>,
     org: Option<&str>,
-) -> Result<Option<String>> {
+) -> Result<(Option<String>, bool)> {
     let selected = if let Some(id) = review {
-        authorize(conn, p, id, Action::Edit).await?;
+        let caps = authorize(conn, p, id, Action::Edit).await?;
         if let Some(org) = org {
             let actual: String =
                 sqlx::query_scalar("SELECT org_id FROM artifact_access WHERE review=$1")
@@ -863,10 +863,10 @@ pub(crate) async fn authorize_publish(
                 return Err(StoreError::NotFound);
             }
         }
-        None
+        (None, caps.manage_access)
     } else {
         human(conn, p).await?;
-        Some(select_organization(conn, p, org).await?)
+        (Some(select_organization(conn, p, org).await?), true)
     };
     Ok(selected)
 }
@@ -880,7 +880,9 @@ pub(crate) async fn publish(
     title: Option<&str>,
     org: Option<&str>,
 ) -> Result<(String, String, i64, String, bool)> {
-    let selected = authorize_publish(conn, p, review, org).await?;
+    let (selected, can_title) = authorize_publish(conn, p, review, org).await?;
+    // Editors may publish content without overwriting a manager's catalog title.
+    let title = title.filter(|_| can_title);
     let result = store.publish_in(conn, doc, review, title).await?;
     if let Some(org) = selected {
         sqlx::query("INSERT INTO artifact_access(review,org_id) VALUES($1,$2)")

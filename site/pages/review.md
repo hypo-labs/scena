@@ -4,9 +4,19 @@ A reviewer should be able to point to what they mean. A comment keeps the target
 
 ## Find a canvas or artifact
 
+The label beside the Scena symbol shows where new work goes. A monitor
+means **This computer**, a server shows the private host, and the people
+icon marks an organization. If you belong to several organizations, select
+one before creating a canvas or importing a file. Changing the destination
+leaves the list of accessible items intact.
+
 **Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](/docs/canvas/) let reviewers mark several previews and discuss them together. **Reviews** still lists individual HTML discussions.
 
-**Artifacts** shows everything you can open. Search by title, change the sort order, or switch to the compact list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
+Filter by type, search by title, change the sort order, or switch to the compact list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
+
+Choose **Import HTML**. Select one HTML file or drop it in the dashed area. Check the filename and select **Import** to save a copy. Open the **…** menu and
+choose **Rename** to change a title without changing the original file.
+On an authenticated server, renaming requires management access.
 
 Select a preview or title to open the artifact. Select the thread count to open its Inbox. **Reviews** lists artifacts with comments and shows the latest message for each one. **Open only** hides artifacts whose threads are all resolved. To return to the catalog, expand the toolbar and select the grid icon (**All artifacts**).
 
@@ -67,7 +77,7 @@ Choose **Show on artifact** in the conversation header to set the conversation a
 
 Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. The conversation explains when Scena can only estimate the location. The thread stays available in the Inbox.
 
-When an embedded font prevents verification, Scena can keep an explicitly selected quote from visible text. The thread shows **Location unconfirmed**.
+When a stylesheet or embedded font prevents collecting complete anchor evidence, Scena keeps a verified selected quote. A unique quote at the original location can restore the pin in the same revision. After a source edit, matching also requires verified surrounding text. If the location cannot be verified, the conversation shows **Couldn't locate attachment**. The comment stays available, and reviewers with permission can choose **Replace attachment** from Thread actions.
 
 Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. The thread menu includes **Copy reference** for sharing the conversation with your agent. Scena preserves draft text when you leave a thread and return.
 

@@ -5,9 +5,6 @@ import { createRoot } from 'react-dom/client'
 import { CatalogApp } from './catalog/catalog-app'
 import { ReviewApp } from './review/review-app'
 import { ReviewTheme } from './ui/review-theme'
-import './theme.css'
-import './catalog/catalog.css'
-import './access/access.css'
 
 const isReview = location.pathname.startsWith('/reviews/')
 const board = location.pathname.match(/^\/boards\/([a-f0-9-]+)$/)?.[1]

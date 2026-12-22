@@ -1,8 +1,10 @@
 mod board_cli;
 mod browser_link;
 mod connect;
+mod desktop;
 mod dispatch;
 mod first_review;
+mod home_cli;
 mod hosted_cli;
 mod hosted_doctor;
 mod hosted_operations;
@@ -42,11 +44,21 @@ struct Cli {
     #[arg(long, global = true)]
     remote: Option<String>,
     #[command(subcommand)]
-    command: Operation,
+    command: Option<Operation>,
 }
 
 #[derive(Subcommand)]
 enum Operation {
+    /// Open the Home screen for your local profile (the default command).
+    Home(home_cli::BrowserOptions),
+    /// Create and open an empty local canvas.
+    New {
+        name: Option<String>,
+        #[command(flatten)]
+        options: home_cli::BrowserOptions,
+    },
+    /// Add Scena to the desktop application menu for this user.
+    Shortcut,
     /// Start a first review locally, on a private network, or on a hosted instance.
     Start(start::Start),
     /// Open a local artifact or reopen an existing review.
@@ -430,7 +442,7 @@ async fn main() -> ExitCode {
 
 async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     let remote_arg = cli.remote;
-    let command = cli.command;
+    let command = cli.command.unwrap_or(Operation::Home(Default::default()));
     if let Operation::Serve {
         listen,
         data_dir,
@@ -612,6 +624,13 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         return Ok(());
     }
 
+    if matches!(command, Operation::Shortcut) {
+        return desktop::install();
+    }
+    if let Operation::Home(options) | Operation::New { options, .. } = &command {
+        options.require_local(remote_arg.as_deref())?;
+    }
+
     let profile = owner::profile()?;
     let mut share = None;
     let (command, remote_arg) = if let Operation::Start(args) = command {
@@ -627,7 +646,12 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         Operation::Start(_)
         | Operation::Serve { .. }
         | Operation::Hosted { .. }
-        | Operation::Connect { .. } => unreachable!(),
+        | Operation::Connect { .. }
+        | Operation::Shortcut => unreachable!(),
+        Operation::Home(options) => home_cli::open(&profile, options).await?,
+        Operation::New { name, options } => {
+            home_cli::new_canvas(&profile, name.as_deref(), options).await?
+        }
         Operation::Auth { command } => {
             let remote = require_remote(remote_arg, &profile)?;
             let auth = hosted_cli::AuthRemote::new(remote.base_url())?;

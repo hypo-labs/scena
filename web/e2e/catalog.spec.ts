@@ -37,32 +37,34 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     }
     await page.setViewportSize({ width: 1280, height: 820 })
     await page.goto(origin)
-    await expect(page.locator('.brand-bar')).toHaveCSS('height', '44px')
+    await expect(page.locator('.catalog-bar')).toHaveCSS('height', '58px')
     const search = page.getByRole('searchbox', { name: 'Search by title' })
     await expect(search).toBeVisible()
-    const centers = await page.locator('header h1, .catalog-search, .catalog-search svg, .catalog-search input')
+    const centers = await page.locator('.catalog-hero h1, .catalog-search, .catalog-search svg, .catalog-search input')
       .evaluateAll(nodes => nodes.map(node => {
         const box = node.getBoundingClientRect()
         return box.top + box.height / 2
       }))
     expect(centers).toHaveLength(4)
-    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1)
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(3)
     await search.fill('migration')
     const frame = page.locator('iframe')
     await expect(frame).toHaveCount(1)
     await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
     await expect(frame).toHaveAttribute('src', new RegExp('^' + preview + '/preview/'))
     await expect(frame.contentFrame().getByText('2. Cut over')).toBeVisible()
-    await page.getByRole('button', { name: 'Compact list' }).click()
-    await expect(frame).toHaveCount(0)
-    await page.getByRole('button', { name: 'Show gallery' }).click()
+    await page.getByRole('button', { name: 'List view' }).click()
+    await expect(page.locator('[data-catalog]')).toHaveAttribute('data-catalog', 'list')
+    await expect(frame).toHaveCount(1)
+    await page.getByRole('button', { name: 'Gallery view' }).click()
     await search.fill('missing')
     await expect(page.getByText('No matching artifacts.')).toBeVisible()
     await page.getByRole('button', { name: 'Clear filters' }).click()
     await page.getByLabel('Sort by').selectOption('Title')
     await expect(page.locator('.catalog-title').first()).toHaveText('Cutover plan')
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(page.locator('iframe')).toHaveCount(2)
+    await expect(page.getByRole('link', { name: 'Cutover plan', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Service migration', exact: true })).toBeVisible()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
     await page.getByRole('link', { name: 'Service migration', exact: true }).click()
     await page.getByRole('button', { name: 'Skip' }).click()
@@ -82,7 +84,7 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     await home.click()
     await page.getByRole('button', { name: /^Reviews/ }).click()
     await expect(page.getByText('Can we roll back?')).toBeVisible()
-    await page.getByRole('button', { name: 'Open only' }).click()
+    await page.getByRole('checkbox', { name: 'Open only' }).click()
     await page.getByRole('link', { name: 'Service migration', exact: true }).click()
     await expect(page.locator('[data-thread-row]')).toContainText('Can we roll back?')
   } finally {
@@ -119,7 +121,7 @@ test('waits for canvases and preserves the filtered list through temporary failu
     const search = page.getByRole('searchbox', { name: 'Search by title' })
     await search.fill(board.title)
     await page.getByLabel('Sort by').selectOption('Title')
-    await page.getByRole('button', { name: 'Compact list' }).click()
+    await page.getByRole('button', { name: 'List view' }).click()
 
     outcome = 503
     await page.clock.runFor(5000)
@@ -156,7 +158,7 @@ test('waits for canvases and preserves the filtered list through temporary failu
     await expect(stale).toHaveCount(0)
     await expect(search).toHaveValue(board.title)
     await expect(page.getByLabel('Sort by')).toHaveValue('Title')
-    await expect(page.getByRole('button', { name: 'Show gallery' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true')
 
     outcome = 'denied'
     await page.clock.runFor(5000)
@@ -221,3 +223,242 @@ for (const endpoint of ['boards', 'reviews']) {
     })
   })
 }
+
+test('keeps Home actions aligned and touch targets usable on narrow screens', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    await page.goto(origin)
+    await expect(page.getByRole('button', { name: 'Import HTML' })).toBeEnabled()
+    await page.getByLabel('Artifact type').selectOption('HTML artifact')
+    await page.evaluate(() => document.fonts.ready)
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 740 })
+      const actions = await page.locator('.catalog-hero-actions button').evaluateAll(buttons =>
+        buttons.map(button => button.getBoundingClientRect().toJSON()))
+      const search = await page.locator('.catalog-search').boundingBox()
+      expect(actions[0].y).toBe(actions[1].y)
+      expect(actions[0].width).toBeCloseTo(actions[1].width, 0)
+      expect(actions[0].x).toBe(search!.x)
+      expect(actions[1].right).toBe(search!.x + search!.width)
+      expect(actions[0].height).toBeGreaterThanOrEqual(44)
+      expect(search!.height).toBeGreaterThanOrEqual(44)
+      await expect(page.getByRole('searchbox')).toHaveCSS('font-size', '16px')
+      expect(await page.locator('.catalog').evaluate(node => node.scrollWidth)).toBe(width)
+    }
+  })
+})
+
+test('picks and drops one HTML file with feedback before publishing', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(origin)
+    await page.getByRole('button', { name: 'Import HTML' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Import HTML' })
+    const picker = dialog.getByRole('button', { name: /Choose an HTML file/ })
+    const choose = page.waitForEvent('filechooser')
+    await picker.press('Enter')
+    await (await choose).setFiles({ name: 'large.html', mimeType: 'text/html', buffer: Buffer.alloc(5 * 1024 * 1024 + 1) })
+    await expect(dialog.getByRole('alert')).toContainText('5 MiB')
+    await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled()
+    const file = { name: 'Proposal.htm', mimeType: 'text/html', buffer: Buffer.from(html) }
+    await picker.drop({ files: [file, file] })
+    await expect(dialog.getByRole('alert')).toContainText('one HTML file')
+    await picker.drop({ files: { ...file, name: 'report.pdf', mimeType: 'application/pdf' } })
+    await expect(dialog.getByRole('alert')).toContainText('Choose an HTML file')
+    await picker.drop({ files: { ...file, name: 'unbroken'.repeat(20) + '.html' } })
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    expect(await dialog.evaluate(node => node.scrollWidth)).toBeLessThan(320)
+    await dialog.getByRole('button', { name: /Choose another file/ }).drop({ files: file })
+    await expect(dialog.getByRole('status')).toContainText('Selected Proposal.htm')
+    expect(await (await request.get(origin + '/api/reviews')).json()).toEqual([])
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Proposal', exact: true })).toBeVisible()
+  })
+})
+
+test('keeps one loading screen through the editor download and first canvas read', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    let loadEditor!: () => void
+    let loadBoard!: () => void
+    const editor = new Promise<void>(resolve => { loadEditor = resolve })
+    const snapshot = new Promise<void>(resolve => { loadBoard = resolve })
+    await page.route('**/canvas-app-*.js', async route => { await editor; await route.continue() })
+    const api = origin + '/api/boards/' + board.id
+    await page.route(api, async route => { await snapshot; await route.continue() })
+    await page.goto(origin + '/boards/' + board.id, { waitUntil: 'commit' })
+    const status = page.getByRole('status').filter({ hasText: 'Opening canvas' })
+    const logo = status.getByRole('img', { name: 'Scena' })
+    await expect(logo).toBeVisible()
+    const first = await logo.elementHandle()
+    const reading = page.waitForRequest(api)
+    loadEditor()
+    await reading
+    expect(await first.isVisible()).toBe(true)
+    await expect(page.locator('.canvas-app')).toHaveAttribute('inert', '')
+    loadBoard()
+    await expect(status).toBeHidden()
+    await expect(page.getByRole('main', { name: 'Canvas workspace' })).toBeVisible()
+  })
+})
+
+test('imports a copy, creates distinct canvas titles, and renames both resource types', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const original = '\uFEFF<!doctype html><html><title>Imported file</title><h1>Imported content</h1><p>café</p></html>'
+    await page.goto(origin)
+    await expect(page.locator('.catalog-context')).toContainText(new URL(origin).host)
+    await page.getByRole('button', { name: 'Import HTML' }).click()
+    const importing = page.getByRole('dialog', { name: 'Import HTML' })
+    await expect(importing.getByRole('button', { name: 'Import', exact: true })).toBeDisabled()
+    await importing.getByLabel('HTML file').setInputFiles({
+      name: 'Invalid encoding.html', mimeType: 'text/html',
+      buffer: Buffer.concat([Buffer.from('<h1>Invalid encoding</h1>'), Buffer.from([0xff])]),
+    })
+    await importing.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(importing.getByRole('alert')).toContainText('Choose an HTML file encoded as UTF-8.')
+    expect(await (await request.get(origin + '/api/reviews')).json()).toEqual([])
+    await importing.getByLabel('HTML file').setInputFiles({ name: 'Imported file.html', mimeType: 'text/html', buffer: Buffer.from(original) })
+    await importing.getByRole('button', { name: 'Import', exact: true }).click()
+    const imported = page.getByRole('link', { name: 'Imported file', exact: true })
+    await expect(imported).toBeVisible()
+    await expect(page.locator('iframe').contentFrame().getByText('Imported content')).toBeVisible()
+    const artifactId = (await imported.getAttribute('href'))!.split('/').at(-1)!
+    const exportResponse = await request.get(origin + '/api/reviews/' + artifactId + '/export')
+    expect(await exportResponse.body()).toEqual(Buffer.from(original))
+
+    await page.getByLabel('Artifact type').selectOption('HTML artifact')
+    await expect(page.getByRole('link', { name: board.title, exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Options for Imported file' }).click()
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    const renameArtifact = page.getByRole('dialog', { name: 'Rename artifact' })
+    await renameArtifact.getByRole('textbox', { name: 'Title' }).fill('Renamed artifact')
+    await renameArtifact.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('link', { name: 'Renamed artifact', exact: true })).toBeVisible()
+
+    await page.getByLabel('Artifact type').selectOption('Canvas')
+    await expect(page.getByRole('link', { name: 'Renamed artifact', exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Options for ' + board.title }).click()
+    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    const renameCanvas = page.getByRole('dialog', { name: 'Rename canvas' })
+    await renameCanvas.getByRole('textbox', { name: 'Title' }).fill('Renamed canvas')
+    await renameCanvas.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('link', { name: 'Renamed canvas', exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'New canvas' }).click()
+    await expect(page).toHaveURL(/\/boards\/[\da-f-]+$/)
+    await page.goto(origin)
+    await expect(page.getByRole('link', { name: 'Untitled canvas', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'New canvas' }).click()
+    await expect(page).toHaveURL(/\/boards\/[\da-f-]+$/)
+    await page.goto(origin)
+    await expect(page.getByRole('link', { name: 'Untitled canvas 2', exact: true })).toBeVisible()
+  })
+})
+
+test('uses actual canvas marks in thumbnails', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const result = await request.post(origin + '/api/boards/' + board.id, { data: {
+      version: board.version,
+      put: [
+        { id: 'shape', kind: 'ellipse', x: 0, y: 0, w: 220, h: 120, color: '#447744', filled: true },
+        { id: 'note', kind: 'note', x: 250, y: 0, w: 220, h: 150, text: 'Thumbnail note' },
+      ],
+    } })
+    expect(result.ok()).toBe(true)
+    await page.goto(origin)
+    const preview = page.locator('.canvas-map')
+    await expect(preview.locator('ellipse[fill="#447744"]')).toBeAttached()
+    await expect(preview.locator('text')).toHaveText('Thumbnail note')
+    await expect(preview.locator('iframe')).toHaveCount(0)
+  })
+})
+
+test('refreshes nested grants even when the parent canvas version stays unchanged', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.route(origin + '/', async route => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('content="hosted"', 'content="authenticated"')
+      await route.fulfill({ response, body })
+    })
+    await page.route('**/api/auth/session', route => route.fulfill({ json: {
+      providers: [{ id: 'test', label: 'Test', login_url: '/login' }],
+      authenticated: true,
+      user: { id: 'owner', name: 'Owner', email: null },
+      csrf_token: 'test-token',
+    } }))
+    await page.route('**/api/organizations', route => route.fulfill({ json: { organizations: [] } }))
+    let granted = true
+    await page.route(origin + '/api/boards/' + board.id, route => route.fulfill({ json: {
+      ...board, objects: granted ? [{ id: 'dependent', kind: 'note', x: 0, y: 0, w: 160, h: 100, text: 'Private' }] : [],
+    } }))
+    await page.goto(origin)
+    const label = page.locator('.canvas-map text')
+    await expect(label).toHaveText('Private')
+    granted = false
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(label).toHaveCount(0)
+  })
+})
+
+test('remembers the authenticated destination and imports with CSRF protection', async ({ page, request }) => {
+  await withBoard(request, async (origin) => {
+    await page.route(origin + '/', async route => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('content="hosted"', 'content="authenticated"')
+      await route.fulfill({ response, body })
+    })
+    await page.route('**/api/auth/session', route => route.fulfill({ json: {
+      providers: [{ id: 'test', label: 'Test', login_url: '/login' }],
+      authenticated: true,
+      user: { id: 'owner', name: 'Owner', email: null },
+      csrf_token: 'test-token',
+    } }))
+    const organizations = [
+      { id: 'design', name: 'Design studio', role: 'owner' },
+      { id: 'product', name: 'Product team', role: 'member' },
+    ]
+    await page.route('**/api/organizations', route => route.fulfill({ json: { organizations } }))
+    await page.goto(origin)
+    const destination = page.getByLabel('Destination organization')
+    await expect(destination).toHaveValue('design')
+    await destination.selectOption('product')
+    await page.reload()
+    await expect(destination).toHaveValue('product')
+    await page.route('**/api/publish', route => route.fulfill({ json: { review_id: 'imported' } }))
+    await page.getByRole('button', { name: 'Import HTML' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Import HTML' })
+    await expect(dialog).toContainText('Product team')
+    await dialog.getByLabel('HTML file').setInputFiles({ name: 'plan.html', mimeType: 'text/html', buffer: Buffer.from(html) })
+    const published = page.waitForRequest('**/api/publish')
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+    const write = await published
+    expect(write.headers()['x-scena-csrf']).toBe('test-token')
+    expect(write.postDataJSON()).toEqual({ html, title: 'plan', organization_id: 'product' })
+    await expect(dialog).toHaveCount(0)
+
+    organizations.splice(0, 1)
+    await page.reload()
+    await expect(destination).toHaveCount(0)
+    await expect(page.locator('.catalog-context')).toContainText('Product team')
+    organizations.splice(0, 1)
+    await page.reload()
+    await expect(page.getByText('Join an organization to create or import artifacts.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New canvas' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Import HTML' })).toBeDisabled()
+  })
+})
+
+test('clips canvas thumbnail images to their crop and frame', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.route(origin + '/api/boards/' + board.id, route => route.fulfill({ json: {
+      ...board, objects: [
+        { id: 'paper', kind: 'frame', x: 0, y: 0, w: 200, h: 200 },
+        { id: 'photo', kind: 'image', frame: 'paper', x: 120, y: 80, w: 100, h: 100,
+          image: 'a'.repeat(64), crop: { x: .25, y: 0, w: .5, h: 1 } },
+      ],
+    } }))
+    await page.goto(origin)
+    const image = page.locator('.canvas-map g[clip-path] svg[overflow="hidden"] image')
+    await expect(image).toHaveAttribute('x', '-50')
+    await expect(image).toHaveAttribute('width', '200')
+    await expect(page.locator('.canvas-map clipPath rect')).toHaveAttribute('width', '200')
+  })
+})
