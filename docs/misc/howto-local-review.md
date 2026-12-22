@@ -217,11 +217,11 @@ fallback.
 
 ### Try the rollout form
 
-From a checkout, follow the [build steps](howto-develop-and-test.md#browser-smoke-test).
-Use the same profile to open the review and read the response.
+Download the [rollout form](https://raw.githubusercontent.com/hypo-labs/scena/v0.15.0/tests/fixtures/priorities.html)
+as `priorities.html`. Use the same profile to open the review and read the response.
 
 ```sh
-./target/debug/scena open tests/fixtures/priorities.html
+scena open ./priorities.html
 ```
 
 1. Wait for **Ready**. If Scena asks for a display name, enter one or select
@@ -427,15 +427,6 @@ If an agent stops mid-task, check `show` and any work it already did before
 finishing the item manually. Scena keeps the status and input in the database
 across restarts. Repeating the same terminal command is safe. To page through
 history, pass the last `sequence` from each 100-item page to `list` with `--after`.
-
-Run the browser checks with
-`npm --prefix web run test:e2e -- review.spec.ts --grep 'form submission'`.
-They open the example and verify the approved values through the CLI.
-
-To exercise the HTTP and CLI workflow from a checkout, follow the
-[build steps](howto-develop-and-test.md#rust-tests), then run
-`cargo test --locked --test runtime submissions::`. The tests use disposable
-local profiles and check concurrent submissions, claims, retries, and recovery.
 
 ## Read a review on another device
 

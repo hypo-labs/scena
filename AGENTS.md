@@ -1,25 +1,20 @@
 # Working on Scena
 
-Scena is a local-first tool for making and reviewing portable artifacts with coding agents. Start with the [documentation index](docs/readme.md) and the [backlog](BACKLOG.md).
+Scena is a local-first tool for making and reviewing portable artifacts with coding agents. Start with the [contributor index](docs/readme.md), [architecture](docs/architecture/readme.md), and [decision records](docs/architecture/adr/readme.md).
 
-Read the [architecture overview](docs/architecture/readme.md) and [ADRs](docs/architecture/adr/readme.md) for implementation boundaries and design decisions.
-
-Keep repo docs in US English. Use kebab-case filenames under `docs/`. Update the owning document when a decision changes. Keep examples runnable and describe which path you verified.
-
-## Find instructions by task
-
-Keep the public README focused on what Scena does, its experimental status,
-installation, and first use. Put operational how-to guides in `docs/misc/howto-*.md`.
+Keep documentation in US English. Use kebab-case filenames under `docs/`. Update the owning contract when a decision changes. Track pending work in [GitHub Issues](https://github.com/hypo-labs/scena/issues). Keep completed plans and research in Git history. Keep user instructions in the [public documentation](https://scena.hypolabs.co/docs/).
 
 | Task | Read |
 | --- | --- |
-| Change installation, updates, destinations, or skill distribution | [Installation guide](docs/misc/howto-install.md) and `install.sh` |
-| Open a review, use thread references, or manage a profile | [Local review guide](docs/misc/howto-local-review.md) |
-| Build, package, or run CLI and browser tests | [Development and QA guide](docs/misc/howto-develop-and-test.md) |
-| Edit, test, or deploy the public site | [Site guide](docs/misc/howto-site.md) |
-| Run browser QA as an agent | [Scena QA skill](.agents/skills/scena-qa/SKILL.md) |
-| Record QA evidence or release demos | [Scena video skill](.agents/skills/scena-video/SKILL.md) |
+| Development, build, tests, hosted QA | [Development and QA](docs/misc/howto-develop-and-test.md) |
+| Installation, updates, packaging, skill distribution | [Release and distribution](docs/misc/howto-release.md), `install.sh` |
+| Public site | [Site maintenance](docs/misc/howto-site.md) |
+| Browser QA or video evidence | [Scena QA](.agents/skills/scena-qa/SKILL.md), [Scena video](.agents/skills/scena-video/SKILL.md) |
+| Product or interface | [Product](PRODUCT.md), [Design](DESIGN.md), [Brandbook](docs/brand/readme.md) |
 
-When changing installation behavior, update the README examples and installation guide together.
-Verify binary-only installation leaves skills untouched, including manager-owned symlinks.
-Verify `--with-skill` installs both HTML starters and updates only the Scena skill.
+## Frontend conventions
+
+- Keep TypeScript strict with `noUncheckedIndexedAccess`. Validate external `unknown` messages at runtime. Use discriminated unions for mutually exclusive states or props.
+- Keep React state near its consumers. Derive values during render, handle user actions in handlers, and use effects for external systems such as SSE and preview frames.
+- Place Tailwind utilities beside their JSX. Write complete class names for each variant. Define semantic tokens in `web/src/theme.css` and style Base UI controls with state attributes.
+- Organize features in their own folders. Extract components with clear responsibilities. Put shared controls in `web/src/ui/`.

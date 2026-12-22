@@ -20,13 +20,7 @@ When the agent edits the source file, the local preview refreshes. Ask it to ver
 
 ## Deliver comments to an active session
 
-Have the agent open the review and start one monitor for its review ID. In the browser, select **Send to agent** in each comment you want to queue.
-
-```sh
-scena threads watch "$review_id" --follow
-```
-
-The watcher emits a JSON line containing the thread reference and waits for acknowledgment before delivering the next one. The agent host must route that output to the intended session. A plain terminal displays the reference for you to handle. Use `watch` without `--follow` for a host that only receives command output on exit.
+For a local review, use one monitor to deliver queued comments to the agent session. Select **Send to agent** when you post. Follow [Agent delivery](/docs/delivery/#watch-from-the-same-conversation) for the commands and acknowledgment workflow.
 
 ## Read form submissions
 
@@ -40,12 +34,4 @@ For a hosted review, it also needs the server URL and queue access.
 
 ## Run an unattended dispatcher
 
-Start the following on the machine that owns the review. Use an installed, signed-in agent CLI.
-
-```sh
-scena threads dispatch "$review_id" --agent codex --background
-```
-
-The dispatcher starts a fresh turn for each request to draft a reply. To deliver to an existing conversation, add `--session "$session_id"` with the host's exact session ID. The built-in adapters are `codex`, `cursor`, `claude`, and `opencode`.
-
-Run one watcher or dispatcher per review. Use the PID and log path printed by the background command to manage it. A failed request stays queued for retry. If you use an existing session, check whether it received the request before restarting the dispatcher.
+To let a local review queue feedback and start a new agent turn for each request, use the [dispatcher](/docs/delivery/#run-an-unattended-dispatcher). A fresh turn drafts a reply. To make edits through an existing conversation, connect that session instead.

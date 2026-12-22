@@ -13,9 +13,9 @@ Both devices must reach that address on the LAN or VPN.
 scena tailnet "$review_id" --ip 192.168.1.20
 ```
 
-The printed link gives read access. Use `--write` only on your own devices.
-Anyone with the full link can comment as you. To let someone else comment
-under their own name, [invite a guest](#invite-a-guest).
+The printed link gives read access. Add `--write` to generate an author link
+for your own devices. Anyone with the full author link can comment as you.
+To let someone else comment under their own name, [invite a guest](#invite-a-guest).
 
 ## Open on another Tailscale device
 
@@ -25,7 +25,10 @@ Connect both devices to the same tailnet. Set `review_id` to the ID printed by `
 scena tailnet "$review_id"
 ```
 
-Open the DNS URL on the other device. Use the IP URL if the name fails to resolve. This link gives read access to devices that can reach the Tailscale port. Use `--write` only for another device you own. The link grants your author identity. Keep its full URL, including the fragment, private.
+Open the DNS URL on the other device. Use the IP URL if the name fails to resolve.
+This link gives read access to devices that can reach the Tailscale port.
+Add `--write` for an author link on another device you own. Keep the full author
+URL, including its fragment, private.
 
 ## Invite a guest
 

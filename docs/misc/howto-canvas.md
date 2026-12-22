@@ -195,8 +195,6 @@ Choose **Rectangle** to place several rectangles in a row. The selected tool sta
 
 Open **More tools** and use **Toolbar position** to choose **Left**, **Right** or **Bottom**. History, zoom and discussions stay at the bottom. The browser remembers the position. In a narrow or short window the toolbar returns to the bottom until there is room again.
 
-See the [touch and pen comparison](canvas-tablet-benchmark.md) for the gesture choices and device checks.
-
 ## Edit the board
 
 - Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review and linked canvas.

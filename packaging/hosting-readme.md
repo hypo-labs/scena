@@ -4,13 +4,16 @@
 
 The `SCENA_IMAGE` file records the full image reference for this release.
 
-- [Private network](docs/misc/howto-self-host.md) uses one IPv4 address and two HTTP ports. Run `scena hosted setup` to generate a dedicated Compose project from `deploy/private/compose.yaml`. Anyone who can connect has full access.
+- [Private network](docs/misc/howto-hosted-review.md) uses one IPv4 address and two HTTP ports. Run `scena hosted setup` to generate a dedicated Compose project from `deploy/private/compose.yaml`. Anyone who can connect has full access.
 - [Docker Compose](docs/misc/howto-authenticated-hosting.md) uses the files
   in this directory. Start with `.env.example`.
 - [Portainer](docs/misc/howto-portainer.md) uses `deploy/portainer/compose.yaml`.
   Set the stack's `SCENA_IMAGE` to the reference in `SCENA_IMAGE`.
 - [Fly.io](docs/misc/howto-fly.md) uses both files in `deploy/fly`. They
   already reference the release image.
+
+- [PostgreSQL](docs/misc/howto-postgres.md) supports replaceable containers and Kubernetes.
+- [Artifact storage](docs/misc/howto-artifact-storage.md) covers database, filesystem, and S3 bytes.
 
 [Check network access and rehearse recovery](docs/misc/howto-harden.md) before an upgrade.
 

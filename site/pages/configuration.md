@@ -1,6 +1,6 @@
 # Configuration
 
-Scena reads flags and environment variables. Use a local profile for desktop reviews, a remote URL for hosted client commands, and a dedicated data directory for a hosted server.
+Scena reads flags and environment variables. Use a local profile for desktop reviews, a remote URL for hosted client commands, and SQLite storage or a PostgreSQL database for a hosted server.
 
 ## Local reviews
 
@@ -20,23 +20,47 @@ Pass these flags to `scena serve` or set their environment equivalents. An expli
 | Flag | Environment variable | Effect |
 | --- | --- | --- |
 | `--listen` | `SCENA_LISTEN` | Binds the server to a socket address, such as `0.0.0.0:8787`. |
-| `--data-dir` | `SCENA_DATA_DIR` | Stores published artifacts and threads on a dedicated persistent volume. |
+| `--data-dir` | `SCENA_DATA_DIR` | Selects a dedicated SQLite directory on a persistent volume. |
+| Environment only | `SCENA_DATABASE_URL` or `SCENA_DATABASE_URL_FILE` | PostgreSQL connection URL or the path to a secret file containing it. Set only one. |
 | `--public-url` | `SCENA_PUBLIC_URL` | Sets the app URL used by the browser and CLI. |
 | `--preview-origin` | `SCENA_PREVIEW_ORIGIN` | Sets the separate origin that serves sandboxed previews. |
 | `--authenticated` | Flag only | Require OIDC and protected storage. |
 | `--auth-config` | `SCENA_AUTH_CONFIG` | Path to the OIDC provider JSON. |
-| `--init-if-empty` | Flag only | Initialize a new authenticated volume at startup. Existing trusted volumes require an explicit migration. |
-| Environment only | `SCENA_ALLOW_INSECURE_SUBMISSIONS` | Set to `1` to enable prerelease trusted private submissions over HTTP. The grant and processor commands also require `--allow-insecure-submissions`. |
+| `--init-if-empty` | Flag only | Initialize new authenticated storage at startup. Existing trusted volumes require an explicit migration. |
+| Environment only | `SCENA_ALLOW_INSECURE_SUBMISSIONS` | Set to `1` to enable submissions over unencrypted HTTP on a trusted private IPv4 app origin. The grant and processor commands also require `--allow-insecure-submissions`. |
 
 See [Deploy Scena](/docs/deploy/) for setup and diagnostics.
 
-A listen address selects hosted mode, which requires the other three values.
+A listen address selects hosted mode. Supply both origins and a storage
+configuration. A PostgreSQL URL takes precedence over `SCENA_DATA_DIR`.
+An explicit `--data-dir` conflicts with the PostgreSQL variables.
+
 Use two ports on a [trusted private IPv4 address](/docs/self-hosting/) or two
 HTTPS hostnames for an [authenticated server](/docs/authenticated-hosting/).
 
-On the client, set `SCENA_REMOTE` to the app URL. Use `--remote URL` to override it for an individual command.
+The database holds review and canvas state, comments, and access records.
+For published HTML and PNGs, choose a storage backend separately.
+
+| Variable | Effect |
+| --- | --- |
+| `SCENA_ARTIFACT_STORAGE` | `database` (default), `filesystem`, or `s3`. |
+| `SCENA_ARTIFACT_DIR` | Absolute path to a persistent, writable directory for filesystem storage. |
+| `SCENA_S3_BUCKET` | Private S3 bucket. |
+| `SCENA_S3_ENDPOINT` | Custom S3-compatible HTTPS origin. Omit for AWS S3. |
+| `SCENA_S3_REGION`, `SCENA_S3_PREFIX` | Signing region and optional key prefix. |
+
+Follow the [PostgreSQL setup guide](../../docs/misc/howto-postgres.md) or
+[artifact storage guide](../../docs/misc/howto-artifact-storage.md) for
+credentials, storage requirements, and backup and recovery procedures.
+
+On the client, set `SCENA_REMOTE` to the app URL. Use `--remote URL` to
+override it for an individual command.
 Pass the flag explicitly for hosted submission commands. See the
 [trusted private submission guide](/docs/self-hosting/#grant-form-submission-access) for HTTP setup.
+
+For a scoped Tailnet canvas, set `SCENA_BOARD_LINK` to the full private link.
+Unset it before switching servers. See [Canvas](/docs/canvas/#work-together)
+for shared canvas access and agent sessions.
 
 ## Deployment files
 

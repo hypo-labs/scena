@@ -1,6 +1,6 @@
 ---
 name: Scena Margin
-description: The light and dark review interface for Scena.
+description: Shared styles for Scena reviews, canvases, the catalog and the public site.
 colors:
   dot: "#d1cdc5"
   dark-dot: "#49413a"
@@ -37,11 +37,17 @@ colors:
   inspect-label: "#164fae"
   inspect-label-ink: "#ffffff"
 typography:
-  heading:
+  panel-heading:
+    fontFamily: "Instrument Sans, system-ui, sans-serif"
+    fontSize: "1.125rem"
+    fontWeight: 650
+    lineHeight: 1.15
+    letterSpacing: "-0.025em"
+  dialog-heading:
     fontFamily: "Fraunces, Georgia, serif"
-    fontSize: "2.125rem"
+    fontSize: "1.65rem"
     fontWeight: 550
-    lineHeight: 1.05
+    lineHeight: 1.12
     letterSpacing: "-0.025em"
   body:
     fontFamily: "Instrument Sans, system-ui, sans-serif"
@@ -50,7 +56,6 @@ typography:
   control:
     fontFamily: "Instrument Sans, system-ui, sans-serif"
     fontSize: "0.875rem"
-    lineHeight: 1.42
   conversation:
     fontFamily: "Instrument Sans, system-ui, sans-serif"
     fontSize: "0.9375rem"
@@ -69,7 +74,8 @@ spacing:
   desktop-toolbar-bottom: "20px"
   desktop-panel-right: "22px"
   desktop-panel-bottom: "84px"
-  drawer-padding: "16px"
+  desktop-panel-gutter: "16px"
+  phone-drawer-gutter: "20px"
 components:
   button:
     textColor: "{colors.ink}"
@@ -85,6 +91,7 @@ components:
     backgroundColor: "{colors.panel}"
     rounded: "{rounded.surface}"
   thread-panel:
+    width: "342px"
     backgroundColor: "{colors.panel}"
     rounded: "{rounded.surface}"
 ---
@@ -93,71 +100,51 @@ components:
 
 ## Overview
 
-The catalog has a 58 px header with the Scena symbol and destination. Below 681 px, use a 54 px header. The artifact fills the viewport. The reviewer can open a thread or write a comment in a panel at the lower right. A narrow viewport uses a bottom drawer.
+When a reviewer opens the Inbox over a diagram, the diagram stays in place. Float the review controls over the artifact so it keeps its viewport, scroll position and theme.
 
-See the [brandbook](docs/brand/readme.md) for logo use and the [review interface](docs/product/review-ui.md) for behavior.
+Use the [brandbook](docs/brand/readme.md) for logos and covers.
 
 ## Colors
 
-Papel uses off-white paper and espresso controls in light mode. Dark mode pairs warm graphite with peach controls. Keep the canvas grid quieter than the artwork. Use the dot tokens for the grid and the field border tokens for editable controls.
+The [app](web/src/theme.css) and [public site](site/src/theme.css) pair off-white paper with espresso actions in light mode. Dark mode uses warm graphite and peach. Keep the canvas dots faint and give editable fields a stronger border than panels.
 
-Use [the app palette](web/src/theme.css) for the canvas, catalog, reviews, and access dialogs. Match the [site palette](site/src/theme.css) across the home page, examples, and docs. Keep logos and artifact colors independent of the interface palette.
-
-Offer **Automatic**, **Light**, and **Dark** in the header or under **Preview options** during a review. Start with **Automatic** and follow system changes while the page is open.
-
-Use a blue outline, translucent fill, dark inset edge, and blue target label for Inspect. Give a verified passage a blue underline and a translucent fill while its desktop thread is open. Use the same colors in both themes so the marks read over light and dark artifacts. Use the shell's warm colors for pins, buttons, filters, and keyboard focus.
+Use blue for the target outline, label and translucent fill over the artifact. Underline selected passages. Check these marks on both light and dark artifacts. Pins and keyboard focus use the app palette.
 
 ## Typography
 
-Use Instrument Sans for 18 px desktop panel headings, 14 px controls, 15 px conversation text, and 12 px metadata. Use Fraunces for mobile panel, review dialog, catalog, and sign-in headings. Reserve rust italics for emphasis in catalog and sign-in headings. Forms use 16 px text. The bundled logo contains the only Recoleta lettering.
+| Surface | Type |
+| --- | --- |
+| Review | Use Instrument Sans for desktop panel headings, controls and conversations. Use Fraunces for dialog headings and phone drawer titles. |
+| [Canvas](web/src/canvas/canvas.css) | Set the board title in Fraunces at 1.1rem, or 1rem on narrow screens. Use Instrument Sans for controls. |
+| [Catalog](web/src/catalog/catalog-app.tsx) and [sign-in](web/src/access/gate.css) | Use Fraunces with rust italics for emphasis. Catalog titles scale from 2.625rem to 3.5rem. |
+| [Public site](site/fonts.css) | Use Fraunces for display headings and DM Sans for body text and controls. |
 
 ## Layout
 
-Use a 26 × 22 px symbol in the catalog header. Pair the destination with an 18 px monitor, server or people icon. Only show a chevron when the user can change organizations. Align the search field with the center of the catalog heading. On narrow screens, put it below the heading. Gallery previews show the actual HTML at a 13:8 aspect ratio.
+Home uses a 58 px header, or 54 px at widths up to 680 px, plus the top safe area. Pair the 26 × 22 px Scena symbol with an 18 px monitor, server or people icon for the destination. Show a chevron only when the user can switch organizations.
 
-Center sign-in and administrator forms between the two ribbons. Use the full Scena logo above the heading. Keep account details visible when the administrator confirms access.
+At widths up to 620 px, split the search field’s width between **Import HTML** and **New canvas**. Keep a 12 px gap and a minimum height of 44 px. Support touch, keyboard and file drops in the import dialog.
 
-Center the expanded desktop toolbar 20 px from the bottom. Place the 342 px panel 22 px from the right and 84 px from the bottom. Allow space for safe-area insets and scroll long conversations inside the panel.
+Use one loading screen while the editor and canvas data load. Delay the Scena logo and progress indicator by 160 ms so fast loads skip them.
 
-Canvas editing uses one centered dock for history, drawing tools, zoom and discussions. Use remembered split buttons with a mouse and one chooser per family with touch. At intermediate widths, move the zoom steps into Zoom presets. When a single row cannot fit, put the view controls in the upper row and the drawing tools below. Use 44 px touch targets and fit both rows in a 300 px dock on a 320 px phone. Put the remaining commands in Insert and More tools. Open an expandable bottom sheet on phones and anchored popovers on larger screens. Keep the selected tool visible and restore focus to the trigger after dismissal. On tablets, allow a scrolling tool rail on the left or right with view controls at the bottom.
+Center the review toolbar at the bottom. On desktop, anchor the panel at the lower right and scroll the conversation inside it. Keep the reply field in reach.
 
-Put object properties in Style and Arrange inspectors. Show controls that apply to the current selection, including mixed values. Keep the inspector clear of the dock. Make every command searchable and associate it with the relevant permission and shortcut. Keep navigation and board actions in More tools. Offer creation style and tool locking in the active tool family and More tools. Fit content into the area clear of the dock and open panels. Remember device preferences independently of board content.
+At widths up to 850 px, open the Inbox in a bottom drawer at 80% of the visible height. Use the same layout on coarse-pointer screens up to 500 px tall. Fit the drawer to the visible viewport when the keyboard opens. Respect safe areas.
 
-Use one centered bottom toolbar for Canvas presentations. Show the current screen title and route position in the screen menu trigger, between the navigation arrows. Keep space for the toolbar while it is visible. Fullscreen and Hide controls maximize the artifact area. The 48 × 44 px chevron target brings the toolbar back.
+Keep the active tool visible in the [canvas dock](web/src/canvas/canvas-dock.tsx). On narrow screens, put view controls above the drawing tools. On tablets, the tools can move to a side rail. Keep inspectors clear of the dock.
 
-At 850 px or less, keep the artifact edge to edge. Open the modal at 80% of the available viewport height, with 14 px top corners and a dimmed backdrop. Let the reviewer expand it. Fit it to the visible viewport when the software keyboard opens. Use the same drawer in short, coarse-pointer layouts.
-
-Opening the desktop panel preserves the artifact’s viewport, scroll position, and interaction state. Measure outlines, pins, and selection actions in preview-local coordinates. Keep them clear of controls that overlap the preview.
+In [presentations](web/src/canvas/presentation.css), reserve space below the artifact for the centered toolbar while it's visible.
 
 ## Elevation & Depth
 
-Use a short shadow for the floating toolbar, desktop panel, menus, and selection action. Add a dimmed backdrop behind the phone drawer and name dialog.
+Use a short shadow under floating controls and panels. Dim the artifact behind a modal drawer. Leave the target sharp while its conversation is open.
 
 ## Shapes
 
-Use rounded controls and circular pins. Use 13 px corners on the desktop toolbar and panel.
+Round controls and give panels a larger radius. Round only the top corners of a partial-height drawer. Use circular pins with a dashed ring for approximate locations.
 
 ## Components
 
-Use Lucide for review icons. Set the default icon size to 18 px with a 1.55 px stroke.
+[Review buttons](web/src/ui/review-controls.tsx) have a 32 px minimum target and 16 px Lucide icons with a 1.7 stroke. On touch devices, use 44 px targets and 18 px icons. Keep the 48 × 44 px hit area around the collapsed toolbar chevron.
 
-Put **Comment**, **Threads**, and **Preview options** in a floating toolbar. When a catalog is available, place the **All artifacts** grid icon first. Start with the toolbar collapsed on all screens, except when a link opens the Inbox. Center the 38 × 18 px chevron at the bottom of the safe area. Give it a 48 × 44 px hit area. Use a 44 px hit area for each control. **Comment** toggles Inspect. Draw the label near the best target and place the **Comment** action next to a text selection. Preserve native selection, including touch handles, and offer **Pick text** as a fallback.
-
-When a standalone review has approved API destinations, show a globe and
-**Connections Off** or **Connections On** beside the chevron. Keep it visible
-when the toolbar is collapsed. The control and its panel float above the
-artifact, which keeps its viewport. Use a compact panel above the dock on
-larger screens and a bottom sheet at phone widths. List the exact approved
-origins, explain that changing access reloads the artifact, and default the
-remember checkbox to unchecked. Use 44 px hit areas for the actions and return
-keyboard focus to the opening control after dismissal.
-
-When the toolbar is open, show numbered pins for open threads with visible targets. Use a dashed ring for an approximate location. The Inbox provides search and the **Open** and **Resolved** filters. An underline identifies the selected filter.
-
-Show the current attachment above the conversation. Show the original label or quote below it when the text differs. Set a quote inside a tinted box with a full border so it stays easy to distinguish from messages. The reply composer stays at the bottom where room allows. Put **Resolve** or **Reopen** and the thread menu in the header. Give **Post reply** its own row and keep it in place while disabled.
-
-When the reviewer reveals a target, close the drawer and offer **Back to thread**. Restore focus to the visible toolbar control or the pin that opened the drawer. Display name and thread menus use the same palette and motion as the Inbox.
-
-### Motion
-
-Use 180 ms for hover feedback and 70 ms for a press. Expand the toolbar over 220 ms and collapse it over 140 ms. Fade the panel and conversation content independently. Use the measured rectangle immediately for locked targets, scrolling, and resizing. Allow up to 230 ms of travel between hover targets. Respect reduced motion.
+Use the crosshair for **Pick element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets and respect reduced motion.

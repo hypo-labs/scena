@@ -20,7 +20,7 @@ Run from the repository root.
 | File watching, local review, launcher | Follow **Start a local review**. |
 | Hosted publishing, preview, or comments | Run `scripts/qa-hosted up private`. |
 | Hosted login, organizations, or grants | Run `scripts/qa-hosted up auth`. |
-| Deployment image, volumes, or setup wizard | Follow [Test the Compose wizard](../../../docs/misc/howto-test-hosted-login.md#test-the-compose-wizard). |
+| Deployment image, volumes, or setup wizard | Follow [Test the Compose wizard](../../../docs/misc/howto-develop-and-test.md#test-the-compose-wizard). |
 
 ## Record video evidence
 
@@ -73,7 +73,7 @@ for every CLI call. Use separate browser contexts for each run.
   To use another artifact, set `app` to the printed app URL and run
   `target/debug/scena --remote "$app" publish "$artifact"`.
 - **Authenticated.** Open the printed app URL. Follow
-  [Hosted login QA](../../../docs/misc/howto-test-hosted-login.md) to set up
+  [Hosted login QA](../../../docs/misc/howto-develop-and-test.md#hosted-login-qa) to set up
   certificate trust, sign in as the owner, bootstrap, and publish the first
   review. Open that review as the requester in a second Playwright context.
   Request access, grant it as the owner, and verify the requester can open the

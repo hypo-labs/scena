@@ -1032,7 +1032,7 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
 })
 
 test('reattaches authored targets with embedded fonts and indicates duplicate anchors', async ({ page }) => {
-  const html = readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8')
+  const html = readFileSync(new URL('../../tests/fixtures/the-river-returns.html', import.meta.url), 'utf8')
   const review = openReview(html)
   try {
     await page.goto(review.launcher)
@@ -1515,7 +1515,7 @@ test('captures the exact selection when the browser collapses it while moving fo
 })
 
 test('keeps an explicit Paper quote as incomplete evidence through a source revision', async ({ page }) => {
-  const html = readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8')
+  const html = readFileSync(new URL('../../tests/fixtures/the-river-returns.html', import.meta.url), 'utf8')
     .replace('public walk,', '<span aria-hidden="true" id="private">private text</span> public walk,')
   const review = openReview(html)
   try {
@@ -1594,7 +1594,7 @@ test('keeps an explicit Paper quote as incomplete evidence through a source revi
 })
 
 test('rejects an embedded-font selection that a thin cover partially obscures', async ({ page }) => {
-  const review = openReview(readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8'))
+  const review = openReview(readFileSync(new URL('../../tests/fixtures/the-river-returns.html', import.meta.url), 'utf8'))
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
@@ -1629,7 +1629,7 @@ test('rejects an embedded-font selection that a thin cover partially obscures', 
 })
 
 test('rejects an embedded-font selection that a generated outline partially covers', async ({ page }) => {
-  const html = readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8')
+  const html = readFileSync(new URL('../../tests/fixtures/the-river-returns.html', import.meta.url), 'utf8')
     .replace('</style>', '#generated-cover { margin-inline-start: 4px; }' +
       '#generated-cover::before { content: ""; padding-inline: 1px; outline: 12px solid black; }</style>')
     .replace('closed stretch', 'closed<span id="generated-cover"></span> stretch')
