@@ -213,11 +213,14 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     async function snapshot() {
       checkAccess = false
       const response = await fetch(api, { headers: { ...boardReviewHeaders(id), ...authorHeaders() }, cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(boardTimeout)]) })
-      if (signal.aborted || checkAccess) return
+      if (signal.aborted) return
+      // Presence can request another check while this read is in flight.
+      // A definitive denial still applies to the current canvas.
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         deny(response.status)
         return
       }
+      if (checkAccess) return
       if (!response.ok) throw Error('Board unavailable')
       const next: unknown = await response.json()
       if (!validBoard(next) || next.id !== id) throw Error('Board unavailable')

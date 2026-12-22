@@ -66,9 +66,16 @@ async function expectInstanceBrand(page: Page, mode: 'light' | 'dark') {
 test('restores instance branding on review revocation and logout despite a late read', async ({ page, request }) => {
   const dir = mkdtempSync(join(tmpdir(), 'scena-org-brand-'))
   const config = join(dir, 'brand.json')
-  writeFileSync(config, JSON.stringify({ version: 1, default: instance }))
+  const org = '4f8b362d-89a1-4bf7-b14e-bba91f4b3dcd'
+  writeFileSync(config, JSON.stringify({ version: 1, default: instance,
+    organizations: { [org]: { ...instance, name: 'Private tenant' } },
+  }))
   try {
     await withBoard(request, async origin => {
+      const shell = await (await request.get(origin)).text()
+      expect(shell).toContain('Instance Studio')
+      expect(shell).not.toContain('Private tenant')
+      expect(shell).not.toContain(org)
       const created = await request.post(origin + '/api/publish', { data: { title: 'Client review', html: '<!doctype html><h1>Client artifact</h1>' } })
       expect(created.ok()).toBe(true)
       const { review_id: id } = await created.json()
@@ -166,7 +173,7 @@ test('canvas presentation keeps its board brand and nested navigation ignores la
         await page.route(path + '/preview-ticket', route => route.fulfill({ json: { url: ticketed(raw.preview) } }))
         return id
       }
-      const first = await review('First card', north), second = await review('Second card', cedar)
+      const first = await review('First card', brand('Elm tenant', 'ET', '#164778', '#a4d6ff')), second = await review('Second card', cedar)
       const childCreated = await request.post(origin + '/api/boards', { data: { title: 'Nested canvas' } })
       expect(childCreated.ok()).toBe(true)
       const { id: child } = await childCreated.json()
@@ -179,7 +186,8 @@ test('canvas presentation keeps its board brand and nested navigation ignores la
         { id: 'nested', kind: 'canvas', board: child, x: 0, y: 320, w: 360, h: 240 },
       ] } })).ok()).toBe(true)
       const late = deferred(), lateStarted = deferred(), lateFinished = deferred(), childRead = deferred()
-      let holdParent = false, denied = false
+      const denialStarted = deferred(), releaseDenial = deferred(), laterReads = deferred()
+      let holdParent = false, denied = false, denying = false
       await authenticatedShell(page, origin)
       await page.route(origin + '/api/auth/session', route => route.fulfill({ json: session }))
       const respondBoard = async (route: Route, selected: Brand) => {
@@ -196,7 +204,15 @@ test('canvas presentation keeps its board brand and nested navigation ignores la
       await page.route(parentApi, route => respondBoard(route, north))
       await page.route(childApi, async route => {
         await childRead.promise
-        if (denied) return route.fulfill({ status: 404 })
+        if (denied) {
+          if (denying) await laterReads.promise
+          else {
+            denying = true
+            denialStarted.resolve()
+            await releaseDenial.promise
+          }
+          return route.fulfill({ status: 404 }).catch(() => {})
+        }
         return respondBoard(route, cedar)
       })
       await page.route(childApi + '/access/request', route => route.fulfill({ json: { status: 'revoked' } }))
@@ -231,14 +247,24 @@ test('canvas presentation keeps its board brand and nested navigation ignores la
         late.resolve()
         await lateFinished.promise
         await expectBrand(page, 'Nested canvas', cedar)
+        // A presence denial arrives during an authoritative board read.
+        // Hold later reads so only this first 404 can close the canvas.
         denied = true
         await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await denialStarted.promise
+        await page.route(childApi + '/presence', route => route.request().method() === 'GET'
+          ? route.fulfill({ status: 404 }) : route.continue())
+        await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await expectInstanceBrand(page, 'light')
+        releaseDenial.resolve()
         await expect(page.getByRole('heading', { name: 'Access removed' })).toBeVisible()
         await expectInstanceBrand(page, 'light')
         await expect(page.getByRole('img', { name: instance.name })).toBeVisible()
       } finally {
         late.resolve()
         childRead.resolve()
+        releaseDenial.resolve()
+        laterReads.resolve()
       }
     }, config)
   } finally {
