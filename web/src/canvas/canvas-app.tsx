@@ -22,11 +22,12 @@ import { CanvasCard } from './canvas-card'
 import { CanvasPath } from './canvas-path'
 import { useCanvasHistory } from './canvas-history'
 import type { CanvasView, CanvasVisit } from './canvas-history'
+import { DockGuides } from './dock-guides'
 import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette, useDockPosition, useMedia } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
 import type { CardChoice, ReviewInboxThread, ThreadTarget } from './board-panels'
-import { clippedBounds, clippingFrame, elbowSegments, frameClipPath, fitCamera, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
+import { bendMiddle, canBend, lineBend, clippedBounds, clippingFrame, elbowSegments, frameClipPath, fitCamera, intersects, labelBounds, line, lineVertices, origin, transformedPoint, screenPoint, visibleBounds,
   worldBounds, worldPoint, zoomAt } from './geometry'
 import { RemoteCursor } from './remote-cursor'
 import { MarkLayer, personName, ResizeHandle, SelectionMarks, ShapeLabel, shapeHeight, shapeLabel, TextCard, ThreadPin } from './marks'
@@ -455,9 +456,10 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       const draft = overrides.get(object.id)
       // A drag only owns geometry. Keep live text and replies on the object.
       if (draft && line(object)) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h,
-        points: draft.points, fixed_segments: draft.fixed_segments, from: draft.from, to: draft.to, from_port: draft.from_port, to_port: draft.to_port, frame: draft.frame,
+        points: draft.points, fixed_segments: draft.fixed_segments, bend: draft.bend, from: draft.from, to: draft.to, from_port: draft.from_port, to_port: draft.to_port, frame: draft.frame,
         angle: draft.angle, flip_x: draft.flip_x, flip_y: draft.flip_y,
-        style: gestures.labelDragging ? { ...object.style, label_position: draft.style?.label_position } : object.style }
+        style: gestures.labelDragging ? { ...object.style, label_position: draft.style?.label_position } :
+          draft.bend !== object.bend ? { ...object.style, route: draft.style?.route } : object.style }
       if (draft) return { ...object, x: draft.x, y: draft.y, w: draft.w, h: draft.h, angle: draft.angle, points: draft.points, pie: draft.pie }
       // Grow the object being edited while its text needs more room.
       return editing?.h && editing.id === object.id ? { ...object, h: editing.h } : object
@@ -1594,23 +1596,25 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           onOpen={() => showThread(object)} />)}
         {!capture && <SelectionMarks scale={view.zoom} selected={gestures.connectFrom ? [...new Set([...selected, gestures.connectFrom])] : selected}
           collaborators={collaborators} objects={byId} canResize={canEdit} viewport={largeBoard ? frameViewport : undefined} />}
-        {!capture && gestures.bindHint && (() => {
-          const object = byId.get(gestures.bindHint)
+        {!capture && gestures.bindHints.map(id => {
+          const object = byId.get(id)
           const b = object && clippedBounds(object, byId)
-          return b && <div className="canvas-bind-hint" data-kind={object.kind}
+          return b && <div key={id} className="canvas-bind-hint" data-kind={object.kind}
             style={{ ...zoomStyle(view.zoom), left: b.x - 4, top: b.y - 4, width: b.w + 8, height: b.h + 8 }} />
-        })()}
+        })}
+        {!capture && <DockGuides guides={gestures.dockLines} zoom={view.zoom} />}
         {!capture && canEdit && !space && activeTool === 'select' && selected.length === 1 && (() => {
           const object = byId.get(selected[0]!)
           if (!object || object.locked || !line(object)) return null
           const points = lineVertices(object, worldBounds(object, byId), byId)
+          const middle = (a: Point, b: Point) => bendMiddle(a, b, lineBend(object))
           const vertices = points.flatMap((point, index) => {
             const endpoint = object.closed ? undefined : index === 0 ? 'start' : index === points.length - 1 ? 'end' : undefined
             const previous = points[index - 1] ?? (object.closed ? points.at(-1) : undefined)
             return [
               ...(previous && points.length < 2048 && object.style?.route !== 'elbow' ? [<span key={`mid-${index}`} className="canvas-endpoint" data-midpoint
-                data-vertex={index} data-object={object.id} title="Insert vertex" style={{ ...zoomStyle(view.zoom), left: (previous.x + point.x) / 2,
-                  top: (previous.y + point.y) / 2 }} aria-hidden="true" />] : []),
+                data-vertex={index} data-object={object.id} title={canBend(object) ? 'Drag to bend · Alt-drag to insert a vertex' : 'Insert vertex'} style={{ ...zoomStyle(view.zoom),
+                  left: middle(previous, point).x, top: middle(previous, point).y }} aria-hidden="true" />] : []),
               <span key={index} className="canvas-endpoint" data-endpoint={endpoint} data-vertex={endpoint ? undefined : index}
                 data-object={object.id} data-selected-vertex={gestures.vertexSelection?.id === object.id && gestures.vertexSelection.indices.includes(index) || undefined}
                 title={endpoint ? 'Drag endpoint · Double-click to toggle arrowhead' : 'Drag vertex · Shift-click to select · Alt-click to remove'}
@@ -1653,6 +1657,13 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           <polygon points={gestures.lasso.map(point => `${point.x},${point.y}`).join(' ')} vectorEffect="non-scaling-stroke" />
         </svg>}
       </div></LayerProvider>
+      {!capture && (['x', 'y'] as const).map(axis => {
+        const guide = gestures.snapGuides[axis]
+        if (guide === undefined) return null
+        const position = screenPoint({ x: guide, y: guide }, view)[axis]
+        return <div key={axis} className="canvas-snap-guide" data-axis={axis} aria-hidden="true"
+          style={axis === 'x' ? { left: position } : { top: position }} />
+      })}
       {!capture && <LaserLayer local={laser.laser} collaborators={collaborators} camera={view} />}
       {!capture && collaborators.map(person => {
         if (person.x === undefined || person.y === undefined) return null

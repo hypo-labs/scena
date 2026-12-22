@@ -15,6 +15,7 @@ export type ViewPreferences = {
   align: boolean
   midpoints: boolean
   equalGaps: boolean
+  docking: boolean
   binding: boolean
   selection: 'overlap' | 'contain'
   wheel: 'zoom' | 'pan'
@@ -23,7 +24,7 @@ export type ViewPreferences = {
 
 const defaults: ViewPreferences = {
   grid: true, gridSize: 24, snap: false, snapSize: 24,
-  align: false, midpoints: false, equalGaps: false, binding: true,
+  align: false, midpoints: false, equalGaps: false, docking: true, binding: true,
   selection: 'overlap', wheel: 'zoom', keymap: 'scena',
 }
 
@@ -34,7 +35,7 @@ export function useCanvasViewPreferences(board: string) {
     try {
       const saved = JSON.parse(localStorage.getItem(key) ?? '{}')
       const valid = { ...defaults }
-      for (const name of ['grid', 'snap', 'align', 'midpoints', 'equalGaps', 'binding'] as const) {
+      for (const name of ['grid', 'snap', 'align', 'midpoints', 'equalGaps', 'docking', 'binding'] as const) {
         if (typeof saved[name] === 'boolean') valid[name] = saved[name]
       }
       if (steps.includes(saved.gridSize)) valid.gridSize = saved.gridSize
@@ -89,7 +90,8 @@ export function ViewSettings({ settings, update, count, dimensions, background, 
   const { t, locale } = useCanvasLanguage()
   const toggles = [
     ['grid', 'Show grid'], ['snap', 'Snap to grid'], ['align', 'Align objects to edges'],
-    ['midpoints', 'Align object centers'], ['equalGaps', 'Snap to equal gaps'], ['binding', 'Bind arrows to objects'],
+    ['midpoints', 'Align object centers'], ['equalGaps', 'Snap to equal gaps'],
+    ['docking', 'Align connected objects'], ['binding', 'Bind arrows to objects'],
   ] as const
   function step(name: 'gridSize' | 'snapSize', label: string) {
     return <label className="canvas-view-field"><span>{t(label)}</span><select aria-label={t(label)} value={settings[name]}

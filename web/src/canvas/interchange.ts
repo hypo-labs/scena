@@ -1,7 +1,7 @@
 import { requestId } from '../request-id'
 import { validObject, validBackground, MAX_BOARD_OBJECTS, MAX_BOARD_CONTENT_BYTES } from './model'
 import type { Arrowhead, CanvasObject, ObjectStyle, Point } from './model'
-import { fixedPort, layerOrder, lineVertices, worldBounds } from './geometry'
+import { bendAt, bendMiddle, fixedPort, layerOrder, lineBend, lineVertices, worldBounds } from './geometry'
 import { imageData } from './drawing-data'
 import { portableLink } from './portable-link'
 import { pngDrawing, svgDrawing } from './drawing-metadata'
@@ -220,6 +220,12 @@ export function stageDrawing(raw: unknown, at: Point): StagedDrawing {
         const fixed = (value: unknown): [number, number] | undefined => Array.isArray(value) && value.length === 2 ? [number(value[0], .5, 0, 1), number(value[1], .5, 0, 1)] : undefined
         const metadata = record(record(source.customData)?.scena)
         if (object.from && metadata?.dynamicStart !== true) object.from_port = fixed(record(source.startBinding)?.fixedPoint)
+        const [tail, middle, tip] = object.points
+        if (metadata?.bent === true && object.points.length === 3 && tail && middle && tip) {
+          const at = ([x, y]: [number, number]) => ({ x, y })
+          object.bend = bendAt(at(tail), at(tip), at(middle)) || undefined
+          object.points = [tail, tip]
+        }
         if (object.to && metadata?.dynamicEnd !== true) object.to_port = fixed(record(source.endBinding)?.fixedPoint)
       }
       if (kind !== 'draw') {
@@ -362,11 +368,13 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
     }
     if (linear) {
       const vertices = lineVertices(object, { x, y, w, h }, byId)
+      const bend = lineBend(object)
+      if (bend) vertices.splice(1, 0, bendMiddle(vertices[0]!, vertices[1]!, bend))
       const start = vertices[0]!
       const from = object.from && included.has(object.from) ? byId.get(object.from) : undefined
       const to = object.to && included.has(object.to) ? byId.get(object.to) : undefined
       Object.assign(base, {
-      customData: { scena: { fontName: style.font_name, dynamicStart: !!from && !object.from_port, dynamicEnd: !!to && !object.to_port, fixedSegments: object.fixed_segments } },
+      customData: { scena: { fontName: style.font_name, dynamicStart: !!from && !object.from_port, dynamicEnd: !!to && !object.to_port, fixedSegments: object.fixed_segments, bent: bend ? true : undefined } },
       x: start.x, y: start.y, angle: 0,
       width: Math.max(...vertices.map(p => p.x)) - Math.min(...vertices.map(p => p.x)),
       height: Math.max(...vertices.map(p => p.y)) - Math.min(...vertices.map(p => p.y)),

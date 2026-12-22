@@ -71,17 +71,99 @@ export function boundsOfPoints(points: Point[]): Bounds {
   return { x, y, w: Math.max(...points.map(point => point.x)) - x, h: Math.max(...points.map(point => point.y)) - y }
 }
 
-function port(bounds: Bounds, target: Point, object: CanvasObject): Point {
+// Distance from the center relative to the outline grown by `gap`: 1 is on it.
+function portFactor(bounds: Bounds, target: Point, object: CanvasObject, gap = 0) {
   const mid = center(bounds)
   const local = rotatePoint(target, mid, -(object.angle ?? 0))
-  const dx = local.x - mid.x
-  const dy = local.y - mid.y
-  const x = Math.abs(dx / Math.max(bounds.w / 2, 1))
-  const y = Math.abs(dy / Math.max(bounds.h / 2, 1))
-  const factor = object.kind === 'ellipse' ? Math.hypot(x, y) : object.kind === 'diamond' ? x + y : Math.max(x, y)
-  const point = factor ? { x: mid.x + dx / factor, y: mid.y + dy / factor } : mid
-  return rotatePoint(point, mid, object.angle ?? 0)
+  const halfW = Math.max(bounds.w / 2, 1)
+  const halfH = Math.max(bounds.h / 2, 1)
+  const dx = Math.abs(local.x - mid.x)
+  const dy = Math.abs(local.y - mid.y)
+  if (object.kind === 'diamond') return (dx / halfW + dy / halfH) / (1 + gap * Math.hypot(1 / halfW, 1 / halfH))
+  const x = dx / (halfW + gap)
+  const y = dy / (halfH + gap)
+  return object.kind === 'ellipse' ? Math.hypot(x, y) : Math.max(x, y)
 }
+
+function port(bounds: Bounds, target: Point, object: CanvasObject, gap = 0): Point {
+  const mid = center(bounds)
+  const factor = portFactor(bounds, target, object, gap)
+  return factor ? { x: mid.x + (target.x - mid.x) / factor, y: mid.y + (target.y - mid.y) / factor } : mid
+}
+
+// Leave air between a docked end and the outline. Close to the other end the
+// gap shrinks, so a short edge never turns around.
+function spacedPort(bounds: Bounds, aim: Point, object: CanvasObject, gap: number, edge: Point, opposite: Point): Point {
+  const mid = center(bounds)
+  const dx = opposite.x - edge.x
+  const dy = opposite.y - edge.y
+  if (dx * (edge.x - mid.x) + dy * (edge.y - mid.y) <= 0) return edge
+  const spaced = port(bounds, aim, object, gap)
+  const length = Math.hypot(spaced.x - edge.x, spaced.y - edge.y)
+  const t = length ? Math.min(1, Math.hypot(dx, dy) / 4 / length) : 0
+  return { x: edge.x + t * (spaced.x - edge.x), y: edge.y + t * (spaced.y - edge.y) }
+}
+
+function edgeGap(object: CanvasObject) {
+  return (object.stroke ?? 2.5) / 2 + 5
+}
+
+export function canBend(object: CanvasObject) {
+  return (object.kind === 'arrow' || object.kind === 'connection') && (object.points?.length ?? 2) <= 2 && object.style?.route !== 'elbow'
+}
+
+// How far the middle of a two-point edge sits from its chord. A positive bend
+// lies clockwise from the direction of travel in screen coordinates.
+export function lineBend(object: CanvasObject) {
+  if (!canBend(object) || object.style?.route !== 'curved') return 0
+  return (object.bend ?? 0) * (!!object.flip_x === !!object.flip_y ? 1 : -1)
+}
+
+function bowPoint(a: Point, b: Point, bend: number, t: number): Point {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const length = Math.hypot(dx, dy) || 1
+  const offset = 4 * t * (1 - t) * bend
+  return { x: a.x + t * dx - offset * dy / length, y: a.y + t * dy + offset * dx / length }
+}
+
+export function bendMiddle(a: Point, b: Point, bend: number) {
+  return bowPoint(a, b, bend, .5)
+}
+
+export function bendAt(a: Point, b: Point, point: Point) {
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const length = Math.max(1, Math.hypot(dx, dy))
+  return ((point.y - (a.y + b.y) / 2) * dx - (point.x - (a.x + b.x) / 2) * dy) / length
+}
+
+// Cut the curve between two centers where it leaves each object.
+function bentEnds(a: Point, b: Point, bend: number, gap: number, start?: Dock, end?: Dock): [Point, Point] {
+  function leaves(dock: Dock, room: number, reverse: boolean) {
+    const at = (t: number) => bowPoint(a, b, bend, reverse ? 1 - t : t)
+    for (let i = 1; i <= 64; i++) {
+      if (portFactor(dock.bounds, at(i / 64), dock.object, room) < 1) continue
+      let low = (i - 1) / 64
+      let high = i / 64
+      for (let n = 0; n < 16; n++) {
+        const middle = (low + high) / 2
+        if (portFactor(dock.bounds, at(middle), dock.object, room) < 1) low = middle
+        else high = middle
+      }
+      return high
+    }
+    return 1
+  }
+  for (const room of [gap, 0]) {
+    const first = start ? leaves(start, room, false) : 0
+    const last = end ? 1 - leaves(end, room, true) : 1
+    if (first < last) return [bowPoint(a, b, bend, first), bowPoint(a, b, bend, last)]
+  }
+  return [a, b]
+}
+
+type Dock = { object: CanvasObject, bounds: Bounds }
 
 // Normalize a requested fixed port in the target's local coordinate system.
 export function fixedPort(object: CanvasObject, point: Point, objects: Map<string, CanvasObject>): [number, number] {
@@ -105,8 +187,24 @@ export function lineVertices(object: CanvasObject, bounds: Bounds, objects: Map<
   const stored = object.points && object.points.length >= 2 ? object.points : [[0, 0], [bounds.w, bounds.h]]
   const points = stored.map(([x, y]) => transformedPoint({ x: bounds.x + x!, y: bounds.y + y! }, bounds, object))
   const [a, b] = [points[0]!, points.at(-1)!]
-  if (from && start) points[0] = object.from_port ? resolvedPort(start, from, object.from_port) : port(from, points.length > 2 ? points[1]! : to ? center(to) : b, start)
-  if (to && end) points[points.length - 1] = object.to_port ? resolvedPort(end, to, object.to_port) : port(to, points.length > 2 ? points.at(-2)! : from ? center(from) : a, end)
+  const last = points.length - 1
+  const fixedStart = from && start && object.from_port && resolvedPort(start, from, object.from_port)
+  const fixedEnd = to && end && object.to_port && resolvedPort(end, to, object.to_port)
+  const gap = edgeGap(object)
+  const bend = lineBend(object)
+  if (bend) {
+    const tail = fixedStart || (from ? center(from) : a)
+    const tip = fixedEnd || (to ? center(to) : b)
+    return bentEnds(tail, tip, bend, gap,
+      from && start && !fixedStart ? { object: start, bounds: from } : undefined,
+      to && end && !fixedEnd ? { object: end, bounds: to } : undefined)
+  }
+  const startAim = last > 1 ? points[1]! : to ? center(to) : b
+  const endAim = last > 1 ? points[last - 1]! : from ? center(from) : a
+  const startEdge = from && start ? fixedStart || port(from, startAim, start) : a
+  const endEdge = to && end ? fixedEnd || port(to, endAim, end) : b
+  points[0] = from && start && !fixedStart ? spacedPort(from, startAim, start, gap, startEdge, last > 1 ? points[1]! : endEdge) : startEdge
+  points[last] = to && end && !fixedEnd ? spacedPort(to, endAim, end, gap, endEdge, last > 1 ? points[last - 1]! : startEdge) : endEdge
   return points
 }
 
@@ -296,6 +394,8 @@ export function lineRoute(object: CanvasObject, bounds: Bounds, objects: Map<str
     const segments = elbowSegments(object, bounds, objects)
     return segments.length ? [segments[0]!.a, ...segments.map(segment => segment.b)] : [points[0]!, points.at(-1)!]
   }
+  const bend = lineBend(object)
+  if (bend) return Array.from({ length: 25 }, (_, i) => bowPoint(points[0]!, points[1]!, bend, i / 24))
   if (object.style?.route !== 'curved' || points.length < 3) return points
   const result = [points[0]!]
   for (let i = 1; i < points.length - 1; i++) {

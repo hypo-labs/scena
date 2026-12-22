@@ -52,25 +52,57 @@ impl Region {
         Self { x, y, w, h }
     }
 
-    fn port(self, target: (f64, f64), item: &Object) -> (f64, f64) {
+    // Distance from the center relative to the outline grown by `gap`: 1 is on it.
+    fn port_factor(self, target: Waypoint, item: &Object, gap: f64) -> f64 {
+        let center = self.center();
+        let target = rotate(target, center, -item.angle.unwrap_or_default());
+        let (dx, dy) = ((target.0 - center.0).abs(), (target.1 - center.1).abs());
+        let (half_w, half_h) = ((self.w / 2.0).max(1.0), (self.h / 2.0).max(1.0));
+        match item.kind {
+            Kind::Diamond => {
+                (dx / half_w + dy / half_h) / (1.0 + gap * (1.0 / half_w).hypot(1.0 / half_h))
+            }
+            Kind::Ellipse => (dx / (half_w + gap)).hypot(dy / (half_h + gap)),
+            _ => (dx / (half_w + gap)).max(dy / (half_h + gap)),
+        }
+    }
+
+    fn port(self, target: Waypoint, item: &Object, gap: f64) -> Waypoint {
         let (x, y) = self.center();
-        let angle = item.angle.unwrap_or_default();
-        let target = rotate(target, (x, y), -angle);
-        let (dx, dy) = (target.0 - x, target.1 - y);
-        let (scaled_x, scaled_y) = (
-            (dx / (self.w / 2.0).max(1.0)).abs(),
-            (dy / (self.h / 2.0).max(1.0)).abs(),
-        );
-        let factor = match item.kind {
-            Kind::Ellipse => scaled_x.hypot(scaled_y),
-            Kind::Diamond => scaled_x + scaled_y,
-            _ => scaled_x.max(scaled_y),
-        };
+        let factor = self.port_factor(target, item, gap);
         if factor == 0.0 {
             (x, y)
         } else {
-            rotate((x + dx / factor, y + dy / factor), (x, y), angle)
+            (x + (target.0 - x) / factor, y + (target.1 - y) / factor)
         }
+    }
+
+    // Leave air between a docked end and the outline. Close to the other end
+    // the gap shrinks, so a short edge never turns around.
+    fn spaced_port(
+        self,
+        aim: Waypoint,
+        item: &Object,
+        gap: f64,
+        edge: Waypoint,
+        opposite: Waypoint,
+    ) -> Waypoint {
+        let center = self.center();
+        let (dx, dy) = (opposite.0 - edge.0, opposite.1 - edge.1);
+        if dx * (edge.0 - center.0) + dy * (edge.1 - center.1) <= 0.0 {
+            return edge;
+        }
+        let spaced = self.port(aim, item, gap);
+        let length = (spaced.0 - edge.0).hypot(spaced.1 - edge.1);
+        let t = if length > 0.0 {
+            (dx.hypot(dy) / 4.0 / length).min(1.0)
+        } else {
+            0.0
+        };
+        (
+            edge.0 + t * (spaced.0 - edge.0),
+            edge.1 + t * (spaced.1 - edge.1),
+        )
     }
 }
 
@@ -759,6 +791,7 @@ fn discussion_thread(
         created_at: None,
         points: None,
         fixed_segments: None,
+        bend: None,
         color: None,
         filled: None,
         dashed: None,
@@ -1277,6 +1310,72 @@ fn edge_targets<'a>(
     (from, to)
 }
 
+// Keep bent edges in sync with geometry.ts. A bend is the distance from the
+// chord of a two-point edge to the middle of its curve.
+fn line_bend(item: &Object) -> f64 {
+    let curved = item.style.as_ref().and_then(|style| style.route) == Some(Route::Curved);
+    if !curved
+        || !matches!(item.kind, Kind::Arrow | Kind::Connection)
+        || item.points.as_ref().is_some_and(|points| points.len() > 2)
+    {
+        return 0.0;
+    }
+    let mirrored = (item.flip_x == Some(true)) != (item.flip_y == Some(true));
+    item.bend.unwrap_or_default() * if mirrored { -1.0 } else { 1.0 }
+}
+
+fn bow_point(a: Waypoint, b: Waypoint, bend: f64, t: f64) -> Waypoint {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length = dx.hypot(dy);
+    let length = if length > 0.0 { length } else { 1.0 };
+    let offset = 4.0 * t * (1.0 - t) * bend;
+    (
+        a.0 + t * dx - offset * dy / length,
+        a.1 + t * dy + offset * dx / length,
+    )
+}
+
+fn bent_ends(
+    a: Waypoint,
+    b: Waypoint,
+    bend: f64,
+    gap: f64,
+    start: Option<(Region, &Object)>,
+    end: Option<(Region, &Object)>,
+) -> Vec<Waypoint> {
+    let leaves = |(bounds, object): (Region, &Object), room: f64, reverse: bool| {
+        let outside = |t: f64| {
+            let point = bow_point(a, b, bend, if reverse { 1.0 - t } else { t });
+            bounds.port_factor(point, object, room) >= 1.0
+        };
+        for i in 1..=64 {
+            let mut high = f64::from(i) / 64.0;
+            if !outside(high) {
+                continue;
+            }
+            let mut low = f64::from(i - 1) / 64.0;
+            for _ in 0..16 {
+                let middle = (low + high) / 2.0;
+                if outside(middle) {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            return high;
+        }
+        1.0
+    };
+    for room in [gap, 0.0] {
+        let first = start.map_or(0.0, |target| leaves(target, room, false));
+        let last = end.map_or(1.0, |target| 1.0 - leaves(target, room, true));
+        if first < last {
+            return vec![bow_point(a, b, bend, first), bow_point(a, b, bend, last)];
+        }
+    }
+    vec![a, b]
+}
+
 fn line_vertices(
     item: &Object,
     objects: &HashMap<&str, &Object>,
@@ -1310,34 +1409,56 @@ fn line_vertices(
         .collect();
     let last = points.len() - 1;
     let (a, b) = (points[0], points[last]);
-    if let Some((bounds, start)) = from {
-        points[0] = if let Some(port) = item.from_port {
-            fixed_port(bounds, start, port)
-        } else {
-            bounds.port(
-                if last > 1 {
-                    points[1]
-                } else {
-                    to.map_or(b, |(bounds, _)| bounds.center())
-                },
-                start,
-            )
-        };
+    let fixed_start =
+        from.and_then(|(bounds, start)| Some(fixed_port(bounds, start, item.from_port?)));
+    let fixed_end = to.and_then(|(bounds, end)| Some(fixed_port(bounds, end, item.to_port?)));
+    let gap = item.stroke.unwrap_or(2.5) / 2.0 + 5.0;
+    let bend = line_bend(item);
+    if bend != 0.0 {
+        let tail = fixed_start.or(from.map(|(bounds, _)| bounds.center()));
+        let tip = fixed_end.or(to.map(|(bounds, _)| bounds.center()));
+        return bent_ends(
+            tail.unwrap_or(a),
+            tip.unwrap_or(b),
+            bend,
+            gap,
+            from.filter(|_| fixed_start.is_none()),
+            to.filter(|_| fixed_end.is_none()),
+        );
     }
-    if let Some((bounds, end)) = to {
-        points[last] = if let Some(port) = item.to_port {
-            fixed_port(bounds, end, port)
-        } else {
-            bounds.port(
-                if last > 1 {
-                    points[last - 1]
-                } else {
-                    from.map_or(a, |(bounds, _)| bounds.center())
-                },
-                end,
-            )
-        };
-    }
+    let start_aim = if last > 1 {
+        points[1]
+    } else {
+        to.map_or(b, |(bounds, _)| bounds.center())
+    };
+    let end_aim = if last > 1 {
+        points[last - 1]
+    } else {
+        from.map_or(a, |(bounds, _)| bounds.center())
+    };
+    let start_edge = fixed_start
+        .or(from.map(|(bounds, start)| bounds.port(start_aim, start, 0.0)))
+        .unwrap_or(a);
+    let end_edge = fixed_end
+        .or(to.map(|(bounds, end)| bounds.port(end_aim, end, 0.0)))
+        .unwrap_or(b);
+    let (after_start, before_end) = if last > 1 {
+        (points[1], points[last - 1])
+    } else {
+        (end_edge, start_edge)
+    };
+    points[0] = match from {
+        Some((bounds, start)) if fixed_start.is_none() => {
+            bounds.spaced_port(start_aim, start, gap, start_edge, after_start)
+        }
+        _ => start_edge,
+    };
+    points[last] = match to {
+        Some((bounds, end)) if fixed_end.is_none() => {
+            bounds.spaced_port(end_aim, end, gap, end_edge, before_end)
+        }
+        _ => end_edge,
+    };
     points
 }
 
@@ -1351,6 +1472,11 @@ fn bounds(item: &Object, objects: &HashMap<&str, &Object>) -> Region {
     // Curved routes use the same quadratic subdivision as the browser's geometry.
     if item.style.as_ref().and_then(|style| style.route) == Some(Route::Elbow) {
         points = elbow_route(&points, item, from, to, objects);
+    } else if line_bend(item) != 0.0 {
+        let bend = line_bend(item);
+        points = (0..=24)
+            .map(|i| bow_point(points[0], points[last], bend, f64::from(i) / 24.0))
+            .collect();
     } else if item.style.as_ref().and_then(|style| style.route) == Some(Route::Curved) && last > 1 {
         let mut sampled = vec![points[0]];
         for i in 1..last {
@@ -1419,6 +1545,7 @@ pub(crate) fn detach_arrow(
         .unwrap();
     let world = world_bounds(item, objects);
     let mut detached = item.clone();
+    detached.bend = Some(line_bend(item)).filter(|bend| *bend != 0.0);
     detached.x = bounds.x - (world.x - item.x);
     detached.y = bounds.y - (world.y - item.y);
     detached.w = bounds.w;
@@ -1770,6 +1897,33 @@ pub(crate) async fn pending(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capture_follows_a_bent_arrow_between_docked_objects() {
+        let object = |value| serde_json::from_value::<Object>(value).unwrap();
+        let left =
+            object(serde_json::json!({"id":"left","kind":"rect","x":0,"y":0,"w":100,"h":100}));
+        let right =
+            object(serde_json::json!({"id":"right","kind":"rect","x":300,"y":0,"w":100,"h":100}));
+        let arrow = object(serde_json::json!({
+            "id":"arrow","kind":"arrow","x":50,"y":50,"w":300,"h":0,
+            "from":"left","to":"right","bend":40,"style":{"route":"curved"}
+        }));
+        assert!(arrow.valid());
+        let map = HashMap::from([("left", &left), ("right", &right), ("arrow", &arrow)]);
+        let region = bounds(&arrow, &map);
+        assert!(region.x > 105.0 && region.x < 107.0);
+        assert!((region.x + region.w / 2.0 - 200.0).abs() < 0.01);
+        assert!(region.y > 50.0 && region.y + region.h > 90.0);
+        let removed = HashSet::from(["right".to_owned()]);
+        assert_eq!(
+            detach_arrow(&arrow, &map, &removed).unwrap().bend,
+            Some(40.0)
+        );
+        let mut invalid = left.clone();
+        invalid.bend = Some(4.0);
+        assert!(!invalid.valid());
+    }
+
     #[test]
     fn capture_retains_manually_fixed_elbow_segments() {
         let arrow: Object = serde_json::from_value(serde_json::json!({

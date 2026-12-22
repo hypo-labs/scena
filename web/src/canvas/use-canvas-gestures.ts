@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { requestId } from '../request-id'
-import { bindTarget, boundsOfPoints, center, clampZoom, clippedBounds, elbowSegments, fixedPort, intersects, line, lineRoute, lineVertices, rectFrom, rotatePoint, routeFraction, segmentAt, worldBounds, worldPoint } from './geometry'
+import { bendAt, bendMiddle, bindTarget, boundsOfPoints, canBend, center, clampZoom, clippedBounds, elbowSegments, fixedPort, intersects, line, lineBend, lineRoute, lineVertices, rectFrom, rotatePoint, routeFraction, segmentAt, visibleBounds, worldBounds, worldPoint } from './geometry'
 import type { ElbowSegment } from './geometry'
 import { sameObject, type Bounds, type Camera, type CanvasObject, type Point } from './model'
 import { containerId, duplicateSelection, frameContents, frameResizeDraft, movingObjects, placeInFrame, reparentMoved, resizeMembership, selectionUnit } from './structure'
@@ -27,7 +27,7 @@ type Gesture = {
   moved: boolean
 } & (
   | { kind: 'pan', camera: Camera, tap?: { kind: 'blank' } | { kind: 'pin', id: string } }
-  | { kind: 'move', objects: CanvasObject[], target: string, selected?: string[], duplicate?: ReturnType<typeof duplicateSelection>, cycleFrom?: string }
+  | { kind: 'move', ties?: Tie[], docked?: Partial<Record<Axis, Tie>>, objects: CanvasObject[], target: string, selected?: string[], duplicate?: ReturnType<typeof duplicateSelection>, cycleFrom?: string }
   | { kind: 'move-pin', object: CanvasObject }
   | { kind: 'transform-selection', objects: CanvasObject[], bounds: Bounds, direction: string, rotate: boolean }
   | { kind: 'pick', target: string, selected?: string[], cycleFrom?: string }
@@ -35,6 +35,7 @@ type Gesture = {
   | { kind: 'endpoint', object: CanvasObject, end: 'start' | 'end' }
   | { kind: 'elbow-segment', object: CanvasObject, segment: ElbowSegment, handle?: boolean }
   | { kind: 'vertex', object: CanvasObject, index: number, insert: boolean, indices: number[] }
+  | { kind: 'bend', object: CanvasObject }
   | { kind: 'label-position', object: CanvasObject }
   | { kind: 'rotate', object: CanvasObject, center: Point }
   | { kind: 'pie-angle', object: CanvasObject, end: 'start' | 'end' }
@@ -87,10 +88,11 @@ function withVertices(object: CanvasObject, points: Point[], objects: Map<string
   const box = boundsOfPoints(points)
   const frame = from || to ? undefined : object.frame
   const offset = frame || object.anchor ? { x: bounds.x - object.x, y: bounds.y - object.y } : { x: 0, y: 0 }
+  const bend = points.length === 2 ? lineBend(object) || undefined : undefined
   const fixedSegments = object.fixed_segments?.filter(index => index > 0 && index < points.length - 2 &&
     (Math.abs(points[index]!.x - points[index + 1]!.x) < 1e-7 || Math.abs(points[index]!.y - points[index + 1]!.y) < 1e-7))
   return { ...object, from, to, frame, ...box, fixed_segments: fixedSegments?.length ? fixedSegments : undefined, x: box.x - offset.x, y: box.y - offset.y,
-    angle: undefined, flip_x: undefined, flip_y: undefined,
+    angle: undefined, flip_x: undefined, flip_y: undefined, bend,
     points: points.map(point => [point.x - box.x, point.y - box.y]) }
 }
 
@@ -151,6 +153,28 @@ function moveVertex(active: Extract<Gesture, { kind: 'vertex' }>, point: Point, 
     }
   }
   return withVertices(active.object, points, objects)
+}
+
+// Bend a two-point edge so its middle follows the pointer. Docked ends slide
+// along their objects as the curve changes, so settle on the final chord.
+export function bendLine(object: CanvasObject, delta: Point, objects: Map<string, CanvasObject>, zoom: number): CanvasObject {
+  const bounds = worldBounds(object, objects)
+  const ends = (item: CanvasObject) => {
+    const points = lineVertices(item, bounds, objects)
+    return [points[0]!, points.at(-1)!] as const
+  }
+  const middle = bendMiddle(...ends(object), lineBend(object))
+  const point = { x: middle.x + delta.x, y: middle.y + delta.y }
+  const mirror = !!object.flip_x === !!object.flip_y ? 1 : -1
+  let bend = lineBend(object)
+  let next = object
+  for (let i = 0; i < 16; i++) {
+    // Move halfway each time. The ends slide with the curve, so a full step overshoots.
+    bend = (bend + bendAt(...ends(next), point)) / 2
+    next = { ...object, bend: bend * mirror, style: { ...object.style, route: 'curved' } }
+  }
+  // Nearly straight is straight.
+  return Math.abs(bend) * zoom < 5 ? { ...object, bend: undefined, style: { ...object.style, route: 'straight' } } : next
 }
 
 function moveLabel(object: CanvasObject, point: Point, objects: Map<string, CanvasObject>) {
@@ -324,6 +348,86 @@ function lassoHits(points: Point[], bounds: Bounds, contain: boolean) {
   })
 }
 
+type Axis = 'x' | 'y'
+// A moving object and one that stays, joined by an edge: their centers when
+// the drag began.
+export type Tie = { mine: string, other: string, from: Point, to: Point }
+export type DockGuide = { axis: Axis, at: number, start: number, end: number, centers: Point[] }
+
+// Screen pixels within which connected objects line up, and what it takes to
+// pull them apart.
+const dockDistance = 6
+const undockDistance = 10
+
+export function connectionTies(moving: CanvasObject[], objects: Map<string, CanvasObject>): Tie[] {
+  const ids = new Set(moving.map(object => object.id))
+  function moves(id: string) {
+    const seen = new Set<string>()
+    let next: string | undefined = id
+    while (next && !seen.has(next)) {
+      if (ids.has(next)) return true
+      seen.add(next)
+      const object = objects.get(next)
+      next = object && containerId(object)
+    }
+    return false
+  }
+  return [...objects.values()].flatMap(edge => {
+    const from = line(edge) && edge.from ? objects.get(edge.from) : undefined
+    const to = edge.to ? objects.get(edge.to) : undefined
+    if (!from || !to || moves(from.id) === moves(to.id)) return []
+    const [mine, other] = moves(from.id) ? [from, to] : [to, from]
+    return [{ mine: mine.id, other: other.id, from: center(worldBounds(mine, objects)), to: center(worldBounds(other, objects)) }]
+  })
+}
+
+// Line up a dragged object with the ones its edges lead to. The tie in hand
+// holds longer than it takes to catch, so it does not flicker at the limit.
+export function dockMovement(ties: Tie[], docked: Partial<Record<Axis, Tie>>, delta: Point, zoom: number, held?: Axis) {
+  const next: Partial<Record<Axis, Tie>> = {}
+  const moved = { ...delta }
+  for (const axis of ['x', 'y'] as const) {
+    if (axis === held) continue
+    const off = (tie: Tie) => tie.to[axis] - tie.from[axis] - delta[axis]
+    const current = docked[axis]
+    let tie = current && Math.abs(off(current)) * zoom <= undockDistance ? current : undefined
+    if (!tie) {
+      for (const candidate of ties) {
+        const gap = Math.abs(off(candidate))
+        if (gap * zoom <= dockDistance && (!tie || gap < Math.abs(off(tie)))) tie = candidate
+      }
+    }
+    if (!tie) continue
+    next[axis] = tie
+    moved[axis] += off(tie)
+  }
+  return { delta: moved, docked: next }
+}
+
+export function dockGuides(ties: Tie[], docked: Partial<Record<Axis, Tie>>, delta: Point, objects: Map<string, CanvasObject>, zoom: number): DockGuide[] {
+  return (['x', 'y'] as const).flatMap(axis => {
+    const tie = docked[axis]
+    if (!tie) return []
+    const at = tie.to[axis]
+    const across = axis === 'x' ? 'y' : 'x'
+    const size = axis === 'x' ? 'h' : 'w'
+    // Every connected object on this line belongs to the guide.
+    const aligned = new Map<string, { bounds: Bounds, center: Point }>()
+    for (const { mine, other, from, to } of ties) {
+      for (const [id, middle, shift] of [[mine, { x: from.x + delta.x, y: from.y + delta.y }, delta], [other, to, { x: 0, y: 0 }]] as const) {
+        const object = objects.get(id)
+        if (!object || Math.abs(middle[axis] - at) * zoom >= .5) continue
+        const bounds = visibleBounds(object, objects)
+        aligned.set(id, { bounds: { ...bounds, x: bounds.x + shift.x, y: bounds.y + shift.y }, center: middle })
+      }
+    }
+    const items = [...aligned.values()]
+    return [{ axis, at, centers: items.map(item => item.center),
+      start: Math.min(...items.map(({ bounds }) => bounds[across])) - 18 / zoom,
+      end: Math.max(...items.map(({ bounds }) => bounds[across] + bounds[size])) + 18 / zoom }]
+  })
+}
+
 export function snapMovement(active: Extract<Gesture, { kind: 'move' | 'resize' }>, end: Point, objects: Map<string, CanvasObject>,
   settings: ViewPreferences, zoom: number) {
   const roots = active.kind === 'move' ? active.objects : [active.object]
@@ -436,7 +540,8 @@ export function useCanvasGestures(options: GestureOptions) {
   const [snapGuides, setSnapGuides] = useState<Partial<Point>>({})
   const [eraseDraft, setEraseDraft] = useState<string[]>([])
   const [dragging, setDragging] = useState(false)
-  const [bindHint, setBindHint] = useState<string>()
+  const [dockLines, setDockLines] = useState<DockGuide[]>([])
+  const [bindHints, setBindHints] = useState<string[]>([])
   const [vertexSelection, setVertexSelection] = useState<{ id: string, indices: number[] }>()
 
   function clearGesture() {
@@ -448,7 +553,8 @@ export function useCanvasGestures(options: GestureOptions) {
     setSnapGuides({})
     setEraseDraft([])
     setDragging(false)
-    setBindHint(undefined)
+    setDockLines([])
+    setBindHints([])
   }
 
   function reset() {
@@ -458,6 +564,36 @@ export function useCanvasGestures(options: GestureOptions) {
     lastClick.current = undefined
     setConnectFrom(undefined)
     if (touches.current.size) touchGesture.current = { kind: 'blocked' }
+  }
+
+  function hintBinding(...ids: (string | undefined)[]) {
+    const next = ids.filter(id => id !== undefined)
+    setBindHints(current => current.length === next.length && current.every((id, i) => id === next[i]) ? current : next)
+  }
+
+  // Resolve a drag through the grid, the optional guides and the objects it is
+  // connected to. The preview and the saved position share the result.
+  function placeMovement(active: Extract<Gesture, { kind: 'move' | 'resize' }>, world: Point, event: ReactPointerEvent<HTMLElement>) {
+    if (event.ctrlKey || event.metaKey) {
+      if (active.kind === 'move') active.docked = undefined
+      return { point: world, guides: {}, docks: [] }
+    }
+    const snap = snapSettings.snap || snapSettings.align || snapSettings.midpoints || snapSettings.equalGaps
+      ? snapMovement(active, world, objects, snapSettings, camera.zoom) : { point: world, guides: {} as Partial<Point> }
+    if (active.kind !== 'move' || active.duplicate || !snapSettings.docking) return { ...snap, docks: [] }
+    const ties = active.ties ??= connectionTies(active.objects, objects)
+    const raw = { x: world.x - active.start.x, y: world.y - active.start.y }
+    const held = event.shiftKey ? Math.abs(raw.x) >= Math.abs(raw.y) ? 'y' : 'x' : undefined
+    const dock = dockMovement(ties, active.docked ?? {}, raw, camera.zoom, held)
+    active.docked = dock.docked
+    const delta = { x: snap.point.x - active.start.x, y: snap.point.y - active.start.y }
+    const guides = { ...snap.guides }
+    for (const axis of ['x', 'y'] as const) {
+      if (axis === held) { delta[axis] = 0; delete guides[axis] }
+      if (dock.docked[axis]) { delta[axis] = dock.delta[axis]; delete guides[axis] }
+    }
+    return { point: { x: active.start.x + delta.x, y: active.start.y + delta.y }, guides,
+      docks: dockGuides(ties, dock.docked, delta, objects, camera.zoom) }
   }
 
   function targetObject(target: Element | null) {
@@ -573,6 +709,8 @@ export function useCanvasGestures(options: GestureOptions) {
       const handle = event.target.closest<HTMLElement>('[data-elbow-segment]')
       const segment = elbowSegments(object, worldBounds(object, objects), objects)[Number(handle?.dataset.elbowSegment)]
       if (segment) gesture.current = { ...base, kind: 'elbow-segment', object, segment, handle: true }
+    } else if (vertex?.hasAttribute('data-midpoint') && vertObject && !vertObject.locked && canBend(vertObject) && !event.altKey) {
+      gesture.current = { ...base, kind: 'bend', object: vertObject }
     } else if (vertex && vertObject && !vertObject.locked && line(vertObject)) {
       const index = Number(vertex.dataset.vertex)
       const insert = vertex.hasAttribute('data-midpoint')
@@ -681,11 +819,11 @@ export function useCanvasGestures(options: GestureOptions) {
       const ink = pendingLine.current.ink
       const to = ink.tool === 'arrow' ? edgeTarget(world, 'arrow', ink.from)?.id : undefined
       setMarkDraft(mark(ink, constrain(ink, world, event.shiftKey), to))
-      setBindHint(to)
+      hintBinding(ink.from, to)
       return
     }
     if (!active && canEdit && bindsEnds(tool) && event.pointerType !== 'touch') {
-      setBindHint(edgeTarget(world, tool)?.id)
+      hintBinding(edgeTarget(world, tool)?.id)
       return
     }
     if (!active) return
@@ -708,11 +846,11 @@ export function useCanvasGestures(options: GestureOptions) {
       }
       case 'move':
       case 'resize': {
-        const snap = !event.ctrlKey && !event.metaKey && (snapSettings.snap || snapSettings.align || snapSettings.midpoints || snapSettings.equalGaps)
-          ? snapMovement(active, world, objects, snapSettings, camera.zoom) : { point: world, guides: {} }
+        const snap = placeMovement(active, world, event)
         const draft = draftMove(active, snap.point, event.shiftKey, event.altKey)
         setObjectDraft(active.kind === 'resize' ? frameResizeDraft(draft, objects) : draft)
         setSnapGuides(snap.guides)
+        setDockLines(snap.docks)
         break
       }
       case 'move-pin':
@@ -730,6 +868,9 @@ export function useCanvasGestures(options: GestureOptions) {
         setObjectDraft([moveElbowSegment(active.object, active.segment,
           { x: world.x - active.start.x, y: world.y - active.start.y }, objects)])
         break
+      case 'bend':
+        setObjectDraft([bendLine(active.object, { x: world.x - active.start.x, y: world.y - active.start.y }, objects, camera.zoom)])
+        break
       case 'label-position':
         setObjectDraft([moveLabel(active.object, world, objects)])
         break
@@ -740,7 +881,7 @@ export function useCanvasGestures(options: GestureOptions) {
         const { object, end } = active
         const other = end === 'start' ? object.to : object.from
         const target = bindsEnds(object.kind) ? edgeTarget(world, object.kind, object.id, other)?.id : undefined
-        setBindHint(target)
+        hintBinding(other, target)
         setObjectDraft([moveEnd(object, end, world, target, objects, event.ctrlKey || event.metaKey)])
         break
       }
@@ -772,7 +913,7 @@ export function useCanvasGestures(options: GestureOptions) {
           const target = edgeTarget(world, active.tool, active.from)
           active.to = target?.id
           active.toPort = target && (event.ctrlKey || event.metaKey) ? fixedPort(target, world, objects) : undefined
-          setBindHint(active.to ?? active.from)
+          hintBinding(active.from, active.to)
         }
         const end = snapSettings.snap && !freehand(active.tool) && active.tool !== 'connection' && !event.ctrlKey && !event.metaKey
           ? snapPoint(world, snapSettings.snapSize) : world
@@ -873,12 +1014,10 @@ export function useCanvasGestures(options: GestureOptions) {
     const point = localPoint(event)
     const rawEnd = worldPoint(point, camera)
     let snapped = rawEnd
-    if (!event.ctrlKey && !event.metaKey) {
-      if ((active.kind === 'move' || active.kind === 'resize') && (snapSettings.snap || snapSettings.align || snapSettings.midpoints || snapSettings.equalGaps)) {
-        snapped = snapMovement(active, rawEnd, objects, snapSettings, camera.zoom).point
-      } else if (active.kind === 'ink' && !freehand(active.tool) && active.tool !== 'connection' && snapSettings.snap) {
-        snapped = snapPoint(rawEnd, snapSettings.snapSize)
-      }
+    if (active.kind === 'move' || active.kind === 'resize') {
+      snapped = placeMovement(active, rawEnd, event).point
+    } else if (!event.ctrlKey && !event.metaKey && active.kind === 'ink' && !freehand(active.tool) && active.tool !== 'connection' && snapSettings.snap) {
+      snapped = snapPoint(rawEnd, snapSettings.snapSize)
     }
     const end = constrain(active, snapped, event.shiftKey)
     const touch = active.pointerType === 'touch'
@@ -960,6 +1099,12 @@ export function useCanvasGestures(options: GestureOptions) {
       if (active.moved && current && !current.locked) {
         if (!sameObject(current, active.object)) conflict()
         else commit([moveElbowSegment(active.object, active.segment, { x: end.x - active.start.x, y: end.y - active.start.y }, objects)])
+      }
+    } else if (active.kind === 'bend') {
+      const current = objects.get(active.object.id)
+      if (active.moved && current && !current.locked) {
+        if (!sameObject(current, active.object)) conflict()
+        else commit([bendLine(active.object, { x: end.x - active.start.x, y: end.y - active.start.y }, objects, camera.zoom)])
       }
     } else if (active.kind === 'label-position') {
       const current = objects.get(active.object.id)
@@ -1083,5 +1228,5 @@ export function useCanvasGestures(options: GestureOptions) {
     }
   }
 
-  return { start, move, finish, cancel, reset, finalizeLine, linePending: !!pendingLine.current, lasso, snapGuides, vertexSelection, duplicateVertices, deleteVertices, labelDragging: gesture.current?.kind === 'label-position', markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHint }
+  return { start, move, finish, cancel, reset, finalizeLine, linePending: !!pendingLine.current, lasso, snapGuides, dockLines, vertexSelection, duplicateVertices, deleteVertices, labelDragging: gesture.current?.kind === 'label-position', markDraft, objectDraft, marquee, dragging, connectFrom, eraseDraft, bindHints }
 }

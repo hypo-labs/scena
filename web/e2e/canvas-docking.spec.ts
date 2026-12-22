@@ -80,7 +80,7 @@ test('connects HTML cards by their centers and keeps arrow docking near their bo
     await page.mouse.move(second.x, second.y)
     await page.mouse.down()
     await page.mouse.move(third.x, third.y, { steps: 8 })
-    await expect(page.locator('.canvas-bind-hint[data-kind="artifact"]')).toBeVisible()
+    await expect(page.locator('.canvas-bind-hint[data-kind="artifact"]')).toHaveCount(2)
     await page.mouse.up()
     await expect.poll(objects).toContainEqual(expect.objectContaining({ kind: 'connection', from: 'second', to: 'third' }))
 

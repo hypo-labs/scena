@@ -1040,6 +1040,18 @@
 .canvas-snap-guide { position: absolute; pointer-events: none; z-index: 5; border-color: var(--margin-rust); border-style: dashed; border-width: 0; }
 .canvas-snap-guide[data-axis="x"] { inset-block: 0; border-left-width: 1px; }
 .canvas-snap-guide[data-axis="y"] { inset-inline: 0; border-top-width: 1px; }
+.canvas-dock-guide {
+  position: absolute; z-index: 8192; pointer-events: none;
+  background: color-mix(in srgb, var(--canvas-mark) 65%, transparent);
+}
+.canvas-dock-guide[data-axis="x"] { width: calc(1px * var(--canvas-inverse-zoom)); margin-left: calc(-.5px * var(--canvas-inverse-zoom)); }
+.canvas-dock-guide[data-axis="y"] { height: calc(1px * var(--canvas-inverse-zoom)); margin-top: calc(-.5px * var(--canvas-inverse-zoom)); }
+.canvas-dock-center {
+  position: absolute; z-index: 8192; pointer-events: none;
+  width: calc(5px * var(--canvas-inverse-zoom)); height: calc(5px * var(--canvas-inverse-zoom));
+  margin: calc(-2.5px * var(--canvas-inverse-zoom)) 0 0 calc(-2.5px * var(--canvas-inverse-zoom));
+  border-radius: 50%; background: var(--canvas-mark);
+}
 .canvas-app:has(.canvas-dock[data-position="left"]) .canvas-minimap { left: var(--canvas-rail-left); }
 .canvas-app:has(.canvas-dock[data-position="right"]) .canvas-view-panel { right: var(--canvas-rail-right); }
 @media (any-pointer: coarse) {
