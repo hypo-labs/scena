@@ -296,6 +296,33 @@ test('uses actual canvas marks in thumbnails', async ({ page, request }) => {
   })
 })
 
+test('refreshes nested grants even when the parent canvas version stays unchanged', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.route(origin + '/', async route => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace('content="hosted"', 'content="authenticated"')
+      await route.fulfill({ response, body })
+    })
+    await page.route('**/api/auth/session', route => route.fulfill({ json: {
+      providers: [{ id: 'test', label: 'Test', login_url: '/login' }],
+      authenticated: true,
+      user: { id: 'owner', name: 'Owner', email: null },
+      csrf_token: 'test-token',
+    } }))
+    await page.route('**/api/organizations', route => route.fulfill({ json: { organizations: [] } }))
+    let granted = true
+    await page.route(origin + '/api/boards/' + board.id, route => route.fulfill({ json: {
+      ...board, objects: granted ? [{ id: 'dependent', kind: 'note', x: 0, y: 0, w: 160, h: 100, text: 'Private' }] : [],
+    } }))
+    await page.goto(origin)
+    const label = page.locator('.canvas-map text')
+    await expect(label).toHaveText('Private')
+    granted = false
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(label).toHaveCount(0)
+  })
+})
+
 test('remembers the authenticated destination and imports with CSRF protection', async ({ page, request }) => {
   await withBoard(request, async (origin) => {
     await page.route(origin + '/', async route => {
