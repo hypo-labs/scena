@@ -1102,6 +1102,94 @@ mod tests {
         }
     }
 
+    /// SCENA_APP_CLI=… SCENA_PROFILE=… cargo test scena_carries_out -- --ignored
+    ///
+    /// The contract with Scena: every kind of line the agent can write is carried out by the
+    /// command line of this checkout, and comes back as the app reads it. A change to a
+    /// command, to its answer or to what a canvas accepts fails here, not in someone's window.
+    #[tokio::test]
+    #[ignore = "needs Scena"]
+    async fn scena_carries_out_what_the_app_draws() {
+        assert!(
+            std::env::var_os("SCENA_PROFILE").is_some(),
+            "name a profile for the trial"
+        );
+        let cli = Cli::find(crate::agent::path()).await.unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let canvas = cli.new_canvas(&Place::Local, "Contract").await.unwrap();
+        let listed = cli.list(&Place::Local).await.unwrap();
+        let found = listed.iter().find(|item| item.subject == canvas);
+        assert_eq!(found.map(|item| item.title.as_str()), Some("Contract"));
+        let opened = cli.open(&canvas).await.unwrap();
+        assert!(
+            matches!(opened.url.scheme(), "file" | "http"),
+            "{}",
+            opened.url
+        );
+        cli.open_home(&Place::Local).await.unwrap();
+
+        let mut names = Names::default();
+        names.turn_to(&canvas);
+        let mut acts = Acts::new(cli.clone(), folder.path().into(), &[], names);
+        let lines = [
+            r#"{"text":"How a post is saved","size":28}"#,
+            r#"{"frame":"Clients","id":"c"}"#,
+            r#"{"box":"Web app","in":"c","id":"web"}"#,
+            r#"{"box":"Phone","in":"c","id":"phone","shape":"ellipse","color":"blue"}"#,
+            r#"{"frame":"Backend","id":"b"}"#,
+            r#"{"box":"Gateway","in":"b","id":"gw","filled":true,"dashed":true}"#,
+            r#"{"box":"Is it cached?","id":"if","shape":"diamond"}"#,
+            r#"{"connect":["web","gw"],"label":"asks"}"#,
+            r#"{"connect":["phone","gw"],"dashed":true}"#,
+            r#"{"note":"Which one is faster?","id":"q"}"#,
+            r#"{"edit":"gw","text":"API gateway","color":"red"}"#,
+        ];
+        let mut done = acts.take(lines.map(String::from).into()).await;
+        // What is taken away has to be on the canvas already.
+        done.extend(acts.take(vec![r#"{"remove":"q"}"#.into()]).await);
+        let failed: Vec<_> = done
+            .iter()
+            .filter(|act| matches!(act, Act::Failed { .. }))
+            .collect();
+        assert!(failed.is_empty(), "{failed:?}");
+        assert!(
+            !acts.straight,
+            "this Scena refused how the app bends arrows"
+        );
+
+        let read = cli.read_board(&canvas).await.unwrap();
+        assert!(read["version"].as_u64().is_some(), "a canvas has a version");
+        let objects = read["objects"].as_array().unwrap();
+        let of =
+            |kind: &str| -> Vec<&Value> { objects.iter().filter(|o| o["kind"] == kind).collect() };
+        let counts = [
+            "text", "frame", "rect", "ellipse", "diamond", "arrow", "note",
+        ]
+        .map(|kind| of(kind).len());
+        assert_eq!(counts, [1, 2, 2, 1, 1, 2, 0], "{read}");
+        for object in objects {
+            assert!(object["id"].is_string(), "{object}");
+            for side in ["x", "y", "w", "h"] {
+                assert!(object[side].is_number(), "{side} of {object}");
+            }
+        }
+        let gateway = objects.iter().find(|o| o["text"] == "API gateway").unwrap();
+        let frame = of("frame")
+            .into_iter()
+            .find(|f| f["text"] == "Backend")
+            .unwrap();
+        assert_eq!(
+            gateway["frame"], frame["id"],
+            "a box says which frame holds it"
+        );
+        let arrow = of("arrow")
+            .into_iter()
+            .find(|a| a["text"] == "asks")
+            .unwrap();
+        assert_eq!(arrow["to"], gateway["id"], "an arrow says where it ends");
+        assert_eq!(arrow["style"]["route"], "elbow");
+    }
+
     #[test]
     fn a_question_takes_a_few_short_answers() {
         let read = |line: &str| ask(&serde_json::from_str(line).unwrap());

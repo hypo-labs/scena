@@ -38,6 +38,7 @@ jobs:
       build: ${{ steps.changes.outputs.build }}
       hosting: ${{ steps.changes.outputs.hosting }}
       product: ${{ steps.changes.outputs.product }}
+      app: ${{ steps.changes.outputs.app }}
       frontend: ${{ steps.changes.outputs.frontend }}
       version: ${{ steps.metadata.outputs.version }}
       tag: ${{ steps.metadata.outputs.tag }}
@@ -333,10 +334,61 @@ jobs:
           compression-level: 0
           overwrite: true
 
+  app:
+    name: Desktop app
+    if: github.event_name == 'pull_request' && needs.prepare.outputs.app == 'true'
+    needs: prepare
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Set up Rust
+        working-directory: app
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+      - name: Cache Rust dependencies for subsequent PR revisions
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: desktop-app
+          cache-bin: false
+          workspaces: |
+            app
+            . -> target
+      - name: Build the command line the app drives
+        working-directory: app
+        run: |
+          npm --prefix ../web ci
+          npm --prefix ../web run build
+          cargo build --locked --manifest-path ../Cargo.toml --target-dir ../target
+      - name: Lint
+        working-directory: app
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        working-directory: app
+        run: cargo test --locked
+      - name: Check the contract with Scena
+        working-directory: app
+        env:
+          SCENA_NO_BROWSER: '1'
+        run: |
+          export SCENA_APP_CLI="$PWD/../target/debug/scena" SCENA_PROFILE="$RUNNER_TEMP/scena-profile"
+          cargo test --locked -- --ignored scena_carries_out a_comment_goes_round
+          "$SCENA_APP_CLI" stop || true
+
   release-check:
     name: Release checks
     if: always() && github.event_name == 'pull_request'
-    needs: [prepare, commits, frontend, build, container, hosting, product, browser]
+    needs: [prepare, commits, frontend, build, container, hosting, product, browser, app]
     runs-on: ubuntu-22.04
     steps:
       - name: Require every selected job to succeed
@@ -351,6 +403,8 @@ jobs:
           EXPECT_PRODUCT: ${{ needs.prepare.outputs.product }}
           CONTAINER: ${{ needs.container.result }}
           HOSTING: ${{ needs.hosting.result }}
+          APP: ${{ needs.app.result }}
+          EXPECT_APP: ${{ needs.prepare.outputs.app }}
           EXPECT_BUILD: ${{ needs.prepare.outputs.build }}
           EXPECT_HOSTING: ${{ needs.prepare.outputs.hosting }}
         run: |
@@ -368,6 +422,7 @@ jobs:
           check_job "$EXPECT_BUILD" "$BUILD" build
           check_job "$EXPECT_BUILD" "$CONTAINER" container
           check_job "$EXPECT_HOSTING" "$HOSTING" hosting
+          check_job "$EXPECT_APP" "$APP" app
 
   image:
     name: Build and attest image (${{ matrix.arch }})

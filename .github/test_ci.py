@@ -42,12 +42,22 @@ class Selection(unittest.TestCase):
         self.assertEqual(checks(["tests/fixtures/proposal.html"]), {"cli", "product"})
 
     def test_runtime_and_release(self):
-        for path in ("src/main.rs", "web/src/App.tsx", "Cargo.lock", "install.sh", "package.sh",
-                     "deploy/private/compose.yaml", "Dockerfile", "packaging/publish-release.sh",
-                     ".github/workflows/release.yml", "scripts/qa-postgres"):
+        for path in ("install.sh", "package.sh", "deploy/private/compose.yaml", "Dockerfile",
+                     "packaging/publish-release.sh", "scripts/qa-postgres", "web/package.json"):
             self.assertEqual(checks([path]), {"build", "cli", "hosting", "product"}, path)
+        # What the desktop app is built on is checked against it too.
+        for path in ("src/main.rs", "web/src/App.tsx", "Cargo.lock",
+                     ".github/workflows/release.yml"):
+            self.assertEqual(checks([path]), {"build", "cli", "hosting", "product", "app"}, path)
         self.assertEqual(checks(["site/pages/install.md", "src/main.rs"]),
-                         {"site", "build", "cli", "hosting", "product"})
+                         {"site", "build", "cli", "hosting", "product", "app"})
+
+    def test_desktop_app(self):
+        for path in ("app/src/main.rs", "app/Cargo.lock", "app/src/scena/guide.md",
+                     "app/assets/fonts/build.py"):
+            self.assertEqual(checks([path]), {"app"}, path)
+        for path in ("docs/misc/howto-desktop-app.md", "web/e2e/review.spec.ts", "site/guides.ts"):
+            self.assertNotIn("app", checks([path]), path)
 
 
 if __name__ == "__main__":

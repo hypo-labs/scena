@@ -63,6 +63,26 @@ AGENT=claude cargo test a_real_agent -- --ignored --nocapture
 | `src/motion.rs` | The springs of the window, the resistance of a panel's edge, and how new things arrive |
 | `assets/fonts/build.py` | Cuts the bundled fonts from the variable fonts in `web/src/assets/` |
 
+## What ties the app to Scena
+
+The app changes nothing in Scena, and depends on it from outside in four places. Each has a test, and the **Desktop app** job of the pull request checks runs them whenever `app/`, `src/` or `web/src/` changes.
+
+| The app depends on | The test that fails when it changes |
+| --- | --- |
+| The commands of the CLI and what they answer | `scena_carries_out_what_the_app_draws`, `a_comment_goes_round` |
+| What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
+| Marks in the pages that `src/page.js` and `src/page.rs` read | `the_web_app_still_has_what_the_app_copies_and_reads` |
+| The colors of `web/src/theme.css` and the fonts in `web/src/assets/` | The same test |
+
+The first two tests need a Scena of their own, so they are ignored by default:
+
+```sh
+SCENA_APP_CLI=$PWD/../target/debug/scena SCENA_PROFILE=$(mktemp -d) SCENA_NO_BROWSER=1 \
+  cargo test -- --ignored scena_carries_out a_comment_goes_round
+```
+
+When a change to Scena fails one of them, change the app in the same pull request.
+
 ## Type and motion
 
 Write every length in a view with `theme::px`, which grows with the text size the person chose (⌘+, ⌘−, ⌘0, or **Settings**, then **General**). Use `theme::fixed` only for the geometry of the window itself: where a panel or the page is. Set weights with `theme::weight`, so that **Bolder text** applies. The page in the web view is zoomed by the same share.
