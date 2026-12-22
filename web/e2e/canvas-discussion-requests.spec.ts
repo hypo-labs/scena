@@ -1,6 +1,92 @@
 import { expect, test } from '@playwright/test'
 import { withBoard } from './canvas-fixture'
 
+test('closes the choices when the last agent leaves and restores keyboard focus', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const session = '1a50cf03-b929-4fff-bda9-657a500f7377'
+    async function connect() {
+      expect((await request.post(api + '/presence', { data: { session, agent: true, name: 'Codex' } })).ok()).toBe(true)
+    }
+    async function leave() {
+      expect((await request.post(api + '/presence', { data: { session, leave: true } })).ok()).toBe(true)
+    }
+    await connect()
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    const comment = page.getByRole('textbox', { name: 'Comment', exact: true })
+    const send = page.getByRole('checkbox', { name: 'Send to agent' })
+    const choose = page.getByRole('button', { name: 'Choose agent' })
+    const choices = page.getByRole('group', { name: 'Agent choices' })
+    await comment.fill('Keep my draft')
+    await send.check()
+    await choose.click()
+    await expect(choices).toBeVisible()
+    await leave()
+    await expect(choices).toHaveCount(0)
+    await expect(choose).toHaveCount(0)
+    await expect(send).toBeFocused()
+    await connect()
+    await expect(choose).toHaveAttribute('aria-expanded', 'false')
+    await choose.click()
+    await choices.getByRole('button', { name: /Codex/ }).click()
+    await leave()
+    await expect(page.getByRole('alert')).toHaveText('Session ended. Choose another agent or use the default.')
+    await page.getByRole('button', { name: 'Change agent' }).press('Enter')
+    await choices.getByRole('button', { name: /Any available agent/ }).press('Enter')
+    await expect(send).toBeFocused()
+    await expect(choices).toHaveCount(0)
+    await expect(comment).toHaveValue('Keep my draft')
+    await expect(page.getByRole('button', { name: 'Post and send' })).toBeEnabled()
+  })
+})
+
+test('excludes a rejected session until its presence changes', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const first = '1a50cf03-b929-4fff-bda9-657a500f7377'
+    const second = '1b50cf03-b929-4fff-bda9-657a500f7377'
+    for (const [session, name] of [[first, 'Codex'], [second, 'Claude']]) {
+      expect((await request.post(api + '/presence', { data: { session, agent: true, name } })).ok()).toBe(true)
+    }
+    await page.route(api + '/requests', async route => {
+      if (route.request().method() === 'POST' && route.request().postDataJSON().agent_session === first) {
+        return route.fulfill({ status: 409, body: 'The selected agent session is no longer available.' })
+      }
+      await route.continue()
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
+    await page.mouse.click(310, 300)
+    const comment = page.getByRole('textbox', { name: 'Comment', exact: true })
+    const choose = page.getByRole('button', { name: 'Choose agent' })
+    const change = page.getByRole('button', { name: 'Change agent' })
+    const choices = page.getByRole('group', { name: 'Agent choices' })
+    const codex = choices.getByRole('button', { name: /Codex/ })
+    const submit = page.getByRole('button', { name: 'Post and send' })
+    await comment.fill('Keep the context')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    await choose.click()
+    await codex.click()
+    await submit.click()
+    await expect(page.getByRole('alert')).toHaveText('Session ended. Choose another agent or use the default.')
+    await expect(submit).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Follow Codex' })).toBeVisible()
+    await change.click()
+    await expect(codex).toHaveCount(0)
+    await choices.getByRole('button', { name: /Any available agent/ }).click()
+    await choose.click()
+    await expect(codex).toHaveCount(0)
+    await choices.getByRole('button', { name: /Claude/ }).click()
+    await expect(comment).toHaveValue('Keep the context')
+    await submit.click()
+    await expect(comment).toBeHidden()
+    const { requests } = await (await request.get(api + '/requests')).json()
+    expect(requests).toMatchObject([{ agent_session: second }])
+  })
+})
+
 test('posts once after a lost receipt and links both requests to one conversation', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const api = origin + '/api/boards/' + board.id

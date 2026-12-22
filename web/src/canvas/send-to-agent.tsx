@@ -49,6 +49,7 @@ export type AgentDraft = {
   context: Context
   message: string
   target: string
+  rejectedSessions?: string[]
   observed?: ObservedContext
   attempt?: Payload
   feedback?: Feedback
@@ -312,13 +313,14 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const section = useRef<HTMLElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const chooseAgent = useRef<HTMLButtonElement>(null)
+  const sendOption = useRef<HTMLInputElement>(null)
   const sending = useRef(false)
   const [working, setWorking] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const autoStarted = useRef(false)
   const { context, target, message, feedback, observed } = draft
   const { selection, region, version, context_key } = context
-  const agents = people.filter(person => person.can_receive)
+  const agents = people.filter(person => person.can_receive && !draft.rejectedSessions?.includes(person.session))
   const receiver = agents.find(agent => agent.session === target)
   const unavailable = !!target && (!receiver || feedback?.kind === 'ended')
   const retry = feedback?.kind === 'retry'
@@ -340,8 +342,23 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
     update(current => ({ ...current, target: next,
       feedback: current.feedback?.kind === 'error' || current.feedback?.kind === 'ended' ? undefined : current.feedback }))
     setChoosing(false)
-    chooseAgent.current?.focus()
+    if (next || agents.length) chooseAgent.current?.focus()
+    else (sendOption.current ?? section.current)?.focus()
   }
+
+  useLayoutEffect(() => {
+    if (canChoose || !choosing) return
+    setChoosing(false)
+    if (document.activeElement === document.body) (sendOption.current ?? section.current)?.focus()
+  }, [canChoose, choosing])
+
+  const forgetDepartedSessions = useEffectEvent(() => {
+    const rejected = draft.rejectedSessions
+    if (!rejected?.length) return
+    const remaining = rejected.filter(id => people.some(person => person.session === id && person.can_receive))
+    if (remaining.length !== rejected.length) update(current => ({ ...current, rejectedSessions: remaining }))
+  })
+  useEffect(() => { forgetDepartedSessions() }, [people, draft.rejectedSessions])
 
   const reportContext = useEffectEvent((checked: Context, result?: ObservedContext, problem?: Feedback) => {
     update(current => current.context === checked ? { ...current, observed: result, feedback: problem } : current)
@@ -428,7 +445,9 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       else if (response.status === 413 || response.status === 400) problem = { kind: 'error', text: 'Choose fewer objects or a smaller area.' }
       else if ([401, 403, 404].includes(response.status)) problem = { kind: 'error', text: 'You or the agent can no longer access this context.' }
       else throw Error()
-      update({ ...draft, attempt: undefined, feedback: problem })
+      update({ ...draft, attempt: undefined, feedback: problem,
+        rejectedSessions: problem.kind === 'ended' && payload.agent_session
+          ? [...(draft.rejectedSessions ?? []), payload.agent_session] : draft.rejectedSessions })
     } catch {
       update({ ...draft, attempt: payload, feedback: unconfirmed })
     } finally {
@@ -476,7 +495,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
           }} />
         {!needsLauncher && <div className="agent-delivery-controls">
           <label className="canvas-discuss-option">
-            <input type="checkbox" checked={delivery} disabled={working || retry}
+            <input ref={sendOption} type="checkbox" checked={delivery} disabled={working || retry}
               onChange={event => {
                 setChoosing(false)
                 update(current => ({ ...current, sendToAgent: event.target.checked, target: '',
