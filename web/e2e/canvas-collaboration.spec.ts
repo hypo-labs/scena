@@ -497,3 +497,27 @@ test('switches canvas panels without covering the picker or losing an inbox sear
     await expect(search).toHaveValue('Layout')
   })
 })
+
+test('resumes board events after a private stream slot becomes available', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const events = api + '/events'
+    await page.route(events, route => route.fulfill({ status: 429 }), { times: 1 })
+    const statuses: number[] = []
+    page.on('response', response => {
+      if (response.url() === events) statuses.push(response.status())
+    })
+    await page.goto(origin + '/boards/' + board.id)
+    await expect(page.getByText('Empty canvas')).toBeVisible()
+    await expect.poll(() => statuses).toEqual([429])
+    const note = { id: 'fallback', kind: 'note', text: 'While polling', x: 0, y: 0, w: 180, h: 120 }
+    expect((await request.post(api, { data: { version: board.version, put: [note] } })).ok()).toBe(true)
+    await expect(page.getByText(note.text)).toBeVisible()
+    await expect.poll(() => statuses, { timeout: 15000 }).toEqual([429, 200])
+    const current = await (await request.get(api)).json()
+    const updated = { ...note, text: 'After reconnect' }
+    expect((await request.post(api, { data: { version: current.version, put: [updated] } })).ok()).toBe(true)
+    await expect(page.getByText(updated.text)).toBeVisible()
+    expect(statuses).toEqual([429, 200])
+  })
+})

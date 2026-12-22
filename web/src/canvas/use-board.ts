@@ -15,6 +15,8 @@ const presencePollDelay = 650
 const presenceInterval = 160
 const connectedPollDelay = 8000
 const retryDelay = 2200
+const streamRetryDelay = 8000
+const maxStreamRetryDelay = 60000
 const historyLimit = 60
 const historyBudget = 64 * 1024 * 1024
 const boardTimeout = 20000
@@ -119,6 +121,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     const signal = controller.signal
     let timer = 0
     let source: EventSource | undefined
+    let retryStreamAt = Infinity
+    let streamDelay = streamRetryDelay
     let running = false
     let repeated = false
     let checkAccess = false
@@ -255,6 +259,8 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       }
       publish()
       setAccess('')
+      // A successful poll confirms access before we retry a terminal stream failure.
+      if (source?.readyState === EventSource.CLOSED && performance.now() >= retryStreamAt) connectStream()
     }
 
     async function sync() {
@@ -352,9 +358,13 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       accessChanged()
       void sync()
     }
-    if (!capture && !shared) {
+    function connectStream() {
+      retryStreamAt = Infinity
       source = new EventSource(api + '/events')
-      source.onopen = schedulePresence
+      source.onopen = () => {
+        streamDelay = streamRetryDelay
+        schedulePresence()
+      }
       source.onmessage = wake.current
       source.addEventListener('presence', schedulePresence)
       source.addEventListener('access', () => {
@@ -362,8 +372,16 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         schedulePresence()
       })
       source.addEventListener('revoked', revalidate)
-      source.onerror = reconnect
+      source.onerror = () => {
+        // EventSource retries CONNECTING itself. A refused stream (e.g. 429) closes permanently.
+        if (source?.readyState === EventSource.CLOSED) {
+          retryStreamAt = performance.now() + streamDelay * (0.5 + Math.random() / 2)
+          streamDelay = Math.min(streamDelay * 2, maxStreamRetryDelay)
+        }
+        reconnect()
+      }
     }
+    if (!capture && !shared) connectStream()
     window.addEventListener('online', reconnect)
     void sync()
     return () => {
