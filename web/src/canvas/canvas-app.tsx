@@ -575,6 +575,13 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   }, [])
 
   useLayoutEffect(() => {
+    if (!openPreview || sourceMap.get(openPreview)?.kind === 'artifact') return
+    setOpenPreview(undefined)
+    setFocus(undefined)
+    focusOpener.current = null
+  }, [openPreview, sourceMap])
+
+  useLayoutEffect(() => {
     if (focused) exitFocusButton.current?.focus({ preventScroll: true })
   }, [focused])
 

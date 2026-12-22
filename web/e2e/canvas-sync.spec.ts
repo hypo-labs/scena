@@ -115,3 +115,30 @@ test('shares duplicate preview reads and defers offscreen previews while keeping
     await expect(control('second', 'New revision')).toBeVisible()
   })
 })
+
+test('releases canvas marks when a collaborator removes the active preview', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const published = await request.post(origin + '/api/publish', { data: { title: 'Draft', html: '<!doctype html><p>Draft</p>' } })
+    const { review_id: review } = await published.json()
+    const card: CanvasObject = { id: 'draft', kind: 'artifact', review, x: 0, y: 0, w: 360, h: 280 }
+    const shape: CanvasObject = { id: 'box', kind: 'rect', x: 420, y: 0, w: 160, h: 120, filled: true }
+    const seed = await request.post(api, { data: { version: board.version, put: [card, shape] } })
+    await page.goto(origin + '/boards/' + board.id)
+    const preview = page.locator('article[data-object="draft"]')
+    await preview.getByRole('button', { name: 'Focus artifact' }).click()
+    await expect(page.getByRole('button', { name: 'Exit focus' })).toBeVisible()
+
+    const removed = await request.post(api, { data: { version: (await seed.json()).version, remove: [card.id] } })
+    await expect(preview).toHaveCount(0)
+    const mark = page.locator('g[data-object="box"]')
+    await expect(mark).toHaveCSS('pointer-events', 'auto')
+    await mark.click()
+    await expect(page.locator('.canvas-selection[data-object="box"]')).toBeVisible()
+
+    // Undoing the removal must not restore focus when the card is activated again.
+    await request.post(api, { data: { version: (await removed.json()).version, put: [card] } })
+    await preview.getByRole('button', { name: 'Interact with preview' }).click()
+    await expect(preview.getByRole('button', { name: 'Exit preview' })).toBeVisible()
+  })
+})
