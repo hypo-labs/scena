@@ -1,0 +1,1642 @@
+{
+  "commit": "f2df279bc876a2b8f98c6c46db8f1cd5f56849f1",
+  "baselineCommit": "8e8bdf5e84c4f2396c5b9fbfe04f34099a98d8e2",
+  "browserCases": [
+    {
+      "case": "northstar",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Start with 5% of live traffic",
+      "events": [
+        {
+          "step": "ready",
+          "t": 2.173
+        },
+        {
+          "step": "selected",
+          "t": 2.607,
+          "method": "native mouse drag"
+        },
+        {
+          "step": "composer",
+          "t": 3.909
+        },
+        {
+          "step": "pin-posted",
+          "t": 6.893
+        },
+        {
+          "step": "pin-open",
+          "t": 7.097
+        },
+        {
+          "step": "reopened",
+          "t": 9.557
+        },
+        {
+          "step": "reveal",
+          "t": 11.467
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "selectionMethod": "native mouse drag",
+      "selected": "Start with 5% of live traffic",
+      "status": "pass",
+      "artifact": "artifacts/northstar.html",
+      "review": "a00356f6-9386-46fb-bf9b-22b36476b25c"
+    },
+    {
+      "case": "contextual-revision",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Replicate traffic",
+      "events": [
+        {
+          "step": "ready",
+          "t": 2.04
+        },
+        {
+          "step": "selected",
+          "t": 2.399,
+          "method": "native mouse drag"
+        },
+        {
+          "step": "composer",
+          "t": 3.786
+        },
+        {
+          "step": "pin-posted",
+          "t": 6.793
+        },
+        {
+          "step": "pin-open",
+          "t": 6.919
+        },
+        {
+          "step": "reopened",
+          "t": 9.421
+        },
+        {
+          "step": "reveal",
+          "t": 11.258
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "selectionMethod": "native mouse drag",
+      "selected": "Replicate traffic",
+      "status": "pass",
+      "sameRevisionStatus": "pass",
+      "revisionStatus": "pass",
+      "harnessError": "TypeError [ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING]: A dynamic import callback was not specified.",
+      "artifact": "artifacts/contextual-revision.html",
+      "review": "ec15693e-4274-4f39-9c47-19ffe6360377"
+    },
+    {
+      "case": "table",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Observe both metrics",
+      "events": [
+        {
+          "step": "ready",
+          "t": 2.345
+        },
+        {
+          "step": "selected",
+          "t": 2.8,
+          "method": "native mouse drag"
+        },
+        {
+          "step": "composer",
+          "t": 4.11
+        },
+        {
+          "step": "pin-posted",
+          "t": 7.149
+        },
+        {
+          "step": "pin-open",
+          "t": 7.255
+        },
+        {
+          "step": "reopened",
+          "t": 9.518
+        },
+        {
+          "step": "reveal",
+          "t": 11.32
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 571.765625,
+              "y": 476.703125,
+              "width": 163.390625,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 571.765625,
+              "y": 476.703125,
+              "width": 163.390625,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 571.765625,
+              "y": 476.703125,
+              "width": 163.390625,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 571.765625,
+              "y": 476.703125,
+              "width": 163.390625,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 571.765625,
+              "y": 476.703125,
+              "width": 163.390625,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 571.765625,
+              "y": 476.703125,
+              "width": 163.390625,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 571.765625,
+              "y": 476.703125,
+              "width": 163.390625,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 571.765625,
+              "y": 476.703125,
+              "width": 163.390625,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "selectionMethod": "native mouse drag",
+      "selected": "Observe both metrics",
+      "status": "pass",
+      "artifact": "artifacts/table.html",
+      "review": "122340d6-8250-498f-b182-69605cab508c"
+    },
+    {
+      "case": "interactive",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Rehearse the rollout",
+      "events": [
+        {
+          "step": "ready",
+          "t": 1.845
+        },
+        {
+          "step": "selected",
+          "t": 2.186,
+          "method": "native mouse drag"
+        },
+        {
+          "step": "composer",
+          "t": 3.464
+        },
+        {
+          "step": "pin-posted",
+          "t": 6.384
+        },
+        {
+          "step": "pin-open",
+          "t": 6.493
+        },
+        {
+          "step": "reopened",
+          "t": 8.585
+        },
+        {
+          "step": "reveal",
+          "t": 10.429
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 384,
+              "y": 118.3125,
+              "width": 151.53125,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 384,
+              "y": 118.3125,
+              "width": 151.53125,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 384,
+              "y": 118.3125,
+              "width": 151.53125,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 384,
+              "y": 118.3125,
+              "width": 151.53125,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 384,
+              "y": 118.3125,
+              "width": 151.53125,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 384,
+              "y": 118.3125,
+              "width": 151.53125,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 384,
+              "y": 118.3125,
+              "width": 151.53125,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 384,
+              "y": 118.3125,
+              "width": 151.53125,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "selectionMethod": "native mouse drag",
+      "selected": "Rehearse the rollout",
+      "status": "pass",
+      "artifact": "artifacts/interactive.html",
+      "review": "1357e761-26d8-48d1-a17c-44bfa0924c83"
+    },
+    {
+      "case": "interactive-active-final",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Expand \u00b7 25%",
+      "events": [
+        {
+          "step": "ready",
+          "t": 1.905
+        },
+        {
+          "step": "selected",
+          "t": 2.235,
+          "method": "native mouse drag"
+        },
+        {
+          "step": "composer",
+          "t": 3.542
+        },
+        {
+          "step": "pin-posted",
+          "t": 6.467
+        },
+        {
+          "step": "pin-open",
+          "t": 6.543
+        },
+        {
+          "step": "reopened",
+          "t": 8.679
+        },
+        {
+          "step": "reveal",
+          "t": 10.446
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 524.1875,
+              "y": 215.71875,
+              "width": 107.78125,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 524.1875,
+              "y": 215.71875,
+              "width": 107.78125,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 524.1875,
+              "y": 215.71875,
+              "width": 107.78125,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 524.1875,
+              "y": 215.71875,
+              "width": 107.78125,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 589.859375,
+              "y": 215.71875,
+              "width": 105.109375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 589.859375,
+              "y": 215.71875,
+              "width": 105.109375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 589.859375,
+              "y": 215.71875,
+              "width": 105.109375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 589.859375,
+              "y": 215.71875,
+              "width": 105.109375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "selectionMethod": "native mouse drag",
+      "selected": "Expand \u00b7 25%",
+      "status": "pass",
+      "artifact": "artifacts/interactive-active-final.html",
+      "review": "9c03eb28-1380-4fd7-bd5c-2cd08602de5e"
+    },
+    {
+      "case": "proposal-css-variable",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Replicate traffic",
+      "events": [
+        {
+          "step": "ready",
+          "t": 1.689
+        },
+        {
+          "step": "selected",
+          "t": 2.036,
+          "method": "native mouse drag"
+        },
+        {
+          "step": "composer",
+          "t": 3.329
+        },
+        {
+          "step": "pin-posted",
+          "t": 6.25
+        },
+        {
+          "step": "pin-open",
+          "t": 6.348
+        },
+        {
+          "step": "reopened",
+          "t": 8.394
+        },
+        {
+          "step": "reveal",
+          "t": 10.158
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "selectionMethod": "native mouse drag",
+      "selected": "Replicate traffic",
+      "status": "pass",
+      "artifact": "artifacts/proposal-css-variable.html",
+      "review": "506aa105-5cfc-4af8-b124-f229f4b1d5b2"
+    },
+    {
+      "case": "scrollport",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Check the lower target",
+      "events": [
+        {
+          "step": "ready",
+          "t": 1.765
+        },
+        {
+          "step": "selected",
+          "t": 2.12,
+          "method": "native mouse drag"
+        },
+        {
+          "step": "composer",
+          "t": 3.398
+        },
+        {
+          "step": "pin-posted",
+          "t": 6.348
+        },
+        {
+          "step": "pin-open",
+          "t": 6.424
+        },
+        {
+          "step": "passive",
+          "t": 9.134
+        },
+        {
+          "step": "reopened",
+          "t": 10.941
+        },
+        {
+          "step": "reveal",
+          "t": 12.703
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 32,
+              "y": 788.4375,
+              "width": 171.6875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 788.4375,
+              "width": 171.6875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 32,
+              "y": 788.4375,
+              "width": 171.6875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 788.4375,
+              "width": 171.6875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 32,
+              "y": 848.4375,
+              "width": 171.6875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 848.4375,
+              "width": 171.6875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 32,
+              "y": 848.4375,
+              "width": 171.6875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 848.4375,
+              "width": 171.6875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "selectionMethod": "native mouse drag",
+      "selected": "Check the lower target",
+      "passiveScroll": {
+        "page": 0,
+        "nested": 0
+      },
+      "explicitScroll": {
+        "page": 206,
+        "nested": 396
+      },
+      "status": "pass",
+      "artifact": "artifacts/scrollport.html",
+      "review": "59f46fe4-76b2-483f-a7ee-94e8ab9f6938"
+    },
+    {
+      "case": "legacy-northstar",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Start with 5% of live traffic",
+      "events": [
+        {
+          "step": "legacy-pin",
+          "t": 0.88
+        },
+        {
+          "step": "legacy-open",
+          "t": 2.214
+        },
+        {
+          "step": "reveal",
+          "t": 4.299
+        }
+      ],
+      "geometry": [
+        {
+          "label": "legacy-reopen",
+          "expected": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "legacy-reveal",
+          "expected": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 400,
+              "y": 210.15625,
+              "width": 201.1875,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "status": "pass",
+      "artifact": "legacy-artifacts/northstar.html",
+      "review": "f131bb0a-64e6-4b17-963e-140ecf31406b"
+    },
+    {
+      "case": "legacy-proposal-css-variable",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "touch": false,
+      "quote": "Replicate traffic",
+      "events": [
+        {
+          "step": "legacy-pin",
+          "t": 0.792
+        },
+        {
+          "step": "legacy-open",
+          "t": 2.131
+        },
+        {
+          "step": "reveal",
+          "t": 4.211
+        }
+      ],
+      "geometry": [
+        {
+          "label": "legacy-reopen",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "legacy-reveal",
+          "expected": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 32,
+              "y": 114.4375,
+              "width": 118.609375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "status": "pass",
+      "artifact": "legacy-artifacts/proposal-css-variable.html",
+      "review": "eead9ca2-f8c0-466b-872a-49c07889623b"
+    },
+    {
+      "case": "android-tablet",
+      "viewport": {
+        "width": 800,
+        "height": 1280
+      },
+      "touch": true,
+      "quote": "traffic",
+      "events": [
+        {
+          "step": "ready",
+          "t": 1.798
+        },
+        {
+          "step": "selected",
+          "t": 3.6,
+          "method": "DOM range setup after touch long press"
+        },
+        {
+          "step": "composer",
+          "t": 4.904
+        },
+        {
+          "step": "pin-posted",
+          "t": 8.458
+        },
+        {
+          "step": "pin-open",
+          "t": 8.555
+        },
+        {
+          "step": "reopened",
+          "t": 10.985
+        },
+        {
+          "step": "reveal",
+          "t": 12.845
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 228.703125,
+              "y": 121.1875,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 228.703125,
+              "y": 121.1875,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 228.703125,
+              "y": 121.1875,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 228.703125,
+              "y": 121.1875,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 228.703125,
+              "y": 121.1875,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 228.703125,
+              "y": 121.1875,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 228.703125,
+              "y": 121.1875,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 228.703125,
+              "y": 121.1875,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "nativeLongPressQuote": "",
+      "selectionMethod": "DOM range setup after touch long press",
+      "selected": "traffic",
+      "status": "pass",
+      "artifact": "artifacts/android-tablet.html",
+      "review": "0ad0931b-ac37-4b20-ba5b-e88e76debd19"
+    },
+    {
+      "case": "ipad",
+      "viewport": {
+        "width": 1024,
+        "height": 1366
+      },
+      "touch": true,
+      "quote": "traffic",
+      "events": [
+        {
+          "step": "ready",
+          "t": 1.682
+        },
+        {
+          "step": "selected",
+          "t": 3.437,
+          "method": "DOM range setup after touch long press"
+        },
+        {
+          "step": "composer",
+          "t": 4.721
+        },
+        {
+          "step": "pin-posted",
+          "t": 7.684
+        },
+        {
+          "step": "pin-open",
+          "t": 7.886
+        },
+        {
+          "step": "reopened",
+          "t": 10.148
+        },
+        {
+          "step": "reveal",
+          "t": 11.921
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 348.703125,
+              "y": 210.15625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 348.703125,
+              "y": 210.15625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 348.703125,
+              "y": 210.15625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 348.703125,
+              "y": 210.15625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 348.703125,
+              "y": 210.15625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 348.703125,
+              "y": 210.15625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 348.703125,
+              "y": 210.15625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 348.703125,
+              "y": 210.15625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "nativeLongPressQuote": "",
+      "selectionMethod": "DOM range setup after touch long press",
+      "selected": "traffic",
+      "status": "pass",
+      "artifact": "artifacts/ipad.html",
+      "review": "66279744-e5d2-4cdc-8ffb-3137341b1be2"
+    },
+    {
+      "case": "iphone-final",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "touch": true,
+      "quote": "traffic",
+      "events": [
+        {
+          "step": "ready",
+          "t": 1.632
+        },
+        {
+          "step": "selected",
+          "t": 3.426,
+          "method": "DOM range setup after touch long press"
+        },
+        {
+          "step": "composer",
+          "t": 5.036
+        },
+        {
+          "step": "pin-posted",
+          "t": 8.843
+        },
+        {
+          "step": "pin-open",
+          "t": 8.947
+        },
+        {
+          "step": "reopened",
+          "t": 11.343
+        },
+        {
+          "step": "reveal",
+          "t": 13.523
+        }
+      ],
+      "geometry": [
+        {
+          "label": "draft",
+          "expected": [
+            {
+              "x": 176.203125,
+              "y": 124.625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 176.203125,
+              "y": 124.625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "posted-pin-open",
+          "expected": [
+            {
+              "x": 176.203125,
+              "y": 124.625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 176.203125,
+              "y": 124.625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "reload-reopened",
+          "expected": [
+            {
+              "x": 176.203125,
+              "y": 124.625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 176.203125,
+              "y": 124.625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        },
+        {
+          "label": "show-on-artifact",
+          "expected": [
+            {
+              "x": 176.203125,
+              "y": 124.625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "actual": [
+            {
+              "x": 176.203125,
+              "y": 124.625,
+              "width": 44.484375,
+              "height": 20
+            }
+          ],
+          "delta": [
+            0
+          ]
+        }
+      ],
+      "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.0.0 Safari/537.36",
+      "nativeLongPressQuote": "",
+      "selectionMethod": "DOM range setup after touch long press",
+      "selected": "traffic",
+      "status": "pass",
+      "artifact": "artifacts/iphone-final.html",
+      "review": "49022a95-0b62-4edb-af00-996a4b7222b8"
+    }
+  ],
+  "revisionStages": [
+    {
+      "phase": "start",
+      "marks": [
+        {
+          "step": "exact-outline",
+          "at": 1797906131085,
+          "label": "before-source-edit",
+          "expected": {
+            "x": 32,
+            "y": 114.4375,
+            "width": 118.609375,
+            "height": 20
+          },
+          "actual": {
+            "x": 32,
+            "y": 114.4375,
+            "width": 118.609375,
+            "height": 20
+          },
+          "delta": 0
+        },
+        {
+          "step": "initial-attached",
+          "at": 1797906131085
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "phase": "moved",
+      "marks": [
+        {
+          "step": "exact-outline",
+          "at": 1797906140766,
+          "label": "after-source-revision",
+          "expected": {
+            "x": 32,
+            "y": 134.4375,
+            "width": 118.609375,
+            "height": 20
+          },
+          "actual": {
+            "x": 32,
+            "y": 134.4375,
+            "width": 118.609375,
+            "height": 20
+          },
+          "delta": 0
+        },
+        {
+          "step": "revision-recovered",
+          "at": 1797906140832
+        },
+        {
+          "step": "exact-outline",
+          "at": 1797906143785,
+          "label": "changed-revision-Show-on-artifact",
+          "expected": {
+            "x": 32,
+            "y": 134.4375,
+            "width": 118.609375,
+            "height": 20
+          },
+          "actual": {
+            "x": 32,
+            "y": 134.4375,
+            "width": 118.609375,
+            "height": 20
+          },
+          "delta": 0
+        },
+        {
+          "step": "revision-reveal",
+          "at": 1797906143785
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "phase": "duplicate",
+      "marks": [
+        {
+          "step": "duplicate-warning",
+          "at": 1797906153048,
+          "text": "Couldn't locate attachment\nYour comment is saved. Scena couldn't match the attachment to one location in the preview. Choose Replace attachment in Thread actions to select the location again.",
+          "pinCount": 0,
+          "outlineCount": 0
+        }
+      ],
+      "status": "pass"
+    },
+    {
+      "phase": "removed",
+      "marks": [
+        {
+          "step": "removed-warning",
+          "at": 1797906164852,
+          "text": "Couldn't locate attachment\nYour comment is saved. Scena couldn't match the attachment to one location in the preview. Choose Replace attachment in Thread actions to select the location again.",
+          "pinCount": 0,
+          "outlineCount": 0
+        }
+      ],
+      "status": "pass"
+    }
+  ],
+  "harnessRetries": [
+    "QA agent MCP transport closed during first table recording; root agent restarted in independent browser contexts.",
+    "MCP VM rejected dynamic import in contextual fixture after same-revision flow passed; source edits executed in shell between live browser stages.",
+    "First phone check expected pin while controls were collapsed. Retried with toolbar expansion after posting.",
+    "First active-step check used dynamic active-step selector. After reload the simulator reset to Canary; retested with a stable selector for Expand."
+  ]
+}
