@@ -40,7 +40,7 @@ test('deletes artifacts and canvases from Home, including Reviews and the compac
     await dialog.getByRole('button', { name: 'Delete artifact' }).click()
     await expect(page.getByRole('link', { name: 'Discussed artifact', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: /^Artifacts/ }).click()
-    await page.getByRole('button', { name: 'Compact list' }).click()
+    await page.getByRole('button', { name: 'List view' }).click()
     await page.getByRole('button', { name: 'Options for ' + board.title }).click()
     await page.getByRole('menuitem', { name: 'Delete canvas' }).click()
     dialog = page.getByRole('dialog', { name: 'Delete canvas?' })

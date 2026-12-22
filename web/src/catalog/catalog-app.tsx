@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDownWideNarrow, LayoutGrid, PanelsTopLeft, Plus, Rows3, Search } from 'lucide-react'
+import { ArrowDownWideNarrow, ChevronDown, FileText, Filter, LayoutGrid, MessageCircle, Monitor, PanelsTopLeft, Plus, Rows3, Search, Server, UsersRound } from 'lucide-react'
 import type { HostedAccount } from '../access/hosted-app'
 import { isRecord } from '../preview/preview-protocol'
 import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
@@ -8,6 +8,7 @@ import { ArtifactItem } from './artifact-item'
 import { ReviewButton } from '../ui/review-controls'
 import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
 import { CatalogHeader } from '../ui/review-theme'
+import { ImportDialog, RenameDialog } from './catalog-dialogs'
 
 export type ReviewSummary = {
   can_delete?: boolean
@@ -40,10 +41,14 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
   const [boardList, setBoardList] = useState<CatalogList<BoardSummary>>({ status: 'loading' })
   const [deleting, setDeleting] = useState<DeleteResource>()
-  const [creating, setCreating] = useState(false)
+  const [renaming, setRenaming] = useState<DeleteResource>()
+  const [importing, setImporting] = useState(false)
   const [organizations, setOrganizations] = useState<{id: string, name: string}[]>()
-  const [organization, setOrganization] = useState('')
-  const [title, setTitle] = useState('')
+  const [organization, setOrganization] = useState(() => {
+    try { return localStorage.getItem('scena/catalog-organization:' + account?.session.user.id) ?? '' } catch { return '' }
+  })
+  const [organizationError, setOrganizationError] = useState(false)
+  const [kind, setKind] = useState('All types')
   const [reviewList, setReviewList] = useState<CatalogList<ReviewSummary>>({ status: 'loading' })
   const [publishError, setPublishError] = useState('')
   const [publishing, setPublishing] = useState(false)
@@ -57,7 +62,6 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const sessionEnded = useRef(account?.onSessionEnded)
   useLayoutEffect(() => { sessionEnded.current = account?.onSessionEnded }, [account?.onSessionEnded])
   const activeLoad = useRef<AbortController>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
     activeLoad.current?.abort()
@@ -124,28 +128,45 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   }, [load])
 
   useEffect(() => {
-    if (!account || !creating) return
+    if (!authenticated) return
     const controller = new AbortController()
-    void fetch('/api/organizations', { signal: controller.signal }).then(async response => {
+    void fetch('/api/organizations', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) }).then(async response => {
+      if (response.status === 401) return sessionEnded.current?.()
       if (!response.ok) throw Error()
-      const data = await response.json() as { organizations: { id: string, name: string, role: string | null }[] }
-      setOrganizations(data.organizations.filter(org => org.role))
+      const data: unknown = await response.json()
+      if (!isRecord(data) || !Array.isArray(data.organizations)) throw Error()
+      const memberships = data.organizations.filter(org => isRecord(org) && typeof org.id === 'string' &&
+        typeof org.name === 'string' && typeof org.role === 'string')
+      setOrganizations(memberships.map(org => ({ id: org.id, name: org.name })))
+      setOrganizationError(false)
     }).catch(() => {
-      if (!controller.signal.aborted) setPublishError('Could not load organizations. Reopen the form to try again.')
+      if (!controller.signal.aborted) setOrganizationError(true)
     })
     return () => controller.abort()
-  }, [authenticated, creating])
+  }, [authenticated])
+
+  const destination = organizations?.find(org => org.id === organization) ?? organizations?.[0]
+  const destinationName = account ? destination?.name ?? 'No organization' : local ? 'This computer' : location.host
+  const canCreate = !publishing && (!account || !!destination)
+  const blocked = boardList.status === 'loading' || reviewList.status === 'loading' ||
+    (boardList.status === 'denied' || boardList.status === 'failed' && !boardList.items) &&
+    (reviewList.status === 'denied' || reviewList.status === 'failed' && !reviewList.items)
+
+  async function write(path: string, payload: object) {
+    const response = await (account ? hostedWrite(path, account.session, payload, 'POST', undefined, 60000) :
+      fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        referrerPolicy: 'same-origin', signal: AbortSignal.timeout(60000) }))
+    if (response.status === 401 && account) account.onSessionEnded()
+    if (!response.ok) throw Error()
+    return response
+  }
 
   async function createBoard() {
-    if (!title.trim() || publishing) return
+    if (!canCreate || blocked) return
     setPublishing(true)
     setPublishError('')
-    const payload = { title: title.trim(), organization_id: organization || organizations?.[0]?.id }
     try {
-      const response = await (account ? hostedWrite('/api/boards', account.session, payload) :
-        fetch('/api/boards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }))
-      if (response.status === 401 && account) return account.onSessionEnded()
-      if (!response.ok) throw Error()
+      const response = await write('/api/boards', { title: 'Untitled canvas', automatic_title: true, organization_id: destination?.id })
       const board: unknown = await response.json()
       if (!isRecord(board) || typeof board.id !== 'string') throw Error()
       location.assign('/boards/' + encodeURIComponent(board.id))
@@ -156,30 +177,30 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
     }
   }
 
-  async function handleFile(file: File | undefined) {
-    if (!file) return
-    setPublishing(true)
-    setPublishError('')
-    try {
-      const html = await file.text()
-      const title = file.name.replace(/\.html?$/i, '').trim() || undefined
-      const response = await fetch('/api/publish', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ html, title }),
-      })
-      if (!response.ok) {
-        const message = await response.text()
-        throw Error(message || `Publish failed (${response.status})`)
-      }
-      const created = await response.json() as { review_id: string }
-      location.href = `/reviews/${created.review_id}`
-    } catch (err) {
-      setPublishError(err instanceof Error ? err.message : 'Failed to publish HTML')
-    } finally {
-      setPublishing(false)
-      if (fileInput.current) fileInput.current.value = ''
-    }
+  async function handleFile(file: File) {
+    const html = await file.text()
+    const title = file.name.replace(/\.html?$/i, '').trim() || 'Untitled artifact'
+    const response = await write('/api/publish', { html, title, organization_id: destination?.id })
+    const created: unknown = await response.json()
+    if (!isRecord(created) || typeof created.review_id !== 'string') throw Error()
+    setImporting(false)
+    setConversations(false)
+    setSort('Recent')
+    setKind('All types')
+    setQuery('')
+    await load()
+  }
+
+  async function renameResource(title: string) {
+    if (!renaming) return
+    const collection = renaming.kind === 'canvas' ? 'boards' : 'reviews'
+    await write('/api/' + collection + '/' + encodeURIComponent(renaming.id) + '/rename', { title })
+    if (renaming.kind === 'artifact') setReviewList(previous => 'items' in previous && previous.items ?
+      { ...previous, items: previous.items.map(item => item.review === renaming.id ? { ...item, title } : item) } : previous)
+    else setBoardList(previous => 'items' in previous && previous.items ?
+      { ...previous, items: previous.items.map(item => item.id === renaming.id ? { ...item, title } : item) } : previous)
+    setRenaming(undefined)
+    await load()
   }
 
   const reviews = 'items' in reviewList ? reviewList.items ?? [] : []
@@ -193,8 +214,10 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const search = query.trim().toLocaleLowerCase()
   const count = reviews.length + boards.length
   const shown = (conversations ? discussions : [...reviews, ...boards]).filter(item =>
-    (!conversations || !openOnly || 'review' in item && item.open_threads > 0) && item.title.toLocaleLowerCase().includes(search))
-  if (!conversations) shown.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    (!conversations || !openOnly || 'review' in item && item.open_threads > 0) &&
+    (conversations || kind === 'All types' || (kind === 'Canvas' ? 'id' in item : 'review' in item)) &&
+    item.title.toLocaleLowerCase().includes(search))
+  shown.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   if (sort === 'Title') shown.sort((a, b) => a.title.localeCompare(b.title))
   if (sort === 'Oldest') shown.reverse()
   const view = conversations ? 'reviews' : compact ? 'list' : 'gallery'
@@ -202,53 +225,82 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   return (
     <div className="catalog h-dvh overflow-y-auto">
       <CatalogHeader account={account}>
-        <ReviewButton className="inline-flex items-center gap-2 px-3" aria-expanded={creating}
-          onClick={() => { setCreating(!creating); setPublishError('') }}>
-          <PanelsTopLeft aria-hidden="true" size={18} strokeWidth={1.55} />New canvas
-        </ReviewButton>
-        {!account && !local && <>
-          <input ref={fileInput} type="file" accept=".html,.htm,text/html" className="hidden"
-            onChange={event => void handleFile(event.target.files?.[0])} />
-          <ReviewButton disabled={publishing} aria-label="Publish HTML" title="Publish HTML"
-            className="grid place-items-center" onClick={() => fileInput.current?.click()}>
-            <Plus size={19} strokeWidth={1.6} />
-          </ReviewButton>
-        </>}
+        {account ? <label className="catalog-context catalog-picker" title="Create and import in this organization">
+          <UsersRound aria-hidden size={18} strokeWidth={1.65} />
+          <span>{destinationName}</span>
+          {organizations && organizations.length > 1 && <>
+            <ChevronDown aria-hidden size={15} className="text-[var(--margin-rust)]" />
+            <select aria-label="Destination organization" value={destination?.id ?? ''} onChange={event => {
+              setOrganization(event.target.value)
+              try { localStorage.setItem('scena/catalog-organization:' + account.session.user.id, event.target.value) } catch {}
+            }}>
+              {organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
+            </select>
+          </>}
+        </label> : <span className="catalog-context">
+          {local ? <Monitor aria-hidden size={18} strokeWidth={1.65} /> : <Server aria-hidden size={18} strokeWidth={1.65} />}
+          <span>{destinationName}</span>
+        </span>}
       </CatalogHeader>
-      <main className="mx-auto max-w-[1240px] px-5 pt-6 pb-20 sm:px-8 sm:pt-10 lg:px-12">
-        <header className="mb-3 flex flex-col gap-5 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="m-0 font-heading text-[2.625rem] leading-[1.06] font-[495] tracking-[-.038em] sm:text-[3.5rem]">
-            {authenticated ? 'Your' : 'Private'} <em className="font-[445] text-[var(--margin-rust)]">
-              {conversations ? 'reviews' : 'artifacts'}
-            </em>
-          </h1>
-          {count > 0 && <label className="catalog-search flex h-11 w-full items-center gap-2.5 rounded-full border border-solid border-border px-4 sm:max-w-[275px]">
-            <Search aria-hidden="true" size={18} strokeWidth={1.6} className="shrink-0 text-muted" />
+      <main className="catalog-main">
+        <header className="catalog-hero">
+          <h1>Your <em>{conversations ? 'reviews' : 'artifacts'}</em></h1>
+          <label className="catalog-search">
+            <Search aria-hidden size={18} strokeWidth={1.6} className="shrink-0" />
             <input type="search" aria-label="Search by title" placeholder="Search by title"
               value={query} onChange={event => setQuery(event.target.value)} />
-          </label>}
-        </header>
-        {creating && <form className="my-5 flex flex-wrap items-center gap-2" onSubmit={event => {
-          event.preventDefault()
-          void createBoard()
-        }}>
-          <label className="catalog-search flex h-11 grow items-center rounded-control border border-solid border-border px-4">
-            <input autoFocus required aria-label="Canvas name" placeholder="Canvas name" maxLength={100}
-              value={title} onChange={event => setTitle(event.target.value)} />
           </label>
-          {organizations?.length === 0 && <p>Join an organization to create a canvas.</p>}
-          {organizations && organizations.length > 1 && <select aria-label="Organization"
-            className="h-11 rounded-control border border-solid border-border bg-panel px-2 text-inherit"
-            value={organization || organizations[0]?.id} onChange={e => setOrganization(e.target.value)}>
-            {organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-          </select>}
-          <ReviewButton type="submit" primary disabled={publishing || !title.trim() || authenticated && !organizations?.length}>Create canvas</ReviewButton>
-          <ReviewButton type="button" onClick={() => setCreating(false)}>Cancel</ReviewButton>
-        </form>}
+          <div className="catalog-hero-actions">
+            <ReviewButton className="catalog-btn" disabled={!canCreate || blocked} onClick={() => setImporting(true)}>
+              <FileText size={18} strokeWidth={1.65} aria-hidden />Import HTML
+            </ReviewButton>
+            <ReviewButton className="catalog-btn" primary disabled={!canCreate || blocked} onClick={() => void createBoard()}>
+              <Plus size={18} strokeWidth={1.65} aria-hidden />New canvas
+            </ReviewButton>
+          </div>
+        </header>
+        <div className="catalog-nav">
+          <div role="group" aria-label="Catalog view" className="catalog-tabs">
+            <ReviewButton className="catalog-tab" aria-pressed={!conversations} onClick={() => setConversations(false)}>
+              Artifacts <small>{loading ? '–' : count}</small>
+            </ReviewButton>
+            <ReviewButton className="catalog-tab" aria-pressed={conversations} onClick={() => setConversations(true)}>
+              Reviews <small>{reviewList.status === 'loading' ? '–' : discussions.length}</small>
+            </ReviewButton>
+          </div>
+        </div>
+        <div className="catalog-tools">
+          {conversations ? <label className="catalog-check">
+            <input type="checkbox" checked={openOnly} onChange={event => setOpenOnly(event.target.checked)} />Open only
+          </label> : <label className="catalog-picker">
+            <Filter aria-hidden size={18} strokeWidth={1.6} />{kind}<ChevronDown aria-hidden size={15} />
+            <select aria-label="Artifact type" value={kind} onChange={event => setKind(event.target.value)}>
+              <option>All types</option><option>Canvas</option><option>HTML artifact</option>
+            </select>
+          </label>}
+          <div className="catalog-tool-group">
+            <label className="catalog-picker">
+              <ArrowDownWideNarrow size={18} strokeWidth={1.6} aria-hidden />{sort}<ChevronDown aria-hidden size={15} />
+              <select aria-label="Sort by" value={sort} onChange={event => setSort(event.target.value)}>
+                <option>Recent</option><option>Oldest</option><option>Title</option>
+              </select>
+            </label>
+            {!conversations && <div role="group" aria-label="Layout" className="catalog-layout">
+              <ReviewButton className="catalog-toggle" aria-pressed={!compact} aria-label="Gallery view" title="Gallery view" onClick={() => setCompact(false)}>
+                <LayoutGrid size={18} strokeWidth={1.6} />
+              </ReviewButton>
+              <ReviewButton className="catalog-toggle" aria-pressed={compact} aria-label="List view" title="List view" onClick={() => setCompact(true)}>
+                <Rows3 size={18} strokeWidth={1.6} />
+              </ReviewButton>
+            </div>}
+          </div>
+        </div>
+        {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
+          organizations && <p role="status">Join an organization to create or import artifacts.</p>)}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
         {publishError && <p role="alert" className="text-sm text-accent">{publishError}</p>}
         {(failed || reviewList.status === 'denied' || boardList.status === 'denied') &&
-          <div className="flex flex-wrap items-center gap-3 text-sm text-accent">
+          <div className="catalog-failure">
             <div role="status">
               {reviewList.status === 'denied' && <p>You don’t have access to HTML artifacts.</p>}
               {boardList.status === 'denied' && <p>You don’t have access to canvases.</p>}
@@ -261,56 +313,36 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
               void load().finally(() => setRetrying(false))
             }}>{retrying ? 'Retrying…' : 'Try again'}</ReviewButton>}
           </div>}
-        {loading && <p role="status" className="text-muted">{conversations ? 'Loading reviews…' : 'Loading artifacts…'}</p>}
-        {complete && !count && !creating && <section className="py-16 text-center">
-          <h2 className="review-heading">{authenticated ? 'No artifacts available' : 'No artifacts published yet'}</h2>
-          {local ? <p>Open an HTML file with <code>scena open</code> or create a canvas.</p> : authenticated ? <p>Open a shared link to request access.</p> : <>
-            <ReviewButton primary disabled={publishing} onClick={() => fileInput.current?.click()}>
-              {publishing ? 'Publishing…' : 'Publish HTML'}
-            </ReviewButton>
-            <p>Or publish a standalone HTML file from your workspace.</p>
-            <code className="text-sm [overflow-wrap:anywhere]">scena publish ./artifact.html --remote {location.origin}</code>
-          </>}
-        </section>}
-        {count > 0 && <>
-          <div className="catalog-tools flex flex-wrap items-center justify-between border-0 border-b border-solid border-border">
-            <div role="group" aria-label="Catalog view" className="flex gap-3 sm:gap-6">
-              <ReviewButton className="catalog-tab" aria-pressed={!conversations} onClick={() => setConversations(false)}>
-                Artifacts <span>{count}</span>
-              </ReviewButton>
-              <ReviewButton className="catalog-tab" aria-pressed={conversations} onClick={() => setConversations(true)}>
-                Reviews <span>{discussions.length}</span>
-              </ReviewButton>
-            </div>
-            <div className="flex items-center gap-1">
-              <label className="relative inline-flex min-h-11 items-center gap-1.5 px-1 text-muted">
-                <ArrowDownWideNarrow size={17} strokeWidth={1.6} aria-hidden="true" className="max-sm:hidden" />
-                {sort}
-                <select aria-label="Sort by" className="absolute inset-0 w-full cursor-pointer opacity-0"
-                  value={sort} onChange={event => setSort(event.target.value)}>
-                  <option>Recent</option><option>Oldest</option><option>Title</option>
-                </select>
-              </label>
-              {conversations
-                ? <ReviewButton className="px-1" aria-pressed={openOnly} onClick={() => setOpenOnly(!openOnly)}>Open only</ReviewButton>
-                : <ReviewButton className="grid place-items-center" onClick={() => setCompact(!compact)}
-                    aria-label={compact ? 'Show gallery' : 'Compact list'} title={compact ? 'Show gallery' : 'Compact list'}>
-                    {compact ? <LayoutGrid size={18} strokeWidth={1.6} /> : <Rows3 size={18} strokeWidth={1.6} />}
-                  </ReviewButton>}
-            </div>
-          </div>
-          {shown.length ? <ul className="m-0 grid list-none px-0" data-catalog={view}>
-            {shown.map(item => 'id' in item
-              ? <CanvasItem key={'board-' + item.id} board={item} gallery={view === 'gallery'} onDelete={setDeleting} />
-              : <ArtifactItem key={item.review} item={item} view={view} onDelete={setDeleting} />)}
-          </ul> : complete && <div className="py-12 text-center">
-            <p role="status">{conversations && !discussions.length
-              ? 'Reviews appear here after the first comment.'
-              : 'No matching ' + (conversations ? 'reviews.' : 'artifacts.')}</p>
-            {(query || openOnly) && <ReviewButton onClick={() => { setQuery(''); setOpenOnly(false) }}>Clear filters</ReviewButton>}
+        {loading && <>
+          <p role="status" className="text-muted">{conversations ? 'Loading reviews…' : 'Loading artifacts…'}</p>
+          {!shown.length && <div className="catalog-grid grid" data-catalog="gallery" aria-hidden>
+            {[0, 1, 2].map(index => <div className="catalog-skeleton" key={index}><span /></div>)}
           </div>}
         </>}
+        {shown.length > 0 && <ul className="catalog-grid m-0 grid list-none px-0" data-catalog={view}>
+          {shown.map(item => 'id' in item
+            ? <CanvasItem key={'board-' + item.id} board={item} onDelete={setDeleting} onRename={setRenaming} />
+            : <ArtifactItem key={item.review} item={item} view={view} onDelete={setDeleting} onRename={setRenaming} />)}
+        </ul>}
+        {complete && !shown.length && <section className="catalog-empty">
+          {query.trim() || !conversations && kind !== 'All types' || conversations && openOnly ? <>
+            <Search aria-hidden size={24} strokeWidth={1.5} />
+            <h2>No matching {conversations ? 'reviews' : 'artifacts'}.</h2>
+            <p>Try another title or clear the filters.</p>
+            <ReviewButton className="catalog-btn" onClick={() => { setQuery(''); setOpenOnly(false); setKind('All types') }}>Clear filters</ReviewButton>
+          </> : conversations ? <>
+            <MessageCircle aria-hidden size={24} strokeWidth={1.5} />
+            <h2>No reviews yet</h2>
+            <p>Reviews appear here after the first comment.</p>
+          </> : <>
+            <PanelsTopLeft aria-hidden size={24} strokeWidth={1.5} />
+            <h2>No artifacts yet</h2>
+            <p>Start a canvas or import an HTML file.</p>
+          </>}
+        </section>}
       </main>
+      {importing && <ImportDialog destination={destinationName} onImport={handleFile} onCancel={() => setImporting(false)} />}
+      {renaming && <RenameDialog resource={renaming} onRename={renameResource} onCancel={() => setRenaming(undefined)} />}
       {deleting && <DeleteResourceDialog resource={deleting} session={account?.session} onSessionEnded={account?.onSessionEnded}
         onCancel={() => setDeleting(undefined)} onDeleted={() => {
           if (deleting.kind === 'artifact') setReviewList(previous => 'items' in previous && previous.items ?

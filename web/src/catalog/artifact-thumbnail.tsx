@@ -50,7 +50,7 @@ export function ArtifactThumbnail({ review, revision }: { review: string, revisi
     }
   }, [review, revision])
   return <div ref={container} aria-hidden="true" inert
-    className="catalog-sheet relative col-span-full grid aspect-[13/8] w-full place-items-center overflow-hidden rounded-surface bg-panel text-sm text-muted">
+    className="catalog-sheet text-sm text-muted">
     {src === null && 'Preview unavailable'}
     {src && <iframe key={src} src={src} title="Artifact thumbnail" sandbox="allow-scripts"
       width={width} height={640} tabIndex={-1} referrerPolicy="no-referrer"
