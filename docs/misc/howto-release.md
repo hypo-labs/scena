@@ -36,8 +36,8 @@ The installer verifies the archive checksum. The optional `--verify-provenance` 
 On Linux, use GNU tools, Docker Compose, Git, Python 3.9 or later, and jq to generate and verify a version-matched bundle with a release image or digest.
 
 ```sh
-packaging/hosting.sh v0.15.0
-packaging/check-hosting.sh target/scena-hosting-v0.15.0.tar.gz ghcr.io/hypo-labs/scena:v0.15.0
+packaging/hosting.sh v0.16.0
+packaging/check-hosting.sh target/scena-hosting-v0.16.0.tar.gz ghcr.io/hypo-labs/scena:v0.16.0
 ```
 
 The bundle includes deployment recipes and their operator guides. Verify that links to included files resolve within the archive. Keep private configuration and credentials out of the bundle.
