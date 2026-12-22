@@ -1,4 +1,5 @@
 mod admission;
+mod board_batches;
 mod database;
 
 use super::*;
