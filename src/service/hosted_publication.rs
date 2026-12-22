@@ -135,7 +135,7 @@ async fn public_page(
         .await?
         .ok_or(StoreError::NotFound)?;
     let title = escape_title(&title);
-    let brand = crate::brand::instance();
+    let brand = app.brands.as_ref().map(|brands| &brands.default);
     let icon = brand
         .map(|b| format!(r#"<link rel="icon" href="{}">"#, b.favicon()))
         .unwrap_or_default();

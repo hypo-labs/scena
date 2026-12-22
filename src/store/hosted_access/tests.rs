@@ -707,7 +707,20 @@ async fn organization_brand_follows_authorized_resource_and_external_grants() {
     let url = url::Url::parse(publication["url"].as_str().unwrap()).unwrap();
     let anonymous = request(Method::GET, url.path(), None, Value::Null).await;
     assert_eq!(anonymous.status(), 200);
-    no_tenant(anonymous).await;
+    assert!(
+        anonymous.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("img-src data:;")
+    );
+    let page = to_bytes(anonymous.into_body(), usize::MAX).await.unwrap();
+    let page = String::from_utf8_lossy(&page);
+    assert!(page.contains(" · Instance identity</title>"));
+    assert!(page.contains(&format!(
+        r#"<link rel="icon" href="{}">"#,
+        expected_default["monogramIcon"].as_str().unwrap()
+    )));
+    assert!(!page.contains("First identity") && !page.contains("Second identity"));
 
     // The outsider belongs to the second organization only. Grant the first
     // review and mixed canvas, then remove both grants through their real APIs.

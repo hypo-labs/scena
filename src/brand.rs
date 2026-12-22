@@ -332,11 +332,15 @@ impl Brand {
         &self.name
     }
 
+    pub(crate) fn favicon(&self) -> &str {
+        self.mark.as_deref().unwrap_or(&self.monogram_icon)
+    }
+
     pub(crate) fn head(&self) -> String {
         format!(
             r#"<meta name="scena-brand" content="{}"><link rel="stylesheet" href="/assets/instance-brand.css"><link rel="icon" href="{}">"#,
             escape(&serde_json::to_string(self).expect("serializable brand")),
-            self.mark.as_deref().unwrap_or(&self.monogram_icon)
+            self.favicon()
         )
     }
 
