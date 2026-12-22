@@ -177,9 +177,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
     }
   }
 
-  async function handleFile(file: File) {
-    const html = await file.text()
-    const title = file.name.replace(/\.html?$/i, '').trim() || 'Untitled artifact'
+  async function handleFile(name: string, html: string) {
+    const title = name.replace(/\.html?$/i, '').trim() || 'Untitled artifact'
     const response = await write('/api/publish', { html, title, organization_id: destination?.id })
     const created: unknown = await response.json()
     if (!isRecord(created) || typeof created.review_id !== 'string') throw Error()

@@ -226,13 +226,20 @@ for (const endpoint of ['boards', 'reviews']) {
 
 test('imports a copy, creates distinct canvas titles, and renames both resource types', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
-    const original = '<!doctype html><html><title>Imported file</title><h1>Imported content</h1></html>'
+    const original = '\uFEFF<!doctype html><html><title>Imported file</title><h1>Imported content</h1><p>café</p></html>'
     await page.goto(origin)
     await expect(page.locator('.catalog-context')).toContainText(new URL(origin).host)
     await page.getByRole('button', { name: 'Import HTML' }).click()
     const importing = page.getByRole('dialog', { name: 'Import HTML' })
     await importing.getByRole('button', { name: 'Import', exact: true }).click()
     await expect(importing.getByRole('alert')).toContainText('Choose an HTML file')
+    await importing.getByLabel('HTML file').setInputFiles({
+      name: 'Invalid encoding.html', mimeType: 'text/html',
+      buffer: Buffer.concat([Buffer.from('<h1>Invalid encoding</h1>'), Buffer.from([0xff])]),
+    })
+    await importing.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(importing.getByRole('alert')).toContainText('Choose an HTML file encoded as UTF-8.')
+    expect(await (await request.get(origin + '/api/reviews')).json()).toEqual([])
     await importing.getByLabel('HTML file').setInputFiles({ name: 'Imported file.html', mimeType: 'text/html', buffer: Buffer.from(original) })
     await importing.getByRole('button', { name: 'Import', exact: true }).click()
     const imported = page.getByRole('link', { name: 'Imported file', exact: true })
@@ -240,7 +247,7 @@ test('imports a copy, creates distinct canvas titles, and renames both resource 
     await expect(page.locator('iframe').contentFrame().getByText('Imported content')).toBeVisible()
     const artifactId = (await imported.getAttribute('href'))!.split('/').at(-1)!
     const exportResponse = await request.get(origin + '/api/reviews/' + artifactId + '/export')
-    expect(await exportResponse.text()).toBe(original)
+    expect(await exportResponse.body()).toEqual(Buffer.from(original))
 
     await page.getByLabel('Artifact type').selectOption('HTML artifact')
     await expect(page.getByRole('link', { name: board.title, exact: true })).toHaveCount(0)

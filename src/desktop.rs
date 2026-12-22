@@ -20,13 +20,17 @@ fn home() -> Result<PathBuf> {
         .context("HOME is not set")
 }
 
-fn write_file(path: &Path, data: &str, mode: u32) -> Result<()> {
+fn prepare_file(path: &Path, data: &str, mode: u32) -> Result<tempfile::NamedTempFile> {
     let mut file =
         tempfile::NamedTempFile::new_in(path.parent().context("missing parent directory")?)?;
     file.write_all(data.as_bytes())?;
     file.as_file()
         .set_permissions(fs::Permissions::from_mode(mode))?;
-    file.persist(path)?;
+    Ok(file)
+}
+
+fn write_file(path: &Path, data: &str, mode: u32) -> Result<()> {
+    prepare_file(path, data, mode)?.persist(path)?;
     Ok(())
 }
 
@@ -68,13 +72,21 @@ fn install_for(executable: &Path) -> Result<PathBuf> {
     }
     let icons = data_dir.join("icons/hicolor/scalable/apps");
     fs::create_dir_all(&icons)?;
-    write_file(
-        &icons.join("scena.svg"),
+    const ICON: &str = "co.hypolabs.scena.home";
+    let icon = icons.join(format!("{ICON}.svg"));
+    match prepare_file(
+        &icon,
         include_str!("../web/src/assets/scena-symbol-light.svg"),
         0o644,
-    )?;
+    )?
+    .persist_noclobber(&icon)
+    {
+        Ok(_) => {}
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Scena\n{MARKER}\nIcon=scena\nExec=\"{escaped}\" home --local\nTerminal=false\nCategories=Graphics;\n"
+        "[Desktop Entry]\nType=Application\nName=Scena\n{MARKER}\nIcon={ICON}\nExec=\"{escaped}\" home --local\nTerminal=false\nCategories=Graphics;\n"
     );
     write_file(&path, &entry, 0o644)?;
     Ok(path)

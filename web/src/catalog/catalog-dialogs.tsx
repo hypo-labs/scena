@@ -48,7 +48,7 @@ export function RenameDialog({ resource, onRename, onCancel }: {
 }
 
 export function ImportDialog({ destination, onImport, onCancel }: {
-  destination: string, onImport: (file: File) => Promise<void>, onCancel: () => void,
+  destination: string, onImport: (name: string, html: string) => Promise<void>, onCancel: () => void,
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [pending, setPending] = useState(false)
@@ -67,7 +67,18 @@ export function ImportDialog({ destination, onImport, onCancel }: {
       }
       setPending(true)
       setError('')
-      try { await onImport(file) } catch { setError('Could not import this HTML file. Try again.') }
+      try {
+        const bytes = await file.arrayBuffer()
+        let html: string
+        try {
+          // Preserve the original bytes, including any UTF-8 byte order mark.
+          html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+        } catch {
+          setError('Choose an HTML file encoded as UTF-8.')
+          return
+        }
+        await onImport(file.name, html)
+      } catch { setError('Could not import this HTML file. Try again.') }
       finally { setPending(false) }
     }}>
       <input ref={input} aria-label="HTML file" type="file" accept=".html,.htm,text/html" disabled={pending} className="max-w-full text-sm" />

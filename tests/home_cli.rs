@@ -226,3 +226,37 @@ fn shortcut_is_opt_in_and_invokes_the_cli_home_command() {
     assert!(entry.contains(" home --local"));
     assert!(!entry.contains("http://127.0.0.1"));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn shortcut_preserves_existing_icons() {
+    let profile = Profile(tempfile::tempdir().unwrap());
+    let directory = profile.0.path();
+    let icons = directory.join("icons/hicolor/scalable/apps");
+    fs::create_dir_all(&icons).unwrap();
+    let legacy = icons.join("scena.svg");
+    let icon = icons.join("co.hypolabs.scena.home.svg");
+    fs::write(&legacy, "unrelated icon").unwrap();
+    let shortcut = || {
+        success(
+            profile
+                .command()
+                .env("HOME", directory)
+                .env("XDG_DATA_HOME", directory)
+                .arg("shortcut")
+                .output()
+                .unwrap(),
+        );
+    };
+    shortcut();
+    let entry = fs::read_to_string(directory.join("applications/scena.desktop")).unwrap();
+    assert!(entry.contains("Icon=co.hypolabs.scena.home\n"));
+    assert_eq!(
+        fs::read_to_string(&icon).unwrap(),
+        include_str!("../web/src/assets/scena-symbol-light.svg")
+    );
+    fs::write(&icon, "customized icon").unwrap();
+    shortcut();
+    assert_eq!(fs::read_to_string(&legacy).unwrap(), "unrelated icon");
+    assert_eq!(fs::read_to_string(&icon).unwrap(), "customized icon");
+}

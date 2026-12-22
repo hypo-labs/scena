@@ -130,3 +130,15 @@ test('strips presentation pairing and preview credentials from drawing links', a
   expect(portableLink(`https://scena.example/preview/artifact?Ticket=${secret}`)).toBe('https://scena.example/preview/artifact')
   expect(portableLink(`https://scena.example/reviews/review#${secret}`)).toBe('https://scena.example/reviews/review')
 })
+
+test('strips local Home credentials while preserving other root links', async () => {
+  const { portableLink } = await import('../src/canvas/portable-link')
+  const secret = 'A'.repeat(64)
+  for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+    const origin = `http://${host}:9090`
+    expect(portableLink(`${origin}/#${secret}`)).toBe(origin + '/')
+    expect(portableLink(`${origin}/?key=value#section`)).toBe(origin + '/?key=value#section')
+    expect(portableLink(`${origin}/help#${secret}`)).toBe(`${origin}/help#${secret}`)
+  }
+  expect(portableLink(`https://example.com/#${secret}`)).toBe(`https://example.com/#${secret}`)
+})

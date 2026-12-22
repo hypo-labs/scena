@@ -631,31 +631,36 @@ fn valid_link(value: &str, kind: Kind) -> bool {
 // Navigation credentials must never enter a shared drawing snapshot or request.
 fn contains_scena_link_secret(url: &url::Url) -> bool {
     let path = url.path().to_ascii_lowercase();
+    let secret_fragment = url.fragment().is_some_and(|fragment| {
+        fragment.len() == 64 && fragment.bytes().all(|byte| byte.is_ascii_hexdigit())
+    });
+    if path == "/" && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]")) {
+        return secret_fragment;
+    }
     if !["/boards/", "/reviews/", "/preview/", "/slides/"]
         .iter()
         .any(|prefix| path.starts_with(prefix))
     {
         return false;
     }
-    url.fragment().is_some_and(|fragment| {
-        fragment.len() == 64 && fragment.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }) || url.query_pairs().any(|(key, _)| {
-        matches!(
-            key.to_ascii_lowercase().as_str(),
-            "token"
-                | "access_token"
-                | "credential"
-                | "grant"
-                | "reload"
-                | "connect"
-                | "proof"
-                | "key"
-                | "ticket"
-                | "remote"
-                | "pair"
-                | "submission"
-        )
-    })
+    secret_fragment
+        || url.query_pairs().any(|(key, _)| {
+            matches!(
+                key.to_ascii_lowercase().as_str(),
+                "token"
+                    | "access_token"
+                    | "credential"
+                    | "grant"
+                    | "reload"
+                    | "connect"
+                    | "proof"
+                    | "key"
+                    | "ticket"
+                    | "remote"
+                    | "pair"
+                    | "submission"
+            )
+        })
 }
 
 fn valid_color(value: &str) -> bool {
@@ -1775,6 +1780,9 @@ mod tests {
         for link in [
             format!("https://scena.example/boards/id#{secret}"),
             format!("https://scena.example/preview/id?Ticket={secret}"),
+            format!("http://127.0.0.1:9090/#{secret}"),
+            format!("http://localhost:9090/#{secret}"),
+            format!("http://[::1]:9090/#{secret}"),
             "https://scena.example/boards/id?remote=peer&pair=id#key".into(),
         ] {
             assert!(!valid_link(&link, Kind::Rect));
@@ -1783,6 +1791,13 @@ mod tests {
             "https://scena.example/boards/id?object=box",
             Kind::Rect
         ));
+        for link in [
+            format!("https://example.com/#{secret}"),
+            format!("http://127.0.0.1:9090/help#{secret}"),
+            "http://127.0.0.1:9090/?key=value#section".into(),
+        ] {
+            assert!(valid_link(&link, Kind::Rect));
+        }
     }
 
     #[test]
