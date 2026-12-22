@@ -206,6 +206,50 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
     }
 
     /// The address of this Mac's Home, after starting its service if it was not running.
+    /// Where this command line is.
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    /// What is known of the Scena that answers on this Mac. Scena does not say which version
+    /// is running, so this looks at the process: the program it was started from, and whether
+    /// that file changed since. One that was updated under a running service still runs as
+    /// it was.
+    pub async fn service(&self) -> Result<Service> {
+        let port = self
+            .home()
+            .await?
+            .port()
+            .context("Scena's Home has no port")?;
+        let listening = format!("-iTCP:{port}");
+        let said = printed(
+            "/usr/sbin/lsof",
+            &["-nP", &listening, "-sTCP:LISTEN", "-Fp"],
+        )
+        .await?;
+        let pid = said
+            .lines()
+            .find_map(|line| line.strip_prefix('p'))
+            .context("nothing answers where Scena's Home is")?
+            .to_string();
+        let program = PathBuf::from(said_by("comm=", &pid).await?);
+        let running = elapsed(&said_by("etime=", &pid).await?).context("how long is not known")?;
+        let changed = std::fs::metadata(&program).and_then(|file| file.modified());
+        let stale = changed.is_ok_and(|changed| {
+            changed
+                .elapsed()
+                .is_ok_and(|ago| ago + Duration::from_secs(2) < running)
+        });
+        let version = printed(&program.to_string_lossy(), &["--version"]).await?;
+        let version = version.trim().trim_start_matches("scena ").to_string();
+        Ok(Service {
+            program,
+            version,
+            running,
+            stale,
+        })
+    }
+
     async fn home(&self) -> Result<Url> {
         let home = self.launch_home().await?.home_url;
         ensure!(
@@ -334,6 +378,49 @@ struct Launchless {
     id: Uuid,
 }
 
+/// The Scena that answers on this Mac, as far as its process tells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Service {
+    pub program: PathBuf,
+    /// The version of the program file now.
+    pub version: String,
+    pub running: Duration,
+    /// The file changed after the service started: it runs an older version than this one.
+    pub stale: bool,
+}
+
+/// What a short system command prints.
+async fn printed(program: &str, args: &[&str]) -> Result<String> {
+    let run = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(PATIENCE, run)
+        .await
+        .context("that took too long")??;
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+async fn said_by(what: &str, pid: &str) -> Result<String> {
+    let found = printed("/bin/ps", &["-o", what, "-p", pid]).await?;
+    ensure!(!found.is_empty(), "that process is gone");
+    Ok(found)
+}
+
+/// How long `ps` says a process has run: `[[days-]hours:]minutes:seconds`.
+fn elapsed(etime: &str) -> Option<Duration> {
+    let (days, clock) = match etime.trim().split_once('-') {
+        Some((days, clock)) => (days.parse::<u64>().ok()?, clock),
+        None => (0, etime.trim()),
+    };
+    let mut seconds = 0;
+    for part in clock.split(':') {
+        seconds = seconds * 60 + part.parse::<u64>().ok()?;
+    }
+    Some(Duration::from_secs(days * 86_400 + seconds))
+}
+
 fn new_enough(version: &str) -> bool {
     let mut parts = version
         .split(['.', '-'])
@@ -390,6 +477,18 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!alive(&pid));
+    }
+
+    #[test]
+    fn the_time_a_process_has_run_is_read() {
+        let secs = |etime: &str| elapsed(etime).map(|long| long.as_secs());
+        assert_eq!(secs("00:42"), Some(42));
+        assert_eq!(secs(" 01:02:03"), Some(3723));
+        assert_eq!(
+            secs("5-23:21:19"),
+            Some(5 * 86_400 + 23 * 3600 + 21 * 60 + 19)
+        );
+        assert_eq!(secs("soon"), None);
     }
 
     #[test]
