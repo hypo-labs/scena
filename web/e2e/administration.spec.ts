@@ -42,7 +42,9 @@ async function expectDrawer(page: Page, title: string) {
 
 test('shares the account menu and theme with Home, and protects the last administrator', async ({ page, request }) => {
   await withBoard(request, async origin => {
-    await setup(page, origin)
+    const data = await setup(page, origin)
+    data.invitations.push({ id: 'mobile', email: 'new@example.org', provider: 'google',
+      expires_at: Math.floor(Date.now() / 1000) + 604800, revoked_at: null, used_at: null })
     await page.goto(origin)
     await page.getByRole('button', { name: /Account ·/ }).click()
     await page.getByRole('menuitem', { name: 'Administration' }).click()
@@ -53,6 +55,8 @@ test('shares the account menu and theme with Home, and protects the last adminis
     for (const width of [1024, 768, 600, 390, 320]) {
       await page.setViewportSize({ width, height: 844 })
       await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(width)
+      await expect(page.getByRole('button', { name: /^Invite/ })).toHaveCSS('height', '44px')
+      await expect(page.getByRole('navigation', { name: 'Administration' })).toHaveCSS('height', '48px')
     }
     const row = page.getByRole('button', { name: /Alex Morgan.*Administrator/ })
     await row.click()

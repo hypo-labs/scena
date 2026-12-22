@@ -6,8 +6,7 @@
   --admin-field: light-dark(var(--margin-field), var(--margin-panel));
   font-variant-numeric: tabular-nums;
 }
-.administration .catalog-btn { min-height: 44px; padding: 0 15px; font-weight: 600; }
-.administration .catalog-tab { min-height: 50px; padding: 0; white-space: nowrap; font-size: 15px; }
+.administration .catalog-tab { white-space: nowrap; font-size: 15px; }
 .administration .catalog-tab small { font-size: 14px; color: var(--margin-muted); }
 .administration h1:focus, .admin-drawer h2:focus { outline: none; }
 .admin-content { padding-top: 24px; }
@@ -244,9 +243,11 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
 }
 @media (max-width: 680px) {
   .administration .catalog-hero { flex-wrap: nowrap; gap: 8px; }
-  .administration .catalog-hero h1 { font-size: clamp(29px, 7.7vw, 42px); }
+  .administration .catalog-hero h1 { font-size: clamp(29px, 7.7vw, 42px); margin: 0; }
   .administration .catalog-btn { padding: 0 10px; }
-  .administration .catalog-tabs { gap: 17px; }
+  .administration .catalog-hero-actions { width: auto; flex-wrap: nowrap; }
+  .administration .catalog-hero-actions .catalog-btn { flex: none; }
+  .administration .catalog-tabs { gap: 8px; }
   .administration .catalog-tab { font-size: 14px; }
   .administration .catalog-tab small { min-width: 16px; }
   .admin-long { display: none; }
@@ -279,7 +280,7 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
   .admin-drawer h2 { font-size: 29px; }
 }
 @media (max-width: 410px) {
-  .administration .catalog-tabs { gap: 12px; }
+  .administration .catalog-tabs { gap: 4px; }
   .administration .catalog-tab { font-size: 13px; gap: 4px; }
   .administration .catalog-tab:first-child small, .administration .catalog-btn svg { display: none; }
   .administration .catalog-btn { padding: 0 9px; }
@@ -287,7 +288,7 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
 }
 @media (max-width: 379px) {
   .admin-via { display: none; }
-  .administration .catalog-tabs { gap: 8px; flex-wrap: wrap; }
+  .administration .catalog-tabs { gap: 0; flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
   .admin-drawer { transition: none; }

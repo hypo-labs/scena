@@ -169,14 +169,14 @@ export function Administration({ account }: { account: HostedAccount }) {
       <div className="catalog-hero">
         <h1 ref={heading} tabIndex={-1}>Administration</h1>
         {data && tab !== 'policy' && <div className="catalog-hero-actions">
-          <ReviewButton className="catalog-btn" primary disabled={busy} onClick={() => { setError(''); setPanel({ kind: 'invite' }) }}>
+          <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" primary disabled={busy} onClick={() => { setError(''); setPanel({ kind: 'invite' }) }}>
             <UserPlus size={18} strokeWidth={1.65} aria-hidden /><span>Invite<span className="admin-long"> someone</span></span>
           </ReviewButton>
         </div>}
       </div>
       {data && <div className="catalog-nav">
         <nav className="catalog-tabs" aria-label="Administration">
-          {(Object.keys(tabs) as Tab[]).map(key => <ReviewButton key={key} className="catalog-tab" aria-pressed={key === tab}
+          {(Object.keys(tabs) as Tab[]).map(key => <ReviewButton key={key} className="catalog-tab min-h-12" aria-pressed={key === tab}
             onClick={() => {
               if (key !== tab) dirty ? setPanel({ kind: 'discard', destination: key }) : navigate(key)
             }}>
