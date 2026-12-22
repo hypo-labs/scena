@@ -130,11 +130,11 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, agentRecei
   const rows = [
     ...threads.map(thread => ({ item: { kind: 'canvas' as const, thread }, id: thread.id,
       filter: thread.resolved ? 'resolved' as const : 'open' as const, body: thread.messages?.[0]?.deleted ? 'Message deleted' : thread.messages?.[0]?.text ?? 'Thread',
-      context: thread.messages?.slice(1).map(message => message.text) ?? [],
+      context: [], replies: thread.messages?.slice(1).map(message => message.text) ?? [],
     })),
     ...reviewThreads.map(({ artifact, title, thread }) => ({ item: { kind: 'review' as const, artifact, thread },
       id: 'review:' + thread.thread, filter: thread.lifecycle, body: thread.deleted ? 'Message deleted' : thread.body, source: title,
-      context: [title, thread.original_target.label, thread.original_target.quote, ...thread.replies.map(reply => reply.body)],
+      context: [title, thread.original_target.label, thread.original_target.quote], replies: thread.replies.map(reply => reply.body),
     })),
   ].flatMap(row => {
     if (!agentsOnly) return [row]

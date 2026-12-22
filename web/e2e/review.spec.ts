@@ -660,6 +660,8 @@ test('renders the supported Markdown in comments and replies without changing sa
     await expect(commentField).toHaveValue(body)
     await page.getByRole('button', { name: 'Post comment' }).click()
     await page.getByRole('button', { name: 'Threads, 1 open' }).click()
+    const search = page.getByRole('searchbox', { name: 'Search threads' })
+    await search.fill('Bold and italic')
     const row = page.locator('[data-thread-row]')
     await expect(row.locator('strong')).toHaveText('Bold')
     await expect(row.getByRole('link')).toHaveCount(0)
@@ -684,7 +686,7 @@ test('renders the supported Markdown in comments and replies without changing sa
     await expect(conversation.locator('em').filter({ hasText: 'Author reply' })).toBeVisible()
     const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
     const reference = snapshot.review + '/' + snapshot.threads[0].thread
-    review.cli('threads', 'reply', reference, '--body', '**Agent reply**\n\n' + unsafe)
+    review.cli('threads', 'reply', reference, '--body', '**Agent reply** with *details*\n\n' + unsafe)
     await expect(conversation.locator('strong').filter({ hasText: 'Agent reply' })).toBeVisible()
     await expect(conversation).toContainText('<script>window.markdownExecuted = true</script>')
     await expect(conversation).toContainText('External image')
@@ -698,8 +700,13 @@ test('renders the supported Markdown in comments and replies without changing sa
     const saved = JSON.parse(review.cli('threads', 'show', reference, '--json')).quoted_content
     expect(saved.body).toBe(body)
     expect(saved.replies.map((reply: { body: string }) => reply.body)).toEqual([
-      '*Author reply*', '**Agent reply**\n\n' + unsafe,
+      '*Author reply*', '**Agent reply** with *details*\n\n' + unsafe,
     ])
+    await page.getByRole('button', { name: 'Back to inbox' }).click()
+    await search.fill('Agent reply with details')
+    await expect(row).toHaveCount(1)
+    await search.fill('**Agent reply**')
+    await expect(row).toHaveCount(1)
     await page.reload()
     await openOnlyThread(page)
     await expect(page.getByRole('article').locator('strong').filter({ hasText: 'Agent reply' })).toBeVisible()

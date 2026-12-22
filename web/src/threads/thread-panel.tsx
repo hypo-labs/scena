@@ -11,7 +11,7 @@ import { buttonClass, Icon, IconButton, PanelFilters, PanelSearch, ReviewButton 
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
-import { MessageMarkdown } from './message-markdown'
+import { MessageMarkdown, messageMarkdownText } from './message-markdown'
 import type { useReplyComposer } from './reply-composer'
 
 export type NumberedThread = { thread: Thread, number: number }
@@ -153,10 +153,10 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
   return <InboxItems filter={filter} query={query} scrollRef={scrollRef} onFilter={onFilter} onQuery={onQuery}
     onOpen={onOpen} rows={threads.map(({ thread }) => ({ item: thread, id: thread.thread, filter: thread.lifecycle,
       body: thread.deleted ? deletedMessage : thread.body, context: [targetName(thread.original_target), thread.original_target.quote,
-        targetName(thread.current_target), thread.current_target.quote, ...thread.replies.map(reply => reply.body)] }))} />
+        targetName(thread.current_target), thread.current_target.quote], replies: thread.replies.map(reply => reply.body) }))} />
 }
 
-type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[], source?: string, detail?: ReactNode }
+type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[], replies: string[], source?: string, detail?: ReactNode }
 
 export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuery, onOpen, children }: {
   filter: Filter
@@ -172,7 +172,9 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
   const matches = rows.filter(row => {
     if (row.filter !== filter) return false
     if (!search) return true
-    return [row.body, ...row.context].some(text => text.toLocaleLowerCase().includes(search))
+    const messages = [row.body, ...row.replies]
+    return [...messages, ...row.context].some(text => text.toLocaleLowerCase().includes(search)) ||
+      messages.some(body => messageMarkdownText(body).toLocaleLowerCase().includes(search))
   })
   const openCount = rows.filter(row => row.filter === 'open').length
   return <div ref={scrollRef} className={drawerScroll}>

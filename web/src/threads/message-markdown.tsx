@@ -16,6 +16,19 @@ markdown.validateLink = destination => {
 
 export const markdownHint = 'Markdown supported.'
 
+function textContent(tokens: Token[]): string {
+  return tokens.map(token => {
+    if (token.type === 'image') return token.content
+    if (token.children) return textContent(token.children)
+    if (token.type === 'softbreak' || token.type === 'hardbreak' || (token.block && token.nesting === -1)) return '\n'
+    return token.content
+  }).join('')
+}
+
+export function messageMarkdownText(body: string): string {
+  return textContent(markdown.parse(body, {}))
+}
+
 function renderTokens(tokens: Token[], summary: boolean): ReactNode[] {
   const stream = tokens.values()
   let key = 0
