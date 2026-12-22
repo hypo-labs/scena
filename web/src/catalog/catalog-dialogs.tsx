@@ -1,4 +1,5 @@
 import { Dialog } from '@base-ui/react/dialog'
+import { FileCheck2, Upload } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { ReviewButton } from '../ui/review-controls'
 import type { DeleteResource } from '../ui/delete-resource'
@@ -9,8 +10,8 @@ function CatalogDialog({ title, pending, onCancel, children }: {
   return <Dialog.Root open onOpenChange={open => { if (!open && !pending) onCancel() }} disablePointerDismissal={pending}>
     <Dialog.Portal>
       <Dialog.Backdrop className="identity-backdrop fixed inset-0 z-40" />
-      <Dialog.Viewport className="fixed inset-0 z-40 grid place-items-center overflow-auto p-4">
-        <Dialog.Popup className="identity-popup w-full max-w-[420px] rounded-surface border border-solid border-border bg-panel p-6 outline-none">
+      <Dialog.Viewport className="fixed inset-0 z-40 grid grid-cols-1 place-items-center overflow-auto p-4">
+        <Dialog.Popup className="identity-popup w-full max-w-[420px] rounded-surface border border-solid border-border bg-panel p-6 outline-none max-sm:p-5">
           <Dialog.Title className="review-heading m-0 mb-3">{title}</Dialog.Title>
           {children}
         </Dialog.Popup>
@@ -40,31 +41,46 @@ export function RenameDialog({ resource, onRename, onCancel }: {
       </label>
       {error && <p role="alert" className="text-sm text-[var(--margin-rust)]">{error}</p>}
       <div className="mt-5 flex justify-end gap-2">
-        <ReviewButton type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
-        <ReviewButton type="submit" primary disabled={!title.trim() || pending}>{pending ? 'Saving…' : 'Save'}</ReviewButton>
+        <ReviewButton className="min-h-11 px-4" type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
+        <ReviewButton className="min-h-11 px-4" type="submit" primary disabled={!title.trim() || pending}>{pending ? 'Saving…' : 'Save'}</ReviewButton>
       </div>
     </form>
   </CatalogDialog>
 }
 
 export function ImportDialog({ destination, onImport, onCancel }: {
-  destination: string, onImport: (name: string, html: string) => Promise<void>, onCancel: () => void,
+  destination?: string, onImport: (name: string, html: string) => Promise<void>, onCancel: () => void,
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const [file, setFile] = useState<File>()
+  const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+
+  function choose(files: FileList) {
+    const next = files[0]
+    if (files.length !== 1 || !next || !(/\.html?$/i.test(next.name) || next.type === 'text/html')) {
+      setFile(undefined)
+      setError(files.length > 1 ? 'Choose one HTML file at a time.' : 'Choose an HTML file to continue.')
+      return
+    }
+    // Match the portable HTML limit before reading the file into memory.
+    if (next.size > 5 * 1024 * 1024) {
+      setFile(undefined)
+      setError('Choose an HTML file of 5 MiB or less.')
+      return
+    }
+    setError('')
+    setFile(next)
+  }
+
   return <CatalogDialog title="Import HTML" pending={pending} onCancel={onCancel}>
-    <Dialog.Description className="text-sm text-muted">
-      Add a copy to {destination}. Changes to the original file stay separate.
+    <Dialog.Description className="text-sm text-muted [overflow-wrap:anywhere]">
+      Scena saves a copy {destination ? <>in <strong>{destination}</strong></> : 'on this computer'}. Later edits to the original file won’t change this copy.
     </Dialog.Description>
     <form onSubmit={async event => {
       event.preventDefault()
-      const file = input.current?.files?.[0]
-      if (pending) return
-      if (!file || !(/\.html?$/i.test(file.name) || file.type === 'text/html')) {
-        setError('Choose an HTML file to continue.')
-        return
-      }
+      if (pending || !file) return
       setPending(true)
       setError('')
       try {
@@ -74,6 +90,7 @@ export function ImportDialog({ destination, onImport, onCancel }: {
           // Preserve the original bytes, including any UTF-8 byte order mark.
           html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
         } catch {
+          setFile(undefined)
           setError('Choose an HTML file encoded as UTF-8.')
           return
         }
@@ -81,11 +98,35 @@ export function ImportDialog({ destination, onImport, onCancel }: {
       } catch { setError('Could not import this HTML file. Try again.') }
       finally { setPending(false) }
     }}>
-      <input ref={input} aria-label="HTML file" type="file" accept=".html,.htm,text/html" disabled={pending} className="max-w-full text-sm" />
+      <input ref={input} aria-label="HTML file" type="file" accept=".html,.htm,text/html" hidden disabled={pending}
+        onChange={event => {
+          const files = event.currentTarget.files
+          if (files?.length) choose(files)
+          event.currentTarget.value = ''
+        }} />
+      <button className="catalog-drop" type="button" disabled={pending} data-dragging={dragging || undefined}
+        onClick={() => input.current?.click()}
+        onDragOver={event => {
+          event.preventDefault()
+          const accept = !pending && event.dataTransfer.types.includes('Files')
+          event.dataTransfer.dropEffect = accept ? 'copy' : 'none'
+          setDragging(accept)
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={event => {
+          event.preventDefault()
+          setDragging(false)
+          if (!pending) choose(event.dataTransfer.files)
+        }}>
+        {file ? <FileCheck2 size={24} strokeWidth={1.6} aria-hidden /> : <Upload size={24} strokeWidth={1.6} aria-hidden />}
+        <strong>{file ? file.name : 'Choose an HTML file'}</strong>
+        <span>{file ? 'Choose another file' : 'or drop it here'}</span>
+      </button>
+      <span className="sr-only" role="status">{pending ? 'Importing…' : file && 'Selected ' + file.name}</span>
       {error && <p role="alert" className="text-sm text-[var(--margin-rust)]">{error}</p>}
       <div className="mt-5 flex justify-end gap-2">
-        <ReviewButton type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
-        <ReviewButton type="submit" primary disabled={pending}>{pending ? 'Importing…' : 'Import'}</ReviewButton>
+        <ReviewButton className="min-h-11 px-4" type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
+        <ReviewButton className="min-h-11 px-4" type="submit" primary disabled={!file || pending}>{pending ? 'Importing…' : 'Import'}</ReviewButton>
       </div>
     </form>
   </CatalogDialog>

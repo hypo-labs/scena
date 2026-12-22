@@ -85,7 +85,8 @@ function numberParam(name: string, fallback: number) {
 }
 const captureCamera = { x: numberParam('x', 0), y: numberParam('y', 0), zoom: numberParam('zoom', 1) > 0 ? numberParam('zoom', 1) : 1 }
 
-export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, navigate, visitViews }: {
+export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, navigate, visitViews, onOpeningChange }: {
+  onOpeningChange: (opening: boolean) => void
   visit: CanvasVisit, navigate: (next: CanvasVisit) => void, visitViews: Map<string, CanvasView>
   id: string, session?: Session, onSessionEnded?: () => void, renderAccess?: (id: string, onRetry: () => Promise<unknown>) => ReactNode
 }) {
@@ -96,6 +97,8 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const [reviewReads] = useState(() => new BoardReviewSync<Snapshot>())
   const sync = useBoard(id, capture, session, onSessionEnded, () => reviewReads.revalidate())
   const { board } = sync
+  const opening = !capture && !board && !sync.access && sync.online
+  useLayoutEffect(() => onOpeningChange(opening), [opening, onOpeningChange])
   usePageTitle(board?.title.trim() || 'Canvas')
   const source = board?.objects ?? empty
   const [viewOnly, setViewOnly] = useState(false)
@@ -1384,7 +1387,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
 
   if (!capture && !board && sync.access && renderAccess) return renderAccess(id, async () => sync.refresh())
 
-  return <div className="canvas-app" data-focus={focused || undefined} data-capture={capture || undefined} data-zen={zen || undefined}>
+  return <div className="canvas-app" inert={opening} data-focus={focused || undefined} data-capture={capture || undefined} data-zen={zen || undefined}>
     {deleting && <DeleteResourceDialog resource={deleting} session={session} onSessionEnded={onSessionEnded}
       onCancel={() => setDeleting(undefined)} onDeleted={() => finishDeletion(deleting)} />}
     {!capture && <header className="canvas-header">
@@ -1661,8 +1664,8 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           width: area.w * view.zoom, height: area.h * view.zoom }} />}
       {agentStatus?.modal ? createPortal(<div className="agent-thread-notice" role="status">{receipt}</div>, agentStatus.modal)
         : <div className="agent-notice" role="status">{receipt && <span>{receipt}</span>}</div>}
-      {!board && <div className="canvas-empty" role={sync.access ? 'alert' : 'status'}>
-        <h2>{sync.access || (sync.online ? 'Loading board…' : 'Reconnecting…')}</h2>
+      {!board && !opening && <div className="canvas-empty" role={sync.access ? 'alert' : 'status'}>
+        <h2>{sync.access || 'Reconnecting…'}</h2>
         {sync.access && !shared && <a href="/">Back to catalog</a>}
       </div>}
       {board && !source.length && <div className="canvas-empty">

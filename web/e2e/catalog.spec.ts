@@ -224,6 +224,82 @@ for (const endpoint of ['boards', 'reviews']) {
   })
 }
 
+test('keeps Home actions aligned and touch targets usable on narrow screens', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    await page.goto(origin)
+    await expect(page.getByRole('button', { name: 'Import HTML' })).toBeEnabled()
+    await page.getByLabel('Artifact type').selectOption('HTML artifact')
+    await page.evaluate(() => document.fonts.ready)
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 740 })
+      const actions = await page.locator('.catalog-hero-actions button').evaluateAll(buttons =>
+        buttons.map(button => button.getBoundingClientRect().toJSON()))
+      const search = await page.locator('.catalog-search').boundingBox()
+      expect(actions[0].y).toBe(actions[1].y)
+      expect(actions[0].width).toBeCloseTo(actions[1].width, 0)
+      expect(actions[0].x).toBe(search!.x)
+      expect(actions[1].right).toBe(search!.x + search!.width)
+      expect(actions[0].height).toBeGreaterThanOrEqual(44)
+      expect(search!.height).toBeGreaterThanOrEqual(44)
+      await expect(page.getByRole('searchbox')).toHaveCSS('font-size', '16px')
+      expect(await page.locator('.catalog').evaluate(node => node.scrollWidth)).toBe(width)
+    }
+  })
+})
+
+test('picks and drops one HTML file with feedback before publishing', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(origin)
+    await page.getByRole('button', { name: 'Import HTML' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Import HTML' })
+    const picker = dialog.getByRole('button', { name: /Choose an HTML file/ })
+    const choose = page.waitForEvent('filechooser')
+    await picker.press('Enter')
+    await (await choose).setFiles({ name: 'large.html', mimeType: 'text/html', buffer: Buffer.alloc(5 * 1024 * 1024 + 1) })
+    await expect(dialog.getByRole('alert')).toContainText('5 MiB')
+    await expect(dialog.getByRole('button', { name: 'Import', exact: true })).toBeDisabled()
+    const file = { name: 'Proposal.htm', mimeType: 'text/html', buffer: Buffer.from(html) }
+    await picker.drop({ files: [file, file] })
+    await expect(dialog.getByRole('alert')).toContainText('one HTML file')
+    await picker.drop({ files: { ...file, name: 'report.pdf', mimeType: 'application/pdf' } })
+    await expect(dialog.getByRole('alert')).toContainText('Choose an HTML file')
+    await picker.drop({ files: { ...file, name: 'unbroken'.repeat(20) + '.html' } })
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    expect(await dialog.evaluate(node => node.scrollWidth)).toBeLessThan(320)
+    await dialog.getByRole('button', { name: /Choose another file/ }).drop({ files: file })
+    await expect(dialog.getByRole('status')).toContainText('Selected Proposal.htm')
+    expect(await (await request.get(origin + '/api/reviews')).json()).toEqual([])
+    await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Proposal', exact: true })).toBeVisible()
+  })
+})
+
+test('keeps one loading screen through the editor download and first canvas read', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    let loadEditor!: () => void
+    let loadBoard!: () => void
+    const editor = new Promise<void>(resolve => { loadEditor = resolve })
+    const snapshot = new Promise<void>(resolve => { loadBoard = resolve })
+    await page.route('**/canvas-app-*.js', async route => { await editor; await route.continue() })
+    const api = origin + '/api/boards/' + board.id
+    await page.route(api, async route => { await snapshot; await route.continue() })
+    await page.goto(origin + '/boards/' + board.id, { waitUntil: 'commit' })
+    const status = page.getByRole('status').filter({ hasText: 'Opening canvas' })
+    const logo = status.getByRole('img', { name: 'Scena' })
+    await expect(logo).toBeVisible()
+    const first = await logo.elementHandle()
+    const reading = page.waitForRequest(api)
+    loadEditor()
+    await reading
+    expect(await first.isVisible()).toBe(true)
+    await expect(page.locator('.canvas-app')).toHaveAttribute('inert', '')
+    loadBoard()
+    await expect(status).toBeHidden()
+    await expect(page.getByRole('main', { name: 'Canvas workspace' })).toBeVisible()
+  })
+})
+
 test('imports a copy, creates distinct canvas titles, and renames both resource types', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const original = '\uFEFF<!doctype html><html><title>Imported file</title><h1>Imported content</h1><p>café</p></html>'
@@ -231,8 +307,7 @@ test('imports a copy, creates distinct canvas titles, and renames both resource 
     await expect(page.locator('.catalog-context')).toContainText(new URL(origin).host)
     await page.getByRole('button', { name: 'Import HTML' }).click()
     const importing = page.getByRole('dialog', { name: 'Import HTML' })
-    await importing.getByRole('button', { name: 'Import', exact: true }).click()
-    await expect(importing.getByRole('alert')).toContainText('Choose an HTML file')
+    await expect(importing.getByRole('button', { name: 'Import', exact: true })).toBeDisabled()
     await importing.getByLabel('HTML file').setInputFiles({
       name: 'Invalid encoding.html', mimeType: 'text/html',
       buffer: Buffer.concat([Buffer.from('<h1>Invalid encoding</h1>'), Buffer.from([0xff])]),

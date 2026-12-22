@@ -250,20 +250,20 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
               value={query} onChange={event => setQuery(event.target.value)} />
           </label>
           <div className="catalog-hero-actions">
-            <ReviewButton className="catalog-btn" disabled={!canCreate || blocked} onClick={() => setImporting(true)}>
+            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" disabled={!canCreate || blocked} onClick={() => setImporting(true)}>
               <FileText size={18} strokeWidth={1.65} aria-hidden />Import HTML
             </ReviewButton>
-            <ReviewButton className="catalog-btn" primary disabled={!canCreate || blocked} onClick={() => void createBoard()}>
+            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" primary disabled={!canCreate || blocked} onClick={() => void createBoard()}>
               <Plus size={18} strokeWidth={1.65} aria-hidden />New canvas
             </ReviewButton>
           </div>
         </header>
         <div className="catalog-nav">
           <div role="group" aria-label="Catalog view" className="catalog-tabs">
-            <ReviewButton className="catalog-tab" aria-pressed={!conversations} onClick={() => setConversations(false)}>
+            <ReviewButton className="catalog-tab min-h-12" aria-pressed={!conversations} onClick={() => setConversations(false)}>
               Artifacts <small>{loading ? '–' : count}</small>
             </ReviewButton>
-            <ReviewButton className="catalog-tab" aria-pressed={conversations} onClick={() => setConversations(true)}>
+            <ReviewButton className="catalog-tab min-h-12" aria-pressed={conversations} onClick={() => setConversations(true)}>
               Reviews <small>{reviewList.status === 'loading' ? '–' : discussions.length}</small>
             </ReviewButton>
           </div>
@@ -328,7 +328,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             <Search aria-hidden size={24} strokeWidth={1.5} />
             <h2>No matching {conversations ? 'reviews' : 'artifacts'}.</h2>
             <p>Try another title or clear the filters.</p>
-            <ReviewButton className="catalog-btn" onClick={() => { setQuery(''); setOpenOnly(false); setKind('All types') }}>Clear filters</ReviewButton>
+            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" onClick={() => { setQuery(''); setOpenOnly(false); setKind('All types') }}>Clear filters</ReviewButton>
           </> : conversations ? <>
             <MessageCircle aria-hidden size={24} strokeWidth={1.5} />
             <h2>No reviews yet</h2>
@@ -340,7 +340,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </>}
         </section>}
       </main>
-      {importing && <ImportDialog destination={destinationName} onImport={handleFile} onCancel={() => setImporting(false)} />}
+      {importing && <ImportDialog destination={local ? undefined : destinationName} onImport={handleFile} onCancel={() => setImporting(false)} />}
       {renaming && <RenameDialog resource={renaming} onRename={renameResource} onCancel={() => setRenaming(undefined)} />}
       {deleting && <DeleteResourceDialog resource={deleting} session={account?.session} onSessionEnded={account?.onSessionEnded}
         onCancel={() => setDeleting(undefined)} onDeleted={() => {
