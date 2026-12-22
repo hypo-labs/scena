@@ -7,7 +7,7 @@ Use the Scena CLI to open HTML, manage local review access, or work with a hoste
 Run `scena start [PATH]` to choose where to open, share, or publish a review.
 Omit the path to use the built-in sample. For `scena start [PATH] --headless
 --json`, supply the destination with `--local`, `--ip IP`, `--tailscale`,
-or `--remote URL`. Add `--write` for an author link or
+or `--remote URL`. Add `--write` with `--ip` or `--tailscale` for an author link. Use
 `--organization ID` for an authenticated server.
 
 Run `scena hosted interfaces --json` to list this machine's active private
@@ -37,7 +37,10 @@ See [live data from an API](/docs/artifacts/#fetch-live-data-from-an-api).
 | `scena stop` | Stop the service for the current profile. |
 | `scena update` | Update the CLI and an existing Scena skill. Restart the current profile if it is running. |
 
-Use `open --no-browser` to suppress the desktop launch. Use `open --json` to get the review ID, review URL, private launcher URL, and source path in one object.
+Use `open --no-browser` to suppress the desktop launch. With `open --json`,
+open `browser_url` for the requested access. The result also includes
+`review_id`, `review_url`, `launcher_url`, `source_path`, `browser_access`,
+and `review_url_access`. See [browser link fields](/docs/delivery/#browser-link-fields).
 
 ## Canvas commands
 
@@ -64,7 +67,7 @@ See [Canvas](/docs/canvas/) to compare two previews, inspect a marked area, or s
 | `scena threads ack REVIEW_ID/THREAD_ID` | Acknowledge delivery on a local review. |
 | `scena threads dispatch REVIEW_ID --agent codex` | Run an agent to handle queued feedback on a local review. |
 
-List, show, comment, and reply also accept a hosted destination. See [agent delivery](/docs/agents/) for dispatcher options.
+List, show, comment, and reply also accept a hosted destination. See [agent delivery](/docs/delivery/#run-an-unattended-dispatcher) for dispatcher options.
 
 ## Form submission commands
 
@@ -116,11 +119,12 @@ Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.1 or later, or 
 | `scena hosted first-review --create-organization NAME` | Publish a built-in sample as a new organization owner. For an existing team use `--organization ID`. |
 | `scena hosted bootstrap --data-dir DIR` | Issue the initial administrator code on the server. Keep it private. |
 | `scena hosted backup --data-dir DIR --backup FILE` | Take a standalone SQLite snapshot. |
-| `scena hosted restore --data-dir NEW_DIR --backup FILE` | Restore on separate storage and invalidate sessions. |
+| `scena hosted restore --data-dir NEW_DIR --backup FILE` | Restore a SQLite snapshot on separate storage and invalidate sessions. |
+| `scena hosted verify-artifacts` | Verify stored external artifact bytes with the configured database and artifact storage. |
 | `scena publish FILE_OR_FOLDER` | Publish a portable artifact. Add `--review REVIEW_ID` to update an existing review. |
 | `scena list` | List hosted reviews. |
 | `scena export REVIEW_ID -o FILE` | Download the current portable HTML. Omit `-o` to print it to stdout. |
-| `scena serve --listen ADDRESS --data-dir DIR --public-url URL --preview-origin ORIGIN` | Run a hosted instance. |
+| `scena serve --listen ADDRESS --data-dir DIR --public-url URL --preview-origin ORIGIN` | Run a hosted instance with SQLite. For PostgreSQL, omit `--data-dir` and configure the database through environment variables. |
 
 Pass `--remote URL` or set `SCENA_REMOTE` for hosted client commands. Hosted
 submission commands require the explicit flag. Use the hosted app URL.

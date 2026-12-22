@@ -10,7 +10,7 @@
     "preview": "node serve.ts",
     "dev": "astro dev",
     "typecheck": "astro check",
-    "test": "npm run typecheck && npm run build && node verify.ts && wrangler deploy --dry-run"
+    "test": "npm run typecheck && npm run build && node verify.ts"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
@@ -21,7 +21,6 @@
     "markdown-it": "^15.0.3",
     "playwright": "^1.66.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^6.0.3",
-    "wrangler": "4.173.1"
+    "typescript": "^6.0.3"
   }
 }

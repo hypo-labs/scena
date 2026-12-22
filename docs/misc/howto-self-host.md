@@ -10,10 +10,12 @@ can connect can have full access. Scena serves HTTP on two ports of one IP.
 Choose [authenticated hosting](howto-authenticated-hosting.md) for accounts
 and access controls. Reviewers sign in on one HTTPS hostname. Their browsers
 load the artifact from a second hostname. Both modes use SQLite by default.
-Use [PostgreSQL](howto-postgres.md) when the server runs on an ephemeral host.
-Choose [artifact storage](howto-artifact-storage.md) separately. Both databases
-store artifact bytes by default. A hosted instance can keep new HTML and
-PNG bytes on a persistent filesystem or in S3-compatible storage.
+Choose the database and artifact backend independently. See
+[hosting configuration](https://scena.hypolabs.co/docs/configuration/#hosted-service-and-client)
+for environment variables. Use [PostgreSQL](howto-postgres.md) for a replaceable
+application container. Both databases store artifact bytes by default, and
+[artifact storage](howto-artifact-storage.md) supports a persistent filesystem
+or an S3-compatible bucket for new HTML and PNGs.
 
 | Where do you want to run it? | Start here | Validation |
 | --- | --- | --- |
@@ -71,8 +73,9 @@ the full image reference. Never use a local-only tag on Fly.io.
 
 ## Start with an agent
 
-Install the [Scena skill](howto-install.md), restart your coding agent and ask
-it to open your first review. It can install the CLI and start the server.
+Install the [Scena skill](https://scena.hypolabs.co/docs/install/), restart your
+coding agent and ask it to open your first review. It can install the CLI and
+start the server.
 For maintenance and recovery, add the optional operator skill.
 
 ```sh

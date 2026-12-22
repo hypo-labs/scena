@@ -1,4 +1,0 @@
-/assets/film/*.m3u8
-  Content-Type: application/vnd.apple.mpegurl
-/assets/film/*.m4s
-  Content-Type: video/mp4

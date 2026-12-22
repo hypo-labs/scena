@@ -2,12 +2,8 @@ import { prepareFilm } from "./film.ts";
 import { defineConfig } from "astro/config";
 import tailwindcss from "@tailwindcss/vite";
 
-// Existing Workers Builds still supply the original workers.dev URL.
-const origin = process.env.SITE_URL && new URL(process.env.SITE_URL).origin;
 export default defineConfig({
-  site: origin === "https://scena-site.marcosoliveira.workers.dev"
-    ? "https://scena.marcos.id"
-    : origin,
+  site: new URL(process.env.SITE_URL || "https://scena.hypolabs.co").origin,
   output: "static",
   integrations: [{ name: "scena:film", hooks: { "astro:build:done": prepareFilm() } }],
   devToolbar: { enabled: false },

@@ -73,7 +73,7 @@ Check linux/amd64, linux/arm64, SBOM and provenance. Verify an anonymous
 pull before announcing the image. On first publication the package owner
 may need to enable public visibility in GitHub Packages.
 
-After publication, check [the public changelog](https://scena.marcos.id/changelog/)
+After publication, check [the public changelog](https://scena.hypolabs.co/changelog/)
 for the new release heading and notes. Verify the Cloudflare production build
 for the release commit using the [site guide](../../../docs/misc/howto-site.md).
 When the release includes a demo, play it from the production changelog and
