@@ -33,6 +33,7 @@ function deferred() {
 }
 
 async function authenticatedShell(page: Page, origin: string) {
+  await page.context().grantPermissions(['local-network-access'], { origin })
   await page.route(url => url.origin === origin && (url.pathname === '/' || /^\/(boards|reviews)\/[a-f0-9-]+$/.test(url.pathname)), async route => {
     const response = await route.fetch()
     const body = (await response.text()).replace('name="scena-access" content="hosted"', 'name="scena-access" content="authenticated"')
