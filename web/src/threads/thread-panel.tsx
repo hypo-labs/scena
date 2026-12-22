@@ -281,10 +281,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
           <UnconfirmedLocation approximate={!!attachment.box} />
         </div>}
       </div>
-      {requestStatus ? <div className="flex min-h-6 items-start gap-2">
-        <div className="min-w-0 pt-1">{resolution}</div>
-        {requestStatus}
-      </div> : resolution}
+      {resolution}
       {manualReference && <label className="mb-2 grid gap-1 text-xs">Thread reference
         <input className="review-field min-h-11 w-full rounded-control p-2 text-sm phone:text-base touch:text-base"
           readOnly value={review.review + '/' + thread.thread} onFocus={event => event.currentTarget.select()} />
@@ -297,6 +294,7 @@ function Conversation({ thread, review, replies, canWrite, attachment, manualRef
           reply deleted={reply.deleted} actions={reply.can_delete && onDeleteMessage && <MessageActions pending={pending}
             reply container={container} onDelete={() => onDeleteMessage(reply.id)} />} />)}
       </article>
+      {requestStatus}
     </div>
     {feedback}
     {agentRequest ?? (canWrite && <ReplyComposer thread={thread.thread} composer={replies} />)}
@@ -360,8 +358,8 @@ function actorName(actor?: Actor) {
   return actor?.name || (actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer'])
 }
 
-export function ConversationMessage({ body, date, actor, reply = false, deleted = false, actions }: {
-  body: string, date?: string, actor?: Actor, reply?: boolean, deleted?: boolean, actions?: ReactNode,
+export function ConversationMessage({ body, date, actor, reply = false, deleted = false, actions, hideReviewerRole = false }: {
+  body: string, date?: string, actor?: Actor, reply?: boolean, deleted?: boolean, actions?: ReactNode, hideReviewerRole?: boolean,
 }) {
   const timestamp = date ? new Date(date) : undefined
   const role = actor?.invite_id ? 'Guest' : actorRoles[actor?.role ?? 'reviewer']
@@ -377,7 +375,7 @@ export function ConversationMessage({ body, date, actor, reply = false, deleted 
       <header className="flex flex-wrap items-baseline justify-between gap-x-2 py-0.5">
         <div className="flex flex-wrap items-baseline gap-x-1.5">
           <strong className="text-[.875rem]">{name}</strong>
-          {actor?.name && !agent && <span className="text-xs text-muted">{role}</span>}
+          {actor?.name && !agent && !(hideReviewerRole && role === 'Reviewer') && <span className="text-xs text-muted">{role}</span>}
         </div>
         {timestamp && Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-xs whitespace-nowrap text-muted">
           {displayDate.format(timestamp)}

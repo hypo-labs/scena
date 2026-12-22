@@ -127,7 +127,7 @@ test('queues explicit diagram and wireframe requests and opens the returned HTML
     const send = page.getByRole('button', { name: 'Post and send' })
     expect((await (await request.get(api + '/requests')).json()).requests).toHaveLength(0)
     await send.click()
-    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
     const { requests: [diagramRequest] } = await (await request.get(api + '/requests')).json()
     expect(diagramRequest).toMatchObject({ region: expect.any(Object) })
     const progress = (id: string, value: string) => request.post(api + '/requests/' + id + '/progress', { data: JSON.stringify(value), headers: { 'Content-Type': 'application/json' } })
@@ -143,7 +143,7 @@ test('queues explicit diagram and wireframe requests and opens the returned HTML
     await expect(comment).toHaveValue(/Create an interactive HTML artifact/)
     await comment.fill('Create an interactive sign-in button.')
     await send.click()
-    await expect(page.getByText('Request queued', { exact: true })).toBeVisible()
+    await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
     const readWireframe = async () => ((await (await request.get(api + '/requests')).json()).requests as { id: string, selection?: string[] }[]).find(item => item.id !== diagramRequest.id)
     await expect.poll(readWireframe).toMatchObject({ selection: ['signin'] })
     const wireframeRequest = (await readWireframe())!
