@@ -94,6 +94,69 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
   }
 })
 
+test('keeps distant catalog entries keyboard accessible and checks open menus against each poll', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const boards = Array.from({ length: 300 }, (_, index) => ({
+      id: 'item-' + index, title: 'Canvas ' + index, version: board.version,
+      updated_at: '2026-01-01T00:00:00Z', can_delete: true,
+    }))
+    await page.route('**/api/boards', route => route.fulfill({ json: boards }))
+    await page.route('**/api/boards/*', route => route.fulfill({ json: board }))
+    await page.goto(origin)
+    const titles = page.locator('.catalog-title')
+    await expect(titles).toHaveCount(300)
+    await expect(titles.last()).toHaveText('Canvas 299')
+    await expect(titles.last()).not.toBeInViewport()
+    await titles.last().focus()
+    await page.keyboard.press('Tab')
+    const trigger = page.getByRole('button', { name: 'Options for Canvas 299' })
+    await expect(trigger).toBeFocused()
+    await page.keyboard.press('Enter')
+    const rename = page.getByRole('menuitem', { name: 'Rename' })
+    await expect(rename).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+
+    await page.keyboard.press('ArrowDown')
+    await expect(rename).toBeVisible()
+    boards[299]!.can_delete = false
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(rename).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: 'Delete canvas' })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: 'Open canvas' })).toBeVisible()
+    boards.pop()
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(titles).toHaveCount(299)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Options for Canvas 298' }).click()
+    await expect(rename).toBeVisible()
+  })
+})
+
+test('refreshes relative times and discussion links when the artifact revision stays the same', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const updated = '2026-01-01T00:00:00Z'
+    await page.clock.install({ time: new Date(updated) })
+    const item = {
+      review: 'example', revision: 'fixed', version: 1, title: 'Proposal', updated_at: updated,
+      latest_message: 'Please check', open_threads: 1, total_threads: 1,
+    }
+    await page.route('**/api/reviews', route => route.fulfill({ json: [item] }))
+    await page.goto(origin)
+    await page.getByRole('button', { name: /^Reviews/ }).click()
+    const link = page.getByRole('link', { name: 'Proposal', exact: true })
+    await expect(link).toHaveAttribute('href', '/reviews/example?threads=open')
+    await expect(page.locator('.catalog-work time')).toHaveText('Just now')
+    await page.clock.fastForward(60_000)
+    await expect(page.locator('.catalog-work time')).toHaveText('1 min ago')
+    item.open_threads = 0
+    item.latest_message = 'Looks good'
+    await page.clock.fastForward(5000)
+    await expect(link).toHaveAttribute('href', '/reviews/example?threads=resolved')
+    await expect(page.locator('.catalog-summary')).toHaveText('Looks good')
+  })
+})
+
 test('waits for canvases and preserves the filtered list through temporary failures', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     await page.clock.install()

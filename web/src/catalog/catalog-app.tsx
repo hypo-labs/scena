@@ -5,7 +5,8 @@ import { isRecord } from '../preview/preview-protocol'
 import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
 import { hostedWrite } from '../access/hosted-api'
 import { homeHeaders, resourceHeaders } from '../local-access'
-import { ArtifactItem } from './artifact-item'
+import { ArtifactItem, formatTime } from './artifact-item'
+import { CatalogMenu, catalogKey } from './catalog-menu'
 import { ReviewButton } from '../ui/review-controls'
 import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
 import { CatalogHeader } from '../ui/review-theme'
@@ -320,11 +321,13 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             {[0, 1, 2].map(index => <div className="catalog-skeleton" key={index}><span /></div>)}
           </div>}
         </>}
-        {shown.length > 0 && <ul className="catalog-grid m-0 grid list-none px-0" data-catalog={view}>
-          {shown.map(item => 'id' in item
-            ? <CanvasItem key={'board-' + item.id} board={local ? { ...item, can_delete: !!resourceHeaders('canvas', item.id).Authorization } : item} onDelete={setDeleting} onRename={setRenaming} />
-            : <ArtifactItem key={item.review} item={local ? { ...item, can_delete: !!resourceHeaders('artifact', item.review).Authorization } : item} view={view} onDelete={setDeleting} onRename={setRenaming} />)}
-        </ul>}
+        {shown.length > 0 && <CatalogMenu items={shown} local={local} onDelete={setDeleting} onRename={setRenaming}>
+          <ul className="catalog-grid m-0 grid list-none px-0" data-catalog={view}>
+            {shown.map(item => 'id' in item
+              ? <CanvasItem key={catalogKey(item)} board={item} time={formatTime(item.updated_at)} />
+              : <ArtifactItem key={catalogKey(item)} item={item} view={view} time={formatTime(item.updated_at)} />)}
+          </ul>
+        </CatalogMenu>}
         {complete && !shown.length && <section className="catalog-empty">
           {query.trim() || !conversations && kind !== 'All types' || conversations && openOnly ? <>
             <Search aria-hidden size={24} strokeWidth={1.5} />
