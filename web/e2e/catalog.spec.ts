@@ -343,3 +343,20 @@ test('remembers the authenticated destination and imports with CSRF protection',
     await expect(page.getByRole('button', { name: 'Import HTML' })).toBeDisabled()
   })
 })
+
+test('clips canvas thumbnail images to their crop and frame', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.route(origin + '/api/boards/' + board.id, route => route.fulfill({ json: {
+      ...board, objects: [
+        { id: 'paper', kind: 'frame', x: 0, y: 0, w: 200, h: 200 },
+        { id: 'photo', kind: 'image', frame: 'paper', x: 120, y: 80, w: 100, h: 100,
+          image: 'a'.repeat(64), crop: { x: .25, y: 0, w: .5, h: 1 } },
+      ],
+    } }))
+    await page.goto(origin)
+    const image = page.locator('.canvas-map g[clip-path] svg[overflow="hidden"] image')
+    await expect(image).toHaveAttribute('x', '-50')
+    await expect(image).toHaveAttribute('width', '200')
+    await expect(page.locator('.canvas-map clipPath rect')).toHaveAttribute('width', '200')
+  })
+})
