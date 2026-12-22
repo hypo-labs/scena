@@ -34,6 +34,25 @@ Install the optional [operator skill](howto-self-host.md) separately with
 `npx skills add hypo-labs/scena --skill scena-self-host`. The release archive
 includes it under `skills/scena-self-host`. The installer leaves it alone.
 
+## Open Scena
+
+Run `scena` to open Home in your browser and find your local work. Run
+`scena new "Product review"` to create and open a canvas. With no name, the
+canvas is called **Untitled canvas**.
+
+Both commands use the local profile. If `SCENA_REMOTE` or `SCENA_BOARD_LINK`
+is set, run `scena home --local` or `scena new --local` to choose the local
+profile explicitly. For scripts, use `scena home --no-browser --json` or
+`scena new --no-browser --json`. Open the returned private `launcher_url`
+on the same computer.
+
+To add Scena to your desktop application menu, run `scena shortcut` after
+installing the binary. The shortcut invokes the installed CLI and opens Home.
+On Linux it installs `scena.desktop` in `$XDG_DATA_HOME/applications`
+(default `~/.local/share/applications`). On macOS it creates
+`~/Applications/Scena Home.app`. The shortcut is optional. Run the command
+again if you move the binary, or delete the shortcut to remove it.
+
 ## Open your first review
 
 After you load the Scena skill, ask your coding agent to open a sample review.

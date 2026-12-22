@@ -427,14 +427,14 @@ impl Client {
         profile: &Path,
         title: &str,
         organization: Option<Uuid>,
-    ) -> Result<Value> {
+    ) -> Result<(Value, Option<PathBuf>)> {
         let mut input = json!({"title": title});
         if let Some(organization) = organization {
             input["organization_id"] = json!(organization);
         }
         let mut board = self.post("/api/boards", input).await?;
-        self.browser_link(profile, board_id(&board)?, &mut board, None)?;
-        Ok(board)
+        let launcher = self.browser_link(profile, board_id(&board)?, &mut board, None)?;
+        Ok((board, launcher))
     }
 
     async fn edit(
@@ -710,7 +710,7 @@ impl BoardCommand {
             Self::Create {
                 title,
                 organization,
-            } => client.create(profile, &title, organization).await?,
+            } => client.create(profile, &title, organization).await?.0,
             Self::List => match &client {
                 Client::Peer(peer) => {
                     let board = client.read(peer.board).await?;
@@ -1004,7 +1004,13 @@ impl BoardCommand {
     }
 }
 
-fn open_browser(url: &OsStr) {
+pub(crate) async fn create_local_canvas(profile: &Path, title: &str) -> Result<(Value, PathBuf)> {
+    let client = Client::new(profile, None).await?;
+    let (board, launcher) = client.create(profile, title, None).await?;
+    Ok((board, launcher.context("missing local board launcher")?))
+}
+
+pub(crate) fn open_browser(url: &OsStr) {
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else {

@@ -110,31 +110,40 @@ impl Owner {
     }
     // The desktop receives only the path of this private, atomically replaced file.
     pub fn publish_handoff(&self, directory: &Path, review: &str) -> Result<PathBuf> {
-        self.publish_launcher(directory, Uuid::parse_str(review)?, false)
+        let review = Uuid::parse_str(review)?;
+        self.publish_launcher(
+            directory,
+            &format!("/reviews/{review}"),
+            &format!("open --review {review}"),
+            &format!("{review}.html"),
+            &review.to_string(),
+        )
     }
 
     pub fn publish_board_handoff(&self, directory: &Path, board: Uuid) -> Result<PathBuf> {
-        self.publish_launcher(directory, board, true)
+        self.publish_launcher(
+            directory,
+            &format!("/boards/{board}"),
+            &format!("board open {board}"),
+            &format!("board-{board}.html"),
+            &format!("board-author/{board}"),
+        )
     }
 
-    fn publish_launcher(&self, directory: &Path, id: Uuid, board: bool) -> Result<PathBuf> {
+    pub fn publish_home_handoff(&self, directory: &Path) -> Result<PathBuf> {
+        self.publish_launcher(directory, "/", "home --local", "home.html", "home")
+    }
+
+    fn publish_launcher(
+        &self,
+        directory: &Path,
+        route: &str,
+        command: &str,
+        file: &str,
+        scope: &str,
+    ) -> Result<PathBuf> {
         let host = self.host();
-        let (route, command, file, scope) = if board {
-            (
-                "boards",
-                "board open",
-                format!("board-{id}.html"),
-                format!("board-author/{id}"),
-            )
-        } else {
-            (
-                "reviews",
-                "open --review",
-                format!("{id}.html"),
-                id.to_string(),
-            )
-        };
-        let authority = self.review_authority(&scope);
+        let authority = self.review_authority(scope);
         let mut tmp = tempfile::NamedTempFile::new_in(directory)?;
         let nonce = Uuid::new_v4().to_string();
         let proof = self.proof(&nonce);
@@ -143,7 +152,7 @@ impl Owner {
             tmp,
             r#"<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Open Scena review</title>
+<title>Open Scena</title>
 <style>
 body {{ margin:0; min-height:100dvh; display:grid; place-content:center; color:#382820; background:#faf9f6; text-align:center; font:1rem/1.5 system-ui,sans-serif }}
 main {{ max-width:40ch; padding:24px; overflow-wrap:anywhere }}
@@ -154,13 +163,13 @@ h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
 @media(prefers-color-scheme:dark) {{ body {{ color:#f5ebe2; background:#211e1b }} }}
 </style>
 <main>{symbol}<h1 id="status">Connecting to Scena…</h1>
-<p hidden id="recovery">Run <code>scena {command} {id} --no-browser</code> and open the printed link.</p></main>
+<p hidden id="recovery">Run <code>scena {command} --no-browser</code> and open the printed link.</p></main>
 <script>
 (async () => {{
   try {{
     const response = await fetch("http://{host}/owner/identity/{nonce}", {{ credentials:"omit", signal:AbortSignal.timeout(4000) }});
     if (!response.ok || await response.text() !== "{proof}") throw Error();
-    location.replace("http://{host}/{route}/{id}#{authority}");
+    location.replace("http://{host}{route}#{authority}");
   }} catch {{
     document.getElementById("status").textContent = "Scena could not reconnect.";
     document.getElementById("recovery").hidden = false;
