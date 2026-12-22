@@ -89,6 +89,8 @@ impl Snapshot {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Create {
     title: String,
+    #[serde(default)]
+    automatic_title: bool,
     organization_id: Option<String>,
     background: Option<String>,
     #[serde(default)]
@@ -755,6 +757,62 @@ pub(crate) async fn prune_images(conn: &mut AnyConnection, board: &str) -> Resul
     ).bind(board).execute(conn).await?.rows_affected())
 }
 
+pub(crate) async fn rename(
+    conn: &mut AnyConnection,
+    principal: Option<&Principal>,
+    resource: deletion::Resource,
+    id: &str,
+    title: &str,
+    local: bool,
+) -> Result<()> {
+    use deletion::Resource;
+    let title = title.trim();
+    if title.is_empty()
+        || title.chars().any(char::is_control)
+        || match resource {
+            Resource::Board => title.len() > 200,
+            Resource::Review => title.chars().count() > 160,
+        }
+    {
+        return Err(StoreError::Invalid);
+    }
+    let query = match resource {
+        Resource::Board => {
+            let rights = authorize(conn, principal, id).await?;
+            if let Some(p) = principal {
+                if !rights.manage {
+                    return Err(StoreError::Forbidden);
+                }
+                access::audit(conn, p, id, "board_rename", id).await?;
+            }
+            "UPDATE boards SET title=$1,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=$2"
+        }
+        Resource::Review => {
+            if let Some(p) = principal {
+                access::authorize(conn, p, id, access::Action::Manage).await?;
+                access::audit(conn, p, id, "review_rename", id).await?;
+            }
+            // Local file refreshes must preserve a title explicitly chosen in the catalog.
+            if local {
+                "UPDATE registrations SET title=$1,manual_title=1,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=$2"
+            } else {
+                "UPDATE registrations SET title=$1,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE review=$2"
+            }
+        }
+    };
+    if sqlx::query(query)
+        .bind(title)
+        .bind(id)
+        .execute(conn)
+        .await?
+        .rows_affected()
+        == 0
+    {
+        return Err(StoreError::NotFound);
+    }
+    Ok(())
+}
+
 pub(crate) async fn create(
     conn: &mut AnyConnection,
     principal: Option<&Principal>,
@@ -778,6 +836,32 @@ pub(crate) async fn create(
         }
         None if input.organization_id.is_some() => return Err(StoreError::Invalid),
         None => None,
+    };
+    // Allocate names under the existing serialized write transaction. Only
+    // consider boards the creator can see, including direct grants.
+    let generated;
+    let title = if input.automatic_title {
+        if title != "Untitled canvas" {
+            return Err(StoreError::Invalid);
+        }
+        let taken: HashSet<String> = list(conn, principal)
+            .await?
+            .into_iter()
+            .map(|b| b.title)
+            .collect();
+        generated = (1..)
+            .map(|n| {
+                if n == 1 {
+                    title.to_owned()
+                } else {
+                    format!("{title} {n}")
+                }
+            })
+            .find(|name| !taken.contains(name))
+            .expect("finite catalog");
+        generated.as_str()
+    } else {
+        title
     };
     let board = Uuid::new_v4().to_string();
     let mut summary: Summary = sqlx::query_as(

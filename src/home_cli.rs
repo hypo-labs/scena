@@ -63,10 +63,14 @@ pub(crate) async fn open(profile: &Path, options: BrowserOptions) -> Result<()> 
     options.finish(&launcher, &output, "Scena Home")
 }
 
-pub(crate) async fn new_canvas(profile: &Path, name: &str, options: BrowserOptions) -> Result<()> {
+pub(crate) async fn new_canvas(
+    profile: &Path,
+    name: Option<&str>,
+    options: BrowserOptions,
+) -> Result<()> {
     let (mut output, launcher) = board_cli::create_local_canvas(profile, name).await?;
     output["schema_version"] = json!(1);
-    let title = output["title"].as_str().unwrap_or(name);
+    let title = output["title"].as_str().unwrap_or("Untitled canvas");
     let label = format!("Canvas {}", terminal::visible(title));
     options.finish(&launcher, &output, &label)
 }

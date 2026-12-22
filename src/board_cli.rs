@@ -425,10 +425,13 @@ impl Client {
     async fn create(
         &self,
         profile: &Path,
-        title: &str,
+        title: Option<&str>,
         organization: Option<Uuid>,
     ) -> Result<(Value, Option<PathBuf>)> {
-        let mut input = json!({"title": title});
+        let mut input = match title {
+            Some(title) => json!({"title": title}),
+            None => json!({"title":"Untitled canvas", "automatic_title":true}),
+        };
         if let Some(organization) = organization {
             input["organization_id"] = json!(organization);
         }
@@ -710,7 +713,7 @@ impl BoardCommand {
             Self::Create {
                 title,
                 organization,
-            } => client.create(profile, &title, organization).await?.0,
+            } => client.create(profile, Some(&title), organization).await?.0,
             Self::List => match &client {
                 Client::Peer(peer) => {
                     let board = client.read(peer.board).await?;
@@ -1004,7 +1007,10 @@ impl BoardCommand {
     }
 }
 
-pub(crate) async fn create_local_canvas(profile: &Path, title: &str) -> Result<(Value, PathBuf)> {
+pub(crate) async fn create_local_canvas(
+    profile: &Path,
+    title: Option<&str>,
+) -> Result<(Value, PathBuf)> {
     let client = Client::new(profile, None).await?;
     let (board, launcher) = client.create(profile, title, None).await?;
     Ok((board, launcher.context("missing local board launcher")?))

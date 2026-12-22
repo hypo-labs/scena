@@ -53,8 +53,7 @@ enum Operation {
     Home(home_cli::BrowserOptions),
     /// Create and open an empty local canvas.
     New {
-        #[arg(default_value = "Untitled canvas")]
-        name: String,
+        name: Option<String>,
         #[command(flatten)]
         options: home_cli::BrowserOptions,
     },
@@ -650,7 +649,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         | Operation::Connect { .. }
         | Operation::Shortcut => unreachable!(),
         Operation::Home(options) => home_cli::open(&profile, options).await?,
-        Operation::New { name, options } => home_cli::new_canvas(&profile, &name, options).await?,
+        Operation::New { name, options } => {
+            home_cli::new_canvas(&profile, name.as_deref(), options).await?
+        }
         Operation::Auth { command } => {
             let remote = require_remote(remote_arg, &profile)?;
             let auth = hosted_cli::AuthRemote::new(remote.base_url())?;

@@ -93,7 +93,7 @@ components:
 
 ## Overview
 
-The catalog has a 44 px header with the Scena symbol. The artifact fills the viewport. The reviewer can open a thread or write a comment in a panel at the lower right. A narrow viewport uses a bottom drawer.
+The catalog has a 58 px header with the Scena symbol and destination. Below 681 px, use a 54 px header. The artifact fills the viewport. The reviewer can open a thread or write a comment in a panel at the lower right. A narrow viewport uses a bottom drawer.
 
 See the [brandbook](docs/brand/readme.md) for logo use and the [review interface](docs/product/review-ui.md) for behavior.
 
@@ -113,7 +113,7 @@ Use Instrument Sans for 18 px desktop panel headings, 14 px controls, 15 px conv
 
 ## Layout
 
-Use a 26 × 22 px symbol in the catalog header. Align the search field with the center of the catalog heading. On narrow screens, put it below the heading. Gallery previews show the actual HTML at a 13:8 aspect ratio.
+Use a 26 × 22 px symbol in the catalog header. Pair the destination with an 18 px monitor, server or people icon. Only show a chevron when the user can change organizations. Align the search field with the center of the catalog heading. On narrow screens, put it below the heading. Gallery previews show the actual HTML at a 13:8 aspect ratio.
 
 Center sign-in and administrator forms between the two ribbons. Use the full Scena logo above the heading. Keep account details visible when the administrator confirms access.
 

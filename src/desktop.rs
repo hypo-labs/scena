@@ -56,8 +56,25 @@ fn install_for(executable: &Path) -> Result<PathBuf> {
     let directory = data_dir.join("applications");
     fs::create_dir_all(&directory)?;
     let path = directory.join("scena.desktop");
+    const MARKER: &str = "X-Scena-Launcher=true";
+    if path.exists() {
+        anyhow::ensure!(
+            fs::read_to_string(&path)?
+                .lines()
+                .any(|line| line == MARKER),
+            "refusing to replace an unrelated launcher at {}",
+            path.display()
+        );
+    }
+    let icons = data_dir.join("icons/hicolor/scalable/apps");
+    fs::create_dir_all(&icons)?;
+    write_file(
+        &icons.join("scena.svg"),
+        include_str!("../web/src/assets/scena-symbol-light.svg"),
+        0o644,
+    )?;
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=Scena\nExec=\"{escaped}\" home --local\nTerminal=false\nCategories=Graphics;\n"
+        "[Desktop Entry]\nType=Application\nName=Scena\n{MARKER}\nIcon=scena\nExec=\"{escaped}\" home --local\nTerminal=false\nCategories=Graphics;\n"
     );
     write_file(&path, &entry, 0o644)?;
     Ok(path)

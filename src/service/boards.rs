@@ -103,6 +103,8 @@ fn router<S: Clone + Send + Sync + 'static>(mode: Mode) -> Router<S> {
                 .layer(DefaultBodyLimit::max(db::MAX_MUTATION_BYTES)),
         )
         .route("/api/boards/{id}/cover", get(cover))
+        .route("/api/boards/{id}/rename", post(rename_board))
+        .route("/api/reviews/{id}/rename", post(rename_review))
         .route("/api/boards/{id}/delete", post(delete_board))
         .route("/api/reviews/{id}/delete", post(delete_review))
         .route("/api/boards/{id}/events", get(events))
@@ -418,6 +420,110 @@ async fn mutate(
     Ok(response)
 }
 
+fn require_management_origin(
+    app: &BoardServer,
+    client: &BoardClient,
+    headers: &HeaderMap,
+) -> Result<()> {
+    if client.1.is_some() {
+        return Err(StoreError::Forbidden.into());
+    }
+    // Local catalog users have access through the private listener. Require
+    // the browser's exact Origin, as for authenticated management writes.
+    let origin = match &app.mode {
+        Mode::Local(owner) => Some(owner.owner.origin()),
+        Mode::Trusted(host) => Some(host.app_origin.clone()),
+        Mode::Authenticated(_) => None,
+    };
+    if let Some(origin) = origin {
+        let mut origins = headers.get_all(axum::http::header::ORIGIN).iter();
+        if !origins
+            .next()
+            .is_some_and(|value| value.as_bytes() == origin.as_bytes())
+            || origins.next().is_some()
+        {
+            return Err(StoreError::Forbidden.into());
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rename {
+    title: String,
+}
+
+async fn rename_board(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(input): Json<Rename>,
+) -> Result<StatusCode> {
+    rename(
+        &app,
+        client,
+        &headers,
+        db::deletion::Resource::Board,
+        &id,
+        input,
+    )
+    .await
+}
+
+async fn rename_review(
+    State(app): State<Arc<BoardServer>>,
+    client: BoardClient,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Json(input): Json<Rename>,
+) -> Result<StatusCode> {
+    rename(
+        &app,
+        client,
+        &headers,
+        db::deletion::Resource::Review,
+        &id,
+        input,
+    )
+    .await
+}
+
+async fn rename(
+    app: &BoardServer,
+    client: BoardClient,
+    headers: &HeaderMap,
+    resource: db::deletion::Resource,
+    id: &str,
+    input: Rename,
+) -> Result<StatusCode> {
+    use db::deletion::Resource;
+    require_management_origin(app, &client, headers)?;
+    let mut tx = client.write(app).await?;
+    db::rename(
+        &mut tx,
+        client.0.as_ref(),
+        resource,
+        id,
+        &input.title,
+        matches!(app.mode, Mode::Local(_)),
+    )
+    .await?;
+    tx.commit().await.map_err(StoreError::from)?;
+    match resource {
+        Resource::Board => app.notify(id),
+        Resource::Review => match &app.mode {
+            Mode::Local(owner) => {
+                let _ = owner.updates.send(id.to_owned());
+            }
+            Mode::Trusted(host) => host.notify_review(id),
+            Mode::Authenticated(_) => {}
+        },
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn delete_board(
     State(app): State<Arc<BoardServer>>,
     client: BoardClient,
@@ -443,25 +549,8 @@ async fn delete_resource(
     resource: db::deletion::Resource,
     id: String,
 ) -> Response {
-    if client.1.is_some() {
-        return StoreError::Forbidden.into_response();
-    }
-    // Local catalog users have access through the private listener. Require
-    // the browser's exact Origin, as for authenticated management writes.
-    let origin = match &app.mode {
-        Mode::Local(owner) => Some(owner.owner.origin()),
-        Mode::Trusted(host) => Some(host.app_origin.clone()),
-        Mode::Authenticated(_) => None,
-    };
-    if let Some(origin) = origin {
-        let mut origins = headers.get_all(axum::http::header::ORIGIN).iter();
-        if !origins
-            .next()
-            .is_some_and(|value| value.as_bytes() == origin.as_bytes())
-            || origins.next().is_some()
-        {
-            return StoreError::Forbidden.into_response();
-        }
+    if let Err(error) = require_management_origin(&app, &client, headers) {
+        return error.into_response();
     }
     // Once authorized, complete the transaction and local cleanup even if the
     // HTTP request is cancelled while waiting for the database commit.

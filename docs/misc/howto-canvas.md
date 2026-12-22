@@ -4,7 +4,7 @@ Use Canvas to compare HTML artifacts side by side. You can also open one prototy
 
 ## Compare two previews
 
-1. In **Artifacts**, choose **New canvas**. Enter a name, choose the organization if prompted, then select **Create canvas**.
+1. Open Scena. If you belong to multiple organizations, choose the destination beside the logo. Select **New canvas** to start drawing immediately.
 2. Choose **Add artifact** and select an existing review. If the list is empty, open or publish an HTML file in Scena first.
 3. Add the same review again. Drag the cards side by side and resize one by dragging a corner. Press **0** to fit both on screen.
 4. Choose **Interact with preview** on one card and try a control. Choose **Exit preview** to return to the canvas.
@@ -15,7 +15,19 @@ If **Add artifact** fails to load, choose **Try again**. The picker keeps your s
 
 Use **Comment on artifact** for feedback on a specific element. That thread also appears in the standalone review. To discuss the difference between the previews, choose **Comment area** and drag across both cards. The thread stays on the canvas.
 
-To reopen the canvas, search for its title in **Artifacts** and look for the **Canvas** label.
+To name the canvas, return to **Artifacts** using the Scena symbol. Open
+the **…** menu on the new canvas, choose **Rename**, enter a title and save.
+Changing the title preserves existing links. To reopen it, search by title
+and look for the **Canvas** label.
+
+You can also start from a terminal.
+
+```sh
+scena new "Checkout flow"
+```
+
+Omit the name to let Scena pick an available **Untitled canvas** title.
+Use `scena board open BOARD_ID` to return to a specific canvas.
 
 ## Delete artifacts and canvases
 

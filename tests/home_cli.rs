@@ -140,6 +140,7 @@ fn new_creates_a_local_canvas_and_returns_the_author_launcher() {
     let profile = Profile(tempfile::tempdir().unwrap());
     for (args, expected_title) in [
         (vec!["new", "--no-browser", "--json"], "Untitled canvas"),
+        (vec!["new", "--no-browser", "--json"], "Untitled canvas 2"),
         (
             vec!["new", "Product review", "--no-browser", "--json"],
             "Product review",
@@ -167,7 +168,7 @@ fn new_creates_a_local_canvas_and_returns_the_author_launcher() {
         assert_eq!(read["objects"].as_array().unwrap().len(), 0);
     }
     let boards = read_json(profile.run(&["board", "list"]));
-    assert_eq!(boards.as_array().unwrap().len(), 2);
+    assert_eq!(boards.as_array().unwrap().len(), 3);
 }
 
 #[test]

@@ -3,6 +3,7 @@ mod board_share;
 mod boards;
 mod canvas_embed;
 mod guest;
+mod home;
 mod hosted;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
@@ -437,7 +438,8 @@ async fn recover(State(app): State<App>, Path(id): Path<String>, headers: Header
     }
     match app.sources.reconcile(&app.store, &id, true).await {
         Ok(Some(path)) => handoff(&app, &id, &path).await,
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
+        // A browser import has a stored revision but no watched file.
+        Ok(None) => handoff(&app, &id, std::path::Path::new("")).await,
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
@@ -1281,7 +1283,16 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     for (review, _) in &registrations {
         owner.publish_handoff(&directory, review)?;
     }
-    sources.restore(registrations).await;
+    // Only absolute paths are watched. Imported copies use the store's
+    // synthetic published/<id> keys and live entirely in the database.
+    sources
+        .restore(
+            registrations
+                .into_iter()
+                .filter(|(_, path)| path.is_absolute())
+                .collect(),
+        )
+        .await;
     let app = Arc::new(Service {
         owner,
         store,
@@ -1307,6 +1318,11 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         .route(
             "/boards/{id}",
             get(async || hosted::shell_html("local", "")),
+        )
+        .route("/api/home/{kind}/{id}", post(home::access))
+        .route(
+            "/api/publish",
+            post(home::import).layer(DefaultBodyLimit::max(6 * 1024 * 1024)),
         )
         .route("/api/reviews", get(list_reviews))
         .route("/api/reviews/{id}/thumbnail", get(thumbnail))

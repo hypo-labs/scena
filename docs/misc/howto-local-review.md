@@ -1,5 +1,22 @@
 # How to run a local review
 
+Run `scena` to open your local library. The desktop shortcut and CLI use the
+same background service for a given profile. Closing a tab leaves it running.
+Use `scena stop` to stop it and its temporary shares. Run `scena` again to
+open the library on the current port. Saved work persists across restarts.
+
+- Choose **New canvas** for a blank canvas.
+- Choose **Import HTML** to store a copy of a standalone file in the profile.
+  Edits to the original file do not change the copy.
+- Use `scena open ./proposal.html` to follow changes to the original file.
+
+Keep the private Home launcher to yourself. It authorizes the browser tab to
+open reviews and canvases in that profile as their author. To share one item,
+use a link for that item. A plain local URL in a fresh browser session does
+not carry Home access.
+
+## Start with an agent
+
 If you have the Scena skill, ask your agent to open a sample review. Give
 it an HTML file if you already have one. It can open the review on this
 computer, share it on your LAN or VPN, or publish to a server you run.

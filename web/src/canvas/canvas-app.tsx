@@ -1104,7 +1104,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   }
   const status = sync.access || (sync.pendingDrawing && sync.drawingStorageFailed ? 'Drawing edits could not be stored for reload. Keep this tab open.' : '') ||
     (!sync.online ? sync.pendingDrawing ? 'Offline · drawing edits waiting to sync' : 'Reconnecting…' : '') || sync.notice || clipboardNotice ||
-    (navigation.waiting ? 'Saving before opening canvas…' : sync.pending ? 'Saving…' : local && board && !localAuthor ? authorNotice : '')
+    (navigation.waiting ? 'Saving before opening canvas…' : sync.pending ? 'Saving…' : local && !localAuthor && board?.objects.some(object => object.kind === 'artifact') ? authorNotice : '')
   const agentReceipts = useAgentReceipts(board, !capture && (
     threads && inboxFilters.agentsOnly || !!openThread || !!openReview
   ), agentStatus)
