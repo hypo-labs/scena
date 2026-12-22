@@ -193,10 +193,6 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const reactionTimer = useRef(0)
   const fitsOnLoad = useRef(!!visit.view)
   const sourceMap = useMemo(() => new Map(source.map(object => [object.id, object])), [source])
-  useEffect(() => {
-    setReviewSnapshots(previous => retainPreviewState(previous, sourceMap))
-    setArtifactStatuses(previous => retainPreviewState(previous, sourceMap))
-  }, [sourceMap])
   const focused = focus && focus === openPreview && sourceMap.has(focus)
   const selected = selection.filter(id => sourceMap.has(id))
   const collaborators = board ? sync.participants : []
@@ -445,6 +441,13 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   })
   // Camera and presence changes leave world geometry untouched.
   const { objectDraft } = gestures
+  const hasObjectDraft = objectDraft.length > 0
+  useEffect(() => {
+    // An Alt-drag copy can report readiness before it enters the board.
+    if (hasObjectDraft) return
+    setReviewSnapshots(previous => retainPreviewState(previous, sourceMap))
+    setArtifactStatuses(previous => retainPreviewState(previous, sourceMap))
+  }, [hasObjectDraft, sourceMap])
   const overrides = useMemo(() => new Map(objectDraft.map(object => [object.id, object])), [objectDraft])
   const objects = useMemo(() => {
     if (!overrides.size && !editing?.h) return source
