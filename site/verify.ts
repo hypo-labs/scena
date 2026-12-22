@@ -75,6 +75,16 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  await page.goto("/docs/start/");
+  assert.equal(
+    await page.getByRole("link", { name: "create a guest invite" }).getAttribute("href"),
+    "/docs/sharing/#invite-a-guest",
+  );
+  await page.goto("/docs/canvas/");
+  assert.equal(
+    await page.getByRole("link", { name: "browser link fields" }).getAttribute("href"),
+    "/docs/delivery/#browser-link-fields",
+  );
   await page.goto("/changelog/");
   for (const video of await page.locator("article video").all()) {
     const sources = await video.locator("source").all();

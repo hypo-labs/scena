@@ -8,7 +8,7 @@ Keep the working HTML in your project. Scena runs the review on your machine and
 scena open ./index.html
 ```
 
-Try a control in the browser, then save a change in your editor. Scena refreshes the preview in place. Use **Comment** to mark the part you want to change.
+Try a control in the browser, then save a change in your editor. Scena refreshes the preview in place. Use **Pick element** to mark a control, or select text and choose **Comment**.
 
 <!-- loop -->
 
@@ -20,12 +20,15 @@ You can use a self-contained artifact offline. Your coding agent may still need 
 
 ## Continue a review
 
+Open the original file again from the same profile. Scena reuses its review.
+
 ```sh
-scena list
-scena open --review REVIEW_ID
+scena open ./index.html
 ```
 
-Replace `REVIEW_ID` with the ID from the list. Use the same profile you started with. If you set `SCENA_REMOTE` for a hosted instance, run `unset SCENA_REMOTE` before working locally.
+If you saved the review ID, you can run `scena open --review REVIEW_ID` instead.
+If you set `SCENA_REMOTE` for a hosted instance, run `unset SCENA_REMOTE`
+before working with local threads.
 
 ## Invite someone
 
@@ -33,4 +36,4 @@ Replace `REVIEW_ID` with the ID from the list. Use the same profile you started 
 
 ## Run without a desktop
 
-Use `scena open ./index.html --no-browser` to print the review information without launching a browser. The HTTP review link opens a read-only view. Keep the private launcher on the owner's machine. For another device, use [the sharing guide](/docs/sharing/).
+Use `scena open ./index.html --no-browser` to print the review information without launching a browser. Open the private launcher on the owner's machine. The plain local HTTP link permits reading and resolving threads. Use the launcher to post comments and replies. For another device, use [the sharing guide](/docs/sharing/).

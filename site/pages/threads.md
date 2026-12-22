@@ -24,7 +24,7 @@ scena threads comment "$review_id" --anchor rollback-plan --body "Who owns the r
 scena threads reply "$thread_ref" --body "I added the owner to the rollback plan."
 ```
 
-The CLI attributes these messages to **Agent**. Reuse the same UUID with `--attempt` if you retry the same post. Replying to a resolved thread keeps it resolved. Use **Reopen** in the browser to change its status.
+Local and trusted-network reviews attribute these messages to **Agent**. Authenticated reviews use the account name, such as **Marcos’s agent**. Reuse the same UUID with `--attempt` if you retry the same post. Replying to a resolved thread keeps it resolved. Use **Reopen** in the browser to change its status.
 
 ## Acknowledge queued feedback
 
@@ -34,4 +34,4 @@ A comment sent to an agent stays queued until the consumer handles and acknowled
 scena threads ack "$thread_ref"
 ```
 
-Acknowledging advances delivery. The browser's **Resolve** control manages the thread lifecycle. See [agent delivery](/docs/agents/) for monitoring and dispatch. For hosted threads, use `--remote` or `SCENA_REMOTE` when you read or post.
+Acknowledging advances delivery. The browser's **Resolve** control manages the thread lifecycle. See [agent delivery](/docs/delivery/) for monitoring and dispatch. For hosted threads, use `--remote` or `SCENA_REMOTE` when you read or post.

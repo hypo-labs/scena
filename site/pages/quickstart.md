@@ -9,27 +9,14 @@ to open a sample Scena review, or give it a path to your own HTML file. Tell
 it if someone else needs to open the review.
 
 To choose in a terminal, run the wizard. It opens the built-in sample unless
-you pass an HTML path.
+you pass an HTML path. Unset `SCENA_REMOTE` first if you have set a default server.
 
 ```sh
 scena start
 ```
 
-| Where should the review open? | What keeps it available? | Who can use it? |
-| --- | --- | --- |
-| This computer | Your computer and Scena | You |
-| LAN or VPN link | Your computer and Scena | Devices that can reach the link. Only use author links on your own devices. |
-| [Temporary guest](/docs/sharing/) | Your computer and a Quick Tunnel | An invited guest until the invite expires or you revoke it. Ask your agent or use `scena share`. |
-| [Private-IP server](/docs/self-hosting/) | The Scena server and its volume | Anyone who can connect has full access. |
-| [Authenticated server](/docs/deploy/) | The Scena server and its volume | Users who sign in and have access. The proxy can run on a private or public network. |
-
-Choose **New server** to set up hosting or **Existing server** to use an app
-URL you already have. If you configure sign-in on a new server, finish the
-administrator bootstrap and then run `scena start --remote APP_URL`.
-
-For a link to one review, choose **Tailscale** or **Private LAN or VPN**.
-Keep author links private. To host a catalog, Compose can start the server.
-Portainer and Fly.io generate files for you to deploy on those platforms.
+Choose **This computer** for your first review. See [Choose a review setup](/docs/start/)
+for sharing and hosting options.
 
 ## Leave a comment
 
@@ -38,8 +25,9 @@ A read-only link does not allow comments. Guests need a named invitation.
 On a server with sign-in, ask for comment access if needed.
 
 1. Expand the bottom toolbar if needed.
-2. Choose **Comment**, select a heading or control, then write a comment and choose **Post comment**.
-3. Open the thread menu and choose **Copy reference**.
+2. Choose **Pick element**, then select a heading or control. You can also select text and choose **Comment**.
+3. Write a comment and choose **Post comment**.
+4. Open the thread menu and choose **Copy reference**.
 
 ## Revise the file
 

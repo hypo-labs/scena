@@ -91,9 +91,11 @@
     </div>
   </dl>
   <p>
-    Keep one Scena process running. Mount a persistent volume at
-    <code>/data</code> for the SQLite database. It holds revisions, accounts and
-    threads. Keep a backup on another machine.
+    Keep one Scena process running with durable storage. The default SQLite
+    database uses a volume at <code>/data</code>. PostgreSQL also works.
+    The database holds review state, accounts and threads. New HTML and PNGs
+    can live in the database, on a persistent filesystem or in S3-compatible
+    storage. Keep backups on another machine.
   </p>
 </section>
 
@@ -144,7 +146,7 @@
     </li>
   </ol>
   <p class="fine">
-    Try these controls in your browser. For a deployment, use Scena v0.6.0
-    or later and follow <span id="guide-address">scena.hypolabs.co/docs/deploy/</span>.
+    Try these controls in your browser. For a deployment, use the current
+    Scena release and follow <span id="guide-address">scena.hypolabs.co/docs/deploy/</span>.
   </p>
 </section>

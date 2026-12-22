@@ -17,7 +17,7 @@ for (const control of [laptop, server]) {
     const [title, detail] = !on(server)
       ? [
           "The link needs the server.",
-          "Your teammate can’t open the review or post comments. Start Scena again with the same volume to bring back the review and its discussion.",
+          "Your teammate can’t open the review or post comments. Start Scena again with the same database and artifact storage to bring back the review and its discussion.",
         ]
       : !on(laptop)
         ? [

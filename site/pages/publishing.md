@@ -4,16 +4,37 @@ Publish portable HTML to a Scena server when reviewers need access while your ma
 
 ## Publish a new review
 
-These commands target a [trusted-network instance](/docs/self-hosting/). If your server requires sign-in, follow [Sign in and publish](/docs/authentication/#sign-in-and-publish) to choose an organization.
-
 Set the app URL in your shell or pass `--remote` on an individual command.
+For a [trusted-network instance](/docs/self-hosting/), publish directly.
 
 ```sh
 export SCENA_REMOTE=http://192.168.1.20:8787
 scena publish ./proposal.html --title "Rollout proposal"
 ```
 
-Replace the example URL with your instance URL. Save the printed review ID and open the printed review URL. People who can reach the instance can find the review in its catalog. See [authentication](/docs/authentication/) for the current access model.
+For an [authenticated instance](/docs/authentication/), sign in and choose an
+organization where you can publish.
+
+```sh
+export SCENA_REMOTE=https://reviews.example.org
+scena auth login
+scena auth status
+scena org list
+```
+
+Set `ORG_ID` to the organization's ID, then publish.
+
+```sh
+scena publish ./proposal.html --organization "$ORG_ID"
+```
+
+For a new team, an administrator can run
+`scena hosted first-review --create-organization Product` to create an
+organization and publish the sample.
+
+Replace the example URLs with your instance URL. Save the printed review ID
+and open the review URL with the intended account. See [authentication](/docs/authentication/)
+for the access model.
 
 ## Publish another revision
 
