@@ -84,7 +84,7 @@ choices.forEach((choice) => {
     find("#authenticated-steps").hidden = privateIp;
     find("#private-steps").hidden = !privateIp;
     const path = "/docs/" + slug + "/";
-    find("#guide-address").textContent = "scena.marcos.id" + path;
+    find("#guide-address").textContent = "scena.hypolabs.co" + path;
     if (guide) {
       guide.href = path;
       guide.textContent = "Set up " + choice.textContent + " →";

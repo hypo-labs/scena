@@ -46,7 +46,7 @@ Declare each exact origin with `<meta name="scena:connect" content="https://api.
 The author approves destinations for one artifact revision through the CLI.
 Each standalone reader can enable them in the review shell. Keep a useful
 offline state and use an API that allows cross-origin requests without
-credentials. See the [live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api).
+credentials. See the [live data guide](https://scena.hypolabs.co/docs/artifacts/#fetch-live-data-from-an-api).
 <a id="optional-local-responses"></a>
 
 ## Optional form responses
@@ -56,8 +56,8 @@ summary offline. In a local author review on Scena v0.11.0 or later,
 `window.scena.submit` lets the author confirm and queue those values. The
 same artifact works in private network and hosted reviews with explicit
 submission access on Scena v0.13.0 or later. See the
-[button example](https://scena.marcos.id/docs/artifacts/#send-a-form-response)
-and [field limits and destinations](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+[button example](https://scena.hypolabs.co/docs/artifacts/#send-a-form-response)
+and [field limits and destinations](https://scena.hypolabs.co/docs/delivery/#receive-form-submissions-from-a-local-review).
 
 ## What the skill teaches
 

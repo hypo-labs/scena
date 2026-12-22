@@ -244,7 +244,7 @@ run this command as a review manager.
 scena submissions revoke "$REVIEW_ID" "$GRANT_ID" --remote "$APP"
 ```
 
-[Confirm and process a response](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+[Confirm and process a response](https://scena.hypolabs.co/docs/delivery/#receive-form-submissions-from-a-local-review).
 
 ## Upgrade, back up, or restore
 

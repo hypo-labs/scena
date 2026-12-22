@@ -1,6 +1,6 @@
 # Scena documentation
 
-Visit the [public documentation](https://scena.marcos.id/docs/) for installation and day-to-day use. This index covers the source guides and contributor references.
+Visit the [public documentation](https://scena.hypolabs.co/docs/) for installation and day-to-day use. This index covers the source guides and contributor references.
 
 | Document | What it covers |
 | --- | --- |
@@ -16,7 +16,7 @@ Visit the [public documentation](https://scena.marcos.id/docs/) for installation
 | [Server security and recovery](misc/howto-harden.md) | Check access, protect secrets, back up and restore a private or authenticated server. |
 | [Hosted login QA](misc/howto-test-hosted-login.md) | Test OIDC, access, and migration in a disposable instance. |
 | [Development and QA](misc/howto-develop-and-test.md) | Checkout skills, browser smoke tests, Rust tests, and QA cleanup. |
-| [Site development and deployment](misc/howto-site.md) | Run the Astro site locally, verify a build, and trace Cloudflare deployments. |
+| [Site development and deployment](misc/howto-site.md) | Run the Astro site locally, verify a build, and trace Vercel deployments. |
 | [Product vision](product/vision.md) | Local review, tunnel invites, and publishing to an instance you run. |
 | [Backlog](../BACKLOG.md) | Planned work and follow-ups. |
 | [Artifact authoring](product/artifact-authoring.md) | The two starters, what authors can change, and what the Scena skill teaches. |

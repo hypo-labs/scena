@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <a href="https://scena.marcos.id/docs/install/"><strong>Get started</strong></a> ·
-  <a href="https://scena.marcos.id/examples/">Examples</a> ·
-  <a href="https://scena.marcos.id/docs/">Documentation</a> ·
+  <a href="https://scena.hypolabs.co/docs/install/"><strong>Get started</strong></a> ·
+  <a href="https://scena.hypolabs.co/examples/">Examples</a> ·
+  <a href="https://scena.hypolabs.co/docs/">Documentation</a> ·
   <a href="https://github.com/hypo-labs/scena/releases">Releases</a>
 </p>
 
@@ -40,11 +40,11 @@ Scena is experimental. Commands and storage formats may change. See the
 ## Get started
 
 The CLI runs on Linux and macOS on x86-64 and ARM64. Start with the
-[installation guide](https://scena.marcos.id/docs/install/), then
-[open the built-in sample](https://scena.marcos.id/docs/start/).
+[installation guide](https://scena.hypolabs.co/docs/install/), then
+[open the built-in sample](https://scena.hypolabs.co/docs/start/).
 
 Run `scena update` to update the CLI and an existing Scena skill.
-[See which skill gets updated](https://scena.marcos.id/docs/update/).
+[See which skill gets updated](https://scena.hypolabs.co/docs/update/).
 You can run a local review without an account.
 
 ## Contributing
