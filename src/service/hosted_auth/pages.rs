@@ -73,13 +73,6 @@ pub(super) fn action_link(href: &str, label: &str, primary: bool) -> String {
     )
 }
 
-pub(super) fn submit_button(label: &str) -> String {
-    format!(
-        r#"<button class="access-button access-button-primary" type="submit">{}{ARROW}</button>"#,
-        escape(label),
-    )
-}
-
 pub(super) fn provider_button(id: &str, label: &str, primary: bool) -> String {
     let (variant, arrow) = if primary {
         ("primary", ARROW)

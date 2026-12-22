@@ -1,5 +1,6 @@
 use crate::store::hosted_auth::{Identity, Login};
 use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openidconnect::{
     AccessTokenHash, AsyncHttpClient, AuthType, AuthorizationCode, ClaimsVerificationError,
     ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest,
@@ -112,6 +113,10 @@ fn https_url(raw: &str) -> Result<Url> {
 }
 
 impl Provider {
+    pub(super) fn issuer(&self) -> &str {
+        self.issuer.as_str()
+    }
+
     pub(super) fn callback_url(&self) -> &str {
         self.redirect.as_str()
     }
@@ -283,6 +288,7 @@ impl Provider {
                 verifier: verifier.secret().clone(),
                 return_to,
                 cli_flow,
+                admission: None,
             },
         )
     }
@@ -409,11 +415,31 @@ impl Provider {
             .or(email.as_deref())
             .unwrap_or("Scena user")
             .to_owned();
+        // The library verifies the original signed JWT above. Read Google's
+        // additional claim from that same payload, as CoreClaims omits it.
+        let hosted_domain = if self.issuer.as_str() == GOOGLE_ISSUER && email.is_some() {
+            id_token
+                .to_string()
+                .split('.')
+                .nth(1)
+                .and_then(|payload| URL_SAFE_NO_PAD.decode(payload).ok())
+                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+                .and_then(|claims| {
+                    claims
+                        .get("hd")
+                        .and_then(|value| value.as_str())
+                        .map(str::to_owned)
+                })
+                .filter(|domain| crate::store::admission::valid_domain(domain))
+        } else {
+            None
+        };
         Ok(Identity {
             issuer: self.issuer.as_str().to_owned(),
             subject: claims.subject().as_str().to_owned(),
             email,
             display_name,
+            hosted_domain,
         })
     }
 }

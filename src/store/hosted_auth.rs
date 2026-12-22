@@ -113,6 +113,7 @@ pub(crate) struct Identity {
     pub subject: String,
     pub email: Option<String>,
     pub display_name: String,
+    pub hosted_domain: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -121,6 +122,7 @@ pub(crate) struct Login {
     pub verifier: String,
     pub return_to: String,
     pub cli_flow: Option<String>,
+    pub admission: Option<String>,
 }
 
 pub(crate) struct CompletedLogin {
@@ -149,7 +151,7 @@ pub(crate) fn cli_challenge(token: &str) -> String {
     digest("cli-exchange", token)
 }
 
-fn digest(domain: &str, token: &str) -> String {
+pub(super) fn digest(domain: &str, token: &str) -> String {
     format!(
         "{:x}",
         Sha256::digest(format!("scena-hosted/{domain}/{token}"))
@@ -312,6 +314,7 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
     .execute(&mut *tx)
     .await?;
     sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+    super::admission::migrate_sqlite(&mut tx).await?;
     sqlx::query("DELETE FROM slide_publications")
         .execute(&mut *tx)
         .await?;
@@ -387,6 +390,10 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
         }
         // Older snapshots can predate one or more link and access tables.
         for (table, cleanup) in [
+            (
+                "hosted_admission_invites",
+                "UPDATE hosted_admission_invites SET revoked_at=coalesce(revoked_at,unixepoch())",
+            ),
             (
                 "invites",
                 "UPDATE invites SET revoked_at=coalesce(revoked_at,unixepoch()), session_hash=NULL",
@@ -466,6 +473,9 @@ impl Store {
             stored_mode == AUTHENTICATED,
             "refusing to open {stored_mode} storage in authenticated mode; run scena hosted migrate first"
         );
+        let mut tx = super::backend::write(&pool).await?;
+        super::admission::migrate_sqlite(&mut tx).await?;
+        tx.commit().await?;
         Ok(Self(pool, Default::default()))
     }
 
@@ -484,29 +494,6 @@ impl Store {
             .bind(digest("bootstrap", &token)).bind(LOGIN_TTL).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(token)
-    }
-
-    pub(crate) async fn redeem_bootstrap(
-        &self,
-        principal: &Principal,
-        token: &str,
-    ) -> Result<bool, sqlx::Error> {
-        let mut tx = super::backend::write(&self.0).await?;
-        let deleted = sqlx::query("DELETE FROM hosted_bootstrap WHERE id = 1 AND digest = $1 AND expires_at > unixepoch()
-            AND NOT EXISTS(SELECT 1 FROM hosted_users WHERE instance_admin = 1)
-            AND EXISTS(SELECT 1 FROM hosted_credentials WHERE id = $2 AND user_id = $3 AND kind = 'browser'
-                AND revoked_at IS NULL AND expires_at > unixepoch())")
-            .bind(digest("bootstrap", token)).bind(&principal.credential_id).bind(&principal.user_id)
-            .execute(&mut *tx).await?;
-        if deleted.rows_affected() == 0 {
-            return Ok(false);
-        }
-        sqlx::query("UPDATE hosted_users SET instance_admin = 1 WHERE id = $1")
-            .bind(&principal.user_id)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(true)
     }
 
     pub(crate) async fn create_oidc_login(
@@ -532,11 +519,11 @@ impl Store {
                 retry_after: retry_after.max(1),
             });
         }
-        sqlx::query("INSERT INTO hosted_oidc_login(state_digest, browser_digest, provider, nonce, verifier, return_to, cli_flow, expires_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, unixepoch() + $8)")
+        sqlx::query("INSERT INTO hosted_oidc_login(state_digest, browser_digest, provider, nonce, verifier, return_to, cli_flow, expires_at, admission)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, unixepoch() + $8, $9)")
             .bind(digest("state", state)).bind(digest("browser-flow", browser)).bind(provider)
             .bind(&login.nonce).bind(&login.verifier).bind(&login.return_to).bind(&login.cli_flow)
-            .bind(LOGIN_TTL).execute(&mut *tx).await?;
+            .bind(LOGIN_TTL).bind(&login.admission).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(PendingLogin::Created(()))
     }
@@ -548,7 +535,7 @@ impl Store {
         provider: &str,
     ) -> Result<Option<Login>, sqlx::Error> {
         sqlx::query_as("DELETE FROM hosted_oidc_login WHERE state_digest = $1 AND browser_digest = $2 AND provider = $3
-            AND expires_at > unixepoch() RETURNING nonce, verifier, return_to, cli_flow")
+            AND expires_at > unixepoch() RETURNING nonce, verifier, return_to, cli_flow, admission")
             .bind(digest("state", state)).bind(digest("browser-flow", browser)).bind(provider)
             .fetch_optional(&self.0).await
     }
@@ -558,14 +545,17 @@ impl Store {
         identity: Identity,
         cli_flow: Option<&str>,
         old_browser_token: Option<&str>,
+        provider: &str,
+        admission: Option<&str>,
     ) -> Result<Option<CompletedLogin>> {
         let token = random_token()?;
         let mut tx = super::backend::write(&self.0).await?;
-        let user_id: String = sqlx::query_scalar("INSERT INTO hosted_users(id, issuer, subject, email, display_name)
-            VALUES ($1, $2, $3, $4, $5) ON CONFLICT(issuer, subject) DO UPDATE SET email = excluded.email, display_name = excluded.display_name
-            RETURNING id")
-            .bind(Uuid::new_v4().to_string()).bind(identity.issuer).bind(identity.subject)
-            .bind(identity.email).bind(identity.display_name).fetch_one(&mut *tx).await?;
+        let Some(user_id) =
+            super::admission::admit(&mut tx, identity, provider, admission, cli_flow.is_some())
+                .await?
+        else {
+            return Ok(None);
+        };
         let mut completion = CompletedLogin {
             browser_token: None,
             cli_redirect: None,
@@ -619,7 +609,8 @@ impl Store {
         let mut principal: Option<Principal> = sqlx::query_as(
             "SELECT id AS credential_id, user_id, kind, expires_at
             FROM hosted_credentials WHERE digest = $1 AND (kind = 'browser') = $2
-            AND expires_at > unixepoch() AND revoked_at IS NULL",
+            AND expires_at > unixepoch() AND revoked_at IS NULL
+            AND EXISTS(SELECT 1 FROM hosted_users WHERE id=hosted_credentials.user_id AND disabled=0)",
         )
         .bind(credential_digest(token))
         .bind(browser)

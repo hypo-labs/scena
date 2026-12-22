@@ -43,6 +43,8 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
     Arc::get_mut(&mut app).unwrap().cli_starts = RateLimit::new(0, Duration::from_secs(1));
     let mut cookies = Vec::new();
     for user in ["first", "second"] {
+        sqlx::query("INSERT INTO hosted_users(id,issuer,subject,display_name) VALUES($1,'https://issuer.example.test',$1,$1)")
+            .bind(user).execute(app.store.pool()).await.unwrap();
         let login = app
             .store
             .complete_oidc_login(
@@ -51,8 +53,11 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
                     subject: user.to_owned(),
                     email: None,
                     display_name: user.to_owned(),
+                    hosted_domain: None,
                 },
                 None,
+                None,
+                "provider",
                 None,
             )
             .await
@@ -60,6 +65,13 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
             .unwrap();
         cookies.push(format!("{SESSION_COOKIE}={}", login.browser_token.unwrap()));
     }
+    sqlx::query("UPDATE hosted_users SET instance_admin=1 WHERE id='first'")
+        .execute(app.store.pool())
+        .await
+        .unwrap();
+    let cli_token = random_token().unwrap();
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES('cli','first','cli',$1,unixepoch()+3600)")
+        .bind(hosted_auth::credential_digest(&cli_token)).execute(app.store.pool()).await.unwrap();
     let private = Router::new()
         .route("/preview/fixture", get(|| async { "Preview" }))
         .route("/api/write", post(|| async { StatusCode::NO_CONTENT }));
@@ -195,6 +207,57 @@ async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions
     assert_eq!(
         authorized("/api/write").send().await.unwrap().status(),
         StatusCode::NO_CONTENT
+    );
+    for (cookie, status) in [
+        (&cookies[0], StatusCode::OK),
+        (&cookies[1], StatusCode::FORBIDDEN),
+    ] {
+        assert_eq!(
+            request(Method::GET, app_host, "/api/administration")
+                .header(header::COOKIE, cookie)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            status
+        );
+    }
+    assert_eq!(
+        request(Method::GET, app_host, "/api/administration")
+            .bearer_auth(&cli_token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(Method::POST, app_host, "/api/administration/policy")
+            .header(header::COOKIE, &cookies[0])
+            .json(&serde_json::json!({"mode":"open","domain":null}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        authorized("/api/administration/policy")
+            .json(&serde_json::json!({"mode":"open","domain":null}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        authorized("/api/administration/people/first")
+            .json(&serde_json::json!({"admin":false,"disabled":true}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
     );
     let logout = authorized("/api/auth/logout").send().await.unwrap();
     assert_eq!(logout.status(), StatusCode::NO_CONTENT);

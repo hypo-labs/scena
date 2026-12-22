@@ -1,3 +1,4 @@
+pub(crate) mod admission;
 pub(crate) mod artifacts;
 pub(crate) mod backend;
 pub(crate) mod boards;
@@ -677,6 +678,9 @@ impl Store {
             if mode == "authenticated" {
                 sqlx::raw_sql(hosted_auth::SCHEMA).execute(&mut *tx).await?;
             }
+        }
+        if mode == "authenticated" {
+            admission::migrate_sqlite(&mut tx).await?;
         }
         sqlx::raw_sql(submissions::SCHEMA).execute(&mut *tx).await?;
         submissions::init_grants(&mut tx).await?;

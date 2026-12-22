@@ -162,7 +162,7 @@ impl AccessKind {
 }
 
 // Approvals and redemptions add a permission. An explicit grant edit can lower it.
-async fn grant_at_least(
+pub(super) async fn grant_at_least(
     kind: AccessKind,
     conn: &mut AnyConnection,
     id: &str,
@@ -627,6 +627,10 @@ pub(crate) async fn revoke_invite_for(
         .bind(invitation).bind(id).execute(&mut *conn).await?.rows_affected();
     if affected == 0 {
         return Err(StoreError::NotFound);
+    }
+    if kind == AccessKind::Review {
+        sqlx::query("UPDATE hosted_admission_invites SET revoked_at=coalesce(revoked_at,unixepoch()) WHERE review_invitation=$1 AND used_at IS NULL")
+            .bind(invitation).execute(&mut *conn).await?;
     }
     audit(conn, p, id, "invite_revoke", invitation).await
 }
