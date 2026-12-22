@@ -115,19 +115,24 @@ for (const kind of ['comment', 'reply'] as const) {
     await withBoard(request, async (origin, board) => {
       const api = origin + '/api/boards/' + board.id
       if (kind === 'reply') await seedThreads(request, api, board, firstThread)
-      let savedWrites = 0
-      let replayedWrites = 0
+      const writes: { original: boolean, body: { version: number, put: CanvasObject[] } }[] = []
       await page.route(api, async route => {
-        if (route.request().method() !== 'POST') return route.continue()
-        if (savedWrites === 0) {
-          expect((await route.fetch()).ok()).toBe(true)
-          savedWrites++
-        } else {
-          replayedWrites++
-        }
+        const post = route.request()
+        if (post.method() !== 'POST') return route.continue()
+        writes.push({ original: post.headers()['x-original-document'] === '1', body: post.postDataJSON() })
+        if (writes.length === 1) expect((await route.fetch()).ok()).toBe(true)
         await route.abort('failed')
       })
       await page.goto(origin + '/boards/' + board.id)
+      // SSE can trigger a retry while reload is pending. Only this document tags its requests.
+      await page.evaluate(() => {
+        const send = window.fetch
+        window.fetch = (input, init) => {
+          const headers = new Headers(init?.headers)
+          headers.set('X-Original-Document', '1')
+          return send(input, { ...init, headers })
+        }
+      })
       if (kind === 'reply') {
         await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
         await page.getByRole('textbox', { name: 'Reply' }).fill('Keep this once')
@@ -136,13 +141,19 @@ for (const kind of ['comment', 'reply'] as const) {
       }
       await page.getByRole('button', { name: 'Post ' + kind }).click()
       await expect(page.getByText('Reconnecting…', { exact: true })).toBeVisible()
-      const beforeReload = replayedWrites
       await page.reload()
       await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
       await expect(page.getByText('Keep this once', { exact: true })).toHaveCount(1)
       await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
-      expect(savedWrites).toBe(1)
-      expect(replayedWrites).toBe(beforeReload)
+      const saved: Board = await (await request.get(api)).json()
+      const submitted = writes[0]!.body
+      const messageId = submitted.put[0]?.messages?.at(-1)?.id
+      expect(messageId).toBeTruthy()
+      expect(saved.version).toBe(submitted.version + 1)
+      expect(saved.objects).toHaveLength(1)
+      expect(saved.objects[0]?.messages?.filter(message => message.text === 'Keep this once'))
+        .toEqual([expect.objectContaining({ id: messageId })])
+      for (const write of writes) expect(write).toEqual({ original: true, body: submitted })
     })
   })
 }
