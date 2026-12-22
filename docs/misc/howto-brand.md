@@ -83,7 +83,9 @@ Scena.
 ```sh
 docker compose run --rm --no-deps --entrypoint scena scena brand check /brand/brand.json
 docker compose up -d scena
-``` On authenticated hosting, check the sign-in page in both color modes.
+```
+
+On authenticated hosting, check the sign-in page in both color modes.
 The OIDC provider keeps its own name and sign-in page.
 
 All served reviews, canvases, shared links, and access pages use the instance

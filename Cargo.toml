@@ -22,6 +22,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 lol_html = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+serde_path_to_error = "0.1"
 sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "signal", "process", "io-util"] }
@@ -43,4 +44,4 @@ nix = { version = "0.31.4", features = ["net"] }
 object_store = { version = "0.14.3", default-features = false, features = ["aws-base", "reqwest", "ring"] }
 async-trait = "0.1"
 flate2 = "1.1.11"
-crc32fast = "1.5.5"
+png = "0.18.1"

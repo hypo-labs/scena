@@ -4344,3 +4344,27 @@ fn invalid_brand_reports_the_field_before_a_local_owner_starts() {
     assert!(String::from_utf8_lossy(&opened.stderr).contains("default.light.onAction"));
     assert!(!profile.record().exists());
 }
+
+#[test]
+fn brand_check_reports_the_path_of_a_numeric_action() {
+    let profile = Profile::new();
+    let file = profile.dir.path().join("invalid-brand.json");
+    fs::write(
+        &file,
+        json!({"version":1,"default":{
+            "name":"Studio",
+            "light":{"action":123,"onAction":"#ffffff"},
+            "dark":{"action":"#a4d6ff","onAction":"#102135"}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let check = profile
+        .cmd()
+        .args(["brand", "check"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(!check.status.success());
+    assert!(String::from_utf8_lossy(&check.stderr).contains("default.light.action"));
+}

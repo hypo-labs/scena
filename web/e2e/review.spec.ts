@@ -20,13 +20,13 @@ type OutlineProbe = Window & { outlineProbe: {
 } }
 type SelectionProbe = Window & { selectionProbe: { hold: boolean, held?: MessageEvent } }
 
-function openReview(html: string) {
+function openReview(html: string, brand?: object) {
   const run = mkdtempSync(join(tmpdir(), 'scena-e2e-'))
   const profile = join(run, 'profile')
   const source = join(run, 'proposal.html')
   const cliOptions = {
     encoding: 'utf8' as const,
-    env: { ...process.env, SCENA_PROFILE: profile },
+    env: { ...process.env, SCENA_PROFILE: profile, ...(brand && { SCENA_BRAND_FILE: join(run, 'brand.json') }) },
     timeout: 20_000,
   }
   const dispose = () => {
@@ -35,6 +35,7 @@ function openReview(html: string) {
   }
   try {
     writeFileSync(source, html)
+    if (brand) writeFileSync(join(run, 'brand.json'), JSON.stringify(brand))
     const stdout = execFileSync(binary, ['open', '--no-browser', source], cliOptions)
     const launcher = stdout.split('\n').find(line => line.startsWith('file://'))
     if (!launcher) throw new Error('Scena did not print a file:// launcher')
@@ -997,39 +998,49 @@ test('shows full attachment text without changing the thread title after replace
   }
 })
 
-test('shows an approximate pin for a picked control with incomplete evidence', async ({ page }) => {
-  const html = fixture.replace('</style>', '@keyframes unsupported { from { opacity: 0; } to { opacity: 1; } }</style>')
-    .replace('id="cutover" data-scena-anchor', 'id="cutover"')
-  const review = openReview(html)
-  try {
-    await page.goto(review.launcher)
-    await prepareControls(page)
-    const inspect = page.getByRole('button', { name: 'Pick element', exact: true })
-    await inspect.click()
-    await expect(inspect).toHaveAttribute('aria-busy', 'false')
-    await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
-    await expect(page.getByRole('textbox', { name: 'Name this spot (optional)' })).toHaveCount(0)
-    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
-    await page.getByRole('button', { name: 'Post comment' }).click()
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeFocused()
-    const pin = page.getByRole('button', { name: 'Thread 1: Button, approximate location' })
-    await expect(pin).toBeVisible()
-    await expect(pin.getByText('1', { exact: true })).toHaveCSS('border-top-style', 'dashed')
-    await pin.click()
-    await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
-    await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
-    await page.getByRole('button', { name: 'Close inbox' }).click()
-    await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Threads, 1 open' }).focus()
-    writeFileSync(review.source, html.replace('2. Cut over', '2. Switch traffic'))
-    await expect(page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Switch traffic' })).toBeVisible()
-    await expect(pin).toBeHidden()
-    await page.getByRole('button', { name: 'Threads, 1 open' }).click()
-    await expect(page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ })).toBeVisible()
-  } finally {
-    review.dispose()
-  }
-})
+for (const branded of [false, true]) {
+  test(`shows an approximate pin for a picked control with incomplete evidence (${branded ? 'branded' : 'default'})`, async ({ page }) => {
+    const html = fixture.replace('</style>', '@keyframes unsupported { from { opacity: 0; } to { opacity: 1; } }</style>')
+      .replace('id="cutover" data-scena-anchor', 'id="cutover"')
+    const review = openReview(html, branded ? { version: 1, default: {
+      name: 'North Studio', light: { action: '#164778', onAction: '#ffffff' },
+      dark: { action: '#a4d6ff', onAction: '#102135' },
+    } } : undefined)
+    try {
+      await page.emulateMedia({ colorScheme: 'light' })
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const inspect = page.getByRole('button', { name: 'Pick element', exact: true })
+      await inspect.click()
+      await expect(inspect).toHaveAttribute('aria-busy', 'false')
+      await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
+      await expect(page.getByRole('textbox', { name: 'Name this spot (optional)' })).toHaveCount(0)
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
+      await page.getByRole('button', { name: 'Post comment' }).click()
+      await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeFocused()
+      const pin = page.getByRole('button', { name: 'Thread 1: Button, approximate location' })
+      await expect(pin).toBeVisible()
+      const number = pin.getByText('1', { exact: true })
+      await expect(number).toHaveCSS('border-top-style', 'dashed')
+      await pin.hover()
+      await expect(number).toHaveCSS('background-color', branded ? 'rgb(22, 71, 120)' : 'rgb(89, 54, 40)')
+      await expect(number).toHaveCSS('color', branded ? 'rgb(255, 255, 255)' : 'rgb(255, 250, 244)')
+      await pin.click()
+      await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
+      await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
+      await page.getByRole('button', { name: 'Close inbox' }).click()
+      await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Threads, 1 open' }).focus()
+      writeFileSync(review.source, html.replace('2. Cut over', '2. Switch traffic'))
+      await expect(page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Switch traffic' })).toBeVisible()
+      await expect(pin).toBeHidden()
+      await page.getByRole('button', { name: 'Threads, 1 open' }).click()
+      await expect(page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ })).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
+}
 
 test('reattaches authored targets with embedded fonts and indicates duplicate anchors', async ({ page }) => {
   const html = readFileSync(new URL('../../docs/examples/the-river-returns.html', import.meta.url), 'utf8')

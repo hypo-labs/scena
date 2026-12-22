@@ -246,9 +246,9 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           <ReviewButton type="button" onClick={() => setCreating(false)}>Cancel</ReviewButton>
         </form>}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
-        {publishError && <p role="alert" className="text-sm text-accent">{publishError}</p>}
+        {publishError && <p role="alert" className="text-sm text-action">{publishError}</p>}
         {(failed || reviewList.status === 'denied' || boardList.status === 'denied') &&
-          <div className="flex flex-wrap items-center gap-3 text-sm text-accent">
+          <div className="flex flex-wrap items-center gap-3 text-sm text-action">
             <div role="status">
               {reviewList.status === 'denied' && <p>You don’t have access to HTML artifacts.</p>}
               {boardList.status === 'denied' && <p>You don’t have access to canvases.</p>}

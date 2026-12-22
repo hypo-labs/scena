@@ -64,7 +64,9 @@ for (const branded of [false, true]) {
         await expect.poll(action).toBe(branded ? colors.dark.action : '#f1b18d')
         await expect(stage).toHaveCSS('background-color', 'rgb(33, 30, 27)')
         await expect(drawing).toHaveCSS('stroke', 'rgb(241, 177, 141)')
-        for (const frame of await page.locator('.canvas-artifact iframe').all()) {
+        const frames = page.locator('.canvas-artifact iframe')
+        await expect(frames).toHaveCount(2)
+        for (const frame of await frames.all()) {
           await expect(frame.contentFrame().locator('body')).toHaveCSS('background-color', 'rgb(68, 170, 102)')
         }
         await page.setViewportSize({ width: 390, height: 844 })
@@ -95,3 +97,31 @@ for (const branded of [false, true]) {
     }
   })
 }
+
+test('catalog errors use the validated brand text color', async ({ page, request }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'scena-brand-'))
+  const config = join(dir, 'brand.json')
+  writeFileSync(config, JSON.stringify({ version: 1, default: {
+    name, ...colors, light: { action: '#757575', onAction: '#000000' },
+  } }))
+  try {
+    await withBoard(request, async origin => {
+      await page.emulateMedia({ colorScheme: 'light' })
+      await page.route(origin + '/api/reviews', route => route.fulfill({ status: 503 }))
+      await page.route(origin + '/api/publish', route => route.fulfill({ status: 400, body: 'Publish rejected' }))
+      await page.goto(origin)
+      const listError = page.getByText('Could not load HTML artifacts.')
+      await expect(listError).toBeVisible()
+      await page.locator('input[type=file]').setInputFiles({ name: 'prototype.html', mimeType: 'text/html', buffer: Buffer.from(html) })
+      const publishError = page.getByRole('alert').filter({ hasText: 'Publish rejected' })
+      await expect(publishError).toBeVisible()
+      for (const error of [listError, publishError]) {
+        // This accepted action color has less than 4.5:1 contrast on paper.
+        // The derived text color must have the stronger contrast.
+        await expect(error).toHaveCSS('color', 'rgb(91, 91, 91)')
+      }
+    }, config)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

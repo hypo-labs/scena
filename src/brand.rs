@@ -62,7 +62,10 @@ fn bounded_file(path: &Path, limit: u64) -> Result<Vec<u8>> {
 
 pub(crate) fn load(path: &Path) -> Result<Brand> {
     let bytes = bounded_file(path, FILE_LIMIT).context("brand file")?;
-    let config: Config = serde_json::from_slice(&bytes).context("brand file JSON")?;
+    let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
+    let config: Config =
+        serde_path_to_error::deserialize(&mut deserializer).context("brand file JSON")?;
+    deserializer.end().context("brand file JSON")?;
     ensure!(config.version == 1, "version must be 1");
     config.default.validate(path, "default")
 }

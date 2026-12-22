@@ -584,5 +584,5 @@
 }
 
 @layer utilities {
-  :root[data-brand] .text-action { color: var(--margin-action-text); }
+  :where(:root[data-brand]) .text-action { color: var(--margin-action-text); }
 }
