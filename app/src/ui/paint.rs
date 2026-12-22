@@ -476,3 +476,308 @@ fn an_edge_follows_the_hand_resists_at_its_ends_and_puts_the_panel_away() {
     pull(&mut cx, window, 248., 60., 1);
     assert_eq!(kept_now(&mut cx), (false, 248.));
 }
+
+/// Films the window frame by frame, for evidence of how it moves. Every frame is a thirtieth
+/// of a second for the springs and for GPUI's animations alike.
+///
+/// SCENA_FILM=<folder> cargo test film_the_window -- --ignored
+#[test]
+#[ignore = "writes hundreds of pictures"]
+fn film_the_window() {
+    use gpui::{MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput, point};
+    let _alone = alone();
+    let folder = std::path::PathBuf::from(std::env::var_os("SCENA_FILM").expect("SCENA_FILM"));
+    let kept = tempfile::tempdir().unwrap();
+    let (mut cx, window, shell) = open(kept.path());
+    let frame = std::time::Duration::from_millis(34);
+    let pointer: RefCell<Option<(f32, bool)>> = RefCell::new(None);
+    let (count, scene) = (RefCell::new(0usize), RefCell::new(String::new()));
+    let marks: RefCell<Vec<String>> = RefCell::default();
+
+    let shoot = |cx: &mut HeadlessAppContext, frames: usize| {
+        for _ in 0..frames {
+            std::thread::sleep(frame);
+            cx.background_executor().advance_clock(frame);
+            cx.run_until_parked();
+            cx.update_window(window, |_, window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            let mut image = cx.capture_screenshot(window).unwrap();
+            // Where the hand is: a ring, filled while it holds.
+            if let Some((x, held)) = *pointer.borrow() {
+                let (cx_, cy_) = (x * 2., 800.);
+                for dy in -22i32..=22 {
+                    for dx in -22i32..=22 {
+                        let far = ((dx * dx + dy * dy) as f32).sqrt();
+                        let on = if held {
+                            far <= 20.
+                        } else {
+                            (16. ..=20.).contains(&far)
+                        };
+                        let (px_, py_) = (cx_ as i32 + dx, cy_ as i32 + dy);
+                        if on && px_ >= 0 && (px_ as u32) < image.width() {
+                            image.get_pixel_mut(px_ as u32, py_ as u32).0 = [174, 66, 30, 255];
+                        }
+                    }
+                }
+            }
+            let at = count.replace_with(|at| *at + 1);
+            let name = format!("{}-{at:04}.png", scene.borrow());
+            image.save(folder.join(name)).unwrap();
+        }
+    };
+    let begin = |name: &str| {
+        *scene.borrow_mut() = name.into();
+        *count.borrow_mut() = 0;
+    };
+    // A caption begins at this frame of the scene.
+    let mark = |says: &str| {
+        marks
+            .borrow_mut()
+            .push(format!("{}\t{}\t{says}", scene.borrow(), count.borrow()));
+    };
+    let act = |cx: &mut HeadlessAppContext, act: &dyn Fn(&mut Shell, &mut Context<Shell>)| {
+        cx.update_window(window, |_, _, cx| {
+            shell.update(cx, |shell, cx| {
+                act(shell, cx);
+                cx.notify();
+            });
+        })
+        .unwrap();
+    };
+    let send = |cx: &mut HeadlessAppContext, event: PlatformInput| {
+        cx.update_window(window, |_, window, cx| {
+            window.dispatch_event(event, cx);
+        })
+        .unwrap();
+    };
+    let at = |x: f32| point(px(x), px(400.));
+    // Pulls an edge over `frames`, holds, and lets go.
+    let pull = |cx: &mut HeadlessAppContext, from: f32, to: f32, frames: usize, clicks: usize| {
+        *pointer.borrow_mut() = Some((from, false));
+        shoot(cx, 8);
+        send(
+            cx,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at(from),
+                modifiers: Default::default(),
+                click_count: clicks,
+                first_mouse: false,
+            }),
+        );
+        for step in 1..=frames {
+            // Slower at both ends, as a hand is.
+            let part = step as f32 / frames as f32;
+            let part = part * part * (3. - 2. * part);
+            let x = from + (to - from) * part;
+            *pointer.borrow_mut() = Some((x, true));
+            send(
+                cx,
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: at(x),
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: Default::default(),
+                }),
+            );
+            shoot(cx, 1);
+        }
+        shoot(cx, 10);
+        send(
+            cx,
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at(to),
+                modifiers: Default::default(),
+                click_count: clicks,
+            }),
+        );
+        *pointer.borrow_mut() = Some((to, false));
+        shoot(cx, 6);
+        *pointer.borrow_mut() = None;
+        shoot(cx, 30);
+    };
+    let stock = |shell: &mut Shell, cx: &mut Context<Shell>| {
+        let workspace = shell.settings.read(cx).workspace();
+        shell.settings.update(cx, |settings, cx| {
+            settings.appearance = Appearance::Light;
+            settings.workspace = Some(workspace);
+            cx.notify();
+        });
+        shell.library.update(cx, |library, cx| {
+            library.state = State::Ready;
+            library.items = vec![
+                item(Kind::Canvas, 1, "Checkout", 0),
+                item(Kind::Canvas, 2, "Onboarding, second round", 0),
+                item(Kind::Artifact, 3, "Checkout, one page", 2),
+                item(Kind::Artifact, 4, "Checkout in three steps", 0),
+            ];
+            cx.notify();
+        });
+    };
+
+    // ---- The start screen, and something opening beside the conversation.
+    begin("start");
+    act(&mut cx, &stock);
+    mark("The start screen arrives: the question, then each idea");
+    act(&mut cx, &|shell, cx| {
+        shell.talks.update(cx, |talks, cx| talks.begin(None, cx));
+    });
+    shoot(&mut cx, 50);
+    mark(
+        "Opening a canvas moves the conversation beside it (the page itself is not in this recording)",
+    );
+    act(&mut cx, &|shell, cx| {
+        shell.pretend(Some(subject(Kind::Canvas, 1)), Some(String::new()), cx);
+        shell.talks.update(cx, |talks, cx| {
+            talks.beside = Some(subject(Kind::Canvas, 1));
+            talks.stage("Compare a one-page checkout", conversation(), None, cx);
+        });
+    });
+    shoot(&mut cx, 55);
+
+    // ---- The edges of the panels.
+    begin("panels");
+    mark("Between its limits the sidebar is as wide as the hand leaves it");
+    pull(&mut cx, 248., 320., 22, 1);
+    mark("Past its widest it resists, and comes back when let go");
+    pull(&mut cx, 320., 640., 30, 1);
+    mark("A little under its narrowest it resists too, and comes back");
+    pull(&mut cx, 360., 150., 28, 1);
+    mark("Let go well under it, the sidebar fades and is put away");
+    pull(&mut cx, 208., 30., 30, 1);
+    mark("It comes back as wide as it was kept");
+    act(&mut cx, &|shell, cx| {
+        shell.settings.update(cx, |settings, cx| {
+            settings.sidebar = true;
+            cx.notify();
+        });
+    });
+    shoot(&mut cx, 40);
+    mark("The conversation has the same edge");
+    pull(&mut cx, 888., 700., 26, 1);
+    pull(&mut cx, 700., 1010., 30, 1);
+    mark("Twice on an edge puts it back as it was designed");
+    pull(&mut cx, 960., 960., 2, 2);
+
+    // ---- Reading.
+    begin("reading");
+    mark("Settings, General: how text is set");
+    act(&mut cx, &|shell, cx| {
+        shell
+            .preferences
+            .update(cx, |preferences, _| preferences.tab = Tab::General);
+        shell.sidebar.update(cx, |sidebar, cx| {
+            sidebar.preferring = true;
+            cx.notify();
+        });
+    });
+    shoot(&mut cx, 45);
+    mark("Cmd + makes all text larger, with the room around it");
+    for _ in 0..4 {
+        act(&mut cx, &|shell, cx| shell.resize_text(Some(true), cx));
+        shoot(&mut cx, 22);
+    }
+    mark("Bolder text");
+    act(&mut cx, &|shell, cx| {
+        shell.settings.update(cx, |settings, cx| {
+            settings.bolder_text = true;
+            cx.notify();
+        });
+    });
+    shoot(&mut cx, 40);
+    mark("More contrast: darker lines and quiet text");
+    act(&mut cx, &|shell, cx| {
+        shell.settings.update(cx, |settings, cx| {
+            settings.more_contrast = true;
+            cx.notify();
+        });
+    });
+    shoot(&mut cx, 40);
+    mark("The conversation at 150%, bolder and with more contrast");
+    act(&mut cx, &|shell, cx| {
+        shell.sidebar.update(cx, |sidebar, cx| {
+            sidebar.preferring = false;
+            cx.notify();
+        });
+    });
+    shoot(&mut cx, 50);
+    mark("Cmd 0 is the designed size. The system typeface, for those who read it more easily");
+    act(&mut cx, &|shell, cx| {
+        shell.resize_text(None, cx);
+        shell.settings.update(cx, |settings, cx| {
+            (settings.bolder_text, settings.more_contrast) = (false, false);
+            settings.typeface = Typeface::System;
+            cx.notify();
+        });
+    });
+    shoot(&mut cx, 50);
+    mark("Cmd - makes it smaller");
+    act(&mut cx, &|shell, cx| {
+        shell.settings.update(cx, |settings, cx| {
+            settings.typeface = Typeface::Scena;
+            cx.notify();
+        });
+        shell.resize_text(Some(false), cx);
+    });
+    shoot(&mut cx, 22);
+    act(&mut cx, &|shell, cx| shell.resize_text(Some(false), cx));
+    shoot(&mut cx, 40);
+    act(&mut cx, &|shell, cx| shell.resize_text(None, cx));
+    shoot(&mut cx, 30);
+
+    // ---- A turn.
+    begin("turn");
+    mark("While the agent works, a line says what it is doing and for how long");
+    act(&mut cx, &|shell, cx| {
+        shell.talks.update(cx, |talks, cx| {
+            talks.stage("Compare a one-page checkout", conversation(), Some(6), cx);
+        });
+    });
+    shoot(&mut cx, 75);
+    mark("The agent asks: an answer is one click");
+    act(&mut cx, &|shell, cx| {
+        shell.talks.update(cx, |talks, cx| {
+            talks.front_mut().asking = Some((
+                "Which checkout should lead the comparison?".into(),
+                vec![
+                    "One page".into(),
+                    "Three steps".into(),
+                    "Both, side by side".into(),
+                ],
+            ));
+            cx.notify();
+        });
+    });
+    shoot(&mut cx, 70);
+    mark("A comment sent from the canvas waits to be handed to the agent");
+    act(&mut cx, &|shell, cx| {
+        shell.talks.update(cx, |talks, cx| {
+            talks.front_mut().asking = None;
+            talks.inbox = vec![comment(
+                None,
+                "Say what shipping costs before the last step",
+            )];
+            cx.notify();
+        });
+    });
+    shoot(&mut cx, 70);
+    mark("Zen mode: only the work, and one line of what the agent does");
+    act(&mut cx, &|shell, cx| {
+        shell.talks.update(cx, |talks, cx| {
+            talks.inbox.clear();
+            cx.notify();
+        });
+        shell.zen = true;
+    });
+    shoot(&mut cx, 60);
+    act(&mut cx, &|shell, _| shell.whisper = true);
+    shoot(&mut cx, 50);
+    act(&mut cx, &|shell, _| {
+        (shell.zen, shell.whisper) = (false, false)
+    });
+    shoot(&mut cx, 45);
+    std::fs::write(folder.join("marks.tsv"), marks.borrow().join("\n")).unwrap();
+}
