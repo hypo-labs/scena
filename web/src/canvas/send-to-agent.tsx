@@ -6,6 +6,7 @@ import { requestId } from '../request-id'
 import type { Session } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
 import { composerField } from '../threads/comment-composer'
+import { markdownHint } from '../threads/message-markdown'
 import { IconButton, ReviewButton } from '../ui/review-controls'
 import { rectFrom, worldPoint } from './geometry'
 import { personName } from './marks'
@@ -565,6 +566,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       {post && <>
         <label className={reply ? 'sr-only' : 'mt-2 text-[.8125rem] font-semibold'} htmlFor={field}>{reply ? 'Reply' : 'Comment'}</label>
         <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={1000} rows={expanded ? 2 : 1}
+          aria-describedby={!reply || expanded ? field + '-markdown' : undefined}
           placeholder={post.reply ? 'Add a reply…' : 'What should change?'} onChange={event => {
             const text = event.target.value
             post.onEdit(text)
@@ -576,6 +578,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
             event.preventDefault()
             if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
           }} />
+        {(!reply || expanded) && <small id={field + '-markdown'}>{markdownHint}</small>}
         {!reply && !needsLauncher && <div className="agent-delivery-controls">
           {deliveryOption}
           {chooser}
