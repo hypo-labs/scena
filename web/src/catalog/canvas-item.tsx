@@ -1,11 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { Menu } from '@base-ui/react/menu'
-import { Eye, PanelsTopLeft, Pencil } from 'lucide-react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { PanelsTopLeft } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
-import { DeleteResourceItem, type DeleteResource } from '../ui/delete-resource'
-import { buttonClass, Icon } from '../ui/review-controls'
-import { menuItem, menuPopup } from '../ui/menu'
-import { formatTime } from './artifact-item'
+import { CatalogTrigger } from './catalog-menu'
 import { validBoard as validSnapshot, type Board, type CanvasObject } from '../canvas/model'
 import { authenticated } from '../access/hosted-api'
 import { layerOrder, line, clippedBounds, clippingFrame, worldBounds } from '../canvas/geometry'
@@ -117,10 +113,7 @@ function CanvasMap({ board }: { board: BoardSummary }) {
   </div>
 }
 
-export function CanvasItem({ board, onDelete, onRename }: {
-  board: BoardSummary, onDelete: (resource: DeleteResource) => void, onRename: (resource: DeleteResource) => void,
-}) {
-  const resource: DeleteResource = { kind: 'canvas', id: board.id, title: board.title }
+export const CanvasItem = memo(function CanvasItem({ board, time }: { board: BoardSummary, time: string }) {
   const href = '/boards/' + encodeURIComponent(board.id)
   return <li className="catalog-work">
     <div className="catalog-open">
@@ -129,26 +122,11 @@ export function CanvasItem({ board, onDelete, onRename }: {
     </div>
     <div className="catalog-foot">
       <span className="catalog-badges"><PanelsTopLeft aria-hidden size={14} strokeWidth={1.6} />
-        <span><span>Canvas</span> · <time dateTime={board.updated_at} title={board.updated_at}>{formatTime(board.updated_at)}</time></span>
+        <span><span>Canvas</span> · <time dateTime={board.updated_at} title={board.updated_at}>{time}</time></span>
       </span>
     </div>
-    <Menu.Root>
-      <Menu.Trigger aria-label={'Options for ' + board.title} className={buttonClass + ' catalog-dots'}>
-        <Icon name="more" />
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-20">
-          <Menu.Popup className={menuPopup}>
-            <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = href }}>
-              <Eye size={16} />Open canvas
-            </Menu.Item>
-            {board.can_delete && <>
-              <Menu.Item className={menuItem + ' gap-2'} onClick={() => onRename(resource)}><Pencil size={16} />Rename</Menu.Item>
-              <DeleteResourceItem kind="canvas" onClick={() => onDelete(resource)} />
-            </>}
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <CatalogTrigger item={board} />
   </li>
-}
+}, (a, b) => a.time === b.time && (a.board === b.board || !authenticated &&
+  a.board.id === b.board.id && a.board.version === b.board.version &&
+  a.board.title === b.board.title && a.board.updated_at === b.board.updated_at))
