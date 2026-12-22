@@ -91,7 +91,8 @@ pub fn rows(entries: &[Entry], live: usize) -> Vec<Row> {
                 let said = parted.said.trim();
                 let quiet = said.is_empty() && parted.lines.is_empty();
                 let thinking = (now && at == last && quiet && !thought.trim().is_empty())
-                    .then(|| yokai::chat::last_words(thought, 140).into());
+                    // Agents head their thoughts in Markdown, which is not drawn here.
+                    .then(|| yokai::chat::last_words(&thought.replace("**", ""), 140).into());
                 if quiet && thinking.is_none() {
                     continue;
                 }
@@ -262,6 +263,11 @@ mod tests {
             }
         ));
         assert!(rows(&[agent("", "Weighing two layouts")], usize::MAX).is_empty());
+        let made = rows(&[agent("", "**Choosing a layout**")], 0);
+        assert!(matches!(
+            &made[0],
+            Row::Agent { thinking: Some(thought), .. } if thought.as_ref() == "Choosing a layout"
+        ));
         let made = rows(&[agent("Here", "Weighing")], 0);
         assert!(matches!(&made[0], Row::Agent { thinking: None, .. }));
     }
