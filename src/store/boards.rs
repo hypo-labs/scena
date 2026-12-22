@@ -9,7 +9,10 @@ use super::{
     *,
 };
 use sqlx::FromRow;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write,
+};
 
 pub(super) const SCHEMA: &str = include_str!("boards.sql");
 pub(super) const SETTINGS_SCHEMA: &str = include_str!("board-settings.sql");
@@ -1520,38 +1523,27 @@ pub(crate) async fn mutate(
                 > 0;
         }
     }
-    for removed in &mutation.remove {
-        changed |= sqlx::query("DELETE FROM board_objects WHERE board_id=$1 AND id=$2")
-            .bind(id)
-            .bind(removed)
-            .execute(&mut *conn)
-            .await?
-            .rows_affected()
-            > 0;
+    for batch in mutation.remove.chunks(OBJECT_BATCH) {
+        changed |= remove_objects(conn, id, batch).await?;
     }
-    for object in &mutation.put {
-        if previous.get(object.id.as_str()).copied() == Some(object) {
-            continue;
-        }
-        sqlx::query(
-            "INSERT INTO board_objects(board_id,id,object) VALUES($1,$2,$3)
-             ON CONFLICT(board_id,id) DO UPDATE SET object=excluded.object",
-        )
-        .bind(id)
-        .bind(&object.id)
-        .bind(serde_json::to_string(object)?)
-        .execute(&mut *conn)
-        .await?;
-        if !mutation.imported
-            && let (Some(messages), Some(author)) = (&object.messages, author.as_deref())
-        {
-            let start = previous
-                .get(object.id.as_str())
-                .and_then(|old| old.messages.as_ref())
-                .map_or(0, Vec::len);
-            discussions::record(conn, id, &object.id, author, start..messages.len()).await?;
-        }
+    // Keep the input order for new rowids. Existing objects retain their rowids on update.
+    mutation
+        .put
+        .retain(|object| previous.get(object.id.as_str()).copied() != Some(object));
+    for batch in mutation.put.chunks(OBJECT_BATCH) {
+        put_objects(conn, id, batch).await?;
         changed = true;
+        for object in batch {
+            if !mutation.imported
+                && let (Some(messages), Some(author)) = (&object.messages, author.as_deref())
+            {
+                let start = previous
+                    .get(object.id.as_str())
+                    .and_then(|old| old.messages.as_ref())
+                    .map_or(0, Vec::len);
+                discussions::record(conn, id, &object.id, author, start..messages.len()).await?;
+            }
+        }
     }
     if principal.is_some() {
         sharing_changed |= sharing::prune(conn, id).await?;
@@ -1566,6 +1558,51 @@ pub(crate) async fn mutate(
     snapshot.role = grant.role;
     snapshot.sharing_changed = sharing_changed;
     Ok(snapshot)
+}
+
+// Share $1 across rows for a maximum of 513 binds. Only parameter numbers
+// enter the SQL text. Both drivers accept numbered $N placeholders.
+const OBJECT_BATCH: usize = 256;
+
+async fn remove_objects(conn: &mut AnyConnection, board: &str, ids: &[String]) -> Result<bool> {
+    let query = if ids.len() == 1 {
+        sqlx::query("DELETE FROM board_objects WHERE board_id=$1 AND id=$2")
+    } else {
+        let mut sql = String::from("DELETE FROM board_objects WHERE board_id=$1 AND id IN ($2");
+        for index in 3..=ids.len() + 1 {
+            write!(sql, ",${index}").unwrap();
+        }
+        sql.push(')');
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+    };
+    let mut query = query.bind(board);
+    for id in ids {
+        query = query.bind(id);
+    }
+    Ok(query.execute(conn).await?.rows_affected() > 0)
+}
+
+async fn put_objects(conn: &mut AnyConnection, board: &str, objects: &[Object]) -> Result<()> {
+    let query = if objects.len() == 1 {
+        sqlx::query(
+            "INSERT INTO board_objects(board_id,id,object) VALUES($1,$2,$3)
+             ON CONFLICT(board_id,id) DO UPDATE SET object=excluded.object",
+        )
+    } else {
+        let mut sql =
+            String::from("INSERT INTO board_objects(board_id,id,object) VALUES($1,$2,$3)");
+        for row in 1..objects.len() {
+            write!(sql, ",($1,${},${})", row * 2 + 2, row * 2 + 3).unwrap();
+        }
+        sql.push_str(" ON CONFLICT(board_id,id) DO UPDATE SET object=excluded.object");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+    };
+    let mut query = query.bind(board);
+    for object in objects {
+        query = query.bind(&object.id).bind(serde_json::to_string(object)?);
+    }
+    query.execute(conn).await?;
+    Ok(())
 }
 
 fn update_thread(
@@ -2107,7 +2144,10 @@ mod tests {
         let placement = |version, digest: &str| {
             serde_json::from_value(json!({
                 "version": version,
-                "put": [{"id":"photo","kind":"image","image":digest,"x":0,"y":0,"w":10,"h":10}]
+                "put": [
+                    {"id":"photo","kind":"image","image":digest,"x":0,"y":0,"w":10,"h":10},
+                    {"id":"frame","kind":"rect","x":version,"y":0,"w":10,"h":10}
+                ]
             }))
             .unwrap()
         };
