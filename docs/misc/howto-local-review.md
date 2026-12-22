@@ -40,7 +40,7 @@ to reuse your choice on a later visit. Select **Turn off** under
 **Connections On** to clear that choice and reload offline.
 Approval applies to one revision. Revoke approval with
 `scena open --review REVIEW_ID --deny-connect`. See the
-[live data guide](https://scena.marcos.id/docs/artifacts/#fetch-live-data-from-an-api).
+[live data guide](https://scena.hypolabs.co/docs/artifacts/#fetch-live-data-from-an-api).
 
 Open your file or copy the installed interactive starter.
 

@@ -176,4 +176,4 @@ service. Pass `--allow-insecure-submissions` when issuing each grant and on
 each processor queue command. On a plain LAN this carries credentials and
 responses over unencrypted HTTP.
 
-[Confirm and process a response](https://scena.marcos.id/docs/delivery/#receive-form-submissions-from-a-local-review).
+[Confirm and process a response](https://scena.hypolabs.co/docs/delivery/#receive-form-submissions-from-a-local-review).

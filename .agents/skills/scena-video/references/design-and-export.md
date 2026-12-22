@@ -87,7 +87,7 @@ accessible label and a direct link for GitHub release readers.
 ```
 
 ```md
-[Watch the vX.Y.Z feature demos](https://scena.marcos.id/assets/releases/vX.Y.Z.mp4).
+[Watch the vX.Y.Z feature demos](https://scena.hypolabs.co/assets/releases/vX.Y.Z.mp4).
 ```
 
 Use English on-screen captions or a WebVTT track. Include the caption file

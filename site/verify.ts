@@ -138,7 +138,7 @@ try {
   assert.match(await artifact.locator("#recipe code").innerText(), /--accept-full-access/);
   assert.match(await artifact.locator("#app-access").innerText(), /download all reviews/);
   assert(await artifact.isVisible("#private-steps"));
-  assert.equal(await artifact.locator("#guide-address").innerText(), "scena.marcos.id/docs/self-hosting/");
+  assert.equal(await artifact.locator("#guide-address").innerText(), "scena.hypolabs.co/docs/self-hosting/");
   assert(await artifact.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await artifact.click('[data-host="fly"]');
   assert(await artifact.isVisible("#authenticated-steps"));

@@ -428,7 +428,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       if (target && Array.isArray(target.boundElements)) target.boundElements.push({ id: object.id, type: 'arrow' })
     }
   }
-  return { type: 'excalidraw', version: 2, source: 'https://scena.marcos.id', elements, appState: { viewBackgroundColor: background, gridSize: null }, files }
+  return { type: 'excalidraw', version: 2, source: 'https://scena.hypolabs.co', elements, appState: { viewBackgroundColor: background, gridSize: null }, files }
 }
 
 export function readLibrary(raw: unknown): DrawingLibrary[] {
@@ -447,5 +447,5 @@ export function readLibrary(raw: unknown): DrawingLibrary[] {
 }
 
 export function writeLibrary(items: DrawingLibrary[]) {
-  return { type: 'excalidrawlib', version: 2, source: 'https://scena.marcos.id', libraryItems: items.map(item => ({ ...item, status: 'published', created: Date.now() })) }
+  return { type: 'excalidrawlib', version: 2, source: 'https://scena.hypolabs.co', libraryItems: items.map(item => ({ ...item, status: 'published', created: Date.now() })) }
 }
