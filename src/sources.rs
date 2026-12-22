@@ -268,7 +268,10 @@ impl Sources {
             Reconciliation::Ready if !force => return Ok(()),
             _ => (),
         }
-        *registered.watched_parent.lock().unwrap() = self.watch(path);
+        // Retry on the next fallback tick if this refresh fails or is cancelled,
+        // even when the parent directory still has the same identity.
+        *registered.watched_parent.lock().unwrap() = None;
+        let watched = self.watch(path);
         let changed = match read(path).await {
             Ok(doc) => store.refresh_source(doc, &registered.review).await?,
             Err(error) => {
@@ -277,6 +280,7 @@ impl Sources {
                     .await?
             }
         };
+        *registered.watched_parent.lock().unwrap() = watched;
         if changed {
             let _ = self.updates.send(registered.review.clone());
         }
@@ -307,6 +311,81 @@ async fn read(path: &Path) -> Result<portable::Document> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn healthy_watch_retries_failed_refresh_without_another_save() {
+        use sha2::{Digest, Sha256};
+
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&temp.path().join("profile"))
+            .await
+            .unwrap();
+        let path = temp.path().join("artifact.html");
+        std::fs::write(&path, "<p>Original</p>").unwrap();
+        let (updates, mut received) = broadcast::channel(4);
+        let (sources, _native_events) = Sources::new(updates);
+        // Keep the real watch installed, but exclude duplicate filesystem events.
+        let (_tx, events) = mpsc::channel(1);
+        let verify = async {
+            let (id, path) = sources.register(&store, path).await.unwrap();
+            let entry = sources.registered.lock().await[&path].clone();
+            assert!(entry.watched_parent.lock().unwrap().is_some());
+            let original = store.snapshot(&id).await.unwrap();
+            let mut tx = store.access_tx().await.unwrap();
+            sqlx::query("CREATE TRIGGER reject_refresh BEFORE UPDATE OF revision ON registrations BEGIN SELECT RAISE(ABORT, 'reject refresh'); END")
+                .execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+
+            let saved = "<p>Saved once</p>";
+            std::fs::write(&path, saved).unwrap();
+            let error = sources
+                .refresh(&store, &entry, &path, true)
+                .await
+                .unwrap_err();
+            assert!(format!("{error:#}").contains("reject refresh"));
+            assert_eq!(
+                store.snapshot(&id).await.unwrap().revision,
+                original.revision
+            );
+            assert!(received.is_empty());
+
+            let mut tx = store.access_tx().await.unwrap();
+            // Count even no-op refreshes, which would emit no notification.
+            sqlx::raw_sql(
+                "DROP TRIGGER reject_refresh;
+                CREATE TABLE attempts (digest TEXT);
+                CREATE TRIGGER count_refresh BEFORE INSERT ON revisions
+                BEGIN INSERT INTO attempts VALUES (NEW.digest); END;",
+            )
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            assert_eq!(received.recv().await.unwrap(), id);
+            tokio::time::sleep(Duration::from_millis(2200)).await;
+            let mut tx = store.access_tx().await.unwrap();
+            let attempts: i64 = sqlx::query_scalar("SELECT count(*) FROM attempts")
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            assert_eq!(attempts, 1);
+            let recovered = store.snapshot(&id).await.unwrap();
+            assert_eq!(recovered.revision, format!("{:x}", Sha256::digest(saved)));
+            assert_eq!(recovered.version, original.version + 1);
+            assert_eq!(
+                *entry.watched_parent.lock().unwrap(),
+                parent_identity(&path)
+            );
+            assert!(received.is_empty());
+        };
+        tokio::select! {
+            // Finish the initial scan of the empty registry before registering.
+            biased;
+            _ = sources.run(&store, events) => panic!("watcher stopped"),
+            result = tokio::time::timeout(Duration::from_secs(8), verify) => result.unwrap(),
+        }
+    }
 
     #[tokio::test]
     async fn stale_watcher_does_not_recreate_deleted_source() {
