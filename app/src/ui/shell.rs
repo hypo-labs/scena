@@ -399,7 +399,7 @@ impl Shell {
     }
 
     /// Sets text a step larger or smaller, or as it was designed.
-    fn resize_text(&mut self, larger: Option<bool>, cx: &mut Context<Self>) {
+    pub(super) fn resize_text(&mut self, larger: Option<bool>, cx: &mut Context<Self>) {
         let now = self.settings.read(cx).text_size;
         let next = match larger {
             Some(larger) => step(now, larger),
@@ -1148,7 +1148,7 @@ impl Shell {
                 .justify_center()
                 .gap(px(14.))
         };
-        if let Some(problem) = problem {
+        if let Some(problem) = problem.filter(|problem| !problem.is_empty()) {
             return center()
                 .child(heading("This could not be opened", 24., m))
                 .child(small(problem, m).max_w(px(420.)).text_center())
