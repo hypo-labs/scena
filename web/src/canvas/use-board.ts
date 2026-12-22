@@ -15,7 +15,7 @@ const presencePollDelay = 650
 const presenceInterval = 160
 const connectedPollDelay = 8000
 const retryDelay = 2200
-const streamRetryDelay = 4000
+const streamRetryDelay = 8000
 const maxStreamRetryDelay = 60000
 const historyLimit = 60
 const historyBudget = 64 * 1024 * 1024
@@ -375,7 +375,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       source.onerror = () => {
         // EventSource retries CONNECTING itself. A refused stream (e.g. 429) closes permanently.
         if (source?.readyState === EventSource.CLOSED) {
-          retryStreamAt = performance.now() + streamDelay + Math.random() * streamDelay / 2
+          retryStreamAt = performance.now() + streamDelay * (0.5 + Math.random() / 2)
           streamDelay = Math.min(streamDelay * 2, maxStreamRetryDelay)
         }
         reconnect()

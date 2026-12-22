@@ -513,10 +513,11 @@ test('resumes board events after a private stream slot becomes available', async
     const note = { id: 'fallback', kind: 'note', text: 'While polling', x: 0, y: 0, w: 180, h: 120 }
     expect((await request.post(api, { data: { version: board.version, put: [note] } })).ok()).toBe(true)
     await expect(page.getByText(note.text)).toBeVisible()
-    await expect.poll(() => statuses.at(-1), { timeout: 15000 }).toBe(200)
+    await expect.poll(() => statuses, { timeout: 15000 }).toEqual([429, 200])
     const current = await (await request.get(api)).json()
     const updated = { ...note, text: 'After reconnect' }
     expect((await request.post(api, { data: { version: current.version, put: [updated] } })).ok()).toBe(true)
     await expect(page.getByText(updated.text)).toBeVisible()
+    expect(statuses).toEqual([429, 200])
   })
 })
