@@ -33,8 +33,16 @@ pub(crate) fn load() -> Result<Settings> {
     settings(&read_document(&config_path()?)?)
 }
 
-pub(crate) fn save(settings: Settings) -> Result<()> {
-    save_to(&config_path()?, settings)
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Patch {
+    pub web_toasts: Option<bool>,
+    pub agent_replies: Option<bool>,
+    pub system: Option<bool>,
+}
+
+pub(crate) fn apply(patch: Patch) -> Result<Settings> {
+    apply_to(&config_path()?, patch)
 }
 
 fn config_path() -> Result<PathBuf> {
@@ -117,7 +125,7 @@ fn settings(document: &DocumentMut) -> Result<Settings> {
     })
 }
 
-fn save_to(path: &Path, new_settings: Settings) -> Result<()> {
+fn apply_to(path: &Path, patch: Patch) -> Result<Settings> {
     // Update a symlink's target so dotfile-managed links remain intact.
     // Canonicalization also rejects existing dangling symlinks.
     let path = match fs::symlink_metadata(path) {
@@ -125,10 +133,23 @@ fn save_to(path: &Path, new_settings: Settings) -> Result<()> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => path.to_owned(),
         Err(error) => return Err(error).with_context(|| format!("Resolve {}", path.display())),
     };
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(directory)?;
+    // Lock a stable inode across profiles. The config itself is atomically replaced.
+    let lock = fs::File::open(directory)?;
+    lock.lock()?;
     let mut document = read_document(&path)?;
     // Validate the existing settings before writing so malformed user data is
     // never silently discarded.
-    settings(&document)?;
+    let previous = settings(&document)?;
+    let new_settings = Settings {
+        web_toasts: patch.web_toasts.unwrap_or(previous.web_toasts),
+        agent_replies: patch.agent_replies.unwrap_or(previous.agent_replies),
+        system: patch.system.unwrap_or(previous.system),
+    };
     if !document.contains_key("notifications") {
         document["notifications"] = Item::Table(Table::new());
     }
@@ -148,11 +169,6 @@ fn save_to(path: &Path, new_settings: Settings) -> Result<()> {
             section.insert(key, value(enabled));
         }
     }
-    let directory = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(directory)?;
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
     let text = document.to_string();
     anyhow::ensure!(
@@ -162,12 +178,35 @@ fn save_to(path: &Path, new_settings: Settings) -> Result<()> {
     temporary.write_all(text.as_bytes())?;
     temporary.as_file().sync_all()?;
     temporary.persist(&path)?;
-    Ok(())
+    Ok(new_settings)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unrelated_changes_keep_system_disabled() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        fs::write(&path, "[notifications]\nsystem = true\n").unwrap();
+        let update = |json| apply_to(&path, serde_json::from_str(json).unwrap()).unwrap();
+        update(r#"{"system":false}"#);
+        let latest = update(r#"{"web_toasts":false}"#);
+        assert!(!latest.system && !latest.web_toasts);
+        assert_eq!(settings(&read_document(&path).unwrap()).unwrap(), latest);
+    }
+
+    fn save_to(path: &Path, settings: Settings) -> Result<Settings> {
+        apply_to(
+            path,
+            Patch {
+                web_toasts: Some(settings.web_toasts),
+                agent_replies: Some(settings.agent_replies),
+                system: Some(settings.system),
+            },
+        )
+    }
 
     #[test]
     fn config_path_precedence() {
@@ -301,7 +340,7 @@ mod tests {
     fn rejects_unknown_fields_in_settings_requests() {
         let unknown =
             r#"{"web_toasts":true,"agent_replies":true,"system":true,"path":"/tmp/config.toml"}"#;
-        assert!(serde_json::from_str::<Settings>(unknown).is_err());
+        assert!(serde_json::from_str::<Patch>(unknown).is_err());
     }
 
     #[test]
