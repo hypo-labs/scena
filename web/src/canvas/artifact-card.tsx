@@ -122,7 +122,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   useEffect(() => { reportPhase() }, [phase, status.revision])
   const title = review?.title || object.text || 'HTML preview'
   const allowed = hosted && session ? review?.capabilities?.comment === true : boardRole === 'editor' || boardRole === 'commenter'
-  const canComment = !capture && allowed && !!review && authorized
+  const canComment = !capture && allowed && !!review && !review.transfer_read_only && authorized
   const canManageThreads = hosted && session ? review?.capabilities?.edit === true : authorized && boardRole === 'editor'
   const left = (clipped?.x ?? bounds.x) - bounds.x
   const top = (clipped?.y ?? bounds.y) - bounds.y

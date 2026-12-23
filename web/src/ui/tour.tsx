@@ -39,12 +39,13 @@ export type TourStep = {
 type TourState = ReturnType<typeof useTour>
 
 // Measure actual controls. A canvas may have several artifact labels, including offscreen ones.
-function findControl(selector: string | undefined) {
+function findControl(selector: string | undefined, scrollable = false) {
   if (!selector) return
   return Array.from(document.querySelectorAll<HTMLElement>(selector)).find(node => {
     const box = node.getBoundingClientRect()
-    return box.width && box.height && box.right > 0 && box.bottom > 0 && box.left < innerWidth &&
-      box.top < innerHeight && getComputedStyle(node).visibility === 'visible'
+    return box.width && box.height && getComputedStyle(node).visibility === 'visible' &&
+      (box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight ||
+        scrollable && node.closest('dialog[open]'))
   })
 }
 
@@ -110,12 +111,17 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
   useLayoutEffect(() => {
     const card = tip.current!
     const highlight = ring.current!
+    let revealed = false
     function layout() {
-      const control = findControl(step.target)
-      const root = control?.closest('dialog:modal') ?? document.body
+      const control = findControl(step.target) ?? findControl(step.target, true)
+      const root = control?.closest('dialog:modal') ?? document.querySelector('dialog:modal') ?? document.body
       if (root !== container) { setContainer(root); return }
+      if (!revealed && control?.closest('dialog[open]')) {
+        revealed = true
+        control.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
       anchor.current = control
-      position(card, highlight, control, !!step.movable && !moved)
+      position(card, highlight, findControl(step.target), !!step.movable && !moved)
     }
     layout()
     // A manual popover escapes clipping and transforms on the phone drawer.

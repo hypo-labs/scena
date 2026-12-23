@@ -31,7 +31,9 @@ export function ReviewTour({ tour, expanded, inspecting, page, canWrite, canSend
         text: canSend ? 'Post comment keeps the discussion here. Select Send to agent and Post and send to queue a request.' :
           'Choose Post comment to save your note with the selected target. Anyone with review access can read it.' }
     }
-    if (page === 'conversation' || page === 'list') return { index: total, target: '.inbox-heading',
+    if (page === 'conversation' || page === 'list') return { index: total, target: page === 'list'
+      ? '.inbox-drawer[data-page="list"] [data-thread-row], .inbox-drawer[data-page="list"]:not(:has([data-thread-row])) .inbox-heading'
+      : '.inbox-heading',
       title: 'Check the revision', text: 'Open a thread to see its target and replies. Check the updated artifact.' +
         (canResolve ? ' Resolve the thread when the change answers the comment.' : ''), finish: true }
     if (inspecting) return { index: 3, movable: true, title: 'Select an element',

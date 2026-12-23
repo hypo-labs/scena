@@ -2315,6 +2315,124 @@ test('collapses after posting and reopens a focused conversation in a short draw
   }
 })
 
+test.describe('review tour on touch displays', () => {
+  test.use({ hasTouch: true, isMobile: true })
+
+  async function chooseTourDelivery(page: Page) {
+    await skipName(page)
+    await page.getByRole('button', { name: 'Start tour' }).tap()
+    await page.getByRole('button', { name: 'Expand review controls' }).tap()
+    await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+    await page.frameLocator('iframe').locator('#cutover').tap()
+    const drawer = page.getByRole('dialog', { name: 'Comment', exact: true })
+    await drawer.getByRole('textbox', { name: 'Comment' }).fill(comment)
+    await page.getByRole('button', { name: 'Choose delivery' }).tap()
+    return drawer
+  }
+
+  async function expectReachableReviewTools(page: Page, hosted: boolean) {
+    const toolbar = page.locator('footer[aria-label="Review controls"]')
+    const tools = toolbar.getByRole('button')
+    await expect(tools).toHaveCount(6)
+    const controls = await tools.all()
+    if (hosted) controls.push(toolbar.getByRole('link', { name: 'All artifacts' }))
+    for (const tool of controls) {
+      await expect(tool).toBeInViewport({ ratio: 1 })
+      const box = (await tool.boundingBox())!
+      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(await tool.evaluate(button => {
+        const box = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      })).toBe(true)
+    }
+    await toolbar.getByRole('button', { name: 'Preview options' }).tap()
+    await expect(page.getByRole('menuitem', { name: 'Reload preview' })).toBeVisible()
+  }
+
+  for (const viewport of [{ width: 844, height: 390 }, { width: 780, height: 360 }]) {
+    test(`keeps delivery and Exit tour reachable in landscape at ${viewport.width}px`, async ({ page }) => {
+      const review = openReview(fixture)
+      try {
+        await page.setViewportSize(viewport)
+        await page.goto(review.launcher)
+        const drawer = await chooseTourDelivery(page)
+        const post = drawer.getByRole('button', { name: 'Post comment' })
+        const guide = drawer.getByRole('region', { name: 'Review tour' })
+        await expect(guide).toContainText('Choose who gets it')
+        await expect(post).toBeInViewport({ ratio: 1 })
+        const delivery = drawer.getByRole('checkbox', { name: 'Send to agent' })
+        await expect(delivery).toBeInViewport({ ratio: 1 })
+        await delivery.tap()
+        await expect(delivery).toBeChecked()
+        await delivery.tap()
+        await expect(delivery).not.toBeChecked()
+        await guide.getByRole('button', { name: 'Exit tour' }).tap()
+        await expect(guide).toHaveCount(0)
+        await expect(drawer.getByRole('textbox', { name: 'Comment' })).toHaveValue(comment)
+        await post.tap()
+        await expect(drawer).toHaveCount(0)
+      } finally { review.dispose() }
+    })
+  }
+
+  for (const width of [360, 390]) {
+    test(`keeps every review tool reachable while picking with a saved draft at ${width}px`, async ({ page }) => {
+      const review = openReview(fixture)
+      try {
+        await page.setViewportSize({ width, height: 844 })
+        await page.goto(review.launcher)
+        const drawer = await chooseTourDelivery(page)
+        await page.getByRole('button', { name: 'Exit tour' }).tap()
+        await drawer.getByRole('button', { name: 'Close comment draft' }).tap()
+        const expand = page.getByRole('button', { name: 'Expand review controls' })
+        if (await expand.isVisible()) await expand.tap()
+        await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+        await expectReachableReviewTools(page, false)
+      } finally { review.dispose() }
+    })
+  }
+
+  test('opens the first conversation while the final tour step is visible', async ({ page }) => {
+    const review = openReview(fixture)
+    try {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(review.launcher)
+      const drawer = await chooseTourDelivery(page)
+      await drawer.getByRole('button', { name: 'Post comment' }).tap()
+      await page.getByRole('button', { name: 'Expand review controls' }).tap()
+      await page.getByRole('button', { name: 'Threads, 1 open' }).tap()
+      const guide = page.getByRole('region', { name: 'Review tour' })
+      await expect(guide).toContainText('Check the revision')
+      const inbox = page.getByRole('dialog', { name: 'Inbox' })
+      await inbox.getByRole('searchbox', { name: 'Search threads' }).tap()
+      await inbox.locator('[data-thread-row]').first().tap()
+      await expect(page.getByRole('dialog', { name: /^Thread #1:/ })).toBeVisible()
+      await expect(guide).toContainText('Check the revision')
+      await guide.getByRole('button', { name: 'Finish tour' }).tap()
+    } finally { review.dispose() }
+  })
+
+  test('keeps hosted review tools reachable with a draft while picking', async ({ page, request }) => {
+    await withBoard(request, async origin => {
+      const response = await request.post(origin + '/api/publish', { data: { title: 'Review', html: fixture } })
+      const { review_id } = await response.json()
+      await page.setViewportSize({ width: 360, height: 844 })
+      await page.addInitScript(() => localStorage.setItem('scena/display-name', 'Reviewer'))
+      await page.goto(origin + '/reviews/' + review_id)
+      await prepareControls(page)
+      await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+      await page.frameLocator('iframe').locator('#cutover').tap()
+      await page.getByRole('textbox', { name: 'Comment' }).fill(comment)
+      await page.getByRole('button', { name: 'Close comment draft' }).tap()
+      const expand = page.getByRole('button', { name: 'Expand review controls' })
+      if (await expand.isVisible()) await expand.tap()
+      await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+      await expectReachableReviewTools(page, true)
+    })
+  })
+})
+
 test.describe('touch review', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
@@ -2869,6 +2987,49 @@ test('local canvas can draw without its launcher and comment on HTML with it', a
     await expect(page.getByText('Canvas editing and comments are available.', { exact: false })).toHaveCount(0)
     await comment.click()
     await expect(card.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  } finally { review.dispose() }
+})
+
+test('keeps a transferred local artifact readable and skips its comment step in the canvas tour', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    const { review_id } = JSON.parse(review.cli('open', '--no-browser', '--json', review.source))
+    review.cli('threads', 'comment', review_id, '--anchor', 'replicate', '--body', 'Existing review feedback.')
+    const { id, browser_url } = JSON.parse(review.cli('board', 'create', 'Transferred review'))
+    const { object_id } = JSON.parse(review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0', '--width', '700'))
+    await page.route(/\/api\/reviews\/[^/]+\?board=/, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...await response.json(), transfer_read_only: true } })
+    })
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(browser_url)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const card = page.locator(`[data-object="${object_id}"]`)
+    const guide = page.getByRole('region', { name: 'Canvas tour' })
+    await expect(card.getByRole('button', { name: 'Interact with preview' })).toBeEnabled()
+    await expect(card.getByRole('button', { name: 'Comment on artifact' })).toBeDisabled()
+    await expect(card.getByRole('link', { name: 'Open artifact review (read-only)' })).toBeVisible()
+
+    await button('Start tour').click()
+    await button('Comment area').click()
+    await page.mouse.move(110, 230)
+    await page.mouse.down()
+    await page.mouse.move(200, 290)
+    await page.mouse.up()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Independent canvas feedback.')
+    await button('Post comment').click()
+    await expect(guide).toContainText('Follow the conversation')
+    await guide.getByRole('button', { name: 'Finish tour' }).click()
+    await button('Close thread').click()
+
+    await card.getByRole('button', { name: 'Interact with preview' }).click()
+    await expect(card.getByRole('button', { name: 'Pick element' })).toBeDisabled()
+    await card.getByRole('button', { name: 'Exit preview' }).click()
+    await card.getByRole('button', { name: /^Thread 1:/ }).click()
+    const conversation = page.getByRole('complementary', { name: /^Thread #1:/ })
+    await expect(conversation.getByText('Existing review feedback.')).toBeVisible()
+    await expect(conversation.getByRole('textbox', { name: 'Reply' })).toHaveCount(0)
+    await expect(conversation.getByRole('button', { name: 'Resolve', exact: true })).toHaveCount(0)
   } finally { review.dispose() }
 })
 
