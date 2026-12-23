@@ -3,7 +3,7 @@ import {
   Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, Globe, LayoutGrid,
   MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Send, Sun, Type, Undo2, X,
 } from 'lucide-react'
-import type { Ref } from 'react'
+import type { ComponentProps, KeyboardEventHandler, Ref } from 'react'
 
 export const buttonClass = 'review-button min-h-8 min-w-8 touch:min-h-11 touch:min-w-11 max-w-full touch-manipulation ' +
   'rounded-control px-1.5 py-1 [overflow-wrap:anywhere]'
@@ -63,15 +63,27 @@ export function IconButton({ icon, label, tooltip, className = '', children, ...
   </ReviewButton>
 }
 
-export function PanelSearch({ label, value, onChange, autoFocus, ref }: {
+const fieldBase = 'review-field block w-full min-w-0 rounded-control text-sm font-normal phone:text-base touch:text-base'
+
+export const fieldClass = fieldBase + ' min-h-11 px-2.5'
+
+export function ReviewSelect(props: Omit<ComponentProps<'select'>, 'className'>) {
+  return <span className="relative block min-w-0">
+    <select className={fieldBase + ' min-h-11 appearance-none truncate ps-2.5 pe-9 enabled:cursor-pointer'} {...props} />
+    <span className="pointer-events-none absolute flex end-2.5 top-1/2 -translate-y-1/2 text-muted"><Icon name="down" /></span>
+  </span>
+}
+
+export function PanelSearch({ label, placeholder = label + '…', value, onChange, onKeyDown, autoFocus, ref, className = '', form = false }: {
   ref?: Ref<HTMLInputElement>
   label: string, value: string, onChange: (value: string) => void, autoFocus?: boolean
+  placeholder?: string, className?: string, form?: boolean, onKeyDown?: KeyboardEventHandler<HTMLInputElement>
 }) {
-  return <label className="relative mb-1.5 block">
-    <span className="sr-only">{label}</span>
-    <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted"><Icon name="search" /></span>
-    <input ref={ref} type="search" autoFocus={autoFocus} className="review-field min-h-9 touch:min-h-11 w-full rounded-control py-1 pr-2 pl-9 text-sm phone:text-base touch:text-base"
-      placeholder={label + '…'} autoComplete="off" value={value} onChange={event => onChange(event.target.value)} />
+  return <label className={'relative block min-w-0 ' + (form ? '' : 'mb-1.5 ') + className}>
+    <span className="pointer-events-none absolute flex top-1/2 start-2.5 -translate-y-1/2 text-muted"><Icon name="search" /></span>
+    <input ref={ref} type="search" aria-label={label} autoFocus={autoFocus}
+      className={fieldBase + ' py-1 ps-9 pe-2.5 ' + (form ? 'min-h-11' : 'min-h-9 touch:min-h-11')}
+      placeholder={placeholder} autoComplete="off" value={value} onKeyDown={onKeyDown} onChange={event => onChange(event.target.value)} />
   </label>
 }
 

@@ -100,6 +100,7 @@ test('filters people and checks the expected role before a confirmed write', asy
     })
     await page.goto(origin + '/administration')
     await page.getByLabel('Search people').fill('BIA@')
+    await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toHaveCSS('height', '44px')
     await page.getByLabel('Filter people').selectOption('Disabled')
     await page.getByRole('button', { name: 'Clear search and filter' }).click()
     await page.getByLabel('Filter people').selectOption('Workspace')

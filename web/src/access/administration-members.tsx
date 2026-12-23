@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { UserMinus } from 'lucide-react'
-import { ReviewButton } from '../ui/review-controls'
+import { ReviewButton, ReviewSelect } from '../ui/review-controls'
 import { HostedError, lookupAccount, type AdmissionOverview } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 import { membershipRoles, membershipSource, organizationPath, type Account, type LabeledOrganization, type Roster, type RosterMember } from './organizations'
@@ -118,12 +118,12 @@ export function EditMembership({ org, roster, member, userId, busy, error, close
     <p>{org.label} · {membershipSource(member)}</p>
     <div className="admin-rule"><Profile person={member} self={self} identify={identify} /></div>
     <label className="admin-label">Organization role
-      <select className="admin-field" disabled={busy} value={role}
+      <ReviewSelect disabled={busy} value={role}
         onChange={event => setRole(event.target.value as typeof role)}>
         {(Object.keys(membershipRoles) as (keyof typeof membershipRoles)[])
           .filter(key => key !== 'owner' || roster.role === 'owner')
           .map(key => <option value={key} key={key}>{membershipRoles[key]}</option>)}
-      </select>
+      </ReviewSelect>
     </label>
     <div className="admin-block">
       {manual ? <Note>Keep this account as a manual member. Removing automatic members will no longer affect it.</Note>

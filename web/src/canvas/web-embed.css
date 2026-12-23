@@ -1,4 +1,4 @@
-.canvas-web-embed { border: 1px solid var(--margin-border); background: var(--margin-panel); border-radius: 9px; color: var(--margin-ink); }
+.canvas-web-embed { border: 1px solid var(--margin-border); background: var(--margin-panel); border-radius: 9px; color: var(--margin-text); }
 .canvas-embed-placeholder { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: 8px; overflow: hidden; padding: 12px; }
 .canvas-embed-placeholder svg { width: 30px; height: 30px; color: var(--margin-muted); }
 .canvas-embed-placeholder strong { font-size: 1rem; }

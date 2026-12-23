@@ -8,7 +8,7 @@ import type { NotificationGroup, NotificationItem, NotificationSettings } from '
 import type { Notifications } from './use-notifications'
 import './notifications.css'
 
-const iconProps = { size: 18, strokeWidth: 1.7, 'aria-hidden': true } as const
+const iconProps = { size: 16, className: 'touch:size-[18px]', strokeWidth: 1.7, 'aria-hidden': true } as const
 const iconClass = 'inline-flex shrink-0 items-center justify-center px-0'
 
 export function ReviewMuteButton({ notifications, review }: { notifications: Notifications, review: string }) {
@@ -112,7 +112,7 @@ export function NotificationCenter({ notifications, review, onThread, container 
         {view === 'settings' && <ReviewButton className={iconClass} aria-label="Back to notifications" onClick={() => setView('feed')}>
           <ArrowLeft {...iconProps} />
         </ReviewButton>}
-        <h2 ref={heading} tabIndex={-1} id={id + '-heading'}>{view === 'settings' ? 'Notification settings' : 'Notifications'}</h2>
+        <h2 className="inbox-heading m-0 flex-1 outline-none" ref={heading} tabIndex={-1} id={id + '-heading'}>{view === 'settings' ? 'Notification settings' : 'Notifications'}</h2>
         {view === 'feed' && <ReviewButton className={iconClass} aria-label="Notification settings" title="Notification settings" onClick={() => setView('settings')}>
           <Settings2 {...iconProps} />
         </ReviewButton>}
@@ -120,10 +120,10 @@ export function NotificationCenter({ notifications, review, onThread, container 
       </header>
       {error && <p role="alert" className="mx-5 my-1 text-sm text-[var(--margin-rust)]">{error}</p>}
       {view === 'settings' ? <Preferences notifications={notifications} review={review} /> : <>
-        <div className="notification-filters" role="group" aria-label="Notification filter">
-          <ReviewButton aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</ReviewButton>
-          <ReviewButton aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread{count ? ` (${count})` : ''}</ReviewButton>
-          <ReviewButton className="notification-mark-all" disabled={!count || pending}
+        <div className="flex items-center gap-3 border-0 border-b border-solid border-border px-5" role="group" aria-label="Notification filter">
+          <ReviewButton className="inbox-filter rounded-b-none px-1" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</ReviewButton>
+          <ReviewButton className="inbox-filter rounded-b-none px-1" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread{count ? ` (${count})` : ''}</ReviewButton>
+          <ReviewButton className="ml-auto text-sm text-muted" disabled={!count || pending}
             onClick={() => void send({ action: 'read', ids: feed.items.filter(item => !item.read).map(item => item.id), read: true })}>
             Mark all as read
           </ReviewButton>

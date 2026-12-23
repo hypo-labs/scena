@@ -65,7 +65,7 @@ export function DrawerTitle({ back, busy, icon, children }: {
       <Dialog.Close disabled={busy} render={<ReviewButton aria-label="Close" />}><X size={22} aria-hidden /></Dialog.Close>
     </div>
     {icon}
-    <Dialog.Title tabIndex={-1} ref={title}>{children}</Dialog.Title>
+    <Dialog.Title className="review-heading" tabIndex={-1} ref={title}>{children}</Dialog.Title>
   </>
 }
 

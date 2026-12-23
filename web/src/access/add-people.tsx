@@ -1,6 +1,5 @@
-import { Search } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { ReviewButton } from '../ui/review-controls'
+import { PanelSearch, ReviewButton } from '../ui/review-controls'
 import { duplicateIdentities, Person } from './access-person'
 import { RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { searchPeople } from './hosted-api'
@@ -52,13 +51,9 @@ export function AddPeople({ resourceAccess, canvas, phone, known, unavailable, s
     event.preventDefault()
     if (canChange && selected.length) onGrant()
   }}>
-    <label className="access-person-search">
-      <span className="sr-only">Search people by name or email</span>
-      <Search aria-hidden="true" size={17} strokeWidth={1.55} />
-      <input ref={search} type="search" className="review-field" value={query}
-        placeholder="Search by name or email" autoComplete="off" onChange={event => setQuery(event.target.value)}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault() }} />
-    </label>
+    <PanelSearch form ref={search} label="Search people by name or email" placeholder="Search by name or email"
+      value={query} onChange={setQuery}
+      onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault() }} />
     <fieldset className="access-person-results" disabled={!canChange} aria-busy={loading}>
       <legend className="sr-only">People to add</legend>
       {visible.map(person => <label key={person.id} className="access-person-result">

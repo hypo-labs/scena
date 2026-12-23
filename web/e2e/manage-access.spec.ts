@@ -62,12 +62,19 @@ test('a manager edits direct access, preserves independent permissions and confi
       Object.assign(overview.people[1]!, data)
       return route.fulfill({ status: 204 })
     })
+    const heading = dialog.getByRole('heading', { name: 'Manage access' })
+    await expect(heading).toHaveCSS('font-family', /Fraunces/)
+    await expect(heading).toHaveCSS('font-size', '26.4px')
+    await expect(heading).toHaveCSS('font-weight', '550')
+    await expect(dialog.getByRole('button', { name: 'Approve request from Lee Stewart' })).toHaveCSS('border-radius', '9px')
     await expect(dialog).toContainText('Design Lab members can comment on this review.')
     await expect(dialog.getByRole('button', { name: 'Direct access for Morgan Smith' })).toHaveText('Viewer')
     const role = dialog.getByRole('button', { name: 'Direct access for Alex Brown' })
     const menu = dialog.getByRole('menu', { name: 'Direct access for Alex Brown' })
+    await expect(role).toHaveCSS('min-height', '32px')
     await role.click()
     await expect(menu).toBeVisible()
+    await expect(menu.getByRole('menuitemradio', { name: 'Editor' })).toHaveCSS('min-height', '32px')
     await expect(menu.getByRole('menuitemradio', { name: 'Editor' })).toBeChecked()
     await expect(menu.getByRole('menuitemcheckbox', { name: 'Manage access' })).toBeChecked()
     await page.keyboard.press('Escape')
@@ -172,6 +179,11 @@ test('sharing names the organization and keeps admission separate from review in
     const add = page.getByRole('dialog', { name: 'Add people' })
     await expect(add.getByText('No more people are available in the directory.')).toBeVisible()
     const mode = add.getByRole('combobox', { name: 'Grant access through' })
+    for (const field of [mode, add.getByLabel('Role for selected people'), add.getByRole('searchbox')]) {
+      await expect(field).toHaveCSS('font-family', /Instrument Sans/)
+      await expect(field).toHaveCSS('font-size', '14px')
+      await expect(field).toHaveCSS('height', '44px')
+    }
     await mode.selectOption('invite')
     await expect(add).toContainText('A review manager must then approve the request.')
     await add.getByLabel('Email', { exact: true }).fill('new@example.org')
@@ -260,5 +272,38 @@ test('account IDs distinguish identical people in grants, requests and the direc
     await expect(add.getByRole('checkbox', { name: /Account ID · third/ })).not.toBeChecked()
     await add.getByRole('button', { name: 'Grant access' }).click()
     await expect(dialog.getByRole('button', { name: 'Direct access for Alex Brown · fourth' })).toHaveText('Viewer')
+  })
+})
+
+test.describe('touch controls', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('shows the invitation role and description above the footer on tablets', async ({ page, request }) => {
+    await page.setViewportSize({ width: 1024, height: 1366 })
+    await withBoard(request, async origin => {
+      const { dialog, api } = await openAccess(page, request, origin, access())
+      await page.route(api + '/access/people?*', route => route.fulfill({ json: { people: [] } }))
+      await dialog.getByRole('button', { name: 'Add people' }).tap()
+      const add = page.getByRole('dialog', { name: 'Add people' })
+      await add.getByLabel('Grant access through').selectOption('both')
+      const description = add.getByText('Open the review and read its threads.')
+      await expect(description).toBeInViewport({ ratio: 1 })
+      await expect(add.getByLabel('Invitation role')).toBeInViewport({ ratio: 1 })
+
+      await page.setViewportSize({ width: 390, height: 568 })
+      await description.scrollIntoViewIfNeeded()
+      await expect(description).toBeInViewport({ ratio: 1 })
+      await expect(add.getByRole('button', { name: 'Create invitation' })).toBeInViewport({ ratio: 1 })
+    })
+  })
+
+  test('keeps role actions and menu rows large enough to tap', async ({ page, request }) => {
+    await withBoard(request, async origin => {
+      const { dialog } = await openAccess(page, request, origin, access())
+      const role = dialog.getByRole('button', { name: 'Direct access for Alex Brown' })
+      await expect(role).toHaveCSS('min-height', '44px')
+      await role.tap()
+      await expect(dialog.getByRole('menuitemradio', { name: 'Editor' })).toHaveCSS('min-height', '44px')
+    })
   })
 })

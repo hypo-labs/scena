@@ -27,7 +27,7 @@
   .catalog-context span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .catalog-context svg { color: var(--margin-muted); flex: none; }
   .catalog-context.catalog-picker { color: var(--margin-heading); }
-  .catalog-context:has(select) { border-radius: 8px; padding: 0 7px; margin-left: -7px; }
+  .catalog-context:has(select) { border-radius: var(--radius-control); padding: 0 7px; margin-left: -7px; }
   .catalog-context:has(select):hover { background: var(--margin-active); }
   .catalog-theme { min-height: 44px; font-size: 13px; color: var(--margin-muted); }
   .catalog-header-actions button > span.rounded-full { width: 33px; height: 33px; }
@@ -70,32 +70,8 @@
   .catalog .catalog-btn:disabled { background: var(--margin-disabled-action); color: var(--margin-on-disabled-action); }
   .catalog .catalog-btn:enabled:hover { background: var(--margin-active); }
   .catalog .catalog-btn.review-button-primary:enabled:hover { background: var(--margin-primary-hover); }
-  .catalog-search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 38px;
-    margin: 0 4px 0 auto;
-    padding: 0 11px;
-    border: 1px solid var(--margin-border);
-    border-radius: 8px;
-    color: var(--margin-muted);
-    background: var(--margin-field);
-  }
-  .catalog-search:focus-within, .catalog-picker:focus-within { outline: 2px solid var(--margin-focus); outline-offset: 2px; }
-  .catalog-search input {
-    appearance: none;
-    width: 150px;
-    min-width: 0;
-    flex: 1;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    font: inherit;
-    font-size: 13px;
-    color: inherit;
-  }
-  .catalog-search input::placeholder { color: var(--margin-muted); opacity: 1; }
+  .catalog-search { width: 200px; margin: 0 4px 0 auto; }
+  .catalog-picker:focus-within { outline: 2px solid var(--margin-focus); outline-offset: 2px; }
   .catalog-nav { border-bottom: 1px solid var(--margin-border); }
   .catalog-tabs { display: flex; gap: 20px; margin-left: -6px; }
   .catalog .catalog-tab {
@@ -307,8 +283,7 @@
   @media (max-width: 680px), (any-pointer: coarse) {
     .catalog .catalog-toggle { width: 44px; height: 44px; }
     .catalog-action, .catalog-header-actions button { min-width: 44px; min-height: 44px; justify-content: center; }
-    .catalog-search { height: 44px; }
-    .catalog-search input, .catalog-picker select { font-size: 16px; }
+    .catalog-picker select { font-size: 16px; }
   }
   .catalog-drop {
     display: flex;

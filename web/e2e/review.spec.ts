@@ -181,7 +181,12 @@ test('keeps local history controls within the transfer workflow and returns to t
 
     await page.getByRole('button', { name: 'Preview options' }).click()
     await page.getByRole('menuitem', { name: 'Transfer review' }).click()
-    await expect(selector).toBeVisible()
+    const heading = page.getByRole('heading', { name: 'Transfer review' })
+    await expect(heading).toHaveCSS('font-family', /Instrument Sans/)
+    await expect(heading).toHaveCSS('font-size', '18px')
+    await expect(heading).toHaveCSS('font-weight', '650')
+    await expect(selector).toHaveCSS('font-family', /Instrument Sans/)
+    await expect(selector).toHaveCSS('height', '44px')
     await selector.selectOption({ label: 'Revision 1' })
     await expect(preview).toHaveText('First revision')
     await page.getByRole('button', { name: 'Close transfer panel' }).click()

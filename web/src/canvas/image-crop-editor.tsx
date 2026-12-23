@@ -34,7 +34,7 @@ export function ImageCropEditor({ board, object, save, close }: { board: string,
     close()
   }
   return <dialog ref={dialog} className="canvas-transfer canvas-image-crop" aria-label="Crop image" onCancel={event => { event.preventDefault(); close() }}>
-    <header><h2>Crop image</h2><button className={buttonClass} aria-label="Close crop editor" onClick={close}><X/></button></header>
+    <header><h2 className="review-heading m-0">Crop image</h2><button className={buttonClass} aria-label="Close crop editor" onClick={close}><X/></button></header>
     <div className="canvas-transfer-body">
       <p>Drag the crop area or its handles. The original image stays available.</p>
       {src && <div className="canvas-crop-surface" ref={surface} style={{ aspectRatio: ratio, maxWidth: `calc(48dvh * ${ratio})` }} onPointerDown={event => {
