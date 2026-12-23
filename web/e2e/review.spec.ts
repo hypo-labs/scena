@@ -2788,13 +2788,16 @@ test('form submission keeps a copyable response in standalone HTML and a reader 
 test('local comment access follows the private launcher and rejects stale credentials', async ({ page }) => {
   const review = openReview(fixture)
   try {
-    const { review_url, browser_url } = JSON.parse(review.cli('open', '--no-browser', '--json', review.source))
+    const { review_id, review_url } = JSON.parse(review.cli('open', '--no-browser', '--json', review.source))
+    review.cli('default', 'set', '--remote', 'https://example.invalid')
     for (const url of [review_url, review_url + '#' + '0'.repeat(64)]) {
       await page.goto(url)
       await prepareControls(page)
-      await expect(page.getByText('Read-only comments.', { exact: false })).toBeVisible()
+      await expect(page.getByText('Read-only comments.', { exact: false })).toContainText(
+        'scena open --review ' + review_id + ' --local')
       await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
     }
+    const { browser_url } = JSON.parse(review.cli('open', '--review', review_id, '--local', '--no-browser', '--json'))
     await page.goto(browser_url)
     await prepareControls(page)
     await expect(page.getByText('Read-only comments.', { exact: false })).toHaveCount(0)
@@ -2809,16 +2812,22 @@ test('local canvas can draw without its launcher and comment on HTML with it', a
     const { id, board_url } = created
     expect(created.browser_url).toBe(created.launcher_url)
     const { object_id } = JSON.parse(review.cli('board', 'add', id, review.source, '--x', '0', '--y', '0', '--width', '700'))
-    const { browser_url } = JSON.parse(review.cli('board', 'open', id, '--no-browser'))
+    review.cli('default', 'set', '--remote', 'https://example.invalid')
     await page.setViewportSize({ width: 1280, height: 900 })
     for (const url of [board_url, board_url + '#' + '0'.repeat(64)]) {
       await page.goto(url)
       const card = page.locator(`[data-object="${object_id}"]`)
       await expect(card.locator('iframe')).toBeVisible()
-      await expect(page.getByText('Canvas editing and comments are available.', { exact: false })).toBeVisible()
+      await expect(page.getByText('Canvas editing and comments are available.', { exact: false })).toContainText(
+        'scena board open ' + id + ' --local')
       await expect(page.getByRole('button', { name: 'Freehand', exact: true })).toBeEnabled()
       await expect(card.getByRole('button', { name: 'Comment on artifact' })).toBeDisabled()
     }
+    await page.getByRole('button', { name: 'Threads', exact: true }).click()
+    const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
+    await inbox.getByRole('button', { name: 'Filter by agent' }).click()
+    await expect(inbox.getByText('scena board open ' + id + ' --local', { exact: true })).toBeVisible()
+    const { browser_url } = JSON.parse(review.cli('board', 'open', id, '--local', '--no-browser'))
     await page.goto(browser_url)
     const card = page.locator(`[data-object="${object_id}"]`)
     const comment = card.getByRole('button', { name: 'Comment on artifact' })
@@ -3325,7 +3334,7 @@ test('private Home authorizes new tabs only in the same browser profile', async 
       await prepareControls(outsider)
       await expect(outsider.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
       await outsider.goto(home.home_url + '#' + '0'.repeat(64))
-      await expect(outsider.getByText(/Open Scena Home from the desktop/)).toBeVisible()
+      await expect(outsider.getByText(/Open Scena Home from the desktop/)).toContainText('scena home --local')
       expect(await outsider.evaluate(() => localStorage.getItem('scena/local-home'))).toBeNull()
     } finally { await outsider.close() }
     await page.goto(home.home_url)

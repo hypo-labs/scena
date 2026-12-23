@@ -281,7 +281,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
   const accessNotice = !embedded && !account && !guest && review && !canWrite && !review.submissionScope
-    ? localReview ? `Read-only comments. You can resolve existing threads. To post, run scena open --review ${review.review} and open the private launcher.`
+    ? localReview ? `Read-only comments. You can resolve existing threads. To post, run scena open --review ${review.review} --local and open the private launcher.`
       : 'Read-only access. Ask the owner for a private comment link.' : undefined
   const recoverPreview = !connection && review?.source_status === 'available' &&
     (preview.closed || preview.phase.state === 'timeout')

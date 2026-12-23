@@ -587,7 +587,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       </>}
       {reply && expanded && <footer>{deliveryOption}{submitButton}</footer>}
       {!post && automatic && !working && !canSend && <p>Comment posted. Agent delivery is pending.</p>}
-      {delivery && needsLauncher && <p role="status">Open with <code>scena board open {board.id}</code> to send requests.</p>}
+      {delivery && needsLauncher && <p role="status">Open with <code>scena board open {board.id} --local</code> to send requests.</p>}
       {delivery && !needsLauncher && <>
         {feedback && feedback.kind !== 'ended' && !working && <p role="alert">{feedback.text}</p>}
         {!retry && stale && !missing && <div className="agent-stale">
