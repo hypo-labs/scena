@@ -21,7 +21,7 @@ CLI = {"README.md", "LICENSE", "tests/fixtures/proposal.html"}
 RELEASE = {
     "Cargo.toml", "Cargo.lock", "build.rs", "CHANGELOG.md", "Dockerfile",
     ".dockerignore", "install.sh", "package.sh", ".github/workflows/release.yml",
-    "scripts/qa-postgres", "scripts/qa-artifact-storage", ".github/ci.py",
+    "scripts/qa-postgres", "scripts/qa-artifact-storage", "scripts/qa-mcp", "scripts/qa-mcp.mjs", ".github/ci.py",
 }
 
 

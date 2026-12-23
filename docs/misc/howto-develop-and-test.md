@@ -262,3 +262,14 @@ containers using the prefix saved at startup.
 prefix=$(cat "$RUN/container-prefix")
 docker rm -f "$prefix-issuer" "$prefix-proxy"
 ```
+
+## Remote MCP
+
+After building the binary, run `cargo test --locked --bin scena mcp` and
+`scripts/qa-mcp target/debug/scena`. The second check requires Node.js 22,
+npm, Python 3 and OpenSSL. It installs the official MCP client SDK in a
+temporary directory and runs a disposable HTTPS server on loopback.
+It seeds two test accounts and browser sessions, bypassing the upstream
+sign-in screen. It exercises OAuth consent, credential isolation, tool
+calls and parity with the CLI. Use the hosted login QA above to check
+the OIDC provider separately.

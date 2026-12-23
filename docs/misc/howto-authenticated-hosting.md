@@ -2,6 +2,7 @@
 
 This guide installs Scena, Caddy and a dedicated SQLite volume on one host.
 Use it to sign in, create an organization, and share a review from your CLI.
+To connect a chat app after setup, see [remote MCP](https://scena.hypolabs.co/docs/mcp/).
 
 ```text
 Reviewer or CLI

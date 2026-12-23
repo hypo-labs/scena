@@ -25,6 +25,7 @@ const groups: Record<string, string[]> = {
     "sharing",
     "publishing",
     "authentication",
+    "mcp",
   ],
   Hosting: [
     "deploy",

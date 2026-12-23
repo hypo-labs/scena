@@ -63,7 +63,7 @@ impl Fixture {
         let private = if enabled {
             router(app.clone(), vec![CALLBACK.into()]).unwrap()
         } else {
-            configured(app.clone()).unwrap()
+            configured(app.clone()).await.unwrap()
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -772,4 +772,32 @@ async fn read_only_consent_limits_tools_and_owner_disconnect_revokes_the_grant()
         .await
         .unwrap();
     assert!(page.contains("You have no active connections"));
+}
+
+#[tokio::test]
+async fn registration_limits_the_permissions_a_client_can_request() {
+    let fixture = Fixture::new(true).await;
+    let client: Value = fixture
+        .request(Method::POST, "/oauth/register")
+        .json(&json!({
+            "redirect_uris":[CALLBACK],"token_endpoint_auth_method":"none",
+            "scope":"scena:read","grant_types":["authorization_code"]
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(client["scope"], "scena:read");
+    assert_eq!(client["grant_types"], json!(["authorization_code"]));
+    let id = string(&client, "client_id");
+    for scope in ["scena:read scena:write", "scena:read offline_access"] {
+        let response = fixture
+            .authorize(id, scope, RESOURCE, CALLBACK, "S256")
+            .send()
+            .await
+            .unwrap();
+        error_is(response, StatusCode::BAD_REQUEST, "invalid_scope").await;
+    }
 }

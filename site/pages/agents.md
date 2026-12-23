@@ -1,5 +1,7 @@
 # Work with a coding agent
 
+If you use a chat app, [connect it to an authenticated Scena instance over MCP](/docs/mcp/).
+
 Use the Scena skill to turn a draft into a standalone HTML artifact or revise one from a review thread. You can hand off a single thread or set up delivery to an agent session.
 
 ## Load the skill

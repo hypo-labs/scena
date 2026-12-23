@@ -214,9 +214,9 @@ store. Keep both URLs and the hosting mode. Skip bootstrap.
 Reserve `scena hosted migrate` for converting a trusted SQLite instance to
 authenticated hosting.
 
-Scena applies migration 010 once at startup. Authenticated SQLite hosts
+Scena applies the organization and MCP migrations at startup. Authenticated SQLite hosts
 detect the installed tables and check the required columns. PostgreSQL
-advances from schema 8 to 10 in both hosting modes. If migration fails,
+advances from schema 8 to 11 in both hosting modes. If migration fails,
 the transaction rolls back and startup stops. Check the server log and the
 database target before retrying. Leave the schema and version marker alone.
 

@@ -1,6 +1,8 @@
 # Scena architecture
 
 Scena is a Rust application with a React review interface. The CLI and browser use the same service operations. Local reviews watch a workspace file and keep their state in a private profile. Hosted instances serve published artifacts and shared canvases.
+An optional [MCP endpoint](adr/0016-hosted-mcp.md) shares authenticated review operations with the CLI and browser.
+
 
 ```text
 Author / agent ------------> CLI and review service
