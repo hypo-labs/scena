@@ -269,6 +269,14 @@ fn hosted_router(app: HostedApp) -> Router {
     let publish_route = Router::new()
         .route("/api/publish", post(publish))
         .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
+        .merge(
+            Router::new()
+                .route(
+                    "/api/transfers/{id}",
+                    post(super::transfer::trusted_receive),
+                )
+                .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
         .with_state(app.clone());
 
     Router::new()
@@ -288,6 +296,10 @@ fn hosted_router(app: HostedApp) -> Router {
         .route("/assets/{name}", get(asset))
         .route("/preview/embed-provider", get(super::canvas_embed::page))
         .route("/preview/{artifact}/{revision}", get(preview))
+        .route(
+            "/api/transfer-destination",
+            get(super::transfer::trusted_destination),
+        )
         .route("/api/reviews", get(list_reviews))
         .route("/api/reviews/{id}", get(review))
         .route("/api/reviews/{id}/thumbnail", get(thumbnail))
@@ -480,6 +492,24 @@ async fn review(
     match app.store.snapshot(&id).await {
         Ok(mut review) => {
             review.preview = app.preview_url(&review.artifact, &review.revision);
+            let mut tx = match app.store.pool().begin().await {
+                Ok(tx) => tx,
+                Err(error) => return StoreError::from(error).into_response(),
+            };
+            let ids = match crate::store::transfer::hosted_revision_ids(&mut tx, &id).await {
+                Ok(ids) => ids,
+                Err(error) => return error.into_response(),
+            };
+            if let Err(error) = tx.commit().await {
+                return StoreError::from(error).into_response();
+            }
+            review.history = ids
+                .into_iter()
+                .map(|revision| crate::store::HistoricalRevision {
+                    preview: app.preview_url(&review.artifact, &revision),
+                    revision,
+                })
+                .collect();
             match app
                 .store
                 .connection_grant(&review.artifact, &review.revision)
