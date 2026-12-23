@@ -1313,11 +1313,7 @@ impl Chat {
         } else {
             "artifact"
         };
-        // The green of something alive, quiet on either paper.
-        let alive = match m.dark {
-            true => gpui::hsla(140. / 360., 0.36, 0.58, 1.),
-            false => gpui::hsla(140. / 360., 0.42, 0.36, 1.),
-        };
+        let alive = m.alive();
         let (color, filled, says, tells) = match &talks.link {
             Link::Off => return None,
             Link::Joining => (

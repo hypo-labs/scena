@@ -89,6 +89,7 @@ The app changes nothing in Scena, and depends on it from outside in four places.
 | The agent's presence on a canvas: its session, its activity and the selection of what it drew | `a_comment_goes_round` |
 | What `scena canvas watch` writes at each change, which echoes are read from | `a_comment_goes_round`, `an_echo_says_what_changed_and_how` |
 | Several agent sessions on one canvas, each with its name | `a_comment_goes_round` |
+| Conversations staying present as the person moves between them | `conversations_stay_on_their_canvas_when_another_comes_in_front` |
 | What a shared canvas link lets a guest do | `a_shared_canvas_is_joined_through_its_link` |
 | What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
 | The paths of a canvas and an artifact, `/boards/<id>` and `/reviews/<id>`, which say what a page shows | `a_page_says_what_it_shows_by_where_it_is`, `a_link_names_its_subject` |

@@ -181,6 +181,8 @@ impl Sidebar {
         let id = titled.id;
         let (at_work, away) = (talks.is_at_work(id), titled.archived);
         let fresh = talks.about.get(&id).is_some_and(|about| about.fresh);
+        // Present on its canvas as an agent of its own, whether or not it is in front.
+        let present = talks.is_seated(id);
         let part = talks
             .part(Some(id))
             .map(|part| part.name.trim().to_string());
@@ -196,12 +198,13 @@ impl Sidebar {
                 .size(px(7.))
                 .rounded_full()
                 .when(fresh, |dot| dot.bg(m.rust))
+                .when(present && !fresh, |dot| dot.bg(m.alive()))
         };
         let all = self.talks.clone();
         let name = titled.title.clone();
         row(("talk", id), talks.front == Some(id), m)
             .group("talk")
-            .child(if at_work || fresh {
+            .child(if at_work || fresh || present {
                 div()
                     .w(px(15.))
                     .flex()

@@ -161,6 +161,85 @@ fn open_sized(
     (cx, window, shell)
 }
 
+/// Conversations stay alive together. Going from one to another, starting a new one or
+/// opening another canvas leaves each of them present on its canvas as the same agent, and
+/// one of them at a time is told what people change.
+#[test]
+fn conversations_stay_on_their_canvas_when_another_comes_in_front() {
+    let _alone = alone();
+    let kept = tempfile::tempdir().unwrap();
+    let (mut cx, window, shell) = open(kept.path());
+    cx.update_window(window, |_, _, cx| {
+        let talks = shell.read(cx).talks.clone();
+        let settings = shell.read(cx).settings.clone();
+        let (canvas, other) = (subject(Kind::Canvas, 1), subject(Kind::Canvas, 2));
+        let made = |title: &str, cx: &mut gpui::App| {
+            talks.update(cx, |talks, cx| {
+                talks.begin(Some(canvas.clone()), cx);
+                talks.stage(title, conversation(), None, cx);
+                talks.front.unwrap()
+            })
+        };
+        let (first, second) = (made("Draw the architecture", cx), made("Prototype it", cx));
+        let seats = |cx: &mut gpui::App| talks.update(cx, |talks, cx| talks.seats(cx));
+        let at = |seats: &[(Option<u64>, Subject, String, bool)], id: Option<u64>| {
+            let found = seats.iter().find(|(of, ..)| *of == id);
+            found.map(|(_, canvas, session, echoes)| (canvas.clone(), session.clone(), *echoes))
+        };
+
+        // Both are there, the second in front. The one in front hears the echoes.
+        let before = seats(cx);
+        assert_eq!(before.len(), 2, "{before:?}");
+        let (one, two) = (
+            at(&before, Some(first)).unwrap(),
+            at(&before, Some(second)).unwrap(),
+        );
+        assert_eq!(
+            (&one.0, &two.0, one.2, two.2),
+            (&canvas, &canvas, false, true)
+        );
+        assert_ne!(one.1, two.1, "each is an agent of its own");
+
+        // The first comes in front: both stay, each under the session it had.
+        talks.update(cx, |talks, cx| talks.show(first, cx));
+        let after = seats(cx);
+        assert_eq!(after.len(), 2);
+        assert_eq!(at(&after, Some(first)).unwrap().1, one.1);
+        assert_eq!(at(&after, Some(second)).unwrap().1, two.1);
+        assert!(at(&after, Some(first)).unwrap().2 && !at(&after, Some(second)).unwrap().2);
+
+        // The second is named to answer the echoes: it does, from behind.
+        settings.update(cx, |settings, _| {
+            settings.echo_as(&canvas, "", true, true);
+            settings.echo_to(&canvas, Some(second));
+        });
+        let named = seats(cx);
+        assert!(!at(&named, Some(first)).unwrap().2 && at(&named, Some(second)).unwrap().2);
+
+        // A new conversation on the same canvas joins them, and takes nobody's place.
+        talks.update(cx, |talks, cx| talks.begin(Some(canvas.clone()), cx));
+        let with_new = seats(cx);
+        assert_eq!(with_new.len(), 3);
+        assert_eq!(at(&with_new, None).unwrap().0, canvas);
+        assert_eq!(at(&with_new, Some(first)).unwrap().1, one.1);
+
+        // Another canvas is opened: those two stay on theirs. Echoes are of what is open.
+        talks.update(cx, |talks, cx| talks.begin(Some(other.clone()), cx));
+        let away = seats(cx);
+        assert_eq!(at(&away, None).unwrap().0, other);
+        for id in [first, second] {
+            let (on, session, echoes) = at(&away, Some(id)).unwrap();
+            assert_eq!((on, echoes), (canvas.clone(), false));
+            assert!(session == one.1 || session == two.1);
+        }
+
+        // Archived, a conversation leaves its canvas.
+        talks.update(cx, |talks, cx| talks.archive(first, true, cx));
+        assert!(at(&seats(cx), Some(first)).is_none());
+    })
+    .unwrap();
+}
+
 /// Once nothing happens nothing is drawn: a window that asks for frame after frame makes the
 /// page in it flicker, and empties the battery.
 #[test]

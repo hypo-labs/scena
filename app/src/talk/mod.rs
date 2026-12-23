@@ -285,9 +285,11 @@ pub struct Talks {
     pick: Option<Choice>,
     /// Comments waiting for the person to hand them over.
     pub inbox: Vec<Comment>,
-    listening: Option<(Subject, Seat, Listener, Task<()>)>,
-    /// The other conversations at work on a canvas: each is an agent of its own there.
-    others: HashMap<u64, (Subject, Seat, Listener, Task<()>)>,
+    /// The conversations that are present on a canvas, each an agent of its own there, in
+    /// front or not, at work or not. None is the new conversation in front.
+    seated: HashMap<Option<u64>, Seated>,
+    /// The canvas the echoes that are added up belong to.
+    echo_canvas: Option<Subject>,
     /// The session each conversation is seen under, the same for as long as the app runs.
     /// None is the new conversation, which keeps its session once something is said.
     seats: HashMap<Option<u64>, String>,
@@ -323,6 +325,18 @@ pub struct Talks {
     catalog: Entity<Catalog>,
     library: Entity<Library>,
 }
+
+/// A conversation present on a canvas: where, as whom, and how its listening stands.
+struct Seated {
+    canvas: Subject,
+    seat: Seat,
+    listener: Listener,
+    link: Link,
+    _task: Task<()>,
+}
+
+/// How many conversations besides the one in front stay present at once.
+const SEATS: usize = 8;
 
 /// A conversation at work beside the one in front, at a glance.
 #[derive(Clone, Debug, PartialEq)]
@@ -415,8 +429,8 @@ impl Talks {
             beside: None,
             pick: None,
             inbox: vec![],
-            listening: None,
-            others: HashMap::new(),
+            seated: HashMap::new(),
+            echo_canvas: None,
             seats: HashMap::new(),
             new_part: None,
             sent_to: vec![],
@@ -738,7 +752,7 @@ impl Talks {
         comment: Option<Comment>,
         cx: &mut Context<Self>,
     ) {
-        self.seat_others(Some(id), cx);
+        self.seat_all(Some(id), cx);
         let settings = self.settings.read(cx);
         let (workspace, folders) = (settings.workspace(), settings.folders.clone());
         // The conversation in front is about what is on the screen now, whatever it was
@@ -961,7 +975,7 @@ impl Talks {
                 false => self.inbox.push(comment),
             }
         }
-        self.seat_others(None, cx);
+        self.seat_all(None, cx);
         // The canvas says once more what the agent just drew: that is not an echo.
         if self.is_beside(id) {
             self.deaf_until = Instant::now() + OWN_CHANGES;
@@ -1083,61 +1097,153 @@ impl Talks {
 
     // ---- Comments from Scena ----------------------------------------------------------------
 
-    /// Listens to what is open, under the name of who answers here.
+    /// Keeps every conversation that is alive present where it belongs: the one in front on
+    /// what is open, and each other one on its canvas, whether it works or waits. Going from
+    /// one conversation to another leaves them all where they are.
     fn listen(&mut self, cx: &mut Context<Self>) {
-        let cli = self.library.read(cx).cli.clone();
-        let on = self.settings.read(cx).listen;
-        let wanted = self
+        self.seat_all(None, cx);
+    }
+
+    /// The conversations that stay present, and where: `starting` is one whose work begins
+    /// now. The most used come first, and only so many are kept at once.
+    fn wanted(
+        &mut self,
+        starting: Option<u64>,
+        cx: &mut Context<Self>,
+    ) -> Vec<(Option<u64>, Subject, Seat)> {
+        if !self.settings.read(cx).listen {
+            return vec![];
+        }
+        let front = self.front;
+        // Those with a role on the canvas that is open are there from the moment it opens.
+        let open = self.beside.clone().filter(|open| open.kind == Kind::Canvas);
+        let with_part: Vec<u64> = (self.about.iter())
+            .filter(|(_, about)| about.part.is_some() && about.subjects.first() == open.as_ref())
+            .map(|(id, _)| *id)
+            .filter(|id| self.titles.iter().any(|t| t.id == *id && !t.archived))
+            .collect();
+        for id in with_part {
+            let _ = self.load(id, cx);
+        }
+        let used = |id: &u64| {
+            let titled = self.titles.iter().find(|titled| titled.id == *id);
+            std::cmp::Reverse(titled.map_or(0, |titled| titled.used))
+        };
+        let mut alive: Vec<u64> = (self.talks.iter())
+            .filter(|(id, _)| Some(**id) != front)
+            .filter(|(id, _)| self.titles.iter().any(|t| t.id == **id && !t.archived))
+            .map(|(id, _)| *id)
+            .collect();
+        // Those at work are never the ones left out.
+        alive.sort_by_key(|id| {
+            let works = self.is_at_work(*id) || Some(*id) == starting;
+            (!works, used(id))
+        });
+        let mut wanted = vec![];
+        // The one in front, on what is open: a canvas anywhere, or an artifact of this Mac,
+        // whose comments are read from one queue.
+        let here = self
             .beside
             .clone()
-            .filter(|_| on)
-            .zip(self.choice(cx).map(|choice| agent::name(&choice.agent)))
-            .zip(cli);
-        self.seat_others(None, cx);
-        // A picture of the window stages the link without a Scena to listen to.
-        if cfg!(test) && self.listening.is_none() && self.link != Link::Off {
-            return;
+            .filter(|open| open.kind == Kind::Canvas || open.place == Place::Local);
+        if let Some((open, choice)) = here.zip(self.choice(cx)) {
+            wanted.push((front, open, agent::name(&choice.agent)));
         }
-        let Some(((subject, agent), cli)) = wanted else {
-            self.unlink();
-            return;
-        };
-        let front = self.front;
-        let seat = Seat {
-            name: self.seat_name(front, &subject, &agent),
-            session: self.seat(front),
-            // The conversation in front is the one told what people change.
-            echoes: true,
-        };
-        if self
-            .listening
-            .as_ref()
-            .is_some_and(|(s, n, ..)| *s == subject && *n == seat)
-        {
-            return;
-        }
-        // The queue of a canvas is left before it is joined again.
-        self.unlink();
-        // A published review has no queue here: its comments are read with it.
-        if subject.kind == Kind::Artifact && subject.place != Place::Local {
-            return;
-        }
-        let Ok(runtime) = agent::start_runtime() else {
-            return;
-        };
-        let (listener, mut told) = scena::listen(cli, subject.clone(), seat.clone(), runtime);
-        let task = cx.spawn(async move |this, cx| {
-            while let Some(signal) = told.next().await {
-                if this
-                    .update(cx, |this, cx| this.signaled(front, signal, cx))
-                    .is_err()
-                {
-                    return;
-                }
+        for id in alive.into_iter().take(SEATS) {
+            let canvas = self.about.get(&id).and_then(|about| about.subjects.first());
+            let agent = self
+                .talks
+                .get(&id)
+                .map(|talk| agent::name(&talk.choice().agent));
+            if let Some((canvas, agent)) = canvas.cloned().zip(agent)
+                && canvas.kind == Kind::Canvas
+            {
+                wanted.push((Some(id), canvas, agent));
             }
-        });
-        self.listening = Some((subject, seat, listener, task));
-        self.link = Link::Joining;
+        }
+        // One of them is told what people change on the canvas that is open.
+        let answers = self.echo_answerer(cx);
+        wanted
+            .into_iter()
+            .map(|(id, canvas, agent)| {
+                let echoes = canvas.kind == Kind::Canvas
+                    && Some(&canvas) == self.beside.as_ref()
+                    && (id == answers || (answers.is_none() && id == front));
+                let seat = Seat {
+                    name: self.seat_name(id, &canvas, &agent),
+                    session: self.seat(id),
+                    echoes,
+                };
+                (id, canvas, seat)
+            })
+            .collect()
+    }
+
+    fn seat_all(&mut self, starting: Option<u64>, cx: &mut Context<Self>) {
+        // A picture of the window stages the link without a Scena to listen to.
+        if cfg!(test) && self.seated.is_empty() && self.link != Link::Off {
+            return;
+        }
+        // Echoes that were adding up belong to the canvas that was open.
+        if self.echo_canvas != self.beside {
+            self.echo_canvas = self.beside.clone();
+            self.heard = Echo::default();
+            self.settling = None;
+            self.echo_waiting = None;
+            self.echoed = 0;
+        }
+        let wanted = self.wanted(starting, cx);
+        let same = |id: &Option<u64>, seated: &Seated| {
+            (wanted.iter()).any(|(at, canvas, seat)| {
+                at == id && *canvas == seated.canvas && *seat == seated.seat
+            })
+        };
+        self.seated.retain(|id, seated| same(id, seated));
+        let cli = self.library.read(cx).cli.clone();
+        if let (Some(cli), Ok(runtime)) = (cli, agent::start_runtime()) {
+            for (id, canvas, seat) in wanted {
+                if self.seated.contains_key(&id) {
+                    continue;
+                }
+                let (listener, mut told) =
+                    scena::listen(cli.clone(), canvas.clone(), seat.clone(), runtime);
+                let task = cx.spawn(async move |this, cx| {
+                    while let Some(signal) = told.next().await {
+                        let heard = this.update(cx, |this, cx| this.signaled(id, signal, cx));
+                        if heard.is_err() {
+                            return;
+                        }
+                    }
+                });
+                let seated = Seated {
+                    canvas,
+                    seat,
+                    listener,
+                    link: Link::Joining,
+                    _task: task,
+                };
+                self.seated.insert(id, seated);
+            }
+        }
+        let front = self.seated.get(&self.front);
+        self.link = front.map_or(Link::Off, |seated| seated.link.clone());
+        self.tell_canvas(cx);
+    }
+
+    /// Who would be present where, as a trial reads it: the conversation, its canvas, its
+    /// session and whether it is the one told what people change.
+    #[cfg(test)]
+    pub fn seats(&mut self, cx: &mut Context<Self>) -> Vec<(Option<u64>, Subject, String, bool)> {
+        let mut seats: Vec<_> = (self.wanted(None, cx).into_iter())
+            .map(|(id, canvas, seat)| (id, canvas, seat.session, seat.echoes))
+            .collect();
+        seats.sort_by_key(|(id, ..)| *id);
+        seats
+    }
+
+    /// Whether a conversation is present on its canvas now.
+    pub fn is_seated(&self, id: u64) -> bool {
+        self.seated.contains_key(&Some(id))
     }
 
     /// The session a conversation is seen under on any canvas.
@@ -1163,52 +1269,6 @@ impl Talks {
                 format!("{agent} · {}", short.trim())
             }
             None => agent.to_string(),
-        }
-    }
-
-    /// Keeps every other conversation that works on a canvas present there, as an agent of
-    /// its own that hears what is sent to it. They leave when their work ends.
-    /// `starting` is one whose work begins now.
-    fn seat_others(&mut self, starting: Option<u64>, cx: &mut Context<Self>) {
-        let on = self.settings.read(cx).listen;
-        let cli = self.library.read(cx).cli.clone();
-        let front = self.front;
-        let working: Vec<(u64, Subject, String)> = (self.talks.iter())
-            .filter(|(id, _)| on && Some(**id) != front)
-            .filter(|(id, talk)| talk.at_work() || Some(**id) == starting)
-            .filter_map(|(id, talk)| {
-                let canvas = self.about.get(id)?.subjects.first()?.clone();
-                let agent = agent::name(&talk.choice().agent);
-                (canvas.kind == Kind::Canvas).then_some((*id, canvas, agent))
-            })
-            .collect();
-        self.others
-            .retain(|id, _| working.iter().any(|(at_work, ..)| at_work == id));
-        let (Some(cli), Ok(runtime)) = (cli, agent::start_runtime()) else {
-            return;
-        };
-        for (id, canvas, agent) in working {
-            let seat = Seat {
-                name: self.seat_name(Some(id), &canvas, &agent),
-                session: self.seat(Some(id)),
-                echoes: false,
-            };
-            let same =
-                |(c, s, ..): &(Subject, Seat, Listener, Task<()>)| *c == canvas && *s == seat;
-            if self.others.get(&id).is_some_and(same) {
-                continue;
-            }
-            let (listener, mut told) =
-                scena::listen(cli.clone(), canvas.clone(), seat.clone(), runtime);
-            let task = cx.spawn(async move |this, cx| {
-                while let Some(signal) = told.next().await {
-                    let heard = this.update(cx, |this, cx| this.signaled(Some(id), signal, cx));
-                    if heard.is_err() {
-                        return;
-                    }
-                }
-            });
-            self.others.insert(id, (canvas, seat, listener, task));
         }
     }
 
@@ -1250,7 +1310,7 @@ impl Talks {
     /// The conversation that answers the echoes of the canvas that is listened to: the one
     /// the person named, while it is still there and about this canvas, else the one in front.
     pub fn echo_answerer(&self, cx: &App) -> Option<u64> {
-        let (canvas, ..) = self.listening.as_ref()?;
+        let canvas = self.beside.as_ref()?;
         let named = self.settings.read(cx).echoing(canvas)?.talk;
         let there = |id: &u64| {
             let about = self.about.get(id).and_then(|about| about.subjects.first());
@@ -1262,28 +1322,17 @@ impl Talks {
 
     /// The session a conversation's changes are made under, where it is seen on a canvas.
     fn seen_as(&self, id: u64) -> Option<String> {
-        if let Some((_, seat, ..)) = self.others.get(&id) {
-            return Some(seat.session.clone());
-        }
-        let (_, seat, ..) = self.listening.as_ref()?;
-        (self.front == Some(id) && self.is_beside(id) && self.link != Link::Off)
-            .then(|| seat.session.clone())
-    }
-
-    fn unlink(&mut self) {
-        self.listening = None;
-        self.link = Link::Off;
-        self.heard = Echo::default();
-        self.settling = None;
-        self.echo_waiting = None;
-        self.echoed = 0;
+        let seated = self.seated.get(&Some(id))?;
+        Some(seated.seat.session.clone())
     }
 
     // ---- Echoes: what people change on the canvas, and the agent acting on it -----------
 
     /// The rule for the canvas that is listened to, when it is on.
     fn rule(&self, cx: &Context<Self>) -> Option<String> {
-        let (canvas, ..) = self.listening.as_ref()?;
+        // Someone is told what changes on the canvas that is open.
+        let canvas = self.beside.as_ref()?;
+        self.seated.values().find(|seated| seated.seat.echoes)?;
         let echoing = self.settings.read(cx).echoing(canvas)?;
         let rule = match (echoing.skill, echoing.rule.is_empty()) {
             // The skill says how. What the person wrote is added to it.
@@ -1319,7 +1368,7 @@ impl Talks {
     fn settled(&mut self, cx: &mut Context<Self>) {
         self.settling = None;
         let echo = std::mem::take(&mut self.heard);
-        let Some((canvas, ..)) = &self.listening else {
+        let Some(canvas) = &self.beside else {
             return;
         };
         if echo.is_empty() || self.rule(cx).is_none() {
@@ -1367,8 +1416,7 @@ impl Talks {
             None => {
                 self.say(message, cx);
                 // The one that answered first keeps answering, wherever the person goes.
-                let canvas = self.listening.as_ref().map(|(canvas, ..)| canvas.clone());
-                if let (Some(id), Some(canvas)) = (self.front, canvas) {
+                if let (Some(id), Some(canvas)) = (self.front, self.beside.clone()) {
                     self.settings.update(cx, |settings, cx| {
                         let unnamed = settings.echoing(&canvas).is_some_and(|e| e.talk.is_none());
                         if unnamed {
@@ -1432,10 +1480,9 @@ impl Talks {
 
     /// Stops listening for echoes and says why. The rule is kept.
     fn pause_echoes(&mut self, says: String, cx: &mut Context<Self>) {
-        let Some((canvas, ..)) = self.listening.as_ref() else {
+        let Some(canvas) = self.beside.clone() else {
             return;
         };
-        let canvas = canvas.clone();
         self.settings.update(cx, |settings, cx| {
             if let Some(rule) = settings.echoing(&canvas).map(|e| e.rule.clone()) {
                 settings.echo(&canvas, &rule, false);
@@ -1449,9 +1496,7 @@ impl Talks {
 
     /// `of` is the conversation whose listener speaks.
     fn signaled(&mut self, of: Option<u64>, signal: Signal, cx: &mut Context<Self>) {
-        // The link the chat shows is that of the conversation in front.
-        let front = of == self.front || !of.is_some_and(|id| self.others.contains_key(&id));
-        match signal {
+        let link = match signal {
             Signal::Comment(comment) => {
                 // It was sent to this agent: it is for this conversation, wherever the
                 // person is by the time they hand it over.
@@ -1461,48 +1506,48 @@ impl Talks {
                 }
                 return self.arrived(*comment, cx);
             }
-            Signal::Echo(echo) => return self.echoed(echo, cx),
-            Signal::Live(session) if front => {
-                self.link = Link::Live {
-                    seen: session.is_some(),
+            Signal::Echo(echo) => {
+                // Only the canvas that is open is added up.
+                let open =
+                    self.seated.get(&of).map(|seated| &seated.canvas) == self.beside.as_ref();
+                return if open {
+                    self.echoed(echo, cx)
                 };
             }
-            Signal::Lost(why) if front => self.link = Link::Lost(why.into()),
-            Signal::Live(_) | Signal::Lost(_) => {}
+            Signal::Live(session) => Link::Live {
+                seen: session.is_some(),
+            },
+            Signal::Lost(why) => Link::Lost(why.into()),
+        };
+        if let Some(seated) = self.seated.get_mut(&of) {
+            seated.link = link.clone();
+        }
+        // The link the chat shows is that of the conversation in front.
+        if of == self.front {
+            self.link = link;
         }
         // A turn under way when the listening began again is still under way.
         self.tell_canvas(cx);
         cx.notify();
     }
 
-    /// Whether `id` is a conversation about what is listened to.
+    /// Whether `id` is a conversation about the canvas or artifact that is open.
     fn is_beside(&self, id: u64) -> bool {
-        let listened = self.listening.as_ref().map(|(subject, ..)| subject);
         let about = self.about.get(&id).and_then(|about| about.subjects.first());
-        listened.is_some() && listened == about
+        self.beside.is_some() && self.beside.as_ref() == about
     }
 
-    /// Says on the canvas what the agent is doing there, as the chat says it here.
+    /// Says on each canvas what the agents there are doing, as the chat says it here. The
+    /// one that answers echoes says that it listens while it waits.
     fn tell_canvas(&mut self, cx: &mut Context<Self>) {
-        // Without the count, which would be said again at every change.
-        let doing = |talk: Option<&Talk>| {
-            let (says, _) = talk?.status()?;
-            says.split(',').next().map(String::from)
-        };
-        for (id, (.., listener, _)) in &self.others {
-            listener.doing(doing(self.talks.get(id)).as_deref());
+        let listens = self.rule(cx).is_some();
+        for (id, seated) in &self.seated {
+            // Without the count, which would be said again at every change.
+            let doing = id.and_then(|id| self.talks.get(&id)).and_then(Talk::status);
+            let doing = doing.and_then(|(says, _)| says.split(',').next().map(String::from));
+            let waits = (listens && seated.seat.echoes).then_some("Listening for echoes");
+            seated.listener.doing(doing.as_deref().or(waits));
         }
-        let Some((.., listener, _)) = &self.listening else {
-            return;
-        };
-        let front = self.front.filter(|id| self.is_beside(*id));
-        let doing = doing(front.and_then(|id| self.talks.get(&id)));
-        let listens = self.rule(cx).is_some() && self.link != Link::Off;
-        listener.doing(
-            doing
-                .as_deref()
-                .or(listens.then_some("Listening for echoes")),
-        );
     }
 
     fn arrived(&mut self, comment: Comment, cx: &mut Context<Self>) {
@@ -1654,7 +1699,7 @@ impl Talks {
 
     /// Ends every turn and stops listening, before the app closes.
     pub fn close(&mut self) {
-        self.listening = None;
+        self.seated.clear();
         for turn in self.talks.values().filter_map(|talk| talk.turn.as_ref()) {
             turn.cancel.cancel();
         }
