@@ -1,3 +1,4 @@
+import { Opening } from '../ui/opening'
 import { useEffect, useRef, useState } from 'react'
 import { Building2, KeyRound, Mail, Server, UserPlus, UsersRound } from 'lucide-react'
 import { CatalogHeader } from '../ui/review-theme'
@@ -186,6 +187,7 @@ export function Administration({ account }: { account: HostedAccount }) {
   const person = panel?.kind === 'person' && data?.people.find(item => item.id === panel.id)
   const invitation = panel?.kind === 'invitation' && data?.invitations.find(item => item.id === panel.id)
   const controls = { busy, error, close, save }
+  if (!overview && !error) return <Opening />
   return <div className="catalog h-dvh overflow-y-auto administration" onClickCapture={event => {
     if (dirty && !event.metaKey && !event.ctrlKey && !event.shiftKey &&
       event.target instanceof Element && event.target.closest('a[href="/"]')) {
@@ -225,7 +227,6 @@ export function Administration({ account }: { account: HostedAccount }) {
       </div>}
       <div className="admin-content">
         {!panel && error && <Note warning>{error}</Note>}
-        {!overview && !error && <p role="status">Loading…</p>}
         {overview && tab === 'organizations' && <OrganizationDirectory organizations={overview.organizations}
           selected={organizationId} select={id => { setOrganizationId(id); setError('') }}
           account={account} data={data}

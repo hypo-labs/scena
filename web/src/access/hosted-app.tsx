@@ -1,3 +1,4 @@
+import { Opening } from '../ui/opening'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CanvasApp } from '../canvas/route'
 import { CatalogApp } from '../catalog/catalog-app'
@@ -73,7 +74,7 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
     description="Scena could not check your session.">
     <AccessButton onClick={() => void reloadSession()}>Try again</AccessButton>
   </AccessGate>
-  if (!identity) return <AccessGate heading="Checking" emphasis="sign-in" />
+  if (!identity) return <Opening />
   if (!identity.session) return <SignIn providers={identity.providers} review={review} setupRequired={identity.setupRequired} />
 
   const { session } = identity
@@ -126,7 +127,7 @@ function HostedResource({ account, board }: { account: HostedAccount, board?: st
     return () => controller.abort()
   }, [invite, session, board])
 
-  if (invite && inviteStatus === 'working') return <AccessGate heading="Checking" emphasis="invitation" />
+  if (invite && inviteStatus === 'working') return <Opening />
   if (board) return <CanvasApp id={board} session={session} onSessionEnded={onSessionEnded}
     renderAccess={(id, onRetry) => <ReviewAccess key={id} resourcePath={`/boards/${encodeURIComponent(id)}`}
       account={account} denied revoked={false} unavailable={false} onRetry={onRetry}
@@ -190,7 +191,7 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
   if (!denied) return unavailable ? <AccessGate heading={resource === 'canvas' ? 'Canvas' : 'Review'} emphasis="unavailable"
     description={`Scena could not open this ${resource}.`}>
     <AccessButton onClick={() => void onRetry().catch(() => {})}>Try again</AccessButton>
-  </AccessGate> : <AccessGate heading="Opening" emphasis={resource} />
+  </AccessGate> : <Opening />
 
   const removed = status === 'revoked' || revoked
   const pending = status === 'pending'
