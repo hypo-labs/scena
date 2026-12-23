@@ -578,3 +578,20 @@
     bottom: max(84px, calc(64px + env(safe-area-inset-bottom)));
   }
 }
+
+.tour-layer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.tour-ring {
+  position: fixed;
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 2px var(--margin-panel), 0 0 0 4px var(--margin-rust), 0 0 0 150vmax #291e183d;
+}

@@ -23,6 +23,7 @@ import { CanvasPath } from './canvas-path'
 import { useCanvasHistory } from './canvas-history'
 import type { CanvasView, CanvasVisit } from './canvas-history'
 import { DockGuides } from './dock-guides'
+import { CanvasTour, useCanvasTour } from './canvas-tour'
 import { CanvasDock, CommandButton, CommandChooser, CommandList, CommandPalette, useDockPosition, useMedia } from './canvas-dock'
 import type { ArtifactStatus } from './artifact-card'
 import { ArtifactPicker, ThreadPanel, CanvasInbox, useInboxFilters } from './board-panels'
@@ -110,6 +111,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const { settings: viewSettings, update: updateViewSettings } = useCanvasViewPreferences(id)
   const canEdit = !capture && !viewOnly && board?.role === 'editor'
   const canComment = !capture && !viewOnly && (board?.role === 'commenter' || board?.role === 'editor')
+  const tour = useCanvasTour(session?.user.id)
   const localAuthor = !local || (board?.local_author ?? !!boardReviewHeaders(id).Authorization)
   const authorNotice = `Canvas editing and comments are available. For HTML comments, run scena board open ${id} and open the private launcher.`
   const [deleting, setDeleting] = useState<DeleteResource>()
@@ -365,6 +367,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     setSelection([objectId])
     setOpenPreview(objectId)
     setOpenReview(undefined)
+    tour.inspect()
     setCommentRequest({ id: objectId, nonce: requestId() })
   }
 
@@ -1101,6 +1104,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       sync.editDraft(draftTarget, '')
       setThreadTarget(undefined)
       setThreadId(thread.id)
+      tour.note()
     }
     if (postKey) updateRequest(postKey)
   }
@@ -1363,6 +1367,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       sync.refresh()
       if (activePost.current !== postKey) return
       if (thread) {
+        if (threadTarget) tour.note()
         setThreadTarget(undefined)
         setThreadId(thread)
         setOpenReview(undefined)
@@ -1435,7 +1440,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         {!shared && !focused && !compactHeader && board && (!session || board.manage_access) && (!local || !!resourceHeaders('canvas', id).Authorization) && <ResourceMenu
           resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options">{!viewOnly && <PublishedSlidesAccess board={board} session={session} />}</ResourceMenu>}
         {!focused && compactHeader && <Menu.Root>
-          <Menu.Trigger ref={optionsButton} className={buttonClass + ' grid place-items-center'} aria-label="Canvas options" title="Canvas options">
+          <Menu.Trigger data-tour="options" ref={optionsButton} className={buttonClass + ' grid place-items-center'} aria-label="Canvas options" title="Canvas options">
             <Ellipsis aria-hidden="true" />
           </Menu.Trigger>
           <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
@@ -1521,7 +1526,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           capture={capture} boardId={id} boardRole={board?.role}
           session={session} onDelete={!capture && !shared && (!local || object.review && resourceHeaders('artifact', object.review).Authorization) ? setDeleting : undefined} scale={focused && openPreview === object.id ? 1 : view.zoom}
           reviewPanel={{
-            onWrite: navigation.trackWrite,
+            onTourPost: tour.posted, onWrite: navigation.trackWrite,
             open: openReview?.artifact === object.id && !picker,
             request: openReview?.artifact === object.id ? openReview.request : undefined,
             overlay: reviewOverlay, inbox: threads,
@@ -1736,12 +1741,22 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       {inspector && canEdit && (!!selected.length || !!creationObject) && !focused && <SelectionInspector section={inspector} close={closeInspector} controls={controls} creation={creationInspector}>
         {selected.length && !creationInspector ? <SelectionTools coverLocked={board?.cover_locked} ids={selected} objects={byId} update={sync.update} section={inspector} /> : creationObject && <SelectionTools ids={[creationObject.id]} objects={new Map([[creationObject.id, creationObject]])} update={items => { const item = items[0]; if (item) setCreationStyles(current => ({ ...current, [activeTool]: { style: item.style, color: item.color, stroke: item.stroke, filled: item.filled, dashed: item.dashed, font_size: item.font_size } })) }} section="style"/>}
       </SelectionInspector>}
+      {board && !capture && !opening && !focused && !zen && !presentation && !picker && !deleting &&
+        tour.phase !== 'off' && (tour.phase === 'active' || !threads && !threadTarget && !openThread && !openReview) &&
+        <CanvasTour tour={tour} canComment={canComment} canSend={localAuthor}
+          hasArtifact={artifacts.some(item => {
+            const snapshot = reviewSnapshots[item.id]
+            return snapshot && (!session || snapshot.capabilities?.comment) && (!local || (snapshot.local_write ?? localAuthor))
+          })}
+          picking={!!areaPicker} composing={!!threadTarget} thread={!!openThread} review={!!openReview} small={smallHeader} />}
       {board && !capture && <CanvasDock dock={dock} tool={activeTool} controls={controls} remembered={remembered} zoom={view.zoom} inboxButton={inboxButton} onReady={onDockReady} />}
       {images.input}
       {viewPanel && !focused && !zen && <ViewPanel label={viewPanel === 'preferences' ? 'Canvas preferences' : viewPanel === 'objects' ? 'Canvas objects' : 'Search canvas'} close={closeViewPanel}>
-        {viewPanel === 'preferences' ? <ViewSettings settings={viewSettings} update={updateViewSettings} count={source.length}
+        {viewPanel === 'preferences' ? <>
+          <button type="button" className={buttonClass} onClick={() => { closeViewPanel(); tour.start() }}>Replay canvas tour</button>
+          <ViewSettings settings={viewSettings} update={updateViewSettings} count={source.length}
           background={board?.background ?? ''} setBackground={canEdit ? sync.updateBackground : undefined}
-          dimensions={sceneBounds(source.map(object => visibleBounds(object, sourceMap)))} />
+          dimensions={sceneBounds(source.map(object => visibleBounds(object, sourceMap)))} /></>
           : <ObjectSearch key={viewPanel} objects={source} selection={selected} reveal={revealObject} initialSearch={viewPanel === 'search'} />}
       </ViewPanel>}
       {minimap && !focused && !zen && <Minimap objects={byId} camera={view} size={size}

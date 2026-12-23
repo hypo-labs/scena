@@ -67,6 +67,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   neighbors: Bounds[]
   commentRequest?: string
   reviewPanel: {
+    onTourPost?: () => void
     onWrite: WriteProgress
     open: boolean
     request?: { thread: string, nonce: string }
@@ -172,7 +173,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   // Keep the entire interactive iframe reachable if neither edge has room.
   const inHeader = active && label?.placement === 'inside' && actionSlot
   const menu = (compact || inHeader || canDelete) && <Menu.Root>
-    <Menu.Trigger ref={actionMenu} onFocus={event => { focusedAction.current = event.currentTarget }}
+    <Menu.Trigger data-tour={compact && canComment && ready ? 'artifact' : undefined} ref={actionMenu} onFocus={event => { focusedAction.current = event.currentTarget }}
       className={buttonClass + ' canvas-artifact-menu'} data-ui
       style={tiny && !inHeader ? { left: Math.min(0, (viewport.x + viewport.w - labelLeft) * scale - actionSize) } : undefined}
       aria-label={'Artifact actions for ' + title} title={'Artifact actions for ' + title}>
@@ -202,7 +203,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
       <span title={title}>{title}</span>
       {compact ? menu : <>
         {actions.map(({ id, label, Icon, disabled, run, pressed, ref }) => <button key={id}
-          ref={ref} className={buttonClass} type="button" data-ui aria-label={label} title={label}
+          ref={ref} data-tour={id === 'comment' && !disabled ? 'artifact' : undefined} className={buttonClass} type="button" data-ui aria-label={label} title={label}
           disabled={disabled} aria-pressed={pressed} onClick={run}><Icon aria-hidden="true" /></button>)}
         {canDelete && menu}
         {reviewHref && <a className={buttonClass} data-ui href={reviewHref} target="_blank"
@@ -212,7 +213,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
     <div className="canvas-artifact-clip" style={clipped ? { left, top, width: clipped.w, height: clipped.h, overflow: 'hidden' } : undefined}>
       <div className="canvas-artifact-viewport" style={clipped ? { left: -left, top: -top, width: bounds.w, height: bounds.h } : undefined}>
         {showPreview && <ReviewSurface state={state} onObserve={observations} embedded={{
-          onWrite: reviewPanel.onWrite, boardId, id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
+          onTourPost: reviewPanel.onTourPost, onWrite: reviewPanel.onWrite, boardId, id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
           commentRequest, scale, onSendReview, agentRequest, reviewRequestStatus,
           showPins: !capture && (!focusMode || active), panelOpen: reviewPanel.open, threadRequest: reviewPanel.request,
           overlay: reviewPanel.overlay, panelRight, onOpenPanel: reviewPanel.onOpen, onClosePanel: reviewPanel.onClose, onReveal: reviewPanel.onReveal,

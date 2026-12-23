@@ -33,6 +33,7 @@ type ReviewToolbarProps = {
   role?: Role
   canManageAccess: boolean
   onAccess: () => void
+  onTour?: () => void
   onExpand: () => void
   onThreads: () => void
   onIdentity: () => void
@@ -59,7 +60,7 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
                                 threadsButton, optionsButton, connections, drawer, composing, openCount, canWrite, canSubmit, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
-                                onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
+                                onTour, onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const inspecting = bridge.mode !== 'browse'
   const labelClass = embedded ? 'review-embedded-label' : connections ? 'hidden min-[650px]:inline' : selectionAction ? 'hidden min-[550px]:inline' :
     hosted ? 'hidden min-[450px]:inline' : 'hidden min-[360px]:inline'
@@ -73,14 +74,14 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
           <Icon name="gallery" />
         </a>}
-        <IconButton ref={inspectButton} icon="locate" label="Pick element" tooltip={phone ? 'Pick element' : undefined} aria-pressed={inspecting || composing}
+        <IconButton data-tour="pick" ref={inspectButton} icon="locate" label="Pick element" tooltip={phone ? 'Pick element' : undefined} aria-pressed={inspecting || composing}
           aria-busy={bridge.modePending} disabled={!canPick && !inspecting && !composing} className="min-[360px]:px-2" onClick={onInspect}>
           <span className={labelClass}>Pick element</span>
         </IconButton>
         {inspecting && <IconButton icon="text" label="Pick text" tooltip="Pick text"
           className="hidden touch:inline-flex" aria-busy={bridge.modePending}
           aria-pressed={bridge.mode === 'text'} onClick={onText} />}
-        <IconButton ref={threadsButton} icon="threads" label={`Threads, ${openCount} open`} tooltip={phone ? 'Threads' : undefined}
+        <IconButton data-tour="threads" ref={threadsButton} icon="threads" label={`Threads, ${openCount} open`} tooltip={phone ? 'Threads' : undefined}
           aria-controls={drawer ? embedded?.inboxId ?? 'inbox-drawer' : undefined} aria-expanded={drawer} onClick={onThreads}
           className="px-2 tabular-nums"><span className={labelClass}>Threads</span><span className="text-xs text-muted">{openCount}</span></IconButton>
         {hasDraft && <IconButton icon="text" label="Resume comment" tooltip="Resume comment" onClick={onResume} />}
@@ -99,6 +100,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                 </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : 'Read-only access'}</div>}
                 {canManageAccess && <Menu.Item className={menuItem} onClick={onAccess}>Manage access</Menu.Item>}
                 <ThemeOptions />
+                {onTour && <Menu.Item className={menuItem} onClick={onTour}>Replay review tour</Menu.Item>}
                 <Menu.Separator className="my-1 h-px bg-border" />
                 {!account && !guest && (canWrite || localReview || hosted) && !embedded?.readonly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
                 {hosted && <Menu.Item className={menuItem} onClick={() => {
@@ -129,7 +131,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
       <span className={connections.online ? 'font-semibold text-ink' : 'text-muted'}>{connections.online ? 'On' : 'Off'}</span>
     </IconButton>}
     {connections && <span role="status" className="sr-only">External connections {connections.online ? 'on' : 'off'}.</span>}
-    <IconButton ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
+    <IconButton data-tour="expand" ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
       onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'} className={connections ? 'review-toolbar-toggle min-h-11 min-w-11' : expanded || selectionAction ? 'review-toolbar-toggle' :
         'h-11 w-12 items-end border-0 p-0 enabled:hover:bg-transparent enabled:active:bg-transparent focus-visible:outline-none ' +
         '[&>svg]:h-[18px] [&>svg]:w-[38px] [&>svg]:rounded-t-control [&>svg]:border [&>svg]:border-b-0 ' +

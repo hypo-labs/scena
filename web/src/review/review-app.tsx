@@ -18,6 +18,7 @@ import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { Icon, ReviewButton } from '../ui/review-controls'
 import { usePageTitle } from '../use-page-title'
+import { ReviewTour, useReviewTour } from './review-tour'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
 import { ConnectionsDialog, useConnections } from './connections'
@@ -50,6 +51,7 @@ type EmbeddedReview = {
   threadRequest?: { thread: string, nonce: string }
   overlay: HTMLDivElement | null
   panelRight: number
+  onTourPost?: () => void
   onOpenPanel: () => void
   onClosePanel: () => void
   onReveal: (peekUnderDrawer: boolean) => void
@@ -98,6 +100,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const canWrite = embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite && review?.local_write !== false
   const canEditIdentity = !session && !guest && (localReview || hosted || canWrite || !!embedded && !readOnly) && !embedded?.shared
   const identity = useReviewIdentity(!embedded && canEditIdentity)
+  const tour = useReviewTour(session?.user.id)
   const name = session ? undefined : identity.name
   const canManageThreads = embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && (localReview || hosted || canWrite)
   const canManageAccess = !embedded && review?.capabilities?.manage_access === true
@@ -183,6 +186,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       if (priorView.current.page === 'compose') preview.changeMode('browse', false)
     },
     onPosted: sentToAgent => {
+      tour.onPost(sentToAgent)
+      embedded?.onTourPost?.()
       setNotice(sentToAgent ? 'Comment posted and queued for an agent.' : 'Comment posted.')
       if (priorView.current.page !== 'compose') return
       opener.current = null
@@ -217,7 +222,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     onReset: () => { setPick(null); setReplacement(null); submission.reset() },
     onBrowse: finishInspect,
     onEscape: () => {
-      if (view.page === 'pick-draft') finishInspect()
+      if (tour.phase === 'active') tour.exit()
+      else if (view.page === 'pick-draft') finishInspect()
       else embedded?.onExitFocus?.()
     },
     onPick: openComment,
@@ -846,6 +852,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         setManagingAccess(true)
       }}
       canWrite={canWrite} canSubmit={!!submissionScope} canPick={canPick} hasDraft={canWrite && draftAvailable && view.page !== 'compose' && view.page !== 'pick-draft'}
+      onTour={!embedded && ready ? tour.start : undefined}
       onExpand={() => {
         identity.setEditing(false)
         if (controlsOpen) {
@@ -929,6 +936,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       </div>)}
       {enabled && (!phone || !drawer) && feedback}
       {!connect && toolbar}
+      {!embedded && tour.phase !== 'off' && ready && !showIdentity && !managingAccess && !connections.open &&
+        !submission.open && !state.access && (tour.phase === 'active' || !drawer && !inspecting) &&
+        <ReviewTour tour={tour} expanded={controlsOpen} inspecting={inspecting} page={view.page}
+          canWrite={canWrite} canSend={composer.canSendToAgent} canResolve={canManageThreads} />}
       {connect && <ConnectionsDialog key={connections.scope} connections={connections} container={shell} trigger={connectionsButton} />}
       {drawer && pane && panel(<ThreadPanel reviewNotifications={!embedded && notifications.feed ? notificationCenter : undefined} reviewMute={review && notifications.feed ? <ReviewMuteButton notifications={notifications} review={review.review} /> : undefined} pane={pane} size={size} modal={phone} id={inboxId} style={panelStyle}
         number={numbered.find(({ thread }) => thread.thread === selected)?.number}
