@@ -41,6 +41,22 @@ Google Workspace domain or explicit open sign-in.
 Existing accounts retain access on upgrade. Administrators can disable an
 account and revoke its browser, CLI, and automation credentials.
 
+### Join an organization
+
+Signing in alone gives you no access to an organization. For example, if
+Product shares a canvas with its members, a new account needs membership
+in Product or a separate grant to open it.
+
+On servers with [migration 009](/docs/operations/#upgrade-to-organization-membership),
+an organization owner or administrator can [add existing accounts](/docs/authenticated-hosting/#add-existing-accounts)
+individually or in bulk. An instance administrator who also manages the
+organization can include membership in a sign-in invitation. A review
+invitation alone gives no membership.
+
+An owner can also [enable automatic membership](/docs/authenticated-hosting/#join-on-google-workspace-sign-in)
+for an exact Google Workspace domain. Sign in again through Google for
+the rule to apply. Run `scena org list` to check your roles.
+
 ### Grant access
 
 In **Manage access**, assign Viewer, Commenter, or Editor. Permission to manage access is separate. Invitations and access requests let the owner check a reviewer's identity before granting access. An administrator who manages a review can include sign-in access in the same invitation.
