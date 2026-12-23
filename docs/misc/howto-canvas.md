@@ -299,7 +299,7 @@ Reopen the board and share it again after an owner restart.
 
 To publish a separate copy, run `scena --remote "$server" canvas publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
 
-On a trusted server, everyone with network access can edit. On an authenticated server, open **Manage access** to add people, invite someone, approve requests, or grant a role to the organization. You can also run `scena --remote "$server" canvas grant "$remote_board" "$user_id" commenter`.
+On a trusted server, everyone with network access can edit. On an authenticated server, open **Share** to add people, invite someone, approve requests, or grant a role to the organization. You can also run `scena --remote "$server" canvas grant "$remote_board" "$user_id" commenter`.
 
 A canvas Viewer can open the HTML artifacts on the canvas. Commenters and Editors can also comment on those artifacts. Grant an artifact Editor role separately to let someone publish revisions. Manage access to an artifact before placing it on a canvas for the first time.
 

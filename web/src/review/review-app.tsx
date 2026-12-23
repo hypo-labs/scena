@@ -163,6 +163,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const connectionsButton = useRef<HTMLButtonElement>(null)
   const focusExpanded = useRef(false)
   const threadsButton = useRef<HTMLButtonElement>(null)
+  const shareButton = useRef<HTMLButtonElement>(null)
   const optionsButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const returnButton = useRef<HTMLButtonElement>(null)
@@ -866,7 +867,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
       inspectButton={inspectButton} expandButton={expandButton}
       connections={connect && { online, open: connections.open, button: connectionsButton, onOpen: connections.show }}
-      threadsButton={threadsButton} optionsButton={optionsButton} drawer={threadsOpen}
+      threadsButton={threadsButton} optionsButton={optionsButton} shareButton={shareButton} drawer={threadsOpen}
       composing={!phone && view.page === 'compose' && !isRangePick}
       openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
       account={account}
@@ -998,7 +999,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         title={review.title ?? 'Review'} revision={review.revision} onAccessChanged={() => { void refresh().catch(() => {}) }}
         onClose={() => {
           setManagingAccess(false)
-          requestAnimationFrame(() => optionsButton.current?.focus({ preventScroll: true }))
+          requestAnimationFrame(() => (shareButton.current ?? optionsButton.current)?.focus({ preventScroll: true }))
         }} />}
     </Stage>
   </div>

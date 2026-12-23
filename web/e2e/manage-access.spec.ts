@@ -32,9 +32,10 @@ async function openAccess(page: Page, request: APIRequestContext, origin: string
   await page.route(api + '/access', route => route.fulfill({ json: overview }))
   await page.goto(url)
   await page.getByRole('button', { name: 'Expand review controls' }).click()
-  await page.getByRole('button', { name: 'Preview options' }).click()
-  await page.getByRole('menuitem', { name: 'Manage access' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Manage access' })
+  const share = page.getByRole('button', { name: 'Share', exact: true })
+  await expect(share).toBeInViewport({ ratio: 1 })
+  await share.click()
+  const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
   await expect(dialog.getByRole('heading', { name: 'Direct access' })).toBeVisible()
   return { dialog, api, review_id }
 }
@@ -62,7 +63,7 @@ test('a manager edits direct access, preserves independent permissions and confi
       Object.assign(overview.people[1]!, data)
       return route.fulfill({ status: 204 })
     })
-    const heading = dialog.getByRole('heading', { name: 'Manage access' })
+    const heading = dialog.getByRole('heading', { name: 'Share', exact: true })
     await expect(heading).toHaveCSS('font-family', /Fraunces/)
     await expect(heading).toHaveCSS('font-size', '26.4px')
     await expect(heading).toHaveCSS('font-weight', '550')
@@ -305,5 +306,27 @@ test.describe('touch controls', () => {
       await role.tap()
       await expect(dialog.getByRole('menuitemradio', { name: 'Editor' })).toHaveCSS('min-height', '44px')
     })
+  })
+})
+
+test('Share returns focus to its toolbar button and disappears without permission', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const { dialog, api } = await openAccess(page, request, origin, access())
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    const share = page.getByRole('button', { name: 'Share', exact: true })
+    await expect(share).toBeFocused()
+    await share.press('Enter')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close access panel' }).click()
+    await expect(share).toBeFocused()
+    const snapshot = await (await request.get(api)).json()
+    await page.route(api, route => route.fulfill({ json: {
+      ...snapshot, role: 'viewer', capabilities: { comment: false, edit: false, manage_access: false },
+    } }))
+    await page.reload()
+    await page.getByRole('button', { name: 'Expand review controls' }).click()
+    await expect(page.getByRole('button', { name: 'Preview options' })).toBeVisible()
+    await expect(share).toHaveCount(0)
   })
 })
