@@ -15,6 +15,7 @@ use gpui_component::Disableable as _;
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::message_scroller::MessageScroller;
 use gpui_component::popover::Popover;
 use gpui_component::switch::Switch;
@@ -39,6 +40,8 @@ const FIRST_HINT: &str = "Ask for something to look at";
 pub enum ChatEvent {
     Hide,
     New,
+    /// Another conversation about what is open.
+    Show(u64),
     /// An HTML file to open for review.
     File(PathBuf),
 }
@@ -1587,15 +1590,7 @@ impl Chat {
             .flex()
             .items_center()
             .gap(px(2.))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(15.))
-                    .font_weight(weight(FontWeight::SEMIBOLD))
-                    .child(title),
-            )
+            .child(div().flex_1().min_w_0().child(self.threads(title, cx)))
             .child(icon_button(
                 "new-here",
                 IconName::SquarePen,
@@ -1608,6 +1603,78 @@ impl Chat {
                 "Hide the chat (⌘L)",
                 cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Hide)),
             ))
+    }
+}
+
+impl Chat {
+    /// The title of the conversation. Where what is open has several, it opens their list:
+    /// one canvas can be talked about in as many threads as the person likes.
+    fn threads(&self, title: String, cx: &mut Context<Self>) -> AnyElement {
+        let talks = self.talks.read(cx);
+        let front = talks.front;
+        let others: Vec<(u64, SharedString, bool)> = talks
+            .beside_it()
+            .into_iter()
+            .map(|titled| {
+                let at_work = talks.is_at_work(titled.id);
+                (titled.id, titled.title.clone().into(), at_work)
+            })
+            .collect();
+        let name = div()
+            .min_w_0()
+            .truncate()
+            .text_size(px(15.))
+            .font_weight(weight(FontWeight::SEMIBOLD))
+            .child(title);
+        // One conversation, or the new one alone, needs no list.
+        let several = others.len() > 1 || (front.is_none() && !others.is_empty());
+        if !several {
+            return name.into_any_element();
+        }
+        let me = cx.entity();
+        let count = others.len();
+        Button::new("threads")
+            .ghost()
+            .small()
+            .h(px(30.))
+            .max_w_full()
+            .tooltip(format!("{count} chats about this"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .min_w_0()
+                    .child(name)
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(px(6.))
+                            .rounded(px(5.))
+                            .text_size(px(11.5))
+                            .child(count.to_string()),
+                    ),
+            )
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                let menu = others.iter().fold(menu, |menu, (id, title, at_work)| {
+                    let (id, me) = (*id, me.clone());
+                    let says: SharedString = match at_work {
+                        true => format!("{title} (working)").into(),
+                        false => title.clone(),
+                    };
+                    let item = PopupMenuItem::new(says).checked(front == Some(id));
+                    menu.item(item.on_click(move |_, _, cx: &mut App| {
+                        me.update(cx, |_, cx| cx.emit(ChatEvent::Show(id)));
+                    }))
+                });
+                let me = me.clone();
+                menu.separator()
+                    .item(PopupMenuItem::new("New chat here").on_click(
+                        move |_, _, cx: &mut App| me.update(cx, |_, cx| cx.emit(ChatEvent::New)),
+                    ))
+            })
+            .into_any_element()
     }
 }
 

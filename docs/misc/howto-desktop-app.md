@@ -114,6 +114,8 @@ When a change to Scena fails one of them, change the app in the same pull reques
 
 **Settings**, then **Connections**, lists the instances the app knows. An HTTPS instance shows who is signed in, with **Sign in** and **Sign out**, which run `scena auth login` and `scena auth logout` for the profile. The instance saved with `scena default set --remote` is offered there and added only when the person chooses it. The pages of an instance keep their own session in the web view, apart from the command's credential.
 
+The plain address of a canvas or an artifact on an instance, such as `reviews.example.org/boards/<id>`, opens as that instance's own. When `scena auth status` names nobody, the app shows a sign-in in place of the page and runs `scena auth login` from it. Once that ends the instance is listed and the page opens.
+
 A link printed by `scena canvas share --tailnet` is a place of its own, `Place::Shared`. The app passes it to the command in `SCENA_BOARD_LINK` and never in an argument. The agent joins that canvas under its name and draws with the link's role. It cannot place files there or read the owner's queue.
 
 ## Type and motion

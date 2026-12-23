@@ -69,6 +69,11 @@ pub struct Preferences {
     problem: Option<SharedString>,
 }
 
+/// A link the person connected: it is opened at once.
+pub struct Connected(pub Url);
+
+impl gpui::EventEmitter<Connected> for Preferences {}
+
 impl Preferences {
     pub fn new(
         settings: Entity<Settings>,
@@ -305,6 +310,7 @@ impl Preferences {
                 } else {
                     "Artifact"
                 };
+                let opened = url.clone();
                 self.change(cx, |settings| {
                     settings
                         .shared
@@ -314,6 +320,7 @@ impl Preferences {
                         url,
                     });
                 });
+                cx.emit(Connected(opened));
             }
             Ok(Address::Link(_)) => {
                 self.problem =
