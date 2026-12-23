@@ -90,6 +90,7 @@ The app changes nothing in Scena, and depends on it from outside in four places.
 | What `scena canvas watch` writes at each change, which echoes are read from | `a_comment_goes_round`, `an_echo_says_what_changed_and_how` |
 | What a shared canvas link lets a guest do | `a_shared_canvas_is_joined_through_its_link` |
 | What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
+| The paths of a canvas and an artifact, `/boards/<id>` and `/reviews/<id>`, which say what a page shows | `a_page_says_what_it_shows_by_where_it_is`, `a_link_names_its_subject` |
 | Marks in the pages that `src/page.js` and `src/page.rs` read | `the_web_app_still_has_what_the_app_copies_and_reads` |
 | The colors of `web/src/theme.css` and the fonts in `web/src/assets/` | The same test |
 
@@ -98,6 +99,14 @@ The first two tests need a Scena of their own, so they are ignored by default:
 ```sh
 SCENA_APP_CLI=$PWD/../target/debug/scena SCENA_PROFILE=$(mktemp -d) SCENA_NO_BROWSER=1 \
   cargo test -- --ignored scena_carries_out a_comment_goes_round
+```
+
+To run the same trials against a canvas on an instance, start one on loopback and name it:
+
+```sh
+scena serve --listen 127.0.0.1:18787 --data-dir "$(mktemp -d)" \
+  --public-url http://127.0.0.1:18787 --preview-origin http://localhost:18787 &
+SCENA_TRIAL_REMOTE=http://127.0.0.1:18787 cargo test -- --ignored a_comment_goes_round a_real_agent_draws
 ```
 
 The shared-link test needs a second profile and Tailscale, so it runs by hand. Share a canvas from one profile and join it from another:

@@ -51,6 +51,8 @@ pub enum PageEvent {
     Selected(Vec<Selected>),
     /// A link that leaves the page, or asks for a window of its own.
     Open(Url),
+    /// Where the page is now, without what follows the path.
+    Went(Url),
     Downloaded(PathBuf),
 }
 
@@ -151,6 +153,12 @@ define_class!(
                 return;
             };
             let body = body.to_string();
+            if let Some(at) = body.strip_prefix("went ") {
+                if let Ok(at) = Url::parse(at) {
+                    self.say(PageEvent::Went(at));
+                }
+                return;
+            }
             match body.strip_prefix("selected ").map(serde_json::from_str) {
                 None => self.say(PageEvent::Ready),
                 Some(Ok(selected)) => self.say(PageEvent::Selected(selected)),

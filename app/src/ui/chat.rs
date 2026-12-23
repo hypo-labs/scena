@@ -61,6 +61,8 @@ pub struct Chat {
     pub outside: Option<PathBuf>,
     /// What is open: the chat is about it.
     pub about: Option<(Kind, SharedString)>,
+    /// The Scena it is on, when that is not this Mac.
+    pub place: Option<SharedString>,
     /// Alone in the window, not beside anything.
     pub alone: bool,
     /// Over the page, in zen: it has no heading of its own.
@@ -154,6 +156,7 @@ impl Chat {
             about: None,
             alone: true,
             floating: false,
+            place: None,
             hint: FIRST_HINT,
             who_open: false,
             rule,
@@ -1103,7 +1106,28 @@ impl Chat {
     /// What the next message is about: the canvas or artifact that is open, and what is selected
     /// on it. It follows the page as the person clicks.
     fn tie(&self, m: Margin, cx: &Context<Self>) -> Option<Div> {
-        let (kind, title) = self.about.clone()?;
+        let Some((kind, title)) = self.about.clone() else {
+            // Nothing is open. On another Scena, what the agent makes is made there.
+            let place = self.place.clone()?;
+            return Some(
+                div()
+                    .px(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .text_color(m.muted)
+                    .child(icon(IconName::Server, 13., m.muted))
+                    .child(div().flex_none().max_w(px(180.)).truncate().child(place))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .child("New canvases are made there"),
+                    ),
+            );
+        };
         let name = if kind == Kind::Canvas {
             IconName::Shapes
         } else {
@@ -1136,6 +1160,13 @@ impl Chat {
                 .text_color(m.muted)
                 .child(icon(name, 13., if chosen { m.rust } else { m.muted }))
                 .child(div().flex_none().max_w(px(150.)).truncate().child(title))
+                .children(self.place.clone().map(|place| {
+                    div()
+                        .flex_none()
+                        .max_w(px(130.))
+                        .truncate()
+                        .child(format!("on {place}"))
+                }))
                 .children(says.map(|says| {
                     div()
                         .min_w_0()

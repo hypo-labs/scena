@@ -22,6 +22,8 @@ const PAGES: usize = 24;
 #[derive(Clone, Debug, Default)]
 pub struct Asked {
     pub subject: Option<Subject>,
+    /// Which Scena the person is looking at: what is made anew is made there.
+    pub place: Place,
     /// What the person has selected on the canvas, by Scena's ids.
     pub selected: Vec<String>,
     /// The size of the page in the window, to tell what is in view.
@@ -83,7 +85,14 @@ pub fn instructions(scene: &Scene, faults: Option<&str>) -> String {
 pub async fn scene(cli: &Cli, asked: &Asked, names: &mut Names) -> Scene {
     let Some(subject) = &asked.subject else {
         names.leave();
-        return Scene::says("Nothing is open yet.");
+        return Scene::says(&match &asked.place {
+            Place::Local => "Nothing is open yet.".to_string(),
+            away => format!(
+                "Nothing is open yet. The person is looking at {}: a canvas you make is made \
+                 there, where others may see it.",
+                away.name()
+            ),
+        });
     };
     let mut scene = match subject.kind {
         Kind::Canvas => {

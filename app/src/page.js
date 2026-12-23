@@ -34,6 +34,23 @@
   look()
 })()
 
+// Tells the app where the page is, each time that changes. Scena moves between its front page,
+// a canvas and an artifact without loading anew, and the conversation follows what is shown.
+;(() => {
+  if (!/^https?:$/.test(location.protocol)) return
+  let said
+  const tell = () => {
+    const now = location.origin + location.pathname
+    if (now === said) return
+    said = now
+    webkit.messageHandlers.scena.postMessage('went ' + now)
+  }
+  addEventListener('popstate', tell)
+  // The page's own script changes the address out of this world's sight: it is looked at.
+  setInterval(tell, 300)
+  tell()
+})()
+
 // Tells the app what is selected on the canvas, so that "this" means the same in the chat.
 ;(() => {
   if (!/^https?:$/.test(location.protocol)) return
