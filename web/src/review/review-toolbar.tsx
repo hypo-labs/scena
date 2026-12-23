@@ -76,9 +76,9 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
           <Icon name="gallery" />
         </a>}
-        <IconButton data-tour="pick" ref={inspectButton} icon="locate" label="Pick element" tooltip={phone ? 'Pick element' : undefined} aria-pressed={inspecting || composing}
+        <IconButton data-tour="pick" ref={inspectButton} icon="selectElement" label="Select element" tooltip={phone ? 'Select element' : undefined} aria-pressed={inspecting || composing}
           aria-busy={bridge.modePending} disabled={!canPick && !inspecting && !composing} className="min-[360px]:px-2" onClick={onInspect}>
-          <span className={labelClass}>Pick element</span>
+          <span className={labelClass}>Select element</span>
         </IconButton>
         {inspecting && <IconButton icon="text" label="Pick text" tooltip="Pick text"
           className="hidden touch:inline-flex" aria-busy={bridge.modePending}

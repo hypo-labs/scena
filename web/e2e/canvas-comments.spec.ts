@@ -28,7 +28,7 @@ test('keeps comment and focus controls clickable on a clipped artifact card', as
       document.elementFromPoint(x + width - 10, y + height / 2)?.closest<HTMLElement>('article[data-object]')?.dataset.object,
     box)).toBeUndefined()
     await artifact.getByRole('button', { name: 'Comment on artifact' }).click()
-    await expect(artifact.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(artifact.getByRole('button', { name: 'Select element', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await artifact.getByRole('button', { name: 'Exit preview' }).click()
     await artifact.getByRole('button', { name: 'Focus artifact' }).click()
     await expect(page.getByRole('button', { name: 'Exit focus' })).toBeVisible()
@@ -53,7 +53,7 @@ test('posts to the artifact review from a canvas card and restores the thread af
 
     const card = page.locator('[data-object="migration"]')
     const shortcut = card.getByRole('button', { name: 'Comment on artifact' })
-    const inspect = card.getByRole('button', { name: 'Pick element', exact: true })
+    const inspect = card.getByRole('button', { name: 'Select element', exact: true })
     const preview = card.locator('iframe')
     const target = preview.contentFrame().getByRole('button', { name: 'Cut over', exact: true })
     const exit = card.getByRole('button', { name: 'Exit preview' })
@@ -260,7 +260,7 @@ test.describe('touch review on a canvas card', () => {
       await page.goto(origin + '/boards/' + board.id)
       const card = page.locator('[data-object="checkout"]')
       await card.getByRole('button', { name: 'Comment on artifact' }).tap()
-      const inspect = card.getByRole('button', { name: 'Pick element', exact: true })
+      const inspect = card.getByRole('button', { name: 'Select element', exact: true })
       await expect(inspect).toHaveAttribute('aria-busy', 'false')
       await card.frameLocator('iframe').getByRole('button', { name: 'Pay', exact: true }).press('Enter')
       const drawer = page.getByRole('dialog', { name: 'Comment', exact: true })

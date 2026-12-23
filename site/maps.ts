@@ -13,7 +13,7 @@ export function diagram(name: string) {
     return `<figure class="guide-map topology">${network}<figcaption>Both addresses reach the same server. Only the preview runs the artifact’s HTML.</figcaption></figure>`;
   const nodes: Node[] = name === "toolbar"
       ? [
-          ["select", "Pick element", "Pick a target"],
+          ["select", "Select element", "Pick a target"],
           ["thread", "Threads", "Read the replies"],
           ["check", "Resolve", "Check the change"],
         ]

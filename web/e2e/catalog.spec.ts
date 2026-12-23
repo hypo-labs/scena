@@ -78,7 +78,7 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     expect(await page.locator('iframe').boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 })
     const home = page.getByRole('link', { name: 'All artifacts' })
     await expect(home).toHaveAttribute('href', '/')
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.frameLocator('iframe').getByText('2. Cut over').click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Can we roll back?')
     await page.getByRole('button', { name: 'Post comment' }).click()

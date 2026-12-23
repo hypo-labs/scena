@@ -33,7 +33,7 @@ If your CLI supports `scena default`, ask the agent to remember this computer, T
 
 ## Make one change
 
-1. In **Our first review**, choose **Pick element** and select the proposal.
+1. In **Our first review**, choose **Select element** and click or tap the proposal.
 2. Type “Start with a launch checklist.” Choose **Post comment**.
 3. In the thread menu, choose **Copy reference**. Paste it into your agent and ask it to make the edit.
 4. Check the updated preview. Open **Threads** and resolve the comment if the change looks right.
