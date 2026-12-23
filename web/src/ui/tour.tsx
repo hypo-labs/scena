@@ -49,7 +49,7 @@ function findControl(selector: string | undefined, scrollable = false) {
   })
 }
 
-function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | undefined, lower: boolean) {
+function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | undefined, movable: boolean, moved: boolean) {
   const viewport = window.visualViewport
   const left = (viewport?.offsetLeft ?? 0) + 10
   const top = (viewport?.offsetTop ?? 0) + 10
@@ -59,19 +59,42 @@ function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | und
   const gap = 16
   tip.style.width = Math.min(310, right - left) + 'px'
   const width = tip.offsetWidth
-  let x = (left + right - width) / 2
-  let y = lower ? bottom - tip.scrollHeight - 94 : top
-  // An embedded preview has its own dock above the bottom of the canvas.
-  if (lower) {
+  const center = (left + right - width) / 2
+  let x = center
+  let y = top
+  let available = bottom - top
+  if (movable) {
+    const height = Math.min(available, tip.scrollHeight + tip.offsetHeight - tip.clientHeight)
+    let lowerBottom = bottom - 94
+    y = lowerBottom - tip.scrollHeight
+    // An embedded preview has its own dock above the bottom of the canvas.
     const dock = findControl('.review-embedded [data-tour="pick"][aria-pressed="true"]')
       ?.closest('.review-toolbar')?.getBoundingClientRect()
     if (dock && dock.bottom > y && dock.top < y + tip.scrollHeight + gap) {
       if (right - dock.right >= width + gap) x = right - width
       else if (dock.left - left >= width + gap) x = left
-      else y = dock.top - gap - tip.scrollHeight
+      else {
+        lowerBottom = dock.top - gap
+        y = lowerBottom - tip.scrollHeight
+      }
+    }
+    // Moving the tip must uncover its previous position, even in landscape.
+    const overlaps = Math.max(top, y) < top + height + gap && Math.abs(x - center) < width + gap
+    if (overlaps && right - left >= 2 * width + gap) {
+      const lowerRight = x >= center
+      x = moved === lowerRight ? left : right - width
+      if (moved) y = top
+    } else if (overlaps) {
+      // On a short, narrow viewport, split the vertical space and scroll the card.
+      const minHeight = Math.min(height, 64)
+      const end = lowerBottom - top >= 2 * minHeight + gap ? lowerBottom : bottom
+      available = Math.floor((end - top - gap) / 2)
+      y = moved ? top : end - Math.min(height, available)
+    } else if (moved) {
+      x = center
+      y = top
     }
   }
-  let available = bottom - top
   ring.hidden = !box
   if (box) {
     Object.assign(ring.style, { left: box.left - 3 + 'px', top: box.top - 3 + 'px',
@@ -121,7 +144,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
         control.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }
       anchor.current = control
-      position(card, highlight, findControl(step.target), !!step.movable && !moved)
+      position(card, highlight, findControl(step.target), !!step.movable, moved)
     }
     layout()
     // A manual popover escapes clipping and transforms on the phone drawer.

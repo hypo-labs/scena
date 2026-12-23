@@ -2350,7 +2350,65 @@ test.describe('review tour on touch displays', () => {
     await expect(page.getByRole('menuitem', { name: 'Reload preview' })).toBeVisible()
   }
 
-  for (const viewport of [{ width: 844, height: 390 }, { width: 780, height: 360 }]) {
+  const landscapeViewports = [{ width: 844, height: 390 }, { width: 780, height: 360 }]
+  for (const viewport of [...landscapeViewports, { width: 550, height: 360 }]) {
+    const targets = viewport.width === 550
+      ? [{ name: 'an obscured', left: '50%', top: '55vh', initiallyObscured: true }]
+      : [
+        { name: 'a centered', left: '50%', top: '37vh', initiallyObscured: false },
+        { name: 'an obscured', left: '75%', top: '37vh', initiallyObscured: true },
+      ]
+    for (const { name, left, top, initiallyObscured } of targets) {
+      test(`uncovers ${name} element during the tour at ${viewport.width}px`, async ({ page }) => {
+        const review = openReview(fixture.replace('</style>', `
+          nav { position: fixed; top: ${top}; left: ${left}; transform: translate(-50%, -50%); display: flex; white-space: nowrap; }
+          nav button { height: 44px; }
+          </style>`))
+        try {
+          await page.setViewportSize(viewport)
+          await page.goto(review.launcher)
+          await skipName(page)
+          await page.getByRole('button', { name: 'Start tour' }).tap()
+          await page.getByRole('button', { name: 'Expand review controls' }).tap()
+          await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+          const guide = page.getByRole('region', { name: 'Review tour' })
+          await expect(guide).toContainText('Select an element')
+          const target = page.frameLocator('iframe').locator('#replicate')
+          await expect(target).toBeInViewport({ ratio: 1 })
+          if (viewport.width === 550) {
+            const scroll = await guide.evaluate(async card => {
+              card.scrollTop = card.scrollHeight
+              await new Promise(requestAnimationFrame)
+              await new Promise(requestAnimationFrame)
+              return card.scrollTop
+            })
+            expect(scroll).toBeGreaterThan(0)
+            await guide.evaluate(card => { card.scrollTop = 0 })
+          }
+          const before = (await guide.boundingBox())!
+          const element = (await target.boundingBox())!
+          const center = { x: element.x + element.width / 2, y: element.y + element.height / 2 }
+          if (initiallyObscured) {
+            expect(center.x).toBeGreaterThan(before.x)
+            expect(center.x).toBeLessThan(before.x + before.width)
+            expect(center.y).toBeGreaterThan(before.y)
+            expect(center.y).toBeLessThan(before.y + before.height)
+          }
+          await guide.getByRole('button', { name: 'Move tip' }).tap()
+          const after = (await guide.boundingBox())!
+          expect(after.x + after.width <= before.x || before.x + before.width <= after.x ||
+            after.y + after.height <= before.y || before.y + before.height <= after.y).toBe(true)
+          await expect(guide.getByRole('button', { name: 'Exit tour' })).toBeInViewport({ ratio: 1 })
+          await target.tap()
+          const drawer = page.getByRole('dialog', { name: 'Comment', exact: true })
+          await expect(drawer.getByRole('textbox', { name: 'Comment' })).toBeVisible()
+          await expect(guide).toContainText('Write a comment')
+        } finally { review.dispose() }
+      })
+    }
+  }
+
+  for (const viewport of landscapeViewports) {
     test(`keeps delivery and Exit tour reachable in landscape at ${viewport.width}px`, async ({ page }) => {
       const review = openReview(fixture)
       try {
@@ -3030,7 +3088,9 @@ test('keeps a transferred local artifact readable and skips its comment step in 
     await expect(conversation.getByText('Existing review feedback.')).toBeVisible()
     await expect(conversation.getByRole('textbox', { name: 'Reply' })).toHaveCount(0)
     await expect(conversation.getByRole('button', { name: 'Resolve', exact: true })).toHaveCount(0)
-  } finally { review.dispose() }
+  } finally {
+    try { await page.unrouteAll({ behavior: 'wait' }) } finally { review.dispose() }
+  }
 })
 
 test('peer board open returns usable viewer, commenter and editor links', async ({ browser }) => {
