@@ -371,14 +371,16 @@ pub(super) async fn page(Query(query): Query<EmbedQuery>) -> Response {
         "default-src 'none'; {extra_policy}style-src {styles}; frame-src {frame_sources}; base-uri 'none'; form-action 'none'"
     );
     // The preview origin cannot load the app stylesheet under the broker's CSP.
+    let palette = include_str!("../../web/src/palette.css");
     let html = format!(
         r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>External content</title><style>
+{palette}
 html,body{{width:100%;height:100%;margin:0}}
-body{{display:flex;flex-direction:column;background:#faf9f6;color:#382820;font:14px system-ui,sans-serif}}
-header{{padding:8px;display:flex;align-items:center;gap:10px;justify-content:center}}
-a{{box-sizing:border-box;display:flex;align-items:center;min-height:44px;background:#593628;color:#fffaf4;text-decoration:none;padding:9px 14px;border:1px solid transparent;border-radius:9px;font-weight:600;overflow-wrap:anywhere}}
-a:hover{{background:#48291d}}
-a:active{{background:#3d2116}}
+body{{display:flex;flex-direction:column;background:var(--margin-paper);color:var(--margin-heading);font:.875rem/1.4 system-ui,sans-serif}}
+header{{padding:8px;display:flex;align-items:center;gap:8px;justify-content:center}}
+a{{box-sizing:border-box;display:flex;align-items:center;min-height:44px;background:var(--margin-action);color:var(--margin-on-action);text-decoration:none;padding:9px 14px;border:1px solid transparent;border-radius:9px;font-weight:600;overflow-wrap:anywhere}}
+a:hover{{background:var(--margin-primary-hover)}}
+a:active{{background:var(--margin-primary-pressed)}}
 a:focus-visible{{outline:2px solid currentColor;outline-offset:-2px}}
 iframe{{flex:1;width:100%;min-height:0;border:0}}
 </style><header><a href="{target}" target="external" referrerpolicy="{referrer}">Load {name}</a><span>External content</span></header><iframe name="external" title="{name}" sandbox="{sandbox}" allow="fullscreen; encrypted-media; picture-in-picture" referrerpolicy="{referrer}" allowfullscreen></iframe></html>"#

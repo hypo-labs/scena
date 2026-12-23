@@ -20,6 +20,9 @@ colors:
   action: "#593628"
   on-action: "#fffaf4"
   active: "#e7e1d8"
+  pressed: "#e4ddd4"
+  success: "#35664c"
+  danger: "#9d3122"
   focus: "#8d4a27"
   dark-frame: "#191715"
   dark-panel: "#2e2925"
@@ -31,12 +34,27 @@ colors:
   dark-action: "#f1b18d"
   dark-on-action: "#321d13"
   dark-active: "#443c36"
+  dark-pressed: "#534840"
+  dark-success: "#a6cfb4"
+  dark-danger: "#ffab96"
   dark-focus: "#f1b88a"
   inspect-outline: "#3079ef"
   inspect-fill: "#4388fc22"
   inspect-label: "#164fae"
   inspect-label-ink: "#ffffff"
 typography:
+  display:
+    fontFamily: "Fraunces, Georgia, serif"
+    fontSize: "clamp(2.625rem, 4vw, 3.5rem)"
+    fontWeight: 500
+    lineHeight: 1.08
+    letterSpacing: "-0.04em"
+  section-heading:
+    fontFamily: "Instrument Sans, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 650
+    lineHeight: 1.25
+    letterSpacing: "-0.025em"
   panel-heading:
     fontFamily: "Instrument Sans, system-ui, sans-serif"
     fontSize: "1.125rem"
@@ -63,6 +81,10 @@ typography:
   quote:
     fontFamily: "Instrument Sans, system-ui, sans-serif"
     fontSize: "0.875rem"
+  detail:
+    fontFamily: "Instrument Sans, system-ui, sans-serif"
+    fontSize: "0.8125rem"
+    lineHeight: 1.44
   metadata:
     fontFamily: "Instrument Sans, system-ui, sans-serif"
     fontSize: "0.75rem"
@@ -71,6 +93,7 @@ rounded:
   surface: "13px"
   phone-drawer: "14px"
 spacing:
+  dialog-gutter: "20px"
   desktop-toolbar-bottom: "20px"
   desktop-panel-right: "22px"
   desktop-panel-bottom: "84px"
@@ -108,18 +131,27 @@ Use the [brandbook](docs/brand/readme.md) for logos and covers.
 
 The [app](web/src/theme.css) and [public site](site/src/theme.css) pair off-white paper with espresso actions in light mode. Dark mode uses warm graphite and peach. Keep the canvas dots faint and give editable fields a stronger border than panels.
 
+The [shared palette](web/src/palette.css) also runs in the local launcher, the CLI sign-in page and the external embed prompt. These pages follow the system theme. Keep the palette self-contained so they can render without a stylesheet request.
+
+Use the danger color for errors and destructive menu items. Check small text against its actual background in both themes. The [contrast test](web/e2e/theme.spec.ts) requires at least 4.5 to 1, including on pressed buttons.
+
 Use blue for the target outline, label and translucent fill over the artifact. Underline selected passages. Check these marks on both light and dark artifacts. Pins and keyboard focus use the app palette.
 
 ## Typography
 
 | Surface | Type |
 | --- | --- |
-| Review | Use Instrument Sans for desktop panel headings, controls and conversations. Use Fraunces for dialog headings and phone drawer titles. |
+| Reviews and canvases | Set desktop panel titles in Instrument Sans at 18 px. Use Fraunces for dialog headings, empty states and phone drawer titles. Keep short section headings at 16 px in Instrument Sans. |
 | [Canvas](web/src/canvas/canvas.css) | Set the board title in Fraunces at 1.1rem, or 1rem on narrow screens. Use Instrument Sans for controls. |
-| [Catalog](web/src/catalog/catalog-app.tsx) and [sign-in](web/src/access/gate.css) | Use Fraunces with rust italics for emphasis. Catalog titles scale from 2.625rem to 3.5rem. |
+| [Catalog](web/src/catalog/catalog-app.tsx) and Administration | Scale the page title from 2.625rem to 3.5rem in Fraunces. On narrow screens, allow a smaller Administration title to keep **Invite** beside it. |
+| [Sign-in](web/src/access/gate.css) | Set the heading in Fraunces at 2.75rem, or 2.25rem on narrow screens. Use rust italics for emphasis. |
 | [Public site](site/fonts.css) | Use Fraunces for display headings and DM Sans for body text and controls. |
 
+Use the [app type scale](web/src/theme.css) for menus, controls and conversations. At the default browser size, metadata uses 12 px and supporting details use 13 px. Set labels, menu items and quotes at 14 px. Use 15 px for messages and 16 px for body text. Preserve the fonts and sizes authors choose for drawings and embedded HTML.
+
 ## Layout
+
+Leave 20 px inside dialogs. Use 8 px between related actions, 12 px between messages and 16 px between form sections. Increase the space between messages to 20 px in the phone drawer.
 
 Home uses a 58 px header, or 54 px at widths up to 680 px, plus the top safe area. Pair the 26 × 22 px Scena symbol with an 18 px monitor, server or people icon for the destination. Show a chevron only when the user can switch organizations.
 

@@ -1,6 +1,7 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source("./");
+@import "./palette.css" layer(base);
 
 @font-face {
   font-family: "Instrument Sans";
@@ -31,7 +32,16 @@
 }
 @custom-variant touch (@media (any-pointer: coarse));
 
+@theme {
+  --text-detail: .8125rem;
+  --text-detail--line-height: 1.44;
+  --text-conversation: .9375rem;
+  --text-conversation--line-height: 1.44;
+}
+
 @theme inline {
+  --color-danger: var(--margin-danger);
+  --color-rust: var(--margin-rust);
   --color-frame: var(--margin-frame);
   --color-panel: var(--margin-panel);
   --color-field: var(--margin-field);
@@ -54,39 +64,44 @@
 
 @layer base {
   :root {
-    color-scheme: light;
-    font: 1rem/1.5 "Instrument Sans", system-ui, sans-serif;
-    --margin-paper: #faf9f6;
-    --margin-dot: #d1cdc5;
-    --margin-heading: #382820;
-    --margin-rust: #ae421e;
-    --margin-frame: #eeece7;
-    --margin-panel: #f6f4ef;
-    --margin-field: #ffffff;
-    --margin-border: #ded9d0;
-    --margin-field-border: #96887c;
-    --margin-focus: #8d4a27;
-    --margin-text: #382820;
-    --margin-muted: #705e52;
-    --margin-action: #593628;
-    --margin-on-action: #fffaf4;
-    --margin-primary-hover: #48291d;
-    --margin-primary-pressed: #3d2116;
-    --margin-hover: #eeeae3;
-    --margin-active: #e7e1d8;
-    --margin-pressed: #dad1c6;
-    --margin-disabled: #705e52;
-    --margin-disabled-action: #e7e1d8;
-    --margin-on-disabled-action: #705e52;
-    --margin-avatar: #e7e1d8;
-    --margin-avatar-alt: #e7e1d8;
-    --notification-agent-bg: #dfebe1;
-    --notification-agent-ink: #275646;
-    --margin-accent: #593628;
-    --margin-accent-ink: #fffaf4;
-    --margin-selection: #efcfad;
-    --margin-shadow: 0 4px 14px #21171126;
-    --margin-scrim: #27170fa0;
+    --font-body: "Instrument Sans", system-ui, sans-serif;
+    --type-display: 500 clamp(2.625rem, 4vw, 3.5rem)/1.08 var(--font-heading);
+    --type-dialog: 550 1.65rem/1.12 var(--font-heading);
+    --type-panel: 650 1.125rem/1.15 var(--font-body);
+    --type-section: 650 var(--text-base)/1.25 var(--font-body);
+    --title-tracking: -.025em;
+    --dialog-gutter: 20px;
+    font: var(--text-base)/1.5 var(--font-body);
+    --margin-text: var(--margin-heading);
+    --margin-dot: light-dark(#d1cdc5, #49413a);
+    --margin-frame: light-dark(#eeece7, #191715);
+    --margin-panel: light-dark(#f6f4ef, #2e2925);
+    --margin-field: light-dark(#ffffff, #231f1c);
+    --margin-border: light-dark(#ded9d0, #50463f);
+    --margin-field-border: light-dark(#96887c, #948477);
+    --margin-focus: light-dark(#8d4a27, #f1b88a);
+    --margin-hover: light-dark(#eeeae3, #3a3430);
+    --margin-active: light-dark(#e7e1d8, #443c36);
+    --margin-pressed: light-dark(#e4ddd4, #534840);
+    --margin-disabled: var(--margin-muted);
+    --margin-disabled-action: var(--margin-active);
+    --margin-on-disabled-action: var(--margin-muted);
+    --margin-avatar: var(--margin-active);
+    --margin-avatar-alt: var(--margin-active);
+    --margin-accent: var(--margin-action);
+    --margin-accent-ink: var(--margin-on-action);
+    --margin-success: light-dark(#35664c, #a6cfb4);
+    --margin-danger: light-dark(#9d3122, #ffab96);
+    --margin-danger-hover: light-dark(#7b2018, #ffbeac);
+    --margin-warning: light-dark(#f9ece3, #412b21);
+    --notification-agent-bg: light-dark(#dfebe1, #29443b);
+    --notification-agent-ink: light-dark(#275646, #b9ddca);
+    --margin-selection: light-dark(#efcfad, #563625);
+    --margin-shadow: 0 4px 14px light-dark(#21171126, #100a0864);
+    --margin-switch-shadow: 0 1px 2px light-dark(#38282033, #100a0880);
+    --margin-modal-shadow: 0 18px 54px light-dark(#21171150, #100a0899);
+    --margin-scrim: light-dark(#27170fa0, #130d0aae);
+    --margin-overlay: light-dark(#21171120, #130d0a54);
     --inspect-blue: #3079ef;
     --inspect-fill: #4388fc22;
     --inspect-label: #164fae;
@@ -102,41 +117,6 @@
     --motion-exit: 140ms;
     --motion-thread: 160ms;
     --motion-inspect: 230ms;
-  }
-
-  :root[data-theme="dark"] {
-    color-scheme: dark;
-    --margin-paper: #211e1b;
-    --margin-dot: #49413a;
-    --margin-heading: #f5ebe2;
-    --margin-rust: #f1b18d;
-    --margin-frame: #191715;
-    --margin-panel: #2e2925;
-    --margin-field: #231f1c;
-    --margin-border: #50463f;
-    --margin-field-border: #948477;
-    --margin-focus: #f1b88a;
-    --margin-text: #f5ebe2;
-    --margin-muted: #cdbfb2;
-    --margin-action: #f1b18d;
-    --margin-on-action: #321d13;
-    --margin-primary-hover: #f6c5a8;
-    --margin-primary-pressed: #f9d4be;
-    --margin-hover: #3a3430;
-    --margin-active: #443c36;
-    --margin-pressed: #534840;
-    --margin-disabled: #cdbfb2;
-    --margin-disabled-action: #443c36;
-    --margin-on-disabled-action: #cdbfb2;
-    --margin-avatar: #443c36;
-    --margin-avatar-alt: #443c36;
-    --notification-agent-bg: #29443b;
-    --notification-agent-ink: #b9ddca;
-    --margin-accent: #f1b18d;
-    --margin-accent-ink: #321d13;
-    --margin-selection: #563625;
-    --margin-shadow: 0 4px 16px #100a0864;
-    --margin-scrim: #130d0aae;
   }
 
   @media (any-pointer: coarse) {
@@ -233,9 +213,10 @@
     padding: 3px;
   }
   .review-dock[data-connections] .review-toolbar::before { opacity: 1; }
-  .connections-backdrop { background: #21171120; }
+  .connections-backdrop { background: var(--margin-overlay); }
   .connections-viewport { grid-template-rows: minmax(0, 1fr); align-items: end; padding: 12px 12px max(84px, calc(68px + env(safe-area-inset-bottom))); }
   .connections-popup {
+    padding: var(--dialog-gutter);
     width: min(390px, 100%);
     max-height: 100%;
     overflow: auto;
@@ -288,9 +269,8 @@
   }
 
   .inbox-heading {
-    font: 650 1.125rem/1.15 "Instrument Sans", system-ui, sans-serif;
-    font-variation-settings: "SOFT" 85, "WONK" 1;
-    letter-spacing: -.025em;
+    font: var(--type-panel);
+    letter-spacing: var(--title-tracking);
   }
   .review-attachment, .review-button.review-attachment {
     border: 1px solid var(--margin-border);
@@ -298,9 +278,9 @@
   }
   .review-attachment:enabled:hover { border-color: var(--margin-field-border); background-color: var(--margin-hover); }
   .review-heading {
-    font: 550 1.65rem/1.12 var(--font-heading);
+    font: var(--type-dialog);
     font-variation-settings: "SOFT" 85, "WONK" 1;
-    letter-spacing: -.025em;
+    letter-spacing: var(--title-tracking);
   }
   @keyframes drawer-enter {
     from { opacity: 0; }
@@ -327,7 +307,7 @@
     padding: 4px 6px;
     background: var(--margin-panel);
     color: var(--margin-text);
-    font-size: .75rem;
+    font-size: var(--text-xs);
     line-height: 1.25;
     text-align: center;
     translate: -50% 2px;
@@ -341,6 +321,8 @@
   }
 
   .review-button {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
     min-width: var(--control-target);
     min-height: var(--control-target);
     border-radius: var(--radius-control);
@@ -379,8 +361,7 @@
   .review-button.inbox-filter {
     position: relative;
     color: var(--margin-muted);
-    font-size: .875rem;
-    font-weight: 650;
+    font-weight: 600;
   }
   .review-button.inbox-filter:enabled:is(:hover, :active, [aria-pressed="true"]) {
     background-color: transparent;
@@ -401,6 +382,7 @@
   }
 
   .review-button-primary {
+    font-weight: 600;
     border-color: var(--margin-action);
     background-color: var(--margin-action);
     color: var(--margin-on-action);
@@ -491,7 +473,8 @@
     transition: opacity var(--motion-reveal) var(--ease-control);
   }
   .identity-popup {
-    box-shadow: 0 18px 54px #21171150;
+    padding: var(--dialog-gutter);
+    box-shadow: var(--margin-modal-shadow);
     transition: opacity var(--motion-reveal) var(--ease-control),
       translate var(--motion-reveal) var(--ease-reveal),
       scale var(--motion-reveal) var(--ease-reveal);
@@ -506,7 +489,7 @@
   @media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
     :root { --drawer-gutter: 20px; }
     .review-dock { bottom: calc(12px + env(safe-area-inset-bottom)); }
-    .inbox-heading { font: 550 clamp(1.15rem, 5.6vw, 1.55rem)/1.05 var(--font-heading); }
+    .inbox-heading { font: 550 clamp(1.15rem, 5.6vw, 1.55rem)/1.12 var(--font-heading); }
     .inbox-drawer:modal {
       --phone-drawer-height: calc(var(--shell-height, 100dvh) * .8);
       position: fixed;
@@ -572,7 +555,7 @@
 @layer components {
   .form-submission-panel {
     z-index: 30;
-    padding: 20px;
+    padding: var(--dialog-gutter);
   }
 
   .form-submission-panel .brand-lockup { width: 98px; }
@@ -610,5 +593,5 @@
 .tour-ring {
   position: fixed;
   border-radius: var(--radius-control);
-  box-shadow: 0 0 0 2px var(--margin-panel), 0 0 0 4px var(--margin-rust), 0 0 0 150vmax #291e183d;
+  box-shadow: 0 0 0 2px var(--margin-panel), 0 0 0 4px var(--margin-rust), 0 0 0 150vmax var(--margin-overlay);
 }

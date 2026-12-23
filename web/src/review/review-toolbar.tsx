@@ -69,7 +69,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
   return <footer aria-label="Review controls" data-ui data-review-occluder data-reveal-boundary
     data-selection-placement={selectionAction ? 'dock' : undefined}
-    className="review-toolbar pointer-events-auto flex shrink-0 items-center text-[.875rem]">
+    className="review-toolbar pointer-events-auto flex shrink-0 items-center text-sm">
     <div id={embedded?.toolsId ?? 'review-toolbar-tools'} className="review-toolbar-tools" inert={!expanded} aria-hidden={!expanded}>
       <div className="flex min-w-0 items-center gap-0.5 whitespace-nowrap [&>*]:max-w-none [&>*]:shrink-0">
         {hosted && !embedded && <a href="/" aria-label="All artifacts" data-tip="All artifacts"

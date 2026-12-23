@@ -564,7 +564,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       </header>}
       {forward && <p>Only posted messages are included. Your draft stays here.</p>}
       {post && <>
-        <label className={reply ? 'sr-only' : 'mt-2 text-[.8125rem] font-semibold'} htmlFor={field}>{reply ? 'Reply' : 'Comment'}</label>
+        <label className={reply ? 'sr-only' : 'mt-2 text-sm font-semibold'} htmlFor={field}>{reply ? 'Reply' : 'Comment'}</label>
         <textarea className={composerField} ref={textarea} id={field} value={message} readOnly={working || retry} maxLength={1000} rows={expanded ? 2 : 1}
           aria-describedby={!reply || expanded ? field + '-markdown' : undefined}
           placeholder={post.reply ? 'Add a reply…' : 'What should change?'} onChange={event => {

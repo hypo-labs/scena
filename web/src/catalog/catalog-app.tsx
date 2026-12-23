@@ -264,7 +264,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           <UsersRound aria-hidden size={18} strokeWidth={1.65} />
           <span>{destination ? `Create in ${destinationName}` : destinationName}</span>
           {organizations && organizations.length > 1 && <>
-            <ChevronDown aria-hidden size={15} className="text-[var(--margin-rust)]" />
+            <ChevronDown aria-hidden size={15} className="text-rust" />
             <select aria-label="Destination organization" value={destination?.id ?? ''} onChange={event => {
               setOrganization(event.target.value)
               try { localStorage.setItem('scena/catalog-organization:' + account.session.user.id, event.target.value) } catch {}
@@ -347,7 +347,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
           organizations && <p role="status">Join an organization to create or import artifacts.</p>)}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
-        {publishError && <p role="alert" className="text-sm text-accent">{publishError}</p>}
+        {publishError && <p role="alert" className="text-sm text-danger">{publishError}</p>}
         {(failed || reviewList.status === 'denied' || boardList.status === 'denied') &&
           <div className="catalog-failure">
             <div role="status">

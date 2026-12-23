@@ -11,7 +11,7 @@ function CatalogDialog({ title, pending, onCancel, children }: {
     <Dialog.Portal>
       <Dialog.Backdrop className="identity-backdrop fixed inset-0 z-40" />
       <Dialog.Viewport className="fixed inset-0 z-40 grid grid-cols-1 place-items-center overflow-auto p-4">
-        <Dialog.Popup className="identity-popup w-full max-w-[420px] rounded-surface border border-solid border-border bg-panel p-6 outline-none max-sm:p-5">
+        <Dialog.Popup className="identity-popup w-full max-w-[420px] rounded-surface border border-solid border-border bg-panel outline-none">
           <Dialog.Title className="review-heading m-0 mb-3">{title}</Dialog.Title>
           {children}
         </Dialog.Popup>
@@ -39,8 +39,8 @@ export function RenameDialog({ resource, onRename, onCancel }: {
         <input autoFocus onFocus={event => event.target.select()} className="review-field mt-1 block w-full rounded-control p-2 text-base"
           value={title} required maxLength={100} disabled={pending} onChange={event => setTitle(event.target.value)} />
       </label>
-      {error && <p role="alert" className="text-sm text-[var(--margin-rust)]">{error}</p>}
-      <div className="mt-5 flex justify-end gap-2">
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
         <ReviewButton className="min-h-11 px-4" type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
         <ReviewButton className="min-h-11 px-4" type="submit" primary disabled={!title.trim() || pending}>{pending ? 'Saving…' : 'Save'}</ReviewButton>
       </div>
@@ -123,8 +123,8 @@ export function ImportDialog({ destination, onImport, onCancel }: {
         <span>{file ? 'Choose another file' : 'or drop it here'}</span>
       </button>
       <span className="sr-only" role="status">{pending ? 'Importing…' : file && 'Selected ' + file.name}</span>
-      {error && <p role="alert" className="text-sm text-[var(--margin-rust)]">{error}</p>}
-      <div className="mt-5 flex justify-end gap-2">
+      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
         <ReviewButton className="min-h-11 px-4" type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
         <ReviewButton className="min-h-11 px-4" type="submit" primary disabled={!file || pending}>{pending ? 'Importing…' : 'Import'}</ReviewButton>
       </div>

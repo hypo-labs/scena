@@ -40,7 +40,7 @@ export const ArtifactItem = memo(function ArtifactItem({ item, view, time }: {
       {reviews && <a className="catalog-action text-muted" href={artifact} aria-label={'View artifact ' + title}>
         <Eye size={14} strokeWidth={1.6} /><span className="max-sm:hidden">Artifact</span>
       </a>}
-      <a className="catalog-action text-[var(--margin-rust)]" href={discussion}
+      <a className="catalog-action text-rust" href={discussion}
         aria-label={title + ', ' + open + ' open threads, ' + total + ' total'}>
         <MessageCircle size={13} strokeWidth={1.6} />{open ? open + ' open' : total ? 'Resolved' : '0'}
       </a>

@@ -34,7 +34,7 @@
   border-radius: var(--radius-control);
   color: var(--margin-text);
   background: var(--margin-paper);
-  font: 650 .875rem/1.3 "Instrument Sans", system-ui, sans-serif;
+  font: 650 var(--text-sm)/1.3 var(--font-body);
   text-align: start;
   white-space: nowrap;
   pointer-events: auto;
@@ -46,7 +46,7 @@
 button.canvas-frame-title:hover { background: var(--margin-hover); }
 
 input.canvas-frame-title {
-  font-size: 1rem;
+  font-size: var(--text-base);
   width: 15rem;
   max-width: none;
   border-color: var(--margin-focus);

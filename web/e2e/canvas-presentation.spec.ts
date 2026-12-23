@@ -71,6 +71,8 @@ test('plays a connected deck, fits authored viewports and preserves the canvas',
     await present.click()
     const player = page.getByRole('dialog', { name: 'Canvas presentation' })
     await expect(player).toBeVisible()
+    await expect(player.locator('.presentation-picker-text strong')).toHaveCSS('font-size', '14px')
+    await expect(player.locator('.presentation-picker-text > span')).toHaveCSS('font-size', '12px')
     await expect(screen(player, first.id)).toBeVisible()
     await expect(frame(player, first.id).getByRole('button', { name: 'Run' })).toBeVisible()
     expect(await frame(player, first.id).locator('body').evaluate(() => [innerWidth, innerHeight])).toEqual([360, 240])
