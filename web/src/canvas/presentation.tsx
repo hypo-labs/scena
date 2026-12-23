@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { Menu } from '@base-ui/react/menu'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Maximize, Minimize, RotateCcw, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Ellipsis, Maximize, Minimize, RotateCcw, X } from 'lucide-react'
 import type { Session } from '../access/hosted-api'
 import { useHostedPreview } from '../access/use-hosted-preview'
 import { usePreviewBridge } from '../preview/use-preview-bridge'
@@ -9,7 +9,7 @@ import { useGuestPreview } from '../review/guest-access'
 import type { BoardReviewSync } from '../review/board-review-sync'
 import { useReview } from '../review/use-review'
 import type { Snapshot } from '../review/use-review'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass, Icon } from '../ui/review-controls'
 import { menuItem, menuPopup } from '../ui/menu'
 import { worldBounds } from './geometry'
 import type { Board, CanvasObject } from './model'
@@ -333,7 +333,7 @@ export function Presentation({ board, initial, reads, snapshots, session, onExit
               {menuScreens.map(screen => <Menu.RadioItem key={screen.id} value={screen.id} closeOnClick
                 className={menuItem + ' presentation-menu-screen'}>
                 <span><strong>{title(screen)}</strong>{placement(screen) && <small>{placement(screen)}</small>}</span>
-                <Menu.RadioItemIndicator><Check aria-hidden="true" /></Menu.RadioItemIndicator>
+                <Menu.RadioItemIndicator><Icon name="check" /></Menu.RadioItemIndicator>
               </Menu.RadioItem>)}
             </Menu.RadioGroup>
           </PresentationPopup>
