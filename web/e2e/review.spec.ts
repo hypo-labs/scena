@@ -1225,7 +1225,7 @@ test('uses an image label in the conversation and the comment in the Inbox', asy
   }
 })
 
-test('keeps the notification button inset and the toolbar height stable while opening', async ({ page }) => {
+test('keeps the notification button inset and the toolbar bounds stable while opening', async ({ page }) => {
   const review = openReview(fixture)
   try {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -1240,14 +1240,14 @@ test('keeps the notification button inset and the toolbar height stable while op
     await page.getByRole('button', { name: 'Collapse review controls' }).click()
     await page.evaluate(() => document.documentElement.style.setProperty('--motion-reveal', '10s'))
     await page.getByRole('button', { name: 'Expand review controls' }).click()
-    const heights = await page.locator('.review-toolbar').evaluate(bar => {
+    const bounds = await page.locator('.review-toolbar').evaluate(bar => {
       const animations = bar.getAnimations({ subtree: true })
       return [0, 500, 1500, 10000].map(time => {
         for (const animation of animations) animation.currentTime = time
-        return bar.getBoundingClientRect().height
+        return bar.getBoundingClientRect().toJSON()
       })
     })
-    expect(new Set(heights).size).toBe(1)
+    for (const box of bounds) expect(box).toEqual(bounds[0])
   } finally {
     review.dispose()
   }
