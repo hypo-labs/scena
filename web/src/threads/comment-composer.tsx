@@ -1,3 +1,4 @@
+import { markdownHint } from './message-markdown'
 import { guest } from '../review/guest-access'
 import { useId, useRef, useState } from 'react'
 import { requestId } from '../request-id'
@@ -136,6 +137,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
     sendToAgent, canSendToAgent, handoff, setBody, setSendToAgent, submit } = composer
   const fieldId = useId()
   const limitId = fieldId + '-limit'
+  const hintId = fieldId + '-markdown'
   const helpId = fieldId + '-help'
   const isQuote = target && 'kind' in target && target.kind === 'range'
   return <>
@@ -156,7 +158,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
       onSubmit={event => { event.preventDefault(); void submit() }}>
       {notice && <p role="alert" className="my-1 text-xs">{notice}</p>}
       <label htmlFor={fieldId} className="text-[.8125rem] font-semibold">Comment</label>
-      <textarea id={fieldId} aria-describedby={excess > 0 ? limitId : undefined} aria-invalid={excess > 0}
+      <textarea id={fieldId} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId} aria-invalid={excess > 0}
         className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}
         value={body} readOnly={readOnly} rows={2}
         placeholder="What should change?" onChange={event => setBody(event.target.value)}
@@ -166,6 +168,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
           event.preventDefault()
           if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
         }} />
+      <small id={hintId} className="block text-xs text-muted">{markdownHint}</small>
       {excess > 0 && <small id={limitId} className="block text-muted">
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}

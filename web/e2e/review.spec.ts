@@ -652,6 +652,103 @@ test('selects a control, searches and reveals its thread, and retries a durable 
   }
 })
 
+test('renders the supported Markdown in comments and replies without changing saved bodies', async ({ page }) => {
+  const review = openReview(fixture)
+  const body = [
+    '**Bold** and *italic* with `src/main.rs`.',
+    '',
+    '- First bullet', '- Second bullet',
+    '',
+    '3. First step', '4. Second step',
+    '',
+    '```html', '<button>Example</button>', '```',
+    '',
+    '[Documentation](https://example.com/docs)',
+  ].join('\n')
+  const unsafe = [
+    '<script>window.markdownExecuted = true</script>',
+    '<img src="https://example.com/raw-image" onerror="window.markdownExecuted = true">',
+    '![External image](https://example.com/markdown-image)',
+    '[Script link](javascript:alert(1))',
+    '[Encoded link](&#x6a;avascript:alert(1))',
+    '[Data link](data:text/html,unsafe)',
+    '[Local link](file:///etc/passwd)',
+    '[Relative link](/admin)',
+    '[Protocol-relative link](//example.com)',
+    '# Unsupported heading',
+    '> Unsupported quote',
+  ].join('\n\n')
+  let imageRequests = 0
+  await page.route('https://example.com/*image', async route => {
+    imageRequests++
+    await route.abort()
+  })
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
+    const commentField = page.getByRole('textbox', { name: 'Comment', exact: true })
+    await expect(commentField).toHaveAccessibleDescription('Markdown supported.')
+    await commentField.fill(body)
+    await expect(commentField).toHaveValue(body)
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await page.getByRole('button', { name: 'Threads, 1 open' }).click()
+    const search = page.getByRole('searchbox', { name: 'Search threads' })
+    await search.fill('Bold and italic')
+    const row = page.locator('[data-thread-row]')
+    await expect(row.locator('strong')).toHaveText('Bold')
+    await expect(row.getByRole('link')).toHaveCount(0)
+    await row.click()
+    const conversation = page.getByRole('article', { name: 'Conversation' })
+    await expect(conversation.locator('strong').filter({ hasText: 'Bold' })).toBeVisible()
+    await expect(conversation.locator('em')).toHaveText('italic')
+    await expect(conversation.locator('code').first()).toHaveText('src/main.rs')
+    await expect(conversation.locator('ul > li')).toHaveText(['First bullet', 'Second bullet'])
+    await expect(conversation.locator('ol')).toHaveAttribute('start', '3')
+    await expect(conversation.locator('ol > li')).toHaveText(['First step', 'Second step'])
+    await expect(conversation.locator('pre > code')).toHaveText('<button>Example</button>')
+    const link = conversation.getByRole('link', { name: 'Documentation' })
+    await expect(link).toHaveAttribute('href', 'https://example.com/docs')
+    await expect(link).toHaveAttribute('target', '_blank')
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+
+    const replyField = page.getByRole('textbox', { name: 'Reply' })
+    await expect(replyField).toHaveAccessibleDescription('Markdown supported.')
+    await replyField.fill('*Author reply*')
+    await page.getByRole('button', { name: 'Post reply' }).click()
+    await expect(conversation.locator('em').filter({ hasText: 'Author reply' })).toBeVisible()
+    const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    const reference = snapshot.review + '/' + snapshot.threads[0].thread
+    review.cli('threads', 'reply', reference, '--body', '**Agent reply** with *details*\n\n' + unsafe)
+    await expect(conversation.locator('strong').filter({ hasText: 'Agent reply' })).toBeVisible()
+    await expect(conversation).toContainText('<script>window.markdownExecuted = true</script>')
+    await expect(conversation).toContainText('External image')
+    await expect(conversation).toContainText('# Unsupported heading')
+    await expect(conversation).toContainText('> Unsupported quote')
+    await expect(conversation.locator('img, script, h1, h2, blockquote')).toHaveCount(0)
+    await expect(conversation.getByRole('link')).toHaveCount(1)
+    expect(imageRequests).toBe(0)
+    expect(await page.evaluate(() => Object.hasOwn(window, 'markdownExecuted'))).toBe(false)
+
+    const saved = JSON.parse(review.cli('threads', 'show', reference, '--json')).quoted_content
+    expect(saved.body).toBe(body)
+    expect(saved.replies.map((reply: { body: string }) => reply.body)).toEqual([
+      '*Author reply*', '**Agent reply** with *details*\n\n' + unsafe,
+    ])
+    await page.getByRole('button', { name: 'Back to inbox' }).click()
+    await search.fill('Agent reply with details')
+    await expect(row).toHaveCount(1)
+    await search.fill('**Agent reply**')
+    await expect(row).toHaveCount(1)
+    await page.reload()
+    await openOnlyThread(page)
+    await expect(page.getByRole('article').locator('strong').filter({ hasText: 'Agent reply' })).toBeVisible()
+  } finally {
+    review.dispose()
+  }
+})
+
 test('distinguishes authors and agents and lets a named reader resolve', async ({ page, browser }) => {
   const review = openReview(fixture)
   const readerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })

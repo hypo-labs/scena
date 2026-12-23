@@ -10,6 +10,7 @@ mod hosted_doctor;
 mod hosted_operations;
 mod hosted_setup;
 mod hosted_storage;
+mod notification_config;
 mod owner;
 mod portable;
 mod quick_tunnel;

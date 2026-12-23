@@ -1,3 +1,4 @@
+import { markdownHint } from './message-markdown'
 import { useId, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { validReply } from '../review/use-review'
@@ -93,6 +94,7 @@ export function ReplyComposer({ thread, composer }:
   { thread: string, composer: ReturnType<typeof useReplyComposer> }) {
   const fieldId = useId()
   const limitId = fieldId + '-limit'
+  const hintId = fieldId + '-markdown'
   const draft = composer.drafts[thread] ?? emptyDraft
   const excess = Array.from(draft.body).length - commentLimit
   const pending = composer.posting.has(thread)
@@ -104,9 +106,10 @@ export function ReplyComposer({ thread, composer }:
     <div aria-live="polite" role="status" className={error ? 'text-xs text-muted' : 'sr-only'}>{message}</div>
     <label htmlFor={fieldId} className="block text-[.8125rem] font-semibold">Reply</label>
     <textarea id={fieldId} className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:resize-none'}
-      aria-invalid={excess > 0} aria-describedby={excess > 0 ? limitId : undefined}
+      aria-invalid={excess > 0} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId}
       placeholder="Add a reply…" value={draft.body} rows={2}
       onChange={event => composer.setBody(thread, event.target.value)} />
+    <small id={hintId} className="block text-xs text-muted">{markdownHint}</small>
     {excess > 0 && <small id={limitId} className="block text-muted">
       Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
     </small>}

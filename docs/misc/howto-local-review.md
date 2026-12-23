@@ -93,6 +93,13 @@ To check portability, copy `proposal.html` to a different directory. Run `scena 
 same profile and disable browser network access. Open the copied file directly and try its controls. Check that the page still responds
 without Scena or a network connection.
 
+## Notifications
+
+Run `scena home` and open the bell to see comments and replies across local
+reviews. Without Home access, a private launcher limits the bell to one review.
+See [notification settings](https://scena.hypolabs.co/docs/local/#notifications)
+for the configuration file and optional desktop notifications.
+
 ## Read all comments in a review
 
 Replace `REVIEW_ID` with the ID printed by `scena open`. Use the same profile.

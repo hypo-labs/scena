@@ -11,6 +11,7 @@ import { buttonClass, Icon, IconButton, PanelFilters, PanelSearch, ReviewButton 
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
+import { MessageMarkdown, messageMarkdownText } from './message-markdown'
 import type { useReplyComposer } from './reply-composer'
 
 export type NumberedThread = { thread: Thread, number: number }
@@ -54,6 +55,8 @@ type ThreadPanelProps = {
   geometry: ReadonlyMap<string, TargetGeometry>
   canWrite: boolean
   canManageThreads: boolean
+  reviewNotifications?: ReactNode
+  reviewMute?: ReactNode
   agentRequest?: ReactNode
   requestStatus?: ReactNode
   onSend?: (thread: string, opener: HTMLButtonElement) => void
@@ -62,7 +65,7 @@ type ThreadPanelProps = {
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, reviewNotifications, reviewMute, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
   const titleText = useRef<HTMLSpanElement>(null)
   const [titleClipped, setTitleClipped] = useState(false)
@@ -126,13 +129,15 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
             onClick={event => onSend(pane.thread.thread, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
-        </> : title}
+        </> : <>{title}{reviewNotifications}</>}
         {modal && pane.page !== 'delete' && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
           label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
           onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
         <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
       </div>
-      {conversation && title}
+      {conversation && <div className="flex min-w-0 items-center gap-0.5 pr-1">
+        <div className="min-w-0 flex-1">{title}</div>{reviewMute}{reviewNotifications}
+      </div>}
     </header>
     {!conversation && feedback}
     {pane.page === 'list' && <InboxList {...pane} />}
@@ -152,10 +157,10 @@ function InboxList({ filter, query, threads, scrollRef, onFilter, onQuery, onOpe
   return <InboxItems filter={filter} query={query} scrollRef={scrollRef} onFilter={onFilter} onQuery={onQuery}
     onOpen={onOpen} rows={threads.map(({ thread }) => ({ item: thread, id: thread.thread, filter: thread.lifecycle,
       body: thread.deleted ? deletedMessage : thread.body, context: [targetName(thread.original_target), thread.original_target.quote,
-        targetName(thread.current_target), thread.current_target.quote, ...thread.replies.map(reply => reply.body)] }))} />
+        targetName(thread.current_target), thread.current_target.quote], replies: thread.replies.map(reply => reply.body) }))} />
 }
 
-type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[], source?: string, detail?: ReactNode }
+type InboxRow<T> = { item: T, id: string, filter: Filter, body: string, context: string[], replies: string[], source?: string, detail?: ReactNode }
 
 export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuery, onOpen, children }: {
   filter: Filter
@@ -171,7 +176,9 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
   const matches = rows.filter(row => {
     if (row.filter !== filter) return false
     if (!search) return true
-    return [row.body, ...row.context].some(text => text.toLocaleLowerCase().includes(search))
+    const messages = [row.body, ...row.replies]
+    return [...messages, ...row.context].some(text => text.toLocaleLowerCase().includes(search)) ||
+      messages.some(body => messageMarkdownText(body).toLocaleLowerCase().includes(search))
   })
   const openCount = rows.filter(row => row.filter === 'open').length
   return <div ref={scrollRef} className={drawerScroll}>
@@ -188,7 +195,7 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
             className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
             <span className="min-w-0">
               {row.source && <span className="block truncate text-xs text-muted">{row.source}</span>}
-              <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]">{row.body}</span>
+              <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]"><MessageMarkdown body={row.body} summary /></span>
               {row.detail}
             </span>
             <span className="text-muted"><Icon name="right" /></span>
@@ -372,7 +379,7 @@ export function ConversationMessage({ body, date, actor, reply = false, deleted 
       (reply ? 'bg-avatar-alt' : 'bg-avatar')}>
       {agent ? <Icon name="agent" /> : name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()}
     </span>
-    <div>
+    <div className="min-w-0">
       <header className="flex flex-wrap items-baseline justify-between gap-x-2 py-0.5">
         <div className="flex flex-wrap items-baseline gap-x-1.5">
           <strong className="text-[.875rem]">{name}</strong>
@@ -382,9 +389,9 @@ export function ConversationMessage({ body, date, actor, reply = false, deleted 
           {displayDate.format(timestamp)}
         </time>}
       </header>
-      <p className={'mt-0.5 mb-0 text-[.9375rem] leading-[1.44] whitespace-pre-wrap' + (deleted ? ' text-muted italic' : '')}>
-        {deleted ? deletedMessage : body}
-      </p>
+      <div className={'mt-0.5 mb-0 text-[.9375rem] leading-[1.44] whitespace-pre-wrap' + (deleted ? ' text-muted italic' : '')}>
+        {deleted ? deletedMessage : <MessageMarkdown body={body} />}
+      </div>
     </div>
     {actions}
   </div>
@@ -393,7 +400,7 @@ export function ConversationMessage({ body, date, actor, reply = false, deleted 
 function ReplacementDraft({ thread, pick, pending, canPick, onPick, onConfirm }: Extract<Pane, { page: 'replace' }>) {
   return <>
     <div className={drawerScroll}>
-      <blockquote className="m-0 whitespace-pre-wrap">{thread.deleted ? deletedMessage : thread.body}</blockquote>
+      <blockquote className="m-0 whitespace-pre-wrap">{thread.deleted ? deletedMessage : <MessageMarkdown body={thread.body} />}</blockquote>
       <p className="my-2 rounded-control bg-field px-2.5 py-2 text-[.8rem]">
         {pick ? pick.target.quote || targetName(pick.target) : pickPrompt}
       </p>

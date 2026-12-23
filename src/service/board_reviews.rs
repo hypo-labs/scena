@@ -149,8 +149,11 @@ async fn create(
         .transpose()?;
     // The canvas handoff has its own confirmation and queue.
     input.send_to_agent = false;
-    let thread = Store::create_in(&mut tx, &id, input, peer).await?;
+    let (thread, added) = Store::create_in(&mut tx, &id, input, peer).await?;
     tx.commit().await?;
+    if added {
+        app.notifications.comment(&app.store, &id, &thread).await;
+    }
     let _ = app.updates.send(id);
     Ok(Json(thread))
 }
@@ -177,6 +180,9 @@ async fn reply(
     .await?;
     tx.commit().await?;
     if changed {
+        app.notifications
+            .reply(&app.store, &id, &thread, &reply)
+            .await;
         let _ = app.updates.send(id);
     }
     Ok(Json(reply))

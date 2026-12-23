@@ -525,3 +525,118 @@ test('clips canvas thumbnail images to their crop and frame', async ({ page, req
     await expect(page.locator('.canvas-map clipPath rect')).toHaveAttribute('width', '200')
   })
 })
+
+test('filters the authenticated catalog across tabs without changing the creation destination', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.route(origin + '/', async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace('content="hosted"', 'content="authenticated"') })
+    })
+    await page.route('**/api/auth/session', route => route.fulfill({ json: {
+      providers: [{ id: 'test', label: 'Test', login_url: '/login' }],
+      authenticated: true,
+      user: { id: 'owner', name: 'Owner', email: null },
+      csrf_token: 'test-token',
+    } }))
+    const design = { id: 'design', name: 'Design studio' }
+    const product = { id: 'product', name: 'Product team' }
+    const partner = { id: 'partner', name: 'Partner organization' }
+    let memberships = [{ ...design, role: 'owner' }, { ...product, role: 'member' }]
+    await page.route('**/api/organizations', route => route.fulfill({ json: { organizations: memberships } }))
+    const summary = { revision: 'revision', version: 1, open_threads: 1, total_threads: 1, updated_at: '2026-01-02T00:00:00Z', latest_message: 'Feedback '.repeat(20) }
+    let reviews = [
+      { ...summary, review: 'a', title: 'Atlas proposal', organization: design },
+      { ...summary, review: 'b', title: 'Atlas feedback', organization: partner, open_threads: 0 },
+      { ...summary, review: 'c', title: 'Other proposal', organization: partner },
+    ]
+    await page.route('**/api/reviews', route => route.fulfill({ json: reviews }))
+    let boards = [
+      { ...board, title: 'Atlas canvas', organization: partner },
+      { ...board, id: 'product-canvas', title: 'Product canvas', organization: product },
+    ]
+    await page.route('**/api/boards', route => route.fulfill({ json: boards }))
+    await page.goto(origin)
+    const filter = page.getByLabel('Filter by organization')
+    const destination = page.getByLabel('Destination organization')
+    const titles = page.locator('.catalog-title')
+    await expect(titles).toHaveCount(5)
+    await expect(filter).toHaveValue('')
+    await expect(filter.locator('option[value="partner"]')).toHaveText('Partner organization (3)')
+    await expect(destination.locator('option')).toHaveCount(2)
+    await filter.selectOption('partner')
+    await expect(destination).toHaveValue('design')
+    await page.getByLabel('Sort by').selectOption('Title')
+    await expect(titles).toHaveText(['Atlas canvas', 'Atlas feedback', 'Other proposal'])
+    await page.getByRole('searchbox').fill('Atlas')
+    await expect(titles).toHaveText(['Atlas canvas', 'Atlas feedback'])
+    await page.getByLabel('Artifact type').selectOption('Canvas')
+    await page.getByRole('button', { name: 'List view' }).click()
+    await expect(titles).toHaveText(['Atlas canvas'])
+    await expect(page.locator('[data-catalog]')).toHaveAttribute('data-catalog', 'list')
+    await page.getByRole('button', { name: /^Reviews/ }).click()
+    await expect(filter).toHaveValue('partner')
+    await expect(filter.locator('option[value="partner"]')).toHaveText('Partner organization (2)')
+    await expect(titles).toHaveText(['Atlas feedback'])
+    await page.getByRole('checkbox', { name: 'Open only' }).check()
+    await expect(page.getByText('No matching reviews.')).toBeVisible()
+    await page.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(filter).toHaveValue('')
+    await expect(titles).toHaveCount(3)
+    await page.getByRole('button', { name: /^Artifacts/ }).click()
+    await filter.selectOption('partner')
+    await page.setViewportSize({ width: 360, height: 800 })
+    await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(360)
+    await expect(filter).toBeVisible()
+    await expect(titles).toHaveCount(3)
+    await page.getByRole('button', { name: 'Import HTML' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Import HTML' })
+    await expect(dialog).toContainText('Design studio')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    reviews = reviews.filter(item => item.organization.id !== 'partner')
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(titles).toHaveText(['Atlas canvas'])
+    boards = boards.filter(item => item.organization.id !== 'partner')
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(titles).toHaveCount(0)
+    await expect(page.getByText('No matching artifacts.')).toBeVisible()
+    await expect(filter.locator('option[value="partner"]')).toBeDisabled()
+    await filter.selectOption('')
+    await expect(titles).toHaveCount(2)
+
+    memberships = []
+    const duplicateName = 'A long organization name that appears on resources from multiple organizations'
+    reviews = reviews.map(item => ({ ...item, organization: { ...design, name: duplicateName } }))
+    boards = boards.map(item => ({ ...item, organization: { ...product, name: duplicateName } }))
+    await page.reload()
+    await expect(filter.locator('option[value="design"]')).toHaveText(`${duplicateName} (design) (1)`)
+    await expect(filter.locator('option[value="product"]')).toHaveText(`${duplicateName} (product) (1)`)
+    await expect(page.getByRole('button', { name: 'New canvas' })).toBeDisabled()
+    await filter.selectOption('product')
+    await expect(titles).toHaveText(['Product canvas'])
+    await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(360)
+
+    // Long metadata must leave room for the titles and support unbroken text.
+    const longTitle = 'LongTitle'.repeat(15)
+    const longName = 'Organization'.repeat(10)
+    reviews = reviews.map(item => ({ ...item, title: longTitle }))
+    boards = boards.map(item => ({ ...item, organization: { ...item.organization, name: longName } }))
+    await page.reload()
+    await page.getByRole('button', { name: 'List view' }).click()
+    for (const width of [360, 768, 1024]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const tab of ['Artifacts', 'Reviews']) {
+        await page.getByRole('button', { name: new RegExp('^' + tab) }).click()
+        await expect(titles).toHaveCount(tab === 'Artifacts' ? 2 : 1)
+        const minTitleWidth = width === 1024 ? 280 : 180
+        await expect.poll(() => titles.evaluateAll(nodes => Math.min(...nodes.map(node => node.getBoundingClientRect().width)))).toBeGreaterThanOrEqual(minTitleWidth)
+        await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(width)
+        expect(await page.locator('.catalog-title, .catalog-badges').evaluateAll(nodes =>
+          nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true)
+        if (tab === 'Reviews') {
+          await expect(page.locator('.catalog-summary')).toBeVisible()
+          await expect(page.getByRole('link', { name: 'View artifact ' + longTitle })).toBeVisible()
+        }
+      }
+    }
+  })
+})

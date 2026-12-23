@@ -77,6 +77,7 @@ async fn done(tx: Tx) -> AccessResult<StatusCode> {
 pub(crate) fn router(app: App) -> Router {
     let review = Router::new()
         .route("/api/reviews", get(list))
+        .route("/api/notifications", post(notifications))
         .route("/api/reviews/{id}", get(snapshot))
         .route("/api/reviews/{id}/thumbnail", get(thumbnail))
         .route("/api/reviews/{id}/export", get(export))
@@ -216,6 +217,17 @@ async fn list(
 ) -> AccessResult<Json<Vec<store::ReviewSummary>>> {
     let mut tx = app.store.pool().begin().await?;
     Ok(Json(db::list(&mut tx, &p).await?))
+}
+async fn notifications(
+    State(app): State<App>,
+    Signed(p): Signed,
+    headers: HeaderMap,
+    Json(input): Json<super::notifications::FeedRequest>,
+) -> AccessResult<Json<super::notifications::Feed>> {
+    if !app.verify_browser_write(&headers, &p) {
+        return Err(StoreError::Forbidden);
+    }
+    super::notifications::hosted_feed(&app, &p, input).await
 }
 #[derive(Deserialize)]
 struct SnapshotQuery {

@@ -1281,6 +1281,7 @@ mod deletion_tests {
             tailnet_links: Default::default(),
             shares: Default::default(),
             board_presence: Default::default(),
+            notifications: super::super::notifications::Notifications::new().0,
         });
         let app = board_server(Mode::Local(owner.clone()));
         let mut notifications = owner.updates.subscribe();

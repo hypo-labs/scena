@@ -120,6 +120,23 @@ impl Owner {
         )
     }
 
+    pub fn publish_thread_handoff(
+        &self,
+        directory: &Path,
+        review: &str,
+        thread: &str,
+    ) -> Result<PathBuf> {
+        let review = Uuid::parse_str(review)?;
+        let thread = Uuid::parse_str(thread)?;
+        self.publish_launcher(
+            directory,
+            &format!("/reviews/{review}?thread={thread}"),
+            &format!("open --review {review}"),
+            &format!("{review}-{thread}.html"),
+            &review.to_string(),
+        )
+    }
+
     pub fn publish_board_handoff(&self, directory: &Path, board: Uuid) -> Result<PathBuf> {
         self.publish_launcher(
             directory,

@@ -903,7 +903,8 @@ pub(crate) async fn publish(
 pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<ReviewSummary>> {
     let kind = live(conn, p).await?;
     let rows = sqlx::query(review_summary_query!(
-        "JOIN artifact_access a USING(review)
+        ", o.id AS organization_id, o.name AS organization_name",
+        "JOIN artifact_access a USING(review) JOIN hosted_organizations o ON o.id=a.org_id
          WHERE EXISTS(SELECT 1 FROM artifact_effective_grants g WHERE g.review=r.review AND g.user_id=$1)
          AND ($2!='automation' OR EXISTS(SELECT 1 FROM access_scopes s WHERE s.credential_id=$3 AND s.review=r.review))"
     ))
@@ -928,6 +929,10 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
     for row in &rows {
         let mut summary = ReviewSummary::from_row(row)?;
         summary.can_delete = managed.contains(&summary.review);
+        summary.organization = Some(CatalogOrganization {
+            id: row.try_get("organization_id")?,
+            name: row.try_get("organization_name")?,
+        });
         summaries.push(summary);
     }
     Ok(summaries)
@@ -979,6 +984,7 @@ pub(crate) async fn create_thread(
         },
     )
     .await
+    .map(|(thread, _)| thread)
 }
 pub(crate) async fn agent_comment(
     conn: &mut AnyConnection,
@@ -1014,6 +1020,7 @@ pub(crate) async fn agent_comment(
         },
     )
     .await
+    .map(|(thread, _)| thread)
 }
 
 async fn credential(conn: &mut AnyConnection, id: &str) -> Result<Principal> {

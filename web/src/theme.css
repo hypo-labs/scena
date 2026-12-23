@@ -79,6 +79,8 @@
     --margin-on-disabled-action: #705e52;
     --margin-avatar: #e7e1d8;
     --margin-avatar-alt: #e7e1d8;
+    --notification-agent-bg: #dfebe1;
+    --notification-agent-ink: #275646;
     --margin-accent: #593628;
     --margin-accent-ink: #fffaf4;
     --margin-selection: #efcfad;
@@ -124,6 +126,8 @@
     --margin-on-disabled-action: #cdbfb2;
     --margin-avatar: #443c36;
     --margin-avatar-alt: #443c36;
+    --notification-agent-bg: #29443b;
+    --notification-agent-ink: #b9ddca;
     --margin-accent: #f1b18d;
     --margin-accent-ink: #321d13;
     --margin-selection: #563625;
