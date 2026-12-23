@@ -113,7 +113,11 @@ async fn turn(order: Order, cancel: CancelToken, say: &(dyn Fn(Heard) + Send + S
     if let (Some((_, sent)), Some(sight)) = (&mut words, sight.filter(|_| scene.worth_seeing)) {
         sent.extend(seen(&sight, &pictures, &chat));
     }
-    chat.instruct(scena::instructions(&scene, faults.as_deref()));
+    chat.instruct(scena::instructions(
+        &scene,
+        faults.as_deref(),
+        asked.skill.as_deref(),
+    ));
 
     let before = chat.clone();
     let Asked {
@@ -269,7 +273,7 @@ pub fn prepare(chat: Chat, folders: Vec<PathBuf>) -> Option<Ahead> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scena::{Place, Signal, finish, listen, said_in_test};
+    use crate::scena::{Place, Seat, Signal, finish, listen, said_in_test};
     use futures::StreamExt as _;
     use yokai::chat::{Choice, Role};
 
@@ -322,7 +326,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let rule = "Answer each new note with a short note of your own beside it";
+        let rule = crate::talk::rows::SKILL;
         let asks = [
             "draw the architecture of a full stack application that clones instagram".to_string(),
             "make this one red and say in one line what it does".into(),
@@ -362,6 +366,7 @@ mod tests {
                     page: [900., 700.],
                     place: trial_place(),
                     publish: std::env::var_os("SCENA_TRIAL_PUBLISH").is_some(),
+                    skill: (turn == 2).then(crate::settings::collaborate),
                     workspace: work.path().into(),
                     folders: vec![],
                 },
@@ -435,10 +440,28 @@ mod tests {
     async fn a_comment_goes_round() {
         let (cli, _work) = scena().await;
         let canvas = cli.new_canvas(&trial_place(), "Round trip").await.unwrap();
+        let seat = Seat {
+            name: "Claude".into(),
+            session: uuid::Uuid::new_v4().to_string(),
+            echoes: true,
+        };
         let (listener, mut told) = listen(
             cli.clone(),
             canvas.clone(),
-            "Claude".into(),
+            seat.clone(),
+            start_runtime().unwrap(),
+        );
+        // A second conversation of the same person on the same canvas is another agent
+        // there, under its own name, and hears only what is sent to it.
+        let other = Seat {
+            name: "Claude · Palette".into(),
+            session: uuid::Uuid::new_v4().to_string(),
+            echoes: false,
+        };
+        let (second, mut told_second) = listen(
+            cli.clone(),
+            canvas.clone(),
+            other.clone(),
             start_runtime().unwrap(),
         );
         let wait = std::time::Duration::from_secs(20);
@@ -452,14 +475,34 @@ mod tests {
         let Signal::Live(Some(session)) = next().await else {
             panic!("the listener did not join")
         };
-        assert_eq!(said_in_test::session(&cli, &canvas).await, session);
+        assert_eq!(session, seat.session);
+        let wait_second = tokio::time::timeout(wait, told_second.next());
+        assert_eq!(
+            wait_second.await.unwrap(),
+            Some(Signal::Live(Some(other.session.clone())))
+        );
+        let board = cli.read_board(&canvas).await.unwrap();
+        let mut seen: Vec<&str> = (board["presence"].as_array().unwrap().iter())
+            .filter_map(|one| one["name"].as_str())
+            .collect();
+        seen.sort_unstable();
+        assert_eq!(seen, ["Claude", "Claude · Palette"]);
+        drop(second);
 
+        // Each agent on the canvas is found by its session.
+        let mine = |board: &serde_json::Value| {
+            let all = board["presence"].as_array().cloned().unwrap_or_default();
+            let found = all
+                .into_iter()
+                .find(|one| one["session"] == session.as_str());
+            found.unwrap_or_default()
+        };
         // What the agent is doing shows beside its name on the canvas, and goes when it ends.
         let doing = async |what: Option<&str>| {
             listener.doing(what);
             for _ in 0..50 {
                 let board = cli.read_board(&canvas).await.unwrap();
-                let shown = board["presence"][0]["activity"].as_str().unwrap_or("");
+                let shown = mine(&board)["activity"].as_str().unwrap_or("").to_string();
                 if shown == what.unwrap_or("") {
                     return;
                 }
@@ -480,7 +523,7 @@ mod tests {
         let agent = cli.as_agent(Some(session.clone()));
         agent.apply(&canvas, &patch).await.unwrap();
         let board = cli.read_board(&canvas).await.unwrap();
-        assert_eq!(board["presence"][0]["selection"][0], "n1", "{board}");
+        assert_eq!(mine(&board)["selection"][0], "n1", "{board}");
         // Every change to the canvas is told, whoever made it: the conversation knows which
         // were the agent's own. Something a person adds and edits comes as what they did.
         let Signal::Echo(echo) = next().await else {

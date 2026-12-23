@@ -46,6 +46,45 @@ pub struct Echoing {
     pub rule: String,
     /// Listening now. Off keeps the rule for the next time.
     pub on: bool,
+    /// The agent follows the collaborate skill. The rule, if any, is added to it.
+    #[serde(default)]
+    pub skill: bool,
+}
+
+/// The skill the agent follows when it collaborates on a canvas by itself, as shipped.
+const COLLABORATE: &str = include_str!("../skills/collaborate/SKILL.md");
+
+/// Where the person's own copy of the skill is kept, to change how the agent collaborates.
+pub fn skill_file() -> Result<PathBuf> {
+    Ok(data_dir()?.join("skills/collaborate/SKILL.md"))
+}
+
+/// The person's copy of the skill, made from the shipped one the first time it is asked for.
+pub fn own_skill() -> Result<PathBuf> {
+    let file = skill_file()?;
+    if !file.exists() {
+        let folder = file.parent().context("a file needs a folder")?;
+        std::fs::create_dir_all(folder)?;
+        write_private(&file, COLLABORATE.as_bytes())?;
+    }
+    Ok(file)
+}
+
+/// The collaborate skill as the agent reads it: the person's copy if there is one, without
+/// the lines that only name it.
+pub fn collaborate() -> String {
+    let own = skill_file()
+        .ok()
+        .and_then(|file| std::fs::read_to_string(file).ok());
+    body(&own.unwrap_or_else(|| COLLABORATE.into())).to_string()
+}
+
+/// A skill without its front matter.
+fn body(skill: &str) -> &str {
+    let rest = skill
+        .strip_prefix("---")
+        .and_then(|rest| rest.split_once("\n---"));
+    rest.map_or(skill, |(_, body)| body).trim()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -130,13 +169,21 @@ impl Settings {
     /// Sets the rule for a canvas, and whether it is listened to. Without words there is
     /// nothing to act on, so it is off.
     pub fn echo(&mut self, canvas: &Subject, rule: &str, on: bool) {
+        let skill = self.echoing(canvas).is_some_and(|echoing| echoing.skill);
+        self.echo_as(canvas, rule, skill, on);
+    }
+
+    /// The same, saying also whether the agent follows the collaborate skill. With the
+    /// skill there is something to act on without any words.
+    pub fn echo_as(&mut self, canvas: &Subject, rule: &str, skill: bool, on: bool) {
         self.echoes.retain(|echoing| echoing.canvas != *canvas);
         let rule = rule.trim().to_string();
-        if !rule.is_empty() {
+        if skill || !rule.is_empty() {
             self.echoes.push(Echoing {
                 canvas: canvas.clone(),
                 on,
                 rule,
+                skill,
             });
         }
     }
@@ -253,6 +300,32 @@ mod tests {
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o600
         );
+    }
+
+    #[test]
+    fn the_skill_is_read_without_its_front_matter() {
+        let read = body(COLLABORATE);
+        assert!(read.starts_with("# Collaborate on a canvas"), "{read}");
+        assert!(!read.contains("disable-model-invocation"));
+        assert_eq!(body("No front matter"), "No front matter");
+        // A canvas can listen with the skill alone, and loses it with neither.
+        let canvas = Subject {
+            place: Place::Local,
+            kind: crate::scena::Kind::Canvas,
+            id: uuid::Uuid::nil(),
+        };
+        let mut settings = Settings::default();
+        settings.echo_as(&canvas, "", true, true);
+        assert!(
+            settings
+                .echoing(&canvas)
+                .is_some_and(|echoing| echoing.skill)
+        );
+        settings.echo(&canvas, "Also keep it short", true);
+        let kept = settings.echoing(&canvas).unwrap();
+        assert!(kept.skill && kept.rule == "Also keep it short");
+        settings.echo_as(&canvas, "", false, true);
+        assert!(settings.echoing(&canvas).is_none());
     }
 
     #[test]

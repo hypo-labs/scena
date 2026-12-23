@@ -30,7 +30,7 @@ use crate::agent::{self, Catalog, effort_name};
 use crate::motion::ARRIVE;
 use crate::scena::{Comment, Echo, Kind, Place, Publish, Subject};
 use crate::settings::{Settings, check_grant, home};
-use crate::talk::{Link, Message, Row, TalkEvent, Talks};
+use crate::talk::{Beside, Link, Message, Row, TalkEvent, Talks};
 use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, margin, px, weight};
 
 /// The longest line of conversation, wherever it sits.
@@ -179,9 +179,43 @@ impl Chat {
         let rule = self.rule.read(cx).value().to_string();
         self.settings.update(cx, |settings, cx| {
             let was = settings.echoing(&canvas).is_some_and(|echoing| echoing.on);
-            settings.echo(&canvas, &rule, on.unwrap_or(was));
+            // A canvas that was never set up starts with the skill: one switch is enough.
+            let skill = settings
+                .echoing(&canvas)
+                .is_none_or(|echoing| echoing.skill);
+            settings.echo_as(&canvas, &rule, skill, on.unwrap_or(was));
             cx.notify();
         });
+    }
+
+    /// Chooses how the agent answers echoes of the canvas that is open: as a co-author, by
+    /// the collaborate skill, or by the person's sentence alone.
+    fn echo_by(&mut self, skill: bool, cx: &mut Context<Self>) {
+        let Some(canvas) = self.rule_of.clone() else {
+            return;
+        };
+        let rule = self.rule.read(cx).value().to_string();
+        self.settings.update(cx, |settings, cx| {
+            let was = settings.echoing(&canvas).is_some_and(|echoing| echoing.on);
+            // Without the skill and without words there is nothing to listen for.
+            settings.echo_as(
+                &canvas,
+                &rule,
+                skill,
+                was && (skill || !rule.trim().is_empty()),
+            );
+            cx.notify();
+        });
+    }
+
+    /// Opens the person's copy of the skill in their editor, to change how the agent
+    /// collaborates. What they save is read at the next echo.
+    fn edit_skill(&mut self, cx: &mut Context<Self>) {
+        match crate::settings::own_skill() {
+            Ok(file) => cx.open_url(&format!("file://{}", file.display())),
+            Err(error) => self.problem = Some(format!("{error:#}").into()),
+        }
+        cx.notify();
     }
 
     /// The field of the rule follows the canvas that is open.
@@ -224,7 +258,8 @@ impl Chat {
     /// Draws once a second while the agent works: the time it has taken is on show.
     fn tick(&mut self, cx: &mut Context<Self>) {
         let talks = self.talks.read(cx);
-        if !talks.talk().is_some_and(|talk| talk.at_work()) {
+        let any = talks.talk().is_some_and(|talk| talk.at_work());
+        if !any && talks.at_work_beside().is_empty() {
             self.ticking = None;
         } else if self.ticking.is_none() {
             self.ticking = Some(cx.spawn(async move |this, cx| {
@@ -245,7 +280,7 @@ impl Chat {
             return;
         };
         self.settings.update(cx, |settings, cx| {
-            settings.echo(&canvas, rule, true);
+            settings.echo_as(&canvas, rule, true, true);
             cx.notify();
         });
         self.rule_turned(window, cx);
@@ -1316,7 +1351,23 @@ impl Chat {
     ) -> AnyElement {
         let echoing = self.settings.read(cx).echoing(canvas).cloned();
         let listens = echoing.as_ref().is_some_and(|echoing| echoing.on);
-        let has_rule = !self.rule.read(cx).value().trim().is_empty();
+        let skill = echoing.as_ref().is_none_or(|echoing| echoing.skill);
+        let has_rule = skill || !self.rule.read(cx).value().trim().is_empty();
+        let me = cx.entity();
+        let ways = chips(
+            "echo-way",
+            vec![(true, "Collaborate".into()), (false, "My rule".into())],
+            Some(&skill),
+            m,
+            move |skill, _, cx| me.update(cx, |this, cx| this.echo_by(*skill, cx)),
+        );
+        let way = match skill {
+            true => {
+                "As a co-author: one small move for each change, beside it, and a question \
+                 before a large one. What you write below is added."
+            }
+            false => "Your sentence alone says what the agent does.",
+        };
         let own = canvas.place == Place::Local;
         let how = match own {
             true => {
@@ -1371,6 +1422,26 @@ impl Chat {
                                     })),
                             ),
                     )
+                    .child(ways)
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(8.))
+                            .child(div().flex_1().min_w_0().child(small(way, m)))
+                            .when(skill, |row| {
+                                row.child(
+                                    Button::new("edit-skill")
+                                        .ghost()
+                                        .xsmall()
+                                        .label("Edit the skill")
+                                        .tooltip("Open your copy of the skill in your editor")
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.edit_skill(cx)),
+                                        ),
+                                )
+                            }),
+                    )
                     .child(Input::new(&self.rule))
                     .child(small(how, m)),
             )
@@ -1393,6 +1464,62 @@ impl Chat {
                     )
                     .child(div().flex_1().min_w_0().child(small(tells, m))),
             )
+            .into_any_element()
+    }
+
+    /// Another conversation of the person's at work on the same canvas, live: what it does
+    /// and its last words. A click brings it in front.
+    fn beside_card(&self, beside: &Beside, m: Margin, cx: &mut Context<Self>) -> AnyElement {
+        let id = beside.id;
+        let lasted = beside.lasted.as_secs();
+        let time = match lasted {
+            0..60 => format!("{lasted} s"),
+            _ => format!("{} min {} s", lasted / 60, lasted % 60),
+        };
+        div()
+            .id(("beside", id))
+            .px(px(12.))
+            .py(px(9.))
+            .rounded(px(R_SURFACE))
+            .border_1()
+            .border_color(m.border)
+            .bg(m.panel)
+            .cursor_pointer()
+            .hover(|card| card.bg(m.hover))
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(12.5))
+                    .child(breath(m, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(weight(FontWeight::MEDIUM))
+                            .child(format!("{} · {}", beside.agent, beside.title)),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(m.muted)
+                            .child(format!("{}  {time}", beside.status)),
+                    ),
+            )
+            .children(beside.glimpse.clone().map(|said| {
+                div()
+                    .pl(px(15.))
+                    .text_size(px(12.5))
+                    .text_color(m.muted)
+                    .line_clamp(2)
+                    .child(said)
+            }))
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(ChatEvent::Show(id))))
             .into_any_element()
     }
 
@@ -1612,6 +1739,7 @@ impl Chat {
         let (inbox, problem) = (talks.inbox.clone(), talks.problem.clone());
         let echo = talks.echo_waiting.clone();
         let publishing = talks.publishing.clone();
+        let beside = talks.at_work_beside();
         let talk = talks.talk();
         let trouble =
             talk.and_then(|talk| talk.trouble.clone().zip(Some(talk.choice().agent.clone())));
@@ -1670,6 +1798,12 @@ impl Chat {
                     .text_color(m.rust)
                     .child(problem)
             }))
+            .children(
+                beside
+                    .iter()
+                    .map(|one| self.beside_card(one, m, cx))
+                    .collect::<Vec<_>>(),
+            )
             .child(self.composer(window, m, cx))
     }
 

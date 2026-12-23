@@ -437,7 +437,27 @@ impl Render for Sidebar {
         let artifacts = self.few(1, artifacts, m, cx, |this, item, cx| {
             this.item(&item, m, cx)
         });
-        let no_talks = talks.is_empty();
+        // The conversations about what is open come first, under its name: a canvas can
+        // have several, each an agent of its own there.
+        let here = self.talks.read(cx).beside.clone();
+        let about_it = |talk: &Titled| {
+            let about = self.talks.read(cx).about.get(&talk.id);
+            here.is_some() && about.and_then(|about| about.subjects.first()) == here.as_ref()
+        };
+        let (beside, talks): (Vec<_>, Vec<_>) = talks.into_iter().partition(about_it);
+        let beside_head = here
+            .as_ref()
+            .filter(|_| !beside.is_empty())
+            .map(|subject| match subject.kind {
+                Kind::Canvas => "On this canvas",
+                Kind::Artifact => "On this artifact",
+            });
+        let beside: Vec<AnyElement> = beside
+            .into_iter()
+            .map(|talk| self.talk(talk, m, cx))
+            .collect();
+        let only_here = talks.is_empty() && !beside.is_empty();
+        let no_talks = talks.is_empty() && beside.is_empty();
         let talks = self.few(2, talks, m, cx, |this, talk, cx| this.talk(talk, m, cx));
         let count = away.len();
         let away: Vec<AnyElement> = match self.archived {
@@ -566,7 +586,9 @@ impl Render for Sidebar {
                                 .child(Self::head("Shared with you", m))
                                 .children(many(shared))
                         })
-                        .child(Self::head("Chats", m))
+                        .children(beside_head.map(|says| Self::head(says, m)))
+                        .children(beside)
+                        .when(!only_here, |lists| lists.child(Self::head("Chats", m)))
                         .children(talks)
                         .when(no_talks, |lists| lists.child(nothing("No chats yet", m)))
                         .when(count > 0, |lists| {
