@@ -24,6 +24,7 @@
   inset-inline-start: 0;
   bottom: 100%;
   width: max-content;
+  min-height: var(--control-target);
   display: flex;
   align-items: center;
   gap: 6px;

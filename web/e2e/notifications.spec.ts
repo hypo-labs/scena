@@ -92,6 +92,7 @@ test('Home and review share notification history, banners, settings and mute sta
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390)
     await center().getByRole('button', { name: 'Notification settings' }).click()
     const toastSwitch = page.getByRole('switch', { name: 'In-app banners' })
+    await expect(toastSwitch).toHaveCSS('border-radius', '9px')
     await expect(toastSwitch).toBeChecked()
     await expect(page.getByRole('switch', { name: 'System notifications' })).not.toBeChecked()
     const settingRequest = page.waitForRequest(request => request.url().endsWith('/api/notifications') &&

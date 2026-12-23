@@ -17,7 +17,7 @@
 .agent-request p { margin: 0; overflow-wrap: anywhere; }
 .agent-request [role=alert] { color: var(--margin-rust); }
 .agent-request small { color: var(--margin-muted); font-size: .75rem; }
-.agent-request svg, .agent-region svg, .agent-notice svg { flex: none; width: 18px; height: 18px; stroke-width: 1.55; }
+.agent-region-guide > svg, .agent-notice svg { flex: none; width: 18px; height: 18px; stroke-width: 1.7; }
 .agent-request .review-button, .agent-region .review-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .agent-request-header { display: flex; min-height: 40px; align-items: center; gap: 8px; }
 .agent-request-header h2 { margin: 0; color: var(--margin-heading); overflow-wrap: anywhere; }
@@ -66,11 +66,12 @@
   font-weight: 650;
 }
 .agent-progress:is([data-status=failed], [data-status=delivery_unconfirmed], [data-status=expired]) { color: var(--margin-rust); }
-.agent-progress svg, .agent-receipts button svg { width: 14px; height: 14px; stroke-width: 1.65; }
+.agent-progress svg { width: 14px; height: 14px; stroke-width: 1.65; }
 .agent-thread-status { margin-inline: calc(-1 * var(--drawer-gutter)); border-top: 1px solid var(--canvas-hairline); }
 .agent-thread-status summary {
   display: flex;
   min-height: 44px;
+  border-radius: var(--radius-control);
   align-items: center;
   justify-content: space-between;
   gap: 8px;

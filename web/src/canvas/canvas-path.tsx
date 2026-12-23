@@ -44,7 +44,7 @@ export function CanvasPath({ parents, title, open }: {
                 <Check aria-hidden="true" className="ms-auto shrink-0" size={16} />
               </div>
             </div>
-            <a href="/" className="canvas-path-catalog min-h-11 items-center px-3 text-muted">Scena catalog</a>
+            <a href="/" className="canvas-path-catalog min-h-11 items-center rounded-control px-3 text-muted hover:bg-active">Scena catalog</a>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

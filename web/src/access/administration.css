@@ -14,7 +14,7 @@
 :is(.admin-content, .admin-drawer) h3 { font-size: 18px; letter-spacing: -.015em; font-weight: 640; }
 :is(.admin-content, .admin-drawer) strong { font-weight: 620; }
 :is(.admin-content, .admin-drawer) small { color: var(--margin-muted); font-size: 14px; }
-:is(.admin-content, .admin-drawer) svg { flex: none; stroke-width: 1.6; }
+:is(.admin-content, .admin-drawer) svg { flex: none; stroke-width: 1.7; }
 :is(.admin-content, .admin-drawer) .review-button {
   display: inline-flex;
   align-items: center;
@@ -45,7 +45,7 @@
 .admin-search input, .admin-choice select {
   width: 100%;
   min-width: 0;
-  min-height: 40px;
+  min-height: 42px;
   appearance: none;
   border: 0;
   outline: none;
@@ -83,7 +83,7 @@
   color: inherit;
   overflow-wrap: anywhere;
 }
-button.admin-entry { cursor: pointer; touch-action: manipulation; }
+button.admin-entry { border-radius: var(--radius-control); cursor: pointer; touch-action: manipulation; }
 [data-tab="invitations"] .admin-entry { grid-template-columns: minmax(195px, 2fr) 1.25fr 1fr 1.05fr .87fr 20px; }
 .admin-head { color: var(--margin-muted); font-size: 13px; font-weight: 540; padding-block: 10px; }
 .admin-entry > svg, .admin-entry[data-disabled="true"] { color: var(--margin-muted); }
@@ -175,7 +175,6 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
   width: 100%;
   padding: 15px 6px;
   border-bottom: 1px solid var(--margin-border);
-  border-radius: 0;
   text-align: left;
   gap: 12px;
 }
@@ -183,6 +182,7 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
 .admin-action span { flex: 1; }
 .admin-action[data-critical="true"], .admin-error { color: var(--admin-danger); }
 .admin-actions [data-critical="true"]:enabled { background: #993123; border-color: transparent; color: white; }
+.admin-actions [data-critical="true"]:enabled:focus-visible { outline-color: currentColor; }
 .admin-stack { display: grid; gap: 14px; }
 .admin-drawer .admin-block, .admin-rule { margin: 26px 0; }
 .admin-rule { border-block: 1px solid var(--margin-border); padding: 18px 0; }
@@ -193,7 +193,7 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
 }
 .admin-note { display: flex; align-items: flex-start; gap: 10px; font-size: 14.5px; color: var(--margin-muted); line-height: 1.55; }
 .admin-note > svg { margin-top: 2px; }
-.admin-note[role="alert"] { color: var(--admin-danger); border-radius: 12px; background: var(--admin-warning); padding: 16px; overflow-wrap: anywhere; }
+.admin-note[role="alert"] { color: var(--admin-danger); border-radius: var(--radius-surface); background: var(--admin-warning); padding: 16px; overflow-wrap: anywhere; }
 .admin-content > .admin-note { margin-bottom: 16px; }
 .admin-toast:not(:empty) {
   position: fixed;
@@ -207,7 +207,7 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
   background: var(--margin-text);
   color: var(--margin-paper);
   padding: 14px 19px;
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
   box-shadow: var(--margin-shadow);
   pointer-events: none;
 }
@@ -222,7 +222,7 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
   background: var(--margin-active);
   color: var(--margin-text);
   padding: 3px 9px;
-  border-radius: 14px;
+  border-radius: var(--radius-control);
   font-size: 13px;
   font-weight: 550;
   overflow-wrap: anywhere;
@@ -232,7 +232,7 @@ button.admin-entry { cursor: pointer; touch-action: manipulation; }
 .admin-org-heading h2 { margin: 0; overflow-wrap: anywhere; font: 525 30px/1.15 Fraunces, Georgia, serif; }
 .admin-org-detail { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(310px, 1fr); gap: 18px; align-items: start; }
 .admin-org-card {
-  border-radius: 13px;
+  border-radius: var(--radius-surface);
   border: 1px solid var(--margin-border);
   background: var(--admin-field);
   padding: 20px;
@@ -329,7 +329,7 @@ button.admin-org-card > span:first-of-type { flex: 1; }
   .admin-entry .admin-chip { font-size: 12px; }
   .admin-option { padding: 18px 0; }
   .admin-viewport { align-items: flex-end; }
-  .admin-drawer { height: auto; max-height: 95dvh; width: 100%; border-radius: 18px 18px 0 0; padding-inline: 21px; padding-top: 8px; }
+  .admin-drawer { height: auto; max-height: 95dvh; width: 100%; border-radius: var(--drawer-corners); padding-inline: 21px; padding-top: 8px; }
   .admin-drawer[data-starting-style] { translate: 0 36px; }
   .admin-drawer-bar { margin-bottom: 12px; }
 }

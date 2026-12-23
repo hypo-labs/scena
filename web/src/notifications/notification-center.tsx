@@ -121,8 +121,8 @@ export function NotificationCenter({ notifications, review, onThread, container 
       {error && <p role="alert" className="mx-5 my-1 text-sm text-[var(--margin-rust)]">{error}</p>}
       {view === 'settings' ? <Preferences notifications={notifications} review={review} /> : <>
         <div className="flex items-center gap-3 border-0 border-b border-solid border-border px-5" role="group" aria-label="Notification filter">
-          <ReviewButton className="inbox-filter rounded-b-none px-1" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</ReviewButton>
-          <ReviewButton className="inbox-filter rounded-b-none px-1" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread{count ? ` (${count})` : ''}</ReviewButton>
+          <ReviewButton className="inbox-filter px-1" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</ReviewButton>
+          <ReviewButton className="inbox-filter px-1" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread{count ? ` (${count})` : ''}</ReviewButton>
           <ReviewButton className="ml-auto text-sm text-muted" disabled={!count || pending}
             onClick={() => void send({ action: 'read', ids: feed.items.filter(item => !item.read).map(item => item.id), read: true })}>
             Mark all as read

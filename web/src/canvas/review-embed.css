@@ -73,7 +73,7 @@
     max-width: none;
     max-height: min(80dvh, calc(100dvh - var(--canvas-bar-height) - 8px));
     padding-bottom: env(safe-area-inset-bottom);
-    border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+    border-radius: var(--drawer-corners);
   }
   .canvas-app:has(> :is(.canvas-picker, .canvas-discussion)) > :is(.canvas-dock-area) {
     visibility: hidden;
