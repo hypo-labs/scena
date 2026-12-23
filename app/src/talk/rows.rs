@@ -3,6 +3,7 @@
 
 use gpui::SharedString;
 use yokai::chat::commands::Commands;
+use yokai::chat::team::Sent;
 use yokai::chat::thread::PlanState;
 use yokai::chat::{Entry, ToolState};
 
@@ -84,6 +85,20 @@ pub fn echo(title: &str, told: &str, rule: &str) -> String {
          is your instruction:\n{rule}\n\nDo that for these changes now. When they call for \
          nothing, say so in one line and leave the canvas as it is."
     )
+}
+
+/// What a message the app itself sent is called where it waits its turn. None for what the
+/// person wrote: only that can be taken back and changed.
+pub fn label(words: &str) -> Option<String> {
+    match person(words, 0) {
+        Row::Notice(says) => Some(says.to_string()),
+        Row::Person {
+            comment: Some(from),
+            text,
+            ..
+        } if Sent::read(words).is_some() => Some(format!("{from}: {text}")),
+        _ => None,
+    }
 }
 
 pub fn is_echo(words: &str) -> bool {
@@ -191,6 +206,20 @@ fn person(text: &str, pictures: usize) -> Row {
     if let Some(rest) = text.strip_prefix(ECHO) {
         let title = rest.lines().next().unwrap_or_default().trim();
         return Row::Notice(format!("Echo from the canvas: {title}").into());
+    }
+    // What agents send each other, in the words Yokai gives it.
+    match Sent::read(text) {
+        Some(Sent::Reports { from }) => {
+            return Row::Notice(format!("Reports from {}", from.join(", ")).into());
+        }
+        Some(Sent::Task { from, task }) => {
+            return Row::Person {
+                text: task.into(),
+                comment: Some(format!("{from} asks").into()),
+                pictures,
+            };
+        }
+        None => {}
     }
     let Some(rest) = text.strip_prefix(FROM_SCENA) else {
         return Row::Person {
@@ -313,6 +342,46 @@ mod tests {
             panic!("an echo is a notice")
         };
         assert_eq!(shown.as_ref(), "Echo from the canvas: 2 added");
+    }
+
+    #[test]
+    fn what_agents_tell_each_other_reads_as_theirs() {
+        use yokai::chat::team::{self, Report, Round};
+        let asked = "Find how uploads are limited.\nNote it by the box.";
+        let sent = team::task("Orchestrator", asked);
+        assert_eq!(
+            person(&sent, 0),
+            Row::Person {
+                text: asked.into(),
+                comment: Some("Orchestrator asks".into()),
+                pictures: 0
+            }
+        );
+        assert_eq!(
+            label(&sent).as_deref(),
+            Some("Orchestrator asks: Find how uploads are limited.\nNote it by the box.")
+        );
+        assert_eq!(label("Make it red"), None);
+        let report = |member: &str, text: &str| Report {
+            member: member.into(),
+            text: text.into(),
+        };
+        let round = Round {
+            reports: vec![
+                report("Research", "5 MB a file, in upload.rs."),
+                report("Prototype", "The page is by the box."),
+            ],
+            last: false,
+        };
+        let sent = team::reports(&round);
+        assert_eq!(
+            label(&sent).as_deref(),
+            Some("Reports from Research, Prototype")
+        );
+        let Row::Notice(shown) = person(&sent, 0) else {
+            panic!("reports are a notice")
+        };
+        assert_eq!(shown.as_ref(), "Reports from Research, Prototype");
     }
 
     #[test]

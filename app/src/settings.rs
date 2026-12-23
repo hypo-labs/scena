@@ -9,6 +9,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 use url::Url;
 use yokai::chat::Choice;
+use yokai::chat::team::{Member, Team};
 
 use crate::scena::{Place, Subject};
 use crate::theme::{Appearance, Reading, Typeface};
@@ -64,47 +65,63 @@ pub struct Persona {
     /// The coding agent that answers as it. None is whichever the person usually uses.
     #[serde(default)]
     pub engine: Option<String>,
+    /// It starts the person's other agents on its canvas, and is told what they report.
+    #[serde(default)]
+    pub leads: bool,
+}
+
+impl Persona {
+    /// The agent as a member of the person's team.
+    pub fn member(&self) -> Member {
+        Member {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            does: self.does.clone(),
+            agent: self.engine.clone(),
+            model: None,
+            effort: None,
+            leads: self.leads,
+        }
+    }
 }
 
 /// The agents that come with the app. Each says what is its own, when its work is done, and
 /// what it leaves to the others.
-const BASES: [(&str, &str, &str); 4] = [
+const BASES: [(&str, &str); 6] = [
+    (
+        "orchestrator",
+        include_str!("../skills/agents/orchestrator.md"),
+    ),
+    ("research", include_str!("../skills/agents/research.md")),
     (
         "architecture",
-        "Architecture",
         include_str!("../skills/agents/architecture.md"),
     ),
-    (
-        "prototype",
-        "Prototype",
-        include_str!("../skills/agents/prototype.md"),
-    ),
-    (
-        "review",
-        "Review",
-        include_str!("../skills/agents/review.md"),
-    ),
-    (
-        "writing",
-        "Writing",
-        include_str!("../skills/agents/writing.md"),
-    ),
+    ("prototype", include_str!("../skills/agents/prototype.md")),
+    ("review", include_str!("../skills/agents/review.md")),
+    ("writing", include_str!("../skills/agents/writing.md")),
 ];
 
-/// The agents that come with the app, as shipped.
+/// The agents that come with the app, as shipped. Each file is a member as Yokai reads
+/// one, so the same file serves any program that keeps a team. A test holds that all of
+/// them read.
 pub fn bases() -> Vec<Persona> {
-    let base = |(id, name, does): &(&str, &str, &str)| Persona {
-        id: id.to_string(),
-        name: name.to_string(),
-        does: does.trim().to_string(),
-        engine: None,
+    let base = |(id, file): &(&str, &str)| {
+        let member = Member::read(id, file).ok()?;
+        Some(Persona {
+            id: member.id,
+            name: member.name,
+            does: member.does,
+            engine: member.agent,
+            leads: member.leads,
+        })
     };
-    BASES.iter().map(base).collect()
+    BASES.iter().filter_map(base).collect()
 }
 
 /// Whether an agent is one that comes with the app.
 pub fn is_base(id: &str) -> bool {
-    BASES.iter().any(|(base, ..)| *base == id)
+    BASES.iter().any(|(base, _)| *base == id)
 }
 
 /// The skill the agent follows when it collaborates on a canvas by itself, as shipped.
@@ -231,6 +248,21 @@ impl Settings {
         (bases().into_iter().map(changed))
             .chain(own.cloned())
             .collect()
+    }
+
+    /// The person's agents as the team Yokai counts with. One that cannot be a member
+    /// yet, with nothing to say what it does or a name another has, is left out until the
+    /// person finishes it: nobody can start it meanwhile.
+    pub fn team(&self) -> Team {
+        let mut members: Vec<Member> = vec![];
+        for persona in self.personas() {
+            let mut with = members.clone();
+            with.push(persona.member());
+            if Team::new(with.clone()).is_ok() {
+                members = with;
+            }
+        }
+        Team::new(members).unwrap_or_default()
     }
 
     pub fn persona(&self, id: &str) -> Option<Persona> {
@@ -432,15 +464,29 @@ mod tests {
             let all = settings.personas();
             all.into_iter().map(|persona| persona.name).collect()
         };
+        const BASES: [&str; 6] = [
+            "Orchestrator",
+            "Research",
+            "Architecture",
+            "Prototype",
+            "Review",
+            "Writing",
+        ];
+        assert_eq!(names(&settings), BASES);
+        // One of them starts the others.
+        let leads = settings
+            .personas()
+            .into_iter()
+            .filter(|persona| persona.leads);
         assert_eq!(
-            names(&settings),
-            ["Architecture", "Prototype", "Review", "Writing"]
+            leads.map(|persona| persona.id).collect::<Vec<_>>(),
+            ["orchestrator"]
         );
         // Each base says who it is, when its work is done and what it leaves to others.
         for base in bases() {
             assert!(base.does.starts_with("You are the **"), "{}", base.id);
             assert!(base.does.contains(" is done when "), "{}", base.id);
-            assert!(!base.does.contains("\n\n\n") && base.does.len() < 700);
+            assert!(!base.does.contains("\n\n\n") && base.does.len() < 900);
         }
         // One of the app's that the person changed keeps its place. Their own come after.
         let mut review = settings.persona("review").unwrap();
@@ -451,19 +497,37 @@ mod tests {
             name: "Data".into(),
             does: "Draw the tables.".into(),
             engine: Some("codex".into()),
+            leads: false,
         });
         assert_eq!(
-            names(&settings),
+            names(&settings)[2..],
             ["Architecture", "Prototype", "Critic", "Writing", "Data"]
         );
         // Dropped, the app's is as it shipped and the person's own is gone.
         settings.drop_persona("review");
         settings.drop_persona("x1");
-        assert_eq!(
-            names(&settings),
-            ["Architecture", "Prototype", "Review", "Writing"]
-        );
+        assert_eq!(names(&settings), BASES);
         assert!(is_base("review") && !is_base("x1"));
+        // They are a team for Yokai. One with nothing to say, or with a name that is
+        // taken, waits outside it.
+        settings.keep_persona(Persona {
+            id: "x2".into(),
+            name: "New agent".into(),
+            does: String::new(),
+            engine: None,
+            leads: false,
+        });
+        settings.keep_persona(Persona {
+            id: "x3".into(),
+            name: "research".into(),
+            does: "Look it up.".into(),
+            engine: None,
+            leads: true,
+        });
+        let team = settings.team();
+        assert_eq!(team.members().len(), BASES.len());
+        assert!(team.get("orchestrator").unwrap().leads && team.get("x2").is_none());
+        assert!(team.get("x3").is_none());
     }
 
     #[test]

@@ -3676,8 +3676,8 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "koi-board"
-version = "1.0.0-alpha.19"
-source = "git+https://github.com/getkoi/koi?tag=v1.0.0-alpha.19#c84ba4092417438cf3e12ec8c32d614af379bfa9"
+version = "1.0.0-alpha.20"
+source = "git+https://github.com/getkoi/koi?tag=v1.0.0-alpha.20#c62203dbded369f7602f1fa04c886f90008cca23"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -3686,8 +3686,8 @@ dependencies = [
 
 [[package]]
 name = "koi-shared"
-version = "1.0.0-alpha.19"
-source = "git+https://github.com/getkoi/koi?tag=v1.0.0-alpha.19#c84ba4092417438cf3e12ec8c32d614af379bfa9"
+version = "1.0.0-alpha.20"
+source = "git+https://github.com/getkoi/koi?tag=v1.0.0-alpha.20#c62203dbded369f7602f1fa04c886f90008cca23"
 dependencies = [
  "semver",
  "serde",
@@ -7493,8 +7493,8 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tori"
-version = "1.0.0-alpha.19"
-source = "git+https://github.com/getkoi/koi?tag=v1.0.0-alpha.19#c84ba4092417438cf3e12ec8c32d614af379bfa9"
+version = "1.0.0-alpha.20"
+source = "git+https://github.com/getkoi/koi?tag=v1.0.0-alpha.20#c62203dbded369f7602f1fa04c886f90008cca23"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -8870,8 +8870,8 @@ dependencies = [
 
 [[package]]
 name = "yokai"
-version = "1.0.0-alpha.19"
-source = "git+https://github.com/getkoi/koi?tag=v1.0.0-alpha.19#c84ba4092417438cf3e12ec8c32d614af379bfa9"
+version = "1.0.0-alpha.20"
+source = "git+https://github.com/getkoi/koi?tag=v1.0.0-alpha.20#c62203dbded369f7602f1fa04c886f90008cca23"
 dependencies = [
  "anyhow",
  "async-trait",

@@ -10,6 +10,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
+use yokai::chat::team::{Request, Standing, Team};
 
 use super::{Cli, Place, Subject};
 
@@ -24,6 +25,7 @@ const NAME: f64 = 60.;
 /// How an arrow is routed. A Scena older than the app does not know it.
 const STYLE: &str = "style";
 const NO_CANVAS: &str = "no canvas is open: make one first";
+const TEAM_CANVAS: &str = "agents work together on a canvas: make one first";
 const TITLE: usize = 120;
 const NOTE: usize = 4_000;
 /// A canvas is wide, not endless.
@@ -114,6 +116,13 @@ pub enum Act {
     /// A file the agent wants on a canvas of an instance. Placing it there uploads it, so
     /// it waits for the person to say so.
     Publish(Publish),
+    /// A task for another of the person's agents on this canvas, by its id.
+    Start {
+        agent: String,
+        task: String,
+    },
+    /// Something for the room all agents of this canvas read.
+    Post(String),
     Failed {
         line: String,
         why: String,
@@ -127,6 +136,26 @@ pub struct Publish {
     pub canvas: Subject,
     pub spot: [f64; 2],
     pub sides: [f64; 2],
+}
+
+/// Where a conversation stands among the person's agents: the agents there are, which of
+/// them it is, and whether it may start others now.
+#[derive(Clone, Debug)]
+pub struct InTeam {
+    pub team: Team,
+    /// The agent this conversation is. Empty when it is none of them.
+    pub me: String,
+    pub standing: Standing,
+}
+
+impl Default for InTeam {
+    fn default() -> Self {
+        Self {
+            team: Team::default(),
+            me: String::new(),
+            standing: Standing::Free,
+        }
+    }
 }
 
 /// The canvas as last read, to change it without asking for it before every line.
@@ -223,6 +252,8 @@ pub struct Acts {
     home: Place,
     /// Whether a file may be uploaded to the canvas without asking again.
     publish: bool,
+    /// Where this conversation stands among the person's agents.
+    team: InTeam,
     workspace: PathBuf,
     /// The folders files may come from, links followed.
     roots: Vec<PathBuf>,
@@ -243,6 +274,13 @@ impl Acts {
         self
     }
 
+    /// Where this conversation stands among the person's agents: Yokai checks by it who
+    /// may start whom.
+    pub fn in_team(mut self, team: InTeam) -> Self {
+        self.team = team;
+        self
+    }
+
     /// `home` is the Scena the person is looking at, where a new canvas is made.
     pub fn at(mut self, home: Place) -> Self {
         self.home = home;
@@ -258,6 +296,7 @@ impl Acts {
             cli,
             home: Place::Local,
             publish: false,
+            team: InTeam::default(),
             workspace,
             roots,
             names,
@@ -419,6 +458,20 @@ impl Acts {
         let has = |key: &str| line.contains_key(key);
         if has("ask") {
             return ask(&line).map(Step::Done);
+        }
+        if has("start") || has("post") {
+            // The room of a canvas is where its agents tell each other.
+            ensure!(self.names.canvas.is_some(), TEAM_CANVAS);
+            let InTeam { team, me, standing } = &self.team;
+            return match team.request(&line, me, *standing) {
+                Some(Ok(Request::Start { member, task })) => Ok(Step::Done(Act::Start {
+                    agent: member,
+                    task,
+                })),
+                Some(Ok(Request::Post(words))) => Ok(Step::Done(Act::Post(words))),
+                Some(Err(why)) => bail!("{why}"),
+                None => bail!("Scena takes no such line"),
+            };
         }
         if has("open") || has("place") {
             let key = if has("open") { "open" } else { "place" };
@@ -885,6 +938,7 @@ fn looks(line: &Map<String, Value>, object: &mut Map<String, Value>) -> Result<(
 mod tests {
     use super::*;
     use crate::scena::Kind;
+    use yokai::chat::team::Member;
 
     fn canvas(place: Place) -> Subject {
         Subject {
@@ -905,6 +959,89 @@ mod tests {
             Some(Act::Failed { why, .. }) => why,
             other => panic!("{line} gave {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn one_agent_starts_another_only_when_it_leads() {
+        let folder = tempfile::tempdir().unwrap();
+        let canvas = Subject {
+            place: Place::Local,
+            kind: crate::scena::Kind::Canvas,
+            id: Uuid::nil(),
+        };
+        let on = |canvas: &Subject| {
+            let mut names = Names::default();
+            names.turn_to(canvas);
+            acts(folder.path(), names)
+        };
+        let start = r#"{"start":"research","task":" Find the upload limit. "}"#;
+        // Without a canvas there is no room to work together in.
+        let mut nowhere = acts(folder.path(), Names::default());
+        assert!(why(&mut nowhere, start).await.contains("make one first"));
+        // One that does not lead says whose the work is, and starts nobody.
+        let mut alone = on(&canvas);
+        assert!(
+            why(&mut alone, start)
+                .await
+                .contains("only an agent that leads")
+        );
+        // It may leave a line in the room all the same.
+        let posted = alone
+            .take(vec![r#"{"post":"Uploads stop at 5 MB."}"#.into()])
+            .await;
+        assert_eq!(posted, [Act::Post("Uploads stop at 5 MB.".into())]);
+        let member = |id: &str, name: &str, leads: bool| Member {
+            id: id.into(),
+            name: name.into(),
+            does: format!("You are {name}."),
+            agent: None,
+            model: None,
+            effort: None,
+            leads,
+        };
+        let team = Team::new(vec![
+            member("lead", "Lead", true),
+            member("research", "Research", false),
+            member("x1", "Data", false),
+        ])
+        .unwrap();
+        let leading = |standing| InTeam {
+            team: team.clone(),
+            me: "lead".into(),
+            standing,
+        };
+        let mut lead = on(&canvas).in_team(leading(Standing::Free));
+        let started = lead.take(vec![start.into()]).await;
+        let task = "Find the upload limit.".to_string();
+        assert_eq!(
+            started,
+            [Act::Start {
+                agent: "research".into(),
+                task
+            }]
+        );
+        // By the name people see, whatever its case, and to its id.
+        let by_name = lead.take(vec![r#"{"start":"data","task":"Draw the tables"}"#.into()]);
+        assert!(matches!(&by_name.await[..], [Act::Start { agent, .. }] if agent == "x1"));
+        let unknown = why(&mut lead, r#"{"start":"Sales","task":"Sell"}"#).await;
+        assert_eq!(
+            unknown,
+            "no agent is called Sales: there are Research, Data"
+        );
+        assert!(
+            why(&mut lead, r#"{"start":"Data"}"#)
+                .await
+                .contains("needs a \"task\"")
+        );
+        // Started by another, or left alone too long, it starts none and is told why.
+        let mut on_task = on(&canvas).in_team(leading(Standing::OnTask));
+        assert!(why(&mut on_task, start).await.contains("report to it"));
+        let mut spent = on(&canvas).in_team(leading(Standing::Spent));
+        assert!(
+            why(&mut spent, start)
+                .await
+                .contains("wait for their answer")
+        );
     }
 
     #[tokio::test]
