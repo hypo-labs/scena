@@ -133,6 +133,12 @@ pub struct Review {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+pub struct CatalogOrganization {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ReviewSummary {
     pub review: String,
     pub title: String,
@@ -146,10 +152,12 @@ pub struct ReviewSummary {
     pub latest_message: Option<String>,
     #[serde(default)]
     pub can_delete: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<CatalogOrganization>,
 }
 
 macro_rules! review_summary_query {
-    ($($access_filter:literal)?) => {
+    ($($organization_columns:literal, $access_filter:literal)?) => {
         concat!(
             "SELECT r.review, COALESCE(r.title, 'Untitled artifact') AS title, r.revision, r.version,
                     COALESCE(r.created_at, '') AS created_at, COALESCE(r.updated_at, '') AS updated_at,
@@ -159,8 +167,9 @@ macro_rules! review_summary_query {
                          SELECT body, created_at, 0 AS is_reply, rowid AS message_order FROM threads WHERE review = r.review AND deleted=0
                          UNION ALL
                          SELECT body, created_at, 1 AS is_reply, sequence AS message_order FROM replies WHERE review = r.review AND deleted=0
-                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message
-             FROM registrations r ",
+                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message",
+            $($organization_columns,)?
+            " FROM registrations r ",
             $($access_filter,)?
             " ORDER BY COALESCE(r.updated_at, '') DESC, r.rowid DESC",
         )
@@ -181,6 +190,7 @@ impl ReviewSummary {
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
             can_delete: true,
+            organization: None,
             latest_message: latest_message.map(|mut body| {
                 if let Some((end, _)) = body.char_indices().nth(180) {
                     body.truncate(end);

@@ -133,6 +133,21 @@
   }
   .catalog-tools { justify-content: space-between; flex-wrap: wrap; margin: 12px 0 15px; font-size: 13px; }
   .catalog-tool-group { gap: 12px; }
+  .catalog-filter-group { min-width: 0; flex-wrap: wrap; }
+  .catalog-organization-filter {
+    max-width: 100%;
+    padding: 0 10px;
+    border: 1px solid var(--margin-border);
+    border-radius: 9px;
+    background: var(--margin-panel);
+    color: var(--margin-heading);
+    font-weight: 550;
+  }
+  .catalog-organization-filter span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+  .catalog-organization-filter svg { flex: none; }
+  .catalog-organization-filter:hover { background: var(--margin-active); }
+  .catalog-organization-filter[data-active="true"] { border-color: var(--margin-rust); color: var(--margin-rust); }
+  .catalog-badges span { overflow-wrap: anywhere; }
   .catalog-picker { position: relative; min-height: 44px; }
   .catalog-picker select {
     position: absolute;
@@ -268,6 +283,8 @@
     [data-catalog]:not([data-catalog="gallery"]) .catalog-foot { margin-left: 65px; gap: 0 8px; }
   }
   @media (max-width: 620px) {
+    .catalog-tools:has(.catalog-organization-filter) .catalog-tool-group { width: 100%; justify-content: space-between; }
+    .catalog-organization-filter span { max-width: 36vw; }
     .catalog-hero-actions { width: 100%; flex-wrap: wrap; }
     .catalog-hero-actions .catalog-btn { flex: 1 0 132px; }
   }

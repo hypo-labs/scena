@@ -4438,3 +4438,130 @@ async fn catalog_rename_requires_management_and_preserves_the_revision() {
     assert_eq!(serde_json::to_value(&entry[0]).unwrap()["title"], "Renamed");
     tx.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn catalog_organizations_follow_resource_grants() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Shared canvas"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let hidden = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Private canvas"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let (direct, _, _, _, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.owner,
+        f.store
+            .prepare_revision(doc("direct"), None, None)
+            .await
+            .unwrap(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(list(&mut tx, &f.outsider).await.unwrap().is_empty());
+    assert!(
+        boards::list(&mut tx, Some(&f.outsider))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    grant(&mut tx, &direct, "outsider", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    boards::mutate(
+        &mut tx,
+        Some(&f.owner),
+        &board.id,
+        serde_json::from_value(json!({"version":board.version,"put":[
+            {"id":"ref","kind":"artifact","x":0,"y":0,"w":80,"h":50,"review":f.id}
+        ]}))
+        .unwrap(),
+        None,
+    )
+    .await
+    .unwrap();
+    boards::update_grant(
+        &mut tx,
+        &f.owner,
+        &board.id,
+        serde_json::from_value(json!({"user_id":"outsider","role":"viewer"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let reviews = list(&mut tx, &f.outsider).await.unwrap();
+    assert_eq!(reviews.len(), 2);
+    assert!(reviews.iter().any(|item| item.review == direct));
+    assert!(reviews.iter().any(|item| item.review == f.id));
+    for item in reviews {
+        let org = item.organization.unwrap();
+        assert_eq!(org.id, f.migrated_org);
+        assert_eq!(org.name, "Imported");
+    }
+    let canvases = boards::list(&mut tx, Some(&f.outsider)).await.unwrap();
+    assert_eq!(canvases.len(), 1);
+    assert_eq!(canvases[0].id, board.id);
+    assert_ne!(canvases[0].id, hidden.id);
+    assert_eq!(
+        canvases[0].organization.as_ref().unwrap().id,
+        f.migrated_org
+    );
+    assert_eq!(canvases[0].organization.as_ref().unwrap().name, "Imported");
+    boards::sharing::audience(
+        &mut tx,
+        &f.owner,
+        &board.id,
+        Audience {
+            audience: "organization".into(),
+            organization_role: ArtifactRole::Viewer,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        boards::list(&mut tx, Some(&f.member)).await.unwrap()[0]
+            .organization
+            .as_ref()
+            .unwrap()
+            .id,
+        f.migrated_org
+    );
+    assert_eq!(
+        list(&mut tx, &f.member).await.unwrap()[0]
+            .organization
+            .as_ref()
+            .unwrap()
+            .id,
+        f.migrated_org
+    );
+    boards::update_grant(
+        &mut tx,
+        &f.owner,
+        &board.id,
+        serde_json::from_value(json!({"user_id":"outsider","role":null})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        boards::list(&mut tx, Some(&f.outsider))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let reviews = list(&mut tx, &f.outsider).await.unwrap();
+    assert_eq!(reviews.len(), 1);
+    assert_eq!(reviews[0].review, direct);
+}
