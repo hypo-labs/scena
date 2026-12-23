@@ -35,22 +35,34 @@ pub(super) async fn register(
         .token_endpoint_auth_method
         .as_deref()
         .unwrap_or("client_secret_basic");
+    let grants = input
+        .grant_types
+        .unwrap_or_else(|| vec!["authorization_code".into(), "refresh_token".into()]);
+    let offline = grants.iter().any(|s| s == "refresh_token");
+    let default = if offline {
+        SCOPES.join(" ")
+    } else {
+        SCOPES[..2].join(" ")
+    };
+    let scope = scopes(input.scope.as_deref().unwrap_or(&default))
+        .ok_or_else(|| invalid("invalid_client_metadata"))?;
     if !METHODS.contains(&method)
-        || input.grant_types.is_some_and(|v| {
+        || {
+            let v = &grants;
             !v.iter().any(|s| s == "authorization_code")
                 || v.iter()
                     .any(|s| !matches!(s.as_str(), "authorization_code" | "refresh_token"))
-        })
+        }
         || input.response_types.is_some_and(|v| v != ["code"])
-        || scopes(input.scope.as_deref()).is_none()
+        || (!offline && scope.contains("offline_access"))
     {
         return Err(invalid("invalid_client_metadata"));
     }
-    let (id, secret) = db::register(&g.app.store, &redirects, method)
+    let (id, secret) = db::register(&g.app.store, &redirects, method, &scope)
         .await
         .map_err(failed)?;
     let mut out = json!({"client_id":id,"redirect_uris":redirects,
-        "token_endpoint_auth_method":method,"grant_types":["authorization_code","refresh_token"],
+        "token_endpoint_auth_method":method,"grant_types":grants,"scope":scope,
         "response_types":["code"]});
     if let Some(secret) = secret {
         out["client_secret"] = json!(secret);
@@ -169,14 +181,17 @@ pub(super) async fn token(
             .await
         }
         Some("refresh_token") => {
-            if input.scope.is_some() {
-                return Err(invalid("invalid_scope"));
-            }
+            let requested = input
+                .scope
+                .as_deref()
+                .map(|s| scopes(s).ok_or_else(|| invalid("invalid_scope")))
+                .transpose()?;
             db::refresh(
                 &g.app.store,
                 &id,
                 &g.resource,
                 input.refresh_token.as_deref().ok_or_else(bad)?,
+                requested.as_deref(),
             )
             .await
         }

@@ -80,6 +80,7 @@
   .access-gate h1 em { color: var(--access-rust); font-weight: 445; }
 
   .access-gate-description {
+    overflow-wrap: anywhere;
     max-width: 36ch;
     margin: 15px auto 28px;
     color: var(--access-muted);

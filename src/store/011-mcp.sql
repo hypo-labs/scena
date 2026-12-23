@@ -1,6 +1,8 @@
 CREATE TABLE IF NOT EXISTS mcp_clients (
     id TEXT PRIMARY KEY,
     redirects TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    approved BIGINT NOT NULL DEFAULT 0,
     method TEXT NOT NULL CHECK (method IN ('none','client_secret_basic','client_secret_post')),
     secret_digest TEXT,
     created_at BIGINT NOT NULL DEFAULT (unixepoch()),

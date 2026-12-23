@@ -247,7 +247,7 @@ pub async fn serve_authenticated(
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let private = super::hosted_access::router(app.clone())
         .merge(super::hosted_publication::router(app.clone()));
-    let private = private.merge(mcp::configured(app.clone())?);
+    let private = private.merge(mcp::configured(app.clone()).await?);
     let shutdown = app.shutdown.clone();
     axum::serve(listener, protected_router(app, private))
         .with_graceful_shutdown(async move {

@@ -4,14 +4,14 @@ use anyhow::Result;
 
 const RESOURCE: &str = "https://scena.example/mcp";
 const REDIRECT: &str = "https://client.example/redirect";
-const OFFLINE: &str = "read offline_access";
+const OFFLINE: &str = "scena:read offline_access";
 
 #[tokio::test]
 async fn registration_and_consent_are_bound_to_browser_and_redirect() -> Result<()> {
     let f = Fixture::new().await;
     let s = &f.store;
     let redirects = vec!["https://client.example/other".into(), REDIRECT.into()];
-    let (id, secret) = register(s, &redirects, "client_secret_basic").await?;
+    let (id, secret) = register(s, &redirects, "client_secret_basic", OFFLINE).await?;
     let saved = client(s, &id).await?.unwrap();
     assert_eq!(saved.method, "client_secret_basic");
     assert_eq!(saved.redirects, redirects);
@@ -20,11 +20,11 @@ async fn registration_and_consent_are_bound_to_browser_and_redirect() -> Result<
         hosted_auth::credential_digest(&secret.unwrap())
     );
     assert!(
-        redeem(s, &f.owner, &id, RESOURCE, "read", "other")
+        redeem(s, &f.owner, &id, RESOURCE, "scena:read", "other")
             .await?
             .is_none()
     );
-    let tokens = redeem(s, &f.owner, &id, RESOURCE, "read", REDIRECT)
+    let tokens = redeem(s, &f.owner, &id, RESOURCE, "scena:read", REDIRECT)
         .await?
         .unwrap();
     assert!(tokens.refresh_token.is_none());
@@ -37,7 +37,7 @@ async fn registration_and_consent_are_bound_to_browser_and_redirect() -> Result<
         .await?
         .unwrap();
     assert_eq!(p.user_id, f.owner.user_id);
-    assert_eq!(scope, "read");
+    assert_eq!(scope, "scena:read");
     assert!(
         s.hosted_principal(&tokens.access_token, false)
             .await?
@@ -49,7 +49,7 @@ async fn registration_and_consent_are_bound_to_browser_and_redirect() -> Result<
             .is_none()
     );
     assert!(
-        redeem(s, &p, &id, RESOURCE, "read", REDIRECT)
+        redeem(s, &p, &id, RESOURCE, "scena:read", REDIRECT)
             .await?
             .is_none()
     );
@@ -76,9 +76,28 @@ async fn registration_and_consent_are_bound_to_browser_and_redirect() -> Result<
             .is_none()
     );
     assert!(connections(s, &f.owner).await?.is_empty());
+    sqlx::query("UPDATE mcp_clients SET created_at=unixepoch()-90000")
+        .execute(s.pool())
+        .await?;
+    register(s, &redirects, "none", OFFLINE).await?;
+    let again = redeem(s, &f.owner, &id, RESOURCE, "scena:read", REDIRECT)
+        .await?
+        .unwrap();
+    enforce_callbacks(s, &redirects).await?;
+    assert!(
+        authenticate(s, RESOURCE, &again.access_token)
+            .await?
+            .is_some()
+    );
+    enforce_callbacks(s, &[]).await?;
+    assert!(
+        authenticate(s, RESOURCE, &again.access_token)
+            .await?
+            .is_none()
+    );
     s.revoke_credential(&f.owner.credential_id).await?;
     assert!(
-        redeem(s, &f.owner, &id, RESOURCE, "read", REDIRECT)
+        redeem(s, &f.owner, &id, RESOURCE, "scena:read", REDIRECT)
             .await?
             .is_none()
     );
@@ -89,7 +108,7 @@ async fn registration_and_consent_are_bound_to_browser_and_redirect() -> Result<
 async fn offline_rotation_survives_restart_and_replay_revokes_the_family() -> Result<()> {
     let (db, store) = Database::new().await;
     let owner = account(&store, "owner", true).await;
-    let (id, secret) = register(&store, &[REDIRECT.into()], "none").await?;
+    let (id, secret) = register(&store, &[REDIRECT.into()], "none", OFFLINE).await?;
     assert!(secret.is_none());
     let first = redeem(&store, &owner, &id, RESOURCE, OFFLINE, REDIRECT)
         .await?
@@ -102,8 +121,8 @@ async fn offline_rotation_survives_restart_and_replay_revokes_the_family() -> Re
         .await?
         .unwrap();
     assert!(authenticate(s, RESOURCE, token).await?.is_none());
-    assert!(refresh(s, &id, "other", token).await?.is_none());
-    assert!(refresh(s, "other", RESOURCE, token).await?.is_none());
+    assert!(refresh(s, &id, "other", token, None).await?.is_none());
+    assert!(refresh(s, "other", RESOURCE, token, None).await?.is_none());
     revoke(s, "other", token).await?;
     sqlx::query("UPDATE hosted_credentials SET expires_at=unixepoch() WHERE id=$1")
         .bind(&p.credential_id)
@@ -114,7 +133,20 @@ async fn offline_rotation_survives_restart_and_replay_revokes_the_family() -> Re
             .await?
             .is_none()
     );
-    let next = refresh(s, &id, RESOURCE, token).await?.unwrap();
+    assert!(
+        refresh(
+            s,
+            &id,
+            RESOURCE,
+            token,
+            Some("scena:read scena:write offline_access")
+        )
+        .await?
+        .is_none()
+    );
+    let next = refresh(s, &id, RESOURCE, token, Some(OFFLINE))
+        .await?
+        .unwrap();
     assert_eq!(next.scope, OFFLINE);
     assert_ne!(first.refresh_token, next.refresh_token);
     assert!(
@@ -127,14 +159,14 @@ async fn offline_rotation_survives_restart_and_replay_revokes_the_family() -> Re
             .await?
             .is_some()
     );
-    assert!(refresh(s, &id, RESOURCE, token).await?.is_none());
+    assert!(refresh(s, &id, RESOURCE, token, None).await?.is_none());
     assert!(
         authenticate(s, RESOURCE, &next.access_token)
             .await?
             .is_none()
     );
     assert!(
-        refresh(s, &id, RESOURCE, &next.refresh_token.unwrap())
+        refresh(s, &id, RESOURCE, &next.refresh_token.unwrap(), None)
             .await?
             .is_none()
     );
@@ -146,7 +178,7 @@ async fn revocation_and_absolute_expiration_block_access_and_renewal() -> Result
     let (_db, store) = Database::new().await;
     let s = &store;
     let owner = account(s, "owner", true).await;
-    let (id, _) = register(s, &[REDIRECT.into()], "client_secret_post").await?;
+    let (id, _) = register(s, &[REDIRECT.into()], "client_secret_post", OFFLINE).await?;
     for cause in ["access", "refresh", "admin", "deadline", "disabled"] {
         let tokens = redeem(s, &owner, &id, RESOURCE, OFFLINE, REDIRECT)
             .await?
@@ -177,7 +209,7 @@ async fn revocation_and_absolute_expiration_block_access_and_renewal() -> Result
             "{cause}"
         );
         assert!(
-            refresh(s, &id, RESOURCE, renewal).await?.is_none(),
+            refresh(s, &id, RESOURCE, renewal, None).await?.is_none(),
             "{cause}"
         );
     }
@@ -193,7 +225,7 @@ async fn sqlite_restore_removes_clients_and_offline_grants() -> Result<()> {
     hosted_auth::init(&volume).await?;
     let s = crate::store::Store::open_protected(&volume).await?;
     let owner = account(&s, "owner", true).await;
-    let (id, _) = register(&s, &[REDIRECT.into()], "client_secret_basic").await?;
+    let (id, _) = register(&s, &[REDIRECT.into()], "client_secret_basic", OFFLINE).await?;
     let tokens = redeem(&s, &owner, &id, RESOURCE, OFFLINE, REDIRECT)
         .await?
         .unwrap();

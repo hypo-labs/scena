@@ -18,13 +18,34 @@ const OFFLINE_TTL: i64 = 30 * 86400;
 pub(crate) struct Client {
     pub redirects: Vec<String>,
     pub method: String,
+    pub scope: String,
     pub secret_digest: Option<String>,
+}
+
+/// A narrower callback policy also revokes existing connections on restart.
+pub(crate) async fn enforce_callbacks(store: &Store, callbacks: &[String]) -> Result<()> {
+    let mut tx = backend::write(store.pool()).await?;
+    let redirects = sqlx::query_scalar::<_, String>("SELECT DISTINCT redirect FROM mcp_grants")
+        .fetch_all(&mut *tx)
+        .await?;
+    for removed in redirects.iter().filter(|uri| !callbacks.contains(uri)) {
+        sqlx::query(
+            "UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE revoked_at IS NULL
+            AND id IN (SELECT credential_id FROM mcp_grants WHERE redirect=$1)",
+        )
+        .bind(removed)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 pub(crate) async fn register(
     store: &Store,
     redirects: &[String],
     method: &str,
+    scope: &str,
 ) -> Result<(String, Option<String>)> {
     ensure!(!redirects.is_empty(), "missing redirect URI");
     let id = random_token()?;
@@ -37,19 +58,20 @@ pub(crate) async fn register(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
-        "DELETE FROM mcp_clients WHERE created_at<=unixepoch()-86400
+        "DELETE FROM mcp_clients WHERE approved=0 AND created_at<=unixepoch()-86400
          AND NOT EXISTS (SELECT 1 FROM mcp_grants g WHERE g.client_id=mcp_clients.id)",
     )
     .execute(&mut *tx)
     .await?;
     let inserted = sqlx::query(
-        "INSERT INTO mcp_clients(id,redirects,method,secret_digest)
-         SELECT $1,$2,$3,$4 WHERE (SELECT count(*) FROM mcp_clients)<$5",
+        "INSERT INTO mcp_clients(id,redirects,method,secret_digest,scope)
+         SELECT $1,$2,$3,$4,$5 WHERE (SELECT count(*) FROM mcp_clients)<$6",
     )
     .bind(&id)
     .bind(serde_json::to_string(redirects)?)
     .bind(method)
     .bind(secret.as_deref().map(credential_digest))
+    .bind(scope)
     .bind(MAX_CLIENTS)
     .execute(&mut *tx)
     .await?;
@@ -62,15 +84,16 @@ pub(crate) async fn register(
 }
 
 pub(crate) async fn client(store: &Store, id: &str) -> Result<Option<Client>> {
-    let row: Option<(String, String, Option<String>)> =
-        sqlx::query_as("SELECT redirects,method,secret_digest FROM mcp_clients WHERE id=$1")
+    let row: Option<(String, String, String, Option<String>)> =
+        sqlx::query_as("SELECT redirects,scope,method,secret_digest FROM mcp_clients WHERE id=$1")
             .bind(id)
             .fetch_optional(store.pool())
             .await?;
-    row.map(|(redirects, method, secret_digest)| {
+    row.map(|(redirects, scope, method, secret_digest)| {
         Ok(Client {
             redirects: serde_json::from_str(&redirects)?,
             method,
+            scope,
             secret_digest,
         })
     })
@@ -140,7 +163,7 @@ pub(crate) async fn redeem(
         return Ok(None);
     }
     let redirects: Option<String> =
-        sqlx::query_scalar("SELECT redirects FROM mcp_clients WHERE id=$1")
+        sqlx::query_scalar("UPDATE mcp_clients SET approved=1 WHERE id=$1 RETURNING redirects")
             .bind(client_id)
             .fetch_optional(&mut *tx)
             .await?;
@@ -190,6 +213,7 @@ pub(crate) async fn refresh(
     client: &str,
     resource: &str,
     token: &str,
+    requested_scope: Option<&str>,
 ) -> Result<Option<Tokens>> {
     let refresh_digest = digest("mcp-refresh", token);
     let mut tx = backend::write(store.pool()).await?;
@@ -215,6 +239,9 @@ pub(crate) async fn refresh(
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
+        return Ok(None);
+    }
+    if requested_scope.is_some_and(|s| s != scope) {
         return Ok(None);
     }
     let tokens = Tokens::new(&scope, remaining)?;

@@ -45,18 +45,20 @@ struct Gateway {
 }
 type Shared = Arc<Gateway>;
 
-pub(super) fn configured(app: Arc<HostedAuth>) -> Result<Router> {
+pub(super) async fn configured(app: Arc<HostedAuth>) -> Result<Router> {
     match std::env::var("SCENA_MCP").as_deref() {
         Ok("1") => (),
         Ok("0") | Err(std::env::VarError::NotPresent) => return Ok(Router::new()),
         _ => anyhow::bail!("SCENA_MCP must be 0 or 1"),
     }
-    let callbacks = match std::env::var("SCENA_MCP_REDIRECT_URIS") {
+    let callbacks: Vec<String> = match std::env::var("SCENA_MCP_REDIRECT_URIS") {
         Ok(list) => list.split(',').map(|s| s.trim().to_owned()).collect(),
         Err(std::env::VarError::NotPresent) => DEFAULT_CALLBACKS.map(String::from).to_vec(),
         Err(e) => return Err(e.into()),
     };
-    router(app, callbacks)
+    let routes = router(app.clone(), callbacks.clone())?;
+    db::enforce_callbacks(&app.store, &callbacks).await?;
+    Ok(routes)
 }
 
 fn router(app: Arc<HostedAuth>, callbacks: Vec<String>) -> Result<Router> {
@@ -153,16 +155,25 @@ async fn authenticate(
     if headers.contains_key(header::ORIGIN) || headers.contains_key(header::COOKIE) {
         return Err(StatusCode::FORBIDDEN);
     }
-    let challenge = || {
+    let challenge = |reason: &str| {
+        let metadata = format!(
+            "{}/.well-known/oauth-protected-resource/mcp",
+            g.app.app_origin
+        );
+        let value = format!(
+            r#"Bearer resource_metadata="{metadata}", scope="{}"{reason}"#,
+            SCOPES.join(" ")
+        );
         (
-        StatusCode::UNAUTHORIZED,
-        [(header::WWW_AUTHENTICATE, format!(r#"Bearer resource_metadata="{}/.well-known/oauth-protected-resource/mcp", scope="scena:read scena:write offline_access""#,g.app.app_origin))],
-    ).into_response()
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, value)],
+        )
+            .into_response()
     };
     let Some(token) =
         header_value(headers, "authorization").and_then(|v| v.strip_prefix("Bearer "))
     else {
-        return Ok(challenge());
+        return Ok(challenge(""));
     };
     if !g.requests.allow() {
         return Err(StatusCode::TOO_MANY_REQUESTS);
@@ -171,7 +182,7 @@ async fn authenticate(
         .await
         .map_err(internal)?
     else {
-        return Ok(challenge());
+        return Ok(challenge(r#", error="invalid_token""#));
     };
     req.headers_mut().remove(header::AUTHORIZATION);
     req.extensions_mut().insert(Caller {
@@ -195,11 +206,13 @@ fn busy() -> Response {
     error(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable")
 }
 
-fn scopes(request: Option<&str>) -> Option<String> {
-    let requested = request
-        .unwrap_or("scena:read scena:write")
-        .split_ascii_whitespace()
-        .collect::<Vec<_>>();
-    (requested.contains(&"scena:read") && requested.iter().all(|s| SCOPES.contains(s)))
-        .then(|| requested.join(" "))
+fn scopes(request: &str) -> Option<String> {
+    let requested = request.split_ascii_whitespace().collect::<Vec<_>>();
+    (requested.contains(&"scena:read") && requested.iter().all(|s| SCOPES.contains(s))).then(|| {
+        SCOPES
+            .into_iter()
+            .filter(|s| requested.contains(s))
+            .collect::<Vec<_>>()
+            .join(" ")
+    })
 }

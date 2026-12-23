@@ -17,12 +17,10 @@ pub(super) struct Authorization {
     response_type: String,
     state: Option<String>,
     resource: Option<String>,
-    #[serde(default = "default_scope")]
+    #[serde(rename = "scope")]
+    requested_scope: Option<String>,
+    #[serde(skip)]
     pub scope: String,
-}
-
-fn default_scope() -> String {
-    "scena:read scena:write".into()
 }
 
 pub(super) enum Pending {
@@ -121,9 +119,34 @@ pub(super) async fn start(
     if input.resource.as_ref().is_some_and(|s| s != &g.resource) {
         return Err(invalid("invalid_target"));
     }
-    input.scope = scopes(Some(&input.scope)).ok_or_else(|| invalid("invalid_scope"))?;
+    input.scope = scopes(
+        input
+            .requested_scope
+            .as_deref()
+            .unwrap_or(&registration.scope),
+    )
+    .filter(|scope| {
+        scope.split_whitespace().all(|s| {
+            registration
+                .scope
+                .split_whitespace()
+                .any(|allowed| s == allowed)
+        })
+    })
+    .ok_or_else(|| invalid("invalid_scope"))?;
     let flow = g.save(Pending::Consent(input), 600)?;
     Ok(Redirect::to(&format!("/auth/mcp/{flow}")))
+}
+
+fn client_label(redirect: &str) -> String {
+    // Never present an unverified name supplied by dynamic registration.
+    if redirect == DEFAULT_CALLBACKS[0] {
+        "Claude (claude.ai)".into()
+    } else if redirect == DEFAULT_CALLBACKS[1] {
+        "ChatGPT (chatgpt.com)".into()
+    } else {
+        escape(redirect)
+    }
 }
 
 fn permissions(scope: &str) -> String {
@@ -150,6 +173,7 @@ pub(super) async fn show(
     let Some(p) = g.browser(&headers).await? else {
         return Ok(g.login(&format!("/auth/mcp/{flow}")));
     };
+    let user = g.app.store.hosted_user(&p.user_id).await.map_err(failed)?;
     let pending = g.pending.lock().map_err(failed)?;
     let Some((_, Pending::Consent(req))) = pending
         .get(&credential_digest(&flow))
@@ -159,8 +183,9 @@ pub(super) async fn show(
     };
     let csrf = p.csrf_token().unwrap_or_default();
     let description = format!(
-        "Only continue if you started this connection. <strong>{}</strong> requests access to your Scena account. {}",
-        escape(&req.redirect_uri),
+        "Continue only if you started this connection. <strong>{}</strong> requests access as <strong>{}</strong>. {}",
+        client_label(&req.redirect_uri),
+        escape(&user.display_name),
         permissions(&req.scope)
     );
     let read_only = if req.scope.split_whitespace().any(|s| s == "scena:write") {
@@ -249,7 +274,7 @@ pub(super) async fn connections(
     for (id, redirect, scope) in db::connections(&g.app.store, &p).await.map_err(failed)? {
         content.push_str(&format!(r#"<form method="post"><p class="access-gate-description"><strong>{}</strong> {}</p>
             <input type="hidden" name="csrf" value="{csrf}">
-            <button class="access-button access-button-outline" name="id" value="{}">Disconnect</button></form>"#,escape(&redirect),permissions(&scope),escape(&id)));
+            <button class="access-button access-button-outline" name="id" value="{}">Disconnect</button></form>"#,client_label(&redirect),permissions(&scope),escape(&id)));
     }
     let description = if content.is_empty() {
         "You have no active connections."
