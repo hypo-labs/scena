@@ -67,6 +67,8 @@ struct Hands {
     tell: UnboundedSender<PageEvent>,
     /// Where each download is going.
     saving: RefCell<Vec<(Retained<WKDownload>, PathBuf)>>,
+    /// The page signs someone in: its links may lead to other sites, as a provider's do.
+    roams: Cell<bool>,
 }
 
 define_class!(
@@ -98,7 +100,9 @@ define_class!(
             };
             decide.call((match to {
                 _ if download => WKNavigationActionPolicy::Download,
-                Some(to) if main && leaves(here.as_ref(), &to, link) => {
+                Some(to)
+                    if main && leaves(here.as_ref(), &to, link && !self.ivars().roams.get()) =>
+                {
                     if link {
                         self.say(PageEvent::Open(to));
                     }
@@ -232,6 +236,7 @@ impl Delegate {
         let this = Self::alloc(mtm).set_ivars(Hands {
             tell,
             saving: RefCell::default(),
+            roams: Cell::new(false),
         });
         // SAFETY: `init` of `NSObject`, on an object just allocated.
         unsafe { msg_send![super(this), init] }
@@ -374,6 +379,11 @@ impl Page {
     }
 
     /// Where the page is now, without the part after `#`, which can hold a credential.
+    /// Lets the page follow links to other sites, for a sign-in that passes through them.
+    pub fn roam(&self) {
+        self._delegate.ivars().roams.set(true);
+    }
+
     pub fn address(&self) -> Option<Url> {
         // SAFETY: a plain getter on the main thread, where this handle lives.
         let mut url = unsafe { address(self.page.URL()) }?;
