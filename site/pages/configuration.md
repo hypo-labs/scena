@@ -22,8 +22,8 @@ Each `set` replaces the previous choice. Use the app origin, without credentials
 paths, queries, or fragments. A private IPv4 server can use HTTP. An organization
 UUID requires HTTPS. Scena keeps sign-in credentials in the selected profile.
 
-Pass `--local` or `--remote URL` to override the saved destination for one
-command. With `scena start`, you can also pass `--ip ADDRESS` or `--tailscale`.
+Put `--local` or `--remote URL` after `scena` to override the saved destination
+for one command, as in `scena --local share list`. With `scena start`, you can also pass `--ip ADDRESS` or `--tailscale`.
 The override leaves the saved choice intact. The saved organization applies
 when Scena uses the saved server.
 
@@ -38,10 +38,15 @@ Scena asks before sharing or uploading a new file through `start`, `open` or
 an explicit destination for these operations. `publish` and `board publish`
 can upload directly to the saved server.
 
-Without a saved choice, `scena start` offers its destination picker in a terminal.
-Commands that support local work use the local profile. Commands that require
-a server ask for its app URL in a terminal. An agent should check the saved
-choice and ask where to work if the destination is still unknown.
+Without a saved choice, `scena start`, `scena open FILE` and `scena board create`
+ask where to work in an interactive terminal. Commands that require a server
+ask for its app URL. In an agent session, the agent checks the saved choice
+and asks you when the destination is still unknown.
+
+If your shell used to set `SCENA_REMOTE`, replace that setting with
+`scena default set --remote URL`. The CLI ignores the old variable.
+For remote automation with `SCENA_AUTOMATION_TOKEN_FILE`, pass `--remote URL`
+explicitly on each command.
 
 `scena default show --json` reports the saved `destination` as `local`, `tailscale`,
 `remote`, or `null`. A remote choice includes `remote` and, when set, `organization`.
@@ -49,6 +54,21 @@ Scena stores these fields under `[start]` in the same file as notification setti
 Set `SCENA_CONFIG` to override the file path. Otherwise Scena uses
 `$XDG_CONFIG_HOME/scena/config.toml` when that directory is absolute, or
 `$HOME/.config/scena/config.toml`.
+
+For example, a saved server can share the file with notification preferences.
+The organization ID is optional. Sign-in credentials stay in the profile.
+
+```toml
+[start]
+destination = "remote"
+remote = "https://reviews.example.org"
+organization = "12345678-1234-4234-8234-123456789012"
+
+[notifications]
+web_toasts = true
+agent_replies = true
+system = false
+```
 
 ## Local reviews
 
