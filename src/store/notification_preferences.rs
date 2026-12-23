@@ -306,7 +306,8 @@ mod tests {
     #[tokio::test]
     async fn prior_local_database_keeps_messages_and_initializes_notification_state() {
         let directory = tempfile::tempdir().unwrap();
-        let store = Store::open_directory(directory.path()).await.unwrap();
+        let profile = directory.path().join("profile");
+        let store = Store::open_directory(&profile).await.unwrap();
         sqlx::raw_sql("DROP TABLE notification_state;
             DROP TABLE muted_reviews;
             CREATE TABLE review_notification_preferences (
@@ -320,7 +321,7 @@ mod tests {
               'Pre-upgrade message','{\"role\":\"reviewer\",\"name\":\"Reviewer\"}');")
             .execute(store.pool()).await.unwrap();
         store.pool().close().await;
-        let store = Store::open_directory(directory.path()).await.unwrap();
+        let store = Store::open_directory(&profile).await.unwrap();
         let mut conn = store.pool().acquire().await.unwrap();
         let items = local_items(&mut conn, None).await.unwrap();
         assert_eq!(items.len(), 1);
