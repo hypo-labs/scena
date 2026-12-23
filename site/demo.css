@@ -669,7 +669,7 @@
   left: 56%;
 }
 .gallery {
-  border-radius: 18px;
+  border-radius: var(--radius-surface);
   box-shadow: 0 16px 39px -22px #4a2e2666;
 }
 .gallery .level {
