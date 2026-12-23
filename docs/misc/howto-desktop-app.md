@@ -85,7 +85,7 @@ When a change to Scena fails one of them, change the app in the same pull reques
 
 ## Type and motion
 
-Write every length in a view with `theme::px`, which grows with the text size the person chose (⌘+, ⌘−, ⌘0, or **Settings**, then **General**). Use `theme::fixed` only for the geometry of the window itself: where a panel or the page is. Set weights with `theme::weight`, so that **Bolder text** applies. The page in the web view is zoomed by the same share.
+Write every length in a view with `theme::px`, which grows with the text size the person chose (⌘+, ⌘−, ⌘0, or **Settings**, then **General**). Use `theme::fixed` only for the geometry of the window itself: where a panel or the page is. Set weights with `theme::weight`, so that **Bolder text** applies. Scena's Home and artifacts in the web view are zoomed by the same share. A canvas is not: it has its own zoom, and Scena shortens the words of a shape to "…" when the page is zoomed.
 
 GPUI cannot set the axes of a variable font, so each weight is a file. After the fonts in `web/src/assets/` change, run `python3 app/assets/fonts/build.py` with `fonttools` and `brotli` installed.
 
