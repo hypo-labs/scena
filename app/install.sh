@@ -99,10 +99,18 @@ else
 fi
 
 info "Building. The first time takes several minutes"
-# The review interface is built again: one left from an older checkout would be stale.
-npm --prefix "$app/../web" ci --silent
-npm --prefix "$app/../web" run build --silent
-"$app/mac/bundle.sh" ${build[@]+"${build[@]}"} >/dev/null
+# What the build prints is kept, and shown only when it fails.
+log=$(mktemp -t scena-install)
+{
+  # The review interface is built again: one left from an older checkout would be stale.
+  npm --prefix "$app/../web" ci &&
+    npm --prefix "$app/../web" run build &&
+    "$app/mac/bundle.sh" ${build[@]+"${build[@]}"}
+} >"$log" 2>&1 || {
+  tail -n 40 "$log" >&2
+  fail "The build did not finish. All it printed is in $log"
+}
+rm -f "$log"
 built=$app/dist/Scena.app
 [[ -d $built ]] || fail "The build finished without an app."
 
