@@ -37,4 +37,5 @@ openssl x509 -req -sha256 -days 1 -CA "$run/ca.pem" -CAkey "$run/ca.key" \
 npm --prefix "$run" install --no-audit --no-fund --ignore-scripts \
     --prefer-offline @modelcontextprotocol/sdk@1.32.3
 cp "$root/scripts/qa-mcp.mjs" "$run/qa-mcp.mjs"
+export SCENA_QA_WEB="$root/web"
 NODE_EXTRA_CA_CERTS="$run/ca.pem" node "$run/qa-mcp.mjs" "$binary" "$run"

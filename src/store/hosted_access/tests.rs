@@ -1510,6 +1510,7 @@ async fn catalog_thumbnail_requires_view_access_and_issues_one_use_tickets() {
         &Uuid::new_v4().to_string(),
         "intro".into(),
         "Private comment",
+        None,
     )
     .await
     .unwrap();
@@ -4682,6 +4683,7 @@ async fn hosted_notifications_follow_effective_access_and_ignore_own_messages() 
         &Uuid::new_v4().to_string(),
         "Target".into(),
         "Owner feedback\nMore detail",
+        None,
     )
     .await
     .unwrap();
@@ -4710,6 +4712,7 @@ async fn hosted_notifications_follow_effective_access_and_ignore_own_messages() 
         &Uuid::new_v4().to_string(),
         "Other target".into(),
         "Owner automation",
+        None,
     )
     .await
     .unwrap();

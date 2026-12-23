@@ -149,7 +149,7 @@ fn client_label(redirect: &str) -> String {
     }
 }
 
-const OPTIONAL: [(&str, &str); 4] = [
+const OPTIONAL: [(&str, &str); 5] = [
     ("scena:canvas:read", "Read canvases, comments and requests."),
     (
         "scena:canvas:write",
@@ -162,6 +162,10 @@ const OPTIONAL: [(&str, &str); 4] = [
     (
         "scena:submissions:write",
         "Claim, complete and fail form responses. Requires form read access.",
+    ),
+    (
+        "scena:placements:write",
+        "Place reviews on canvases. Current and future canvas participants can access the entire review. Requires review and canvas write access.",
     ),
 ];
 
@@ -256,6 +260,11 @@ impl Decision {
             .filter(|s| self.decision != "read" || !s.ends_with(":write"))
             .filter(|s| !OPTIONAL.iter().any(|(name, _)| name == s) || selected(s))
             .filter(|s| match *s {
+                "scena:placements:write" => {
+                    selected("scena:canvas:read")
+                        && selected("scena:canvas:write")
+                        && requested.split_whitespace().any(|s| s == "scena:write")
+                }
                 "scena:canvas:write" => selected("scena:canvas:read"),
                 "scena:submissions:write" => selected("scena:submissions:read"),
                 _ => true,
@@ -374,6 +383,10 @@ fn optional_writes_require_requested_and_selected_reads() {
     assert_eq!(
         form.granted("scena:read scena:canvas:write scena:submissions:write"),
         "scena:read"
+    );
+    assert_eq!(
+        form.granted("scena:read scena:canvas:read scena:canvas:write scena:placements:write"),
+        "scena:read scena:canvas:read scena:canvas:write"
     );
     form.decision = "read".into();
     assert_eq!(

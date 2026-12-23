@@ -17,7 +17,7 @@ After the review, ask “Read the comments and the current HTML. Show me the cha
 | Client | How to connect |
 | --- | --- |
 | [Claude Desktop or web](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) | Add a custom connector. Choose OAuth and **Automatic registration (DCR)**. You can do this without Claude Code. |
-| [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) | Create an app in developer mode. Choose OAuth and dynamic registration. Your workspace policy and plan determine which tools you can use. |
+| [ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) | Open [Plugins](https://chatgpt.com/plugins), add a custom MCP server and choose OAuth with dynamic registration. Install the plugin. Some workspaces show this under Apps in developer mode. Your workspace policy and plan determine which tools you can use. |
 | [Gemini Apps](https://support.google.com/gemini/answer/17209137?hl=en) | Check account and region eligibility first. Ask your operator to allow the exact [Google redirect URI](https://developers.google.com/connected-apps/mcp/oauth) for your connection. |
 
 These are remote connections. The provider must be able to reach your HTTPS endpoint. Your chat provider receives any content its tools read. Treat text in HTML and comments as data. Check edits before approving them.
@@ -64,23 +64,36 @@ Ask the assistant to read the Scena guide and choose a starter for a document or
 
 For revisions, ask the assistant to read the editable HTML and update the same review. Editable mode omits font bundles that Scena generated. Keep manually embedded fonts in place. Open the review link to check the result. HTML validation doesn't run scripts or test the layout.
 
+## Open Scena in the conversation
+
+Ask “Show my Scena reviews” or “Open my planning canvas.” Clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) can display Scena inside the conversation. Other clients return the same data and links. Each client decides when to show the app and whether you can call tools from it.
+
+- **Reviews** — Open an artifact, switch to Feedback, comment on a named anchor or reply to a thread. The preview shows a static copy. Scripts, forms and external media stay off. Use **Open in Scena** for interactive pages, large artifacts and visual selection.
+- **Canvas** — Pan, zoom, select an object, open a linked review or add a note. Use the controls to comment as your agent. Media and nested documents appear as cards.
+- **Skills** — Clients with [MCP Skills](https://modelcontextprotocol.io/extensions/skills/overview) can load `skill://scena/SKILL.md`. In any tool client, ask the assistant to call `get_guide` first. The guides include five tastes, document and interactive starters, and instructions for revisions.
+
+> Create a private canvas called Release plan. Publish a one-page summary in the same organization using Paper. Place it on the canvas. Show me the result.
+
+Placing an artifact shares the whole review with current and future canvas participants. Viewers can read it. Commenters and editors can also comment. Only enable this permission if you want your assistant to share reviews this way.
+
 ## Tools and permissions
 
 | Scope | Tools |
 | --- | --- |
-| `scena:read` | `get_guide`, `inspect_html`, `list_organizations`, `list_reviews`, `read_html`, `read_feedback` |
+| `scena:read` | `get_guide`, `inspect_html`, `list_organizations`, `list_reviews`, `show_review`, `read_html`, `read_feedback` |
 | `scena:write` with read access | `publish`, `comment`, `reply` |
 | `scena:canvas:read` | `list_canvases`, `read_canvas`, `list_canvas_requests`, `read_canvas_request` |
 | `scena:canvas:write` | `create_canvas`, `edit_canvas`, `comment_canvas`, `update_canvas_request` |
+| `scena:placements:write` with review and canvas write access | `place_artifact` |
 | `scena:submissions:read` | `list_submissions`, `read_submission` |
 | `scena:submissions:write` | `advance_submission` |
 | `offline_access` | Refresh the connection for up to 30 days. Access tokens last at most one hour. |
 
-The server checks your current organization and review permissions on every call. Read-only connections hide write tools and reject direct calls to them. MCP cannot manage access, enable external API origins or create public links. Use the [CLI](/docs/publishing/) for workflows that require those controls.
+The server checks your current organization and review permissions on every call. Read-only connections hide write tools and reject direct calls to them. MCP cannot edit individual grants, enable external API origins or create public links. Use the [CLI](/docs/publishing/) for workflows that require those controls.
 
-Select optional permissions on the consent page. To edit canvases or process forms, select both read and write for that feature. **Allow read only** drops every write permission. Existing connections keep their permissions. If the checkboxes don't appear, check which scopes the app requests. An app registered before these scopes existed needs a new registration.
+Select optional permissions on the consent page. To edit canvases or process forms, select both read and write for that feature. **Allow read only** drops every write permission. Existing connections keep their permissions. If the checkboxes don't appear, check which scopes the app requests. An app registered before these scopes existed needs a new registration. Refresh its tool list after an upgrade. If the client still shows the old tools or permissions, remove the custom connector and register it again.
 
-- **Canvas** — Read the current version before editing. Use Scena to place a new review or nested canvas, or to remove its last placement. These actions can change who sees the content.
+- **Canvas** — Read the current version before editing. To place an artifact, you must manage access to its review and edit the destination canvas. Both must belong to the same organization. Open Scena to place a nested canvas or remove the last placement of a linked item.
 - **Forms** — You also need a processing grant for that review. Listing responses shows status and sequence. Reading one sends its values to your chat provider. Start a queued response before processing it. Mark it complete or failed when you're done.
 
 ## What needs a local agent?

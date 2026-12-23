@@ -1,0 +1,126 @@
+@layer base {
+  body {
+    background: var(--margin-paper);
+    font-size: .875rem;
+    scrollbar-color: var(--margin-field-border) transparent;
+  }
+  #root {
+    display: flex;
+    flex-direction: column;
+    height: var(--height, auto);
+    max-height: var(--max-height, var(--height, 500px));
+    overflow: auto;
+  }
+  :root[data-mode="fullscreen"] #root { height: 100dvh; max-height: 100dvh; }
+  .workspace {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+  }
+  .workspace:not(:has(.catalog)) { flex-basis: 500px; }
+  h1, p { margin: 0; }
+  small { color: var(--margin-muted); font-size: .75rem; }
+  .lucide { flex: none; width: 16px; height: 16px; stroke-width: 1.7; }
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    gap: 6px;
+    padding: 5px 10px;
+    font-weight: 600;
+    cursor: pointer;
+    background: transparent;
+    color: inherit;
+    border: 0;
+    border-radius: 9px;
+  }
+  button.icon { min-width: 32px; padding-inline: 6px; }
+  button:enabled:hover { background: var(--margin-hover); }
+  button[aria-pressed="true"] { background: var(--margin-active); }
+  button:enabled:active { background: var(--margin-pressed); }
+  button:disabled { cursor: default; color: var(--margin-disabled); }
+  button.primary { background: var(--margin-action); color: var(--margin-on-action); }
+  button.primary:enabled:hover { background: var(--margin-primary-hover); }
+  button.primary:focus-visible { outline-color: var(--margin-on-action); }
+  button.primary:disabled { background: var(--margin-disabled-action); color: var(--margin-on-disabled-action); }
+  input, select, textarea {
+    border: 1px solid var(--margin-field-border);
+    border-radius: 9px;
+    background: var(--margin-field);
+    color: inherit;
+    padding: 8px;
+  }
+  textarea { resize: vertical; }
+  @media (any-pointer: coarse) {
+    button { min-width: 44px; min-height: 44px; }
+    button.icon { min-width: 44px; }
+    .lucide { width: 18px; height: 18px; }
+    input, select, textarea { font-size: 1rem; }
+  }
+}
+
+.masthead, .review-nav {
+  display: flex;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--margin-border);
+}
+.masthead h1 { font-size: 1.125rem; font-weight: 650; line-height: 1.2; letter-spacing: -.025em; }
+.masthead .brand {
+  width: 26px;
+  height: 22px;
+  margin: 0 9px 0 4px;
+  background: url('../assets/scena-symbol-light.svg') no-repeat center / contain;
+}
+:root[data-theme="dark"] .brand { background-image: url('../assets/scena-symbol-dark.svg'); }
+.masthead nav { flex-wrap: wrap; }
+.catalog, .discussion { min-height: 0; overflow: auto; }
+.catalog-row {
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+  padding: 13px 18px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--margin-border);
+}
+.catalog-row .row-symbol { width: 21px; height: 21px; color: var(--margin-rust); }
+.catalog-row small { font-weight: 500; }
+.catalog-row strong { font-size: 1rem; font-weight: 620; letter-spacing: -.015em; }
+.catalog-row:last-child { border-bottom: 0; }
+.review-nav { padding-block: 5px; background: var(--margin-panel); }
+.preview-stage { flex: 1 1 0; min-height: 100px; overflow: auto; }
+.notice {
+  padding: 20px;
+  color: var(--margin-muted);
+  text-align: center;
+}
+.notice button { margin: auto; }
+p[role="alert"], .discussion > p[role="status"] {
+  padding: 10px 14px;
+  color: var(--margin-rust);
+  overflow-wrap: anywhere;
+  max-height: 8rem;
+  overflow-y: auto;
+  flex: none;
+}
+.discussion { padding: 0 max(14px, calc(50% - 320px)) 14px; }
+.discussion > article { padding: 14px 0; border-bottom: 1px solid var(--margin-border); }
+.message { font-size: .9375rem; line-height: 1.44; margin-block: 8px; overflow-wrap: anywhere; }
+.message p { white-space: pre-wrap; }
+.message + .message { margin-left: 16px; padding-left: 12px; border-left: 2px solid var(--margin-border); }
+.composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 12px; }
+@media (max-width: 420px) {
+  .masthead, .review-nav { padding-inline: 7px; gap: 2px; }
+  .open-label { display: none; }
+  .catalog-row { padding-inline: 12px; gap: 8px; }
+}
+@media (max-width: 315px) {
+  .brand, .row-symbol, .review-nav small { display: none; }
+}
+.composer textarea::placeholder { color: var(--margin-muted); opacity: 1; }

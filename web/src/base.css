@@ -1,0 +1,124 @@
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("./assets/instrument-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@custom-variant phone {
+  @media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
+    @slot;
+  }
+}
+@custom-variant touch (@media (any-pointer: coarse));
+
+@theme inline {
+  --color-frame: var(--margin-frame);
+  --color-panel: var(--margin-panel);
+  --color-field: var(--margin-field);
+  --color-border: var(--margin-border);
+  --color-ink: var(--margin-text);
+  --color-muted: var(--margin-muted);
+  --color-action: var(--margin-action);
+  --color-active: var(--margin-active);
+  --color-on-action: var(--margin-on-action);
+  --color-avatar: var(--margin-avatar);
+  --color-avatar-alt: var(--margin-avatar-alt);
+  --color-accent: var(--margin-accent);
+  --color-accent-ink: var(--margin-accent-ink);
+  --radius-control: 9px;
+  --radius-surface: 13px;
+  --font-heading: Fraunces, Georgia, serif;
+  --shadow-lift: var(--margin-shadow);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    font: 1rem/1.5 "Instrument Sans", system-ui, sans-serif;
+    --margin-paper: #faf9f6;
+    --margin-dot: #d1cdc5;
+    --margin-heading: #382820;
+    --margin-rust: #ae421e;
+    --margin-frame: #eeece7;
+    --margin-panel: #f6f4ef;
+    --margin-field: #ffffff;
+    --margin-border: #ded9d0;
+    --margin-field-border: #96887c;
+    --margin-focus: #8d4a27;
+    --margin-text: #382820;
+    --margin-muted: #705e52;
+    --margin-action: #593628;
+    --margin-on-action: #fffaf4;
+    --margin-primary-hover: #48291d;
+    --margin-primary-pressed: #3d2116;
+    --margin-hover: #eeeae3;
+    --margin-active: #e7e1d8;
+    --margin-pressed: #dad1c6;
+    --margin-disabled: #705e52;
+    --margin-disabled-action: #e7e1d8;
+    --margin-on-disabled-action: #705e52;
+    --margin-avatar: #e7e1d8;
+    --margin-avatar-alt: #e7e1d8;
+    --notification-agent-bg: #dfebe1;
+    --notification-agent-ink: #275646;
+    --margin-accent: #593628;
+    --margin-accent-ink: #fffaf4;
+    --margin-selection: #efcfad;
+    --margin-shadow: 0 4px 14px #21171126;
+    --margin-scrim: #27170fa0;
+    --inspect-blue: #3079ef;
+    --inspect-fill: #4388fc22;
+    --inspect-label: #164fae;
+    --inspect-label-ink: #fff;
+    --drawer-gutter: 16px;
+    --ease-control: cubic-bezier(.4, 0, .2, 1);
+    --ease-reveal: cubic-bezier(.16, 1, .3, 1);
+    --motion-control: 180ms;
+    --motion-reveal: 220ms;
+    --motion-exit: 140ms;
+    --motion-thread: 160ms;
+    --motion-inspect: 230ms;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --margin-paper: #211e1b;
+    --margin-dot: #49413a;
+    --margin-heading: #f5ebe2;
+    --margin-rust: #f1b18d;
+    --margin-frame: #191715;
+    --margin-panel: #2e2925;
+    --margin-field: #231f1c;
+    --margin-border: #50463f;
+    --margin-field-border: #948477;
+    --margin-focus: #f1b88a;
+    --margin-text: #f5ebe2;
+    --margin-muted: #cdbfb2;
+    --margin-action: #f1b18d;
+    --margin-on-action: #321d13;
+    --margin-primary-hover: #f6c5a8;
+    --margin-primary-pressed: #f9d4be;
+    --margin-hover: #3a3430;
+    --margin-active: #443c36;
+    --margin-pressed: #534840;
+    --margin-disabled: #cdbfb2;
+    --margin-disabled-action: #443c36;
+    --margin-on-disabled-action: #cdbfb2;
+    --margin-avatar: #443c36;
+    --margin-avatar-alt: #443c36;
+    --notification-agent-bg: #29443b;
+    --notification-agent-ink: #b9ddca;
+    --margin-accent: #f1b18d;
+    --margin-accent-ink: #321d13;
+    --margin-selection: #563625;
+    --margin-shadow: 0 4px 16px #100a0864;
+    --margin-scrim: #130d0aae;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--margin-text); background: var(--margin-frame); overflow: hidden; }
+  button, input, select, textarea { font: inherit; }
+  ::selection { background: var(--margin-selection); color: var(--margin-text); }
+  :focus-visible { outline: 2px solid var(--margin-focus); outline-offset: -2px; }
+}

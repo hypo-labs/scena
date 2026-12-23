@@ -14,8 +14,8 @@ async fn read_scope_omits_write_routes_and_publish_rejects_network_grants() {
     };
     let read_routes = router(&reader);
     let write_routes = router(&writer);
-    assert_eq!(read_routes.list_all().len(), 6);
-    assert_eq!(write_routes.list_all().len(), 9);
+    assert_eq!(read_routes.list_all().len(), 7);
+    assert_eq!(write_routes.list_all().len(), 10);
     for tool in write_routes.list_all() {
         let read = tool.annotations.unwrap().read_only_hint.unwrap();
         assert_eq!(read, read_routes.has_route(&tool.name));
@@ -77,6 +77,7 @@ pub(super) async fn caller() -> (tempfile::TempDir, Caller) {
             write: true,
             canvas_read: false,
             canvas_write: false,
+            placement_write: false,
             submissions_read: false,
             submissions_write: false,
         },
@@ -142,6 +143,42 @@ async fn published_revisions_use_cli_validation_storage_and_permissions() {
 }
 
 #[tokio::test]
+async fn stale_comments_reject_new_attempts_but_recover_accepted_ones() {
+    let (_dir, c) = caller().await;
+    let html = "<!doctype html><html><body><p data-scena-anchor='x'>Test</p></body></html>";
+    let published = Tools
+        .publish(Extension(c.clone()), arguments(json!({"html":html})))
+        .await
+        .unwrap()
+        .structured_content
+        .unwrap();
+    let id = &published["review_id"];
+    let revision = &published["revision"];
+    let comment = |attempt: Uuid| {
+        arguments(json!({
+            "review_id":id, "revision":revision, "anchor":"x", "body":"Question", "attempt":attempt
+        }))
+    };
+    let attempt = Uuid::new_v4();
+    let accepted = Tools
+        .comment(Extension(c.clone()), comment(attempt))
+        .await
+        .unwrap();
+    let update =
+        arguments(json!({"review_id":id, "html":html.replace(" data-scena-anchor='x'", "")}));
+    Tools.publish(Extension(c.clone()), update).await.unwrap();
+
+    assert!(matches!(
+        Tools
+            .comment(Extension(c.clone()), comment(Uuid::new_v4()))
+            .await,
+        Err(StoreError::Stale)
+    ));
+    let retry = Tools.comment(Extension(c), comment(attempt)).await.unwrap();
+    assert_eq!(retry.structured_content, accepted.structured_content);
+}
+
+#[tokio::test]
 async fn cli_and_mcp_share_attempts_and_feedback_without_preview_or_identity_data() {
     let (_dir, c) = caller().await;
     let published = hosted_access::publish_revision(
@@ -169,6 +206,7 @@ async fn cli_and_mcp_share_attempts_and_feedback_without_preview_or_identity_dat
             anchor: "x".into(),
             body: "Question".into(),
         },
+        None,
     )
     .await
     .unwrap()

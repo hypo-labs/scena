@@ -31,6 +31,8 @@ def requires_build(path):
         return True
     if path in HOSTING or path.lower().endswith(".md"):
         return False
+    if path.startswith("web/e2e/mcp-"):
+        return True
     if path.startswith("web/e2e/") or path == "web/playwright.config.ts":
         return False
     return path.startswith(("src/", "web/", "packaging/", ".cargo/", "deploy/"))

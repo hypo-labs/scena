@@ -273,3 +273,17 @@ It seeds two test accounts and browser sessions, bypassing the upstream
 sign-in screen. It exercises OAuth consent, credential isolation, tool
 calls and parity with the CLI. Use the hosted login QA above to check
 the OIDC provider separately.
+
+For the browser checks, build the web assets and binary together. The SDK
+test compares the served MCP App with the bundle in `web/dist`.
+
+```sh
+web/node_modules/.bin/playwright install chromium --only-shell
+npm --prefix web run test:e2e -- mcp-app.spec.ts
+SCENA_MCP_BROWSER=1 scripts/qa-mcp target/debug/scena
+```
+
+The first suite simulates host messages and tests hostile previews. The
+second uses the official Apps bridge in Chromium. It checks a published
+Paper artifact, a persisted comment and a canvas edit against the HTTPS
+fixture. Set `SCENA_MCP_PROOF` to a directory to save screenshots.

@@ -320,7 +320,32 @@ async function verify() {
     const b = await connect(origin, tokenB.access_token);
     const read = await connect(origin, readToken.access_token);
     const names = (await a.client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(names, ['comment', 'get_guide', 'inspect_html', 'list_organizations', 'list_reviews', 'publish', 'read_feedback', 'read_html', 'reply']);
+    assert.deepEqual(names, ['comment', 'get_guide', 'inspect_html', 'list_organizations', 'list_reviews', 'publish', 'read_feedback', 'read_html', 'reply', 'show_review']);
+    const descriptors = (await a.client.listTools()).tools;
+    const uri = descriptors.find(t => t.name === 'show_review')._meta.ui.resourceUri;
+    assert.match(uri, /^ui:\/\/scena\/workspace-[a-f0-9]{64}\.html$/);
+    assert.equal(descriptors.find(t => t.name === 'publish')._meta.ui.resourceUri, uri);
+    assert.deepEqual(descriptors.find(t => t.name === 'read_html')._meta.ui.visibility, ['model', 'app']);
+    assert.deepEqual(descriptors.find(t => t.name === 'publish')._meta.ui.visibility, ['model']);
+    const resources = await read.client.listResources();
+    assert.equal(resources.resources[0].uri, uri);
+    const skillUri = 'skill://scena/SKILL.md';
+    assert.ok(resources.resources.some(r => r.uri === skillUri));
+    const skill = await read.client.readResource({ uri: skillUri });
+    assert.match(skill.contents[0].text, /get_guide/);
+    const paper = await read.client.readResource({ uri: 'skill://scena/references/taste-paper.md' });
+    assert.equal(paper.contents[0].text, (await tool(read, 'get_guide', { topic: 'taste-paper' })).content);
+    const { contents: [app] } = await read.client.readResource({ uri });
+    assert.equal(app.mimeType, 'text/html;profile=mcp-app');
+    assert.equal(app.text, readFileSync(join(process.env.SCENA_QA_WEB, 'dist/mcp-app.html'), 'utf8'));
+    assert.deepEqual(app._meta.ui.csp.connectDomains, []);
+    await assert.rejects(read.client.readResource({ uri: uri + '?token' }), { code: -32002 });
+    const shown = await read.client.callTool({ name: 'show_review', arguments: { review_id } });
+    assert.equal(shown.structuredContent.can_write, false);
+    assert.equal(shown._meta.scenaPreview, htmlA);
+    assert.ok(!JSON.stringify(shown.content).includes('Résumé'));
+    await refused(b, 'show_review', { review_id });
+    console.log('MCP Apps discovery, bundled resource, scoped preview and plain text fallback passed');
     const organizations = (await tool(a, 'list_organizations')).organizations;
     assert.deepEqual(organizations, JSON.parse(await cli(origin, alice, 'org', 'list')).organizations);
     const actual = await tool(a, 'list_reviews');
@@ -342,7 +367,7 @@ async function verify() {
     } while (offset != null);
     assert.equal(chunks, html);
     const readNames = (await read.client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(readNames, ['get_guide', 'inspect_html', 'list_organizations', 'list_reviews', 'read_feedback', 'read_html']);
+    assert.deepEqual(readNames, ['get_guide', 'inspect_html', 'list_organizations', 'list_reviews', 'read_feedback', 'read_html', 'show_review']);
     await unavailable(read, 'publish', { review_id, html: htmlB });
     await unavailable(read, 'comment', { review_id, anchor: 'headline', body: 'Forbidden', attempt: randomUUID() });
     console.log('SDK tool catalog, CLI lists/export, Unicode pagination, access and read scope passed');
@@ -354,16 +379,26 @@ async function verify() {
     await refused(read, 'get_guide', { topic: '../config' });
     const inspection = await tool(read, 'inspect_html', { html });
     assert.equal(inspection.revision, current.revision);
-    const draft = { html: htmlA, taste: 'paper' };
+    const draft = { html: `<!doctype html><html><head><title>Release plan</title>
+        <style>
+          body { margin: 0; padding: 6%; background: #f7efe2; color: #2d2118; font: 17px 'Instrument Sans', sans-serif }
+          h1 { font: 500 clamp(32px, 6vw, 56px) Fraunces, serif; margin: 12px 0 22px }
+          small { text-transform: uppercase; letter-spacing: .1em; color: #833e2a; font-weight: 700 }
+          p { border-top: 1px solid #cdbba7; margin: 0; padding: 14px 0 }
+          b { display: inline-block; min-width: 28%; color: #833e2a }
+        </style></head><body><small>Field notes / Product</small><h1 data-scena-anchor="headline">Release plan</h1>
+        <p><b>01 · Draft</b> Check the artifact and its anchors.</p>
+        <p><b>02 · Review</b> Collect feedback on the canvas.</p>
+        <p><b>03 · Publish</b> Keep the review link.</p></body></html>`, taste: 'paper' };
     const styled = await tool(read, 'inspect_html', draft);
     const saved = await tool(a, 'publish', { ...draft, organization_id: alice.organization });
     assert.equal(saved.revision, styled.revision);
     const editable = await tool(read, 'read_html', { review_id: saved.review_id, editable: true });
-    assert.equal(editable.html, htmlA);
+    assert.equal(editable.html, draft.html);
     assert.equal(editable.taste, draft.taste);
     console.log('Skill, starter validation, CLI digest and editable font round trip passed');
 
-    const optional = ['scena:canvas:read', 'scena:canvas:write', 'scena:submissions:read', 'scena:submissions:write'];
+    const optional = ['scena:canvas:read', 'scena:canvas:write', 'scena:submissions:read', 'scena:submissions:write', 'scena:placements:write'];
     const writesOnly = await authorize(origin, alice, null, false, optional.filter(s => s.endsWith(':write')));
     assert.equal(writesOnly.scope, scope);
     const extended = await authorize(origin, alice, null, false, optional);
@@ -371,16 +406,16 @@ async function verify() {
     const extraNames = (await selected.client.listTools()).tools.map(t => t.name).sort();
     assert.deepEqual(extraNames, [...names, 'list_canvases', 'read_canvas', 'list_canvas_requests',
         'read_canvas_request', 'create_canvas', 'edit_canvas', 'comment_canvas', 'update_canvas_request',
-        'list_submissions', 'read_submission', 'advance_submission'].sort());
+        'list_submissions', 'read_submission', 'advance_submission', 'place_artifact'].sort());
     await unavailable(a, 'list_canvases', {});
     await unavailable(a, 'list_submissions', { review_id });
     await refused(selected, 'list_submissions', { review_id });
-    const canvas = await tool(selected, 'create_canvas', { title: 'Canvas QA', organization_id: alice.organization });
+    const canvas = await tool(selected, 'create_canvas', { title: 'Release workspace', organization_id: alice.organization });
     const { canvas_id } = canvas;
     assert.ok(canvas_id);
     assert.equal(canvas.can_write, true);
     assert.equal(canvas.can_comment, true);
-    const note = { id: 'n', kind: 'note', text: 'Hello', x: 1, y: 2, w: 120, h: 80 };
+    const note = { id: 'n', kind: 'note', text: 'Review the draft', x: 1, y: 2, w: 120, h: 80 };
     const change = { canvas_id, version: canvas.version, put: [note] };
     await tool(selected, 'edit_canvas', change);
     await refused(selected, 'edit_canvas', change);
@@ -398,11 +433,21 @@ async function verify() {
     assert.equal(board.objects[0].text, note.text);
     await unavailable(viewer, 'edit_canvas', change);
     await unavailable(viewer, 'list_submissions', { review_id });
+    const place = { canvas_id, version: board.version, review_id: saved.review_id, x: 280, y: 0, w: 420, h: 300 };
+    await unavailable(viewer, 'place_artifact', place);
     const renewed = await (await postForm(origin, '/oauth/token', {
         grant_type: 'refresh_token', client_id: limited.client_id, refresh_token: limited.refresh_token,
         resource: limited.resource,
     })).json();
     assert.equal(renewed.scope, limited.scope);
+    const placed = await tool(selected, 'place_artifact', place);
+    assert.equal(placed.review_id, saved.review_id);
+    assert.ok(placed.object_id);
+    await refused(selected, 'place_artifact', place);
+    if (process.env.SCENA_MCP_BROWSER === '1') {
+        const { verifyApp } = await import(join(process.env.SCENA_QA_WEB, 'e2e/mcp-live.mjs'));
+        await verifyApp(selected.client, saved.review_id, canvas_id);
+    }
     console.log('Explicit opt-in, partial consent, refresh, canvas concurrency and processing grant checks passed');
 
     const updated = await tool(a, 'publish', { review_id, html: htmlB });

@@ -45,7 +45,7 @@ impl Caller {
     }
 }
 
-fn summary(c: &Caller, canvas: &db::Summary, role: ArtifactRole) -> Value {
+pub(super) fn summary(c: &Caller, canvas: &db::Summary, role: ArtifactRole) -> Value {
     let row = json!(canvas);
     json!({
         "canvas_id": canvas.id, "canvas_url": c.canvas_url(&canvas.id),

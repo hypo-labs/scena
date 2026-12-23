@@ -26,7 +26,7 @@ use std::{
 };
 use url::Url;
 
-const SCOPES: [&str; 7] = [
+const SCOPES: [&str; 8] = [
     "scena:read",
     "scena:write",
     "offline_access",
@@ -34,6 +34,7 @@ const SCOPES: [&str; 7] = [
     "scena:canvas:write",
     "scena:submissions:read",
     "scena:submissions:write",
+    "scena:placements:write",
 ];
 const METHODS: [&str; 3] = ["none", "client_secret_basic", "client_secret_post"];
 const DEFAULT_CALLBACKS: [&str; 2] = [
@@ -203,6 +204,7 @@ async fn authenticate(
         write: has("scena:write"),
         canvas_read: has("scena:canvas:read"),
         canvas_write: has("scena:canvas:write"),
+        placement_write: has("scena:placements:write"),
         submissions_read: has("scena:submissions:read"),
         submissions_write: has("scena:submissions:write"),
     });

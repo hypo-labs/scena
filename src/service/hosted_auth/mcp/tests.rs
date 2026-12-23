@@ -654,9 +654,29 @@ async fn read_only_consent_limits_tools_and_owner_disconnect_revokes_the_grant()
             "list_organizations",
             "list_reviews",
             "read_feedback",
-            "read_html"
+            "read_html",
+            "show_review"
         ]
     );
+    let uri = "skill://scena/SKILL.md";
+    let listed: Value = fixture
+        .tools(token, "skills/list", json!({}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["result"]["skills"][0]["uri"], uri, "{listed}");
+    let loaded: Value = fixture
+        .tools(token, "skills/get", json!({"uri":uri}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(loaded["result"]["skill"], listed["result"]["skills"][0]);
     let response = fixture
         .tools(
             token,

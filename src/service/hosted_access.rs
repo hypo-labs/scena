@@ -421,7 +421,7 @@ async fn agent_comment(
     Path(id): Path<String>,
     Json(input): Json<AgentComment>,
 ) -> AccessResult<Json<store::Thread>> {
-    post_comment(&app, &p, &id, input).await.map(Json)
+    post_comment(&app, &p, &id, input, None).await.map(Json)
 }
 
 async fn post_comment(
@@ -429,9 +429,19 @@ async fn post_comment(
     p: &Principal,
     id: &str,
     input: AgentComment,
+    expected_revision: Option<&str>,
 ) -> AccessResult<store::Thread> {
     let (mut tx, _) = guarded(app, p, id, Action::Comment).await?;
-    let t = db::agent_comment(&mut tx, p, id, &input.attempt, input.anchor, &input.body).await?;
+    let t = db::agent_comment(
+        &mut tx,
+        p,
+        id,
+        &input.attempt,
+        input.anchor,
+        &input.body,
+        expected_revision,
+    )
+    .await?;
     tx.commit().await?;
     Ok(t)
 }

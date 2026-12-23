@@ -14,7 +14,7 @@ Use the Rust MCP SDK for protocol negotiation and tool dispatch. Resolve the bea
 
 Scena knows the signed-in user and their grants. The upstream OIDC provider only authenticates the browser. Scena issues separate opaque OAuth credentials for its own MCP resource. This keeps identity providers interchangeable and avoids a second service with access to user credentials.
 
-Use [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization), exact preapproved HTTPS redirects, dynamic client registration, S256 PKCE and explicit consent. The app has one resource. An omitted resource resolves to that endpoint. Reject any other target. A registration limits what the client can request. Consent can reduce its permissions further.
+Use [MCP authorization](https://modelcontextprotocol.io/specification/latest/basic/authorization), exact preapproved HTTPS redirects, dynamic client registration, S256 PKCE and explicit consent. The authorization server accepts one OAuth resource. An omitted resource resolves to that endpoint. Reject any other target. A registration limits what the client can request. Consent can reduce its permissions further.
 
 Keep short-lived handoffs in bounded process memory. A restart cancels unfinished exchanges. Persist registrations and grant digests in the hosted database. The internal credential uses CLI access checks with a digest that no CLI bearer can match. Rotate refresh tokens, revoke the family on reuse and check live account permissions on each call. A restore clears client registrations and grants. Removing a callback revokes its connections when MCP starts.
 
@@ -26,6 +26,14 @@ Expose the shipped skill, references and starters through a paginated tool. Clie
 
 ## Where does chat authority end?
 
-A registration sets a ceiling. New registrations without a scope can request the optional Canvas and submission scopes. Each permission has its own checkbox, off by default. Optional writes also require the corresponding read permission because a mutation returns object metadata. A read-only decision removes every write scope. Existing registrations and grants keep their stored limits.
+A registration sets a ceiling. New registrations without a scope can request the optional Canvas, placement and submission scopes. Each permission has its own checkbox, off by default. Optional writes also require the corresponding read permission because a mutation returns object metadata. A read-only decision removes every write scope. Existing registrations and grants keep their stored limits.
 
-Canvas edits use the [shared editor rules](0013-collaborative-canvas.md). Keep the same set of linked reviews and canvases to avoid implicit sharing. Bind pagination to the version and visible object IDs because a grant change can hide a placement without changing the version. Submission tools require the account's live processing grant in addition to OAuth. Listing and reading leave the queue untouched. Only a requested transition claims work. Keep browser credentials, access management, local file watches and agent dispatch outside the adapter.
+Canvas edits use the [shared editor rules](0013-collaborative-canvas.md). General edits keep the same set of linked reviews and canvases to avoid implicit sharing. Only `place_artifact` can add a review. It requires separate consent, write access to reviews and canvases, the same organization, and live review management and canvas editing rights. The transaction checks sharing approval before it commits. The canvas audience inherits access, including future participants. Bind pagination to the version and visible object IDs because a grant change can hide a placement without changing the version. Submission tools require the account's live processing grant in addition to OAuth. Listing and reading leave the queue untouched. Only a requested transition claims work. Keep browser credentials, access management, local file watches and agent dispatch outside the adapter.
+
+## What runs inside the chat?
+
+Expose the same guides through the [skills extension](https://modelcontextprotocol.io/extensions/skills/overview) and a static manifest. Its entry point explains the hosted workflow. The server accepts exact manifest URIs only. Clients without this extension can call `get_guide`.
+
+Serve one [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) resource with a content digest in its URI. It contains the trusted interface and no account data. Send a bounded copy of the revision in tool result metadata. Larger previews use paginated reads pinned to that revision. Clients without a view still receive structured results, text and canonical links.
+
+The host mediates tool calls. The view has no network allowlist, cookies or tokens from Scena. Parse authored HTML in an inert template, sanitize it and place it in an opaque sandbox with scripts, navigation links, form submission and network loads disabled. Keep the MCP bridge in the outer view. Reuse the canvas geometry and mark renderers. Open live artifacts on Scena's existing isolated preview origin through the signed-in review page.

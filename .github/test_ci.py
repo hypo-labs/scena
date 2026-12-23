@@ -28,7 +28,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(checks(paths), {"hosting", "site"})
 
     def test_runtime_and_release(self):
-        for path in ("src/main.rs", "web/src/App.tsx", "Cargo.lock", "install.sh", "package.sh",
+        for path in ("web/e2e/mcp-app.spec.ts", "web/e2e/mcp-live.mjs", "src/main.rs", "web/src/App.tsx", "Cargo.lock", "install.sh", "package.sh",
                      "deploy/private/compose.yaml", "Dockerfile", "packaging/publish-release.sh",
                      ".github/workflows/release.yml", "scripts/qa-postgres",
                      ".agents/skills/scena/references/browser-preview.md", ".agents/skills/scena/SKILL.md",
