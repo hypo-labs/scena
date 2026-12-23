@@ -51,7 +51,7 @@ permissions. Fix the error and run `scena update` again.
 
 `scena update` updates the CLI on this machine. For a server, [verify a backup and change the image](/docs/operations/#update-the-server). Keep the project name and volume. Update the optional `scena-self-host` skill through its skill manager.
 
-When upgrading from v0.16.1 to a release with migration 009, follow the
+When upgrading from v0.16.1 to a release with migration 010, follow the
 [organization membership upgrade procedure](/docs/operations/#upgrade-to-organization-membership).
 Keep your existing Google configuration. Automatic membership starts off
 for every organization.

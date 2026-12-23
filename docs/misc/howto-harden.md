@@ -179,7 +179,7 @@ automation credentials no longer work. Restoring preserves the access mode.
 ## Upgrade to organization membership
 
 Use this procedure when upgrading from v0.16.1 to a release that includes
-migration 009. Check the target release notes and download the matching
+migration 010. Check the target release notes and download the matching
 `scena-hosting-vX.Y.Z.tar.gz`. Verify its checksum against `SHA256SUMS`.
 The archive includes this guide in `docs/misc/howto-harden.md` and the
 pinned image reference in `SCENA_IMAGE`.
@@ -214,9 +214,9 @@ store. Keep both URLs and the hosting mode. Skip bootstrap.
 Reserve `scena hosted migrate` for converting a trusted SQLite instance to
 authenticated hosting.
 
-Scena applies migration 009 once at startup. Authenticated SQLite hosts
+Scena applies migration 010 once at startup. Authenticated SQLite hosts
 detect the installed tables and check the required columns. PostgreSQL
-advances from schema 8 to 9 in both hosting modes. If migration fails,
+advances from schema 8 to 10 in both hosting modes. If migration fails,
 the transaction rolls back and startup stops. Check the server log and the
 database target before retrying. Leave the schema and version marker alone.
 

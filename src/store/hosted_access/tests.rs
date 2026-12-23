@@ -230,6 +230,277 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
 }
 
 #[tokio::test]
+async fn transfer_receipts_are_private_scoped_and_atomic() {
+    use crate::store::transfer::{Incoming, Operation, Receipt};
+    let f = Fixture::new().await;
+    let local_dir = tempfile::tempdir().unwrap();
+    let local = Store::open_directory(&local_dir.path().join("profile"))
+        .await
+        .unwrap();
+    let source = local_dir.path().join("proposal.html");
+    let make =
+        |html: &str| portable::validate_html(html.as_bytes().to_vec(), source.clone()).unwrap();
+    let (local_id, _) = local.register(make("<p>Original</p>")).await.unwrap();
+    let thread = local
+        .comment(
+            &local_id,
+            &Uuid::new_v4().to_string(),
+            "proposal".into(),
+            "Original comment",
+        )
+        .await
+        .unwrap();
+    local
+        .refresh_source(make("<p>Second revision</p>"), &local_id)
+        .await
+        .unwrap();
+    local
+        .reply(
+            &local_id,
+            &thread.thread,
+            &Uuid::new_v4().to_string(),
+            "Follow-up",
+            Actor::agent(),
+            false,
+        )
+        .await
+        .unwrap();
+    // Force multiple manifest chunks with non-ASCII text near a boundary.
+    for _ in 0..35 {
+        local
+            .reply(
+                &local_id,
+                &thread.thread,
+                &Uuid::new_v4().to_string(),
+                &"🦀".repeat(8192),
+                Actor::agent(),
+                false,
+            )
+            .await
+            .unwrap();
+    }
+    local
+        .begin_transfer(
+            &local_id,
+            "https://example.org",
+            Some(&f.migrated_org),
+            &f.owner.user_id,
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(
+        local
+            .comment(
+                &local_id,
+                &Uuid::new_v4().to_string(),
+                "proposal".into(),
+                "Too late"
+            )
+            .await
+            .is_err()
+    );
+    let frozen = local.transfer_state(&local_id).await.unwrap().unwrap();
+    let mut manifest = Vec::new();
+    let commit = loop {
+        let operation = local
+            .manifest_operation(&frozen.id, manifest.len() as i64)
+            .await
+            .unwrap();
+        if matches!(operation, Operation::Commit { .. }) {
+            break operation;
+        }
+        manifest.push(operation);
+    };
+    assert!(manifest.len() > 1);
+    let transfer = Uuid::new_v4();
+    let wrap = |operation| Incoming {
+        organization: Some(f.migrated_org.clone()),
+        publisher: f.owner.user_id.clone(),
+        operation,
+    };
+    let (artifact, _) = local.preview_revision(&local_id).await.unwrap();
+    let digests = local.local_revision_ids(&local_id).await.unwrap();
+    for digest in &digests {
+        let (html, _) = local.preview(&artifact, digest).await.unwrap();
+        assert!(matches!(
+            f.store
+                .receive_transfer(
+                    transfer,
+                    Some(&f.owner),
+                    wrap(Operation::Stage {
+                        html: html.clone(),
+                        digest: digest.clone()
+                    })
+                )
+                .await
+                .unwrap(),
+            Receipt::Pending
+        ));
+        // Replaying the upload cannot create another staged revision.
+        assert!(matches!(
+            f.store
+                .receive_transfer(
+                    transfer,
+                    Some(&f.owner),
+                    wrap(Operation::Stage {
+                        html,
+                        digest: digest.clone()
+                    })
+                )
+                .await
+                .unwrap(),
+            Receipt::Pending
+        ));
+    }
+    assert!(
+        f.store
+            .receive_transfer(transfer, Some(&f.member), wrap(Operation::Cancel))
+            .await
+            .is_err()
+    );
+    for chunk in manifest {
+        for _ in 0..2 {
+            assert!(matches!(
+                f.store
+                    .receive_transfer(transfer, Some(&f.owner), wrap(chunk.clone()))
+                    .await
+                    .unwrap(),
+                Receipt::Pending
+            ));
+        }
+    }
+    let (first, second) = tokio::join!(
+        f.store
+            .receive_transfer(transfer, Some(&f.owner), wrap(commit.clone())),
+        f.store
+            .receive_transfer(transfer, Some(&f.owner), wrap(commit.clone())),
+    );
+    let Receipt::Committed { review } = first.unwrap() else {
+        panic!("expected receipt");
+    };
+    assert!(
+        matches!(second.unwrap(), Receipt::Committed { review: recovered } if recovered == review)
+    );
+    assert!(
+        matches!(f.store.receive_transfer(transfer, Some(&f.owner), wrap(Operation::Cancel)).await.unwrap(), Receipt::Committed { review: recovered } if recovered == review)
+    );
+    let review = review.to_string();
+    let hosted = f.store.snapshot(&review).await.unwrap();
+    assert_eq!(hosted.threads[0].thread.thread, thread.thread);
+    assert_eq!(hosted.threads[0].thread.original_revision, digests[0]);
+    assert_eq!(hosted.threads[0].replies[0].body, "Follow-up");
+    assert_eq!(hosted.threads[0].replies.len(), 36);
+    assert_eq!(hosted.threads[0].replies[35].body, "🦀".repeat(8192));
+    assert_eq!(
+        f.store
+            .preview(&hosted.artifact, &digests[0])
+            .await
+            .unwrap()
+            .0,
+        "<p>Original</p>"
+    );
+    let mut tx = f.store.access_tx().await.unwrap();
+    assert!(
+        authorize(&mut tx, &f.owner, &review, Action::Manage)
+            .await
+            .is_ok()
+    );
+    assert!(
+        authorize(&mut tx, &f.member, &review, Action::View)
+            .await
+            .is_err()
+    );
+    assert!(
+        authorize(&mut tx, &f.outsider, &review, Action::View)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        crate::store::transfer::hosted_revision_ids(&mut tx, &review)
+            .await
+            .unwrap(),
+        digests
+    );
+    tx.commit().await.unwrap();
+    let prepared = f
+        .store
+        .prepare_revision(doc("Third"), Some(&review), None)
+        .await
+        .unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    let (_, third, _, _, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.owner,
+        prepared,
+        Some(&review),
+        None,
+        Some(&f.migrated_org),
+    )
+    .await
+    .unwrap();
+    let mut history = digests.clone();
+    history.push(third);
+    assert_eq!(
+        crate::store::transfer::hosted_revision_ids(&mut tx, &review)
+            .await
+            .unwrap(),
+        history
+    );
+    tx.commit().await.unwrap();
+
+    let canceled = Uuid::new_v4();
+    // The publisher can still cancel an interrupted transfer or recover an
+    // accepted receipt after losing permission to create reviews in the org.
+    let (html, _) = local.preview(&artifact, &digests[0]).await.unwrap();
+    let stage = Operation::Stage {
+        html,
+        digest: digests[0].clone(),
+    };
+    assert!(matches!(
+        f.store
+            .receive_transfer(canceled, Some(&f.owner), wrap(stage.clone()))
+            .await
+            .unwrap(),
+        Receipt::Pending
+    ));
+    sqlx::query("DELETE FROM hosted_memberships WHERE user_id=$1 AND org_id=$2")
+        .bind(&f.owner.user_id)
+        .bind(&f.migrated_org)
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    assert!(
+        f.store
+            .receive_transfer(canceled, Some(&f.owner), wrap(stage))
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        f.store
+            .receive_transfer(transfer, Some(&f.owner), wrap(commit.clone()))
+            .await
+            .unwrap(),
+        Receipt::Committed { .. }
+    ));
+    assert!(matches!(
+        f.store
+            .receive_transfer(canceled, Some(&f.owner), wrap(Operation::Cancel))
+            .await
+            .unwrap(),
+        Receipt::Canceled
+    ));
+    assert!(matches!(
+        f.store
+            .receive_transfer(canceled, Some(&f.owner), wrap(commit))
+            .await
+            .unwrap(),
+        Receipt::Canceled
+    ));
+}
+
+#[tokio::test]
 async fn request_status_reports_direct_access_without_a_request() {
     let f = Fixture::new().await;
     let mut tx = f.store.access_tx().await.unwrap();
@@ -584,7 +855,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 9);
+    assert_eq!(version, 10);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())
@@ -656,7 +927,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            9
+            10
         );
     }
     let user = Uuid::new_v4().to_string();
@@ -4381,6 +4652,221 @@ async fn canvas_role_changes_preserve_tickets_for_unaffected_accounts() {
 }
 
 #[tokio::test]
+async fn hosted_notifications_follow_effective_access_and_ignore_own_messages() {
+    use crate::store::notification_preferences::hosted_items;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    set_audience(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        Audience {
+            audience: "organization".into(),
+            organization_role: ArtifactRole::Commenter,
+        },
+    )
+    .await
+    .unwrap();
+    let comment = agent_comment(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        &Uuid::new_v4().to_string(),
+        "Target".into(),
+        "Owner feedback\nMore detail",
+    )
+    .await
+    .unwrap();
+    let actor = actor(&mut tx, &f.member, false).await.unwrap();
+    let (reply, _) = Store::reply_in(
+        &mut tx,
+        &f.id,
+        &comment.thread,
+        &Uuid::new_v4().to_string(),
+        "Member reply",
+        actor,
+        false,
+    )
+    .await
+    .unwrap();
+    let automation = issue_automation(&mut tx, &f.owner, &f.id, ArtifactRole::Commenter, 600)
+        .await
+        .unwrap();
+    let agent = credential(&mut tx, automation["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    agent_comment(
+        &mut tx,
+        &agent,
+        &f.id,
+        &Uuid::new_v4().to_string(),
+        "Other target".into(),
+        "Owner automation",
+    )
+    .await
+    .unwrap();
+    let notices = |items| serde_json::to_value(items).unwrap();
+    let owner = notices(hosted_items(&mut tx, &f.owner, &[]).await.unwrap());
+    assert_eq!(owner.as_array().unwrap().len(), 1);
+    assert_eq!(owner[0]["body"], "Member reply");
+    assert_eq!(owner[0]["reply"], true);
+    assert!(owner[0]["id"].as_str().unwrap().ends_with(&reply.id));
+    let member = notices(hosted_items(&mut tx, &f.member, &[]).await.unwrap());
+    assert_eq!(member.as_array().unwrap().len(), 2);
+    assert!(
+        member
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["body"] == "Owner feedback" && item["agent"] == false)
+    );
+    assert!(
+        member
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["body"] == "Owner automation" && item["agent"] == true)
+    );
+    use crate::store::notification_preferences::Quiet;
+    // Quiet intervals apply before the latest-100 limit. Old eligible notices
+    // stay visible even if newer messages fill the result with suppressed ones.
+    let january_2 = 1767312000000;
+    let january_3 = 1767398400000;
+    sqlx::query(
+        "UPDATE threads SET created_at='2026-01-01T00:00:00.000Z' WHERE review=$1 AND thread=$2",
+    )
+    .bind(&f.id)
+    .bind(&comment.thread)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE threads SET created_at='2026-01-02T00:00:00.000Z' WHERE review=$1 AND thread!=$2",
+    )
+    .bind(&f.id)
+    .bind(&comment.thread)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let quiet = [Quiet {
+        review: None,
+        from: january_2,
+        until: Some(january_3),
+    }];
+    let filtered = notices(hosted_items(&mut tx, &f.member, &quiet).await.unwrap());
+    assert_eq!(filtered.as_array().unwrap().len(), 1);
+    assert_eq!(filtered[0]["body"], "Owner feedback");
+    let agent_actor =
+        serde_json::to_string(&super::actor(&mut tx, &agent, true).await.unwrap()).unwrap();
+    for _ in 0..101 {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO replies(review,thread,id,attempt,body,actor,created_at)
+                     VALUES($1,$2,$3,$4,'Suppressed',$5,'2026-01-02T01:00:00.000Z')",
+        )
+        .bind(&f.id)
+        .bind(&comment.thread)
+        .bind(&id)
+        .bind(&id)
+        .bind(&agent_actor)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    assert_eq!(
+        hosted_items(&mut tx, &f.member, &[]).await.unwrap().len(),
+        100
+    );
+    let filtered = notices(hosted_items(&mut tx, &f.member, &quiet).await.unwrap());
+    assert_eq!(filtered.as_array().unwrap().len(), 1);
+    assert_eq!(filtered[0]["body"], "Owner feedback");
+    let review_quiet = [Quiet {
+        review: Some(Uuid::parse_str(&f.id).unwrap()),
+        from: 0,
+        until: Some(january_2),
+    }];
+    let review_filtered = notices(
+        hosted_items(&mut tx, &f.member, &review_quiet)
+            .await
+            .unwrap(),
+    );
+    assert!(
+        review_filtered
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["body"] != "Owner feedback")
+    );
+    let invalid = [Quiet {
+        review: None,
+        from: january_3,
+        until: Some(january_2),
+    }];
+    assert!(matches!(
+        hosted_items(&mut tx, &f.member, &invalid).await,
+        Err(StoreError::Invalid)
+    ));
+    sqlx::query("DELETE FROM replies WHERE review=$1 AND body='Suppressed'")
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        hosted_items(&mut tx, &f.outsider, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        hosted_items(&mut tx, &agent, &[]).await,
+        Err(StoreError::Forbidden)
+    ));
+    set_audience(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        Audience {
+            audience: "specific".into(),
+            organization_role: ArtifactRole::Viewer,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        hosted_items(&mut tx, &f.member, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        hosted_items(&mut tx, &f.member, &[]).await.unwrap().len(),
+        2
+    );
+    sqlx::query("UPDATE threads SET deleted=1 WHERE review=$1 AND thread=$2")
+        .bind(&f.id)
+        .bind(&comment.thread)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        hosted_items(&mut tx, &f.member, &[]).await.unwrap().len(),
+        1
+    );
+    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=$1")
+        .bind(&f.member.credential_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(matches!(
+        hosted_items(&mut tx, &f.member, &[]).await,
+        Err(StoreError::Unauthorized)
+    ));
+}
+
+#[tokio::test]
 async fn catalog_rename_requires_management_and_preserves_the_revision() {
     use crate::store::boards::{self, deletion::Resource};
     let f = Fixture::new().await;
@@ -4441,4 +4927,142 @@ async fn catalog_rename_requires_management_and_preserves_the_revision() {
     assert_eq!(entry[0].version, board.version + 1);
     assert_eq!(serde_json::to_value(&entry[0]).unwrap()["title"], "Renamed");
     tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn catalog_organizations_follow_resource_grants() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let board = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Shared canvas"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let hidden = boards::create(
+        &mut tx,
+        Some(&f.owner),
+        serde_json::from_value(json!({"title":"Private canvas"})).unwrap(),
+    )
+    .await
+    .unwrap();
+    let (direct, _, _, _, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.owner,
+        f.store
+            .prepare_revision(doc("direct"), None, None)
+            .await
+            .unwrap(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(list(&mut tx, &f.outsider).await.unwrap().is_empty());
+    assert!(
+        boards::list(&mut tx, Some(&f.outsider))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    grant(&mut tx, &direct, "outsider", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    boards::mutate(
+        &mut tx,
+        Some(&f.owner),
+        &board.id,
+        serde_json::from_value(json!({"version":board.version,"put":[
+            {"id":"ref","kind":"artifact","x":0,"y":0,"w":80,"h":50,"review":f.id}
+        ]}))
+        .unwrap(),
+        None,
+    )
+    .await
+    .unwrap();
+    request_access_for(AccessKind::Board, &mut tx, &f.outsider, &board.id, "Join")
+        .await
+        .unwrap();
+    let overview = boards::sharing::management(&mut tx, &f.owner, &board.id)
+        .await
+        .unwrap();
+    decide_for(
+        AccessKind::Board,
+        &mut tx,
+        &f.owner,
+        &board.id,
+        overview["requests"][0]["id"].as_str().unwrap(),
+        Decision {
+            decision: "approve".into(),
+            role: Some(ArtifactRole::Viewer),
+        },
+    )
+    .await
+    .unwrap();
+    let reviews = list(&mut tx, &f.outsider).await.unwrap();
+    assert_eq!(reviews.len(), 2);
+    assert!(reviews.iter().any(|item| item.review == direct));
+    assert!(reviews.iter().any(|item| item.review == f.id));
+    for item in reviews {
+        let org = item.organization.unwrap();
+        assert_eq!(org.id, f.migrated_org);
+        assert_eq!(org.name, "Imported");
+    }
+    let canvases = boards::list(&mut tx, Some(&f.outsider)).await.unwrap();
+    assert_eq!(canvases.len(), 1);
+    assert_eq!(canvases[0].id, board.id);
+    assert_ne!(canvases[0].id, hidden.id);
+    assert_eq!(
+        canvases[0].organization.as_ref().unwrap().id,
+        f.migrated_org
+    );
+    assert_eq!(canvases[0].organization.as_ref().unwrap().name, "Imported");
+    boards::sharing::audience(
+        &mut tx,
+        &f.owner,
+        &board.id,
+        Audience {
+            audience: "organization".into(),
+            organization_role: ArtifactRole::Viewer,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        boards::list(&mut tx, Some(&f.member)).await.unwrap()[0]
+            .organization
+            .as_ref()
+            .unwrap()
+            .id,
+        f.migrated_org
+    );
+    assert_eq!(
+        list(&mut tx, &f.member).await.unwrap()[0]
+            .organization
+            .as_ref()
+            .unwrap()
+            .id,
+        f.migrated_org
+    );
+    boards::update_grant(
+        &mut tx,
+        &f.owner,
+        &board.id,
+        serde_json::from_value(json!({"user_id":"outsider","role":null})).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        boards::list(&mut tx, Some(&f.outsider))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let reviews = list(&mut tx, &f.outsider).await.unwrap();
+    assert_eq!(reviews.len(), 1);
+    assert_eq!(reviews[0].review, direct);
 }

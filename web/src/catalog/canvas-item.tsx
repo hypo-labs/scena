@@ -2,15 +2,16 @@ import { memo, useEffect, useRef, useState } from 'react'
 import { PanelsTopLeft } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
 import { CatalogTrigger } from './catalog-menu'
+import { validCatalogOrganization, type CatalogOrganization } from './catalog-organization'
 import { validBoard as validSnapshot, type Board, type CanvasObject } from '../canvas/model'
 import { authenticated } from '../access/hosted-api'
 import { layerOrder, line, clippedBounds, clippingFrame, worldBounds } from '../canvas/geometry'
 import { Mark, markProps } from '../canvas/marks'
 
-export type BoardSummary = { id: string, title: string, version: number, updated_at: string, can_delete?: boolean }
+export type BoardSummary = { id: string, title: string, version: number, updated_at: string, can_delete?: boolean, organization?: CatalogOrganization }
 
 export function validBoard(value: unknown): value is BoardSummary {
-  return isRecord(value) && typeof value.id === 'string' && typeof value.title === 'string' &&
+  return isRecord(value) && validCatalogOrganization(value.organization) && typeof value.id === 'string' && typeof value.title === 'string' &&
     (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     typeof value.version === 'number' && typeof value.updated_at === 'string'
 }
@@ -122,7 +123,7 @@ export const CanvasItem = memo(function CanvasItem({ board, time }: { board: Boa
     </div>
     <div className="catalog-foot">
       <span className="catalog-badges"><PanelsTopLeft aria-hidden size={14} strokeWidth={1.6} />
-        <span><span>Canvas</span> · <time dateTime={board.updated_at} title={board.updated_at}>{time}</time></span>
+        <span><span>Canvas</span> · {board.organization && <>{board.organization.name} · </>}<time dateTime={board.updated_at} title={board.updated_at}>{time}</time></span>
       </span>
     </div>
     <CatalogTrigger item={board} />

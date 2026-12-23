@@ -14,6 +14,8 @@ leaves the list of accessible items intact.
 
 Filter by type, search by title, change the sort order, or switch to the compact list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
 
+On an authenticated server, use **All organizations** to narrow Artifacts and Reviews to one organization. The filter includes shared resources you can access from other organizations. Choose **All organizations** again to see the full catalog. Use **Create in** in the header to select the destination for imports and new canvases.
+
 Choose **Import HTML**. Select one HTML file or drop it in the dashed area. Check the filename and select **Import** to save a copy. Open the **…** menu and
 choose **Rename** to change a title without changing the original file.
 On an authenticated server, renaming requires management access.
@@ -21,6 +23,21 @@ On an authenticated server, renaming requires management access.
 Select a preview or title to open the artifact. Select the thread count to open its Inbox. **Reviews** lists artifacts with comments and shows the latest message for each one. **Open only** hides artifacts whose threads are all resolved. To return to the catalog, expand the toolbar and select the grid icon (**All artifacts**).
 
 During a temporary outage, the catalog keeps the last list it loaded. Select **Try again** to refresh it without clearing your search. Scena removes the affected list when the server denies access.
+
+## Follow notifications
+
+Open the bell in Home or a review. **Unread** shows conversations that still
+need your attention. Select a notification to open its thread, or choose
+**Mark all as read** to clear the count. Reading a notification leaves the
+thread open. Only resolving the thread changes its status.
+
+The bell lists up to 100 recent messages with a short preview of each. Scena groups replies
+that arrive close together in the same thread and skips your own messages.
+Signed-in users see activity across reviews they can access. The browser
+stores read status and preferences separately for each account.
+
+See [local notifications](/docs/local/#notifications) to change the defaults
+on your computer or enable desktop notifications.
 
 ## Open the review controls
 

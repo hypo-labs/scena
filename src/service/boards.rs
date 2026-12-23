@@ -1265,6 +1265,7 @@ mod deletion_tests {
         let (sources, _) = Sources::new(updates.clone());
         let (review, _) = sources.register(&store, source.clone()).await.unwrap();
         let owner = Arc::new(super::super::Service {
+            transfer_lock: Default::default(),
             directory,
             owner: Owner {
                 port: 12345,
@@ -1280,6 +1281,7 @@ mod deletion_tests {
             tailnet_links: Default::default(),
             shares: Default::default(),
             board_presence: Default::default(),
+            notifications: super::super::notifications::Notifications::new().0,
         });
         let app = board_server(Mode::Local(owner.clone()));
         let mut notifications = owner.updates.subscribe();

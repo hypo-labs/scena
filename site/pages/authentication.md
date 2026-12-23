@@ -47,7 +47,7 @@ Signing in alone gives you no access to an organization. For example, if
 Product shares a canvas with its members, a new account needs membership
 in Product or a separate grant to open it.
 
-On servers with [migration 009](/docs/operations/#upgrade-to-organization-membership),
+On servers with [migration 010](/docs/operations/#upgrade-to-organization-membership),
 an organization owner or administrator can [add existing accounts](/docs/authenticated-hosting/#add-existing-accounts)
 individually or in bulk. An instance administrator who also manages the
 organization can include membership in a sign-in invitation. A review

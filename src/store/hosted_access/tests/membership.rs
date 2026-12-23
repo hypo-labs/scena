@@ -21,7 +21,8 @@ pub(super) async fn downgrade(database: &Database, store: &Store) {
     .await
     .unwrap();
     if matches!(database, Database::Postgres(_)) {
-        sqlx::query("UPDATE scena_schema SET version=8")
+        sqlx::raw_sql("DROP TABLE local_transfer_manifest, local_review_transfers, incoming_transfer_manifest, incoming_transfer_revisions, incoming_review_transfers, transferred_revision_order;
+                     UPDATE scena_schema SET version=8")
             .execute(store.pool())
             .await
             .unwrap();
@@ -854,4 +855,38 @@ async fn organization_http_separates_management_from_instance_administration() {
         204
     );
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM hosted_membership_exclusions WHERE org_id=$1 AND user_id='outsider'").bind(org).fetch_one(f.store.pool()).await.unwrap(),1);
+}
+
+#[tokio::test]
+async fn upgrade_preserves_postgres_v9_transfers() {
+    let f = Fixture::new().await;
+    if !matches!(f.database, Database::Postgres(_)) {
+        return;
+    }
+    downgrade(&f.database, &f.store).await;
+    sqlx::raw_sql(crate::store::transfer::SCHEMA)
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    sqlx::raw_sql("INSERT INTO incoming_review_transfers(id,publisher,organization,state) VALUES ('transfer','owner','org','pending');
+                   UPDATE scena_schema SET version=9").execute(f.store.pool()).await.unwrap();
+    f.store.pool().close().await;
+    let store = f.database.open().await;
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT state FROM incoming_review_transfers WHERE id='transfer'"
+        )
+        .fetch_one(store.pool())
+        .await
+        .unwrap(),
+        "pending"
+    );
+    assert!(
+        store
+            .admission_overview(&f.owner)
+            .await
+            .unwrap()
+            .default_organization_id
+            .is_none()
+    );
 }

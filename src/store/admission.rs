@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 pub(super) const SCHEMA: &str = include_str!("admission.sql");
 
-pub(super) const MEMBERSHIP_SCHEMA: &str = include_str!("009-organization-membership.sql");
+pub(super) const MEMBERSHIP_SCHEMA: &str = include_str!("010-organization-membership.sql");
 
 pub(super) async fn migrate_sqlite(tx: &mut Transaction<'_, Any>) -> Result<(), sqlx::Error> {
     let installed = sqlx::query_scalar::<_, backend::Flag>(
@@ -23,7 +23,7 @@ pub(super) async fn migrate_sqlite(tx: &mut Transaction<'_, Any>) -> Result<(), 
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_membership_rules')"
     ).fetch_one(&mut **tx).await?.0;
     if !memberships {
-        // Migration 009 reads earlier removals, even when access has never run.
+        // Migration 010 reads earlier removals, even when access has never run.
         sqlx::raw_sql(
             "CREATE TABLE IF NOT EXISTS access_audit (
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL DEFAULT(unixepoch()),
@@ -36,7 +36,7 @@ pub(super) async fn migrate_sqlite(tx: &mut Transaction<'_, Any>) -> Result<(), 
         sqlx::raw_sql(MEMBERSHIP_SCHEMA).execute(&mut **tx).await?;
     }
     // A table with the same name as the rules table can predate migration
-    // 009. Resolve every required column before startup without reading rows.
+    // 010. Resolve every required column before startup without reading rows.
     sqlx::query(
         "SELECT p.default_organization_id, i.inviter_id, i.organization_id, c.hosted_domain,
                 m.org_id, m.user_id, m.role, m.source, m.source_domain,

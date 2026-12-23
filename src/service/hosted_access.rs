@@ -77,6 +77,7 @@ async fn done(tx: Tx) -> AccessResult<StatusCode> {
 pub(crate) fn router(app: App) -> Router {
     let review = Router::new()
         .route("/api/reviews", get(list))
+        .route("/api/notifications", post(notifications))
         .route("/api/reviews/{id}", get(snapshot))
         .route("/api/reviews/{id}/thumbnail", get(thumbnail))
         .route("/api/reviews/{id}/export", get(export))
@@ -128,6 +129,7 @@ pub(crate) fn router(app: App) -> Router {
             "/api/reviews/{id}/automation/{credential}/revoke",
             post(revoke_automation),
         )
+        .route("/api/transfer-destination", get(transfer_destination))
         .route("/api/organizations", get(organizations).post(create_org))
         .route(
             "/api/organizations/{org}/members",
@@ -147,7 +149,12 @@ pub(crate) fn router(app: App) -> Router {
         .layer(DefaultBodyLimit::max(128 * 1024));
     let upload = Router::new()
         .route("/api/publish", post(publish))
-        .layer(DefaultBodyLimit::max(6 * 1024 * 1024));
+        .layer(DefaultBodyLimit::max(6 * 1024 * 1024))
+        .merge(
+            Router::new()
+                .route("/api/transfers/{id}", post(transfer_receive))
+                .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        );
     review.merge(upload).with_state(app)
 }
 #[derive(Deserialize)]
@@ -219,6 +226,17 @@ async fn list(
 ) -> AccessResult<Json<Vec<store::ReviewSummary>>> {
     let mut tx = app.store.pool().begin().await?;
     Ok(Json(db::list(&mut tx, &p).await?))
+}
+async fn notifications(
+    State(app): State<App>,
+    Signed(p): Signed,
+    headers: HeaderMap,
+    Json(input): Json<super::notifications::FeedRequest>,
+) -> AccessResult<Json<super::notifications::Feed>> {
+    if !app.verify_browser_write(&headers, &p) {
+        return Err(StoreError::Forbidden);
+    }
+    super::notifications::hosted_feed(&app, &p, input).await
 }
 #[derive(Deserialize)]
 struct SnapshotQuery {
@@ -980,4 +998,20 @@ async fn recover(
     let status = done(tx).await?;
     app.board_presence.notify_access();
     Ok(status)
+}
+
+async fn transfer_destination(
+    State(app): State<App>,
+    Signed(p): Signed,
+) -> AccessResult<Json<Value>> {
+    super::transfer::signed_destination(&app, &p).await
+}
+
+async fn transfer_receive(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(id): Path<Uuid>,
+    Json(input): Json<store::transfer::Incoming>,
+) -> AccessResult<Json<store::transfer::Receipt>> {
+    Ok(Json(app.store.receive_transfer(id, Some(&p), input).await?))
 }

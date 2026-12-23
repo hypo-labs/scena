@@ -8,8 +8,10 @@ mod hosted;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 mod hosted_publication;
+mod notifications;
 mod rate_limit;
 mod submissions;
+mod transfer;
 
 pub use hosted::serve_hosted;
 
@@ -75,6 +77,7 @@ struct Observation {
 
 struct Service {
     directory: PathBuf,
+    transfer_lock: Mutex<()>,
     owner: Owner,
     store: Store,
     sources: Sources,
@@ -86,6 +89,7 @@ struct Service {
     tailnet_links: Mutex<HashMap<String, TailnetLink>>,
     shares: guest::Shares,
     board_presence: boards::PresenceRooms,
+    notifications: notifications::Notifications,
 }
 
 struct TailnetLink {
@@ -672,6 +676,38 @@ async fn review(
             {
                 return error.into_response();
             }
+            if shared.is_none() && query.board.is_none() && peer.is_none() {
+                review.transfer_available =
+                    can_write(&app, &id, &headers) && app.store.transfer_source(&id).await.is_ok();
+                let transfer = match app.store.transfer_state(&id).await {
+                    Ok(transfer) => transfer,
+                    Err(error) => return error.into_response(),
+                };
+                let mut ids = match app.store.local_revision_ids(&id).await {
+                    Ok(ids) => ids,
+                    Err(error) => return error.into_response(),
+                };
+                if let Some(transfer) = transfer {
+                    if review.transfer_available {
+                        review.latest_published_revision = transfer.published_revision;
+                    } else {
+                        ids.truncate(transfer.revision_count as usize);
+                    }
+                }
+                review.history = ids
+                    .into_iter()
+                    .map(|revision| {
+                        let proof = app.owner.preview_proof(&review.artifact, &revision);
+                        crate::store::HistoricalRevision {
+                            preview: format!(
+                                "/preview/{}/{revision}?reload={proof}",
+                                review.artifact
+                            ),
+                            revision,
+                        }
+                    })
+                    .collect();
+            }
             let access = if let Some(Extension(role)) = shared {
                 board_reviews::shared_deletion(role, &headers, &id)
             } else {
@@ -699,9 +735,12 @@ async fn review(
                     ThreadDeletion::default()
                 }
             };
-            access.annotate(&mut review);
+            if !review.transfer_read_only {
+                access.annotate(&mut review);
+            }
+            let transfer_read_only = review.transfer_read_only;
             let mut response = Json(review).into_response();
-            if shared.is_none() && query.board.is_none() {
+            if shared.is_none() && query.board.is_none() && !transfer_read_only {
                 use crate::store::submissions::{Caller, GrantKind};
                 let caller = if peer.is_some() {
                     submissions::token(&headers).map(|token| Caller::Token(GrantKind::Peer, token))
@@ -795,10 +834,13 @@ async fn create(
     };
     match app
         .store
-        .create(&id, input, guest.map(|Extension(grant)| grant.0))
+        .create_with_receipt(&id, input, guest.map(|Extension(grant)| grant.0))
         .await
     {
-        Ok(thread) => {
+        Ok((thread, added)) => {
+            if added {
+                app.notifications.comment(&app.store, &id, &thread).await;
+            }
             let _ = app.updates.send(id);
             Json(thread).into_response()
         }
@@ -936,10 +978,13 @@ async fn comment_as_agent(
     }
     match app
         .store
-        .comment(&id, &input.attempt, input.anchor, &input.body)
+        .comment_with_receipt(&id, &input.attempt, input.anchor, &input.body)
         .await
     {
-        Ok(thread) => {
+        Ok((thread, added)) => {
+            if added {
+                app.notifications.comment(&app.store, &id, &thread).await;
+            }
             let _ = app.updates.send(id);
             Json(thread).into_response()
         }
@@ -1078,6 +1123,11 @@ async fn save_reply(
         .await
     {
         Ok((reply, added)) => {
+            if added {
+                app.notifications
+                    .reply(&app.store, &id, thread, &reply)
+                    .await;
+            }
             if added || acknowledge {
                 let _ = app.updates.send(id);
             }
@@ -1293,7 +1343,9 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
                 .collect(),
         )
         .await;
+    let (notifications, notices) = notifications::Notifications::new();
     let app = Arc::new(Service {
+        transfer_lock: Mutex::new(()),
         owner,
         store,
         sources,
@@ -1306,7 +1358,9 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         tailnet_links: Mutex::new(HashMap::new()),
         shares: guest::Shares::default(),
         board_presence: boards::PresenceRooms::default(),
+        notifications,
     });
+    tokio::spawn(notifications::run(app.clone(), notices));
     let watcher = app.clone();
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });
     let routes = review_routes()
@@ -1319,6 +1373,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             "/boards/{id}",
             get(async || hosted::shell_html("local", "")),
         )
+        .route("/api/reviews/{id}/transfer", post(transfer::local))
         .route("/api/home", post(home::validate))
         .route("/api/home/{kind}/{id}", post(home::access))
         .route(
@@ -1326,6 +1381,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             post(home::import).layer(DefaultBodyLimit::max(6 * 1024 * 1024)),
         )
         .route("/api/reviews", get(list_reviews))
+        .route("/api/notifications", post(notifications::local_feed))
         .route("/api/reviews/{id}/thumbnail", get(thumbnail))
         .route("/api/reviews/{id}/export", get(export_review))
         .route(

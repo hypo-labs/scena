@@ -15,7 +15,7 @@ async function prepareLocalPage() {
   const launch = pathname === '/' && credential.test(hash.slice(1)) ? hash.slice(1) : null
   if (launch) history.replaceState(null, '', pathname + search)
   const resource = pathname.match(/^\/(boards|reviews)\/([a-f0-9-]{36})$/)
-  if (pathname !== '/' && (!resource || hash || new URLSearchParams(search).has('capture'))) return
+  if (pathname !== '/' && (!resource || hash && !(resource[1] === 'reviews' && credential.test(hash.slice(1))) || new URLSearchParams(search).has('capture'))) return
 
   const storage = homeStorage()
   const saved = storage.getItem(homeKey)
@@ -32,7 +32,7 @@ async function prepareLocalPage() {
     if (!response.ok) return
     acceptHome(key)
     if (launch === key) storage.setItem(homeKey, key)
-    if (resource) {
+    if (resource && !hash) {
       const token = await response.text()
       const prefix = resource[1] === 'boards' ? 'scena/board' : '/api'
       if (credential.test(token)) sessionStorage.setItem(prefix + pathname, token)

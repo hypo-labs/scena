@@ -1,6 +1,6 @@
 ---
 name: scena
-description: Install Scena, open a first review, author and revise standalone HTML artifacts, collect form responses, review a shared canvas, or work from a Scena thread reference. Use for local reviews, private LAN or Tailscale links, and reviews on a Scena server.
+description: Install Scena, open a first review, author and revise standalone HTML artifacts, manage notification preferences, collect form responses, review a shared canvas, or work from a Scena thread reference. Use for local reviews, private LAN or Tailscale links, and reviews on a Scena server.
 argument-hint: "[--taste <name>] <request>"
 ---
 
@@ -57,6 +57,37 @@ credentials out of logs, screenshots and public reports.
 - Keep sign-in codes, credentials and private URLs out of shared output.
   Use the [server checklist](https://scena.hypolabs.co/docs/hardening/) before
   changing access or storage.
+
+## Manage notifications
+
+For local settings, use the configuration file of the account running Scena.
+Check `SCENA_CONFIG` first, then `$XDG_CONFIG_HOME/scena/config.toml`, then
+`~/.config/scena/config.toml`. The file applies across local profiles that
+use that path. A request to mute one review belongs in that conversation's
+bell menu. Signed-in hosted preferences belong to the user's browser.
+
+Read the TOML before editing it. Missing keys use these defaults.
+
+```toml
+[notifications]
+web_toasts = true
+agent_replies = true
+system = false
+```
+
+- Set `web_toasts = false` to hide banners and keep the notification center.
+- Set `agent_replies = false` to silence new agent replies.
+- Enable `system` only when the user explicitly asks for desktop notifications.
+  The operating system can display the actor, target and first line of a message.
+  Linux uses D-Bus. macOS can use its native service without installing
+  `terminal-notifier`.
+
+For a settings check, report the effective values without modifying the file.
+For a change, preserve unrelated keys, tables and comments. Create missing
+directories or the file only for a requested change. If parsing fails, report
+the error and leave the file intact. Reopen the file, verify the requested
+value and report the path and change. Never print unrelated configuration
+values. Check the bell in `scena home` when the author wants to verify the UI.
 
 ## Optional taste
 

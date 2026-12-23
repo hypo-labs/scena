@@ -7,10 +7,12 @@ pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
 pub mod invites;
+pub(crate) mod notification_preferences;
 mod payload;
 pub(crate) mod submissions;
 use payload::PreparedRevision;
 pub(crate) mod thread_deletion;
+pub(crate) mod transfer;
 
 use crate::portable::Document;
 use anyhow::ensure;
@@ -79,6 +81,9 @@ impl From<sqlx::Error> for StoreError {
     fn from(err: sqlx::Error) -> Self {
         match err {
             sqlx::Error::RowNotFound => Self::NotFound,
+            sqlx::Error::Database(ref db) if db.message() == "review transfer is read-only" => {
+                Self::Forbidden
+            }
             err => Self::Storage(err),
         }
     }
@@ -117,6 +122,14 @@ type Result<T> = std::result::Result<T, StoreError>;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Review {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<HistoricalRevision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_published_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transfer_read_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transfer_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub artifact: String,
@@ -133,6 +146,18 @@ pub struct Review {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+pub struct CatalogOrganization {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HistoricalRevision {
+    pub revision: String,
+    pub preview: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ReviewSummary {
     pub review: String,
     pub title: String,
@@ -146,10 +171,12 @@ pub struct ReviewSummary {
     pub latest_message: Option<String>,
     #[serde(default)]
     pub can_delete: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<CatalogOrganization>,
 }
 
 macro_rules! review_summary_query {
-    ($($access_filter:literal)?) => {
+    ($($organization_columns:literal, $access_filter:literal)?) => {
         concat!(
             "SELECT r.review, COALESCE(r.title, 'Untitled artifact') AS title, r.revision, r.version,
                     COALESCE(r.created_at, '') AS created_at, COALESCE(r.updated_at, '') AS updated_at,
@@ -159,8 +186,9 @@ macro_rules! review_summary_query {
                          SELECT body, created_at, 0 AS is_reply, rowid AS message_order FROM threads WHERE review = r.review AND deleted=0
                          UNION ALL
                          SELECT body, created_at, 1 AS is_reply, sequence AS message_order FROM replies WHERE review = r.review AND deleted=0
-                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message
-             FROM registrations r ",
+                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message",
+            $($organization_columns,)?
+            " FROM registrations r ",
             $($access_filter,)?
             " ORDER BY COALESCE(r.updated_at, '') DESC, r.rowid DESC",
         )
@@ -181,6 +209,7 @@ impl ReviewSummary {
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
             can_delete: true,
+            organization: None,
             latest_message: latest_message.map(|mut body| {
                 if let Some((end, _)) = body.char_indices().nth(180) {
                     body.truncate(end);
@@ -250,6 +279,25 @@ pub struct Evidence {
 }
 
 impl Target {
+    pub(crate) fn notification_label(&self) -> &str {
+        match self {
+            Self::Authored { anchor, evidence } => {
+                if evidence.label.trim().is_empty() {
+                    anchor
+                } else {
+                    &evidence.label
+                }
+            }
+            Self::Rendered { tag, evidence, .. } => {
+                if evidence.label.trim().is_empty() {
+                    tag
+                } else {
+                    &evidence.label
+                }
+            }
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         let evidence = match self {
             Self::Authored { anchor, evidence }
@@ -375,6 +423,14 @@ impl Actor {
             name: None,
             invite_id: None,
             principal_id: None,
+        }
+    }
+
+    pub(crate) fn notification_actor(&self) -> Option<(&str, bool)> {
+        match self.role {
+            Role::Author => None,
+            Role::Agent => Some((self.name.as_deref().unwrap_or("Agent"), true)),
+            Role::Reviewer => Some((self.name.as_deref().unwrap_or("Reviewer"), false)),
         }
     }
 
@@ -659,6 +715,14 @@ impl Store {
             }
         }
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        if !hosted {
+            sqlx::raw_sql(notification_preferences::SCHEMA)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::raw_sql(notification_preferences::INDEXES)
+            .execute(&mut *tx)
+            .await?;
         sqlx::raw_sql(connect::SCHEMA).execute(&mut *tx).await?;
         if stored_mode.is_none() {
             let has_other_registrations: bool = sqlx::query_scalar::<_,crate::store::backend::Flag>(
@@ -770,6 +834,10 @@ impl Store {
             }
         }
         thread_deletion::initialize(&mut tx).await?;
+        sqlx::raw_sql(transfer::SCHEMA).execute(&mut *tx).await?;
+        if !hosted {
+            transfer::initialize_local(&mut tx).await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -805,7 +873,13 @@ impl Store {
     ) -> Result<(String, bool)> {
         let revision = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
         let path = doc.source.as_os_str().as_bytes();
-        let mut tx = self.0.begin().await?;
+        let mut tx = self.access_tx().await?;
+        let frozen: Option<String> = sqlx::query_scalar("SELECT r.review FROM registrations r JOIN local_review_transfers t USING(review) WHERE r.path=$1 AND ($2 IS NULL OR r.review=$2)")
+            .bind(path).bind(expected).fetch_optional(&mut *tx).await?;
+        if let Some(review) = frozen {
+            tx.commit().await?;
+            return Ok((review, false));
+        }
         let title = crate::portable::extract_title(&doc.html);
         let changed = if let Some(review) = expected {
             sqlx::query("UPDATE registrations SET revision=$1,source_status='available',title=CASE WHEN manual_title=1 THEN title ELSE $2 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE review=$3 AND path=$4 AND (revision!=$1 OR source_status!='available')")
@@ -860,7 +934,7 @@ impl Store {
     }
 
     pub async fn status(&self, review: &str, status: &str) -> Result<bool> {
-        let changed = sqlx::query("UPDATE registrations SET source_status=$1,version=version+1 WHERE review=$2 AND source_status!=$3")
+        let changed = sqlx::query("UPDATE registrations SET source_status=$1,version=version+1 WHERE review=$2 AND source_status!=$3 AND NOT EXISTS(SELECT 1 FROM local_review_transfers WHERE review=$2)")
             .bind(status).bind(review).bind(status).execute(&self.0).await?;
         Ok(changed.rows_affected() != 0)
     }
@@ -981,6 +1055,7 @@ impl Store {
             .bind(&revision)
             .execute(&mut *tx)
             .await?;
+        transfer::append_revision(tx, &review, &revision).await?;
         Ok((review, revision, version, resolved_title, changed))
     }
 
@@ -1043,6 +1118,15 @@ impl Store {
         input: Attempt,
         guest: Option<Actor>,
     ) -> Result<Thread> {
+        Ok(self.create_with_receipt(review, input, guest).await?.0)
+    }
+
+    pub async fn create_with_receipt(
+        &self,
+        review: &str,
+        input: Attempt,
+        guest: Option<Actor>,
+    ) -> Result<(Thread, bool)> {
         let mut tx = self.0.begin().await?;
         let result = Self::create_in(&mut tx, review, input, guest).await?;
         tx.commit().await?;
@@ -1054,7 +1138,7 @@ impl Store {
         review: &str,
         mut input: Attempt,
         guest: Option<Actor>,
-    ) -> Result<Thread> {
+    ) -> Result<(Thread, bool)> {
         let actor = match guest {
             Some(actor) => {
                 input.send_to_agent = false;
@@ -1084,6 +1168,19 @@ impl Store {
         anchor: String,
         body: &str,
     ) -> Result<Thread> {
+        Ok(self
+            .comment_with_receipt(review, attempt, anchor, body)
+            .await?
+            .0)
+    }
+
+    pub async fn comment_with_receipt(
+        &self,
+        review: &str,
+        attempt: &str,
+        anchor: String,
+        body: &str,
+    ) -> Result<(Thread, bool)> {
         let attempt = canonical_attempt(attempt)?;
         let target = Target::Authored {
             evidence: Evidence {
@@ -1110,7 +1207,7 @@ impl Store {
         .await
     }
 
-    async fn create_thread(&self, review: &str, input: NewThread<'_>) -> Result<Thread> {
+    async fn create_thread(&self, review: &str, input: NewThread<'_>) -> Result<(Thread, bool)> {
         let mut tx = self.0.begin().await?;
         let result = Self::create_thread_in(&mut tx, review, input).await?;
         tx.commit().await?;
@@ -1121,7 +1218,7 @@ impl Store {
         tx: &mut AnyConnection,
         review: &str,
         input: NewThread<'_>,
-    ) -> Result<Thread> {
+    ) -> Result<(Thread, bool)> {
         let NewThread {
             attempt,
             expected_revision,
@@ -1153,7 +1250,7 @@ impl Store {
             {
                 return Err(StoreError::Conflict);
             }
-            return Ok(previous);
+            return Ok((previous, false));
         }
         let deleted: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
             "SELECT EXISTS(SELECT 1 FROM deleted_thread_attempts WHERE review=$1 AND attempt=$2)",
@@ -1189,8 +1286,10 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         let thread = thread_from(&row)?;
+        notification_preferences::suppress_if_disabled(tx, review, &thread.thread, None, &actor)
+            .await?;
         bump_version(tx, review).await?;
-        Ok(thread)
+        Ok((thread, true))
     }
 
     pub async fn next_agent_request(&self, review: &str) -> Result<Option<String>> {
@@ -1273,8 +1372,11 @@ impl Store {
         .fetch_optional(&mut *tx)
         .await?;
         let (reply, added) = if let Some(row) = inserted {
+            let reply = reply_from(&row)?;
+            notification_preferences::suppress_if_disabled(tx, review, id, Some(&reply.id), &actor)
+                .await?;
             bump_version(tx, review).await?;
-            (reply_from(&row)?, true)
+            (reply, true)
         } else {
             let row = sqlx::query(
                 "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=$1 AND thread=$2 AND attempt=$3",
@@ -1494,7 +1596,7 @@ async fn snapshot_in(conn: &mut AnyConnection, id: &str) -> Result<Review> {
         "SELECT thread,id,body,created_at,actor,deleted FROM replies WHERE review=$1 ORDER BY thread,sequence",
     )
     .bind(id)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
     let mut replies = HashMap::<String, Vec<Reply>>::new();
     for row in &reply_rows {
@@ -1514,7 +1616,18 @@ async fn snapshot_in(conn: &mut AnyConnection, id: &str) -> Result<Review> {
             })
         })
         .collect::<Result<_>>()?;
+    let transfer_read_only = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+        "SELECT EXISTS(SELECT 1 FROM local_review_transfers WHERE review=$1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?
+    .0;
     Ok(Review {
+        history: Vec::new(),
+        latest_published_revision: None,
+        transfer_read_only,
+        transfer_available: false,
         title: row.try_get("title")?,
         preview: format!("/preview/{artifact}/{revision}"),
         connect: None,

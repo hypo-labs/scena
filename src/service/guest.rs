@@ -488,7 +488,9 @@ async fn snapshot(
                 if let Err(error) = super::online_preview(&app, &mut review).await {
                     return internal(error);
                 }
-                ThreadDeletion::for_actor(&guest.0).annotate(&mut review);
+                if !review.transfer_read_only {
+                    ThreadDeletion::for_actor(&guest.0).annotate(&mut review);
+                }
                 Json(review).into_response()
             }
             Err(error) => internal(error),

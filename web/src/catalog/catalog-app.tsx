@@ -1,6 +1,6 @@
 import { managesOrganization, type Organization } from '../access/organizations'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDownWideNarrow, ChevronDown, FileText, Filter, LayoutGrid, MessageCircle, Monitor, PanelsTopLeft, Plus, Rows3, Search, Server, UsersRound } from 'lucide-react'
+import { ArrowDownWideNarrow, Building2, ChevronDown, FileText, Filter, LayoutGrid, MessageCircle, Monitor, PanelsTopLeft, Plus, Rows3, Search, Server, UsersRound } from 'lucide-react'
 import type { HostedAccount } from '../access/hosted-app'
 import { isRecord } from '../preview/preview-protocol'
 import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
@@ -10,10 +10,14 @@ import { ArtifactItem, formatTime } from './artifact-item'
 import { CatalogMenu, catalogKey } from './catalog-menu'
 import { ReviewButton } from '../ui/review-controls'
 import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
+import { useNotifications } from '../notifications/use-notifications'
+import { NotificationCenter } from '../notifications/notification-center'
 import { CatalogHeader } from '../ui/review-theme'
 import { ImportDialog, RenameDialog } from './catalog-dialogs'
+import { validCatalogOrganization, type CatalogOrganization } from './catalog-organization'
 
 export type ReviewSummary = {
+  organization?: CatalogOrganization
   can_delete?: boolean
   latest_message?: string | null
   review: string
@@ -27,7 +31,7 @@ export type ReviewSummary = {
 }
 
 function validReviewSummary(value: unknown): value is ReviewSummary {
-  return isRecord(value) && (value.latest_message == null || typeof value.latest_message === 'string') &&
+  return isRecord(value) && validCatalogOrganization(value.organization) && (value.latest_message == null || typeof value.latest_message === 'string') &&
     (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     typeof value.review === 'string' && typeof value.title === 'string' &&
     typeof value.revision === 'string' && typeof value.version === 'number' &&
@@ -42,6 +46,7 @@ type CatalogList<T> =
 
 export function CatalogApp({ account }: { account?: HostedAccount }) {
   const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
+  const notifications = useNotifications({ enabled: !!account || local, session: account?.session })
   const [boardList, setBoardList] = useState<CatalogList<BoardSummary>>({ status: 'loading' })
   const [deleting, setDeleting] = useState<DeleteResource>()
   const [renaming, setRenaming] = useState<DeleteResource>()
@@ -51,6 +56,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
     try { return localStorage.getItem('scena/catalog-organization:' + account?.session.user.id) ?? '' } catch { return '' }
   })
   const [organizationError, setOrganizationError] = useState(false)
+  const [organizationFilter, setOrganizationFilter] = useState('')
   const [kind, setKind] = useState('All types')
   const [reviewList, setReviewList] = useState<CatalogList<ReviewSummary>>({ status: 'loading' })
   const [publishError, setPublishError] = useState('')
@@ -186,6 +192,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
     setConversations(false)
     setSort('Recent')
     setKind('All types')
+    setOrganizationFilter('')
     setQuery('')
     await load()
   }
@@ -209,10 +216,34 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const failed = reviewList.status === 'failed' || boardList.status === 'failed'
   const stale = (reviewList.status === 'failed' && reviews.length > 0) ||
     (boardList.status === 'failed' && boards.length > 0)
-  const discussions = reviews.filter(item => item.total_threads > 0)
+  // Resource summaries also identify organizations outside the user's memberships
+  // when direct or inherited grants allow the user to view a resource.
+  const filterOrganizations = new Map(organizations?.map(org => [org.id, org.name]))
+  for (const item of [...reviews, ...boards]) {
+    if (item.organization) filterOrganizations.set(item.organization.id, item.organization.name)
+  }
+  const organizationOptions = [...filterOrganizations].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]))
+  const organizationNameCounts = new Map<string, number>()
+  for (const name of filterOrganizations.values()) {
+    organizationNameCounts.set(name, (organizationNameCounts.get(name) ?? 0) + 1)
+  }
+  const organizationLabel = (id: string, name: string) =>
+    organizationNameCounts.get(name) === 1 ? name : `${name} (${id})`
+  const organizationCounts = new Map<string, number>()
+  const tabResources = conversations ? reviews.filter(item => item.total_threads > 0) : [...reviews, ...boards]
+  for (const item of tabResources) {
+    if (item.organization) organizationCounts.set(item.organization.id, (organizationCounts.get(item.organization.id) ?? 0) + 1)
+  }
+  const filterName = organizationFilter ? filterOrganizations.get(organizationFilter) : undefined
+  const filterLabel = !organizationFilter ? 'All organizations' : filterName === undefined ? 'Unavailable organization' : organizationLabel(organizationFilter, filterName)
+  const matchesOrganization = (item: ReviewSummary | BoardSummary) =>
+    !organizationFilter || item.organization?.id === organizationFilter
+  const scopedReviews = reviews.filter(matchesOrganization)
+  const scopedBoards = boards.filter(matchesOrganization)
+  const discussions = scopedReviews.filter(item => item.total_threads > 0)
   const search = query.trim().toLocaleLowerCase()
-  const count = reviews.length + boards.length
-  const shown = (conversations ? discussions : [...reviews, ...boards]).filter(item =>
+  const count = scopedReviews.length + scopedBoards.length
+  const shown = (conversations ? discussions : [...scopedReviews, ...scopedBoards]).filter(item =>
     (!conversations || !openOnly || 'review' in item && item.open_threads > 0) &&
     (conversations || kind === 'All types' || (kind === 'Canvas' ? 'id' in item : 'review' in item)) &&
     item.title.toLocaleLowerCase().includes(search))
@@ -223,10 +254,10 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
 
   return (
     <div className="catalog h-dvh overflow-y-auto">
-      <CatalogHeader account={account} manager={organizations?.some(managesOrganization)}>
+      <CatalogHeader account={account} manager={organizations?.some(managesOrganization)} actions={<NotificationCenter notifications={notifications} />}>
         {account ? <label className="catalog-context catalog-picker" title="Create and import in this organization">
           <UsersRound aria-hidden size={18} strokeWidth={1.65} />
-          <span>{destinationName}</span>
+          <span>{destination ? `Create in ${destinationName}` : destinationName}</span>
           {organizations && organizations.length > 1 && <>
             <ChevronDown aria-hidden size={15} className="text-[var(--margin-rust)]" />
             <select aria-label="Destination organization" value={destination?.id ?? ''} onChange={event => {
@@ -269,14 +300,27 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </div>
         </div>
         <div className="catalog-tools">
-          {conversations ? <label className="catalog-check">
-            <input type="checkbox" checked={openOnly} onChange={event => setOpenOnly(event.target.checked)} />Open only
-          </label> : <label className="catalog-picker">
-            <Filter aria-hidden size={18} strokeWidth={1.6} />{kind}<ChevronDown aria-hidden size={15} />
-            <select aria-label="Artifact type" value={kind} onChange={event => setKind(event.target.value)}>
-              <option>All types</option><option>Canvas</option><option>HTML artifact</option>
-            </select>
-          </label>}
+          <div className="catalog-tool-group catalog-filter-group">
+            {account && <label className="catalog-picker catalog-organization-filter" data-active={!!organizationFilter} title={filterLabel}>
+              <Building2 aria-hidden size={18} strokeWidth={1.6} />
+              <span>{filterLabel}</span>
+              <ChevronDown aria-hidden size={15} />
+              <select aria-label="Filter by organization" value={organizationFilter} onChange={event => setOrganizationFilter(event.target.value)}>
+                <option value="">All organizations ({tabResources.length})</option>
+                {organizationOptions.map(([id, name]) => <option key={id} value={id}>{organizationLabel(id, name)} ({organizationCounts.get(id) ?? 0})</option>)}
+                {organizationFilter && !filterOrganizations.has(organizationFilter) &&
+                  <option value={organizationFilter} disabled>Unavailable organization</option>}
+              </select>
+            </label>}
+            {conversations ? <label className="catalog-check">
+              <input type="checkbox" checked={openOnly} onChange={event => setOpenOnly(event.target.checked)} />Open only
+            </label> : <label className="catalog-picker">
+              <Filter aria-hidden size={18} strokeWidth={1.6} />{kind}<ChevronDown aria-hidden size={15} />
+              <select aria-label="Artifact type" value={kind} onChange={event => setKind(event.target.value)}>
+                <option>All types</option><option>Canvas</option><option>HTML artifact</option>
+              </select>
+            </label>}
+          </div>
           <div className="catalog-tool-group">
             <label className="catalog-picker">
               <ArrowDownWideNarrow size={18} strokeWidth={1.6} aria-hidden />{sort}<ChevronDown aria-hidden size={15} />
@@ -327,11 +371,11 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </ul>
         </CatalogMenu>}
         {complete && !shown.length && <section className="catalog-empty">
-          {query.trim() || !conversations && kind !== 'All types' || conversations && openOnly ? <>
+          {organizationFilter || query.trim() || !conversations && kind !== 'All types' || conversations && openOnly ? <>
             <Search aria-hidden size={24} strokeWidth={1.5} />
             <h2>No matching {conversations ? 'reviews' : 'artifacts'}.</h2>
             <p>Try another title or clear the filters.</p>
-            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" onClick={() => { setQuery(''); setOpenOnly(false); setKind('All types') }}>Clear filters</ReviewButton>
+            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" onClick={() => { setQuery(''); setOpenOnly(false); setKind('All types'); setOrganizationFilter('') }}>Clear filters</ReviewButton>
           </> : conversations ? <>
             <MessageCircle aria-hidden size={24} strokeWidth={1.5} />
             <h2>No reviews yet</h2>

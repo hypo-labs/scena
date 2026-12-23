@@ -35,7 +35,7 @@ export const ArtifactItem = memo(function ArtifactItem({ item, view, time }: {
     <div className="catalog-foot">
       <span className="catalog-badges">
         <FileText size={14} strokeWidth={1.6} aria-hidden />
-        <span>HTML artifact · v{item.version} · <time dateTime={item.updated_at} title={item.updated_at}>{time}</time></span>
+        <span>HTML artifact · v{item.version} · {item.organization && <>{item.organization.name} · </>}<time dateTime={item.updated_at} title={item.updated_at}>{time}</time></span>
       </span>
       {reviews && <a className="catalog-action text-muted" href={artifact} aria-label={'View artifact ' + title}>
         <Eye size={14} strokeWidth={1.6} /><span className="max-sm:hidden">Artifact</span>
@@ -50,5 +50,6 @@ export const ArtifactItem = memo(function ArtifactItem({ item, view, time }: {
 }, (a, b) => a.time === b.time && a.view === b.view &&
   a.item.review === b.item.review && a.item.revision === b.item.revision &&
   a.item.title === b.item.title && a.item.version === b.item.version && a.item.updated_at === b.item.updated_at &&
+  a.item.organization?.id === b.item.organization?.id && a.item.organization?.name === b.item.organization?.name &&
   a.item.latest_message === b.item.latest_message && a.item.open_threads === b.item.open_threads &&
   a.item.total_threads === b.item.total_threads)

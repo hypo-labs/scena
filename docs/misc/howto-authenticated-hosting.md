@@ -197,7 +197,7 @@ accounts admitted solely through that domain.
 
 ## Manage organization membership
 
-Use a server with [migration 009](howto-harden.md#upgrade-to-organization-membership).
+Use a server with [migration 010](howto-harden.md#upgrade-to-organization-membership).
 In **Administration**, open **Organizations** and select the organization.
 To start a team as an instance administrator, choose **Create organization**.
 Check **Owner** before saving. Scena selects your account by default.
@@ -360,7 +360,7 @@ scena submissions revoke "$REVIEW_ID" "$GRANT_ID" --remote "$APP"
 
 ## Upgrade, back up, or restore
 
-For the first upgrade from v0.16.1 to a release with migration 009,
+For the first upgrade from v0.16.1 to a release with migration 010,
 follow the [organization membership upgrade procedure](howto-harden.md#upgrade-to-organization-membership).
 
 ### Back up the Compose volume

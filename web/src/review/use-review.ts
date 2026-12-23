@@ -41,6 +41,10 @@ export type Snapshot = {
   version: number
   submissionScope?: string
   submissionSession?: string
+  transfer_read_only?: boolean
+  transfer_available?: boolean
+  history?: { revision: string, preview: string }[]
+  latest_published_revision?: string
   source_status: 'available' | 'invalid' | 'unavailable'
   threads: Thread[]
   title?: string
@@ -104,6 +108,12 @@ function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { t
   return isRecord(value) && typeof value.review === 'string' && typeof value.revision === 'string' &&
     typeof value.preview === 'string' && value.preview.startsWith(previewPrefix) && validConnect(value.connect, value.preview) &&
     typeof value.version === 'number' && Number.isSafeInteger(value.version) &&
+    (value.transfer_read_only === undefined || typeof value.transfer_read_only === 'boolean') &&
+    (value.transfer_available === undefined || typeof value.transfer_available === 'boolean') &&
+    (value.latest_published_revision === undefined || (typeof value.latest_published_revision === 'string' && /^[0-9a-f]{64}$/.test(value.latest_published_revision))) &&
+    (value.history === undefined || (Array.isArray(value.history) && value.history.every(revision =>
+      isRecord(revision) && typeof revision.revision === 'string' && /^[0-9a-f]{64}$/.test(revision.revision) &&
+      typeof revision.preview === 'string' && revision.preview.startsWith(previewPrefix)))) &&
     (value.source_status === 'available' || value.source_status === 'invalid' || value.source_status === 'unavailable') &&
     (typeof value.title === 'string' || (!authenticated && value.title === undefined)) &&
     (!authenticated || (validRole(value.role) && validCapabilities(value.capabilities))) &&
@@ -119,6 +129,8 @@ function parseSnapshot(value: unknown, reviewId?: string): Snapshot {
 function sameSnapshot(left: Snapshot, right: Snapshot) {
   return left.version === right.version && left.source_status === right.source_status &&
     left.revision === right.revision && left.preview === right.preview && left.title === right.title &&
+    left.transfer_read_only === right.transfer_read_only && left.transfer_available === right.transfer_available &&
+    left.history?.length === right.history?.length && left.latest_published_revision === right.latest_published_revision &&
     left.local_write === right.local_write && left.role === right.role && left.capabilities?.comment === right.capabilities?.comment &&
     left.capabilities?.edit === right.capabilities?.edit &&
     left.capabilities?.manage_access === right.capabilities?.manage_access &&
@@ -185,6 +197,17 @@ function reviewHeaders() {
   if (guest) return guestHeaders()
   if (authority) return { Authorization: 'Bearer ' + authority }
   if (hosted && !authenticated) return authorHeaders()
+}
+
+export async function transferRequest(payload: object): Promise<unknown> {
+  const headers = new Headers(reviewHeaders())
+  headers.set('Content-Type', 'application/json')
+  const response = await fetch(api + '/transfer', {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
+    headers, body: JSON.stringify(payload),
+  })
+  if (!response.ok) throw Error('Check the destination and source, then retry. Sign in with the Scena CLI if required.')
+  return response.json()
 }
 
 export function writeReview(path: string, payload?: object) {

@@ -171,7 +171,7 @@ verify delivery without a reload. Revoke the grant and verify the open tab.
 
 ## Maintain and recover
 
-### Upgrade from v0.16.1 to migration 009
+### Upgrade from v0.16.1 to migration 010
 
 Check the target release notes for [organization membership](https://scena.hypolabs.co/docs/operations/#upgrade-to-organization-membership).
 Use `docs/misc/howto-harden.md` in the matching hosting archive. Include
@@ -182,8 +182,8 @@ these checks in the deployment procedure below.
   storage. Run PostgreSQL cleanup only on a restored copy.
 - Keep the Google client, callback, secrets and instance sign-in policy.
   Stop the old server before starting its replacement. Scena applies
-  migration 009 at startup on authenticated SQLite hosts and on PostgreSQL.
-  PostgreSQL advances from schema 8 to 9. Skip bootstrap and `scena hosted migrate`.
+  migration 010 at startup on authenticated SQLite hosts and on PostgreSQL.
+  PostgreSQL advances from schema 8 to 10. Skip bootstrap and `scena hosted migrate`.
   If migration fails, inspect the startup log. Never downgrade in place.
 - Compare a member and a nonmember before and after the upgrade. Check roles,
   shared reviews, canvases and direct grants. Existing memberships count as
