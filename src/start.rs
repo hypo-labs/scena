@@ -4,7 +4,7 @@ use crate::{
     hosted_cli,
     hosted_setup::{
         self,
-        wizard::{choose, text},
+        wizard::{choose, choose_with_details, text},
     },
     remote::Remote,
     tailnet,
@@ -237,7 +237,8 @@ impl Start {
             selected_node = Some(node);
         }
         if let Some(url) = &remote {
-            let secure = destination::validate_origin(url)?.scheme() == "https";
+            let parsed = destination::validate_origin(url)?;
+            let secure = parsed.scheme() == "https";
             if interactive {
                 let mut choices = vec![
                     (
@@ -254,22 +255,25 @@ impl Start {
                     choices.push(("Existing private HTTPS server without sign-in",
                         "Only for a trusted legacy server. Everyone who can connect has full access."));
                 }
-                let prompt = match self.organization {
-                    Some(id) => format!("Publish to {url} in organization {id}?"),
-                    None => format!("Publish to {url}?"),
-                };
-                let login = match choose(&prompt, &choices)? {
-                    Some(0) => secure,
-                    Some(2) => {
-                        ensure!(
-                            hosted_cli::read_credential(profile, url)?.is_none()
-                                && std::env::var_os("SCENA_AUTOMATION_TOKEN_FILE").is_none(),
-                            "this server has a saved credential. Use the sign-in option"
-                        );
-                        false
-                    }
-                    _ => return Ok(None),
-                };
+                let origin = parsed.origin().ascii_serialization();
+                let organization_id = self.organization.map(|id| id.to_string());
+                let mut details = vec![origin.as_str()];
+                if let Some(id) = &organization_id {
+                    details.extend(["Organization", id.as_str()]);
+                }
+                let login =
+                    match choose_with_details("Publish to this server?", &details, &choices)? {
+                        Some(0) => secure,
+                        Some(2) => {
+                            ensure!(
+                                hosted_cli::read_credential(profile, url)?.is_none()
+                                    && std::env::var_os("SCENA_AUTOMATION_TOKEN_FILE").is_none(),
+                                "this server has a saved credential. Use the sign-in option"
+                            );
+                            false
+                        }
+                        _ => return Ok(None),
+                    };
                 if login {
                     let auth = hosted_cli::AuthRemote::new(url)?;
                     if !auth.signed_in(profile).await? {

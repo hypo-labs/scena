@@ -44,6 +44,7 @@ pub(super) fn run(args: Setup) -> Result<Option<Bundle>> {
     terminal_loop(
         Wizard::new(args)?,
         Wizard::draw,
+        large_enough,
         |wizard, event| match event {
             Event::Key(key) => wizard.key(key),
             Event::Paste(value) => {
@@ -56,15 +57,21 @@ pub(super) fn run(args: Setup) -> Result<Option<Bundle>> {
 }
 
 pub(crate) fn choose(title: &str, choices: &[(&str, &str)]) -> Result<Option<usize>> {
+    choose_with_details(title, &[], choices)
+}
+
+pub(crate) fn choose_with_details(
+    title: &str,
+    details: &[&str],
+    choices: &[(&str, &str)],
+) -> Result<Option<usize>> {
     ensure!(!choices.is_empty(), "setup needs at least one choice");
     terminal_loop(
         0,
         |selected, frame| {
-            let [heading, content, footer] = screen(frame.area());
-            draw_heading(frame, heading, title.to_owned());
-            draw_choices(frame, content, choices, *selected);
-            draw_footer(frame, footer, "↑↓ Choose · Enter Select");
+            draw_prompt(frame, title, details, choices, *selected);
         },
+        |area| details_fit(area, details),
         |selected, event| {
             let Event::Key(key) = event else { return None };
             if key.code == KeyCode::Enter && key.kind == KeyEventKind::Press {
@@ -88,6 +95,7 @@ pub(crate) fn text(title: &str, hint: &str, default: &str) -> Result<Option<Stri
             editor.draw(frame, input, "Value");
             draw_footer(frame, footer, "Enter Select · Ctrl+U Clear");
         },
+        large_enough,
         |editor, event| {
             match event {
                 Event::Key(key)
@@ -107,6 +115,7 @@ pub(crate) fn text(title: &str, hint: &str, default: &str) -> Result<Option<Stri
 fn terminal_loop<S, T>(
     mut state: S,
     draw: impl Fn(&S, &mut Frame),
+    fits: impl Fn(Rect) -> bool,
     handle: impl Fn(&mut S, Event) -> Option<T>,
 ) -> Result<Option<T>> {
     enable_raw_mode().context("opening interactive terminal")?;
@@ -115,7 +124,7 @@ fn terminal_loop<S, T>(
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stderr()))?;
     loop {
         let completed = terminal.draw(|frame| {
-            if large_enough(frame.area()) {
+            if fits(frame.area()) {
                 draw(&state, frame);
             } else {
                 frame.render_widget(
@@ -134,7 +143,7 @@ fn terminal_loop<S, T>(
                 continue;
             }
         }
-        if large_enough(completed.area)
+        if fits(completed.area)
             && let Some(result) = handle(&mut state, event)
         {
             return Ok(Some(result));
@@ -144,6 +153,36 @@ fn terminal_loop<S, T>(
 
 fn large_enough(area: Rect) -> bool {
     area.width >= MIN_WIDTH && area.height >= MIN_HEIGHT
+}
+
+fn draw_prompt(
+    frame: &mut Frame,
+    title: &str,
+    details: &[&str],
+    choices: &[(&str, &str)],
+    selected: usize,
+) {
+    let [heading, content, footer] = screen(frame.area());
+    draw_heading(frame, heading, title.to_owned());
+    let [context, options] =
+        Layout::vertical([Constraint::Length(details.len() as u16), Constraint::Min(0)])
+            .areas(content);
+    let lines: Vec<_> = details.iter().copied().map(Line::raw).collect();
+    frame.render_widget(Paragraph::new(lines), context);
+    draw_choices(frame, options, choices, selected);
+    draw_footer(frame, footer, "↑↓ Choose · Enter Select");
+}
+
+// Publication details are part of consent. Never accept Enter on a clipped origin or UUID.
+fn details_fit(area: Rect, details: &[&str]) -> bool {
+    if !large_enough(area) {
+        return false;
+    }
+    let [_, content, _] = screen(area);
+    details.len() + 6 <= usize::from(content.height)
+        && details
+            .iter()
+            .all(|line| Line::raw(*line).width() <= usize::from(content.width))
 }
 
 fn screen(area: Rect) -> [Rect; 3] {
@@ -1037,6 +1076,52 @@ impl Editor {
 mod tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn publication_requires_full_origin_and_organization() {
+        let details = [
+            "https://reviews.example.org",
+            "Organization",
+            "11111111-2222-3333-4444-555555555555",
+        ];
+        for width in [MIN_WIDTH, 80] {
+            let area = Rect::new(0, 0, width, MIN_HEIGHT);
+            assert!(details_fit(area, &details));
+            let mut terminal =
+                Terminal::new(ratatui::backend::TestBackend::new(width, MIN_HEIGHT)).unwrap();
+            terminal
+                .draw(|frame| {
+                    draw_prompt(
+                        frame,
+                        "Publish to this server?",
+                        &details,
+                        &[
+                            (
+                                "Sign in and publish",
+                                "This sends the HTML to the server and stores it there.",
+                            ),
+                            ("Cancel", "Leave the server unchanged."),
+                        ],
+                        0,
+                    )
+                })
+                .unwrap();
+            let displayed: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            for text in details.into_iter().chain(["Sign in and publish", "Cancel"]) {
+                assert!(displayed.contains(text), "{displayed}");
+            }
+            let long_origin = format!("https://{}.example.org", "a".repeat(width as usize));
+            assert!(!details_fit(area, &[&long_origin]));
+        }
+        assert!(!details_fit(Rect::new(0, 0, 37, 16), &details));
+        assert!(!details_fit(Rect::new(0, 0, 80, 15), &details));
+    }
 
     #[derive(Parser)]
     struct Cli {
