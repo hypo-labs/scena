@@ -94,7 +94,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const { review: currentReview, connection, refresh, reportUnavailable, write, writeSubmission } = state
   const [historyRevision, setHistoryRevision] = useState<string>()
   const [transferOpen, setTransferOpen] = useState(false)
-  const selectedRevision = historyRevision ?? currentReview?.latest_published_revision
+  const defaultRevision = currentReview?.latest_published_revision ?? currentReview?.revision
+  const selectedRevision = historyRevision ?? defaultRevision
   const historical = !embedded && selectedRevision !== currentReview?.revision
     ? currentReview?.history?.find(entry => entry.revision === selectedRevision)
     : undefined
@@ -868,11 +869,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       <section aria-label="Artifact canvas"
         className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field"
         style={transferOpen && phone ? { gridArea: '2 / 1' } : undefined}>
-        {!embedded && (currentReview?.history?.length ?? 0) > 1 && <div data-ui className="flex shrink-0 flex-wrap items-center gap-2 border-0 border-b border-solid border-border bg-panel px-3 py-2 text-xs text-muted">
+        {!embedded && (transferOpen || hosted || currentReview?.transfer_read_only || historical) &&
+          (currentReview?.history?.length ?? 0) > 1 && <div data-ui className="flex shrink-0 flex-wrap items-center gap-2 border-0 border-b border-solid border-border bg-panel px-3 py-2 text-xs text-muted">
           <select aria-label="Preview revision" className="review-field min-h-9 rounded-control px-2 text-sm text-ink"
             value={historical?.revision ?? currentReview?.revision} onChange={event => {
               closeDrawer()
-              setHistoryRevision(event.target.value)
+              setHistoryRevision(event.target.value === defaultRevision ? undefined : event.target.value)
             }}>
             {currentReview?.history?.map((entry, index) => <option key={entry.revision} value={entry.revision}>Revision {index + 1}{entry.revision === currentReview.latest_published_revision ? ' · Published copy' : entry.revision === currentReview.revision ? currentReview.transfer_read_only ? ' · Transferred' : ' · Current' : ''}</option>)}
           </select>

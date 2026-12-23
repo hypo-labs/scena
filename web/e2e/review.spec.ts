@@ -164,6 +164,40 @@ test('requires reader consent for approved API requests and resets it on revisio
   }
 })
 
+test('keeps local history controls within the transfer workflow and returns to the live preview', async ({ page }) => {
+  const review = openReview('<p>First revision</p>')
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const preview = page.frameLocator('iframe[title="Artifact preview"]').locator('p')
+    const selector = page.getByRole('combobox', { name: 'Preview revision' })
+    const frame = page.locator('iframe[title="Artifact preview"]')
+    const bounds = await frame.boundingBox()
+    await expect(preview).toHaveText('First revision')
+    writeFileSync(review.source, '<p>Second revision</p>')
+    await expect(preview).toHaveText('Second revision')
+    await expect(selector).toHaveCount(0)
+    expect(await frame.boundingBox()).toEqual(bounds)
+
+    await page.getByRole('button', { name: 'Preview options' }).click()
+    await page.getByRole('menuitem', { name: 'Transfer review' }).click()
+    await expect(selector).toBeVisible()
+    await selector.selectOption({ label: 'Revision 1' })
+    await expect(preview).toHaveText('First revision')
+    await page.getByRole('button', { name: 'Close transfer panel' }).click()
+    await expect(selector).toBeVisible()
+    await selector.selectOption({ label: 'Revision 2 · Current' })
+    await expect(preview).toHaveText('Second revision')
+    await expect(selector).toHaveCount(0)
+
+    writeFileSync(review.source, '<p>Third revision</p>')
+    await expect(preview).toHaveText('Third revision')
+    expect(await frame.boundingBox()).toEqual(bounds)
+  } finally {
+    review.dispose()
+  }
+})
+
 test('remembers a connection only when requested and clears it across tabs and reissued grants', async ({ page, context }) => {
   const review = openReview(apiHtml + '<input id="draft" aria-label="Draft">')
   await context.route('https://api.example.org/**', route => route.fulfill({ body: 'live', headers: { 'Access-Control-Allow-Origin': '*' } }))
