@@ -34,6 +34,10 @@ pub enum SidebarEvent {
     Home,
     Hide,
     Zen,
+    /// Sign in to the instance that is listed, here in the app.
+    SignIn(url::Url),
+    /// Sign out of it: the agent's credential and the pages' session.
+    SignOut(url::Url),
 }
 
 pub struct Sidebar {
@@ -298,13 +302,59 @@ impl Sidebar {
                 })
                 .into_any_element()
         };
+        // Who this Mac is on the instance, with the way out beside the name.
+        let library = self.library.read(cx);
+        let account = match (&library.place, &library.who) {
+            (Place::Host(origin), Some(name)) => {
+                let origin = origin.clone();
+                Some(
+                    div()
+                        .id("account")
+                        .group("account")
+                        .h(px(26.))
+                        .pl(px(8.))
+                        .pr(px(2.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .text_color(m.muted)
+                        .child(div().size(px(6.)).flex_none().rounded_full().bg(m.rust))
+                        .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+                        .child(
+                            div()
+                                .invisible()
+                                .group_hover("account", |out| out.visible())
+                                .child(
+                                    Button::new("sign-out")
+                                        .ghost()
+                                        .xsmall()
+                                        .label("Sign out")
+                                        .tooltip(
+                                            "Sign out of this instance, here and for the agent",
+                                        )
+                                        .on_click(cx.listener(move |_, _, _, cx| {
+                                            cx.emit(SidebarEvent::SignOut(origin.clone()));
+                                        })),
+                                ),
+                        ),
+                )
+            }
+            _ => None,
+        };
         div()
             .mt(px(10.))
             .flex()
-            .items_center()
-            .justify_between()
-            .child(div().min_w_0().child(chooser))
-            .child(home)
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().min_w_0().child(chooser))
+                    .child(home),
+            )
+            .children(account)
             .into_any_element()
     }
 
@@ -329,11 +379,17 @@ impl Sidebar {
             State::Loading => ("Reading Scena…".to_string(), None),
             State::Failed(why) => (why.clone(), Some(again("again", "Try again", false))),
             State::SignIn(origin) => {
-                let (origin, preferences) = (origin.clone(), self.preferences.clone());
-                let says = format!("Sign in to {} to see its canvases.", self.place_name(cx));
-                let button = word_button("sign-in", "Sign in", true, move |_, _, cx: &mut App| {
-                    preferences.update(cx, |this, cx| this.sign_in(origin.clone(), cx));
-                });
+                let origin = origin.clone();
+                let says = format!(
+                    "Sign in to {} to see its canvases and artifacts.",
+                    self.place_name(cx)
+                );
+                let button = word_button(
+                    "sign-in",
+                    "Sign in",
+                    true,
+                    cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::SignIn(origin.clone()))),
+                );
                 (says, Some(button))
             }
         };

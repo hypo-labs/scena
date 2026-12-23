@@ -24,6 +24,8 @@ pub struct Library {
     pub place: Place,
     pub items: Vec<Item>,
     pub state: State,
+    /// Who this Mac is signed in as on the instance that is listed.
+    pub who: Option<String>,
     reading: Option<Task<()>>,
 }
 
@@ -34,6 +36,7 @@ impl Library {
             place,
             items: vec![],
             state: State::Loading,
+            who: None,
             reading: None,
         };
         // Tests say themselves what there is.
@@ -68,6 +71,7 @@ impl Library {
         if self.place != place {
             self.place = place;
             self.items.clear();
+            self.who = None;
             self.state = State::Loading;
             self.refresh(cx);
             cx.notify();
@@ -81,28 +85,33 @@ impl Library {
         self.reading = Some(cx.spawn(async move |this, cx| {
             let asked = place.clone();
             let read = work(async move {
-                let list = cli.list(&asked).await;
-                let out = match (&list, &asked) {
-                    // Scena says who is signed in without failing, so nobody is an answer.
-                    (Err(_), Place::Host(origin)) => matches!(cli.who(origin).await, Ok(None)),
-                    _ => false,
+                // Scena says who is signed in without failing, so nobody is an answer. Only
+                // an instance that signs people in is asked.
+                let known = async {
+                    match &asked {
+                        Place::Host(origin) if origin.scheme() == "https" => {
+                            cli.who(origin).await.ok()
+                        }
+                        _ => None,
+                    }
                 };
-                Ok((list, out))
+                Ok(tokio::join!(cli.list(&asked), known))
             })
             .await;
             let _ = this.update(cx, |this, cx| {
-                let (items, state) = match (read, &place) {
-                    (Ok((Ok(items), _)), _) => (items, State::Ready),
-                    (Ok((Err(_), true)), Place::Host(origin)) => {
-                        (vec![], State::SignIn(origin.clone()))
+                let (items, state, who) = match (read, &place) {
+                    (Ok((_, Some(None))), Place::Host(origin)) => {
+                        (vec![], State::SignIn(origin.clone()), None)
                     }
+                    (Ok((Ok(items), who)), _) => (items, State::Ready, who.flatten()),
                     (Ok((Err(error), _)) | Err(error), _) => (
                         std::mem::take(&mut this.items),
                         State::Failed(format!("{error:#}")),
+                        None,
                     ),
                 };
-                if this.items != items || this.state != state {
-                    (this.items, this.state) = (items, state);
+                if this.items != items || this.state != state || this.who != who {
+                    (this.items, this.state, this.who) = (items, state, who);
                     cx.notify();
                 }
             });

@@ -22,15 +22,16 @@ use objc2_app_kit::{
     NSOpenPanel, NSView, NSWindowButton, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSDictionary, NSError, NSNumber, NSObject, NSObjectNSKeyValueCoding as _,
-    NSObjectProtocol, NSRect, NSString, NSURL, NSURLRequest, NSURLResponse,
+    NSArray, NSDictionary, NSError, NSHTTPCookie, NSNumber, NSObject,
+    NSObjectNSKeyValueCoding as _, NSObjectProtocol, NSRect, NSString, NSURL, NSURLRequest,
+    NSURLResponse,
 };
 use objc2_web_kit::{
     WKContentWorld, WKDownload, WKDownloadDelegate, WKFrameInfo, WKNavigation, WKNavigationAction,
     WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationType, WKOpenPanelParameters,
     WKScriptMessage, WKScriptMessageHandler, WKSnapshotConfiguration, WKUIDelegate,
     WKUserContentController, WKUserScript, WKUserScriptInjectionTime, WKWebView,
-    WKWebViewConfiguration, WKWindowFeatures,
+    WKWebViewConfiguration, WKWebsiteDataStore, WKWindowFeatures,
 };
 use raw_window_handle::RawWindowHandle;
 use url::Url;
@@ -280,6 +281,27 @@ fn leaves(here: Option<&Url>, to: &Url, link: bool) -> bool {
         "about" | "blob" => false,
         _ => true,
     }
+}
+
+/// Forgets the session the pages of this app have on `host`: the cookies that host set for
+/// itself. Those of the provider that signed the person in stay, so the next sign-in is short.
+pub fn forget(host: &str) -> Result<()> {
+    let mtm = MainThreadMarker::new().context("pages are forgotten on the main thread")?;
+    let host = host.to_string();
+    // SAFETY: plain calls on the main thread, where WebKit also runs the block.
+    unsafe {
+        let store = WKWebsiteDataStore::defaultDataStore(mtm).httpCookieStore();
+        let held = store.clone();
+        let each = RcBlock::new(move |cookies: NonNull<NSArray<NSHTTPCookie>>| {
+            for cookie in cookies.as_ref().iter() {
+                if cookie.domain().to_string().trim_start_matches('.') == host {
+                    held.deleteCookie_completionHandler(&cookie, None);
+                }
+            }
+        });
+        store.getAllCookies(&each);
+    }
+    Ok(())
 }
 
 /// A name nothing in `folder` has, without any path in it.
