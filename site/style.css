@@ -104,7 +104,7 @@ header div > a:first-child {
   display: inline-flex;
   background: var(--action);
   color: var(--on-action);
-  border-radius: 100px;
+  border-radius: var(--radius-control);
   gap: 11px;
   padding: 0 24px;
   height: 52px;
@@ -220,7 +220,7 @@ p {
   margin: 0 auto 76px;
   width: min(80%, 1080px);
   background: var(--surface);
-  border-radius: 19px;
+  border-radius: var(--radius-surface);
   box-shadow:
     0 26px 55px -17px #50291540,
     0 4px 12px #50291518;
@@ -365,7 +365,7 @@ p {
   background: var(--surface);
   color: var(--ink);
   padding: 19px;
-  border-radius: 14px;
+  border-radius: var(--radius-surface);
   box-shadow: 0 12px 38px #23180c36;
   font-size: 15px;
   line-height: 1.45;
@@ -647,7 +647,7 @@ footer a:hover {
   background: var(--paper);
   color: var(--ink);
   padding: 24px;
-  border-radius: 15px;
+  border-radius: var(--radius-surface);
   max-width: 340px;
   line-height: 1.5;
 }
@@ -719,7 +719,7 @@ hr {
   min-width: 0;
   background: #261a16;
   color: #fff6e7;
-  border-radius: 16px;
+  border-radius: var(--radius-surface);
   box-shadow: 0 24px 48px -18px #48291f54, 0 4px 9px #48291f12;
 }
 #self-host .terminal {
@@ -727,7 +727,7 @@ hr {
 }
 .terminal .bar {
   background: #382822;
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--radius-surface) var(--radius-surface) 0 0;
   padding: 0 12px 0 21px;
   height: 50px;
   position: relative;
@@ -737,7 +737,7 @@ hr {
   font: 13px Plex, monospace;
 }
 .terminal button {
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   justify-content: center;
 }
 .sound {
@@ -845,7 +845,7 @@ hr {
   font-size: 14px;
   padding: 16px var(--gutter);
   color: var(--peach);
-  border-radius: 0 0 16px 16px;
+  border-radius: 0 0 var(--radius-surface) var(--radius-surface);
 }
 .terminal summary::after {
   right: var(--gutter);
@@ -1271,7 +1271,7 @@ main {
   background: #2c211b;
   color: #fff3e5;
   padding: 20px;
-  border-radius: 14px;
+  border-radius: var(--radius-surface);
   font-size: 15px;
   max-width: 90%;
 }
