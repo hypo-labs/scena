@@ -30,6 +30,9 @@ pub(crate) struct Summary {
     updated_at: String,
     #[sqlx(skip)]
     pub(crate) can_delete: bool,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) organization: Option<CatalogOrganization>,
 }
 
 #[derive(Serialize)]
@@ -727,8 +730,9 @@ pub(crate) async fn list(
 ) -> Result<Vec<Summary>> {
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
-        let mut summaries: Vec<Summary> = sqlx::query_as(
-            "SELECT b.id,title,version,created_at,updated_at FROM boards b
+        let rows = sqlx::query(
+            "SELECT b.id,title,version,created_at,updated_at,o.id AS organization_id,o.name AS organization_name
+             FROM boards b LEFT JOIN hosted_organizations o ON o.id=b.org_id
              WHERE EXISTS(SELECT 1 FROM board_account_grants g WHERE g.board_id=b.id AND g.user_id=$1) ORDER BY updated_at DESC, b.id",
         )
         .bind(&principal.user_id)
@@ -741,10 +745,19 @@ pub(crate) async fn list(
                 .await?
                 .into_iter()
                 .collect();
-        for summary in &mut summaries {
-            summary.can_delete = managed.contains(&summary.id);
-        }
-        Ok(summaries)
+        rows.iter()
+            .map(|row| {
+                let mut summary = Summary::from_row(row)?;
+                summary.can_delete = managed.contains(&summary.id);
+                if let Some(id) = row.try_get("organization_id")? {
+                    summary.organization = Some(CatalogOrganization {
+                        id,
+                        name: row.try_get("organization_name")?,
+                    });
+                }
+                Ok(summary)
+            })
+            .collect()
     } else {
         let mut summaries: Vec<Summary> = sqlx::query_as(
             "SELECT id,title,version,created_at,updated_at FROM boards ORDER BY updated_at DESC,id",

@@ -14,6 +14,8 @@ leaves the list of accessible items intact.
 
 Filter by type, search by title, change the sort order, or switch to the compact list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
 
+On an authenticated server, use **All organizations** to narrow Artifacts and Reviews to one organization. The filter includes shared resources you can access from other organizations. Choose **All organizations** again to see the full catalog. Use **Create in** in the header to select the destination for imports and new canvases.
+
 Choose **Import HTML**. Select one HTML file or drop it in the dashed area. Check the filename and select **Import** to save a copy. Open the **…** menu and
 choose **Rename** to change a title without changing the original file.
 On an authenticated server, renaming requires management access.
