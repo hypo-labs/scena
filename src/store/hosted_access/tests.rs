@@ -116,22 +116,29 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
         create_org(&mut tx, &f.owner, " Another ", "owner", true).await,
         Err(StoreError::Invalid)
     ));
-    assert!(matches!(
-        publish(
-            &f.store,
-            &mut tx,
-            &f.owner,
-            f.store
-                .prepare_revision(doc("choose"), None, None)
-                .await
-                .unwrap(),
-            None,
-            None,
-            None
-        )
-        .await,
-        Err(StoreError::Invalid)
-    ));
+    let error = publish(
+        &f.store,
+        &mut tx,
+        &f.owner,
+        f.store
+            .prepare_revision(doc("choose"), None, None)
+            .await
+            .unwrap(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(error, StoreError::OrganizationRequired));
+    let response = axum::response::IntoResponse::into_response(error);
+    assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+    let body = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    let body = std::str::from_utf8(&body).unwrap();
+    assert!(body.contains("--organization"));
+    assert!(body.contains("scena org list"));
     publish(
         &f.store,
         &mut tx,

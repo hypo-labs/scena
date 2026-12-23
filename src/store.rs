@@ -50,6 +50,7 @@ pub enum StoreError {
     ThreadChanged,
     Conflict,
     SharePermission,
+    OrganizationRequired,
     Invalid,
     Artifact,
     Storage(sqlx::Error),
@@ -69,6 +70,9 @@ impl fmt::Display for StoreError {
                 f.write_str("manage access to each included artifact before sharing this canvas")
             }
             Self::Conflict => f.write_str("attempt already accepted with different content"),
+            Self::OrganizationRequired => f.write_str(
+                "Multiple organization memberships. Specify --organization with an ID from `scena org list`.",
+            ),
             Self::Invalid => f.write_str("invalid thread content"),
             Self::Artifact => f.write_str("artifact storage unavailable or invalid"),
             Self::Storage(err) => write!(f, "database error: {err}"),
@@ -109,7 +113,7 @@ impl IntoResponse for StoreError {
             }
             Self::Stale | Self::LifecycleChanged | Self::ThreadChanged => StatusCode::CONFLICT,
             Self::Conflict | Self::SharePermission => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Invalid => StatusCode::BAD_REQUEST,
+            Self::Invalid | Self::OrganizationRequired => StatusCode::BAD_REQUEST,
             Self::Artifact | Self::Storage(_) | Self::Data(_) => {
                 return StatusCode::INTERNAL_SERVER_ERROR.into_response();
             }

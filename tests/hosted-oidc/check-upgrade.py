@@ -90,14 +90,22 @@ def request(origin, path, method="GET"):
         return json.load(response)
 
 
-def stored_snapshot(directory):
+def stored_snapshot(directory, original=None):
     database = directory / "reviews.sqlite3"
     tables = ["registrations", "revisions", "threads", "replies"]
+    snapshot = {}
     with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as connection:
-        return {
-            table: connection.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
-            for table in tables
-        }
+        for table in tables:
+            available = tuple(
+                row[1] for row in connection.execute(f"PRAGMA table_info({table})")
+            )
+            columns = available if original is None else original[table]["columns"]
+            missing = set(columns) - set(available)
+            assert not missing, f"Missing columns in {table}: {sorted(missing)}"
+            projection = ", ".join('"' + column.replace('"', '""') + '"' for column in columns)
+            rows = connection.execute(f"SELECT {projection} FROM {table} ORDER BY rowid").fetchall()
+            snapshot[table] = {"columns": columns, "rows": rows}
+    return snapshot
 
 
 def main():
@@ -145,14 +153,14 @@ def main():
         lifecycle = f"{review_path}/threads/{thread}/resolve"
         request(origin, lifecycle, method="POST")
         before = stored_snapshot(data)
-    assert len(before["revisions"]) == 2 and len(before["replies"]) == 1
+    assert len(before["revisions"]["rows"]) == 2 and len(before["replies"]["rows"]) == 1
 
     command(
         [current, "hosted", "migrate", "--data-dir", data, "--organization", "Migration QA",
          "--backup", backup],
         environment,
     )
-    assert stored_snapshot(data) == before
+    assert stored_snapshot(data, before) == before
     with sqlite3.connect(data / "reviews.sqlite3") as connection:
         assert connection.execute("SELECT mode FROM storage_mode").fetchone() == ("authenticated",)
         assert connection.execute("SELECT COUNT(*) FROM hosted_migrated_artifacts").fetchone() == (1,)
@@ -167,7 +175,7 @@ def main():
         assert old.returncode != 0 and "authenticated" in output
 
     command([current, "hosted", "restore", "--data-dir", rollback, "--backup", backup], environment)
-    assert stored_snapshot(rollback) == before
+    assert stored_snapshot(rollback, before) == before
     with trusted(previous, rollback, environment) as origin:
         restored = request(origin, review_path)
         assert restored["revision"] == latest["revision"]
