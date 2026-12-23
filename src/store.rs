@@ -242,10 +242,16 @@ pub enum Target {
         path: Vec<u16>,
         #[serde(
             default,
-            deserialize_with = "deserialize_range_context",
+            deserialize_with = "deserialize_present",
             skip_serializing_if = "Option::is_none"
         )]
         context: Option<RangeContext>,
+        #[serde(
+            default,
+            deserialize_with = "deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        structure: Option<String>,
         #[serde(flatten)]
         evidence: Evidence,
     },
@@ -265,13 +271,12 @@ pub struct RangeContext {
     after: String,
 }
 
-fn deserialize_range_context<'de, D>(
-    deserializer: D,
-) -> std::result::Result<Option<RangeContext>, D::Error>
+fn deserialize_present<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
 {
-    RangeContext::deserialize(deserializer).map(Some)
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -317,6 +322,7 @@ impl Target {
                 tag,
                 path,
                 context,
+                structure,
                 evidence,
             } if (1..=64).contains(&tag.len())
                 && tag.as_bytes()[0].is_ascii_alphabetic()
@@ -324,6 +330,14 @@ impl Target {
                 && (1..=32).contains(&path.len())
                 && !path.contains(&0)
                 && (*kind != RenderedKind::Range || !evidence.quote.trim().is_empty())
+                && structure.as_ref().is_none_or(|key| {
+                    *kind == RenderedKind::Element
+                        && evidence.incomplete
+                        && key.len() == 16
+                        && key
+                            .bytes()
+                            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+                })
                 && context.as_ref().is_none_or(|context| {
                     *kind == RenderedKind::Range
                         && (!context.before.is_empty() || !context.after.is_empty())
@@ -1759,6 +1773,19 @@ mod tests {
             let mut bad = element.clone();
             bad[key] = field;
             assert!(!valid(bad), "{key}");
+        }
+        let mut structured = element.clone();
+        structured["structure"] = json!("0123456789abcdef");
+        assert!(!valid(structured.clone()));
+        structured["incomplete"] = json!(true);
+        assert!(valid(structured.clone()));
+        structured["kind"] = json!("range");
+        structured["quote"] = json!("Some text");
+        assert!(!valid(structured.clone()));
+        structured["kind"] = json!("element");
+        for key in [json!(null), json!("0123456789abcdeg"), json!("abc")] {
+            structured["structure"] = key;
+            assert!(!valid(structured.clone()));
         }
         let mut range = element;
         range["kind"] = json!("range");

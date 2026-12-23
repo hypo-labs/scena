@@ -1244,6 +1244,36 @@
     }
     return { kind, tag: el.localName, path }
   }
+  // Keep unsupported paint out of automatic text capture. Fingerprint only
+  // structural tokens, never content, URLs, form values or accessible names.
+  // This is corroboration for an exact path in one revision, not an anchor ID.
+  function structureKey(el, budget) {
+    const tokens = []
+    for (let node = el; node; node = node.parentElement) {
+      if (!(node instanceof Element)) return null
+      const attrs = ['id', 'class', 'role'].map(name => Element.prototype.getAttribute.call(node, name))
+      if (tokens.length >= 32 || node.localName.length > 64 || attrs.some(value => value?.length > 256)) return null
+      tokens.push([node.localName, ...attrs])
+    }
+    const value = JSON.stringify(tokens)
+    if (value.length > 4096 || (budget.remaining -= value.length) < 0) return null
+    // FNV-1a over UTF-16 code units. This is a compact comparison key.
+    let hash = 14695981039346656037n
+    for (let i = 0; i < value.length; i++)
+      hash = BigInt.asUintN(64, (hash ^ BigInt(value.charCodeAt(i))) * 1099511628211n)
+    return hash.toString(16).padStart(16, '0')
+  }
+  function uniqueStructure(el) {
+    if (uncertainComposition || el.closest(privateContent + ',[inert]')) return null
+    const budget = { remaining: 1048576 }
+    const key = structureKey(el, budget)
+    const candidates = document.getElementsByTagName(el.localName)
+    if (!key || candidates.length > 4096) return null
+    for (const other of candidates) {
+      if (other !== el && (structureKey(other, budget) === key || budget.remaining < 0)) return null
+    }
+    return key
+  }
   function evidence(el, details = {}, prepared = prepareCapture()) {
     const id = el.hasAttribute('data-scena-anchor') && anchorId(el)
     const identity = id && Array.from(id).length <= 256 ? { anchor: id } : locator(el, 'element')
@@ -1461,7 +1491,7 @@
   }
   // Search the DOM without exporting unverified text. Keep hidden runs in
   // the index so a duplicate in another runtime state cannot prove uniqueness.
-  function explicitPassageIndex(el) {
+  function explicitPassageIndex(el, budget = { remaining: 16384 }) {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode: node => node.nodeType === Node.ELEMENT_NODE && node.matches('script,style,noscript,template')
         ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
@@ -1475,12 +1505,12 @@
       points.push(point)
     }
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (++visited > 2048) return null
+      if (++visited > 2048 || --budget.remaining < 0) return null
       if (node.nodeType === Node.ELEMENT_NODE) {
         if (node.nodeName === 'BR') append(' ')
         continue
       }
-      if ((chars += node.length) > 8192) return null
+      if ((chars += node.length) > 8192 || (budget.remaining -= node.length) < 0) return null
       let block = node.parentElement
       while (block !== el && ['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement
       if (lastBlock && lastBlock !== block) append(' ')
@@ -1561,6 +1591,11 @@
         ('incomplete' in t && t.incomplete !== true)) return false
     let count = Object.keys(t).length - Number(t.incomplete === true)
     if ('anchor' in t) return count === 6 && bounded(t.anchor, 256) && t.anchor.length > 0
+    if ('structure' in t) {
+      if (t.kind !== 'element' || !t.incomplete ||
+          typeof t.structure !== 'string' || !/^[0-9a-f]{16}$/.test(t.structure)) return false
+      count--
+    }
     if ('context' in t) {
       const c = t.context
       if (t.kind !== 'range' || !c || Object.keys(c).length !== 2 ||
@@ -1703,10 +1738,36 @@
     }
     return plans
   }
+  // Without generated content, captured characters must occur in DOM order.
+  // Exclude definite mismatches before spending the projection and paint
+  // budgets. Never use unverified DOM text to confirm a match.
+  function canContainQuote(el, quote, budget) {
+    if (!quote) return true
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+    let offset = 0
+    for (let node = el; node; node = walker.nextNode()) {
+      if (--budget.nodes < 0) return true
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        for (const side of ['::before', '::after']) {
+          if (!['none', 'normal'].includes(getComputedStyle(node, side).content)) return true
+        }
+        continue
+      }
+      if ((budget.chars -= node.length) < 0) return true
+      const text = node.data
+      for (let i = 0; i < text.length; i++) {
+        if (text[i] === quote[offset] && ++offset === quote.length) return true
+      }
+    }
+    return false
+  }
   function resolveRendered(target) {
     const atPath = located(target.path)
     const candidates = document.getElementsByTagName(target.tag)
-    if (candidates.length > 128) return ambiguous
+    if (candidates.length > 4096) return ambiguous
+    const quote = target.quote.replace(/\s/gu, '')
+    const scan = { nodes: 16384, chars: 1048576 }
+    let plausible = 0
     const matches = []
     const budget = { remaining: 24 }
     let hidden = false, uncertain = false
@@ -1715,6 +1776,8 @@
     paintBoxes(shared)
     for (const el of candidates) {
       if (el.closest(privateContent) && target.kind === 'range') continue
+      if (el !== atPath && !canContainQuote(el, quote, scan)) continue
+      if (++plausible > 128) return ambiguous
       const plans = projections(el, target.kind, budget)
       if (!plans) { uncertain = true; continue }
       let visible = false
@@ -1769,10 +1832,11 @@
     if (!quote || (target.truncated && Array.from(target.quote).length === 2000)) return ambiguous
     const atPath = located(target.path)
     const candidates = document.getElementsByTagName(target.tag)
-    if (candidates.length > 128) return ambiguous
+    if (candidates.length > 4096) return ambiguous
     const matches = []
+    const scan = { remaining: 1048576 }
     for (const el of candidates) {
-      const index = explicitPassageIndex(el)
+      const index = explicitPassageIndex(el, scan)
       if (!index) return ambiguous
       let occurrences = 0
       for (let offset = index.text.indexOf(quote); offset >= 0; offset = index.text.indexOf(quote, offset + 1)) {
@@ -1844,6 +1908,48 @@
     if (attached && !uncertain && !hidden) return attached
     return !uncertain && hidden ? { status: 'hidden' } : ambiguous
   }
+  // For repeated layouts, a short single text node can distinguish peers.
+  // Count hidden duplicates too. Only export a unique label after applying
+  // the automatic context check, including its font restrictions.
+  function plainLabel(el) {
+    const node = el.firstChild
+    return el.childNodes.length === 1 && node.nodeType === Node.TEXT_NODE && node.length <= 256
+      ? normalizeQuote(node.data) : ''
+  }
+  function verifiedLabel(el, projection) {
+    const label = plainLabel(el)
+    const peers = document.getElementsByTagName(el.localName)
+    if (!label || peers.length > 4096) return ''
+    for (const peer of peers) {
+      if (peer !== el && plainLabel(peer) === label) return ''
+    }
+    const scene = explicitSelectionScene()
+    if (!scene?.selectionStyles) return ''
+    const range = document.createRange()
+    range.selectNodeContents(el.firstChild)
+    return verifyExplicitRange(range, range.toString(), { ...scene, projection }, false, true) ? label : ''
+  }
+  function resolveIncompleteElement(target, sameRevision) {
+    if (!sameRevision) return ambiguous
+    const el = located(target.path)
+    if (el?.localName !== target.tag) return ambiguous
+    if (target.structure) {
+      if (uniqueStructure(el) !== target.structure) return ambiguous
+    } else if (!target.quote || target.truncated || target.before || target.after) return ambiguous
+    const plans = projections(el, 'element', { remaining: 24 })
+    if (!plans) return ambiguous
+    for (const projection of [undefined, ...plans]) {
+      if (!isVisible(el, false, projection)) continue
+      if (!target.structure) {
+        if (verifiedLabel(el, projection) !== target.quote) return ambiguous
+      } else if (target.quote || target.before || target.after) {
+        const current = evidence(el, { projection })
+        if (!current || current.quote !== target.quote || !sameSurroundings(current, target)) return ambiguous
+      }
+      return { status: 'attached', el, projection }
+    }
+    return { status: 'hidden' }
+  }
   function resolveTarget(target, sameRevision = false) {
     if (target.anchor) {
       const matches = Array.from(document.querySelectorAll('[data-scena-anchor]')).filter(el => anchorId(el) === target.anchor)
@@ -1872,7 +1978,8 @@
       }
       return visible ? ambiguous : { status: 'hidden' }
     }
-    return target.incomplete ? (target.kind === 'range' ? resolveExplicitRange(target, sameRevision) : ambiguous) : resolveRendered(target)
+    if (!target.incomplete) return resolveRendered(target)
+    return target.kind === 'range' ? resolveExplicitRange(target, sameRevision) : resolveIncompleteElement(target, sameRevision)
   }
   const revealScrolls = new Map()
   for (const type of ['scroll', 'scrollend']) {
@@ -1939,7 +2046,7 @@
     if (command.scrollOnly !== true) highlight(el, 'revealed', range)
     return true
   }
-  let highlightState, highlightedRange, highlightHint, highlightedCapture, activeRangeReveal
+  let highlightState, highlightedRange, highlightHint, highlightedCapture, activeReveal
   let highlightFrame, previousHighlight
   let highlightViewport
   function hoverLabel(el) {
@@ -1958,7 +2065,7 @@
     if (!rect?.width || !rect.height) return
     const node = highlightedRange?.commonAncestorContainer || anchor.range?.startContainer || anchor.host
     const firstPort = highlightedRange && node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement
-    const projection = scrollProjection(firstPort, rect, resizeScrollDelta, !!activeRangeReveal)
+    const projection = scrollProjection(firstPort, rect, resizeScrollDelta, !!activeReveal && !!highlightedRange)
     if (!projection) return
     applyScrollProjection(projection)
     const current = highlightedRange?.getBoundingClientRect() || projectedRect(rect, node, projection)
@@ -2040,7 +2147,8 @@
   const locatorKey = target => target.tag + ':' + target.path.join('.')
   function displayTarget({ target, sameRevision }) {
     const resolved = resolveTarget(target, sameRevision)
-    if (resolved.status !== 'ambiguous' || !sameRevision || target.kind === 'range') return resolved
+    if (resolved.status !== 'ambiguous' || !sameRevision || target.kind === 'range' ||
+        target.structure || (target.kind === 'element' && target.quote)) return resolved
     // A unique authored anchor or the exact element picked in this document
     // can show a location while the saved evidence remains unconfirmed.
     let el
@@ -2049,7 +2157,7 @@
       if (matches.length === 1) [el] = matches
     } else {
       const remembered = pickedElements.get(locatorKey(target))
-      if (remembered && located(target.path) === remembered.el && remembered.quote === target.quote) el = remembered.el
+      if (remembered && located(target.path) === remembered) el = remembered
     }
     if (!el || !isVisible(el)) return resolved
     const current = target.quote && evidence(el)
@@ -2117,21 +2225,22 @@
       geometryFrame = null
       // Revalidate a live reveal without scrolling. The request remains
       // active until the reader leaves the reveal view.
-      if (activeRangeReveal) {
-        const { command } = activeRangeReveal
+      if (activeReveal) {
+        const { command } = activeReveal
         const current = displayTarget(command)
-        const rect = current.range?.getClientRects()[0]
+        const rect = current.range ? current.range.getClientRects()[0] :
+          current.el && anchorFragments(current.el, false).next().value?.rect
         const height = rect ? revealHeight(command, Math.max(0, Math.min(innerWidth, (rect.left + rect.right) / 2))) : 0
-        const visible = current.status === 'attached' && !current.projection && current.range && height > 0 &&
+        const visible = current.el && !current.projection && height > 0 &&
           visibleTargetBox(current.el, current.range, height)
         const status = current.status === 'attached' && !visible ? 'hidden' : current.status
         if (!visible) highlight(null)
-        else if (!highlightedRange ||
+        else if (current.el !== highlighted || (current.range && (!highlightedRange ||
             current.range.compareBoundaryPoints(Range.START_TO_START, highlightedRange) ||
-            current.range.compareBoundaryPoints(Range.END_TO_END, highlightedRange))
+            current.range.compareBoundaryPoints(Range.END_TO_END, highlightedRange))))
           highlight(current.el, 'revealed', current.range)
-        if (status !== activeRangeReveal.status) {
-          activeRangeReveal.status = status
+        if (status !== activeReveal.status) {
+          activeReveal.status = status
           send({ type: 'attachment', request: command.request, status })
         }
       }
@@ -2177,7 +2286,7 @@
         typeof msg.text === 'boolean' &&
         (msg.capture === null || (typeof msg.capture?.id === 'string' && /^[a-f0-9-]{36}$/.test(msg.capture.id) &&
           ['comment', 'replacement'].includes(msg.capture.kind)))) {
-      activeRangeReveal = null
+      activeReveal = null
       inspect = msg.inspect
       textMode = inspect && msg.text === true
       tap = pointer = null
@@ -2219,14 +2328,14 @@
     if ((reveal || msg.type === 'observe') && msg.target && typeof msg.target === 'object' &&
         validStoredTarget(msg.target) && typeof msg.sameRevision === 'boolean' && typeof msg.request === 'string' && msg.request.length <= 64) {
       if (reveal) {
-        activeRangeReveal = null
+        activeReveal = null
         highlight(null)
       }
       const resolved = reveal ? displayTarget(msg) : resolveTarget(msg.target, msg.sameRevision)
       const status = reveal && resolved.el && !revealMatch(resolved, msg) ? 'ambiguous'
         : !reveal && resolved.projection ? 'hidden' : resolved.status
-      if (reveal && msg.scrollOnly !== true && msg.target.kind === 'range' && msg.target.incomplete) {
-        activeRangeReveal = { command: msg, status }
+      if (reveal && msg.scrollOnly !== true) {
+        activeReveal = { command: msg, status }
         watchGeometry()
       }
       send({ type: reveal ? 'attachment' : 'observation', request: msg.request, status })
@@ -2281,9 +2390,17 @@
     const target = evidence(el)
     if (!target) return
     if (target.kind === 'element') {
-      const key = locatorKey(target)
-      if (pickedElements.size >= 64) pickedElements.delete(pickedElements.keys().next().value)
-      pickedElements.set(key, { el, quote: target.quote })
+      const structure = target.incomplete && uniqueStructure(el)
+      if (structure) target.structure = structure
+      else if (target.incomplete && !target.quote && !target.before && !target.after && !target.truncated) {
+        const label = verifiedLabel(el)
+        if (label) target.label = target.quote = label
+      }
+      if (!target.structure && !target.quote) {
+        const key = locatorKey(target)
+        if (pickedElements.size >= 64) pickedElements.delete(pickedElements.keys().next().value)
+        pickedElements.set(key, el)
+      }
     }
     highlight(el, 'locked')
     send({ type: 'pick', target })

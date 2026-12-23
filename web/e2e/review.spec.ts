@@ -1133,9 +1133,139 @@ test('shows full attachment text without changing the thread title after replace
   }
 })
 
+const manyDivs = Array.from({ length: 150 }, (_, i) => `<div><span>Item ${i}</span></div>`).join('')
+const embeddedFont = '@font-face { font-family: ReviewFont; src: url(data:font/woff2;base64,' +
+  readFileSync(new URL('../../.agents/skills/scena/assets/taste/instrument-sans.woff2', import.meta.url)).toString('base64') +
+  '); }'
+
+for (const style of ['', `${embeddedFont} :root { --accent: blue } div { font-family: ReviewFont; color: var(--accent); }`]) {
+  test(`restores a unique element among many divs with ${style ? 'embedded fonts' : 'default styles'}`, async ({ page }) => {
+    const html = fixture.replace('</style>', style + '</style>').replace('</nav>', '</nav>' +
+      '<div class="action">Review shipment</div>' + manyDivs)
+    const review = openReview(html)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.frameLocator('iframe')
+      const target = frame.locator('.action').first()
+      await target.evaluate(() => document.fonts.ready.then(() => {}))
+      await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+      await target.click()
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check shipment.')
+      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+      const pin = page.locator('[data-thread-pin]')
+      await expect(pin).toBeVisible()
+      await page.reload()
+      await prepareControls(page)
+      await expect(pin).toBeVisible()
+      await expect(pin).not.toHaveAccessibleName(/approximate/)
+      const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+      const original = snapshot.threads[0].original_target
+      if (style) expect(original).toMatchObject({
+        incomplete: true, structure: expect.stringMatching(/^[0-9a-f]{16}$/), quote: '', before: '', after: '',
+      })
+      else expect(original.quote).toBe('Review shipment')
+      await target.evaluate(() => window.scrollTo(0, 900))
+      await expect(pin).toHaveCount(0)
+      await openOnlyThread(page)
+      const outline = page.locator('[data-scena-attachment-outline]').first()
+      await expect(outline).toBeInViewport()
+      await page.getByRole('button', { name: 'Show on artifact' }).click()
+      const attached = page.getByRole('status').filter({ hasText: /^Attached$/ })
+      await expect(attached).toBeVisible()
+      await target.evaluate(node => node.after(node.cloneNode(true)))
+      await expect(pin).toHaveCount(0)
+      await expect(page.locator('[data-scena-outline]')).toHaveCount(0)
+      await expect(attached).toHaveCount(0)
+      await expect(page.getByText("Couldn't locate attachment")).toHaveCount(0)
+      await page.getByRole('button', { name: 'Back to thread' }).click()
+      await expect(outline).toHaveCount(0)
+      await expect(page.getByRole('article')).toContainText('Check shipment.')
+      await frame.locator('.action').last().evaluate(node => node.remove())
+      await expect(pin).toBeVisible()
+      await target.evaluate(node => (node as HTMLElement).hidden = true)
+      await expect(pin).toHaveCount(0)
+      await target.evaluate(node => (node as HTMLElement).hidden = false)
+      await expect(pin).toBeVisible()
+      if (style) {
+        await target.evaluate(node => node.before(document.createElement('div')))
+        await expect(pin).toHaveCount(0)
+        await expect(outline).toHaveCount(0)
+        await target.evaluate(node => node.previousElementSibling?.remove())
+        await expect(pin).toBeVisible()
+      }
+      writeFileSync(review.source, html.replace('Review shipment', 'Different action'))
+      await expect(target).toHaveText('Different action')
+      await expect(pin).toHaveCount(0)
+      await expect(outline).toHaveCount(0)
+      const changed = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+      expect(changed.threads[0].original_target).toEqual(original)
+    } finally {
+      review.dispose()
+    }
+  })
+}
+
+test('verifies a unique plain label in repeated controls with CSS variables', async ({ page }) => {
+  const html = fixture.replace('</style>', ':root { --accent: teal } .item { color: var(--accent) }</style>')
+    .replace('</nav>', '</nav><div class="item">Pack order</div><div class="item">Ship order</div>')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const items = page.frameLocator('iframe').locator('.item')
+    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await items.nth(1).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check shipping.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Threads, 1 open' })).toBeVisible()
+    await page.reload()
+    await prepareControls(page)
+    const pin = page.getByRole('button', { name: 'Thread 1: Ship order', exact: true })
+    await expect(pin).toBeVisible()
+    await items.first().evaluate(node => {
+      node.textContent = 'Ship order'
+      ;(node as HTMLElement).hidden = true
+    })
+    await expect(pin).toHaveCount(0)
+    await items.first().evaluate(node => node.remove())
+    await expect(pin).toHaveCount(0)
+    await openOnlyThread(page)
+    await expect(page.getByRole('article')).toContainText('Check shipping.')
+    await expect(page.getByText("Couldn't locate attachment")).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('does not export masked text to distinguish repeated elements', async ({ page }) => {
+  const html = fixture.replace('</style>', ':root { --accent: teal } .item { -webkit-text-security: disc }</style>')
+    .replace('</nav>', '</nav><div class="item">Private value</div><div class="item">Second value</div>')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.frameLocator('iframe').locator('.item').first().click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check masking.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Threads, 1 open' })).toBeVisible()
+    const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    expect(snapshot.threads[0].original_target).toMatchObject({
+      incomplete: true, label: '', quote: '', before: '', after: '',
+    })
+    await page.reload()
+    await openOnlyThread(page)
+    await expect(page.getByRole('article')).toContainText('Check masking.')
+    await expect(page.locator('[data-thread-pin], [data-scena-attachment-outline]')).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
 test('shows an approximate pin for a picked control with incomplete evidence', async ({ page }) => {
   const html = fixture.replace('</style>', '@keyframes unsupported { from { opacity: 0; } to { opacity: 1; } }</style>')
-    .replace('id="cutover" data-scena-anchor', 'id="cutover"')
+    .replace('id="cutover" data-scena-anchor', '').replace('id="replicate" data-scena-anchor', '')
   const review = openReview(html)
   try {
     await page.goto(review.launcher)
@@ -1167,7 +1297,7 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
   }
 })
 
-test('reattaches authored targets with embedded fonts and indicates duplicate anchors', async ({ page }) => {
+test('reattaches authored targets with embedded fonts and omits pins for duplicate anchors', async ({ page }) => {
   const html = readFileSync(new URL('../../tests/fixtures/the-river-returns.html', import.meta.url), 'utf8')
   const review = openReview(html)
   try {
@@ -1198,13 +1328,13 @@ test('reattaches authored targets with embedded fonts and indicates duplicate an
 
     writeFileSync(review.source, html.replace('</main>', '<p data-scena-anchor="title">Duplicate target</p></main>'))
     await expect(preview.getByText('Duplicate target', { exact: true })).toBeVisible()
-    await expect(uncertainty).toBeVisible()
-    await expect(uncertainty.locator('svg.lucide-map-pin-off')).toBeVisible()
-    await expect(uncertainty.getByText("Your comment is saved. Scena couldn't match the attachment to one location in the preview.", { exact: false })).toBeVisible()
-    await expect(uncertainty.getByRole('button')).toHaveCount(0)
     await expect(outline).toHaveCount(0)
+    await expect(page.locator('[data-thread-pin]')).toHaveCount(0)
+    await expect(uncertainty).toHaveCount(0)
+    await expect(page.getByRole('article')).toContainText('Review the opening title.')
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(uncertainty.getByText("Your comment is saved. Scena couldn't match the attachment to one location in the preview.", { exact: false })).toBeInViewport()
+    await expect(page.getByText('Review the opening title.')).toBeInViewport()
+    await expect(uncertainty).toHaveCount(0)
   } finally {
     review.dispose()
   }
@@ -1527,6 +1657,13 @@ for (const { name, html, selector, quote } of [
     quote: 'Replicate traffic',
   },
   {
+    name: 'a long list with an embedded font',
+    html: fixture.replace('</style>', embeddedFont + 'div { font-family: ReviewFont; }</style>')
+      .replace('</nav>', '</nav><div id="notice">Review shipment</div>' + manyDivs),
+    selector: '#notice',
+    quote: 'Review shipment',
+  },
+  {
     name: 'an unrelated embedded font',
     html: fixture.replace('</style>', '@font-face { font-family: Custom; src: url(data:font/woff2;base64,' +
       readFileSync(new URL('../../.agents/skills/scena/assets/taste/instrument-sans.woff2', import.meta.url)).toString('base64') +
@@ -1785,8 +1922,8 @@ test('recovers a legacy incomplete quote and drops its pin when runtime content 
       node.after(duplicate)
     })
     await expect(pin).toHaveCount(0)
-    await expect(unavailable).toBeVisible()
     await expect(outline).toHaveCount(0)
+    await expect(unavailable).toHaveCount(0)
     await frame.locator('#duplicate').evaluate(node => node.remove())
     await expect(outline).toBeVisible()
 
@@ -1808,19 +1945,19 @@ test('recovers a legacy incomplete quote and drops its pin when runtime content 
       document.body.append(cover)
     })
     await expect(outline).toHaveCount(0)
-    await expect(unavailable).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
     await frame.locator('#runtime-cover').evaluate(node => node.remove())
     await expect(outline).toBeVisible()
 
     await passage.evaluate(node => node.textContent = 'Changed traffic to the new service.')
-    await expect(unavailable).toBeVisible()
+    await expect(outline).toHaveCount(0)
     await expect(pin).toHaveCount(0)
     await passage.evaluate(node => node.textContent = 'Replicate traffic to the new service.')
     await expect(outline).toBeVisible()
 
     writeFileSync(review.source, html.replace('<h1>Service migration</h1>', '<h1>Service migration revised</h1>'))
     await expect(frame.getByRole('heading', { name: 'Service migration revised' })).toBeVisible()
-    await expect(unavailable).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
     await expect(outline).toHaveCount(0)
   } finally {
     review.dispose()
@@ -1854,7 +1991,7 @@ test('checks outer context from a previously incomplete automatic range', async 
     await expect(page.locator('[data-scena-attachment-outline]').first()).toBeVisible()
     writeFileSync(review.source, fixture.replace('<h1>Service migration</h1>', '<h1>Service migration revised</h1>'))
     await expect(frame.getByRole('heading', { name: 'Service migration revised' })).toBeVisible()
-    await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toBeVisible()
+    await expect(page.getByRole('article')).toContainText('Legacy outer context.')
     await expect(pin).toHaveCount(0)
     await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
   } finally {
@@ -1897,16 +2034,16 @@ test('uses verified quote context to disambiguate an attachment after a source r
     await frame.locator('#duplicate').evaluate(node => node.textContent = 'Replicate traffic to the new service.')
     await expect(pin).toHaveCount(0)
     await expect(page.locator('[data-scena-outline]')).toHaveCount(0)
-    await expect(unavailable).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Back to thread' }).click()
-    await expect(unavailable).toBeVisible()
-    await expect(unavailable.getByText(/Choose Replace attachment/)).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
+    await expect(page.getByRole('article')).toContainText('Contextual quote.')
     await frame.locator('#duplicate').evaluate(node => node.textContent = 'Replicate traffic for another service.')
     await expect(outline).toBeVisible()
     await passage.evaluate(node => node.textContent = 'Changed traffic to the new service.')
-    await expect(unavailable).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
     await expect(outline).toHaveCount(0)
   } finally {
     review.dispose()
