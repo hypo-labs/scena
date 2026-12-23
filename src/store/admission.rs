@@ -35,6 +35,20 @@ pub(super) async fn migrate_sqlite(tx: &mut Transaction<'_, Any>) -> Result<(), 
         .await?;
         sqlx::raw_sql(MEMBERSHIP_SCHEMA).execute(&mut **tx).await?;
     }
+    // A table with the same name as the rules table can predate migration
+    // 009. Resolve every required column before startup without reading rows.
+    sqlx::query(
+        "SELECT p.default_organization_id, i.inviter_id, i.organization_id, c.hosted_domain,
+                m.org_id, m.user_id, m.role, m.source, m.source_domain,
+                r.org_id, r.domain, e.org_id, e.user_id,
+                a.actor, a.credential, a.resource, a.event, a.subject
+         FROM hosted_admission_policy p, hosted_admission_invites i, hosted_cli_login c,
+              hosted_memberships m, hosted_membership_rules r, hosted_membership_exclusions e,
+              access_audit a
+         WHERE 0",
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 

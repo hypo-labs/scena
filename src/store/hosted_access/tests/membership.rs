@@ -708,17 +708,22 @@ async fn cli_uses_current_rules_and_exclusions_only_when_issuing_a_credential() 
 async fn failed_migration_rolls_back_then_retries_and_reconnects() {
     let (db, store) = Database::new().await;
     downgrade(&db, &store).await;
-    // Force failure in the final DDL statement. A partial migration would
-    // leave added columns behind, preventing a clean retry.
-    sqlx::query("CREATE TABLE hosted_membership_exclusions (id TEXT)")
-        .execute(store.pool())
-        .await
-        .unwrap();
-    assert!(db.try_open().await.is_err());
-    sqlx::query("DROP TABLE hosted_membership_exclusions")
-        .execute(store.pool())
-        .await
-        .unwrap();
+    // The first collision resembles SQLite's migration marker. The second
+    // forces failure after earlier DDL, which must roll back for retry.
+    for (create, drop_table) in [
+        (
+            "CREATE TABLE hosted_membership_rules (id TEXT)",
+            "DROP TABLE hosted_membership_rules",
+        ),
+        (
+            "CREATE TABLE hosted_membership_exclusions (id TEXT)",
+            "DROP TABLE hosted_membership_exclusions",
+        ),
+    ] {
+        sqlx::query(create).execute(store.pool()).await.unwrap();
+        assert!(db.try_open().await.is_err(), "{create}");
+        sqlx::query(drop_table).execute(store.pool()).await.unwrap();
+    }
     let upgraded = db.open().await;
     upgraded
         .pool()
