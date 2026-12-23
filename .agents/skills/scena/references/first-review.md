@@ -225,11 +225,13 @@ review ID and local `source_path` for the edit. Show the user these steps.
 1. In **Our first review**, choose **Pick element** and select the proposal.
    For a different file or older starter, name a real element from that file.
 2. Type “Start with a launch checklist.” Choose **Post comment**.
-3. Choose **Copy reference** in the thread menu. Paste it here and ask
-   me to make the edit. If an agent is listening, **Send to agent** and
-   **Post and send** can queue the request instead.
+3. Ask me to find the launch checklist comment and make the edit.
+   If an agent is listening, **Send to agent** and **Post and send**
+   can queue the request instead.
 
-Read the referenced thread and check its target before editing. For a hosted
+Run `scena threads list "$REVIEW_ID" --json` against the same destination.
+Match the comment by text and target. If multiple threads match, ask which one
+to use. Read the [thread](feedback.md) and check its target before editing. For a hosted
 sample without a source path, export it to a fresh file with
 `scena --remote "$APP_URL" export "$REVIEW_ID" -o "$FILE"`.
 Verify the local refresh or publish the approved revision to the same

@@ -1,7 +1,7 @@
 import { Button } from '@base-ui/react/button'
 import {
   Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, Globe, LayoutGrid,
-  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Send, Sun, Type, Undo2, X,
+  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Send, Sun, Trash2, Type, Undo2, X,
 } from 'lucide-react'
 import type { ComponentProps, KeyboardEventHandler, Ref } from 'react'
 
@@ -33,6 +33,7 @@ const icons = {
   locate: Crosshair,
   locationUnconfirmed: MapPinOff,
   text: Type,
+  trash: Trash2,
 }
 
 type IconName = keyof typeof icons

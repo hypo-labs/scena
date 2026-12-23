@@ -94,9 +94,9 @@ Choose **Show on artifact** in the conversation header to set the conversation a
 
 Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. The conversation explains when Scena can only estimate the location. The thread stays available in the Inbox.
 
-When a stylesheet or embedded font prevents collecting complete anchor evidence, Scena keeps a verified selected quote. A unique quote at the original location can restore the pin in the same revision. After a source edit, matching also requires verified surrounding text. If the location cannot be verified, the conversation shows **Couldn't locate attachment**. The comment stays available, and reviewers with permission can choose **Replace attachment** from Thread actions.
+When a stylesheet or embedded font prevents collecting complete anchor evidence, Scena keeps a verified selected quote. A unique quote at the original location can restore the pin in the same revision. After a source edit, matching also requires verified surrounding text. If the location cannot be verified, the conversation shows **Couldn't locate attachment**. The comment stays available, and reviewers with permission can choose **Replace attachment** above the messages.
 
-Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. The thread menu includes **Copy reference** for sharing the conversation with your agent. Scena preserves draft text when you leave a thread and return.
+Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. Scena preserves draft text when you leave a thread and return.
 
 Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the local owner CLI **Agent**. Authenticated reviews display the account name for agents. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
@@ -104,11 +104,11 @@ On desktop, the Inbox and comment draft open over the lower-right corner of the 
 
 ## Delete a message or thread
 
-Open the menu beside your comment or reply and choose **Delete message**.
+Choose the trash icon beside your comment or reply and confirm **Delete message**.
 Scena replaces its text with **Message deleted** and keeps the replies in place.
 The same controls are available when you open the review inside a canvas.
 
-Choose **Delete thread** in the thread menu to remove the conversation.
+Choose **Delete thread** below the messages to remove the conversation.
 The confirmation shows how many messages the action removes. On a phone, it
 opens in a compact drawer. The person who started the thread can delete it
 until someone else replies. A review manager can delete it at any time.
