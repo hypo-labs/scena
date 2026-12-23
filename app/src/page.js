@@ -16,7 +16,7 @@
   const settled = () => {
     const root = document.getElementById('root')
     if (!root) return document.readyState === 'complete' // A sign-in page, for one.
-    const opening = document.querySelector('.canvas-opening')
+    const opening = document.querySelector('.app-opening, .canvas-opening')
     return root.childElementCount > 0 && (!opening || opening.getAttribute('aria-hidden') === 'true')
   }
   const look = () => {

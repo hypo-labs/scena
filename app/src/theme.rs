@@ -396,7 +396,7 @@ mod tests {
         // What `page.js` and `page.rs` look for in a page of Scena.
         for (file, mark) in [
             ("index.html", "id=\"root\""),
-            ("src/canvas/route.tsx", "canvas-opening"),
+            ("src/ui/opening.tsx", "app-opening"),
             ("src/canvas/canvas-app.tsx", "data-selected"),
             ("src/canvas/canvas-app.tsx", "data-object"),
             ("src/canvas/canvas-app.tsx", "data-kind"),

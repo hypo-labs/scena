@@ -70,6 +70,7 @@ The app changes nothing in Scena, and depends on it from outside in four places.
 | The app depends on | The test that fails when it changes |
 | --- | --- |
 | The commands of the CLI and what they answer | `scena_carries_out_what_the_app_draws`, `a_comment_goes_round` |
+| What a shared canvas link lets a guest do | `a_shared_canvas_is_joined_through_its_link` |
 | What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
 | Marks in the pages that `src/page.js` and `src/page.rs` read | `the_web_app_still_has_what_the_app_copies_and_reads` |
 | The colors of `web/src/theme.css` and the fonts in `web/src/assets/` | The same test |
@@ -81,7 +82,21 @@ SCENA_APP_CLI=$PWD/../target/debug/scena SCENA_PROFILE=$(mktemp -d) SCENA_NO_BRO
   cargo test -- --ignored scena_carries_out a_comment_goes_round
 ```
 
+The shared-link test needs a second profile and Tailscale, so it runs by hand. Share a canvas from one profile and join it from another:
+
+```sh
+link=$(SCENA_PROFILE=/tmp/scena-owner scena canvas share "$board" --local --tailnet --role editor --agent | jq -r .ip_url)
+SCENA_APP_CLI=$PWD/../target/debug/scena SCENA_PROFILE=$(mktemp -d) SCENA_SHARED_LINK="$link" \
+  cargo test -- --ignored a_shared_canvas
+```
+
 When a change to Scena fails one of them, change the app in the same pull request.
+
+## Other Scenas
+
+**Settings**, then **Connections**, lists the instances the app knows. An HTTPS instance shows who is signed in, with **Sign in** and **Sign out**, which run `scena auth login` and `scena auth logout` for the profile. The instance saved with `scena default set --remote` is offered there and added only when the person chooses it. The pages of an instance keep their own session in the web view, apart from the command's credential.
+
+A link printed by `scena canvas share --tailnet` is a place of its own, `Place::Shared`. The app passes it to the command in `SCENA_BOARD_LINK` and never in an argument. The agent joins that canvas under its name and draws with the link's role. It cannot place files there or read the owner's queue.
 
 ## Type and motion
 

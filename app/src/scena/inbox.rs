@@ -115,7 +115,7 @@ async fn canvas(
     let (board, session) = (subject.id.to_string(), Uuid::new_v4().to_string());
     // Present on the canvas under the agent's name, which is where comments are sent to.
     let join = [
-        "board",
+        "canvas",
         "join",
         &board,
         "--session",
@@ -126,8 +126,15 @@ async fn canvas(
     ];
     let mut presence = Follow::start(cli, &subject.place, &join)?;
     let _: Value = presence.next().await?;
+    if matches!(subject.place, Place::Shared(_)) {
+        // A shared link reads no queue: that is its owner's. The agent is seen on the canvas
+        // for as long as this lasts, and is asked from the conversation.
+        loop {
+            let _: Value = presence.next().await?;
+        }
+    }
     let args = [
-        "board",
+        "canvas",
         "requests",
         "watch",
         &board,
@@ -141,7 +148,7 @@ async fn canvas(
         let shown: Value = cli
             .json(
                 &subject.place,
-                &["board", "requests", "show", &event.request],
+                &["canvas", "requests", "show", &event.request],
             )
             .await?;
         let read = cli.read_board(subject).await.unwrap_or_default();
@@ -287,7 +294,7 @@ fn request_comment(reference: String, subject: &Subject, shown: &Value, board: &
 pub async fn start(cli: &Cli, comment: &Comment) {
     if let Source::Request { reference, .. } = &comment.source {
         let _ = cli
-            .json::<Value>(&comment.place, &["board", "requests", "start", reference])
+            .json::<Value>(&comment.place, &["canvas", "requests", "start", reference])
             .await;
     }
 }
@@ -321,10 +328,10 @@ pub async fn finish(cli: &Cli, comment: &Comment, answer: Option<&str>) -> Resul
             if let Some(thread) = review_thread {
                 reply(&["threads"], thread, attempt).await?;
             } else if let Some(thread) = canvas_thread {
-                reply(&["board"], &format!("{board}/{thread}"), attempt).await?;
+                reply(&["canvas"], &format!("{board}/{thread}"), attempt).await?;
             }
             let end = if answer.is_some() { "complete" } else { "ack" };
-            run(&["board", "requests", end, reference]).await
+            run(&["canvas", "requests", end, reference]).await
         }
     }
 }
@@ -349,7 +356,7 @@ pub mod said_in_test {
     pub async fn send(cli: &Cli, canvas: &Subject, session: &str, words: &str) {
         let id = canvas.id.to_string();
         let args = [
-            "board", "requests", "send", &id, "--region", "0", "0", "10", "10",
+            "canvas", "requests", "send", &id, "--region", "0", "0", "10", "10",
         ];
         let args = [&args[..], &["--message", words, "--agent-session", session]].concat();
         cli.quiet(&canvas.place, &args).await.unwrap();
@@ -358,7 +365,7 @@ pub mod said_in_test {
     pub async fn statuses(cli: &Cli, canvas: &Subject) -> Vec<String> {
         let id = canvas.id.to_string();
         let list: Value = cli
-            .json(&canvas.place, &["board", "requests", "list", &id])
+            .json(&canvas.place, &["canvas", "requests", "list", &id])
             .await
             .unwrap();
         let list = list

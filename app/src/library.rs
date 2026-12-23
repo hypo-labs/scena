@@ -83,7 +83,8 @@ impl Library {
             let read = work(async move {
                 let list = cli.list(&asked).await;
                 let out = match (&list, &asked) {
-                    (Err(_), Place::Host(origin)) => !cli.signed_in(origin).await,
+                    // Scena says who is signed in without failing, so nobody is an answer.
+                    (Err(_), Place::Host(origin)) => matches!(cli.who(origin).await, Ok(None)),
                     _ => false,
                 };
                 Ok((list, out))

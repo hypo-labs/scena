@@ -47,6 +47,10 @@ enum Access {
     In,
     Out,
     SigningIn,
+    /// A private network's Scena: whoever reaches it is let in.
+    Open,
+    /// It did not answer.
+    Away,
 }
 
 pub struct Preferences {
@@ -56,6 +60,10 @@ pub struct Preferences {
     pub tab: Tab,
     field: Entity<InputState>,
     access: HashMap<Url, Access>,
+    /// Who this Mac is signed in as, where it is.
+    names: HashMap<Url, String>,
+    /// The instance saved for the terminal with `scena default set --remote`.
+    saved: Option<Url>,
     /// The Scena that answers on this Mac, once it was asked.
     service: Option<Result<Service, SharedString>>,
     problem: Option<SharedString>,
@@ -87,9 +95,19 @@ impl Preferences {
             tab: Tab::Agent,
             field,
             access: HashMap::new(),
+            names: HashMap::new(),
+            saved: None,
             service: None,
             problem: None,
         }
+    }
+
+    /// What Connections shows of an instance signed in to and of one saved for the terminal.
+    #[cfg(test)]
+    pub fn stage_connections(&mut self, signed_in: Url, name: &str, saved: Url) {
+        self.access.insert(signed_in.clone(), Access::In);
+        self.names.insert(signed_in, name.into());
+        self.saved = Some(saved);
     }
 
     /// Asks what is not known yet, when the popover opens.
@@ -102,9 +120,15 @@ impl Preferences {
         }
         if let Some(cli) = self.library.read(cx).cli.clone() {
             cx.spawn(async move |this, cx| {
-                let found = work(async move { cli.service().await }).await;
+                let asked = cli.clone();
+                let found = work(async move { asked.service().await }).await;
+                let saved = work(async move { cli.saved().await }).await;
                 let _ = this.update(cx, |this, cx| {
                     this.service = Some(found.map_err(|error| format!("{error:#}").into()));
+                    this.saved = saved.ok().flatten();
+                    if let Some(origin) = this.saved.clone() {
+                        this.check(origin, cx);
+                    }
                     cx.notify();
                 });
             })
@@ -172,19 +196,31 @@ impl Preferences {
         });
     }
 
+    /// Asks an instance who this Mac is signed in as.
     fn check(&mut self, origin: Url, cx: &mut Context<Self>) {
         let Some(cli) = self.library.read(cx).cli.clone() else {
             return;
         };
+        if origin.scheme() != "https" {
+            self.access.insert(origin, Access::Open);
+            return cx.notify();
+        }
         self.access.entry(origin.clone()).or_insert(Access::Asking);
         cx.spawn(async move |this, cx| {
             let asked = origin.clone();
-            let signed_in = work(async move { Ok(cli.signed_in(&asked).await) }).await;
+            let who = work(async move { cli.who(&asked).await }).await;
             let _ = this.update(cx, |this, cx| {
-                let is = if matches!(signed_in, Ok(true)) {
-                    Access::In
-                } else {
-                    Access::Out
+                // Signing in is under way in the browser: its end says how it went.
+                if this.access.get(&origin) == Some(&Access::SigningIn) {
+                    return;
+                }
+                let is = match who {
+                    Ok(Some(name)) => {
+                        this.names.insert(origin.clone(), name);
+                        Access::In
+                    }
+                    Ok(None) => Access::Out,
+                    Err(_) => Access::Away,
                 };
                 this.access.insert(origin, is);
                 cx.notify();
@@ -193,28 +229,26 @@ impl Preferences {
         .detach();
     }
 
-    /// Signs in to an instance in the person's browser. Their password never passes here.
+    /// Signs in to an instance in the person's browser, through `scena auth login`. Their
+    /// password never passes here.
     pub fn sign_in(&mut self, origin: Url, cx: &mut Context<Self>) {
         let Some(cli) = self.library.read(cx).cli.clone() else {
             return;
         };
+        if self.access.get(&origin) == Some(&Access::SigningIn) {
+            return;
+        }
         self.access.insert(origin.clone(), Access::SigningIn);
         self.problem = None;
         cx.spawn(async move |this, cx| {
             let asked = origin.clone();
             let done = work(async move { cli.sign_in(&asked).await }).await;
             let _ = this.update(cx, |this, cx| {
-                this.access.insert(
-                    origin,
-                    if done.is_ok() {
-                        Access::In
-                    } else {
-                        Access::Out
-                    },
-                );
+                this.access.insert(origin.clone(), Access::Asking);
                 if let Err(error) = done {
                     this.problem = Some(format!("Sign-in did not finish: {error:#}").into());
                 }
+                this.check(origin, cx);
                 this.library.update(cx, |library, cx| library.refresh(cx));
                 cx.notify();
             });
@@ -223,20 +257,47 @@ impl Preferences {
         cx.notify();
     }
 
+    /// Revokes this Mac's credential on an instance, through `scena auth logout`.
+    fn sign_out(&mut self, origin: Url, cx: &mut Context<Self>) {
+        let Some(cli) = self.library.read(cx).cli.clone() else {
+            return;
+        };
+        self.access.insert(origin.clone(), Access::Asking);
+        self.problem = None;
+        cx.spawn(async move |this, cx| {
+            let asked = origin.clone();
+            let done = work(async move { cli.sign_out(&asked).await }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(error) = done {
+                    this.problem = Some(format!("Sign-out did not finish: {error:#}").into());
+                }
+                this.names.remove(&origin);
+                this.check(origin, cx);
+                this.library.update(cx, |library, cx| library.refresh(cx));
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Lists an instance in this app and turns to it.
+    fn add_host(&mut self, origin: Url, cx: &mut Context<Self>) {
+        self.change(cx, |settings| {
+            if !settings.hosts.contains(&origin) {
+                settings.hosts.push(origin.clone());
+            }
+            settings.place = Place::Host(origin.clone());
+        });
+        self.check(origin, cx);
+    }
+
     /// Adds what the field names: an instance, or one shared canvas or artifact.
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.field.read(cx).value();
         self.problem = None;
         match address(&typed) {
-            Ok(Address::Instance(origin)) => {
-                self.change(cx, |settings| {
-                    if !settings.hosts.contains(&origin) {
-                        settings.hosts.push(origin.clone());
-                    }
-                    settings.place = Place::Host(origin.clone());
-                });
-                self.check(origin, cx);
-            }
+            Ok(Address::Instance(origin)) => self.add_host(origin, cx),
             Ok(Address::Link(url)) if subject_of(&url).is_some() => {
                 let host = Place::Host(url.clone()).name();
                 let kind = if url.path().contains("/boards/") {
@@ -563,20 +624,53 @@ impl Preferences {
             .enumerate()
             .map(|(at, origin)| {
                 let is = self.access.get(origin).copied().unwrap_or(Access::Asking);
-                let says = match is {
-                    Access::Asking => "Checking…",
-                    Access::In => "Connected",
-                    Access::Out => "Not signed in",
-                    Access::SigningIn => "Finish signing in in your browser",
+                let terminal = self.saved.as_ref() == Some(origin);
+                let says = match (is, self.names.get(origin)) {
+                    (Access::Asking, _) => "Checking…".to_string(),
+                    (Access::In, Some(name)) => format!("Signed in as {name}"),
+                    (Access::In, None) => "Signed in".into(),
+                    (Access::Out, _) => "Not signed in".into(),
+                    (Access::SigningIn, _) => "Finish signing in in your browser".into(),
+                    (Access::Open, _) => "On your network, no sign-in".into(),
+                    (Access::Away, _) => "Not answering".into(),
                 };
-                let (to, gone) = (origin.clone(), origin.clone());
-                line(Place::Host(origin.clone()).name(), Some(says), m)
+                let says = match terminal {
+                    true => format!("{says} · also the terminal's default"),
+                    false => says,
+                };
+                let (to, out, again, gone) = (
+                    origin.clone(),
+                    origin.clone(),
+                    origin.clone(),
+                    origin.clone(),
+                );
+                line(Place::Host(origin.clone()).name(), Some(&says), m)
                     .when(is == Access::Out, |line| {
                         line.child(word_button(
                             ("sign-in", at),
                             "Sign in",
                             true,
                             cx.listener(move |this, _, _, cx| this.sign_in(to.clone(), cx)),
+                        ))
+                    })
+                    .when(is == Access::In, |line| {
+                        line.child(word_button(
+                            ("sign-out", at),
+                            "Sign out",
+                            false,
+                            cx.listener(move |this, _, _, cx| this.sign_out(out.clone(), cx)),
+                        ))
+                    })
+                    .when(is == Access::Away, |line| {
+                        line.child(word_button(
+                            ("ask-again", at),
+                            "Try again",
+                            false,
+                            cx.listener(move |this, _, _, cx| {
+                                this.access.insert(again.clone(), Access::Asking);
+                                this.check(again.clone(), cx);
+                                cx.notify();
+                            }),
                         ))
                     })
                     .child(icon_button(
@@ -618,6 +712,26 @@ impl Preferences {
             .collect();
         let mut places = vec![line("This Mac", Some(&version), m).into_any_element()];
         places.extend(hosts);
+        // What `scena default set --remote` saved for the terminal is offered, never assumed.
+        let offered = self
+            .saved
+            .clone()
+            .filter(|saved| !settings.hosts.contains(saved));
+        let offered = offered.map(|origin| {
+            let add = origin.clone();
+            let row = line(
+                Place::Host(origin).name(),
+                Some("The default in your terminal, saved with scena default set"),
+                m,
+            )
+            .child(word_button(
+                "add-saved",
+                "Add",
+                true,
+                cx.listener(move |this, _, _, cx| this.add_host(add.clone(), cx)),
+            ));
+            vec![row.into_any_element()]
+        });
         let connect = vec![
             div()
                 .px(px(14.))
@@ -640,13 +754,15 @@ impl Preferences {
                 )
                 .child(small(
                     "The address of your team's Scena, or the link to a canvas or artifact \
-                     someone shared with you.",
+                     someone shared with you. Your agent joins a shared canvas with the role \
+                     the link gives.",
                     m,
                 ))
                 .into_any_element(),
         ];
         page()
             .child(group(places, m))
+            .children(offered.map(|offered| group(offered, m)))
             .when(!shared.is_empty(), |page| {
                 page.child(part("Shared with you", m))
                     .child(group(many(shared), m))

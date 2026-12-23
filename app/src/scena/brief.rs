@@ -220,7 +220,7 @@ async fn artifact(cli: &Cli, subject: &Subject, asked: &Asked) -> Scene {
     });
     let mut told = match (&source, &subject.place) {
         (Some(file), _) => format!("The artifact {title}: {}.\n", file_of(file, &id, asked)),
-        (None, Place::Host(_)) => format!(
+        (None, Place::Host(_) | Place::Shared(_)) => format!(
             "The artifact {title}, published on {}. You do not have its file, so you can talk \
              about it but not change it.\n",
             subject.place.name()
@@ -289,7 +289,7 @@ fn canvas(
     let title = line(board["title"].as_str().unwrap_or("Untitled canvas"));
     let place = asked.subject.as_ref().map(|subject| &subject.place);
     let mut told = format!("The canvas \"{title}\"");
-    if let Some(place @ Place::Host(_)) = place {
+    if let Some(place @ (Place::Host(_) | Place::Shared(_))) = place {
         let _ = write!(told, " on {}. Others see what you change", place.name());
     }
     let view = view(board, asked.page);
