@@ -39,11 +39,12 @@ pub(super) async fn register(
         .grant_types
         .unwrap_or_else(|| vec!["authorization_code".into(), "refresh_token".into()]);
     let offline = grants.iter().any(|s| s == "refresh_token");
-    let default = if offline {
-        SCOPES.join(" ")
-    } else {
-        SCOPES[..2].join(" ")
-    };
+    // This is a registration ceiling. Optional grants still require a checked box.
+    let default = SCOPES
+        .into_iter()
+        .filter(|s| offline || *s != "offline_access")
+        .collect::<Vec<_>>()
+        .join(" ");
     let scope = scopes(input.scope.as_deref().unwrap_or(&default))
         .ok_or_else(|| invalid("invalid_client_metadata"))?;
     if !METHODS.contains(&method)

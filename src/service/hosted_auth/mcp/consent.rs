@@ -149,10 +149,32 @@ fn client_label(redirect: &str) -> String {
     }
 }
 
+const OPTIONAL: [(&str, &str); 4] = [
+    ("scena:canvas:read", "Read canvases, comments and requests."),
+    (
+        "scena:canvas:write",
+        "Create and edit canvases, remove objects, comment and update requests. Requires canvas read access.",
+    ),
+    (
+        "scena:submissions:read",
+        "Read form responses, including submitted values.",
+    ),
+    (
+        "scena:submissions:write",
+        "Claim, complete and fail form responses. Requires form read access.",
+    ),
+];
+
 fn permissions(scope: &str) -> String {
     let mut text = "Read accessible organizations, reviews, HTML and comments.".to_owned();
     if scope.split_whitespace().any(|s| s == "scena:write") {
         text.push_str(" Publish and update artifacts, post comments and reply as an agent.");
+    }
+    for (name, label) in OPTIONAL {
+        if scope.split_whitespace().any(|s| s == name) {
+            text.push(' ');
+            text.push_str(label);
+        }
     }
     if scope.split_whitespace().any(|s| s == "offline_access") {
         text.push_str(" Stay connected for up to 30 days.");
@@ -188,7 +210,14 @@ pub(super) async fn show(
         escape(&user.display_name),
         permissions(&req.scope)
     );
-    let read_only = if req.scope.split_whitespace().any(|s| s == "scena:write") {
+    let optional: String = OPTIONAL
+        .iter()
+        .filter(|(name, _)| req.scope.split_whitespace().any(|s| s == *name))
+        .map(|(name, label)| {
+            format!(r#"<label><input type="checkbox" name="{name}" value="yes"> {label}</label>"#)
+        })
+        .collect();
+    let read_only = if req.scope.split_whitespace().any(|s| s.ends_with(":write")) {
         r#"<button class="access-button access-button-outline" name="decision" value="read">Allow read only</button>"#
     } else {
         ""
@@ -200,6 +229,7 @@ pub(super) async fn show(
         &format!(
             r#"<form method="post">
         <input type="hidden" name="csrf" value="{csrf}">
+        {optional}
         <button class="access-button access-button-primary" name="decision" value="allow">Allow access</button>
         {read_only}
         <button class="access-button access-button-outline" name="decision" value="deny">Deny</button></form>"#
@@ -211,6 +241,28 @@ pub(super) async fn show(
 pub(super) struct Decision {
     csrf: String,
     decision: String,
+    #[serde(flatten)]
+    selected: HashMap<String, String>,
+}
+
+impl Decision {
+    fn granted(&self, requested: &str) -> String {
+        let selected = |name: &str| {
+            requested.split_whitespace().any(|s| s == name)
+                && self.selected.get(name).is_some_and(|v| v == "yes")
+        };
+        requested
+            .split_whitespace()
+            .filter(|s| self.decision != "read" || !s.ends_with(":write"))
+            .filter(|s| !OPTIONAL.iter().any(|(name, _)| name == s) || selected(s))
+            .filter(|s| match *s {
+                "scena:canvas:write" => selected("scena:canvas:read"),
+                "scena:submissions:write" => selected("scena:submissions:read"),
+                _ => true,
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
 }
 
 pub(super) async fn submit(
@@ -232,14 +284,8 @@ pub(super) async fn submit(
         }
         match form.decision.as_str() {
             "allow" | "read" => {
-                if form.decision == "read" {
-                    req.scope = req
-                        .scope
-                        .split_whitespace()
-                        .filter(|s| *s != "scena:write")
-                        .collect::<Vec<_>>()
-                        .join(" ");
-                }
+                // Consent can only narrow the validated registration and request.
+                req.scope = form.granted(&req.scope);
                 let code = g.save(Pending::Code(req, principal), 60)?;
                 params.append_pair("code", &code);
             }
@@ -305,4 +351,33 @@ pub(super) async fn disconnect(
         .await
         .map_err(failed)?;
     Ok(Redirect::to("/auth/mcp"))
+}
+
+#[test]
+fn optional_writes_require_requested_and_selected_reads() {
+    let mut form = Decision {
+        csrf: String::new(),
+        decision: "allow".into(),
+        selected: HashMap::new(),
+    };
+    let all = SCOPES.join(" ");
+    for (name, _) in OPTIONAL {
+        if name.ends_with(":write") {
+            form.selected.insert(name.into(), "yes".into());
+        }
+    }
+    assert_eq!(form.granted(&all), "scena:read scena:write offline_access");
+    for (name, _) in OPTIONAL {
+        form.selected.insert(name.into(), "yes".into());
+    }
+    assert_eq!(form.granted(&all), all);
+    assert_eq!(
+        form.granted("scena:read scena:canvas:write scena:submissions:write"),
+        "scena:read"
+    );
+    form.decision = "read".into();
+    assert_eq!(
+        form.granted(&all),
+        "scena:read offline_access scena:canvas:read scena:submissions:read"
+    );
 }

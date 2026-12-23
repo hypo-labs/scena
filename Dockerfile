@@ -9,6 +9,7 @@ FROM rust:1.98-bookworm AS builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
+COPY .agents/skills/scena ./.agents/skills/scena
 COPY deploy/authenticated/compose.yaml deploy/authenticated/compose.external.yaml deploy/authenticated/Caddyfile ./deploy/authenticated/
 COPY deploy/fly/*.toml ./deploy/fly/
 COPY deploy/portainer/compose.yaml ./deploy/portainer/

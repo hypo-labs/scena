@@ -649,6 +649,8 @@ async fn read_only_consent_limits_tools_and_owner_disconnect_revokes_the_grant()
     assert_eq!(
         tools,
         [
+            "get_guide",
+            "inspect_html",
             "list_organizations",
             "list_reviews",
             "read_feedback",

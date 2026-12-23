@@ -26,7 +26,15 @@ use std::{
 };
 use url::Url;
 
-const SCOPES: [&str; 3] = ["scena:read", "scena:write", "offline_access"];
+const SCOPES: [&str; 7] = [
+    "scena:read",
+    "scena:write",
+    "offline_access",
+    "scena:canvas:read",
+    "scena:canvas:write",
+    "scena:submissions:read",
+    "scena:submissions:write",
+];
 const METHODS: [&str; 3] = ["none", "client_secret_basic", "client_secret_post"];
 const DEFAULT_CALLBACKS: [&str; 2] = [
     "https://claude.ai/api/mcp/auth_callback",
@@ -188,10 +196,15 @@ async fn authenticate(
         return Ok(challenge(r#", error="invalid_token""#));
     };
     req.headers_mut().remove(header::AUTHORIZATION);
+    let has = |name: &str| scope.split_whitespace().any(|s| s == name);
     req.extensions_mut().insert(Caller {
         app: g.app.clone(),
         principal,
-        write: scope.split_whitespace().any(|s| s == "scena:write"),
+        write: has("scena:write"),
+        canvas_read: has("scena:canvas:read"),
+        canvas_write: has("scena:canvas:write"),
+        submissions_read: has("scena:submissions:read"),
+        submissions_write: has("scena:submissions:write"),
     });
     Ok(next.run(req).await)
 }

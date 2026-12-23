@@ -161,7 +161,7 @@ async function postForm(origin, path, fields, expected = 200, headers = {}) {
     }), expected);
 }
 
-async function consent(origin, account, url, state) {
+async function consent(origin, account, url, state, selected = [], decision = 'allow') {
     const approval = await fetch(url, { redirect: 'manual' });
     assert.ok([302, 303, 307].includes(approval.status));
     const consentUrl = new URL(approval.headers.get('Location'), origin);
@@ -172,7 +172,9 @@ async function consent(origin, account, url, state) {
     const html = await page.text();
     const csrf = html.match(/name="csrf"[^>]*value="([a-f0-9]+)"/)?.[1];
     assert.ok(csrf, 'consent page contains a CSRF token');
-    const approved = await postForm(origin, consentUrl.pathname, { csrf, decision: 'allow' }, 200,
+    for (const name of selected) assert.ok(html.includes('name="' + name + '" value="yes"'));
+    const choices = Object.fromEntries(selected.map(name => [name, 'yes']));
+    const approved = await postForm(origin, consentUrl.pathname, { csrf, decision, ...choices }, 200,
         { Cookie: cookie, Origin: origin });
     const callback = new URL(approved.headers.get('Refresh').replace(/^0;\s*url=/i, ''));
     assert.equal(callback.origin + callback.pathname, redirectUri);
@@ -210,7 +212,7 @@ async function sdkReadOnly(origin, account) {
     return tokens;
 }
 
-async function authorize(origin, account, scopes, rejectVerifier = false) {
+async function authorize(origin, account, scopes, rejectVerifier = false, selected = [], decision = 'allow') {
     const registration = await checked(await fetch(`${origin}/oauth/register`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
             client_name: 'Scena SDK QA', redirect_uris: [redirectUri],
@@ -227,7 +229,8 @@ async function authorize(origin, account, scopes, rejectVerifier = false) {
         response_type: 'code', client_id, redirect_uri: redirectUri, resource, scope: scopes, state,
         code_challenge: hash(verifier, 'base64url'), code_challenge_method: 'S256',
     });
-    const callback = await consent(origin, account, `${origin}/oauth/authorize?${params}`, state);
+    if (!scopes) params.delete('scope');
+    const callback = await consent(origin, account, `${origin}/oauth/authorize?${params}`, state, selected, decision);
     const exchange = { grant_type: 'authorization_code', client_id, redirect_uri: redirectUri,
         resource, code: callback.searchParams.get('code'), code_verifier: verifier };
     assert.ok(exchange.code);
@@ -317,7 +320,7 @@ async function verify() {
     const b = await connect(origin, tokenB.access_token);
     const read = await connect(origin, readToken.access_token);
     const names = (await a.client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(names, ['comment', 'list_organizations', 'list_reviews', 'publish', 'read_feedback', 'read_html', 'reply']);
+    assert.deepEqual(names, ['comment', 'get_guide', 'inspect_html', 'list_organizations', 'list_reviews', 'publish', 'read_feedback', 'read_html', 'reply']);
     const organizations = (await tool(a, 'list_organizations')).organizations;
     assert.deepEqual(organizations, JSON.parse(await cli(origin, alice, 'org', 'list')).organizations);
     const actual = await tool(a, 'list_reviews');
@@ -339,10 +342,68 @@ async function verify() {
     } while (offset != null);
     assert.equal(chunks, html);
     const readNames = (await read.client.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(readNames, ['list_organizations', 'list_reviews', 'read_feedback', 'read_html']);
+    assert.deepEqual(readNames, ['get_guide', 'inspect_html', 'list_organizations', 'list_reviews', 'read_feedback', 'read_html']);
     await unavailable(read, 'publish', { review_id, html: htmlB });
     await unavailable(read, 'comment', { review_id, anchor: 'headline', body: 'Forbidden', attempt: randomUUID() });
     console.log('SDK tool catalog, CLI lists/export, Unicode pagination, access and read scope passed');
+
+    const guide = await tool(read, 'get_guide');
+    assert.ok(guide.topics.includes('starter-interactive'));
+    const starter = await tool(read, 'get_guide', { topic: 'starter-document' });
+    await tool(read, 'inspect_html', { html: starter.content });
+    await refused(read, 'get_guide', { topic: '../config' });
+    const inspection = await tool(read, 'inspect_html', { html });
+    assert.equal(inspection.revision, current.revision);
+    const draft = { html: htmlA, taste: 'paper' };
+    const styled = await tool(read, 'inspect_html', draft);
+    const saved = await tool(a, 'publish', { ...draft, organization_id: alice.organization });
+    assert.equal(saved.revision, styled.revision);
+    const editable = await tool(read, 'read_html', { review_id: saved.review_id, editable: true });
+    assert.equal(editable.html, htmlA);
+    assert.equal(editable.taste, draft.taste);
+    console.log('Skill, starter validation, CLI digest and editable font round trip passed');
+
+    const optional = ['scena:canvas:read', 'scena:canvas:write', 'scena:submissions:read', 'scena:submissions:write'];
+    const writesOnly = await authorize(origin, alice, null, false, optional.filter(s => s.endsWith(':write')));
+    assert.equal(writesOnly.scope, scope);
+    const extended = await authorize(origin, alice, null, false, optional);
+    const selected = await connect(origin, extended.access_token);
+    const extraNames = (await selected.client.listTools()).tools.map(t => t.name).sort();
+    assert.deepEqual(extraNames, [...names, 'list_canvases', 'read_canvas', 'list_canvas_requests',
+        'read_canvas_request', 'create_canvas', 'edit_canvas', 'comment_canvas', 'update_canvas_request',
+        'list_submissions', 'read_submission', 'advance_submission'].sort());
+    await unavailable(a, 'list_canvases', {});
+    await unavailable(a, 'list_submissions', { review_id });
+    await refused(selected, 'list_submissions', { review_id });
+    const canvas = await tool(selected, 'create_canvas', { title: 'Canvas QA', organization_id: alice.organization });
+    const { canvas_id } = canvas;
+    assert.ok(canvas_id);
+    assert.equal(canvas.can_write, true);
+    assert.equal(canvas.can_comment, true);
+    const note = { id: 'n', kind: 'note', text: 'Hello', x: 1, y: 2, w: 120, h: 80 };
+    const change = { canvas_id, version: canvas.version, put: [note] };
+    await tool(selected, 'edit_canvas', change);
+    await refused(selected, 'edit_canvas', change);
+    const limited = await authorize(origin, alice, null, false, optional.slice(0, 2), 'read');
+    assert.equal(limited.scope, 'scena:read offline_access scena:canvas:read');
+    const viewer = await connect(origin, limited.access_token);
+    const board = await tool(viewer, 'read_canvas', { canvas_id });
+    assert.equal(board.can_write, false);
+    assert.equal(board.can_comment, false);
+    assert.equal(board.offset, 0);
+    assert.ok(board.snapshot);
+    await refused(viewer, 'read_canvas', { canvas_id, offset: 1, snapshot: 'stale' });
+    const last = await tool(viewer, 'read_canvas', { canvas_id, offset: 1, snapshot: board.snapshot });
+    assert.equal(last.next_offset, null);
+    assert.equal(board.objects[0].text, note.text);
+    await unavailable(viewer, 'edit_canvas', change);
+    await unavailable(viewer, 'list_submissions', { review_id });
+    const renewed = await (await postForm(origin, '/oauth/token', {
+        grant_type: 'refresh_token', client_id: limited.client_id, refresh_token: limited.refresh_token,
+        resource: limited.resource,
+    })).json();
+    assert.equal(renewed.scope, limited.scope);
+    console.log('Explicit opt-in, partial consent, refresh, canvas concurrency and processing grant checks passed');
 
     const updated = await tool(a, 'publish', { review_id, html: htmlB });
     assert.equal(updated.review_id, review_id);

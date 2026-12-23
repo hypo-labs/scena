@@ -263,6 +263,19 @@ async fn advance(
     .await
 }
 
+pub(super) async fn advance_and_notify(
+    store: &Store,
+    updates: &tokio::sync::broadcast::Sender<String>,
+    review: &str,
+    id: &str,
+    action: Action,
+    caller: Caller<'_>,
+) -> Result<crate::store::submissions::Summary, StoreError> {
+    let summary = store.advance_submission(review, id, action, caller).await?;
+    let _ = updates.send(review.to_owned());
+    Ok(summary)
+}
+
 async fn advance_in(
     store: &Store,
     updates: &tokio::sync::broadcast::Sender<String>,
@@ -271,11 +284,8 @@ async fn advance_in(
     action: Action,
     caller: Caller<'_>,
 ) -> Response {
-    match store.advance_submission(review, id, action, caller).await {
-        Ok(summary) => {
-            let _ = updates.send(review.to_owned());
-            Json(json!({"schema_version":1,"detail":summary})).into_response()
-        }
+    match advance_and_notify(store, updates, review, id, action, caller).await {
+        Ok(summary) => Json(json!({"schema_version":1,"detail":summary})).into_response(),
         Err(StoreError::Conflict) => (
             StatusCode::CONFLICT,
             "submission status changed; use submissions show",

@@ -26,7 +26,8 @@ RELEASE = {
 
 
 def requires_build(path):
-    if path in RELEASE:  # Includes CHANGELOG.md, which controls publication.
+    # The MCP adapter embeds the Scena skill, including Markdown guides.
+    if path in RELEASE or path.startswith(".agents/skills/scena/"):
         return True
     if path in HOSTING or path.lower().endswith(".md"):
         return False
@@ -44,7 +45,7 @@ def checks(paths):
             selected.add("site")
         if path in HOSTING:
             selected.add("hosting")
-        if path in CLI or path.startswith((".agents/skills/scena/", ".agents/skills/scena-self-host/")):
+        if path in CLI or path.startswith(".agents/skills/scena-self-host/"):
             selected.add("cli")
         if requires_build(path):
             selected.update(("build", "cli", "hosting"))

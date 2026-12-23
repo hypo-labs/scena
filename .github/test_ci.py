@@ -12,8 +12,7 @@ class Selection(unittest.TestCase):
 
     def test_archives(self):
         self.assertEqual(checks(["README.md"]), {"cli"})
-        self.assertEqual(checks([".agents/skills/scena/references/browser-preview.md"]),
-                         {"hosting", "cli"})
+        self.assertEqual(checks([".agents/skills/scena-self-host/SKILL.md"]), {"cli"})
         self.assertEqual(checks(["docs/misc/howto-postgres.md"]), {"hosting"})
         self.assertEqual(checks(["site/pages/install.md"]), {"site"})
         self.assertIn("docs/misc/howto-start.md", PUBLIC)
@@ -31,7 +30,9 @@ class Selection(unittest.TestCase):
     def test_runtime_and_release(self):
         for path in ("src/main.rs", "web/src/App.tsx", "Cargo.lock", "install.sh", "package.sh",
                      "deploy/private/compose.yaml", "Dockerfile", "packaging/publish-release.sh",
-                     ".github/workflows/release.yml", "scripts/qa-postgres"):
+                     ".github/workflows/release.yml", "scripts/qa-postgres",
+                     ".agents/skills/scena/references/browser-preview.md", ".agents/skills/scena/SKILL.md",
+                     ".agents/skills/scena/assets/document/index.html", ".agents/skills/scena/assets/taste/archivo.woff2"):
             self.assertEqual(checks([path]), {"build", "cli", "hosting"}, path)
         self.assertEqual(checks(["site/pages/install.md", "src/main.rs"]),
                          {"site", "build", "cli", "hosting"})

@@ -19,3 +19,13 @@ Use [MCP authorization](https://modelcontextprotocol.io/specification/latest/bas
 Keep short-lived handoffs in bounded process memory. A restart cancels unfinished exchanges. Persist registrations and grant digests in the hosted database. The internal credential uses CLI access checks with a digest that no CLI bearer can match. Rotate refresh tokens, revoke the family on reuse and check live account permissions on each call. A restore clears client registrations and grants. Removing a callback revokes its connections when MCP starts.
 
 A static automation token would bind chat sessions to the same authority. An external OAuth gateway would need an additional identity mapping and a revocation path. Revisit the embedded authorization server if Scena supports multiple active serving replicas or additional OAuth resources.
+
+## How does a chat client use the skill?
+
+Expose the shipped skill, references and starters through a paginated tool. Clients that only discover tools can follow the same authoring workflow. Compile an allowlist into the binary. A topic never resolves to a host path. Inspection and publication use the same portable HTML validator. For an explicit taste, embed the packaged fonts and licenses before validation. Editable exports omit only the exact generated bundle. Exact exports retain it.
+
+## Where does chat authority end?
+
+A registration sets a ceiling. New registrations without a scope can request the optional Canvas and submission scopes. Each permission has its own checkbox, off by default. Optional writes also require the corresponding read permission because a mutation returns object metadata. A read-only decision removes every write scope. Existing registrations and grants keep their stored limits.
+
+Canvas edits use the [shared editor rules](0013-collaborative-canvas.md). Keep the same set of linked reviews and canvases to avoid implicit sharing. Bind pagination to the version and visible object IDs because a grant change can hide a placement without changing the version. Submission tools require the account's live processing grant in addition to OAuth. Listing and reading leave the queue untouched. Only a requested transition claims work. Keep browser credentials, access management, local file watches and agent dispatch outside the adapter.

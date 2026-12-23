@@ -5,23 +5,30 @@ use crate::{
 };
 use serde_json::Value;
 
-#[test]
-fn read_scope_omits_write_routes_and_publish_rejects_network_grants() {
-    assert_eq!(router(false).list_all().len(), 4);
-    assert_eq!(router(true).list_all().len(), 7);
-    for tool in router(true).list_all() {
+#[tokio::test]
+async fn read_scope_omits_write_routes_and_publish_rejects_network_grants() {
+    let (_dir, writer) = caller().await;
+    let reader = Caller {
+        write: false,
+        ..writer.clone()
+    };
+    let read_routes = router(&reader);
+    let write_routes = router(&writer);
+    assert_eq!(read_routes.list_all().len(), 6);
+    assert_eq!(write_routes.list_all().len(), 9);
+    for tool in write_routes.list_all() {
         let read = tool.annotations.unwrap().read_only_hint.unwrap();
-        assert_eq!(read, router(false).has_route(&tool.name));
+        assert_eq!(read, read_routes.has_route(&tool.name));
         assert_eq!(
             read,
             !matches!(tool.name.as_ref(), "publish" | "comment" | "reply")
         );
         assert!(tool.description.is_some());
     }
-    let publish = &router(true).get("publish").unwrap().input_schema;
+    let publish = &write_routes.get("publish").unwrap().input_schema;
     assert_eq!(publish["required"], json!(["html"]));
     assert!(publish["properties"].get("allow_connect").is_none());
-    let feedback = &router(false).get("read_feedback").unwrap().input_schema;
+    let feedback = &read_routes.get("read_feedback").unwrap().input_schema;
     assert_eq!(feedback["required"], json!(["review_id"]));
     assert!(feedback["properties"].get("offset").is_some());
     assert!(
@@ -32,7 +39,7 @@ fn read_scope_omits_write_routes_and_publish_rejects_network_grants() {
     );
 }
 
-async fn caller() -> (tempfile::TempDir, Caller) {
+pub(super) async fn caller() -> (tempfile::TempDir, Caller) {
     let directory = tempfile::tempdir().unwrap();
     hosted_auth::init(directory.path()).await.unwrap();
     let store = Store::open_protected(directory.path()).await.unwrap();
@@ -68,11 +75,15 @@ async fn caller() -> (tempfile::TempDir, Caller) {
             app,
             principal,
             write: true,
+            canvas_read: false,
+            canvas_write: false,
+            submissions_read: false,
+            submissions_write: false,
         },
     )
 }
 
-fn arguments<T: serde::de::DeserializeOwned>(value: Value) -> Parameters<T> {
+pub(super) fn arguments<T: serde::de::DeserializeOwned>(value: Value) -> Parameters<T> {
     Parameters(serde_json::from_value(value).unwrap())
 }
 

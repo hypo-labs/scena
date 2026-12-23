@@ -56,12 +56,33 @@ curl -fsS https://reviews.example.org/.well-known/oauth-authorization-server
 
 The first request returns `401` with a Bearer challenge. Both discovery requests return JSON. A `404` usually means the running service lacks the setting or you're using the preview hostname. An authenticated GET can return `405`. Send MCP messages with POST.
 
+## Work from chat
+
+Ask the assistant to read the Scena guide and choose a starter for a document or interactive page. For a specific style, name one of `paper`, `folio`, `index`, `signal` or `punch`. The assistant applies the design guidance. Scena embeds fonts and licenses on request.
+
+> Read the interactive starter and the Paper guide. Draft a cost calculator. Check the HTML and show me the requested API origins before publishing.
+
+For revisions, ask the assistant to read the editable HTML and update the same review. Editable mode omits font bundles that Scena generated. Keep manually embedded fonts in place. Open the review link to check the result. HTML validation doesn't run scripts or test the layout.
+
 ## Tools and permissions
 
 | Scope | Tools |
 | --- | --- |
-| `scena:read` | `list_organizations`, `list_reviews`, `read_html`, `read_feedback` |
+| `scena:read` | `get_guide`, `inspect_html`, `list_organizations`, `list_reviews`, `read_html`, `read_feedback` |
 | `scena:write` with read access | `publish`, `comment`, `reply` |
+| `scena:canvas:read` | `list_canvases`, `read_canvas`, `list_canvas_requests`, `read_canvas_request` |
+| `scena:canvas:write` | `create_canvas`, `edit_canvas`, `comment_canvas`, `update_canvas_request` |
+| `scena:submissions:read` | `list_submissions`, `read_submission` |
+| `scena:submissions:write` | `advance_submission` |
 | `offline_access` | Refresh the connection for up to 30 days. Access tokens last at most one hour. |
 
 The server checks your current organization and review permissions on every call. Read-only connections hide write tools and reject direct calls to them. MCP cannot manage access, enable external API origins or create public links. Use the [CLI](/docs/publishing/) for workflows that require those controls.
+
+Select optional permissions on the consent page. To edit canvases or process forms, select both read and write for that feature. **Allow read only** drops every write permission. Existing connections keep their permissions. If the checkboxes don't appear, check which scopes the app requests. An app registered before these scopes existed needs a new registration.
+
+- **Canvas** — Read the current version before editing. Use Scena to place a new review or nested canvas, or to remove its last placement. These actions can change who sees the content.
+- **Forms** — You also need a processing grant for that review. Listing responses shows status and sequence. Reading one sends its values to your chat provider. Start a queued response before processing it. Mark it complete or failed when you're done.
+
+## What needs a local agent?
+
+Use a local agent for workspace files, local reviews, desktop settings, tunnels, updates and continuous listeners. Reading feedback in chat leaves local delivery acknowledgments alone. Use a browser for live presence, visual checks and access decisions. Manage organizations, credentials and server maintenance outside the chat connection.
