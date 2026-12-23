@@ -8,6 +8,7 @@ mod hosted;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 mod hosted_publication;
+mod notifications;
 mod rate_limit;
 mod submissions;
 
@@ -86,6 +87,7 @@ struct Service {
     tailnet_links: Mutex<HashMap<String, TailnetLink>>,
     shares: guest::Shares,
     board_presence: boards::PresenceRooms,
+    notifications: notifications::Notifications,
 }
 
 struct TailnetLink {
@@ -694,6 +696,16 @@ async fn review(
                 }
                 review.local_write = Some(local_write);
                 if local_write {
+                    if query.board.is_none()
+                        && headers
+                            .get(header::HOST)
+                            .is_some_and(|host| host == app.owner.host().as_str())
+                    {
+                        match app.store.notification_preferences(&id).await {
+                            Ok(preferences) => review.notification_preferences = Some(preferences),
+                            Err(error) => return error.into_response(),
+                        }
+                    }
                     ThreadDeletion::local_author()
                 } else {
                     ThreadDeletion::default()
@@ -795,10 +807,13 @@ async fn create(
     };
     match app
         .store
-        .create(&id, input, guest.map(|Extension(grant)| grant.0))
+        .create_with_receipt(&id, input, guest.map(|Extension(grant)| grant.0))
         .await
     {
-        Ok(thread) => {
+        Ok((thread, added)) => {
+            if added {
+                app.notifications.comment(&app.store, &id, &thread).await;
+            }
             let _ = app.updates.send(id);
             Json(thread).into_response()
         }
@@ -936,10 +951,13 @@ async fn comment_as_agent(
     }
     match app
         .store
-        .comment(&id, &input.attempt, input.anchor, &input.body)
+        .comment_with_receipt(&id, &input.attempt, input.anchor, &input.body)
         .await
     {
-        Ok(thread) => {
+        Ok((thread, added)) => {
+            if added {
+                app.notifications.comment(&app.store, &id, &thread).await;
+            }
             let _ = app.updates.send(id);
             Json(thread).into_response()
         }
@@ -1078,6 +1096,11 @@ async fn save_reply(
         .await
     {
         Ok((reply, added)) => {
+            if added {
+                app.notifications
+                    .reply(&app.store, &id, thread, &reply)
+                    .await;
+            }
             if added || acknowledge {
                 let _ = app.updates.send(id);
             }
@@ -1293,6 +1316,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
                 .collect(),
         )
         .await;
+    let (notifications, notices) = notifications::Notifications::new();
     let app = Arc::new(Service {
         owner,
         store,
@@ -1306,7 +1330,9 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         tailnet_links: Mutex::new(HashMap::new()),
         shares: guest::Shares::default(),
         board_presence: boards::PresenceRooms::default(),
+        notifications,
     });
+    tokio::spawn(notifications::run(app.clone(), notices));
     let watcher = app.clone();
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });
     let routes = review_routes()
@@ -1326,6 +1352,10 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             post(home::import).layer(DefaultBodyLimit::max(6 * 1024 * 1024)),
         )
         .route("/api/reviews", get(list_reviews))
+        .route(
+            "/api/reviews/{id}/notifications",
+            post(notifications::set_preferences),
+        )
         .route("/api/reviews/{id}/thumbnail", get(thumbnail))
         .route("/api/reviews/{id}/export", get(export_review))
         .route(

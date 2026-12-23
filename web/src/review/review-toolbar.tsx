@@ -9,7 +9,7 @@ import { buttonClass, Icon, IconButton } from '../ui/review-controls'
 import { ThemeOptions } from '../ui/review-theme'
 import { guest } from './guest-access'
 import { hosted, localReview } from './use-review'
-import type { Snapshot } from './use-review'
+import type { NotificationPreferences, Snapshot } from './use-review'
 
 type ReviewToolbarProps = {
   bridge: Pick<PreviewBridge, 'mode' | 'modePending' | 'closed' | 'phase' | 'reload' | 'close'>
@@ -31,6 +31,7 @@ type ReviewToolbarProps = {
   account?: HostedAccount
   embedded?: { toolsId: string, inboxId: string, review: string, readonly: boolean }
   role?: Role
+  notifications?: { preferences: NotificationPreferences, pending: boolean, onChange: (preferences: NotificationPreferences) => void }
   canManageAccess: boolean
   onAccess: () => void
   onExpand: () => void
@@ -58,7 +59,7 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
                                 threadsButton, optionsButton, connections, drawer, composing, openCount, canWrite, canSubmit, canPick, hasDraft,
-                                account, embedded, role, canManageAccess, onAccess,
+                                account, embedded, role, notifications, canManageAccess, onAccess,
                                 onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const inspecting = bridge.mode !== 'browse'
   const labelClass = embedded ? 'review-embedded-label' : connections ? 'hidden min-[650px]:inline' : selectionAction ? 'hidden min-[550px]:inline' :
@@ -99,6 +100,19 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                 </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : 'Read-only access'}</div>}
                 {canManageAccess && <Menu.Item className={menuItem} onClick={onAccess}>Manage access</Menu.Item>}
                 <ThemeOptions />
+                {notifications && <>
+                  <Menu.Separator className="my-1 h-px bg-border" />
+                  <Menu.CheckboxItem className={menuItem + ' gap-2'} checked={notifications.preferences.desktop_alerts}
+                    disabled={notifications.pending} closeOnClick
+                    onCheckedChange={desktop_alerts => notifications.onChange({ ...notifications.preferences, desktop_alerts })}>
+                    Desktop alerts<Menu.CheckboxItemIndicator className="ml-auto"><Icon name="check" /></Menu.CheckboxItemIndicator>
+                  </Menu.CheckboxItem>
+                  <Menu.CheckboxItem className={menuItem + ' gap-2'} checked={notifications.preferences.agent_replies}
+                    disabled={notifications.pending || !notifications.preferences.desktop_alerts} closeOnClick
+                    onCheckedChange={agent_replies => notifications.onChange({ ...notifications.preferences, agent_replies })}>
+                    Agent replies<Menu.CheckboxItemIndicator className="ml-auto"><Icon name="check" /></Menu.CheckboxItemIndicator>
+                  </Menu.CheckboxItem>
+                </>}
                 <Menu.Separator className="my-1 h-px bg-border" />
                 {!account && !guest && (canWrite || localReview || hosted) && !embedded?.readonly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
                 {hosted && <Menu.Item className={menuItem} onClick={() => {

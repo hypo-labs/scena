@@ -24,7 +24,7 @@ import { ConnectionsDialog, useConnections } from './connections'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
 import { canWrite as localCanWrite, hosted, legacyLocalRetry, localReview, readOnly, useReview } from './use-review'
 import { guest, GuestGate, useGuestPreview } from './guest-access'
-import type { ReviewDeletion, Thread, WriteProgress } from './use-review'
+import type { NotificationPreferences, ReviewDeletion, Thread, WriteProgress } from './use-review'
 
 type View = { page: 'closed' | 'list' | 'compose' | 'pick-draft' } |
   { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement' | 'delete', thread: string }
@@ -110,9 +110,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     const value = !embedded && new URLSearchParams(location.search).get('threads')
     return value === 'open' || value === 'resolved' ? value : null
   })
+  const [linkedThread] = useState(() => !embedded && new URLSearchParams(location.search).get('thread'))
+  const [savingAlerts, setSavingAlerts] = useState(false)
   const [locate, setLocate] = useState(0)
-  const [view, setView] = useState<View>({ page: linkedFilter ? 'list' : 'closed' })
-  const [expanded, setExpanded] = useState(!!embedded || Boolean(linkedFilter))
+  const [view, setView] = useState<View>({ page: linkedFilter || linkedThread ? 'list' : 'closed' })
+  const [expanded, setExpanded] = useState(!!embedded || Boolean(linkedFilter || linkedThread))
   const [phone, setPhone] = useState(() => window.matchMedia(phoneReviewLayout).matches)
   const [size, setSize] = useState<DrawerSize>('medium')
   const [filter, setFilter] = useState<Filter>(linkedFilter ?? 'open')
@@ -302,6 +304,20 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   })
   useLayoutEffect(() => { requestComment() }, [enabled, canPick, embedded?.commentRequest])
 
+  const openLinkedThread = useEffectEvent(() => {
+    if (!linkedThread || !review || handledThread.current === linkedThread) return
+    handledThread.current = linkedThread
+    const target = review.threads.find(item => item.thread === linkedThread)
+    if (target) {
+      setFilter(target.lifecycle)
+      openThread(target)
+    } else {
+      openList()
+      setNotice('This thread is no longer available.')
+    }
+  })
+  useLayoutEffect(() => { openLinkedThread() }, [linkedThread, review?.threads])
+
   const requestThread = useEffectEvent(() => {
     const request = embedded?.threadRequest
     if (!embedded?.panelOpen || !request || handledThread.current === request.nonce) return
@@ -481,6 +497,20 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       preferThreads || !canPick ? threadsButton.current : inspectButton.current
     if (control) control.focus({ preventScroll: true })
     else embedded?.fallbackFocus()
+  }
+
+  async function saveNotificationPreferences(preferences: NotificationPreferences) {
+    if (savingAlerts) return
+    setSavingAlerts(true)
+    try {
+      const response = await write('/notifications', preferences)
+      if (!response.ok) throw Error()
+      await refresh()
+    } catch {
+      setNotice('Could not save desktop alert settings. Try again.')
+    } finally {
+      setSavingAlerts(false)
+    }
   }
 
   function rememberList() {
@@ -807,6 +837,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       embedded={embedded && { toolsId: embeddedId + '-tools', inboxId: inboxId!, review: review?.review ?? '',
         readonly: !canWrite }}
       role={review?.role}
+      notifications={!embedded && canWrite && review?.notification_preferences ? {
+        preferences: review.notification_preferences,
+        pending: savingAlerts,
+        onChange: saveNotificationPreferences,
+      } : undefined}
       canManageAccess={canManageAccess}
       onAccess={() => {
         if (view.page !== 'closed' || inspecting) closeDrawer()

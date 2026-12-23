@@ -33,6 +33,8 @@ export type ReviewDeletion = { kind: 'comment' } | { kind: 'reply', id: string }
 
 export type ConnectionGrant = { id: string, origins: string[], preview?: string }
 
+export type NotificationPreferences = { desktop_alerts: boolean, agent_replies: boolean }
+
 export type Snapshot = {
   review: string
   revision: string
@@ -47,6 +49,7 @@ export type Snapshot = {
   role?: Role
   capabilities?: Capabilities
   local_write?: boolean
+  notification_preferences?: NotificationPreferences
 }
 
 function validActor(value: unknown): value is Actor | undefined {
@@ -99,6 +102,11 @@ function validConnect(value: unknown, preview: string): value is ConnectionGrant
   }
 }
 
+function validNotificationPreferences(value: unknown): value is NotificationPreferences | undefined {
+  return value === undefined || (isRecord(value) && typeof value.desktop_alerts === 'boolean' &&
+    typeof value.agent_replies === 'boolean')
+}
+
 function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { threads: SnapshotThread[] } {
   const previewPrefix = previewOrigin ? previewOrigin + '/preview/' : '/preview/'
   return isRecord(value) && typeof value.review === 'string' && typeof value.revision === 'string' &&
@@ -108,6 +116,7 @@ function validSnapshot(value: unknown): value is Omit<Snapshot, 'threads'> & { t
     (typeof value.title === 'string' || (!authenticated && value.title === undefined)) &&
     (!authenticated || (validRole(value.role) && validCapabilities(value.capabilities))) &&
     (value.local_write === undefined || typeof value.local_write === 'boolean') &&
+    validNotificationPreferences(value.notification_preferences) &&
     Array.isArray(value.threads) && value.threads.every(validThread)
 }
 

@@ -2133,6 +2133,78 @@ fn guest_tunnel_is_scoped_and_credentials_expire_or_revoke() {
     let p = Profile::new();
     let fake = p.dir.path().join("cloudflared");
     let record = p.dir.path().join("tunnel");
+    let notification_log = p.dir.path().join("notifications");
+    #[cfg(target_os = "linux")]
+    let notification_bus = {
+        let available = Command::new("python3")
+            .args(["-c", "import dbus, gi"])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success());
+        if available {
+            let socket = p.dir.path().join("notification-bus");
+            let address = format!("unix:path={}", socket.display());
+            let bus = Foreground(
+                Command::new("dbus-daemon")
+                    .args(["--session", "--nofork", &format!("--address={address}")])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            );
+            let wait_for = |path: &Path| {
+                let deadline = std::time::Instant::now() + Duration::from_secs(5);
+                while !path.exists() {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "notification fixture did not start"
+                    );
+                    thread::sleep(Duration::from_millis(25));
+                }
+            };
+            wait_for(&socket);
+            let ready = p.dir.path().join("notification-ready");
+            let notifier = Foreground(
+                Command::new("python3")
+                    .arg(concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/tests/fixtures/desktop-notifications.py"
+                    ))
+                    .arg(&notification_log)
+                    .arg(&ready)
+                    .arg("close")
+                    .env("DBUS_SESSION_BUS_ADDRESS", &address)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            );
+            wait_for(&ready);
+            Some((address, bus, notifier))
+        } else {
+            eprintln!("Install python3-dbus and python3-gi to check guest desktop alerts");
+            None
+        }
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let notifier = p.dir.path().join("terminal-notifier");
+        fs::write(
+            &notifier,
+            r#"#!/bin/sh
+cat >> "${0%/*}/notifications"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&notifier, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    #[cfg(target_os = "linux")]
+    let check_notifications = notification_bus.is_some();
+    #[cfg(target_os = "macos")]
+    let check_notifications = true;
+
     fs::write(
         &fake,
         r#"#!/bin/sh
@@ -2158,13 +2230,13 @@ exec sleep 120
     )
     .unwrap();
     let source = p.fixture();
-    let (owner, page) = url(p
-        .cmd()
-        .env("PATH", path)
-        .arg("open")
-        .arg(source)
-        .output()
-        .unwrap());
+    let mut opener = p.cmd();
+    opener.env("PATH", path);
+    #[cfg(target_os = "linux")]
+    if let Some((address, _, _)) = &notification_bus {
+        opener.env("DBUS_SESSION_BUS_ADDRESS", address);
+    }
+    let (owner, page) = url(opener.arg("open").arg(source).output().unwrap());
     let id = page.rsplit('/').next().unwrap();
     let api = format!("/api{page}");
     let host = "scena-test.trycloudflare.com";
@@ -2307,6 +2379,35 @@ exec sleep 120
     check(get(&format!("/api{another_page}"), &headers), 404);
 
     let snapshot: Value = serde_json::from_str(&check(get(&api, &headers), 200)).unwrap();
+    assert!(snapshot.get("notification_preferences").is_none());
+    let prefs = json!({"desktop_alerts": true, "agent_replies": false});
+    let local_headers = format!(
+        "Origin: http://{owner}\r\nAuthorization: Bearer {authority}\r\nContent-Type: application/json\r\n"
+    );
+    assert!(
+        request_body(
+            &owner,
+            "POST",
+            &format!("{api}/notifications"),
+            &owner,
+            &format!("Origin: http://{owner}\r\nContent-Type: application/json\r\n"),
+            &prefs.to_string()
+        )
+        .0
+        .contains("403 Forbidden")
+    );
+    assert!(
+        request_body(
+            &owner,
+            "POST",
+            &format!("{api}/notifications"),
+            &owner,
+            &local_headers,
+            &prefs.to_string()
+        )
+        .0
+        .contains("200 OK")
+    );
     let preview = snapshot["preview"].as_str().unwrap();
     assert!(!preview.contains('?'));
     let frame = "Sec-Fetch-Dest: iframe\r\nSec-Fetch-Site: same-origin\r\n";
@@ -2378,6 +2479,24 @@ exec sleep 120
     ))
     .unwrap();
     assert_eq!(reply["actor"], actor);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if check_notifications {
+        // Reviewer messages still notify when agent replies are disabled.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let notifications = fs::read_to_string(&notification_log).unwrap_or_default();
+            if notifications.contains("External reviewer: Guest feedback")
+                && notifications.contains("External reviewer: Guest reply")
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing guest notifications"
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
     let delete = format!("{api}/threads/{thread}/delete");
     let same_name = share("External reviewer", false, 7 * 86400);
     check(
