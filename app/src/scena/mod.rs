@@ -11,9 +11,10 @@ pub use brief::{Asked, Scene, instructions, scene};
 pub use cli::{Cli, Opened, Service};
 #[cfg(test)]
 pub use inbox::Seen;
-pub use inbox::{Comment, Echo, Listener, Signal, finish, listen, start};
+pub use inbox::Source;
 #[cfg(test)]
-pub use inbox::{Source, said_in_test};
+pub use inbox::said_in_test;
+pub use inbox::{Comment, Echo, Listener, Seat, Signal, finish, listen, start};
 
 use serde::{Deserialize, Serialize};
 use url::Url;

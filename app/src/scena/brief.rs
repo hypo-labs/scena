@@ -26,6 +26,8 @@ pub struct Asked {
     pub place: Place,
     /// The person allowed files to be published to the canvas that is open.
     pub publish: bool,
+    /// The skill the agent follows on echoes of this canvas, when the person chose it.
+    pub skill: Option<String>,
     /// What the person has selected on the canvas, by Scena's ids.
     pub selected: Vec<String>,
     /// The size of the page in the window, to tell what is in view.
@@ -61,7 +63,7 @@ enum Guide {
     Artifact,
 }
 
-pub fn instructions(scene: &Scene, faults: Option<&str>) -> String {
+pub fn instructions(scene: &Scene, faults: Option<&str>, skill: Option<&str>) -> String {
     let here = match scene.guide {
         Guide::Start => include_str!("guide-start.md"),
         Guide::Canvas => include_str!("guide-canvas.md"),
@@ -74,6 +76,10 @@ pub fn instructions(scene: &Scene, faults: Option<&str>) -> String {
         .replace("{rules}", &Commands::new(BLOCK).rules())
         .replace("{here}", here.trim());
     let mut all = format!("{guide}\n## What is here now\n\n{}\n", scene.told);
+    if let Some(skill) = skill {
+        // Its own heading is one level down from the guide's.
+        let _ = write!(all, "\n#{}\n", skill.trim());
+    }
     if let Some(faults) = faults {
         let _ = write!(
             all,
@@ -462,6 +468,7 @@ mod tests {
                     ..Scene::default()
                 },
                 None,
+                None,
             )
         };
         let (start, canvas) = (told(Guide::Start), told(Guide::Canvas));
@@ -473,7 +480,13 @@ mod tests {
                 assert!(!all.contains(left), "{left}");
             }
         }
-        assert!(instructions(&Scene::default(), Some("- x: no")).contains("were not done"));
+        assert!(instructions(&Scene::default(), Some("- x: no"), None).contains("were not done"));
+        let skilled = instructions(
+            &Scene::default(),
+            None,
+            Some("# Collaborate\n\nBe a co-author."),
+        );
+        assert!(skilled.contains("\n## Collaborate\n\nBe a co-author."));
     }
 
     #[test]

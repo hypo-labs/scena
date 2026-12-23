@@ -298,7 +298,7 @@ fn paint_the_window() {
         });
         step("2-echoes", &|shell, window, cx| {
             shell.chat.update(cx, |chat, cx| {
-                chat.stage_echoes("Answer each new note beside it", window, cx);
+                chat.stage_echoes("Keep answers under ten words", window, cx);
             });
         });
         step("2-threads", &|shell, _, cx| {

@@ -9,7 +9,6 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, BufReader};
-use uuid::Uuid;
 
 use super::{Cli, Kind, Place, Subject};
 
@@ -226,11 +225,21 @@ impl Drop for Listener {
     }
 }
 
-/// Listens to what is sent to the agent from `subject`. `agent` is the name the canvas shows.
+/// Who listens: the name the canvas shows, and the session it is seen under. One session
+/// stays one agent on the canvas, however often it is joined again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+    pub name: String,
+    pub session: String,
+    /// Changes people make are told. One listener to a canvas is enough for that.
+    pub echoes: bool,
+}
+
+/// Listens to what is sent to the agent from `subject`, as the agent in `seat`.
 pub fn listen(
     cli: Cli,
     subject: Subject,
-    agent: String,
+    seat: Seat,
     runtime: &tokio::runtime::Runtime,
 ) -> (Listener, UnboundedReceiver<Signal>) {
     let (tell, told) = unbounded();
@@ -238,7 +247,7 @@ pub fn listen(
     let task = runtime.spawn(async move {
         loop {
             let heard = match subject.kind {
-                Kind::Canvas => canvas(&cli, &subject, &agent, &tell, done.clone()).await,
+                Kind::Canvas => canvas(&cli, &subject, &seat, &tell, done.clone()).await,
                 Kind::Artifact => artifact(&cli, &subject, &tell).await,
             };
             if tell.is_closed() {
@@ -295,7 +304,7 @@ async fn artifact(cli: &Cli, subject: &Subject, tell: &UnboundedSender<Signal>) 
 async fn canvas(
     cli: &Cli,
     subject: &Subject,
-    agent: &str,
+    seat: &Seat,
     tell: &UnboundedSender<Signal>,
     mut doing: tokio::sync::watch::Receiver<Option<String>>,
 ) -> Result<()> {
@@ -303,9 +312,9 @@ async fn canvas(
     struct Event {
         request: String,
     }
-    let (board, session) = (subject.id.to_string(), Uuid::new_v4().to_string());
+    let (board, session, agent) = (subject.id.to_string(), &seat.session, seat.name.as_str());
     // Present on the canvas under the agent's name, which is where comments are sent to.
-    let join = ["canvas", "join", &board, "--session", &session];
+    let join = ["canvas", "join", &board, "--session", session];
     let named = [&join[..], &["--name", agent, "--follow"]].concat();
     let mut presence = Follow::start(cli, &subject.place, &named)?;
     let _: Value = presence.next().await?;
@@ -316,7 +325,7 @@ async fn canvas(
         Place::Shared(_) => None,
         _ => {
             let args = ["canvas", "requests", "watch", &board];
-            let queue = ["--agent-session", &session, "--follow"];
+            let queue = ["--agent-session", session, "--follow"];
             Some(Follow::start(
                 cli,
                 &subject.place,
@@ -329,15 +338,23 @@ async fn canvas(
     let mut again = tokio::time::interval(SAID_AGAIN);
     doing.mark_changed();
     // Every change to the canvas, to tell what people did on it.
-    let mut looks = Follow::start(
-        cli,
-        &subject.place,
-        &["canvas", "watch", &board, "--follow"],
-    )?;
+    let mut looks = match seat.echoes {
+        true => Some(Follow::start(
+            cli,
+            &subject.place,
+            &["canvas", "watch", &board, "--follow"],
+        )?),
+        false => None,
+    };
     let mut before: Option<Vec<Value>> = None;
     loop {
         tokio::select! {
-            look = looks.next::<Value>() => {
+            look = async {
+                match &mut looks {
+                    Some(looks) => looks.next::<Value>().await,
+                    None => std::future::pending().await,
+                }
+            } => {
                 let after = look?["objects"].as_array().cloned().unwrap_or_default();
                 if let Some(before) = &before {
                     let echo = Echo::between(before, &after);
@@ -634,18 +651,6 @@ mod echoes {
 pub mod said_in_test {
     use super::*;
 
-    /// The session the agent joined under, once it is there.
-    pub async fn session(cli: &Cli, canvas: &Subject) -> String {
-        for _ in 0..100 {
-            let board = cli.read_board(canvas).await.unwrap();
-            if let Some(session) = board["presence"][0]["session"].as_str() {
-                return session.into();
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        panic!("the agent did not join");
-    }
-
     pub async fn send(cli: &Cli, canvas: &Subject, session: &str, words: &str) {
         let id = canvas.id.to_string();
         let args = [
@@ -711,7 +716,7 @@ mod tests {
         let subject = Subject {
             place: Place::Local,
             kind: Kind::Canvas,
-            id: Uuid::nil(),
+            id: uuid::Uuid::nil(),
         };
         let shown =
             json!({"message": null, "sent_by_you": true, "objects": [{"id":"th","kind":"thread"}]});

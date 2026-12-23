@@ -88,6 +88,7 @@ The app changes nothing in Scena, and depends on it from outside in four places.
 | The commands of the CLI and what they answer | `scena_carries_out_what_the_app_draws`, `a_comment_goes_round` |
 | The agent's presence on a canvas: its session, its activity and the selection of what it drew | `a_comment_goes_round` |
 | What `scena canvas watch` writes at each change, which echoes are read from | `a_comment_goes_round`, `an_echo_says_what_changed_and_how` |
+| Several agent sessions on one canvas, each with its name | `a_comment_goes_round` |
 | What a shared canvas link lets a guest do | `a_shared_canvas_is_joined_through_its_link` |
 | What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
 | The paths of a canvas and an artifact, `/boards/<id>` and `/reviews/<id>`, which say what a page shows | `a_page_says_what_it_shows_by_where_it_is`, `a_link_names_its_subject` |
@@ -130,6 +131,10 @@ The plain address of a canvas or an artifact on an instance, such as `reviews.ex
 The sign-in also stands where the front page would be as soon as a listed instance names nobody. Once signed in, the sidebar shows the account under the instance, read from `scena auth status` with each listing. **Sign out** there runs `scena auth logout` and deletes the cookies that host set in the web view, which all pages of the app share. The provider's own cookies stay.
 
 A link printed by `scena canvas share --tailnet` is a place of its own, `Place::Shared`. The app passes it to the command in `SCENA_BOARD_LINK` and never in an argument. The agent joins that canvas under its name and draws with the link's role. It cannot place files there or read the owner's queue.
+
+## The collaborate skill
+
+`app/skills/collaborate/SKILL.md` says how the agent answers echoes as a co-author. It is compiled into the app and added to the agent's instructions only on a turn that answers an echo of a canvas set to **Collaborate**. **Edit the skill** in the echoes sheet copies it to `skills/collaborate/SKILL.md` in the app's folder and opens it; from then on that copy is read at each echo. Delete the copy to return to the shipped one. Write changes to it by the same rules as any document for an agent: steps that end on a criterion that can be checked, and the behavior wanted stated rather than the one to avoid.
 
 ## Type and motion
 

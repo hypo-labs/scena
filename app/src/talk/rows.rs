@@ -69,6 +69,9 @@ pub fn not_done(faults: usize) -> String {
     )
 }
 
+/// What stands for the person's rule when the agent follows the collaborate skill.
+pub const SKILL: &str = "Collaborate, as \"Collaborate on a canvas\" in your instructions says.";
+
 /// Begins what the app says to the agent when people changed the canvas it listens to.
 const ECHO: &str = "[Echo from the canvas]";
 
