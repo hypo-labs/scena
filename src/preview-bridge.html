@@ -435,7 +435,8 @@
     const rects = edge.getClientRects()
     if (rects.length !== 1) return false
     const blank = projectedRect(rects[0], edge.startContainer, projection)
-    if (leading ? blank.left !== rect.left : blank.right !== rect.right) return false
+    if (blank.top !== rect.top || blank.bottom !== rect.bottom || blank.left < rect.left || blank.right > rect.right ||
+        (leading ? blank.left !== rect.left : blank.right !== rect.right)) return false
     const overlap = leading ? box.right - blank.right : blank.left - box.left
     if (overlap <= 0) return true
     // If the ink crosses the blank by a subpixel fringe, apply the same
@@ -638,12 +639,21 @@
           (child.length > 256 && fragments.length > 1 && !/^(.)\1*$/su.test(child.data))
         let text = child.data, measured
         if (expanded) {
-          if (!details.explicitSelection || !hostStyle.font || hostStyle.writingMode !== 'horizontal-tb' ||
-              (expandedTextBudget -= child.length) < 0) return null
+          if (!details.explicitSelection || (expandedTextBudget -= child.length) < 0) return null
+          if (!hostStyle.font || hostStyle.writingMode !== 'horizontal-tb') {
+            // Unknown ink can occupy the whole verified clipping region.
+            addFragment(null, clip, clip)
+            if (boxes.length > 4096) return null
+            continue
+          }
           if (hostStyle.textTransform !== 'none') {
             // The browser applies language-specific casing to a rendered,
             // text-only host. Use its painted text for possible covers.
-            if (!(el instanceof HTMLElement) || el.childNodes.length !== 1) return null
+            if (!(el instanceof HTMLElement) || el.childNodes.length !== 1) {
+              addFragment(null, clip, clip)
+              if (boxes.length > 4096) return null
+              continue
+            }
             text = el.innerText
           }
           const key = inkMetrics.font + '\n' + inkMetrics.direction
@@ -660,7 +670,12 @@
             if (segment.trim()) samples.add(segment)
           }
         }
-        let leftInk = 0, rightInk = 0, topInk = 0, bottomInk = 0
+        let leftInk = 0, rightInk = 0, topInk = -Infinity, bottomInk = -Infinity
+        let fontHeight
+        let boundedLineInk = expanded && details.selectionStyles
+        for (let parent = el; boundedLineInk && parent; parent = parent.parentElement) {
+          if (getComputedStyle(parent).textDecorationLine !== 'none') boundedLineInk = false
+        }
         for (const sample of samples) {
           let ink = measured?.get(sample)
           if (!ink) {
@@ -668,6 +683,9 @@
             ink = inkMetrics.measureText(sample)
             measured?.set(sample, ink)
           }
+          const height = ink.fontBoundingBoxAscent + ink.fontBoundingBoxDescent
+          if (fontHeight !== undefined && fontHeight !== height) boundedLineInk = false
+          fontHeight = height
           topInk = Math.max(topInk, ink.actualBoundingBoxAscent - ink.fontBoundingBoxAscent)
           bottomInk = Math.max(bottomInk, ink.actualBoundingBoxDescent - ink.fontBoundingBoxDescent)
           leftInk = Math.max(leftInk, ink.actualBoundingBoxLeft)
@@ -677,11 +695,16 @@
         const inline = (fringe || expanded) && inlineContainer(el)
         for (const fragment of fragments) {
           const r = projectedRect(fragment, child, projection)
+          // Use matching font metrics to distinguish neighboring lines whose
+          // layout rectangles touch but whose possible ink does not.
+          const lineInk = boundedLineInk && fontHeight === r.height ?
+            { top: r.top - topInk - 1, bottom: r.bottom + bottomInk + 1 } : null
+          const top = r.top - Math.max(0, topInk), bottom = r.bottom + Math.max(0, bottomInk)
           addFragment(child, { left: r.left - leftInk, right: r.right + rightInk,
-            top: expanded ? r.top - topInk : r.top, bottom: expanded ? r.bottom + bottomInk : r.bottom },
-            clip, { fringe, inline, advanceLeft: r.left, advanceRight: r.right, ...(expanded ? { line: r } : {}) })
-          if (!expanded && (topInk || bottomInk)) addFragment(child, { left: r.left, right: r.right,
-            top: r.top - topInk, bottom: r.bottom + bottomInk }, clip, { verticalInk: true })
+            top: expanded ? top : r.top, bottom: expanded ? bottom : r.bottom },
+            clip, { fringe, inline, advanceLeft: r.left, advanceRight: r.right, ...(expanded ? { line: r, lineInk } : {}) })
+          if (!expanded && (top < r.top || bottom > r.bottom)) addFragment(child, { left: r.left, right: r.right,
+            top, bottom }, clip, { verticalInk: true })
           if (customUnderline) addFragment(child, { left: r.left, right: r.right,
             top: r.top, bottom: r.bottom + 2 * parseFloat(hostStyle.fontSize) }, clip)
           if (boxes.length > 4096) return null
@@ -1411,11 +1434,24 @@
         const contains = box => rect.left >= box.left && rect.right <= box.right &&
           rect.top >= box.top && rect.bottom <= box.bottom
         if ((viewport && !bounded(rect)) || !contains(clip) || (backdrop && !backdrop.some(contains))) return false
-        if (covers.some(cover => !cover.el?.contains(fragment.startContainer) &&
-            cover.left < rect.right && cover.right > rect.left &&
+        const node = fragment.startContainer
+        const ownLines = covers.filter(cover => cover.el === node && cover.line && cover.line.top === rect.top &&
+          cover.line.bottom === rect.bottom && contains(cover.line))
+        // A selection belongs to one layout fragment. Other lines of the
+        // same node can paint over it when their line height is small.
+        if (ownLines.length > 1) return false
+        const ownLine = ownLines[0]
+        if (covers.some(cover => {
+          if (cover.el?.contains(node)) {
+            if (!cover.line || cover === ownLine) return false
+            if (ownLine?.lineInk && cover.lineInk &&
+                (cover.lineInk.bottom <= ownLine.lineInk.top || cover.lineInk.top >= ownLine.lineInk.bottom)) return false
+          }
+          return cover.left < rect.right && cover.right > rect.left &&
             cover.top < rect.bottom && cover.bottom > rect.top &&
             !(supportedStyles && (adjacentInline(cover, parent, rect, rects.length === 1 ? chunk : null) ||
-              (rects.length === 1 && adjacentSelectionSpace(cover, fragment, rect, projection)))))) return false
+              adjacentSelectionSpace(cover, fragment, rect, projection)))
+        })) return false
       }
       usesEmbeddedFont ||= embedded
     }

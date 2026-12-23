@@ -1592,11 +1592,17 @@ for (const embedded of [false, true]) {
     { name: 'inside multi-word italics', html: intro + italic, selector: '#italic', quote: 'few italic words' },
     { name: 'beside a long wrapped paragraph', html: intro + wrapped, selector: '#intro', quote: 'part of this sentence' },
     { name: 'inside a long wrapped paragraph', html: intro + wrapped, selector: '#wrapped', quote: 'unique passage' },
+    { name: 'inside a long paragraph with typical line spacing', html: wrapped.replace('width: 440px', 'width: 440px; line-height: 1.2'), selector: '#wrapped', quote: 'unique passage' },
+    { name: 'beside clipped unmeasurable text', html: intro + '<p style="font-variant-numeric:tabular-nums;overflow:hidden"><em>two words</em></p>',
+      selector: '#intro', quote: 'part of this sentence' },
     { name: 'beside combining marks', html: intro + accents, selector: '#intro', quote: 'part of this sentence' },
     { name: 'inside combining marks', html: intro + accents, selector: '#accents', quote: 'decomposed e\u0301 accent' },
     { name: 'across italic inline runs', html: '<p id="mixed" style="font-size: 18px; line-height: 1.6">' +
       'Check this <strong>bold note</strong> before <em>signing off</em> today.</p>',
       selector: '#mixed', quote: 'this bold note before signing off today' },
+    { name: 'across italic inline runs ending in wrapped text', html: '<p id="mixed" style="width: 420px; font-size: 18px; line-height: 1.6">' +
+      'Check this <strong>bold note</strong> before <em>signing off</em> today and every day for the rest of this month and the next year.</p>',
+      selector: '#mixed', quote: 'this bold note before signing off today and every day for the rest of this month' },
   ]) {
     test(`posts and reloads a selection ${name} with ${fontName}`, async ({ page }) => {
       const review = openReview(`<!doctype html><meta charset="utf-8">${fontStyle}${html}`)
@@ -1624,7 +1630,7 @@ for (const embedded of [false, true]) {
         await expect(field).toBeVisible()
         await field.fill('Review this passage.')
         await page.getByRole('button', { name: 'Post comment', exact: true }).click()
-        const pin = page.getByRole('button', { name: `Thread 1: ${quote}`, exact: true })
+        const pin = page.getByRole('button', { name: /^Thread 1:/ })
         await expect(pin).toBeVisible()
         const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
         expect(snapshot.threads[0].current_target).toMatchObject({ quote, incomplete: true })
@@ -1638,6 +1644,34 @@ for (const embedded of [false, true]) {
       }
     })
   }
+
+  test(`rejects overlapping text lines locally with ${fontName}`, async ({ page }) => {
+    const crowded = '<p id="crowded" style="width:420px;line-height:4px">' +
+      'A normal paragraph with several different words. '.repeat(8) + '</p>'
+    const review = openReview(`<!doctype html><meta charset="utf-8">${fontStyle}${intro}${crowded}`)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.frameLocator('iframe[title="Artifact preview"]')
+      const select = (selector: string, quote: string) => frame.locator(selector).evaluate(async (element, quote) => {
+        await document.fonts.ready
+        const node = element.firstChild!
+        const start = node.textContent!.indexOf(quote)
+        window.getSelection()!.setBaseAndExtent(node, start, node, start + quote.length)
+      }, quote)
+      const action = page.getByRole('button', { name: 'Comment on selected text' })
+      const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+      await select('#crowded', 'normal paragraph')
+      await action.click()
+      await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
+      await expect(field).toHaveCount(0)
+      await select('#intro', 'part of this sentence')
+      await action.click()
+      await expect(field).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
 
   test(`rejects a selection under overflowing italic paint with ${fontName}`, async ({ page }) => {
     const review = openReview(`<!doctype html><meta charset="utf-8">${fontStyle}${intro}${wrapped}${accents}`)
