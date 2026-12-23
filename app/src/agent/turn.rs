@@ -113,11 +113,11 @@ async fn turn(order: Order, cancel: CancelToken, say: &(dyn Fn(Heard) + Send + S
     if let (Some((_, sent)), Some(sight)) = (&mut words, sight.filter(|_| scene.worth_seeing)) {
         sent.extend(seen(&sight, &pictures, &chat));
     }
-    chat.instruct(scena::instructions(
-        &scene,
-        faults.as_deref(),
-        asked.skill.as_deref(),
-    ));
+    let more: Vec<&str> = [asked.part.as_deref(), asked.skill.as_deref()]
+        .into_iter()
+        .flatten()
+        .collect();
+    chat.instruct(scena::instructions(&scene, faults.as_deref(), &more));
 
     let before = chat.clone();
     let Asked {
@@ -367,6 +367,7 @@ mod tests {
                     place: trial_place(),
                     publish: std::env::var_os("SCENA_TRIAL_PUBLISH").is_some(),
                     skill: (turn == 2).then(crate::settings::collaborate),
+                    part: None,
                     workspace: work.path().into(),
                     folders: vec![],
                 },

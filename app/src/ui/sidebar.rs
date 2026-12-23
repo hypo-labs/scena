@@ -181,6 +181,10 @@ impl Sidebar {
         let id = titled.id;
         let (at_work, away) = (talks.is_at_work(id), titled.archived);
         let fresh = talks.about.get(&id).is_some_and(|about| about.fresh);
+        let part = talks
+            .part(Some(id))
+            .map(|part| part.name.trim().to_string());
+        let part = part.filter(|name| !name.is_empty());
         let mark = if at_work {
             div()
                 .size(px(7.))
@@ -217,6 +221,19 @@ impl Sidebar {
                     })
                     .child(titled.title),
             )
+            // Its role on the canvas, when it has one: what tells it from its neighbors.
+            .children(part.map(|part| {
+                div()
+                    .flex_none()
+                    .max_w(px(92.))
+                    .truncate()
+                    .px(px(6.))
+                    .rounded(px(5.))
+                    .bg(m.active)
+                    .text_size(px(11.))
+                    .text_color(m.muted)
+                    .child(part)
+            }))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::Talk(id))))
             .context_menu(move |menu, _, _| {
                 let (talks, gone, named) = (all.clone(), all.clone(), name.clone());

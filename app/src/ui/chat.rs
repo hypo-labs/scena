@@ -30,7 +30,7 @@ use crate::agent::{self, Catalog, effort_name};
 use crate::motion::ARRIVE;
 use crate::scena::{Comment, Echo, Kind, Place, Publish, Subject};
 use crate::settings::{Settings, check_grant, home};
-use crate::talk::{Beside, Link, Message, Row, TalkEvent, Talks};
+use crate::talk::{Beside, Link, Message, Part, Row, TalkEvent, Talks};
 use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, margin, px, weight};
 
 /// The longest line of conversation, wherever it sits.
@@ -76,6 +76,13 @@ pub struct Chat {
     rule_of: Option<Subject>,
     /// The sheet of echoes is open from the start, for a picture of it.
     pub echoes_open: bool,
+    /// The part the conversation in front plays, as it is typed: its name and what it does.
+    part_name: Entity<InputState>,
+    part_does: Entity<InputState>,
+    /// The conversation the part in the fields is of. The outer None is while they are set.
+    part_of: Option<Option<u64>>,
+    /// The sheet of the part is open from the start, for a picture of it.
+    pub part_open: bool,
     /// Counts the seconds of a turn, also when nothing else is drawn.
     ticking: Option<Task<()>>,
     /// How many rows of each conversation were drawn, and the first of those that are new.
@@ -142,6 +149,18 @@ impl Chat {
             _ => {}
         })
         .detach();
+        let part_name = cx.new(|cx| InputState::new(window, cx).placeholder("Architecture"));
+        let part_does = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("What this conversation does on the canvas")
+        });
+        for field in [&part_name, &part_does] {
+            cx.subscribe_in(field, window, |this, _, event, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.play(cx);
+                }
+            })
+            .detach();
+        }
         Self {
             talks,
             settings,
@@ -162,6 +181,10 @@ impl Chat {
             rule,
             rule_of: None,
             echoes_open: false,
+            part_name,
+            part_does,
+            part_of: None,
+            part_open: false,
             ticking: None,
             drawn: HashMap::new(),
             born: None,
@@ -235,8 +258,62 @@ impl Chat {
         self.rule_of = canvas;
     }
 
+    /// Keeps the part of the conversation in front as the fields have it.
+    fn play(&mut self, cx: &mut Context<Self>) {
+        // Fields being set to what is kept are not the person typing.
+        if self.part_of.is_none() {
+            return;
+        }
+        let part = Part {
+            name: self.part_name.read(cx).value().trim().to_string(),
+            does: self.part_does.read(cx).value().trim().to_string(),
+        };
+        self.talks.update(cx, |talks, cx| talks.play(part, cx));
+    }
+
+    /// Sets both fields, as a part to start from or as none.
+    fn play_as(&mut self, name: &str, does: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let of = self.part_of.take();
+        let (name, does) = (name.to_string(), does.to_string());
+        self.part_name
+            .update(cx, |field, cx| field.set_value(name, window, cx));
+        self.part_does
+            .update(cx, |field, cx| field.set_value(does, window, cx));
+        self.part_of = of.or(Some(self.talks.read(cx).front));
+        self.play(cx);
+    }
+
+    /// The fields of the part follow the conversation in front.
+    fn part_turned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.talks.read(cx).front;
+        if self.part_of == Some(front) {
+            return;
+        }
+        let part = self.talks.read(cx).part(front).cloned().unwrap_or_default();
+        self.part_of = None;
+        self.part_name
+            .update(cx, |field, cx| field.set_value(part.name, window, cx));
+        self.part_does
+            .update(cx, |field, cx| field.set_value(part.does, window, cx));
+        self.part_of = Some(front);
+    }
+
+    /// Makes the conversation in front the one that answers the echoes of its canvas, or
+    /// leaves that to whichever is in front when one comes.
+    fn answer_echoes(&mut self, on: bool, cx: &mut Context<Self>) {
+        let talks = self.talks.read(cx);
+        let (Some(canvas), front) = (talks.beside.clone(), talks.front) else {
+            return;
+        };
+        self.settings.update(cx, |settings, cx| {
+            settings.echo_to(&canvas, front.filter(|_| on));
+            cx.notify();
+        });
+    }
+
     fn turned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.rule_turned(window, cx);
+        self.part_turned(window, cx);
         let front = self.talks.read(cx).front;
         if front == self.shown {
             return;
@@ -271,6 +348,16 @@ impl Chat {
                 }
             }));
         }
+    }
+
+    /// Opens the sheet of the part on one, for a picture of it.
+    #[cfg(test)]
+    pub fn stage_part(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, does) = Part::USUAL[0];
+        self.part_turned(window, cx);
+        self.play_as(name, does, window, cx);
+        (self.who_open, self.echoes_open, self.part_open) = (false, false, true);
+        cx.notify();
     }
 
     /// Opens the sheet of echoes on a rule, for a picture of it.
@@ -1823,6 +1910,7 @@ impl Chat {
             .items_center()
             .gap(px(2.))
             .child(div().flex_1().min_w_0().child(self.threads(title, cx)))
+            .child(self.part(margin(cx), cx))
             .child(icon_button(
                 "new-here",
                 IconName::SquarePen,
@@ -1839,6 +1927,165 @@ impl Chat {
 }
 
 impl Chat {
+    /// The part the conversation in front plays, in the head: its name, or the way to give
+    /// it one.
+    fn part(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
+        let talks = self.talks.read(cx);
+        let part = talks.part(talks.front).cloned();
+        let name = part.as_ref().map(|part| part.name.trim().to_string());
+        let name = name.filter(|name| !name.is_empty());
+        let has = name.is_some();
+        let trigger = Button::new("part")
+            .ghost()
+            .small()
+            .h(px(26.))
+            .px(px(8.))
+            .tooltip("The role of this conversation on the canvas")
+            .accessibility_label("Role")
+            .child(
+                div()
+                    .max_w(px(120.))
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(if has { m.ink } else { m.muted })
+                    .when(has, |name| name.px(px(7.)).rounded(px(5.)).bg(m.active))
+                    .child(name.unwrap_or_else(|| "Role".into())),
+            );
+        let me = cx.entity();
+        Popover::new(if self.part_open {
+            "part-sheet-open"
+        } else {
+            "part-sheet"
+        })
+        .anchor(gpui::Anchor::TopRight)
+        .default_open(self.part_open)
+        .p_0()
+        .trigger(trigger)
+        .content(move |_, _, cx| me.update(cx, |this, cx| this.part_sheet(margin(cx), cx)))
+        .into_any_element()
+    }
+
+    /// What this conversation is on the canvas: a name people see there, what it does, and
+    /// whether it is the one that answers echoes.
+    fn part_sheet(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
+        let talks = self.talks.read(cx);
+        let (front, canvas) = (talks.front, talks.beside.clone());
+        let canvas = canvas.filter(|subject| subject.kind == Kind::Canvas);
+        let answerer = talks.echo_answerer(cx);
+        let echoing = canvas
+            .as_ref()
+            .and_then(|canvas| self.settings.read(cx).echoing(canvas).cloned());
+        let named = echoing.as_ref().and_then(|echoing| echoing.talk);
+        let answers = front.is_some() && named == front;
+        let other = named
+            .filter(|id| Some(*id) != front && answerer == Some(*id))
+            .and_then(|id| {
+                let part = talks.part(Some(id)).map(|part| part.name.clone());
+                let title = talks
+                    .titles
+                    .iter()
+                    .find(|t| t.id == id)
+                    .map(|t| t.title.clone());
+                part.filter(|name| !name.trim().is_empty()).or(title)
+            });
+        let chosen = self.part_name.read(cx).value().trim().to_string();
+        let me = cx.entity();
+        let usual = chips(
+            "part-usual",
+            Part::USUAL
+                .iter()
+                .map(|(name, _)| (name.to_string(), SharedString::from(*name)))
+                .collect(),
+            Some(&chosen),
+            m,
+            move |name, window, cx| {
+                let does = Part::USUAL.iter().find(|(known, _)| known == name);
+                let does = does.map_or("", |(_, does)| does);
+                me.update(cx, |this, cx| this.play_as(name, does, window, cx));
+            },
+        );
+        let echoes = match (&echoing, front, other) {
+            (None, ..) => {
+                "Echoes are off for this canvas. Turn them on beside the message field.".to_string()
+            }
+            (_, None, _) => "Say something first: then this conversation can answer.".into(),
+            (_, _, Some(other)) => format!("Now answered by \u{201c}{other}\u{201d}."),
+            (Some(echoing), ..) if !echoing.on => "Echoes are paused for this canvas.".into(),
+            _ if answers => "Changes people make wake this conversation, wherever you are.".into(),
+            _ => "Whichever conversation is in front answers.".into(),
+        };
+        div()
+            .w(px(340.))
+            .text_size(px(13.5))
+            .text_color(m.ink)
+            .child(
+                div()
+                    .p(px(14.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .child(
+                                div()
+                                    .font_family(heading_font(false))
+                                    .font_weight(weight(FontWeight::SEMIBOLD))
+                                    .text_size(px(16.))
+                                    .text_color(m.heading)
+                                    .child("Role of this conversation"),
+                            )
+                            .child(small(
+                                "People on the canvas see the name. The agent is told what \
+                                 it does, and what your other conversations here do.",
+                                m,
+                            )),
+                    )
+                    .child(usual)
+                    .child(Input::new(&self.part_name))
+                    .child(Input::new(&self.part_does))
+                    .child(
+                        div().flex().child(
+                            Button::new("part-none")
+                                .ghost()
+                                .xsmall()
+                                .label("No role")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.play_as("", "", window, cx);
+                                })),
+                        ),
+                    ),
+            )
+            .when_some(canvas, |sheet, _| {
+                sheet.child(
+                    div()
+                        .px(px(14.))
+                        .py(px(12.))
+                        .border_t_1()
+                        .border_color(m.border)
+                        .flex()
+                        .items_start()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child("Answers the echoes")
+                                .child(small(echoes, m)),
+                        )
+                        .child(
+                            Switch::new("part-echoes")
+                                .checked(answers)
+                                .disabled(echoing.is_none() || front.is_none())
+                                .accessibility_label("Answers the echoes of this canvas")
+                                .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                    this.answer_echoes(*on, cx);
+                                })),
+                        ),
+                )
+            })
+            .into_any_element()
+    }
+
     /// The title of the conversation. Where what is open has several, it opens their list:
     /// one canvas can be talked about in as many threads as the person likes.
     fn threads(&self, title: String, cx: &mut Context<Self>) -> AnyElement {

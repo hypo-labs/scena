@@ -28,6 +28,8 @@ pub struct Asked {
     pub publish: bool,
     /// The skill the agent follows on echoes of this canvas, when the person chose it.
     pub skill: Option<String>,
+    /// The part this conversation plays among those of the same canvas, as the agent is told.
+    pub part: Option<String>,
     /// What the person has selected on the canvas, by Scena's ids.
     pub selected: Vec<String>,
     /// The size of the page in the window, to tell what is in view.
@@ -63,7 +65,8 @@ enum Guide {
     Artifact,
 }
 
-pub fn instructions(scene: &Scene, faults: Option<&str>, skill: Option<&str>) -> String {
+/// `more` are further parts of the instructions, each beginning with its own `# heading`.
+pub fn instructions(scene: &Scene, faults: Option<&str>, more: &[&str]) -> String {
     let here = match scene.guide {
         Guide::Start => include_str!("guide-start.md"),
         Guide::Canvas => include_str!("guide-canvas.md"),
@@ -76,9 +79,9 @@ pub fn instructions(scene: &Scene, faults: Option<&str>, skill: Option<&str>) ->
         .replace("{rules}", &Commands::new(BLOCK).rules())
         .replace("{here}", here.trim());
     let mut all = format!("{guide}\n## What is here now\n\n{}\n", scene.told);
-    if let Some(skill) = skill {
+    for part in more {
         // Its own heading is one level down from the guide's.
-        let _ = write!(all, "\n#{}\n", skill.trim());
+        let _ = write!(all, "\n#{}\n", part.trim());
     }
     if let Some(faults) = faults {
         let _ = write!(
@@ -468,7 +471,7 @@ mod tests {
                     ..Scene::default()
                 },
                 None,
-                None,
+                &[],
             )
         };
         let (start, canvas) = (told(Guide::Start), told(Guide::Canvas));
@@ -480,11 +483,11 @@ mod tests {
                 assert!(!all.contains(left), "{left}");
             }
         }
-        assert!(instructions(&Scene::default(), Some("- x: no"), None).contains("were not done"));
+        assert!(instructions(&Scene::default(), Some("- x: no"), &[]).contains("were not done"));
         let skilled = instructions(
             &Scene::default(),
             None,
-            Some("# Collaborate\n\nBe a co-author."),
+            &["# Collaborate\n\nBe a co-author."],
         );
         assert!(skilled.contains("\n## Collaborate\n\nBe a co-author."));
     }

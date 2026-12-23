@@ -308,7 +308,13 @@ fn paint_the_window() {
                 talks.stage("Try a darker palette", conversation(), None, cx);
             });
         });
+        step("2-role", &|shell, window, cx| {
+            shell
+                .chat
+                .update(cx, |chat, cx| chat.stage_part(window, cx));
+        });
         step("2-door", &|shell, _, cx| {
+            shell.chat.update(cx, |chat, _| chat.part_open = false);
             shell.stage_door(url::Url::parse("https://reviews.example.org/").unwrap());
             cx.notify();
         });
