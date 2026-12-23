@@ -1,0 +1,36 @@
+---
+import SetupTerminal from "./SetupTerminal.astro";
+---
+<section id="install" aria-labelledby="local-title">
+  <h2 id="local-title">Your first <em>canvas.</em></h2>
+  <p>Paste the setup prompt into your coding agent. Start on your computer or sign in to your team’s Scena server.</p>
+  <div class="walkthrough">
+    <video id="quickstart" controls playsinline preload="none" width="1280" height="744"
+      poster="/assets/quick-start.webp" src="/assets/quick-start.mp4"
+      aria-label="Quick start. Install Scena and revise a train timetable with Codex on Canvas.">
+      <track kind="captions" label="English" srclang="en" src="/assets/quick-start.vtt" />
+      <a href="/assets/quick-start.mp4">Open MP4</a>
+    </video>
+    <div>
+      <SetupTerminal target="local" />
+      <a class="link" href="/docs/quickstart/">Follow the written guide <i data-i="arrow"></i></a>
+    </div>
+  </div>
+</section>
+
+<style>
+  #install { border-bottom: 1px solid var(--rule); }
+  #install p { max-width: 55ch; margin: 18px auto 40px; }
+  .walkthrough {
+    display: grid;
+    grid-template-columns: 1.22fr 1fr;
+    gap: 4%;
+    align-items: start;
+    text-align: left;
+  }
+  video { display: block; width: 100%; height: auto; border-radius: 16px; background: #261a16; }
+  .link { margin-top: 22px; }
+  @media (max-width: 940px) {
+    .walkthrough { grid-template-columns: minmax(0,1fr); gap: 0; max-width: 620px; margin: auto; }
+  }
+</style>

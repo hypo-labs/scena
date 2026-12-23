@@ -75,6 +75,32 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  await page.goto("/");
+  const setupPrompt = (await page.locator("#install .agent-line code").innerText()).trim();
+  assert.match(setupPrompt, /Confirm before uploading/);
+  await page.getByRole("button", { name: "Copy setup prompt" }).press("Enter");
+  await page.locator("#install .copied").waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), setupPrompt);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+    Object.defineProperty(document, "execCommand", { value: () => false });
+  });
+  await page.click("#copySetup");
+  await page.getByText("Copy failed. Copy the selected text manually.").waitFor();
+  assert.equal(await page.evaluate(() => getSelection()?.toString()), setupPrompt);
+
+  await page.goto("/docs/quickstart/");
+  await page.evaluate(() => navigator.clipboard.writeText(""));
+  await page.locator(".example button").click();
+  await page.locator(".example button").getByText("Copied").waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), setupPrompt);
+  const local = page.getByText(/Start here for a private draft/);
+  const remote = page.getByText(/Use a server when teammates/);
+  assert(await local.isVisible() && await remote.isHidden());
+  await page.getByLabel("Existing server").check();
+  assert(await remote.isVisible() && await local.isHidden());
+  await page.getByLabel("This computer").check();
+  assert(await local.isVisible() && await remote.isHidden());
   await page.goto("/docs/start/");
   assert.equal(
     await page.getByRole("link", { name: "create a guest invite" }).getAttribute("href"),
@@ -316,23 +342,34 @@ try {
   ));
   assert(await page.locator("#cover").isVisible());
   assert.equal(await page.locator("#canvas .link").getAttribute("href"), "/docs/canvas/");
+  const quick = page.locator("#quickstart");
+  assert(await quick.evaluate((v: HTMLVideoElement) => v.paused && v.playsInline && v.preload === "none"));
+  assert.equal(await quick.locator('track[kind="captions"][srclang="en"]:not([default])').count(), 1);
   await page.locator("#watch").press("Enter");
+  assert(await quick.evaluate(el => el === document.activeElement));
+  // Chromium can support the MP4 container without decoding H.264 and AAC.
+  if (await quick.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.640020, mp4a.40.2"'))) {
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#quickstart")!.currentTime > 0, null, { timeout: 15000 });
+    const duration = await quick.evaluate((v: HTMLVideoElement) => Math.round(v.duration));
+    assert.equal(await page.locator("#watch span").textContent(), Math.floor(duration / 60) + ":" + String(duration % 60).padStart(2, "0"));
+  }
+  await page.locator("#cover").press("Enter");
   assert(await page.locator("#cover").isHidden());
   assert(await film.evaluate((el: HTMLVideoElement) => el.controls && el === document.activeElement));
   // Some bundled Chromium builds lack an H.264 decoder.
   if (await film.evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
-    await page.waitForFunction(() => document.querySelector("video")!.currentTime > 0);
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.currentTime > 0);
     await film.evaluate((el: HTMLVideoElement) => {
       el.pause();
       el.textTracks[0].mode = "showing";
     });
-    await page.waitForFunction(() => document.querySelector("video")!.textTracks[0].cues?.length);
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.textTracks[0].cues?.length);
     const { seconds, captionEnd } = await film.evaluate((el: HTMLVideoElement) => {
       const cues = el.textTracks[0].cues!;
       return { seconds: Math.round(el.duration), captionEnd: cues[cues.length - 1].endTime };
     });
     const runtime = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-    assert.equal(await page.locator("#watch span").textContent(), runtime);
+    assert(await quick.evaluate((v: HTMLVideoElement) => v.paused));
     assert.equal(await page.locator("#cover span").textContent(), runtime);
     assert.equal(Math.round(captionEnd), seconds);
   }
@@ -374,20 +411,17 @@ try {
     await page.evaluate(() => navigator.clipboard.readText()),
     /--taste paper/,
   );
-  for (const [id, skill] of [["install", "scena"], ["self-host", "scena-self-host"]]) {
-    const setup = page.locator("#" + id);
-    const [command, prompt] = await setup.locator(".snippet:visible").all();
-    await command.getByRole("button").click();
-    await command.getByText("Copied", { exact: true }).first().waitFor();
-    assert.equal(
-      await page.evaluate(() => navigator.clipboard.readText()),
-      `npx skills add hypo-labs/scena --skill ${skill}`,
-    );
-    await prompt.getByRole("button").click();
-    const text = await page.evaluate(() => navigator.clipboard.readText());
-    assert.equal(text, await prompt.locator("code").innerText());
-    assert(text.includes(skill));
-  }
+  const [command, prompt] = await page.locator("#self-host .snippet").all();
+  await command.getByRole("button").click();
+  await command.getByText("Copied", { exact: true }).first().waitFor();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    "npx skills add hypo-labs/scena --skill scena-self-host",
+  );
+  await prompt.getByRole("button").click();
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(text, await prompt.locator("code").innerText());
+  assert(text.includes("scena-self-host"));
   await page.click("#self-host .sound");
   assert.equal(await page.locator("#install .sound").getAttribute("aria-pressed"), "false");
   await page.click("#install summary");

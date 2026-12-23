@@ -684,3 +684,37 @@ dialog nav span {
     transition: none !important;
   }
 }
+
+pre .language-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.destinations label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 0.8rem;
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+.destinations input {
+  accent-color: var(--accent);
+  margin: 0 0.5rem 0 0;
+}
+.destinations label:has(:checked) {
+  color: var(--accent);
+  border-color: currentColor;
+  background: var(--tint);
+}
+.destinations p {
+  margin-top: 0.6rem;
+}
+@media screen {
+  .destinations:has([value="local"]:checked) > div:last-child,
+  .destinations:has([value="server"]:checked) > div:first-of-type {
+    display: none;
+  }
+}

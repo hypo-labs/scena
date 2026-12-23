@@ -390,7 +390,18 @@ film.onerror = () => {
 };
 cover.hidden = false;
 film.controls = false;
-$("#watch").onclick = cover.onclick = () => {
+const quickStart = $<HTMLVideoElement>("#quickstart");
+quickStart.onplay = () => {
+  film.pause();
+  if (running) scene(step, false);
+};
+film.onplay = () => quickStart.pause();
+$("#watch").onclick = () => {
+  quickStart.focus({ preventScroll: true });
+  quickStart.scrollIntoView({ block: "center", behavior: "instant" });
+  void quickStart.play().catch(() => {}); // Native controls remain available.
+};
+cover.onclick = () => {
   if (running) scene(step, false);
   cover.hidden = true;
   film.controls = true;
@@ -504,6 +515,13 @@ function chime() {
   }
 }
 
+$("#copySetup").onclick = () => {
+  const button = $("#install .snippet button");
+  button.focus({ preventScroll: true });
+  button.click();
+  $("#install .snippet").scrollIntoView({ block: "center" });
+};
+
 for (const row of all(".snippet")) {
   const button = $("button", row);
   const label = $("span", button);
@@ -558,7 +576,7 @@ if (!reduce.matches) {
       if (
         entry.intersectionRatio >= 0.94 &&
         scrollY > 60 &&
-        film.paused &&
+        film.paused && quickStart.paused &&
         !started &&
         current === 0 &&
         !reduce.matches &&
