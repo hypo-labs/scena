@@ -27,6 +27,7 @@ icon_assets!(
     [
         Archive,
         ArchiveRestore,
+        AudioLines,
         Bot,
         Cable,
         CornerDownRight,

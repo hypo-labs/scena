@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use yokai::chat::Choice;
 
-use crate::scena::Place;
+use crate::scena::{Place, Subject};
 use crate::theme::{Appearance, Reading, Typeface};
 
 /// What starts when a comment is sent to the agent from Scena.
@@ -39,6 +39,15 @@ pub struct Shared {
     pub url: Url,
 }
 
+/// What the agent does by itself when people change a canvas, in the person's words.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Echoing {
+    pub canvas: Subject,
+    pub rule: String,
+    /// Listening now. Off keeps the rule for the next time.
+    pub on: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -60,6 +69,8 @@ pub struct Settings {
     pub folders: Vec<PathBuf>,
     pub hosts: Vec<Url>,
     pub shared: Vec<Shared>,
+    /// The canvases whose echoes the agent acts on.
+    pub echoes: Vec<Echoing>,
     pub place: Place,
     pub sidebar: bool,
     pub sidebar_width: f32,
@@ -83,6 +94,7 @@ impl Default for Settings {
             folders: vec![],
             hosts: vec![],
             shared: vec![],
+            echoes: vec![],
             place: Place::Local,
             sidebar: true,
             sidebar_width: 248.,
@@ -101,6 +113,24 @@ impl Settings {
             typeface: self.typeface,
             bolder: self.bolder_text,
             contrast: self.more_contrast || system,
+        }
+    }
+
+    pub fn echoing(&self, canvas: &Subject) -> Option<&Echoing> {
+        self.echoes.iter().find(|echoing| echoing.canvas == *canvas)
+    }
+
+    /// Sets the rule for a canvas, and whether it is listened to. Without words there is
+    /// nothing to act on, so it is off.
+    pub fn echo(&mut self, canvas: &Subject, rule: &str, on: bool) {
+        self.echoes.retain(|echoing| echoing.canvas != *canvas);
+        let rule = rule.trim().to_string();
+        if !rule.is_empty() {
+            self.echoes.push(Echoing {
+                canvas: canvas.clone(),
+                on,
+                rule,
+            });
         }
     }
 

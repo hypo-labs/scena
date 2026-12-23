@@ -11,11 +11,13 @@ use gpui::{
     FocusHandle, Focusable, FontStyle, FontWeight, HighlightStyle, IntoElement, PathPromptOptions,
     Render, SharedString, StyledText, Task, Window, div, prelude::*,
 };
+use gpui_component::Disableable as _;
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::message_scroller::MessageScroller;
 use gpui_component::popover::Popover;
+use gpui_component::switch::Switch;
 use gpui_component::text::TextView;
 use gpui_component_assets::IconName;
 use yokai::chat::diagnose::{Cause, Diagnosis};
@@ -25,7 +27,7 @@ use yokai::chat::{Choice, Picture};
 use super::{arrive, breath, card, chips, heading, icon, icon_button, small, word_button};
 use crate::agent::{self, Catalog, effort_name};
 use crate::motion::ARRIVE;
-use crate::scena::{Comment, Kind};
+use crate::scena::{Comment, Echo, Kind, Place, Subject};
 use crate::settings::{Settings, check_grant, home};
 use crate::talk::{Link, Message, Row, TalkEvent, Talks};
 use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, margin, px, weight};
@@ -63,6 +65,12 @@ pub struct Chat {
     hint: &'static str,
     /// The sheet of who answers is open from the start, for a picture of it.
     pub who_open: bool,
+    /// What the agent does about echoes of the canvas that is open, as it is typed.
+    rule: Entity<InputState>,
+    /// The canvas the rule in the field is for.
+    rule_of: Option<Subject>,
+    /// The sheet of echoes is open from the start, for a picture of it.
+    pub echoes_open: bool,
     /// Counts the seconds of a turn, also when nothing else is drawn.
     ticking: Option<Task<()>>,
     /// How many rows of each conversation were drawn, and the first of those that are new.
@@ -119,6 +127,16 @@ impl Chat {
         })
         .detach();
         cx.observe(&catalog, |_, _, cx| cx.notify()).detach();
+        cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        let rule =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Answer each new note beside it"));
+        cx.subscribe_in(&rule, window, |this, _, event, _, cx| match event {
+            // Kept as it is typed. Words alone do not start the listening.
+            InputEvent::Change => this.echo(None, cx),
+            InputEvent::PressEnter { .. } => this.echo(Some(true), cx),
+            _ => {}
+        })
+        .detach();
         Self {
             talks,
             settings,
@@ -135,6 +153,9 @@ impl Chat {
             floating: false,
             hint: FIRST_HINT,
             who_open: false,
+            rule,
+            rule_of: None,
+            echoes_open: false,
             ticking: None,
             drawn: HashMap::new(),
             born: None,
@@ -143,7 +164,39 @@ impl Chat {
     }
 
     /// Another conversation is in front: each keeps its own draft.
+    /// Keeps the rule for the canvas that is open as the field has it. `on` turns the
+    /// listening on or off; None leaves it as it is.
+    fn echo(&mut self, on: Option<bool>, cx: &mut Context<Self>) {
+        let Some(canvas) = self.rule_of.clone() else {
+            return;
+        };
+        let rule = self.rule.read(cx).value().to_string();
+        self.settings.update(cx, |settings, cx| {
+            let was = settings.echoing(&canvas).is_some_and(|echoing| echoing.on);
+            settings.echo(&canvas, &rule, on.unwrap_or(was));
+            cx.notify();
+        });
+    }
+
+    /// The field of the rule follows the canvas that is open.
+    fn rule_turned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let canvas = self.talks.read(cx).beside.clone();
+        let canvas = canvas.filter(|subject| subject.kind == Kind::Canvas);
+        if canvas == self.rule_of {
+            return;
+        }
+        let settings = self.settings.read(cx);
+        let rule = canvas.as_ref().and_then(|canvas| settings.echoing(canvas));
+        let rule = rule.map(|echoing| echoing.rule.clone()).unwrap_or_default();
+        // None while the field is set, so that setting it is not taken for typing.
+        self.rule_of = None;
+        self.rule
+            .update(cx, |field, cx| field.set_value(rule, window, cx));
+        self.rule_of = canvas;
+    }
+
     fn turned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.rule_turned(window, cx);
         let front = self.talks.read(cx).front;
         if front == self.shown {
             return;
@@ -177,6 +230,22 @@ impl Chat {
                 }
             }));
         }
+    }
+
+    /// Opens the sheet of echoes on a rule, for a picture of it.
+    #[cfg(test)]
+    pub fn stage_echoes(&mut self, rule: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(canvas) = self.talks.read(cx).beside.clone() else {
+            return;
+        };
+        self.settings.update(cx, |settings, cx| {
+            settings.echo(&canvas, rule, true);
+            cx.notify();
+        });
+        self.rule_turned(window, cx);
+        self.who_open = false;
+        self.echoes_open = true;
+        cx.notify();
     }
 
     /// Gives the agents models and efforts to choose from, for a picture of the sheet.
@@ -1030,7 +1099,7 @@ impl Chat {
 
     /// What the next message is about: the canvas or artifact that is open, and what is selected
     /// on it. It follows the page as the person clicks.
-    fn tie(&self, m: Margin, cx: &App) -> Option<Div> {
+    fn tie(&self, m: Margin, cx: &Context<Self>) -> Option<Div> {
         let (kind, title) = self.about.clone()?;
         let name = if kind == Kind::Canvas {
             IconName::Shapes
@@ -1081,7 +1150,7 @@ impl Chat {
 
     /// How this conversation is tied to Scena: a dot that says the agent is there and hears
     /// what is sent to it, and words only when that is not so.
-    fn link(&self, kind: Kind, m: Margin, cx: &App) -> Option<AnyElement> {
+    fn link(&self, kind: Kind, m: Margin, cx: &Context<Self>) -> Option<AnyElement> {
         let talks = self.talks.read(cx);
         let where_ = if kind == Kind::Canvas {
             "canvas"
@@ -1129,23 +1198,207 @@ impl Chat {
             .border_1()
             .border_color(color)
             .when(filled, |dot| dot.bg(color));
+        let canvas = talks.beside.clone().filter(|_| kind == Kind::Canvas);
+        let Some(canvas) = canvas else {
+            return Some(
+                div()
+                    .id("link")
+                    .flex_none()
+                    .h(px(18.))
+                    .px(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_color(color)
+                    .children(says)
+                    .child(dot)
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tells.clone()).build(window, cx)
+                    })
+                    .into_any_element(),
+            );
+        };
+        // On a canvas the same place opens what the agent does by itself there.
+        let echoing = self.settings.read(cx).echoing(&canvas).cloned();
+        let listens = echoing.as_ref().is_some_and(|echoing| echoing.on);
+        let name = match (says, listens) {
+            (Some(says), _) => Some(says),
+            (None, true) => Some("Echoes"),
+            (None, false) => None,
+        };
+        let trigger = Button::new("echoes")
+            .ghost()
+            .small()
+            .h(px(22.))
+            .px(px(6.))
+            .tooltip(if listens {
+                "Listening to echoes of this canvas"
+            } else {
+                "Echoes: let the agent act when this canvas changes"
+            })
+            .accessibility_label("Echoes")
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(color)
+                    .when(listens, |pill| {
+                        pill.child(icon(IconName::AudioLines, 13., color))
+                    })
+                    .children(name)
+                    .child(dot),
+            );
+        let me = cx.entity();
         Some(
-            div()
-                .id("link")
-                .flex_none()
-                .h(px(18.))
-                .px(px(4.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .text_color(color)
-                .children(says)
-                .child(dot)
-                .tooltip(move |window, cx| {
-                    gpui_component::tooltip::Tooltip::new(tells.clone()).build(window, cx)
+            Popover::new(if self.echoes_open {
+                "echoes-sheet-open"
+            } else {
+                "echoes-sheet"
+            })
+            .anchor(gpui::Anchor::BottomRight)
+            .default_open(self.echoes_open)
+            .p_0()
+            .trigger(trigger)
+            .content(move |_, _, cx| {
+                me.update(cx, |this, cx| {
+                    this.echoes_sheet(&canvas, tells.clone(), color, margin(cx), cx)
                 })
-                .into_any_element(),
+            })
+            .into_any_element(),
         )
+    }
+
+    /// What the agent does by itself when people change the canvas: one sentence of the
+    /// person's, and whether it listens now.
+    fn echoes_sheet(
+        &self,
+        canvas: &Subject,
+        tells: String,
+        color: gpui::Hsla,
+        m: Margin,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let echoing = self.settings.read(cx).echoing(canvas).cloned();
+        let listens = echoing.as_ref().is_some_and(|echoing| echoing.on);
+        let has_rule = !self.rule.read(cx).value().trim().is_empty();
+        let own = canvas.place == Place::Local;
+        let how = match own {
+            true => {
+                "The agent is woken once the canvas is quiet for a few seconds, and told only \
+                 what changed. After five echoes in a row it waits for you."
+            }
+            false => {
+                "Other people draw here too, so each echo waits in the conversation for you \
+                 to hand it to the agent."
+            }
+        };
+        div()
+            .w(px(340.))
+            .text_size(px(13.5))
+            .text_color(m.ink)
+            .child(
+                div()
+                    .p(px(14.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        div()
+                                            .font_family(heading_font(false))
+                                            .font_weight(weight(FontWeight::SEMIBOLD))
+                                            .text_size(px(16.))
+                                            .text_color(m.heading)
+                                            .child("Listen to echoes and act"),
+                                    )
+                                    .child(small(
+                                        "When people change this canvas, your agent does what \
+                                         you ask here.",
+                                        m,
+                                    )),
+                            )
+                            .child(
+                                Switch::new("echoes-on")
+                                    .checked(listens)
+                                    .disabled(!has_rule)
+                                    .accessibility_label("Listen to echoes and act")
+                                    .on_change(cx.listener(|this, on: &bool, _, cx| {
+                                        this.echo(Some(*on), cx);
+                                    })),
+                            ),
+                    )
+                    .child(Input::new(&self.rule))
+                    .child(small(how, m)),
+            )
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(10.))
+                    .border_t_1()
+                    .border_color(m.border)
+                    .flex()
+                    .items_start()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .mt(px(5.))
+                            .size(px(7.))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(color),
+                    )
+                    .child(div().flex_1().min_w_0().child(small(tells, m))),
+            )
+            .into_any_element()
+    }
+
+    /// What people changed on a canvas that is not only the person's, until they decide.
+    fn echo_card(&self, echo: &Echo, m: Margin, cx: &mut Context<Self>) -> Div {
+        let take = echo.clone();
+        card(m)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(m.muted)
+                    .child(icon(IconName::AudioLines, 13., m.rust))
+                    .child("Echo from the canvas"),
+            )
+            .child(div().line_clamp(3).child(echo.title()))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(word_button(
+                        "echo-take",
+                        "Hand to the agent",
+                        true,
+                        cx.listener(move |this, _, _, cx| {
+                            let echo = take.clone();
+                            this.talks.update(cx, |talks, cx| talks.act_on(echo, cx));
+                        }),
+                    ))
+                    .child(word_button(
+                        "echo-leave",
+                        "Let it go",
+                        false,
+                        cx.listener(|this, _, _, cx| {
+                            this.talks.update(cx, |talks, cx| talks.let_echo_go(cx));
+                        }),
+                    )),
+            )
     }
 
     fn composer(&self, window: &Window, m: Margin, cx: &mut Context<Self>) -> Div {
@@ -1265,6 +1518,7 @@ impl Chat {
     fn foot(&self, window: &Window, m: Margin, cx: &mut Context<Self>) -> Div {
         let talks = self.talks.read(cx);
         let (inbox, problem) = (talks.inbox.clone(), talks.problem.clone());
+        let echo = talks.echo_waiting.clone();
         let talk = talks.talk();
         let trouble =
             talk.and_then(|talk| talk.trouble.clone().zip(Some(talk.choice().agent.clone())));
@@ -1305,6 +1559,7 @@ impl Chat {
                 arrive(self.asked(&question, &choices, m, cx), "asked-in", 0, cx)
             }))
             .children(inbox)
+            .children(echo.map(|echo| arrive(self.echo_card(&echo, m, cx), "echo-in", 0, cx)))
             .children(outside)
             .children(queue)
             .children(problem.map(|problem| {

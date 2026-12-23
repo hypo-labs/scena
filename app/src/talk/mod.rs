@@ -1,7 +1,7 @@
 //! The conversations: kept in a folder, any number at work at once, each beside the canvases
 //! and artifacts it is about.
 
-mod rows;
+pub(crate) mod rows;
 
 pub use rows::{Row, said};
 
@@ -23,7 +23,9 @@ use yokai::chat::{Chat, Choice, Entry, Picture, Role};
 use crate::agent::{self, Ahead, Catalog, Done, End, Heard, Order};
 use crate::library::{Library, work};
 use crate::page::{Eye, Selected};
-use crate::scena::{self, Act, Asked, Comment, Kind, Listener, Names, Place, Signal, Subject};
+use crate::scena::{
+    self, Act, Asked, Comment, Echo, Kind, Listener, Names, Place, Signal, Subject,
+};
 use crate::settings::{Feedback, Settings, write_private};
 
 /// What is known of a conversation besides what was said.
@@ -211,6 +213,15 @@ pub struct Talks {
     pub link: Link,
     /// The session the agent is seen under on the canvas that is open.
     session: Option<String>,
+    /// What people changed on the canvas, added up until it settles.
+    heard: Echo,
+    settling: Option<Task<()>>,
+    /// Until when changes are taken to be the agent's own, after it worked.
+    deaf_until: Instant,
+    /// How many echoes in a row started work, with nothing said by the person in between.
+    echoed: usize,
+    /// An echo from a canvas others can change, until the person decides.
+    pub echo_waiting: Option<Echo>,
     pub problem: Option<SharedString>,
     /// What is selected on the canvas that is open.
     pub selected: Vec<Selected>,
@@ -241,6 +252,13 @@ pub enum Link {
     /// It stopped. It is tried again every few seconds.
     Lost(SharedString),
 }
+
+/// How long the canvas is quiet before the agent is woken for what changed.
+const SETTLED: Duration = Duration::from_secs(4);
+/// How long after the agent worked a change is taken to be its own.
+const OWN_CHANGES: Duration = Duration::from_secs(3);
+/// How many echoes in a row start work before the person is asked to go on.
+const ECHOES_IN_A_ROW: usize = 5;
 
 impl EventEmitter<TalkEvent> for Talks {}
 
@@ -296,6 +314,11 @@ impl Talks {
             listening: None,
             link: Link::Off,
             session: None,
+            heard: Echo::default(),
+            settling: None,
+            deaf_until: Instant::now(),
+            echoed: 0,
+            echo_waiting: None,
             problem: None,
             selected: vec![],
             page: [900., 700.],
@@ -532,6 +555,10 @@ impl Talks {
                 }
             },
         };
+        // The person spoke: echoes are counted anew.
+        if !rows::is_echo(&message.words) {
+            self.echoed = 0;
+        }
         if let Some(talk) = self.talks.get_mut(&id) {
             // Whatever they say answers what was asked.
             talk.asking = None;
@@ -758,6 +785,7 @@ impl Talks {
         let hurry = turn.as_ref().is_some_and(|turn| turn.hurry);
         // Once: an agent that is told again what it was told would go round.
         let own = turn.as_ref().and_then(|turn| talk.entries.get(turn.first));
+        let echo = matches!(own, Some(Entry::Person { text, .. }) if rows::is_echo(text));
         let own = matches!(own, Some(Entry::Person { text, .. }) if rows::is_not_done(text));
         let not_done = done
             .faults
@@ -769,6 +797,7 @@ impl Talks {
 
         let answered = matches!(done.end, End::Answered);
         let answer = said(&talk.kept.chat.thread().last_answer());
+
         if let End::Failed(diagnosis) = done.end {
             talk.trouble = Some(diagnosis);
         }
@@ -787,6 +816,16 @@ impl Talks {
                 true => self.settle(comment, Some(answer), cx),
                 // It was not answered: the person decides again.
                 false => self.inbox.push(comment),
+            }
+        }
+        // The canvas says once more what the agent just drew: that is not an echo.
+        if self.is_beside(id) {
+            self.deaf_until = Instant::now() + OWN_CHANGES;
+            self.heard = Echo::default();
+            self.settling = None;
+            if echo && !answered {
+                let says = "The agent did not finish answering an echo, so listening is paused.";
+                self.pause_echoes(says.into(), cx);
             }
         }
         self.library.update(cx, |library, cx| library.refresh(cx));
@@ -910,6 +949,10 @@ impl Talks {
             .filter(|_| on)
             .zip(self.choice(cx).map(|choice| agent::name(&choice.agent)))
             .zip(cli);
+        // A picture of the window stages the link without a Scena to listen to.
+        if cfg!(test) && self.listening.is_none() && self.link != Link::Off {
+            return;
+        }
         let Some(((subject, name), cli)) = wanted else {
             self.unlink();
             return;
@@ -949,11 +992,110 @@ impl Talks {
         self.listening = None;
         self.session = None;
         self.link = Link::Off;
+        self.heard = Echo::default();
+        self.settling = None;
+        self.echo_waiting = None;
+        self.echoed = 0;
+    }
+
+    // ---- Echoes: what people change on the canvas, and the agent acting on it -----------
+
+    /// The rule for the canvas that is listened to, when it is on.
+    fn rule(&self, cx: &Context<Self>) -> Option<String> {
+        let (canvas, ..) = self.listening.as_ref()?;
+        let echoing = self.settings.read(cx).echoing(canvas)?;
+        echoing.on.then(|| echoing.rule.clone())
+    }
+
+    /// Whether the agent works beside the canvas that is listened to.
+    fn busy_beside(&self) -> bool {
+        (self.talks.iter()).any(|(id, talk)| talk.at_work() && self.is_beside(*id))
+    }
+
+    fn echoed(&mut self, echo: Echo, cx: &mut Context<Self>) {
+        // What changes while the agent works, and just after, is its own doing.
+        if self.rule(cx).is_none() || self.busy_beside() || Instant::now() < self.deaf_until {
+            return;
+        }
+        self.heard.and(echo);
+        if self.heard.is_empty() {
+            self.settling = None;
+            return;
+        }
+        // People change several things in a row. The agent is woken once they stop.
+        self.settling = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SETTLED).await;
+            let _ = this.update(cx, |this, cx| this.settled(cx));
+        }));
+    }
+
+    fn settled(&mut self, cx: &mut Context<Self>) {
+        self.settling = None;
+        let echo = std::mem::take(&mut self.heard);
+        let Some((canvas, ..)) = &self.listening else {
+            return;
+        };
+        if echo.is_empty() || self.rule(cx).is_none() {
+            return;
+        }
+        // On this Mac the canvas is the person's own. Where others draw too, what they
+        // change does not start work: the person decides, as with their comments.
+        if canvas.place != Place::Local {
+            let mut waiting = self.echo_waiting.take().unwrap_or_default();
+            waiting.and(echo);
+            self.echo_waiting = Some(waiting);
+            return self.listed(cx);
+        }
+        if self.echoed >= ECHOES_IN_A_ROW {
+            let says = format!(
+                "The agent answered {ECHOES_IN_A_ROW} echoes in a row, so listening is \
+                 paused. Turn it on again to go on."
+            );
+            return self.pause_echoes(says, cx);
+        }
+        self.act_on(echo, cx);
+    }
+
+    /// Starts work on an echo, in the conversation beside the canvas.
+    pub fn act_on(&mut self, echo: Echo, cx: &mut Context<Self>) {
+        let Some(rule) = self.rule(cx) else { return };
+        self.echo_waiting = None;
+        self.echoed += 1;
+        let message = Message {
+            words: rows::echo(&echo.title(), &echo.told(), &rule),
+            pictures: vec![],
+            comment: None,
+        };
+        self.say(message, cx);
+        cx.notify();
+    }
+
+    pub fn let_echo_go(&mut self, cx: &mut Context<Self>) {
+        self.echo_waiting = None;
+        cx.notify();
+    }
+
+    /// Stops listening for echoes and says why. The rule is kept.
+    fn pause_echoes(&mut self, says: String, cx: &mut Context<Self>) {
+        let Some((canvas, ..)) = self.listening.as_ref() else {
+            return;
+        };
+        let canvas = canvas.clone();
+        self.settings.update(cx, |settings, cx| {
+            if let Some(rule) = settings.echoing(&canvas).map(|e| e.rule.clone()) {
+                settings.echo(&canvas, &rule, false);
+                cx.notify();
+            }
+        });
+        self.echoed = 0;
+        self.problem = Some(says.into());
+        cx.notify();
     }
 
     fn signaled(&mut self, signal: Signal, cx: &mut Context<Self>) {
         match signal {
             Signal::Comment(comment) => return self.arrived(*comment, cx),
+            Signal::Echo(echo) => return self.echoed(echo, cx),
             Signal::Live(session) => {
                 self.link = Link::Live {
                     seen: session.is_some(),
@@ -990,7 +1132,8 @@ impl Talks {
             .map(|(says, _)| says);
         // Without the count, which would be said again at every change.
         let doing = doing.as_deref().and_then(|says| says.split(',').next());
-        listener.doing(doing);
+        let listens = self.rule(_cx).is_some() && self.link != Link::Off;
+        listener.doing(doing.or(listens.then_some("Listening for echoes")));
     }
 
     fn arrived(&mut self, comment: Comment, cx: &mut Context<Self>) {

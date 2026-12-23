@@ -12,6 +12,22 @@ This builds the review interface if it is missing, then the CLI and the app, and
 
 You need Rust through rustup, Node.js, Xcode's command line tools, and a signed-in coding agent that Yokai can start: Claude Code, Codex, Cursor or OpenCode.
 
+## Install it on a Mac
+
+```sh
+app/install.sh --open
+```
+
+This builds a release from the checkout and puts `Scena.app` in `/Applications`, or in `~/Applications` when that folder cannot be written. It checks for macOS 14, Xcode's command line tools, rustup and Node.js first, and names the command that gets each one that is missing. It installs none of them. Set `SCENA_APP_DIR` to install somewhere else.
+
+On a Mac without a checkout, the same script fetches one and keeps it in `~/Library/Caches/co.hypolabs.scena/source` for the next install:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/app/install.sh | bash
+```
+
+Set `SCENA_APP_REF` to build a branch or a tag other than `main`. The app is signed for the Mac that built it and is not notarized, so build it on each Mac instead of copying it.
+
 ## Try a change without your own data
 
 | Variable | What it sets |
@@ -71,6 +87,7 @@ The app changes nothing in Scena, and depends on it from outside in four places.
 | --- | --- |
 | The commands of the CLI and what they answer | `scena_carries_out_what_the_app_draws`, `a_comment_goes_round` |
 | The agent's presence on a canvas: its session, its activity and the selection of what it drew | `a_comment_goes_round` |
+| What `scena canvas watch` writes at each change, which echoes are read from | `a_comment_goes_round`, `an_echo_says_what_changed_and_how` |
 | What a shared canvas link lets a guest do | `a_shared_canvas_is_joined_through_its_link` |
 | What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
 | Marks in the pages that `src/page.js` and `src/page.rs` read | `the_web_app_still_has_what_the_app_copies_and_reads` |
