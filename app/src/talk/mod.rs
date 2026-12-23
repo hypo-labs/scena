@@ -625,12 +625,22 @@ impl Talks {
     ) {
         let settings = self.settings.read(cx);
         let (workspace, folders) = (settings.workspace(), settings.folders.clone());
+        // The conversation in front is about what is on the screen now, whatever it was
+        // about before: "this canvas" is the one the person looks at.
+        let front = self.front == Some(id);
+        if let Some(shown) = self.beside.clone().filter(|_| front) {
+            let about = self.about.entry(id).or_default();
+            if about.subjects.first() != Some(&shown) {
+                self.connect(id, shown);
+                self.save_about();
+            }
+        }
         let about = self.about.entry(id).or_default().clone();
+        let subject = about.subjects.first().cloned();
         // On the canvas the agent is seen on, what it draws is drawn as that session.
         let session = self.session.clone().filter(|_| self.is_beside(id));
         let cli = self.library.read(cx).cli.clone();
         let cli = cli.map(|cli| cli.as_agent(session));
-        let front = self.front == Some(id);
         // The one called for this conversation, or for a new one that this has just become.
         let begun = self
             .talks
@@ -663,7 +673,8 @@ impl Talks {
             words: words.clone(),
             cli,
             asked: Asked {
-                subject: about.subjects.first().cloned(),
+                subject,
+                place: self.library.read(cx).place.clone(),
                 selected: match front {
                     true => self.selected.iter().map(|one| one.id.clone()).collect(),
                     false => vec![],

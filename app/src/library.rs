@@ -26,6 +26,8 @@ pub struct Library {
     pub state: State,
     /// Who this Mac is signed in as on the instance that is listed.
     pub who: Option<String>,
+    /// What each Scena held when it was last looked at, shown at once on the way back.
+    kept: std::collections::HashMap<Place, (Vec<Item>, Option<String>)>,
     reading: Option<Task<()>>,
 }
 
@@ -37,6 +39,7 @@ impl Library {
             items: vec![],
             state: State::Loading,
             who: None,
+            kept: Default::default(),
             reading: None,
         };
         // Tests say themselves what there is.
@@ -69,10 +72,18 @@ impl Library {
 
     pub fn turn_to(&mut self, place: Place, cx: &mut Context<Self>) {
         if self.place != place {
+            if self.state == State::Ready {
+                let held = (std::mem::take(&mut self.items), self.who.take());
+                self.kept.insert(self.place.clone(), held);
+            }
+            // What it held last time shows while it is read again.
+            let known = self.kept.get(&place).cloned();
+            self.state = match known {
+                Some(_) => State::Ready,
+                None => State::Loading,
+            };
+            (self.items, self.who) = known.unwrap_or_default();
             self.place = place;
-            self.items.clear();
-            self.who = None;
-            self.state = State::Loading;
             self.refresh(cx);
             cx.notify();
         }
@@ -145,4 +156,45 @@ pub fn html_of(files: &[PathBuf]) -> Option<PathBuf> {
         .iter()
         .find(|file| crate::scena::is_html(file))
         .cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scena::Kind;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn what_a_scena_held_shows_at_once_on_the_way_back(cx: &mut TestAppContext) {
+        let host = Place::Host(Url::parse("https://reviews.example.org/").unwrap());
+        let library = cx.new(|cx| Library::new(Place::Local, cx));
+        let item = |place: &Place, title: &str| Item {
+            subject: Subject {
+                place: place.clone(),
+                kind: Kind::Canvas,
+                id: uuid::Uuid::nil(),
+            },
+            title: title.into(),
+            updated: String::new(),
+            open_threads: 0,
+        };
+        library.update(cx, |library, cx| {
+            (library.items, library.state) = (vec![item(&Place::Local, "Mine")], State::Ready);
+            // Never seen: it is read before anything shows.
+            library.turn_to(host.clone(), cx);
+            assert!(library.items.is_empty() && library.state == State::Loading);
+            (library.items, library.state) = (vec![item(&host, "Ours")], State::Ready);
+            library.who = Some("Ada".into());
+            // Back, and there again: each shows what it held, and who was signed in.
+            library.turn_to(Place::Local, cx);
+            assert_eq!(
+                (library.items[0].title.as_str(), &library.who),
+                ("Mine", &None)
+            );
+            assert_eq!(library.state, State::Ready);
+            library.turn_to(host.clone(), cx);
+            assert_eq!(library.items[0].title, "Ours");
+            assert_eq!(library.who.as_deref(), Some("Ada"));
+        });
+    }
 }

@@ -207,6 +207,8 @@ enum Step {
 
 pub struct Acts {
     cli: Cli,
+    /// The Scena the person is looking at.
+    home: Place,
     workspace: PathBuf,
     /// The folders files may come from, links followed.
     roots: Vec<PathBuf>,
@@ -221,6 +223,12 @@ pub struct Acts {
 }
 
 impl Acts {
+    /// `home` is the Scena the person is looking at, where a new canvas is made.
+    pub fn at(mut self, home: Place) -> Self {
+        self.home = home;
+        self
+    }
+
     pub fn new(cli: Cli, workspace: PathBuf, folders: &[PathBuf], names: Names) -> Self {
         let roots = std::iter::once(&workspace)
             .chain(folders)
@@ -228,6 +236,7 @@ impl Acts {
             .collect();
         Self {
             cli,
+            home: Place::Local,
             workspace,
             roots,
             names,
@@ -407,7 +416,7 @@ impl Acts {
                 "you are on a canvas already: draw on it. The person makes new ones"
             );
             let title = text(&line, "canvas", TITLE)?;
-            let canvas = self.cli.new_canvas(&Place::Local, title).await?;
+            let canvas = self.cli.new_canvas(&self.home, title).await?;
             self.names.turn_to(&canvas);
             self.board().await?;
             return Ok(Step::Done(Act::Show(canvas)));

@@ -134,6 +134,25 @@ enum Stage {
     SignIn(Url),
 }
 
+/// What a page of `place` shows at the address it says it is at: a canvas, an artifact or
+/// the front page. None is somewhere that says nothing, such as a provider's sign-in.
+fn shown_at(at: &Url, place: Place) -> Option<Stage> {
+    // Only Scena's own pages say what is open.
+    let own = match &place {
+        Place::Local => matches!(at.host_str(), Some("127.0.0.1" | "localhost")),
+        Place::Host(origin) => at.origin() == origin.origin(),
+        Place::Shared(link) => at.origin() == link.origin(),
+    };
+    if !own {
+        return None;
+    }
+    match subject_of(at) {
+        Some(subject) => Some(Stage::Subject(Subject { place, ..subject })),
+        None if at.path().trim_matches('/').is_empty() => Some(Stage::Home),
+        None => None,
+    }
+}
+
 /// How much a page is zoomed for the size of text the person chose. A canvas is not: it has
 /// its own zoom, and Scena fits the words of a shape for a page that is not zoomed.
 fn zoom_of(stage: &Stage, text_size: f32) -> f32 {
@@ -146,6 +165,10 @@ fn zoom_of(stage: &Stage, text_size: f32) -> f32 {
 }
 
 struct Loaded {
+    /// Its own, for as long as it lives: what it shows can change under it.
+    id: u64,
+    /// Where the page says it is, until that is acted on.
+    at: Option<Url>,
     stage: Stage,
     page: Page,
     ready: bool,
@@ -220,6 +243,8 @@ pub struct Shell {
     /// The conversation over the page, in zen.
     pub(super) whisper: bool,
     dragging: Option<Drag>,
+    /// How many pages were loaded, to name the next.
+    loaded: u64,
     /// What is open is on an instance this Mac is not signed in to.
     door: Option<Door>,
     /// How wide the sidebar was last drawn: it leaves as wide as it was.
@@ -288,8 +313,15 @@ impl Shell {
             let now = settings.read(cx).clone();
             wear(now.reading(wants_contrast()), window, cx);
             this.dress_pages(cx);
+            let moved = this.library.read(cx).place != now.place;
             this.library
                 .update(cx, |library, cx| library.turn_to(now.place.clone(), cx));
+            // Another Scena was chosen: its front page takes the place of the last one's.
+            // A canvas or an artifact that is open stays until the person leaves it.
+            let at_home = (this.middle.as_ref()).is_some_and(|m| m.stage == Stage::Home);
+            if moved && at_home {
+                this.home(window, cx);
+            }
             if let Err(error) = now.save(&file) {
                 this.say(format!("Settings were not saved: {error:#}"), None, cx);
             }
@@ -405,6 +437,7 @@ impl Shell {
             zen: false,
             whisper: false,
             dragging: None,
+            loaded: 0,
             door: None,
             side_drawn: SIDEBAR[0],
             notice: None,
@@ -524,10 +557,14 @@ impl Shell {
         let Some(cli) = self.library.read(cx).cli.clone() else {
             return;
         };
+        // The instance that is listed already said who this is: it is not asked again.
+        let library = self.library.read(cx);
+        let known = library.place == subject.place && library.who.is_some();
         let opened = async move {
             // An instance that signs people in is asked first who this Mac is there. The
             // page would open without it, but the agent could not read or draw.
             if let Place::Host(origin) = &subject.place
+                && !known
                 && origin.scheme() == "https"
                 && cli.who(origin).await?.is_none()
             {
@@ -810,21 +847,23 @@ impl Shell {
         page.view.reserve_action::<Zen>();
         page.view.reserve_action::<ToggleChat>();
         page.view.reserve_action::<ToggleSidebar>();
-        let of = stage.clone();
+        self.loaded += 1;
+        let id = self.loaded;
         let heard = cx.spawn_in(window, async move |this, cx| {
             while let Some(event) = told.next().await {
-                let of = of.clone();
                 let heard = this.update_in(cx, |this, window, cx| {
-                    this.heard(&of, event, window, cx);
+                    this.heard(id, event, window, cx);
                 });
                 if heard.is_err() {
                     return;
                 }
             }
         });
-        let patience = self.patience(&stage, cx);
+        let patience = self.patience(id, cx);
         self.pages.push(Loaded {
             _patience: patience,
+            id,
+            at: None,
             stage,
             page,
             ready: false,
@@ -838,12 +877,11 @@ impl Shell {
     }
 
     /// A page that never says it is ready is shown all the same.
-    fn patience(&self, of: &Stage, cx: &mut Context<Self>) -> Task<()> {
-        let of = of.clone();
+    fn patience(&self, id: u64, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(PATIENCE).await;
             let _ = this.update(cx, |this, cx| {
-                let waiting = |loaded: &&mut Loaded| loaded.stage == of && !loaded.ready;
+                let waiting = |loaded: &&mut Loaded| loaded.id == id && !loaded.ready;
                 if let Some(loaded) = this.pages.iter_mut().find(waiting) {
                     eprintln!("scena: a page did not say it was ready, and is shown as it is");
                     loaded.ready = true;
@@ -853,11 +891,80 @@ impl Shell {
         })
     }
 
-    fn heard(&mut self, of: &Stage, event: PageEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let patience = (event == PageEvent::Loading).then(|| self.patience(of, cx));
-        let Some(loaded) = self.pages.iter_mut().find(|loaded| loaded.stage == *of) else {
+    /// The page went somewhere by itself: from the front page to a canvas, to an artifact,
+    /// or back. It is the same page, so it is kept, and what the window, the sidebar and
+    /// the conversation take to be open follows it.
+    fn follow_page(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(loaded) = self.pages.iter_mut().find(|loaded| loaded.id == id) else {
             return;
         };
+        // On its way somewhere, a page passes through addresses it does not stay at.
+        if !loaded.ready {
+            return;
+        }
+        let (Some(at), of) = (loaded.at.take(), loaded.stage.clone()) else {
+            return;
+        };
+        let place = match &of {
+            Stage::Subject(subject) => subject.place.clone(),
+            Stage::Home => self.library.read(cx).place.clone(),
+            Stage::Link(_) | Stage::SignIn(_) => return,
+        };
+        let Some(next) = shown_at(&at, place) else {
+            return;
+        };
+        if next == of {
+            return;
+        }
+        let showing = self.middle.as_ref().is_some_and(|m| m.stage == of);
+        // An artifact of this Mac has a file, which Scena names when it is opened.
+        if let Stage::Subject(subject) = &next
+            && subject.kind == Kind::Artifact
+            && subject.place == Place::Local
+        {
+            self.pages.retain(|loaded| loaded.id != id);
+            if showing {
+                self.open(subject.clone(), window, cx);
+                self.talks.update(cx, |talks, cx| talks.about(subject, cx));
+            }
+            return;
+        }
+        self.pages
+            .retain(|loaded| loaded.id == id || loaded.stage != next);
+        let size = self.settings.read(cx).text_size;
+        if let Some(loaded) = self.pages.iter_mut().find(|loaded| loaded.id == id) {
+            loaded.stage = next.clone();
+            loaded.page.zoom(zoom_of(&next, size));
+        }
+        if !showing {
+            return;
+        }
+        self.door = None;
+        if let Some(middle) = &mut self.middle {
+            (middle.stage, middle.source, middle.problem) = (next.clone(), None, None);
+        }
+        let shown = match &next {
+            Stage::Subject(subject) => Some(subject.clone()),
+            _ => None,
+        };
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.open = shown.clone();
+            cx.notify();
+        });
+        self.talks.update(cx, |talks, cx| match &shown {
+            Some(subject) => talks.about(subject, cx),
+            None => talks.begin(None, cx),
+        });
+        self.look_outside(cx);
+        cx.notify();
+    }
+
+    fn heard(&mut self, id: u64, event: PageEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let patience = (event == PageEvent::Loading).then(|| self.patience(id, cx));
+        let Some(loaded) = self.pages.iter_mut().find(|loaded| loaded.id == id) else {
+            return;
+        };
+        let of = &loaded.stage.clone();
         if let Some(patience) = patience {
             loaded._patience = patience;
         }
@@ -874,7 +981,14 @@ impl Shell {
                 }
                 return;
             }
-            PageEvent::Ready => (loaded.ready, loaded.problem) = (true, None),
+            PageEvent::Ready => {
+                (loaded.ready, loaded.problem) = (true, None);
+                self.follow_page(id, window, cx);
+            }
+            PageEvent::Went(at) => {
+                loaded.at = Some(at);
+                self.follow_page(id, window, cx);
+            }
             PageEvent::Failed(why) => loaded.problem = Some(why),
             PageEvent::Open(url) => {
                 // Another canvas or artifact of the same Scena opens here.
@@ -1820,9 +1934,16 @@ impl Render for Shell {
                 SharedString::from(title.unwrap_or(kind.into())),
             )
         });
+        // Which Scena the conversation acts on, when it is not this Mac's.
+        let place = match self.subject() {
+            Some(subject) => subject.place,
+            None => self.library.read(cx).place.clone(),
+        };
+        let place = (place != Place::Local).then(|| SharedString::from(place.name()));
         self.chat.update(cx, |chat, _| {
             (chat.alone, chat.floating) = (alone, self.zen && beside);
             chat.about = about;
+            chat.place = place;
         });
         let chat_inner = if alone { page_room } else { chat_width };
         let bar = (beside && zen < 0.99).then(|| {
@@ -2060,6 +2181,44 @@ impl Render for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_says_what_it_shows_by_where_it_is() {
+        let id = "7e6e46d2-be67-4232-a8f0-dfa237710e11";
+        let url = |text: &str| Url::parse(text).unwrap();
+        let host = Place::Host(url("https://scena.example.org/"));
+        let is = |at: &str, place: &Place| shown_at(&url(at), place.clone());
+        // From the front page of an instance to one of its canvases, and back.
+        let canvas = is(&format!("https://scena.example.org/boards/{id}"), &host);
+        let Some(Stage::Subject(subject)) = canvas else {
+            panic!("a canvas is shown")
+        };
+        assert_eq!((subject.kind, &subject.place), (Kind::Canvas, &host));
+        assert_eq!(is("https://scena.example.org/", &host), Some(Stage::Home));
+        // The same on this Mac, where the canvas is this Mac's and not a host's.
+        let local = is(
+            &format!("http://127.0.0.1:4100/reviews/{id}"),
+            &Place::Local,
+        );
+        let Some(Stage::Subject(subject)) = local else {
+            panic!("an artifact is shown")
+        };
+        assert_eq!(
+            (subject.kind, subject.place),
+            (Kind::Artifact, Place::Local)
+        );
+        // A sign-in, a provider's page or another site says nothing of what is open.
+        assert_eq!(is("https://scena.example.org/auth/cli/abc", &host), None);
+        assert_eq!(is("https://accounts.example.com/", &host), None);
+        assert_eq!(
+            is(&format!("https://evil.example/boards/{id}"), &host),
+            None
+        );
+        assert_eq!(
+            is(&format!("https://evil.example/boards/{id}"), &Place::Local),
+            None
+        );
+    }
 
     #[test]
     fn a_canvas_is_never_zoomed_with_the_text() {

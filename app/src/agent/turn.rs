@@ -117,9 +117,13 @@ async fn turn(order: Order, cancel: CancelToken, say: &(dyn Fn(Heard) + Send + S
 
     let before = chat.clone();
     let Asked {
-        workspace, folders, ..
+        workspace,
+        folders,
+        place,
+        ..
     } = asked;
-    let mut acts = cli.map(|cli| Acts::new(cli, workspace.clone(), &folders, names.clone()));
+    let mut acts =
+        cli.map(|cli| Acts::new(cli, workspace.clone(), &folders, names.clone()).at(place.clone()));
     let (line, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
     let carrying_out = async {
         let mut faults = vec![];
@@ -286,7 +290,7 @@ mod tests {
     async fn a_real_agent_draws_on_the_canvas_it_is_beside() {
         let agent = std::env::var("AGENT").unwrap_or("claude".into());
         let (cli, work) = scena().await;
-        let canvas = cli.new_canvas(&Place::Local, "Trial").await.unwrap();
+        let canvas = cli.new_canvas(&trial_place(), "Trial").await.unwrap();
         let choice = Choice {
             agent,
             model: std::env::var("MODEL").ok(),
@@ -352,6 +356,7 @@ mod tests {
                     subject: Some(canvas.clone()),
                     selected: selected.clone(),
                     page: [900., 700.],
+                    place: trial_place(),
                     workspace: work.path().into(),
                     folders: vec![],
                 },
@@ -410,12 +415,21 @@ mod tests {
         println!("canvas {}", canvas.id);
     }
 
+    /// Where the trials make their canvas: this Mac, or the instance `SCENA_TRIAL_REMOTE`
+    /// names, to try the same with a canvas that is somewhere else.
+    fn trial_place() -> Place {
+        match std::env::var("SCENA_TRIAL_REMOTE") {
+            Ok(origin) => Place::Host(url::Url::parse(&origin).unwrap()),
+            Err(_) => Place::Local,
+        }
+    }
+
     /// SCENA_APP_CLI=… SCENA_PROFILE=… cargo test a_comment_goes_round -- --ignored
     #[tokio::test]
     #[ignore = "needs a Scena of its own"]
     async fn a_comment_goes_round() {
         let (cli, _work) = scena().await;
-        let canvas = cli.new_canvas(&Place::Local, "Round trip").await.unwrap();
+        let canvas = cli.new_canvas(&trial_place(), "Round trip").await.unwrap();
         let (listener, mut told) = listen(
             cli.clone(),
             canvas.clone(),
@@ -483,7 +497,10 @@ mod tests {
         let Signal::Comment(comment) = next().await else {
             panic!("the comment did not come")
         };
-        assert_eq!((comment.text.as_str(), &comment.from), ("Too small", &None));
+        assert_eq!(comment.text, "Too small");
+        // Only on this Mac is a comment known to be the person's own. From an instance it
+        // has a sender, and waits to be handed over.
+        assert_eq!(comment.from.is_none(), trial_place() == Place::Local);
         finish(&cli, &comment, Some("Made it larger"))
             .await
             .unwrap();
