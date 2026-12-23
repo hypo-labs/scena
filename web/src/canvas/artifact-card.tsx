@@ -68,6 +68,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   commentRequest?: string
   reviewPanel: {
     onTourPost?: () => void
+    onTourInspect?: (inspecting: boolean) => void
     onWrite: WriteProgress
     open: boolean
     request?: { thread: string, nonce: string }
@@ -213,7 +214,8 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
     <div className="canvas-artifact-clip" style={clipped ? { left, top, width: clipped.w, height: clipped.h, overflow: 'hidden' } : undefined}>
       <div className="canvas-artifact-viewport" style={clipped ? { left: -left, top: -top, width: bounds.w, height: bounds.h } : undefined}>
         {showPreview && <ReviewSurface state={state} onObserve={observations} embedded={{
-          onTourPost: reviewPanel.onTourPost, onWrite: reviewPanel.onWrite, boardId, id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
+          onTourPost: reviewPanel.onTourPost, onTourInspect: reviewPanel.onTourInspect,
+          onWrite: reviewPanel.onWrite, boardId, id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
           commentRequest, scale, onSendReview, agentRequest, reviewRequestStatus,
           showPins: !capture && (!focusMode || active), panelOpen: reviewPanel.open, threadRequest: reviewPanel.request,
           overlay: reviewPanel.overlay, panelRight, onOpenPanel: reviewPanel.onOpen, onClosePanel: reviewPanel.onClose, onReveal: reviewPanel.onReveal,

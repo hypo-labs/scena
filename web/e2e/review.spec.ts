@@ -3472,3 +3472,30 @@ test('review tour follows a real draft and only queues on explicit submission', 
     review.dispose()
   }
 })
+
+test.describe('phone review tour', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  test('keeps the first controls tappable and lets the reviewer uncover the rest', async ({ page }) => {
+    const review = openReview(fixture)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    try {
+      await page.goto(review.launcher)
+      await button('Skip').tap()
+      await button('Start tour').tap()
+      await button('Expand review controls').tap()
+      await button('Pick element').tap()
+      const move = button('Move tip')
+      await expect(move).toBeVisible()
+      const before = await move.boundingBox()
+      await move.tap()
+      await expect.poll(async () => (await move.boundingBox())!.y).toBeLessThan(before!.y)
+      await move.tap()
+      await page.frameLocator('iframe[title="Artifact preview"]').locator('#cutover').tap()
+      await expect(button('Choose delivery')).toBeVisible()
+      await button('Exit tour').tap()
+      await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
+})

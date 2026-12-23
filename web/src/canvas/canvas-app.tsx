@@ -367,7 +367,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     setSelection([objectId])
     setOpenPreview(objectId)
     setOpenReview(undefined)
-    tour.inspect()
+    tour.note()
     setCommentRequest({ id: objectId, nonce: requestId() })
   }
 
@@ -1527,6 +1527,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           session={session} onDelete={!capture && !shared && (!local || object.review && resourceHeaders('artifact', object.review).Authorization) ? setDeleting : undefined} scale={focused && openPreview === object.id ? 1 : view.zoom}
           reviewPanel={{
             onTourPost: tour.posted, onWrite: navigation.trackWrite,
+            onTourInspect: tour.phase === 'active' && object.id === openPreview ? tour.setInspecting : undefined,
             open: openReview?.artifact === object.id && !picker,
             request: openReview?.artifact === object.id ? openReview.request : undefined,
             overlay: reviewOverlay, inbox: threads,
@@ -1743,7 +1744,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       </SelectionInspector>}
       {board && !capture && !opening && !focused && !zen && !presentation && !picker && !deleting &&
         tour.phase !== 'off' && (tour.phase === 'active' || !threads && !threadTarget && !openThread && !openReview) &&
-        <CanvasTour tour={tour} canComment={canComment} canSend={localAuthor}
+        <CanvasTour key={openReview?.artifact} tour={tour} canComment={canComment} canSend={localAuthor}
           hasArtifact={artifacts.some(item => {
             const snapshot = reviewSnapshots[item.id]
             return snapshot && (!session || snapshot.capabilities?.comment) && (!local || (snapshot.local_write ?? localAuthor))

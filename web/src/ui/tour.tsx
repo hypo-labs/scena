@@ -32,6 +32,7 @@ export type TourStep = {
   title: string
   text: string
   finish?: boolean
+  movable?: boolean
   next?: { label: string, run: () => void }
 }
 
@@ -47,7 +48,7 @@ function findControl(selector: string | undefined) {
   })
 }
 
-function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | undefined) {
+function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | undefined, lower: boolean) {
   const viewport = window.visualViewport
   const left = (viewport?.offsetLeft ?? 0) + 10
   const top = (viewport?.offsetTop ?? 0) + 10
@@ -58,7 +59,7 @@ function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | und
   tip.style.width = Math.min(310, right - left) + 'px'
   const width = tip.offsetWidth
   let x = (left + right - width) / 2
-  let y = top
+  let y = lower ? bottom - tip.scrollHeight - 94 : top
   let available = bottom - top
   ring.hidden = !box
   if (box) {
@@ -85,6 +86,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
   const { theme } = useReviewTheme()
   const tip = useRef<HTMLDivElement>(null)
   const ring = useRef<HTMLDivElement>(null)
+  const [moved, setMoved] = useState(false)
   const invite = tour.phase === 'invite'
   const [container, setContainer] = useState<Element>(document.body)
   const anchor = useRef<HTMLElement | undefined>(undefined)
@@ -103,7 +105,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
       const root = control?.closest('dialog:modal') ?? document.body
       if (root !== container) { setContainer(root); return }
       anchor.current = control
-      position(card, highlight, control)
+      position(card, highlight, control, !!step.movable && !moved)
     }
     layout()
     // A manual popover escapes clipping and transforms on the phone drawer.
@@ -127,7 +129,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
       document.removeEventListener('animationend', layout)
       document.removeEventListener('transitionend', layout)
     }
-  }, [step.target, step.index, container, invite])
+  }, [step.target, step.index, container, invite, step.movable, moved])
 
   function exit() {
     if (tip.current?.contains(document.activeElement)) {
@@ -162,6 +164,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
       <div className="flex items-center gap-2">
         <img alt="" width={20} height={17} src={theme === 'dark' ? darkSymbol : lightSymbol} />
         <strong className="flex-1">{title}</strong>
+        {step.movable && <ReviewButton onClick={() => setMoved(value => !value)}>Move tip</ReviewButton>}
         {invite ? <>
           <ReviewButton onClick={exit}>Skip tour</ReviewButton>
           <ReviewButton primary onClick={() => {

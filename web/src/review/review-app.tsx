@@ -52,6 +52,7 @@ type EmbeddedReview = {
   overlay: HTMLDivElement | null
   panelRight: number
   onTourPost?: () => void
+  onTourInspect?: (inspecting: boolean) => void
   onOpenPanel: () => void
   onClosePanel: () => void
   onReveal: (peekUnderDrawer: boolean) => void
@@ -250,6 +251,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const drawer = (!embedded || embedded.panelOpen) && ((view.page === 'list' && !!review) || view.page === 'compose' ||
     !!thread && (view.page === 'conversation' || (view.page === 'replace' || view.page === 'delete')))
   const inspecting = preview.mode !== 'browse'
+  const onTourInspect = embedded?.onTourInspect
+  useLayoutEffect(() => {
+    if (!onTourInspect) return
+    onTourInspect(inspecting)
+    return () => onTourInspect(false)
+  }, [onTourInspect, inspecting])
   const showIdentity = enabled && canEditIdentity &&
     !!review && identity.editing && view.page === 'closed' && !inspecting
   const canPick = canWrite && ready && review?.source_status === 'available' &&

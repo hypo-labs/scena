@@ -4,12 +4,12 @@ import type { TourStep } from '../ui/tour'
 
 export function useCanvasTour(user?: string) {
   const tour = useTour('canvas', user)
-  const [progress, setProgress] = useState<'area' | 'artifact' | 'inspect' | 'posted'>('area')
+  const [progress, setProgress] = useState<'area' | 'artifact' | 'posted'>('area')
+  const [inspecting, setInspecting] = useState(false)
   return {
-    ...tour, progress,
+    ...tour, progress, inspecting, setInspecting,
     start() { setProgress('area'); tour.start() },
     note() { if (tour.phase === 'active') setProgress('artifact') },
-    inspect() { if (tour.phase === 'active') setProgress('inspect') },
     posted() { if (tour.phase === 'active') setProgress('posted') },
   }
 }
@@ -32,7 +32,7 @@ export function CanvasTour({ tour, canComment, canSend, hasArtifact, picking, co
     if (tour.progress === 'posted' || thread && !hasArtifact) return {
       index: total, target: thread ? '.canvas-thread-header' : undefined, title: 'Follow the conversation',
       text: 'Open Threads to check replies. If you requested an edit, check the revised artifact before resolving the thread.', finish: true }
-    if (review && tour.progress === 'inspect') {
+    if (review && !tour.inspecting) {
       if (delivery) return { index: 7, target: '[data-tour="delivery"]', title: 'Check before posting',
         text: canSend ? 'Post and send queues a real request. Leave Send to agent off to post only to the review.' :
           'Post comment saves the discussion with the selected element.' }
@@ -40,7 +40,7 @@ export function CanvasTour({ tour, canComment, canSend, hasArtifact, picking, co
         text: 'Explain what should change on this element. Pressing Enter posts your comment.',
         next: { label: canSend ? 'Choose delivery' : 'How to post', run: () => setDelivery(true) } }
     }
-    if (tour.progress === 'inspect') return { index: 5, title: 'Pick the element',
+    if (tour.inspecting) return { index: 5, movable: true, title: 'Pick the element',
       text: 'Select a heading or button in the HTML preview to attach your comment.' }
     if (thread) return { index: 4, target: '.canvas-thread-header', title: 'Return to the canvas',
       text: 'Close the conversation to try commenting on an HTML element.', finish: true }
