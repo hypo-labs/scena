@@ -77,7 +77,7 @@ test.describe('tablet canvas tour', () => {
       await button('Close thread').tap()
       await expect(guide).toContainText('Comment on the HTML')
       await button('Comment on artifact').tap()
-      await expect(guide).toContainText('Pick the element')
+      await expect(guide).toContainText('Select the element')
       await expect(button('Select element')).toHaveAttribute('aria-busy', 'false')
       await button('Select element').tap()
       await expect(guide).toContainText('Comment on the HTML')
