@@ -135,6 +135,7 @@ test('desktop alerts group saved messages and reopen the thread with the tab clo
 
     // A scoped review link can mute a review. Global changes require Home.
     await reopened.getByRole('button', { name: 'Close inbox' }).click()
+    await ready(reopened)
     await settings(reopened)
     await expect(reopened.getByRole('switch', { name: 'Agent replies' })).toBeDisabled()
     await expect(reopened.getByText('Open Home with')).toBeVisible()
