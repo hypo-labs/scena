@@ -863,7 +863,28 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       }
     }} />
   const Stage = embedded ? 'div' : 'main'
+  const returnAction = (!embedded || embedded.panelOpen) && (view.page === 'reveal' || view.page === 'pick-replacement' || view.page === 'pick-draft') && panel(<div ref={returnPanel}
+        data-ui data-review-occluder data-reveal-boundary
+        style={panelStyle} className={'pointer-events-auto absolute right-[max(22px,env(safe-area-inset-right))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 ' +
+          (embedded ? 'bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] phone:bottom-16' : 'bottom-full mb-2')}>
+        {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
+          {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation
+            approximate={!!thread && !!preview.geometry.get(thread.thread)?.box}
+            canReplace={!guest && canPick && canManageThreads} /> : preview.attachment}
+        </span>}
+        {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
+          {preview.mode === 'element' ? 'Select an element' : 'Select new text'}
+        </span>}
+        <ReviewButton ref={returnButton} onClick={() => {
+          if (view.page === 'reveal' || view.page === 'pick-replacement') {
+            if (view.page === 'reveal') embedded?.onReveal(phone)
+            preview.changeMode('browse', false)
+            setView({ page: 'conversation', thread: view.thread })
+          } else if (view.page === 'pick-draft') finishInspect()
+        }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</ReviewButton>
+      </div>)
   const toolbar = showToolbar && <div key="review-tools" className="review-dock" data-expanded={controlsOpen} data-connections={!!connect || undefined}>
+    {!embedded && returnAction}
     <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
       inspectButton={inspectButton} expandButton={expandButton}
       connections={connect && { online, open: connections.open, button: connectionsButton, onOpen: connections.show }}
@@ -962,25 +983,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           return control
         }}
         onSave={identity.save} onClose={() => identity.setEditing(false)} />}
-      {(!embedded || embedded.panelOpen) && (view.page === 'reveal' || view.page === 'pick-replacement' || view.page === 'pick-draft') && panel(<div ref={returnPanel}
-        data-ui data-review-occluder data-reveal-boundary
-        style={panelStyle} className="absolute right-[max(22px,env(safe-area-inset-right))] bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 phone:bottom-16">
-        {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
-          {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation
-            approximate={!!thread && !!preview.geometry.get(thread.thread)?.box}
-            canReplace={!guest && canPick && canManageThreads} /> : preview.attachment}
-        </span>}
-        {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
-          {preview.mode === 'element' ? 'Select an element' : 'Select new text'}
-        </span>}
-        <ReviewButton ref={returnButton} onClick={() => {
-          if (view.page === 'reveal' || view.page === 'pick-replacement') {
-            if (view.page === 'reveal') embedded?.onReveal(phone)
-            preview.changeMode('browse', false)
-            setView({ page: 'conversation', thread: view.thread })
-          } else if (view.page === 'pick-draft') finishInspect()
-        }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</ReviewButton>
-      </div>)}
+      {embedded && returnAction}
       {enabled && (!phone || !drawer) && feedback}
       {!connect && toolbar}
       {!embedded && !transferOpen && tour.phase !== 'off' && ready && !showIdentity && !managingAccess && !connections.open &&
