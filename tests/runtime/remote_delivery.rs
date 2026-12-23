@@ -189,6 +189,150 @@ async fn remote_delivery_survives_restart_and_waits_for_a_local_consumer() {
     assert!(instructions.contains(&format!("--remote '{origin}' threads show {third}")));
     assert!(instructions.contains(&format!("--remote '{origin}' threads ack {third}")));
     assert!(!instructions.contains("Keep this text"));
+    // Retrying an interrupted session uses the same attempt as the first reply.
+    let attempt = third.split_once('/').unwrap().1;
+    assert!(instructions.contains(&format!(
+        "--remote '{origin}' threads reply {third} --attempt {attempt} "
+    )));
+    for _ in 0..2 {
+        let reply = p
+            .cmd()
+            .args([
+                "--remote",
+                &origin,
+                "threads",
+                "reply",
+                &third,
+                "--attempt",
+                attempt,
+                "--body",
+                "Reviewed in session",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            reply.status.success(),
+            "{}",
+            String::from_utf8_lossy(&reply.stderr)
+        );
+    }
+    let snapshot = snapshot(&host, &path);
+    assert_eq!(
+        snapshot["threads"][3]["replies"].as_array().unwrap().len(),
+        1
+    );
     assert_eq!(pending(&third), true);
     assert!(!p.record().exists());
+}
+
+// Script the response to each request, including changes while "show" waits
+// for a browser observation. Unexpected requests fail instead of looping.
+async fn expect_no_dispatch(
+    p: &Profile,
+    review: Uuid,
+    thread: Uuid,
+    context: Value,
+    recheck: Option<(u16, &'static str)>,
+) {
+    use axum::{
+        Router,
+        http::{StatusCode, Uri},
+    };
+    use std::sync::{Arc, Mutex};
+
+    let watch = format!("/api/reviews/{review}/threads/watch");
+    let show = format!("/api/threads/{review}/{thread}");
+    let pending = format!("{show}/pending");
+    let reference = json!({"schema_version":1,"thread":format!("{review}/{thread}")});
+    let mut script = vec![
+        (format!("{watch}?check=true"), 204, String::new()),
+        (watch.clone(), 200, reference.to_string()),
+        (pending.clone(), 200, "true".to_owned()),
+        (show, 200, context.to_string()),
+    ];
+    if let Some((code, body)) = recheck {
+        script.push((pending, code, body.to_owned()));
+        if code == 200 {
+            // The request was already handled. The worker should ask for the next one.
+            script.push((watch, 410, String::new()));
+        }
+    }
+    let expected: Vec<_> = script.iter().map(|(path, _, _)| path.clone()).collect();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let captured = requests.clone();
+    let router = Router::new().fallback(move |uri: Uri| {
+        let mut paths = captured.lock().unwrap();
+        let step = script.get(paths.len()).cloned();
+        paths.push(uri.to_string());
+        async move {
+            match step {
+                Some((_, code, body)) => (StatusCode::from_u16(code).unwrap(), body),
+                None => (StatusCode::BAD_REQUEST, String::new()),
+            }
+        }
+    });
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", socket.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(socket, router).await.unwrap() });
+    let output = timeout(
+        Duration::from_secs(5),
+        tokio::process::Command::from(p.cmd())
+            .args([
+                "--remote",
+                &origin,
+                "threads",
+                "dispatch",
+                &review.to_string(),
+                "--",
+                "sh",
+                "-c",
+                "echo ran > agent-called; printf SCENA_NO_REPLY",
+            ])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    server.abort();
+    assert!(
+        !p.dir.path().join("agent-called").exists(),
+        "agent ran after lookup"
+    );
+    assert_eq!(
+        *requests.lock().unwrap(),
+        expected,
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success());
+}
+
+#[tokio::test]
+async fn dispatch_rechecks_pending_after_lookup() {
+    let p = Profile::new();
+    let (review, thread) = (Uuid::new_v4(), Uuid::new_v4());
+    let context = json!({"schema_version":1,"review":review,"thread":thread,"quoted_content":{"body":"Check title"}});
+    for change in [(200, "false"), (404, "deleted"), (403, "revoked")] {
+        expect_no_dispatch(&p, review, thread, context.clone(), Some(change)).await;
+    }
+}
+
+#[tokio::test]
+async fn dispatch_rejects_malformed_and_mismatched_lookups() {
+    let p = Profile::new();
+    let (review, thread) = (Uuid::new_v4(), Uuid::new_v4());
+    let context = json!({"schema_version":1,"review":review,"thread":thread,"quoted_content":{"body":"Check title"}});
+    for (field, value) in [
+        ("thread", json!(Uuid::new_v4())),
+        ("review", json!(Uuid::new_v4())),
+        ("schema_version", json!(2)),
+        ("quoted_content", json!({})),
+        ("quoted_content", json!({"body":42})),
+        ("quoted_content", json!({"body":"  "})),
+    ] {
+        let mut invalid = context.clone();
+        invalid[field] = value;
+        expect_no_dispatch(&p, review, thread, invalid, None).await;
+    }
 }

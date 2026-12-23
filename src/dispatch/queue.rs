@@ -1,4 +1,4 @@
-use crate::{owner, remote::Remote, thread_reference};
+use crate::{owner, remote::Remote, store::valid_body, thread_reference};
 use anyhow::{Context, Result, ensure};
 use reqwest::Method;
 use serde::Deserialize;
@@ -79,10 +79,19 @@ impl Queue {
         Ok(serde_json::from_str(&pending)?)
     }
 
-    pub(super) async fn show(&self, reference: &str) -> Result<Value> {
-        Ok(serde_json::from_str(
-            &self.post(&format!("threads/{reference}")).await?,
-        )?)
+    pub(super) async fn show(&self, review: Uuid, thread: Uuid) -> Result<Value> {
+        let response = self.post(&format!("threads/{review}/{thread}")).await?;
+        let context: Value = serde_json::from_str(&response)?;
+        ensure!(
+            context["schema_version"] == 1
+                && context["review"] == review.to_string()
+                && context["thread"] == thread.to_string()
+                && context["quoted_content"]["body"]
+                    .as_str()
+                    .is_some_and(valid_body),
+            "invalid thread context for {review}/{thread}"
+        );
+        Ok(context)
     }
 
     pub(crate) async fn acknowledge(&self, review: Uuid, thread: Uuid) -> Result<()> {

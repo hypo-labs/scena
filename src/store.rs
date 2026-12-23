@@ -357,7 +357,7 @@ fn valid_revision(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn valid_body(value: &str) -> bool {
+pub(crate) fn valid_body(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains('\0') && value.chars().count() <= 8192
 }
 
