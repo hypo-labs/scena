@@ -4494,11 +4494,22 @@ async fn catalog_organizations_follow_resource_grants() {
     )
     .await
     .unwrap();
-    boards::update_grant(
+    request_access_for(AccessKind::Board, &mut tx, &f.outsider, &board.id, "Join")
+        .await
+        .unwrap();
+    let overview = boards::sharing::management(&mut tx, &f.owner, &board.id)
+        .await
+        .unwrap();
+    decide_for(
+        AccessKind::Board,
         &mut tx,
         &f.owner,
         &board.id,
-        serde_json::from_value(json!({"user_id":"outsider","role":"viewer"})).unwrap(),
+        overview["requests"][0]["id"].as_str().unwrap(),
+        Decision {
+            decision: "approve".into(),
+            role: Some(ArtifactRole::Viewer),
+        },
     )
     .await
     .unwrap();
