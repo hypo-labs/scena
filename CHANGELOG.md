@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Instance administrators can see which organizations each account belongs to. Organization owners and administrators can [add existing accounts in bulk](https://scena.hypolabs.co/docs/authenticated-hosting/#manage-organization-membership). If you also administer the instance, you can include an organization in a sign-in invitation. Owners can opt in to automatic membership on the next Google Workspace sign-in.
+
+Before upgrading from v0.16.1, follow the [self-hosting upgrade guide](https://scena.hypolabs.co/docs/operations/#upgrade-to-organization-membership). Back up the database and any external artifact bytes. Migration 010 runs at startup and preserves existing access. Keep your Google configuration. Before adding a second membership, pass `--organization ID` in scripts that publish new reviews.
+
 ## v0.16.1
 
 Open local Home once with `scena`. You can now close that tab and still create canvases, edit, and comment in other tabs of the same browser profile. Run `scena` again after restarting the local service.

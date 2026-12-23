@@ -1,13 +1,13 @@
 import { Search } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { ReviewButton } from '../ui/review-controls'
-import { Person } from './access-person'
+import { duplicateIdentities, Person } from './access-person'
 import { RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { searchPeople } from './hosted-api'
 import type { Person as Identity, Role } from './hosted-api'
 
-export function AddPeople({ resourceAccess, canvas, phone, granted, selected, setSelected, role, setRole, canChange, onGrant, onInvite, onError }: {
-  resourceAccess: string, canvas: boolean, phone: boolean, granted: ReadonlySet<string>, selected: Identity[],
+export function AddPeople({ resourceAccess, canvas, phone, known, unavailable, selected, setSelected, role, setRole, canChange, onGrant, onInvite, onError }: {
+  resourceAccess: string, canvas: boolean, phone: boolean, known: Identity[], unavailable: ReadonlySet<string>, selected: Identity[],
   setSelected: (value: Identity[]) => void, role: Role, setRole: (value: Role) => void,
   canChange: boolean, onGrant: () => void, onInvite: (email: string) => void, onError: (error: unknown) => void,
 }) {
@@ -41,8 +41,9 @@ export function AddPeople({ resourceAccess, canvas, phone, granted, selected, se
     }
   }, [term, resourceAccess])
 
-  const matches = result?.query === term ? result.people.filter(person => !granted.has(person.id)) : []
+  const matches = result?.query === term ? result.people.filter(person => !unavailable.has(person.id)) : []
   const visible = [...new Map([...matches, ...selected].map(person => [person.id, person])).values()]
+  const duplicates = duplicateIdentities([...known, ...visible])
   const failed = failedQuery === term
   const loading = !failed && result?.query !== term
   const externalEmail = !loading && !failed && result?.people.length === 0 && /^[^\s@]+@[^\s@]+$/.test(term)
@@ -61,7 +62,7 @@ export function AddPeople({ resourceAccess, canvas, phone, granted, selected, se
     <fieldset className="access-person-results" disabled={!canChange} aria-busy={loading}>
       <legend className="sr-only">People to add</legend>
       {visible.map(person => <label key={person.id} className="access-person-result">
-        <Person person={person} />
+        <Person person={person} identify={duplicates.has(person.id)} />
         <input type="checkbox" checked={selected.some(value => value.id === person.id)} onChange={event => {
           if (event.target.checked && term && matches.length === 1) setQuery('')
           setSelected(event.target.checked ? [...selected, person] : selected.filter(value => value.id !== person.id))
@@ -75,7 +76,7 @@ export function AddPeople({ resourceAccess, canvas, phone, granted, selected, se
       {externalEmail && <ReviewButton className="mt-2 text-left" onClick={() => onInvite(term)}>Invite {term}</ReviewButton>}
     </fieldset>
     <div className="access-batch-role">
-      <label htmlFor="access-batch-role">Role</label>
+      <label htmlFor="access-batch-role">{canvas ? 'Canvas' : 'Review'} role</label>
       <RoleSelect id="access-batch-role" label="Role for selected people" role={role} onRole={setRole} disabled={!canChange} />
       <span className="access-role-detail">{(canvas ? canvasRoleDescriptions : roleDescriptions)[role]}</span>
     </div>

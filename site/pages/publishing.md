@@ -22,7 +22,10 @@ scena auth status
 scena org list
 ```
 
-Set `ORG_ID` to the organization's ID, then publish.
+Set `ORG_ID` to the ID of an organization where you have a role. With
+multiple memberships, you must pass `--organization` for a new review.
+Set it in scripts before a second organization adds your account.
+The default for invitations has no effect on publishing.
 
 ```sh
 scena publish ./proposal.html --organization "$ORG_ID"
@@ -54,3 +57,34 @@ scena export "$review_id" -o ./exported.html
 ```
 
 The export contains the current portable HTML. The hosted instance retains the conversation. Set `thread_ref` to a browser reference, then run `scena threads show "$thread_ref" --json` with the same remote URL to read the feedback.
+
+## Transfer a local review with its history
+
+Open your file-backed local review from its private launcher. Expand the
+review controls, open Preview options, and choose **Transfer review**.
+
+Enter the destination app URL. For an authenticated instance, first sign in
+from the CLI using the same local profile. Select the organization where you
+want to keep the review. Scena creates it with private access for your account.
+On a trusted-network instance, anyone who can reach the instance can access
+the review. Confirm that access before transferring.
+
+Scena pauses local replies and accepted revisions during the transfer. It
+copies the retained HTML revisions, comments, replies, and original targets.
+You can interrupt the upload and retry from the same panel, including after
+restarting the local service. Cancel contacts the destination before reopening
+local writes. If the destination cannot be reached or your account is signed
+out, the local history stays read-only until Scena can confirm the outcome.
+If the destination already accepted the transfer, Scena completes the handoff.
+
+The editable source stays in your workspace. Once the transfer completes,
+choose **Open hosted review** to continue the conversation there. The local
+review retains its transferred history as a read-only record.
+
+Edit the source file and choose **Publish revision** in the transfer panel to
+send a new revision to the same hosted review. The local revision selector
+includes a copy of the acknowledged publication. Open the hosted review to
+see its current discussion. Alternatively, use
+`scena publish` with that hosted review ID and app URL. Local access links,
+agent delivery state, and external connection approvals remain local. Grant
+new access and connection permissions on the hosted instance as needed.

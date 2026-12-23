@@ -475,20 +475,23 @@ test('remembers the authenticated destination and imports with CSRF protection',
       csrf_token: 'test-token',
     } }))
     const organizations = [
-      { id: 'design', name: 'Design studio', role: 'owner' },
+      { id: 'design', name: 'Product team', role: 'owner' },
       { id: 'product', name: 'Product team', role: 'member' },
     ]
     await page.route('**/api/organizations', route => route.fulfill({ json: { organizations } }))
     await page.goto(origin)
     const destination = page.getByLabel('Destination organization')
     await expect(destination).toHaveValue('design')
+    await expect(destination.locator('option')).toHaveText(['Organization · Product team (design)', 'Organization · Product team (product)'])
+    await expect(page.getByText('Create in Organization · Product team (design)', { exact: true })).toBeVisible()
     await destination.selectOption('product')
     await page.reload()
     await expect(destination).toHaveValue('product')
+    await expect(page.getByText('Create in Organization · Product team (product)', { exact: true })).toBeVisible()
     await page.route('**/api/publish', route => route.fulfill({ json: { review_id: 'imported' } }))
     await page.getByRole('button', { name: 'Import HTML' }).click()
     const dialog = page.getByRole('dialog', { name: 'Import HTML' })
-    await expect(dialog).toContainText('Product team')
+    await expect(dialog).toContainText('Organization · Product team (product)')
     await dialog.getByLabel('HTML file').setInputFiles({ name: 'plan.html', mimeType: 'text/html', buffer: Buffer.from(html) })
     const published = page.waitForRequest('**/api/publish')
     await dialog.getByRole('button', { name: 'Import', exact: true }).click()

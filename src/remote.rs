@@ -49,6 +49,26 @@ impl Remote {
         Self::connect_with_transport(raw, Some(credential), token_file.is_some() && allow_http)
     }
 
+    pub(crate) fn for_transfer(raw: &str, profile: &Path, trusted: bool) -> Result<Self> {
+        let url = Url::parse(raw.trim()).context("invalid destination URL")?;
+        ensure!(
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.path() == "/"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none(),
+            "enter the destination's app origin"
+        );
+        let credential = if trusted {
+            None
+        } else {
+            crate::hosted_cli::read_credential(profile, raw)?
+        };
+        Self::connect(&url.origin().ascii_serialization(), credential)
+    }
+
     fn connect(raw: &str, credential: Option<String>) -> Result<Self> {
         Self::connect_with_transport(raw, credential, false)
     }

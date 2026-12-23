@@ -67,7 +67,7 @@ export function PolicyForm({ data, draft, update, review, busy }: {
         </div>}
       </div>)}
     </div>
-    <Note>Private reviews and organizations have their own permissions.</Note>
+    <Note>Sign-in lets people create an account. Manage automatic membership separately in Organizations.</Note>
     {count > 0 ? <Note warning><strong>{consequence(count)}.</strong> Review the affected accounts before saving.</Note>
       : changed && draft.mode === 'open' && <Note warning>New accounts will no longer need an invitation.</Note>}
     <div className="admin-policy-actions">

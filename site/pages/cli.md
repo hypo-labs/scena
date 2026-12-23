@@ -131,7 +131,9 @@ Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.1 or later, or 
 | `scena hosted backup --data-dir DIR --backup FILE` | Take a standalone SQLite snapshot. |
 | `scena hosted restore --data-dir NEW_DIR --backup FILE` | Restore a SQLite snapshot on separate storage and invalidate sessions. |
 | `scena hosted verify-artifacts` | Verify stored external artifact bytes with the configured database and artifact storage. |
-| `scena publish FILE_OR_FOLDER` | Publish a portable artifact. Add `--review REVIEW_ID` to update an existing review. |
+| `scena org list` | Find the organization IDs and your roles on an authenticated host. |
+| `scena org members ORG_ID` | List members and roles as an organization owner or administrator. |
+| `scena publish FILE_OR_FOLDER` | For a new review, pass `--organization ID` if you have several memberships. Use `--review REVIEW_ID` to update an existing review. |
 | `scena list` | List hosted reviews. |
 | `scena export REVIEW_ID -o FILE` | Download the current portable HTML. Omit `-o` to print it to stdout. |
 | `scena serve --listen ADDRESS --data-dir DIR --public-url URL --preview-origin ORIGIN` | Run a hosted instance with SQLite. For PostgreSQL, omit `--data-dir` and configure the database through environment variables. |

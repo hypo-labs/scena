@@ -139,6 +139,12 @@ impl HostedAuth {
         }
     }
 
+    pub(crate) fn google_workspace(&self) -> bool {
+        self.providers
+            .iter()
+            .any(|provider| provider.issuer() == "https://accounts.google.com")
+    }
+
     pub(crate) fn verify_browser_write(&self, headers: &HeaderMap, principal: &Principal) -> bool {
         self.verify_browser_form(
             headers,

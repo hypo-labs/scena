@@ -7,6 +7,9 @@ mod connect;
 #[path = "runtime/submissions.rs"]
 mod submissions;
 
+#[path = "runtime/transfer.rs"]
+mod transfer;
+
 use serde_json::{Value, json};
 use std::{
     fs,

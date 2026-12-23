@@ -2,6 +2,8 @@ use super::hosted_auth::Principal;
 use super::*;
 use sqlx::{Any, Transaction};
 
+pub(crate) mod memberships;
+
 pub(crate) const SCHEMA: &str = include_str!("hosted_access.sql");
 pub(crate) type AccessResult<T> = std::result::Result<T, StoreError>;
 pub(crate) type Tx = Transaction<'static, Any>;
@@ -219,6 +221,9 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         super::payload::migrate_sqlite(&mut tx).await?;
+        sqlx::raw_sql(super::transfer::SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -403,8 +408,8 @@ pub(crate) async fn management_for(
     id: &str,
     viewer: Option<&str>,
 ) -> Result<Value> {
-    let org_role: Option<String> =
-        sqlx::query_scalar("SELECT org_role FROM artifact_access WHERE review=$1")
+    let (org,name,org_role): (String,String,Option<String>) =
+        sqlx::query_as("SELECT o.id,o.name,a.org_role FROM artifact_access a JOIN hosted_organizations o ON o.id=a.org_id WHERE review=$1")
             .bind(id)
             .fetch_one(&mut *conn)
             .await?;
@@ -446,7 +451,7 @@ pub(crate) async fn management_for(
     }
     let (requests, invitations) = request_lists(AccessKind::Review, conn, id).await?;
     Ok(
-        json!({"audience":if org_role.is_some(){"organization"}else{"specific"},"organization_role":org_role.as_deref().unwrap_or("viewer"),"people":people,"requests":requests,"invitations":invitations,"publication":null,"can_publish_publicly":false}),
+        json!({"organization_id":org,"organization_name":name,"audience":if org_role.is_some(){"organization"}else{"specific"},"organization_role":org_role.as_deref().unwrap_or("viewer"),"people":people,"requests":requests,"invitations":invitations,"publication":null,"can_publish_publicly":false}),
     )
 }
 
@@ -725,7 +730,11 @@ pub(crate) async fn create_org(
     audit(conn, p, &id, "create_organization", owner).await?;
     Ok(json!({"id":id}))
 }
-async fn roster_manager(conn: &mut AnyConnection, p: &Principal, org: &str) -> Result<String> {
+pub(super) async fn roster_manager(
+    conn: &mut AnyConnection,
+    p: &Principal,
+    org: &str,
+) -> Result<String> {
     let role: Option<String> =
         sqlx::query_scalar("SELECT role FROM hosted_memberships WHERE org_id=$1 AND user_id=$2")
             .bind(org)
@@ -739,36 +748,63 @@ async fn roster_manager(conn: &mut AnyConnection, p: &Principal, org: &str) -> R
     }
 }
 pub(crate) async fn roster(conn: &mut AnyConnection, p: &Principal, org: &str) -> Result<Value> {
-    roster_manager(conn, p, org).await?;
-    let rows=sqlx::query("SELECT u.id,u.display_name,u.email,m.role FROM hosted_memberships m JOIN hosted_users u ON u.id=m.user_id WHERE org_id=$1 ORDER BY u.display_name,u.id")
+    let role = roster_manager(conn, p, org).await?;
+    let domain: Option<String> =
+        sqlx::query_scalar("SELECT domain FROM hosted_membership_rules WHERE org_id=$1")
+            .bind(org)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let rows=sqlx::query("SELECT u.id,u.display_name,u.email,m.role,m.source,m.source_domain FROM hosted_memberships m
+        JOIN hosted_users u ON u.id=m.user_id WHERE org_id=$1 ORDER BY u.display_name,u.id")
         .bind(org).fetch_all(conn).await?;
-    Ok(
-        json!({"people":rows.iter().map(|r|{let mut v=person(r)?;v["role"]=json!(r.try_get::<String,_>("role")?);Ok(v)}).collect::<Result<Vec<_>>>()?}),
-    )
+    let people = rows
+        .iter()
+        .map(|r| {
+            let mut v = person(r)?;
+            v["role"] = json!(r.try_get::<String, _>("role")?);
+            v["source"] = json!(r.try_get::<String, _>("source")?);
+            v["source_domain"] = json!(r.try_get::<Option<String>, _>("source_domain")?);
+            Ok(v)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(json!({"people":people,"role":role,"workspace_domain":domain}))
 }
+
+#[derive(Deserialize, sqlx::FromRow, PartialEq)]
+pub(crate) struct MembershipSnapshot {
+    pub role: String,
+    pub source: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub source_domain: Option<String>,
+}
+
 pub(crate) async fn change_member(
-    conn: &mut AnyConnection,
+    tx: &mut Tx,
     p: &Principal,
     org: &str,
     user: &str,
     role: Option<&str>,
+    expected: Option<&MembershipSnapshot>,
 ) -> Result<()> {
     if !matches!(role, None | Some("member" | "admin" | "owner")) {
         return Err(StoreError::Invalid);
     }
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT role FROM hosted_memberships WHERE org_id=$1 AND user_id=$2")
-            .bind(org)
-            .bind(user)
-            .fetch_optional(&mut *conn)
-            .await?;
+    let conn = &mut **tx;
+    let membership = sqlx::query_as::<_, MembershipSnapshot>(
+        "SELECT role,source,source_domain FROM hosted_memberships WHERE org_id=$1 AND user_id=$2",
+    )
+    .bind(org)
+    .bind(user)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let current = membership.as_ref().map(|member| member.role.as_str());
     let owners: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM hosted_memberships WHERE org_id=$1 AND role='owner'",
     )
     .bind(org)
     .fetch_one(&mut *conn)
     .await?;
-    if owners == 0 && role == Some("owner") {
+    if expected.is_none() && owners == 0 && role == Some("owner") {
         // Explicit first-owner assignment allows recovery of an imported organization.
         let admin: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
             "SELECT instance_admin FROM hosted_users WHERE id=$1",
@@ -782,16 +818,20 @@ pub(crate) async fn change_member(
         }
     } else {
         let manager = roster_manager(conn, p, org).await?;
-        if (current.as_deref() == Some("owner") || role == Some("owner")) && manager != "owner" {
+        if expected.is_some() && membership.as_ref() != expected {
+            return Err(StoreError::LifecycleChanged);
+        }
+        if (current == Some("owner") || role == Some("owner")) && manager != "owner" {
             return Err(StoreError::Forbidden);
         }
-        if current.as_deref() == Some("owner") && owners == 1 && role != Some("owner") {
+        if current == Some("owner") && owners == 1 && role != Some("owner") {
             return Err(StoreError::Forbidden);
         }
     }
     if let Some(role) = role {
-        sqlx::query("INSERT INTO hosted_memberships(org_id,user_id,role) SELECT o.id,u.id,$1 FROM hosted_organizations o,hosted_users u WHERE o.id=$2 AND u.id=$3 ON CONFLICT(org_id,user_id) DO UPDATE SET role=excluded.role RETURNING role")
+        sqlx::query("INSERT INTO hosted_memberships(org_id,user_id,role) SELECT o.id,u.id,$1 FROM hosted_organizations o,hosted_users u WHERE o.id=$2 AND u.id=$3 ON CONFLICT(org_id,user_id) DO UPDATE SET role=excluded.role,source='manual',source_domain=NULL RETURNING role")
             .bind(role).bind(org).bind(user).fetch_one(&mut *conn).await?;
+        memberships::restore_eligibility(conn, org, user).await?;
     } else {
         sqlx::query("DELETE FROM access_preview_tickets WHERE credential IN (SELECT id FROM hosted_credentials WHERE user_id=$1)
              AND review IN (SELECT s.review FROM board_review_shares s JOIN boards b ON b.id=s.board_id
@@ -800,6 +840,29 @@ pub(crate) async fn change_member(
                 AND NOT EXISTS(SELECT 1 FROM board_grants g WHERE g.board_id=b.id AND g.user_id=$4
                     AND (g.role!='viewer' OR a.org_role='viewer')))")
             .bind(user).bind(org).bind(user).bind(user).execute(&mut *conn).await?;
+        sqlx::query(
+            "INSERT INTO hosted_membership_exclusions(org_id,user_id)
+            SELECT org_id,user_id FROM hosted_memberships WHERE org_id=$1 AND user_id=$2
+            ON CONFLICT(org_id,user_id) DO NOTHING",
+        )
+        .bind(org)
+        .bind(user)
+        .execute(&mut *conn)
+        .await?;
+        // A pending invitation must not silently undo a later removal.
+        if current.is_some() {
+            sqlx::query(
+                "UPDATE hosted_admission_invites SET revoked_at=unixepoch()
+                 WHERE organization_id=$1 AND used_at IS NULL AND revoked_at IS NULL
+                   AND EXISTS(SELECT 1 FROM hosted_users u WHERE u.id=$2
+                     AND u.issuer=hosted_admission_invites.issuer
+                     AND lower(u.email)=hosted_admission_invites.email)",
+            )
+            .bind(org)
+            .bind(user)
+            .execute(&mut *conn)
+            .await?;
+        }
         sqlx::query("DELETE FROM hosted_memberships WHERE org_id=$1 AND user_id=$2")
             .bind(org)
             .bind(user)
@@ -1123,6 +1186,14 @@ pub(crate) async fn snapshot(
 ) -> Result<Value> {
     let mut review = snapshot_in(conn, id).await?;
     review.connect = super::connect::grant(conn, &review.artifact, &review.revision).await?;
+    review.history = super::transfer::hosted_revision_ids(conn, id)
+        .await?
+        .into_iter()
+        .map(|revision| HistoricalRevision {
+            preview: format!("{origin}/preview/{}/{revision}", review.artifact),
+            revision,
+        })
+        .collect();
     if p.kind != super::hosted_auth::CredentialKind::Automation {
         thread_deletion::ThreadDeletion::account(&p.user_id, c.comment, c.manage_access)
             .annotate(&mut review);

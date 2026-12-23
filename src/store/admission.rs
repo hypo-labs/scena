@@ -1,6 +1,6 @@
 use super::{
     Store, StoreError, backend,
-    hosted_access::AccessResult,
+    hosted_access::{self, AccessResult},
     hosted_auth::{CredentialKind, Identity, Principal, digest, random_token},
 };
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 pub(super) const SCHEMA: &str = include_str!("admission.sql");
 
+pub(super) const MEMBERSHIP_SCHEMA: &str = include_str!("010-organization-membership.sql");
+
 pub(super) async fn migrate_sqlite(tx: &mut Transaction<'_, Any>) -> Result<(), sqlx::Error> {
     let installed = sqlx::query_scalar::<_, backend::Flag>(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_admission_policy')"
@@ -16,6 +18,37 @@ pub(super) async fn migrate_sqlite(tx: &mut Transaction<'_, Any>) -> Result<(), 
     if !installed {
         sqlx::raw_sql(SCHEMA).execute(&mut **tx).await?;
     }
+    // Authenticated init, conversion and bootstrap can run before init_access.
+    let memberships = sqlx::query_scalar::<_, backend::Flag>(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_membership_rules')"
+    ).fetch_one(&mut **tx).await?.0;
+    if !memberships {
+        // Migration 010 reads earlier removals, even when access has never run.
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS access_audit (
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL DEFAULT(unixepoch()),
+                actor TEXT NOT NULL, credential TEXT NOT NULL, resource TEXT NOT NULL,
+                event TEXT NOT NULL, subject TEXT NOT NULL
+            );",
+        )
+        .execute(&mut **tx)
+        .await?;
+        sqlx::raw_sql(MEMBERSHIP_SCHEMA).execute(&mut **tx).await?;
+    }
+    // A table with the same name as the rules table can predate migration
+    // 010. Resolve every required column before startup without reading rows.
+    sqlx::query(
+        "SELECT p.default_organization_id, i.inviter_id, i.organization_id, c.hosted_domain,
+                m.org_id, m.user_id, m.role, m.source, m.source_domain,
+                r.org_id, r.domain, e.org_id, e.user_id,
+                a.actor, a.credential, a.resource, a.event, a.subject
+         FROM hosted_admission_policy p, hosted_admission_invites i, hosted_cli_login c,
+              hosted_memberships m, hosted_membership_rules r, hosted_membership_exclusions e,
+              access_audit a
+         WHERE 0",
+    )
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -60,6 +93,28 @@ pub(crate) struct Invitation {
     pub expires_at: i64,
     pub used_at: Option<i64>,
     pub revoked_at: Option<i64>,
+    pub organization_id: Option<String>,
+    pub organization_name: Option<String>,
+    #[sqlx(try_from = "backend::Flag")]
+    pub review_invitation: bool,
+}
+
+#[derive(FromRow, Serialize)]
+pub(crate) struct Organization {
+    pub id: String,
+    pub name: String,
+    pub role: Option<String>,
+    #[sqlx(try_from = "backend::Flag")]
+    pub can_invite: bool,
+}
+
+#[derive(FromRow, Serialize)]
+pub(crate) struct Membership {
+    pub user_id: String,
+    pub organization_id: String,
+    pub role: String,
+    pub source: String,
+    pub source_domain: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -68,6 +123,9 @@ pub(crate) struct Overview {
     pub impact: String,
     pub people: Vec<Member>,
     pub invitations: Vec<Invitation>,
+    pub default_organization_id: Option<String>,
+    pub organizations: Vec<Organization>,
+    pub memberships: Vec<Membership>,
 }
 
 async fn domain_users(tx: &mut Transaction<'_, Any>) -> Result<Vec<String>, sqlx::Error> {
@@ -111,6 +169,13 @@ pub(crate) fn valid_email(value: &str) -> bool {
             .is_some_and(|(name, domain)| !name.is_empty() && valid_domain(domain))
 }
 
+pub(super) struct Admission {
+    pub user_id: String,
+    pub review_claim: Option<(String, String)>,
+    pub organization_id: Option<String>,
+    pub workspace: Option<String>,
+}
+
 // Admission and credential creation share the writer transaction. The provider
 // supplies a verified email and a Google Workspace claim only after token validation.
 pub(super) async fn admit(
@@ -119,7 +184,7 @@ pub(super) async fn admit(
     provider: &str,
     proof: Option<&str>,
     cli: bool,
-) -> Result<Option<(String, Option<(String, String)>)>, sqlx::Error> {
+) -> Result<Option<Admission>, sqlx::Error> {
     let existing: Option<(String, String, i32)> = sqlx::query_as(
         "SELECT id,admission_source,disabled FROM hosted_users WHERE issuer=$1 AND subject=$2",
     )
@@ -141,6 +206,7 @@ pub(super) async fn admit(
     .0;
     let mut admin = false;
     let mut invited = false;
+    let mut organization_id = None;
     let mut review_invitation: Option<String> = None;
     if let Some(proof) = proof {
         if let Some(digest) = proof.strip_prefix("bootstrap:") {
@@ -161,10 +227,16 @@ pub(super) async fn admit(
             if cli || !has_admin {
                 return Ok(None);
             }
-            let consumed: Option<(Option<String>,)> = sqlx::query_as(
+            let consumed: Option<(Option<String>, Option<String>)> = sqlx::query_as(
                 "UPDATE hosted_admission_invites SET used_at=unixepoch()
                 WHERE digest=$1 AND provider=$2 AND issuer=$3 AND email=$4 AND used_at IS NULL
-                AND revoked_at IS NULL AND expires_at>unixepoch() RETURNING review_invitation",
+                AND revoked_at IS NULL AND expires_at>unixepoch()
+                AND (organization_id IS NULL OR EXISTS (
+                  SELECT 1 FROM hosted_memberships m JOIN hosted_users u ON u.id=m.user_id
+                  WHERE m.org_id=hosted_admission_invites.organization_id
+                    AND u.id=hosted_admission_invites.inviter_id AND u.disabled=0
+                    AND u.instance_admin=1 AND m.role IN ('owner','admin')))
+                RETURNING review_invitation,organization_id",
             )
             .bind(digest)
             .bind(provider)
@@ -177,23 +249,27 @@ pub(super) async fn admit(
             )
             .fetch_optional(&mut **tx)
             .await?;
-            let Some((linked,)) = consumed else {
+            let Some((linked, target)) = consumed else {
                 return Ok(None);
             };
             review_invitation = linked;
+            organization_id = target;
             invited = true;
         } else {
             return Ok(None);
         }
     }
     let policy = policy(tx).await?;
-    let matches_domain = policy.mode == "domain"
-        && identity.issuer == "https://accounts.google.com"
-        && identity
-            .hosted_domain
-            .as_deref()
-            .zip(policy.domain.as_deref())
-            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
+    let workspace = identity
+        .hosted_domain
+        .filter(|hd| {
+            identity.issuer == "https://accounts.google.com"
+                && identity.email.is_some()
+                && valid_domain(hd)
+        })
+        .map(|hd| hd.to_ascii_lowercase());
+    let matches_domain =
+        policy.mode == "domain" && workspace.is_some() && workspace == policy.domain;
     let source = match existing.as_ref() {
         _ if admin || invited => "member",
         Some((_, source, _)) if source != "domain" || matches_domain => source,
@@ -245,7 +321,12 @@ pub(super) async fn admit(
     } else {
         None
     };
-    Ok(Some((user_id, claim)))
+    Ok(Some(Admission {
+        user_id,
+        review_claim: claim,
+        organization_id,
+        workspace,
+    }))
 }
 
 async fn authorized(tx: &mut Transaction<'_, Any>, principal: &Principal) -> AccessResult<()> {
@@ -289,11 +370,50 @@ impl Store {
             impact,
             people: sqlx::query_as("SELECT id,display_name AS name,email,issuer,instance_admin AS admin,disabled,admission_source FROM hosted_users ORDER BY lower(display_name),id")
                 .fetch_all(&mut *tx).await?,
-            invitations: sqlx::query_as("SELECT id,email,provider,expires_at,used_at,revoked_at FROM hosted_admission_invites ORDER BY expires_at DESC,id")
+            default_organization_id: sqlx::query_scalar("SELECT default_organization_id FROM hosted_admission_policy WHERE id=1")
+                .fetch_one(&mut *tx).await?,
+            organizations: sqlx::query_as("SELECT o.id,o.name,m.role,COALESCE(m.role IN ('owner','admin'),false) AS can_invite
+                FROM hosted_organizations o LEFT JOIN hosted_memberships m ON m.org_id=o.id AND m.user_id=$1
+                ORDER BY lower(o.name),o.id")
+                .bind(&principal.user_id).fetch_all(&mut *tx).await?,
+            memberships: sqlx::query_as("SELECT user_id,org_id AS organization_id,role,source,source_domain FROM hosted_memberships ORDER BY user_id,org_id")
+                .fetch_all(&mut *tx).await?,
+            invitations: sqlx::query_as("SELECT i.id,i.email,i.provider,i.expires_at,i.used_at,i.revoked_at,
+                i.organization_id,o.name AS organization_name,i.review_invitation IS NOT NULL AS review_invitation
+                FROM hosted_admission_invites i LEFT JOIN hosted_organizations o ON i.organization_id=o.id ORDER BY i.expires_at DESC,i.id")
                 .fetch_all(&mut *tx).await?,
         };
         tx.commit().await?;
         Ok(overview)
+    }
+
+    pub(crate) async fn default_organization(
+        &self,
+        principal: &Principal,
+        organization_id: Option<&str>,
+    ) -> AccessResult<()> {
+        let mut tx = backend::write(&self.0).await?;
+        authorized(&mut tx, principal).await?;
+        if let Some(org) = organization_id {
+            sqlx::query("SELECT id FROM hosted_organizations WHERE id=$1")
+                .bind(org)
+                .fetch_one(&mut *tx)
+                .await?;
+        }
+        sqlx::query("UPDATE hosted_admission_policy SET default_organization_id=$1 WHERE id=1")
+            .bind(organization_id)
+            .execute(&mut *tx)
+            .await?;
+        hosted_access::audit(
+            &mut tx,
+            principal,
+            "instance",
+            "default_organization",
+            organization_id.unwrap_or_default(),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     pub(crate) async fn admission_invite(
@@ -302,6 +422,7 @@ impl Store {
         email: &str,
         provider: &str,
         issuer: &str,
+        organization_id: Option<&str>,
     ) -> AccessResult<String> {
         let email = email.trim().to_ascii_lowercase();
         if !valid_email(&email) {
@@ -310,15 +431,22 @@ impl Store {
         let token = random_token().map_err(|_| StoreError::Invalid)?;
         let mut tx = backend::write(&self.0).await?;
         authorized(&mut tx, principal).await?;
+        let id = Uuid::new_v4().to_string();
+        if let Some(org) = organization_id {
+            hosted_access::roster_manager(&mut tx, principal, org).await?;
+            hosted_access::audit(&mut tx, principal, org, "invite_member", &id).await?;
+        }
         sqlx::query(
-            "INSERT INTO hosted_admission_invites(id,digest,email,provider,issuer,expires_at)
-            VALUES($1,$2,$3,$4,$5,unixepoch()+604800)",
+            "INSERT INTO hosted_admission_invites(id,digest,email,provider,issuer,expires_at,organization_id,inviter_id)
+            VALUES($1,$2,$3,$4,$5,unixepoch()+604800,$6,$7)",
         )
-        .bind(Uuid::new_v4().to_string())
+        .bind(id)
         .bind(digest("admission-invite", &token))
         .bind(email)
         .bind(provider)
         .bind(issuer)
+        .bind(organization_id)
+        .bind(&principal.user_id)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;

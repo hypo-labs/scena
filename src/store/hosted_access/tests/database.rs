@@ -47,18 +47,21 @@ impl Database {
     }
 
     pub(super) async fn open(&self) -> Store {
+        self.try_open().await.unwrap()
+    }
+
+    pub(super) async fn try_open(&self) -> anyhow::Result<Store> {
         match self {
-            Self::Postgres(db) => Store::open_postgres(
-                db.url.as_str(),
-                "authenticated",
-                crate::store::backend::Open::Initialize,
-                Default::default(),
-            )
-            .await
-            .unwrap(),
-            Self::Sqlite(dir) => Store::open_protected(&dir.path().join("volume"))
+            Self::Postgres(db) => {
+                Store::open_postgres(
+                    db.url.as_str(),
+                    "authenticated",
+                    crate::store::backend::Open::Initialize,
+                    Default::default(),
+                )
                 .await
-                .unwrap(),
+            }
+            Self::Sqlite(dir) => Store::open_protected(&dir.path().join("volume")).await,
         }
     }
 }

@@ -171,6 +171,35 @@ verify delivery without a reload. Revoke the grant and verify the open tab.
 
 ## Maintain and recover
 
+### Upgrade from v0.16.1 to migration 010
+
+Check the target release notes for [organization membership](https://scena.hypolabs.co/docs/operations/#upgrade-to-organization-membership).
+Use `docs/misc/howto-harden.md` in the matching hosting archive. Include
+these checks in the deployment procedure below.
+
+- Pause writes before the rollback snapshot. Keep the previous image,
+  database backup and matching filesystem or S3 bytes. Rehearse on isolated
+  storage. Run PostgreSQL cleanup only on a restored copy.
+- Keep the Google client, callback, secrets and instance sign-in policy.
+  Stop the old server before starting its replacement. Scena applies
+  migration 010 at startup on authenticated SQLite hosts and on PostgreSQL.
+  PostgreSQL advances from schema 8 to 10. Skip bootstrap and `scena hosted migrate`.
+  If migration fails, inspect the startup log. Never downgrade in place.
+- Compare a member and a nonmember before and after the upgrade. Check roles,
+  shared reviews, canvases and direct grants. Existing memberships count as
+  manual. Pending invitations keep their scope on upgrade. Restore revokes
+  them. Verify that no default organization or automatic rule is set.
+- Treat [membership changes](https://scena.hypolabs.co/docs/authenticated-hosting/#manage-organization-membership)
+  as a separate operator decision. Owners and organization administrators
+  can add selected existing accounts in bulk. Including an organization
+  in a sign-in invitation also requires instance administration. An owner
+  can opt in to automatic joins for an exact Google Workspace `hd` claim
+  at the next completed sign-in. Before adding a second membership, run
+  `scena org list` and check that scripts pass `--organization ID` to
+  `scena publish`. The invitation default never chooses the publishing destination.
+
+### Deployment and recovery procedure
+
 For recovery alone, identify the instance and use the restore procedure for
 the version that made the backup. Verify the recovered service before routing
 traffic to it.
