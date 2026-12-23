@@ -23,6 +23,16 @@ pub(super) async fn migrate_sqlite(tx: &mut Transaction<'_, Any>) -> Result<(), 
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='hosted_membership_rules')"
     ).fetch_one(&mut **tx).await?.0;
     if !memberships {
+        // Migration 009 reads earlier removals, even when access has never run.
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS access_audit (
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL DEFAULT(unixepoch()),
+                actor TEXT NOT NULL, credential TEXT NOT NULL, resource TEXT NOT NULL,
+                event TEXT NOT NULL, subject TEXT NOT NULL
+            );",
+        )
+        .execute(&mut **tx)
+        .await?;
         sqlx::raw_sql(MEMBERSHIP_SCHEMA).execute(&mut **tx).await?;
     }
     Ok(())

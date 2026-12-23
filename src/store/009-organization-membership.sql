@@ -24,3 +24,14 @@ CREATE TABLE hosted_membership_exclusions (
     user_id TEXT NOT NULL REFERENCES hosted_users(id),
     PRIMARY KEY(org_id,user_id)
 );
+
+-- Older hosts recorded removals only in the audit log. Keep a subsequent
+-- explicit restoration and ignore audit subjects that no longer exist.
+INSERT INTO hosted_membership_exclusions(org_id,user_id)
+SELECT DISTINCT o.id,u.id
+FROM access_audit a
+JOIN hosted_organizations o ON o.id=a.resource
+JOIN hosted_users u ON u.id=a.subject
+WHERE a.event='remove_member' AND NOT EXISTS (
+    SELECT 1 FROM hosted_memberships m WHERE m.org_id=o.id AND m.user_id=u.id
+);

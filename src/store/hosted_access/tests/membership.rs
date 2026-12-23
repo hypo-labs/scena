@@ -137,6 +137,66 @@ async fn upgrade_keeps_grants_roles_and_old_invitation_scope_on_reopen() {
 }
 
 #[tokio::test]
+async fn upgrade_preserves_legacy_removals_and_later_restorations() {
+    let f = Fixture::new().await;
+    open_sign_in(&f).await;
+    let org = &f.migrated_org;
+    let identity = || google("removed", Some(DOMAIN));
+    let removed = sign_in(&f.store, identity(), None).await.unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    change_member(&mut tx, &f.owner, org, &removed.user_id, Some("member"))
+        .await
+        .unwrap();
+    change_member(&mut tx, &f.owner, org, &removed.user_id, None)
+        .await
+        .unwrap();
+    change_member(&mut tx, &f.owner, org, "member", None)
+        .await
+        .unwrap();
+    change_member(&mut tx, &f.owner, org, "member", Some("admin"))
+        .await
+        .unwrap();
+    // Duplicate audit events and missing identities cannot break the upgrade.
+    for (resource, user) in [
+        (org.as_str(), removed.user_id.as_str()),
+        (org, "gone"),
+        ("gone", "member"),
+    ] {
+        audit(&mut tx, &f.owner, resource, "remove_member", user)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    downgrade(&f.database, &f.store).await;
+    f.store.pool().close().await;
+    let store = f.database.open().await;
+    let exclusions: Vec<(String, String)> =
+        sqlx::query_as("SELECT org_id,user_id FROM hosted_membership_exclusions")
+            .fetch_all(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(exclusions, [(org.clone(), removed.user_id.clone())]);
+    assert_eq!(
+        membership(&store, org, "member").await,
+        Some(("admin".into(), "manual".into()))
+    );
+    let mut tx = store.access_tx().await.unwrap();
+    set_workspace(&mut tx, &f.owner, org, Some(DOMAIN))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    sign_in(&store, identity(), None).await.unwrap();
+    assert!(membership(&store, org, &removed.user_id).await.is_none());
+    let fresh = sign_in(&store, google("new", Some(DOMAIN)), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        membership(&store, org, &fresh.user_id).await.unwrap().1,
+        "workspace"
+    );
+}
+
+#[tokio::test]
 async fn combined_invitation_pins_organization_and_rechecks_both_permissions() {
     let f = Fixture::new().await;
     let store = &f.store;
@@ -523,11 +583,21 @@ async fn removal_revokes_outstanding_membership_invites_but_allows_explicit_rein
     let org = &f.migrated_org;
     open_sign_in(&f).await;
     configure(&f, Some(DOMAIN)).await;
-    let identity = || google("recipient", Some(DOMAIN));
+    // Admission folds ASCII only. Verify that lookup and removal retain É.
+    let identity = || google("ÉMile", Some(DOMAIN));
     let p = sign_in(store, identity(), None).await.unwrap();
-    let invite = |target| {
-        store.admission_invite(&f.owner, "recipient@example.org", "google", GOOGLE, target)
-    };
+    let mut tx = store.access_tx().await.unwrap();
+    let found = lookup_account(&mut tx, &f.owner, org, "Émile@Example.org")
+        .await
+        .unwrap();
+    assert_eq!(found["people"][0]["id"], p.user_id);
+    let distinct = lookup_account(&mut tx, &f.owner, org, "émile@example.org")
+        .await
+        .unwrap();
+    assert_eq!(distinct["people"], json!([]));
+    tx.commit().await.unwrap();
+    let invite =
+        |target| store.admission_invite(&f.owner, "Émile@Example.org", "google", GOOGLE, target);
     let pending = invite_proof(&invite(Some(org)).await.unwrap());
     let instance = invite_proof(&invite(None).await.unwrap());
     let mut tx = store.access_tx().await.unwrap();

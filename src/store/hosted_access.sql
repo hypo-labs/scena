@@ -25,10 +25,6 @@ CREATE TABLE IF NOT EXISTS access_invitations (
  email TEXT NOT NULL COLLATE NOCASE, bound_user TEXT REFERENCES hosted_users(id), role TEXT NOT NULL,
  expires_at INTEGER NOT NULL, claimant TEXT REFERENCES hosted_users(id), redeemed_at INTEGER, revoked INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS access_audit (
- id INTEGER PRIMARY KEY, at INTEGER NOT NULL DEFAULT(unixepoch()), actor TEXT NOT NULL, credential TEXT NOT NULL,
- resource TEXT NOT NULL, event TEXT NOT NULL, subject TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS access_scopes (
  credential_id TEXT PRIMARY KEY REFERENCES hosted_credentials(id), review TEXT NOT NULL REFERENCES artifact_access(review),
  role TEXT NOT NULL CHECK(role IN ('viewer','commenter','editor'))

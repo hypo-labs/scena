@@ -39,7 +39,7 @@ Changing or disabling a membership rule stops future joins. Show the affected au
 
 Ship versioned SQL in the repository and embed it in the server. Apply the changes once in the existing database initialization transaction on SQLite and PostgreSQL. A failed migration must leave the previous schema intact and prevent startup. Keep the PostgreSQL schema checks in the server, artifact verifier, and [restore script](../../../deploy/postgres/after-restore.sql) in sync.
 
-Start with no default organization and no automatic joins, even on a host with one organization and a configured sign-in domain. Treat existing memberships as manual. Preserve account status, roles, direct grants, audiences, and pending invitation scope. Older clients that omit the organization keep the original invitation behavior. Never infer membership from `hosted_users.admission_source = 'member'`.
+Start with no default organization and no automatic joins, even on a host with one organization and a configured sign-in domain. Treat existing memberships as manual. Use earlier `remove_member` audit events to block automatic joins for accounts that still exist and remain outside that organization. A later restoration takes precedence. Preserve account status, roles, direct grants, audiences, and pending invitation scope. Older clients that omit the organization keep the original invitation behavior. Never infer membership from `hosted_users.admission_source = 'member'`.
 
 An upgrade alone must leave effective access unchanged. Verify this against a v0.16.1 database on both backends, including a second startup and redemption of an old invitation. Test restore, PostgreSQL reconnects, and artifact verification with the new schema.
 
