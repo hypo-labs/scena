@@ -3456,3 +3456,80 @@ test('a local canvas requires Home access to import a drawing into a new canvas'
     await expect(page).toHaveURL(new URL('/', board.board_url).toString())
   } finally { review.dispose() }
 })
+
+test('review tour follows a real draft and only queues on explicit submission', async ({ page }) => {
+  const review = openReview(fixture)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const card = page.getByRole('region', { name: 'Review tour' })
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  const posts: boolean[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().endsWith('/threads')) posts.push(request.postDataJSON().send_to_agent)
+  })
+  try {
+    await page.setViewportSize({ width: 820, height: 1080 })
+    await page.goto(review.launcher)
+    await expect(card).toBeHidden()
+    await button('Skip').click()
+    await button('Start tour').click()
+    await expect(button('Expand review controls')).toBeFocused()
+    await button('Expand review controls').click()
+    await button('Pick element').click()
+    await page.frameLocator('iframe[title="Artifact preview"]').locator('#cutover').click()
+    const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+    await field.fill('Explain the rollback.')
+    await button('Choose delivery').click()
+    await expect(card).toContainText('Choose who gets it')
+    await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+    expect(posts).toEqual([])
+    await button('Post and send').click()
+    await expect(field).toBeHidden()
+    expect(errors).toEqual([])
+    await button('Expand review controls').click()
+    await expect(card).toContainText('Your request is queued')
+    expect(posts).toEqual([true])
+    await button('Threads, 1 open').click()
+    await button('Finish tour').click()
+    await expect(card).toBeHidden()
+    await page.reload()
+    await waitForPreview(page)
+    await expect(card).toBeHidden()
+    await button('Expand review controls').click()
+    await button('Preview options').click()
+    await page.getByRole('menuitem', { name: 'Replay review tour' }).click()
+    await expect(card).toContainText('Choose Pick element')
+    await page.keyboard.press('Escape')
+    await expect(card).toBeHidden()
+    expect(errors).toEqual([])
+  } finally {
+    review.dispose()
+  }
+})
+
+test.describe('phone review tour', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  test('keeps the first controls tappable and lets the reviewer uncover the rest', async ({ page }) => {
+    const review = openReview(fixture)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    try {
+      await page.goto(review.launcher)
+      await button('Skip').tap()
+      await button('Start tour').tap()
+      await button('Expand review controls').tap()
+      await button('Pick element').tap()
+      const move = button('Move tip')
+      await expect(move).toBeVisible()
+      const before = await move.boundingBox()
+      await move.tap()
+      await expect.poll(async () => (await move.boundingBox())!.y).toBeLessThan(before!.y)
+      await move.tap()
+      await page.frameLocator('iframe[title="Artifact preview"]').locator('#cutover').tap()
+      await expect(button('Choose delivery')).toBeVisible()
+      await button('Exit tour').tap()
+      await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
+})

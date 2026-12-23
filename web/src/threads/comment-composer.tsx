@@ -158,7 +158,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
       onSubmit={event => { event.preventDefault(); void submit() }}>
       {notice && <p role="alert" className="my-1 text-xs">{notice}</p>}
       <label htmlFor={fieldId} className="text-[.8125rem] font-semibold">Comment</label>
-      <textarea id={fieldId} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId} aria-invalid={excess > 0}
+      <textarea data-tour="comment" id={fieldId} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId} aria-invalid={excess > 0}
         className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}
         value={body} readOnly={readOnly} rows={2}
         placeholder="What should change?" onChange={event => setBody(event.target.value)}
@@ -172,7 +172,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
       {excess > 0 && <small id={limitId} className="block text-muted">
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}
-      <div className={composerActions + ' gap-x-3'}>
+      <div data-tour="delivery" className={composerActions + ' gap-x-3'}>
         {canSendToAgent && <label className="me-auto flex min-h-8 touch:min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-control px-1.5 text-sm whitespace-nowrap hover:bg-active has-disabled:cursor-default has-disabled:text-muted phone:basis-full">
           <input type="checkbox" className="m-0 size-4 accent-action focus-visible:outline-offset-2"
             checked={sendToAgent} disabled={readOnly}
