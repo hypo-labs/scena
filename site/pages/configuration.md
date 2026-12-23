@@ -1,6 +1,74 @@
 # Configuration
 
-Scena reads flags and environment variables. Use a local profile for desktop reviews, a remote URL for hosted client commands, and SQLite storage or a PostgreSQL database for a hosted server.
+Use a local profile for desktop reviews, a remote URL for hosted client commands, and SQLite storage or a PostgreSQL database for a hosted server.
+
+## Default destination
+
+Save your preferred destination once with `scena default set`. The setting
+applies across projects and local profiles for your OS account. Scena uses
+it for new reviews and commands that support the selected destination.
+
+```sh
+scena default show
+scena default show --json
+scena default set --local
+scena default set --tailscale
+scena default set --remote https://reviews.example.org
+scena default set --remote https://reviews.example.org --organization <UUID>
+scena default clear
+```
+
+Each `set` replaces the previous choice. Use the app origin, without credentials,
+paths, queries, or fragments. A private IPv4 server can use HTTP. An organization
+UUID requires HTTPS. Scena keeps sign-in credentials in the selected profile.
+
+Put `--local` or `--remote URL` after `scena` to override the saved destination
+for one command, as in `scena --local share list`. With `scena start`, you can also pass `--ip ADDRESS` or `--tailscale`.
+The override leaves the saved choice intact. The saved organization applies
+when Scena uses the saved server.
+
+Scena uses the saved server for hosted commands, including canvas commands
+and reading or updating hosted reviews. A saved Tailscale choice uses the local
+profile for regular commands. `scena start` can create a Tailscale link.
+For Home and `scena new`, select `--local` explicitly when a server is saved.
+Keep using the original profile or app URL for existing reviews and canvases.
+
+Scena asks before sharing or uploading a new file through `start`, `open` or
+`board add` when you rely on a saved network destination. In scripts, use
+an explicit destination for these operations. `publish` and `board publish`
+can upload directly to the saved server.
+
+Without a saved choice, `scena start`, `scena open FILE` and `scena board create`
+ask where to work in an interactive terminal. Commands that require a server
+ask for its app URL. In an agent session, the agent checks the saved choice
+and asks you when the destination is still unknown.
+
+If your shell used to set `SCENA_REMOTE`, replace that setting with
+`scena default set --remote URL`. The CLI ignores the old variable.
+For remote automation with `SCENA_AUTOMATION_TOKEN_FILE`, pass `--remote URL`
+explicitly on each command.
+
+`scena default show --json` reports the saved `destination` as `local`, `tailscale`,
+`remote`, or `null`. A remote choice includes `remote` and, when set, `organization`.
+Scena stores these fields under `[start]` in the same file as notification settings.
+Set `SCENA_CONFIG` to override the file path. Otherwise Scena uses
+`$XDG_CONFIG_HOME/scena/config.toml` when that directory is absolute, or
+`$HOME/.config/scena/config.toml`.
+
+For example, a saved server can share the file with notification preferences.
+The organization ID is optional. Sign-in credentials stay in the profile.
+
+```toml
+[start]
+destination = "remote"
+remote = "https://reviews.example.org"
+organization = "12345678-1234-4234-8234-123456789012"
+
+[notifications]
+web_toasts = true
+agent_replies = true
+system = false
+```
 
 ## Local reviews
 
@@ -53,8 +121,8 @@ Follow the [PostgreSQL setup guide](../../docs/misc/howto-postgres.md) or
 [artifact storage guide](../../docs/misc/howto-artifact-storage.md) for
 credentials, storage requirements, and backup and recovery procedures.
 
-On the client, set `SCENA_REMOTE` to the app URL. Use `--remote URL` to
-override it for an individual command.
+On the client, pass `--remote URL` when working with a server. To reuse
+that server across commands, run `scena default set --remote URL`.
 Pass the flag explicitly for hosted submission commands. See the
 [trusted private submission guide](/docs/self-hosting/#grant-form-submission-access) for HTTP setup.
 

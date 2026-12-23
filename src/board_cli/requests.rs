@@ -284,7 +284,9 @@ async fn detach(profile: &Path, board: Uuid, session: Uuid, remote: Option<&str>
         .open(&log)?;
     let mut command = Command::new(std::env::current_exe()?);
     if let Some(remote) = remote {
-        command.env("SCENA_REMOTE", remote);
+        command.args(["--remote", remote]);
+    } else {
+        command.arg("--local");
     }
     let mut child = command
         .args([
@@ -390,11 +392,12 @@ async fn dispatch(
     let _thread_lock = dispatch::lock_codex_thread(codex)?;
     let executable = std::env::current_exe()?;
     let session = presence_session(board, codex);
-    let destination = remote.map_or_else(String::new, |url| {
-        format!("SCENA_REMOTE={} ", dispatch::shell_quote(url))
-    });
+    let destination = remote.map_or_else(
+        || "--local".to_owned(),
+        |url| format!("--remote {}", dispatch::shell_quote(url)),
+    );
     let command = format!(
-        "{destination}SCENA_PROFILE={} SCENA_BOARD_SESSION={session} {}",
+        "SCENA_PROFILE={} SCENA_BOARD_SESSION={session} {} {destination}",
         shell_path(profile)?,
         shell_path(&executable)?
     );

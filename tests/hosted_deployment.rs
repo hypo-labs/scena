@@ -210,12 +210,7 @@ fn first_review_requires_one_explicit_destination() {
             "6d74b6b5-70f7-46c1-9a16-364cad23f997",
         ],
     ] {
-        let out = hosted()
-            .arg("first-review")
-            .args(args)
-            .env_remove("SCENA_REMOTE")
-            .output()
-            .unwrap();
+        let out = hosted().arg("first-review").args(args).output().unwrap();
         assert_eq!(out.status.code(), Some(2));
     }
 }

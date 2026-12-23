@@ -159,7 +159,7 @@ impl Dispatch {
             .mode(0o600)
             .open(&log)?;
         let mut cmd = Command::new(std::env::current_exe()?);
-        cmd.args(["threads", "dispatch", &self.review.to_string()])
+        cmd.args(["--local", "threads", "dispatch", &self.review.to_string()])
             .env(DETACH, "1")
             .env("SCENA_PROFILE", profile)
             .stdin(Stdio::null())
@@ -293,7 +293,7 @@ impl Dispatch {
                 .context("session dispatch needs a UTF-8 binary path")?,
         );
         let message = format!(
-            "A Scena author sent a review comment. Use SCENA_PROFILE={profile} {executable} threads show {reference} --json. Follow the Scena skill within the authorized scope. Reply in the thread when useful. When handled, run SCENA_PROFILE={profile} {executable} threads ack {reference}. Use that same profile for replies."
+            "A Scena author sent a review comment. Use SCENA_PROFILE={profile} {executable} --local threads show {reference} --json. Follow the Scena skill within the authorized scope. Reply in the thread when useful. When handled, run SCENA_PROFILE={profile} {executable} --local threads ack {reference}. Use that same profile and --local for replies."
         );
         let mut cmd = Command::new(agent.program());
         match agent {

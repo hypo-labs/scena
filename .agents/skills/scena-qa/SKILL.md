@@ -45,12 +45,13 @@ qa_run=$(mktemp -d "$PWD/.qa/run.XXXXXXXX")
 mkdir -m 700 "$qa_run/profile"
 mkdir "$qa_run/artifacts" "$qa_run/evidence"
 export SCENA_PROFILE="$qa_run/profile"
+export SCENA_CONFIG="$qa_run/config.toml"
 export PATH="$PWD/target/debug:$PATH"
 ```
 
-Tool calls can start fresh shells. Keep the absolute run path and pass the same
-`SCENA_PROFILE` on every Scena command. Parallel runs need separate profiles and
-artifact copies. If you rebuild, stop the old owner with that run's profile
+Tool calls can start fresh shells. Keep the absolute run path and pass the same `SCENA_PROFILE` and
+`SCENA_CONFIG` on every Scena command. Parallel runs need separate profiles,
+configuration files and artifact copies. If you rebuild, stop the old owner with that run's profile
 before reopening, so the test uses the new binary.
 
 Generate a standalone HTML artifact using [the Scena skill](../scena/SKILL.md)
@@ -59,14 +60,15 @@ requested flow. For a quick baseline, copy `tests/fixtures/proposal.html`.
 
 ```sh
 cp tests/fixtures/proposal.html "$qa_run/artifacts/proposal.html"
-SCENA_PROFILE="$qa_run/profile" ./target/debug/scena open "$qa_run/artifacts/proposal.html" --no-browser
+SCENA_PROFILE="$qa_run/profile" SCENA_CONFIG="$qa_run/config.toml" \
+  ./target/debug/scena open "$qa_run/artifacts/proposal.html" --local --no-browser
 ```
 
 ## Start a hosted instance
 
 The script builds the checkout and prints the run ID, directory, and endpoints.
 Use the printed directory as `qa_run` and set `SCENA_PROFILE="$qa_run/profile"`
-for every CLI call. Use separate browser contexts for each run.
+and `SCENA_CONFIG="$qa_run/config.toml"` for every CLI call. Use separate browser contexts for each run.
 
 - **Private.** Open the printed review URL in a new Playwright context. Wait for
   **Ready**, post a comment, and reload. Verify that the comment still appears.

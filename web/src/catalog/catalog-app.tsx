@@ -338,7 +338,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             </div>}
           </div>
         </div>
-        {local && !homeHeaders().Authorization && <p role="status">Open Scena Home from the desktop or run <code>scena home</code> to create artifacts and canvases.</p>}
+        {local && !homeHeaders().Authorization && <p role="status">Open Scena Home from the desktop or run <code>scena home --local</code> to create artifacts and canvases.</p>}
         {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
           organizations && <p role="status">Join an organization to create or import artifacts.</p>)}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}

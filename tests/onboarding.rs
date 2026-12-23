@@ -3,8 +3,7 @@ use std::{fs, net::TcpListener, process::Command};
 
 fn cli() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_scena"));
-    cmd.env_remove("SCENA_REMOTE")
-        .env_remove("SCENA_AUTOMATION_TOKEN_FILE");
+    cmd.env_remove("SCENA_AUTOMATION_TOKEN_FILE");
     cmd
 }
 
@@ -143,6 +142,7 @@ fn start_requires_explicit_scope_without_a_terminal() {
         vec!["--local", "--remote", "http://127.0.0.1"],
     ] {
         let result = cli()
+            .env("SCENA_CONFIG", dir.path().join("config.toml"))
             .args(["start", "--headless"])
             .args(&args)
             .env("SCENA_PROFILE", dir.path().join("profile"))

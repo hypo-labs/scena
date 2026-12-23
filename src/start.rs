@@ -1,8 +1,10 @@
 use crate::{
-    Operation, hosted_cli,
+    Operation,
+    destination::{self, Destination},
+    hosted_cli,
     hosted_setup::{
         self,
-        wizard::{choose, text},
+        wizard::{choose, choose_with_details, text},
     },
     remote::Remote,
     tailnet,
@@ -20,14 +22,11 @@ use uuid::Uuid;
 pub struct Start {
     /// HTML file or folder. Omit to try the built-in sample.
     path: Option<PathBuf>,
-    /// Open on this computer only.
-    #[arg(long, conflicts_with_all=["ip", "tailscale", "remote"])]
-    local: bool,
     /// Share this review on one trusted LAN or VPN interface.
-    #[arg(long, conflicts_with_all=["tailscale", "remote"])]
+    #[arg(long, conflicts_with_all=["tailscale", "remote", "local"])]
     ip: Option<Ipv4Addr>,
     /// Share this review on the current Tailscale node.
-    #[arg(long, conflicts_with = "remote")]
+    #[arg(long, conflicts_with_all=["remote", "local"])]
     tailscale: bool,
     /// Include a private author link for commenting on another device.
     #[arg(long)]
@@ -38,7 +37,7 @@ pub struct Start {
     /// Do not open the desktop browser.
     #[arg(long)]
     no_browser: bool,
-    /// Require a destination flag and never prompt.
+    /// Never prompt. Pass a destination or save a local default.
     #[arg(long)]
     headless: bool,
     /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
@@ -62,19 +61,49 @@ impl Start {
     pub async fn prepare(
         mut self,
         mut remote: Option<String>,
+        mut local: bool,
         profile: &Path,
     ) -> Result<Option<Next>> {
         let interactive =
             !self.headless && !self.json && io::stdin().is_terminal() && io::stderr().is_terminal();
         let sharing = self.ip.is_some() || self.tailscale;
+        // A global --remote before the subcommand bypasses clap's local conflicts.
+        ensure!(
+            !local || !sharing,
+            "--local conflicts with --ip and --tailscale"
+        );
+        ensure!(
+            remote.is_none() || (!local && !sharing),
+            "--remote conflicts with --local, --ip and --tailscale"
+        );
         ensure!(
             !self.write || sharing,
             "--write requires --ip or --tailscale"
         );
-        if !self.local && !sharing && remote.is_none() {
-            remote = std::env::var("SCENA_REMOTE")
-                .ok()
-                .filter(|url| !url.trim().is_empty());
+        if !local && !sharing && remote.is_none() {
+            match destination::load()? {
+                Some(Destination::Local) => local = true,
+                Some(Destination::Tailscale) => {
+                    ensure!(
+                        interactive,
+                        "confirm sharing with --tailscale or choose --local"
+                    );
+                    self.tailscale = true;
+                }
+                Some(Destination::Remote {
+                    origin,
+                    organization,
+                }) => {
+                    destination::require_explicit_automation_remote(false)?;
+                    ensure!(
+                        interactive,
+                        "confirm publication with --remote URL or choose --local"
+                    );
+                    remote = Some(origin);
+                    self.organization = self.organization.or(organization);
+                }
+                None => {}
+            }
         }
         ensure!(
             self.organization.is_none() || remote.is_some(),
@@ -82,7 +111,8 @@ impl Start {
         );
         let mut selected_node = None;
         let mut authenticated_deploy = false;
-        if !self.local && !sharing && remote.is_none() {
+        if !local && !sharing && !self.tailscale && remote.is_none() {
+            destination::require_explicit_automation_remote(false)?;
             ensure!(
                 interactive,
                 "choose --local, --ip ADDRESS, --tailscale or --remote URL"
@@ -118,7 +148,7 @@ impl Start {
                 ],
             )? {
                 None => return Ok(None),
-                Some(0) => self.local = true,
+                Some(0) => {}
                 Some(1) => self.tailscale = true,
                 Some(2) => {
                     let interfaces = hosted_setup::private::interfaces().unwrap_or_default();
@@ -182,45 +212,32 @@ impl Start {
                     }
                 }
             }
-            if !self.local && remote.is_none() {
-                let node = tailnet::resolve(self.ip).await?;
-                let Some(choice) = choose(
-                    &format!("Share one review on {} over HTTP?", node.ip),
-                    &[
-                        (
-                            "Read only",
-                            "Anyone who can connect can read it. Run scena stop to disconnect.",
-                        ),
-                        (
-                            "Author link",
-                            "Keep the link private. Its holder can comment as the author.",
-                        ),
-                    ],
-                )?
-                else {
-                    return Ok(None);
-                };
-                self.write = choice == 1;
-                selected_node = Some(node);
-            }
+        }
+        // Both the wizard and a saved Tailscale destination need consent.
+        if !sharing && (self.tailscale || self.ip.is_some()) {
+            let node = tailnet::resolve(self.ip).await?;
+            let Some(choice) = choose(
+                &format!("Share one review on {} over HTTP?", node.ip),
+                &[
+                    (
+                        "Read only",
+                        "Anyone who can connect can read it. Run scena stop to disconnect.",
+                    ),
+                    (
+                        "Author link",
+                        "Keep the link private. Its holder can comment as the author.",
+                    ),
+                ],
+            )?
+            else {
+                return Ok(None);
+            };
+            self.write = choice == 1;
+            selected_node = Some(node);
         }
         if let Some(url) = &remote {
-            let parsed = url::Url::parse(url)?;
-            ensure!(
-                parsed.path() == "/"
-                    && parsed.query().is_none()
-                    && parsed.fragment().is_none()
-                    && parsed.username().is_empty()
-                    && parsed.password().is_none(),
-                "use the app origin without a path or credentials"
-            );
+            let parsed = destination::validate_origin(url)?;
             let secure = parsed.scheme() == "https";
-            ensure!(
-                secure
-                    || (parsed.scheme() == "http"
-                        && matches!(parsed.host(), Some(url::Host::Ipv4(ip)) if tailnet::private_address(ip))),
-                "use HTTPS or a private HTTP IPv4 address"
-            );
             if interactive {
                 let mut choices = vec![
                     (
@@ -237,18 +254,25 @@ impl Start {
                     choices.push(("Existing private HTTPS server without sign-in",
                         "Only for a trusted legacy server. Everyone who can connect has full access."));
                 }
-                let login = match choose(&format!("Publish to {url}?"), &choices)? {
-                    Some(0) => secure,
-                    Some(2) => {
-                        ensure!(
-                            hosted_cli::read_credential(profile, url)?.is_none()
-                                && std::env::var_os("SCENA_AUTOMATION_TOKEN_FILE").is_none(),
-                            "this server has a saved credential. Use the sign-in option"
-                        );
-                        false
-                    }
-                    _ => return Ok(None),
-                };
+                let origin = parsed.origin().ascii_serialization();
+                let organization_id = self.organization.map(|id| id.to_string());
+                let mut details = vec![origin.as_str()];
+                if let Some(id) = &organization_id {
+                    details.extend(["Organization", id.as_str()]);
+                }
+                let login =
+                    match choose_with_details("Publish to this server?", &details, &choices)? {
+                        Some(0) => secure,
+                        Some(2) => {
+                            ensure!(
+                                hosted_cli::read_credential(profile, url)?.is_none()
+                                    && std::env::var_os("SCENA_AUTOMATION_TOKEN_FILE").is_none(),
+                                "this server has a saved credential. Use the sign-in option"
+                            );
+                            false
+                        }
+                        _ => return Ok(None),
+                    };
                 if login {
                     let auth = hosted_cli::AuthRemote::new(url)?;
                     if !auth.signed_in(profile).await? {
@@ -294,6 +318,7 @@ impl Start {
                 file_or_folder: Some(path),
                 review: None,
                 no_browser: self.no_browser || self.headless || self.json,
+                organization: None,
                 allow_connect: self.allow_connect,
                 expect_revision: self.expect_revision,
                 deny_connect: false,

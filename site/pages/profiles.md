@@ -18,16 +18,16 @@ Run this before launching your agent. The agent and Scena commands in that termi
 
 ```sh
 export SCENA_PROFILE="$(mktemp -d /tmp/scena-profile.XXXXXXXX)"
-scena open ./proposal.html
+scena open ./proposal.html --local
 ```
 
-If you open another terminal, set `SCENA_PROFILE` there to the same absolute path before you look up threads or reopen the review.
+If you open another terminal, set `SCENA_PROFILE` there to the same absolute path before you look up threads or reopen the review. The saved destination applies across profiles. Set `SCENA_CONFIG` to a separate absolute TOML path to isolate configuration as well.
 
 ## Stop and reopen
 
 ```sh
 scena stop
-scena open --review "$review_id"
+scena open --review "$review_id" --local
 ```
 
 Use the saved review ID and the original profile. Stopping the service disconnects open previews and shared links. Scena opens the saved review and reconnects to the source file when it is available. See [local reviews](/docs/local/) for the desktop and headless paths.

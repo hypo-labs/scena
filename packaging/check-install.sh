@@ -13,10 +13,11 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/scena-check-install.XXXXXXXX")
 export SCENA_BIN_DIR="$work/bin"
 export SCENA_SKILLS_DIR="$work/skills"
 export SCENA_PROFILE="$work/profile"
+export SCENA_CONFIG="$work/config.toml"
 export SCENA_TEST_TAG="v$version"
 export SCENA_TEST_ASSET="$archive_name"
 export SCENA_TEST_RELEASE="$work/release"
-unset SCENA_REF SCENA_REMOTE
+unset SCENA_REF SCENA_BOARD_LINK
 
 cleanup() {
   if [[ -x "$SCENA_BIN_DIR/scena" ]]; then

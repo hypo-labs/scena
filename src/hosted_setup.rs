@@ -406,7 +406,7 @@ impl Bundle {
             format!("Sign in at {app_url} with the administrator account."),
             "docker compose exec scena scena hosted bootstrap --data-dir /data".to_owned(),
             format!("Enter the one-time credential at {app_url}/auth/bootstrap, then sign in."),
-            format!("export SCENA_REMOTE={app_url}"),
+            format!("scena default set --remote {app_url}"),
             format!("After bootstrap, run scena start --remote {app_url} to sign in and publish a sample."),
             "For headless publication after scena auth login, run scena hosted first-review --create-organization Product."
                 .to_owned(),

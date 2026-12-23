@@ -18,12 +18,12 @@ original profile or server. Return the link and show how to request one edit.
 For any request to create, preview, revise or open an artifact or canvas, finish
 with a usable Scena browser link. Choose by the reader's device and intended
 access before opening anything. For an intentionally local review or board,
-clear `SCENA_REMOTE` and `SCENA_BOARD_LINK` in each command's shell before
+use `--local` and clear `SCENA_BOARD_LINK` in each command's shell before
 opening, creating or adding HTML. Keep the selected `SCENA_PROFILE`.
 
 | Reader and task | Command and link |
 | --- | --- |
-| Author on the Scena host | `scena open <path> --no-browser --json` or `scena board open <board> --no-browser`. Give the private `browser_url` (`launcher_url` on older builds). |
+| Author on the Scena host | `scena open <path> --local --no-browser --json` or `scena board open <board> --local --no-browser`. Give the private `browser_url` (`launcher_url` on older builds). |
 | Author on an iPad or another Tailnet device | Open the HTML locally, then run `scena tailnet <review> --write`. For a canvas, run `scena board share <board> --tailnet --role editor`. |
 | Guest on the Tailnet | Use `scena tailnet <review>` for reading HTML. Share a board with `--role commenter` for feedback or `--role viewer` for reading. Grant editor access only when the owner authorizes the guest to draw or arrange objects. |
 | Hosted artifact or board | Use the server's app URL with the appropriate review or board ID. Check the reader's account and grants on authenticated hosting. |
@@ -43,16 +43,23 @@ must have the intended credentials. For local launchers, follow
 [the browser instructions](references/browser-preview.md). Check from the
 reader's device if possible, and say which device you verified.
 
-Keep the same `SCENA_PROFILE` or `--remote` across all commands and any owner
-restart. For a peer board, use its full `SCENA_BOARD_LINK` instead of a remote
-server. If a private link is missing its fragment, has expired, or fails access,
+Keep existing reviews and canvases on their original profile or server
+across commands, even when the default changes. Pass `--local` for a local
+resource and `--remote <url>` for a hosted one. For a peer board, use its full
+`SCENA_BOARD_LINK`. If a reference has no known destination, check the saved
+choice and ask the user for the location if necessary. If a private link is
+missing its fragment, has expired, or fails access,
 recover it from the original output or reopen/share it from the owner with the
 intended role. If the owner stopped, reopen and issue a fresh link. Keep
 credentials out of logs, screenshots and public reports.
 
 ## Check access before sharing
 
-- Confirm the destination and audience before uploading a private artifact.
+- Use the saved destination for new work unless the user explicitly chooses
+  another. Before uploading an artifact, confirm the file, destination,
+  organization and audience if the user has yet to authorize that upload.
+  A saved destination alone does not authorize an upload. Use the explicit
+  `--remote` flag for a confirmed upload from an agent shell.
   Use a named invite for a guest. Keep author links on the author's devices.
 - For private hosting, confirm full access for everyone who can reach the
   service. Check the VPN or firewall policy separately. For accounts or
@@ -90,7 +97,7 @@ For a change, preserve unrelated keys, tables and comments. Create missing
 directories or the file only for a requested change. If parsing fails, report
 the error and leave the file intact. Reopen the file, verify the requested
 value and report the path and change. Never print unrelated configuration
-values. Check the bell in `scena home` when the author wants to verify the UI.
+values. Check the bell in `scena home --local` when the author wants to verify the UI.
 
 ## Optional taste
 
@@ -169,9 +176,9 @@ offline. Verify the fallback and the online interaction from a standalone
 review when a browser tool is available.
 
 The author's approval covers the current revision. Reopen an edited local
-artifact with `scena open --review <review-id> --expect-revision <digest>
+artifact with `scena open --review <review-id> --local --expect-revision <digest>
 --allow-connect <origin>` after discovery and approval of that revision.
-Revoke local approval with `scena open --review <review-id> --deny-connect`. For hosted reviews,
+Revoke local approval with `scena open --review <review-id> --local --deny-connect`. For hosted reviews,
 publish with `--review <review-id>` and omit any origins you wish to revoke.
 See the [API example](https://scena.hypolabs.co/docs/artifacts/#fetch-live-data-from-an-api).
 
@@ -214,8 +221,8 @@ and [field limits](https://scena.hypolabs.co/docs/delivery/#submission-api).
 
 - **Same desktop:** Run `scena start <path> --local --headless --no-browser --json`.
   Open the private `browser_url` (`launcher_url` on older builds) in the author's browser on that machine.
-  `scena open <path>` opens the author review directly.
-- **Another device on a private network:** Run `scena open <path> --no-browser`.
+  `scena open <path> --local` opens the author review directly.
+- **Another device on a private network:** Run `scena open <path> --local --no-browser`.
   Use the printed review ID in `scena tailnet <review-id> --write` for the
   author to comment. For a LAN or another VPN, add `--ip` with the private
   address assigned to the Scena host. Give them the full `browser_url` and
@@ -227,12 +234,12 @@ and [field limits](https://scena.hypolabs.co/docs/delivery/#submission-api).
   link only to its intended recipient. If the author requests `--pin`, share
   the PIN through a separate channel. Use `scena share revoke <invite-id>` to
   revoke access and `scena share stop <review-id>` to close the tunnel.
-- **Hosted instance:** For a private or authenticated Scena server, pass
-  `--remote <url>` or set `SCENA_REMOTE=<url>`.
-  - Publish a new review: `scena publish <path> --remote <url>` (add `--title "<title>"` or `--json` if needed).
+- **Hosted instance:** Use the server from the request or the saved remote
+  destination. Check organization and access with the user as needed.
+  - Publish a new review: `scena publish <path> --remote <url>`. Pass the chosen organization with `--organization <id>` when applicable, including the saved organization.
   - Publish a new revision to an existing review: `scena publish <path> --review <review-id> --remote <url>`.
   - List reviews or export portable HTML: `scena list --remote <url>` and `scena export <review-id> --remote <url>`.
-  - Read or post in threads on demand: `scena threads list`, `scena threads show`, `scena threads comment`, and `scena threads reply` accept `--remote <url>` (or `SCENA_REMOTE=<url>`). Standalone `threads watch`, `threads ack`, and `threads dispatch` require a local review. Hosted canvases support `board requests watch` and `board requests dispatch`.
+  - Read or post in threads on demand: `scena threads list`, `scena threads show`, `scena threads comment`, and `scena threads reply` accept `--remote <url>` or use the saved server. Standalone `threads watch`, `threads ack`, and `threads dispatch` require a local review. Hosted canvases support `board requests watch` and `board requests dispatch`.
 - **Other remote access:** Use a port forward the browser client already
   provides, if it preserves Scena's port and loopback origin. Otherwise
   tell the author the browser needs a route to the host. An SSH session
@@ -243,13 +250,13 @@ Use [the private launcher](references/browser-preview.md) for local browser
 tools that need to comment. If you can only check from the Scena host, say so.
 
 For a new local HTML review with comment delivery, use
-`scena open <path> --json` and read `review_id`. Set up the host's monitor
+`scena open <path> --local --json` and read `review_id`. Set up the host's monitor
 before handing over the review. Tell the author which session will receive
 comments, or say that requests will stay in the queue.
 
 Put the appropriate browser link first, then the review ID and source path.
 Keep local launcher credentials private. Reopen with `scena open --review
-<review-id>` if the owner restarted, then get a new Tailscale link if needed.
+<review-id> --local` if the owner restarted, then get a new Tailscale link if needed.
 
 ## Agree on what to listen for
 
@@ -301,13 +308,17 @@ each request separately.
 
 ## Work from a canvas
 
-For a local canvas, run `env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena board create "Options"`.
+For a new canvas, use the destination chosen in **Start here**.
+For a local canvas, run `env -u SCENA_BOARD_LINK scena board create "Options" --local`.
 Save the returned `id` as `board`. Place HTML with
-`env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena board add "$board" path.html --x 0 --y 0`.
-Clear both environment variables in each fresh shell for subsequent local
-commands, or use `--remote` or `SCENA_BOARD_LINK` when working on that destination.
+`scena board add "$board" path.html --x 0 --y 0 --local`.
+Clear `SCENA_BOARD_LINK` in each fresh shell and pass `--local` on each local
+command. For a hosted canvas, pass the selected `--remote <url>` on
+`board create` and `board add`. Include the saved organization on creation
+when applicable. Confirm the upload if the user has yet to authorize it.
+
 For local HTML comments and agent requests, use the private `browser_url` from
-`env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena board open "$board" --no-browser` on the owner's machine. If the author
+`scena board open "$board" --local --no-browser` on the owner's machine. If the author
 is on another Tailnet device, share an editor link as described above. When
 working as a peer, `scena board open "$board" --no-browser` returns the full
 scoped link from the peer connection, including the credential.
@@ -348,7 +359,7 @@ Keep a private Tailnet link in `SCENA_BOARD_LINK` and out of transcripts.
 
 ## Receive requests sent from a canvas
 
-Use the same `SCENA_PROFILE` or `--remote <url>` as the board. Choose
+Use the board's original `SCENA_PROFILE` with `--local` or its `--remote <url>`. Choose
 **Comment on selection** for objects or **Comment area** for a region.
 Write the public comment or reply, check **Send to agent** and choose
 **Post and send**. Use the paper airplane in a thread to forward an existing
@@ -365,7 +376,7 @@ Use `--follow` through a native host monitor if it can deliver JSON lines to
 this conversation. Follow waits for acknowledgment before emitting the next
 request. For Codex, run the dispatcher on the machine with the chosen Codex session.
 For a local canvas, use
-`scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background`.
+`scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --local`.
 For an authenticated hosted canvas, sign in to that server and run
 `scena --remote "$server" board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background`.
 Keep the same remote and profile on subsequent commands. A Tailnet editor link
@@ -415,8 +426,8 @@ releases the next request. Use `ack` only to close a request without an outcome.
 The queue and CLI require Scena v0.10.0 or later. Run `scena submissions --help`
 to check the installed commands.
 
-Use the owner's profile for local, LAN, and Tailnet reviews. Unset
-`SCENA_REMOTE` for local queue commands. For a hosted queue, pass
+Use the owner's profile for local, LAN, and Tailnet reviews. Pass
+`--local` for local queue commands. For a hosted queue, pass
 `--remote <url>` to every queue command. Sign in with the
 processor's account on an authenticated server. If the shell has
 `SCENA_AUTOMATION_TOKEN_FILE` set, use a separate shell for account-based
@@ -424,8 +435,8 @@ submission commands. On a trusted private
 server, pass `--submission-token-file <path>` with the processor's token file.
 For a trusted private HTTP deployment, also pass `--allow-insecure-submissions`
 with its literal private IPv4 app origin if the operator enabled HTTP submissions.
-Use the destination the user supplied, including when they give you a
-submission reference. Run `scena submissions list <review> --json` to check
+Use the destination the user supplied or the saved remote when it matches
+the review. If the user gives you an unknown reference, ask for its location. Run `scena submissions list <review> --json` to check
 the queue on demand. If the user asks you to wait, run
 `scena submissions watch <review>`. It returns one reference in
 `submission`. Use the full `<review>/<submission>` reference.
@@ -441,7 +452,7 @@ Run `scena submissions complete <review>/<submission>` or
 
 ## Read all comments in a review
 
-Run `scena threads list <review-id> --json` with the same `SCENA_PROFILE` or
+Run `scena threads list <review-id> --json` with `--local` and the same `SCENA_PROFILE` or
 the hosted review's `--remote <url>`. Check `schema_version` (currently 1).
 Read each thread's `body`, `replies`, and `lifecycle` in `threads`.
 The list includes open and resolved threads, with or without **Send to agent**.
@@ -450,7 +461,7 @@ the top-level `review` and the entry's `thread` as `<review>/<thread>`.
 
 ## Work from a thread reference
 
-Run `scena threads show <review>/<thread> --json` with the full reference and either the same `SCENA_PROFILE` used to open the review or `--remote <url>` (or `SCENA_REMOTE=<url>`) for a hosted review.
+Run `scena threads show <review>/<thread> --json` with the full reference and either `--local` and the original `SCENA_PROFILE`, or `--remote <url>` for a hosted review.
 Check `schema_version` (this skill describes version 1), `review`, `thread`, and `lifecycle`.
 Compare `revision` and `current_revision`. Read `original_target`, `current_target_status`, and `source_status`.
 Use the owner-local `source_path` to locate the file. If its display text is lossy, use `source_path_bytes` as native Linux path bytes with a byte-aware filesystem API.
@@ -467,7 +478,7 @@ Leave the thread lifecycle to the author unless they request a change.
 
 ## Receive comments sent to the agent
 
-Use the same `SCENA_PROFILE` as the review. Start one consumer per review.
+Use `--local` and the same `SCENA_PROFILE` as the review. Start one consumer per review.
 
 Run `scena threads watch <review-id> --follow` through the host's native
 monitor or a host integration that reads stdout and can deliver to the
@@ -501,7 +512,8 @@ it saves and acknowledges the reply itself.
 
 ## Post as an agent
 
-When the author asks you to write in the review, use the CLI with the same `SCENA_PROFILE` used to open it (or `--remote <url>` / `SCENA_REMOTE=<url>` for a hosted review).
+When the author asks you to write in the review, use `--local` and the
+original `SCENA_PROFILE` or `--remote <url>` for a hosted review.
 Pass an authored anchor ID to start a thread or the full review/thread reference to reply.
 
 ```sh

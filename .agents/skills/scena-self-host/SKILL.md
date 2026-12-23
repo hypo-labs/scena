@@ -157,10 +157,13 @@ Tell the operator where to read the code privately and enter it at
 `/auth/bootstrap`. Delete the temporary file after use. Skip this step
 if an administrator already exists.
 
-Set `SCENA_REMOTE` to the app URL. Use `scena auth login` and
-`scena auth status`. For a new organization only, run
-`scena hosted first-review --create-organization Product`. For an existing
-one, use `scena org list` and `scena hosted first-review --organization "$ORG_ID"`.
+Set `APP_URL` to the app URL. Use `scena auth login --remote "$APP_URL"` and
+`scena auth status --remote "$APP_URL"`. For a new organization only, run
+`scena hosted first-review --remote "$APP_URL" --create-organization Product`.
+For an existing one, use `scena org list --remote "$APP_URL"` and
+`scena hosted first-review --remote "$APP_URL" --organization "$ORG_ID"`.
+Offer to save the server with `scena default set --remote "$APP_URL"` if the
+operator has no default. Save or replace an existing choice only on request.
 Open the printed URL. Repeat the remote doctor command with `--review "$REVIEW_ID"`
 to test event streaming. This sends the CLI credential to the app origin.
 For issuer discovery, repeat the remote check without `--review` inside the

@@ -1,7 +1,9 @@
 mod board_cli;
 mod browser_link;
+mod config;
 mod connect;
 mod desktop;
+mod destination;
 mod dispatch;
 mod first_review;
 mod home_cli;
@@ -41,9 +43,12 @@ use uuid::Uuid;
 #[derive(Parser)]
 #[command(version, about = "Open and review portable HTML")]
 struct Cli {
-    /// Remote hosted Scena URL (or set SCENA_REMOTE).
-    #[arg(long, global = true)]
+    /// Remote hosted Scena URL.
+    #[arg(long, global = true, conflicts_with = "local")]
     remote: Option<String>,
+    /// Use this computer's local profile.
+    #[arg(long, global = true)]
+    local: bool,
     #[command(subcommand)]
     command: Option<Operation>,
 }
@@ -62,12 +67,18 @@ enum Operation {
     Shortcut,
     /// Start a first review locally, on a private network, or on a hosted instance.
     Start(start::Start),
-    /// Open a local artifact or reopen an existing review.
+    /// Manage the default destination across profiles.
+    #[command(subcommand)]
+    Default(destination::Command),
+    /// Open an artifact or reopen an existing review.
     Open {
         #[arg(required_unless_present = "review", conflicts_with = "review")]
         file_or_folder: Option<PathBuf>,
         #[arg(long)]
         review: Option<Uuid>,
+        /// Organization for a new authenticated hosted review.
+        #[arg(long, conflicts_with = "review")]
+        organization: Option<Uuid>,
         /// Print the private launcher link without launching the desktop browser.
         #[arg(long)]
         no_browser: bool,
@@ -406,19 +417,12 @@ fn thread_reference(reference: &str) -> Result<(Uuid, Uuid)> {
     Ok((review, thread))
 }
 
-fn resolve_remote(cli_remote: Option<String>, profile: &Path) -> Result<Option<remote::Remote>> {
-    let raw = cli_remote.or_else(|| {
-        std::env::var("SCENA_REMOTE")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-    });
-    raw.as_deref()
-        .map(|raw| remote::Remote::for_profile(raw, profile))
-        .transpose()
-}
-
-fn require_remote(cli_remote: Option<String>, profile: &Path) -> Result<remote::Remote> {
-    resolve_remote(cli_remote, profile)?.context("missing --remote <URL> (or set SCENA_REMOTE)")
+fn require_remote(
+    remote_arg: Option<String>,
+    local: bool,
+    profile: &Path,
+) -> Result<remote::Remote> {
+    destination::require_remote(remote_arg, local, true)?.connect(profile)
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -443,7 +447,15 @@ async fn main() -> ExitCode {
 
 async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     let remote_arg = cli.remote;
+    let mut local = cli.local;
+    anyhow::ensure!(
+        !local || remote_arg.is_none(),
+        "--remote conflicts with --local"
+    );
     let command = cli.command.unwrap_or(Operation::Home(Default::default()));
+    if let Operation::Default(args) = command {
+        return args.run(remote_arg, local);
+    }
     if let Operation::Serve {
         listen,
         data_dir,
@@ -537,7 +549,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 command.run().await?;
             }
             HostedCommand::FirstReview(args) => {
-                args.run(require_remote(remote_arg, &owner::profile()?)?)
+                args.run(require_remote(remote_arg, local, &owner::profile()?)?)
                     .await?;
             }
             HostedCommand::Interfaces { json } => hosted_setup::private::list_interfaces(json)?,
@@ -629,22 +641,78 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         return desktop::install();
     }
     if let Operation::Home(options) | Operation::New { options, .. } = &command {
-        options.require_local(remote_arg.as_deref())?;
+        options.require_local(remote_arg.as_deref(), local)?;
     }
 
     let profile = owner::profile()?;
     let mut share = None;
     let (command, remote_arg) = if let Operation::Start(args) = command {
-        let Some(next) = args.prepare(remote_arg, &profile).await? else {
+        let Some(next) = args.prepare(remote_arg, local, &profile).await? else {
             return Ok(());
         };
         share = next.share;
+        local = next.remote.is_none();
         (next.command, next.remote)
     } else {
         (command, remote_arg)
     };
+    let mut open_published = false;
+    let (command, remote_arg) = match command {
+        Operation::Open {
+            file_or_folder: Some(file_or_folder),
+            review: None,
+            organization,
+            no_browser,
+            allow_connect,
+            expect_revision,
+            deny_connect,
+            json,
+        } => {
+            if let Some(target) = destination::remote(
+                remote_arg,
+                local,
+                (!json).then_some("Where do you want to open this review?"),
+            )? {
+                let organization = organization.or(target.organization);
+                target.confirm_upload(!json, organization)?;
+                open_published = !no_browser;
+                (
+                    Operation::Publish {
+                        file_or_folder,
+                        review: None,
+                        organization,
+                        title: None,
+                        allow_connect,
+                        expect_revision,
+                        json,
+                    },
+                    Some(target.origin),
+                )
+            } else {
+                anyhow::ensure!(
+                    organization.is_none(),
+                    "--organization requires a remote instance"
+                );
+                (
+                    Operation::Open {
+                        file_or_folder: Some(file_or_folder),
+                        review: None,
+                        organization,
+                        no_browser,
+                        allow_connect,
+                        expect_revision,
+                        deny_connect,
+                        json,
+                    },
+                    None,
+                )
+            }
+        }
+        command => (command, remote_arg),
+    };
     match command {
         Operation::Start(_)
+        | Operation::Default(_)
         | Operation::Serve { .. }
         | Operation::Hosted { .. }
         | Operation::Connect { .. }
@@ -654,7 +722,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             home_cli::new_canvas(&profile, name.as_deref(), options).await?
         }
         Operation::Auth { command } => {
-            let remote = require_remote(remote_arg, &profile)?;
+            let remote = require_remote(remote_arg, local, &profile)?;
             let auth = hosted_cli::AuthRemote::new(remote.base_url())?;
             match command {
                 AuthCommand::Login { no_browser } => auth.login(&profile, no_browser).await?,
@@ -663,13 +731,17 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::Board { command } => {
-            command.run(&profile, remote_arg).await?;
+            command.run(&profile, remote_arg, local).await?;
         }
         Operation::Org { command } => {
-            command.run(&require_remote(remote_arg, &profile)?).await?;
+            command
+                .run(&require_remote(remote_arg, local, &profile)?)
+                .await?;
         }
         Operation::Automation { command } => {
-            command.run(&require_remote(remote_arg, &profile)?).await?;
+            command
+                .run(&require_remote(remote_arg, local, &profile)?)
+                .await?;
         }
         Operation::Publish {
             file_or_folder,
@@ -680,7 +752,13 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             expect_revision,
             json,
         } => {
-            let remote = require_remote(remote_arg, &profile)?;
+            let target = destination::require_remote(remote_arg, local, !json)?;
+            let organization = if review.is_none() {
+                organization.or(target.organization)
+            } else {
+                organization
+            };
+            let remote = target.connect(&profile)?;
             let path = portable::registration_path(&file_or_folder)?;
             let doc = portable::load(&path)?;
             connect::check_revision(expect_revision.as_deref(), &connect::revision(&doc.html))?;
@@ -708,6 +786,11 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
             published["browser_url"] = published["review_url"].clone();
             published["browser_access"] = browser_link::hosted();
+            if open_published && std::env::var_os("SCENA_NO_BROWSER").is_none() {
+                let id: Uuid = serde_json::from_value(published["review_id"].clone())?;
+                let url = format!("{}/reviews/{id}", remote.base_url());
+                board_cli::open_browser(url.as_ref());
+            }
             if json {
                 println!("{published}");
             } else {
@@ -736,7 +819,8 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::List { json } => {
-            let remote = require_remote(remote_arg, &profile)?;
+            let remote =
+                destination::require_remote(remote_arg, local, !json)?.connect(&profile)?;
             let reviews = remote.list().await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&reviews)?);
@@ -783,7 +867,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::Export { review, output } => {
-            let remote = require_remote(remote_arg, &profile)?;
+            let remote = require_remote(remote_arg, local, &profile)?;
             let html = remote.export(review).await?;
             if let Some(path) = output {
                 std::fs::write(&path, html.as_bytes())?;
@@ -797,9 +881,11 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 std::io::stdout().write_all(html.as_bytes())?;
             }
         }
-        Operation::Submissions(options) => options.run(&profile, remote_arg).await?,
+        Operation::Submissions(options) => options.run(&profile, remote_arg, local).await?,
         Operation::Threads { command } => {
-            let remote = resolve_remote(remote_arg, &profile)?;
+            let remote = destination::remote(remote_arg, local, None)?
+                .map(|target| target.connect(&profile))
+                .transpose()?;
             let result = match command {
                 ThreadCommand::List { review, json } => {
                     let snapshot = if let Some(remote) = &remote {
@@ -943,6 +1029,10 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             pin,
             ttl,
         } => {
+            anyhow::ensure!(
+                remote_arg.is_none(),
+                "share requires a local review; omit --remote"
+            );
             let owner = owner::start(&profile).await?;
             match command {
                 Some(ShareCommand::List { review }) => {
@@ -1017,6 +1107,10 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             submit,
             allow_insecure_submissions,
         } => {
+            anyhow::ensure!(
+                remote_arg.is_none(),
+                "tailnet requires a local review; omit --remote"
+            );
             let node = tailnet::resolve(ip).await?;
             share_private(
                 &profile,
@@ -1038,12 +1132,39 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         Operation::Open {
             file_or_folder,
             review,
+            organization: _,
             no_browser,
             allow_connect,
             expect_revision,
             deny_connect,
             json,
         } => {
+            if let Some(id) = review
+                && let Some(target) = destination::remote(remote_arg, local, None)?
+            {
+                anyhow::ensure!(
+                    allow_connect.is_empty() && !deny_connect,
+                    "publish a new revision to change hosted connection permissions"
+                );
+                let remote = target.connect(&profile)?;
+                let snapshot: store::Review =
+                    serde_json::from_str(&remote.review_snapshot(id).await?)?;
+                connect::check_revision(expect_revision.as_deref(), &snapshot.revision)?;
+                let url = format!("{}/reviews/{id}", remote.base_url());
+                if json {
+                    println!(
+                        "{}",
+                        json!({"schema_version":1, "review_id":id, "review_url":url,
+                        "browser_url":url, "browser_access":browser_link::hosted(), "revision":snapshot.revision})
+                    );
+                } else {
+                    println!("Review {id}\nReview URL {url}");
+                }
+                if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
+                    board_cli::open_browser(url.as_ref());
+                }
+                return Ok(());
+            }
             let owner = owner::start(&profile).await?;
             let body = if let Some(id) = review {
                 owner.operation(&format!("reviews/{id}"), b"").await?

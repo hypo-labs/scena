@@ -298,7 +298,7 @@ try {
   await page.locator("#origins input").first().fill("team.example.lan");
   assert.match(
     await page.locator("#origins + div code").innerText(),
-    /SCENA_REMOTE=https:\/\/team.example.lan/,
+    /APP_URL=https:\/\/team.example.lan/,
   );
   await page.click(".outline summary");
   await page.click("button[data-markdown]");

@@ -233,8 +233,15 @@ fn submissions_require_local_review_authority_and_bounded_fields() {
     let accepted = post_json(&host, &route, &headers, &input, 200);
     assert_ne!(accepted, separate);
     assert!(
+        p.cmd()
+            .args(["default", "set", "--remote", "http://127.0.0.1:1"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(
         !p.cmd()
-            .env("SCENA_REMOTE", "http://127.0.0.1:1")
             .args(["submissions", "list", review])
             .output()
             .unwrap()

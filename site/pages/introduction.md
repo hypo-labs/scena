@@ -15,7 +15,7 @@ With Scena, you and your teammates can review a prototype, diagram, or proposal 
 [Install Scena](/docs/install/) and open a file from your project.
 
 ```sh
-scena open ./index.html
+scena open ./index.html --local
 ```
 
 No account required. The [quickstart](/docs/quickstart/) walks through your first edit with a sample file.

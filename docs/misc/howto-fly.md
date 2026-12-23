@@ -106,9 +106,9 @@ Enter the one-time credential at `https://reviews.example.org/auth/bootstrap`
 in your browser. Sign in as the administrator, then connect your local CLI.
 
 ```sh
-export SCENA_REMOTE=https://reviews.example.org
-scena auth login
-scena auth status
+APP_URL=https://reviews.example.org
+scena auth login --remote "$APP_URL"
+scena auth status --remote "$APP_URL"
 ```
 
 Follow the
@@ -137,19 +137,19 @@ Run these commands in the Machine's SSH session. Copy the directory path
 printed by `mktemp`.
 
 ```sh
-SCENA_REMOTE_BACKUP_DIR=$(mktemp -d)
-printf '%s\n' "$SCENA_REMOTE_BACKUP_DIR"
+REMOTE_BACKUP_DIR=$(mktemp -d)
+printf '%s\n' "$REMOTE_BACKUP_DIR"
 scena hosted backup --data-dir /mnt/scena/data \
-  --backup "$SCENA_REMOTE_BACKUP_DIR/scena.sqlite3"
+  --backup "$REMOTE_BACKUP_DIR/scena.sqlite3"
 exit
 ```
 
 On your computer, replace `/tmp/tmp.example` with that directory path.
 
 ```sh
-SCENA_REMOTE_BACKUP_DIR=/tmp/tmp.example
+REMOTE_BACKUP_DIR=/tmp/tmp.example
 fly ssh sftp get --app "$FLY_APP" \
-  "$SCENA_REMOTE_BACKUP_DIR/scena.sqlite3" "$SCENA_BACKUP_DIR/scena.sqlite3"
+  "$REMOTE_BACKUP_DIR/scena.sqlite3" "$SCENA_BACKUP_DIR/scena.sqlite3"
 chmod 0600 "$SCENA_BACKUP_DIR/scena.sqlite3"
 scena hosted restore --data-dir "$SCENA_BACKUP_DIR/restore" \
   --backup "$SCENA_BACKUP_DIR/scena.sqlite3"

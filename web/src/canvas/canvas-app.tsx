@@ -113,7 +113,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const canComment = !capture && !viewOnly && (board?.role === 'commenter' || board?.role === 'editor')
   const tour = useCanvasTour(session?.user.id)
   const localAuthor = !local || (board?.local_author ?? !!boardReviewHeaders(id).Authorization)
-  const authorNotice = `Canvas editing and comments are available. For HTML comments, run scena board open ${id} and open the private launcher.`
+  const authorNotice = `Canvas editing and comments are available. For HTML comments, run scena board open ${id} --local and open the private launcher.`
   const [deleting, setDeleting] = useState<DeleteResource>()
   const [clearDrawing, setClearDrawing] = useState(false)
   const [request, setRequest] = useState<ForwardRequest>()

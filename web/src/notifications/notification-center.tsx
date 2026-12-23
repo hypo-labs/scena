@@ -208,7 +208,7 @@ function Preferences({ notifications, review }: { notifications: Notifications, 
   if (!feed) return null
   const { scope, settings } = feed
   return <section className="notification-settings" aria-label="Notification preferences">
-    {scope === 'review' && <p className="notification-settings-note">Open Home with <code>scena home</code> to change global settings.</p>}
+    {scope === 'review' && <p className="notification-settings-note">Open Home with <code>scena home --local</code> to change global settings.</p>}
     {settingsRows.filter(row => scope !== 'hosted' || row.key !== 'system').map(row => <label key={row.key}>
       <span><strong>{row.title}</strong><small id={id + row.key}>{row.hint}</small></span>
       <input type="checkbox" role="switch" aria-label={row.title} aria-describedby={id + row.key} checked={settings[row.key]} disabled={pending || scope === 'review'}

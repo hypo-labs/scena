@@ -168,7 +168,7 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, agentRecei
         if (item.kind === 'review') onOpenReview(item.artifact, item.thread.thread)
         else onOpen(item.thread)
       }}>
-      {agentsOnly && canRead && (needsLauncher ? <p className="my-2 text-muted">Open with <code>scena board open {board.id}</code> to view your requests.</p>
+      {agentsOnly && canRead && (needsLauncher ? <p className="my-2 text-muted">Open with <code>scena board open {board.id} --local</code> to view your requests.</p>
         : error ? <p role="status" className="my-2 text-muted">Could not refresh agent requests. Retrying…</p>
           : !receipts && <p role="status" className="my-2 text-muted">Loading agent requests…</p>)}
       <UnlinkedRequests board={board.id} receipts={unlinked} />

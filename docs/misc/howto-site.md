@@ -33,7 +33,7 @@ After changing the logo or hero ribbons, run `npm --prefix site run build`, then
 The hosting guide shares its markup, styles and script with the downloadable
 HTML file. The portable version embeds the illustration, fonts and licenses.
 After editing it, test the switches and deployment choices offline. Run
-`scena open site/dist/examples/self-hosting/artifact.html` to check the review.
+`scena open site/dist/examples/self-hosting/artifact.html --local` to check the review.
 
 Keep guide headings unique within each page. Test all three artifacts after changing shared markup. Use the `tw:` prefix for Tailwind utilities. Keep typography, responsive layout rules, and motion in the page stylesheets.
 

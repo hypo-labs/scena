@@ -4,22 +4,22 @@ Publish portable HTML to a Scena server when reviewers need access while your ma
 
 ## Publish a new review
 
-Set the app URL in your shell or pass `--remote` on an individual command.
-For a [trusted-network instance](/docs/self-hosting/), publish directly.
+Use `--remote` with the app URL to publish to a
+[trusted-network instance](/docs/self-hosting/).
 
 ```sh
-export SCENA_REMOTE=http://192.168.1.20:8787
-scena publish ./proposal.html --title "Rollout proposal"
+APP_URL=http://192.168.1.20:8787
+scena publish ./proposal.html --remote "$APP_URL" --title "Rollout proposal"
 ```
 
 For an [authenticated instance](/docs/authentication/), sign in and choose an
 organization where you can publish.
 
 ```sh
-export SCENA_REMOTE=https://reviews.example.org
-scena auth login
-scena auth status
-scena org list
+APP_URL=https://reviews.example.org
+scena auth login --remote "$APP_URL"
+scena auth status --remote "$APP_URL"
+scena org list --remote "$APP_URL"
 ```
 
 Set `ORG_ID` to the ID of an organization where you have a role. With
@@ -28,23 +28,28 @@ Set it in scripts before a second organization adds your account.
 The default for invitations has no effect on publishing.
 
 ```sh
-scena publish ./proposal.html --organization "$ORG_ID"
+scena publish ./proposal.html --remote "$APP_URL" --organization "$ORG_ID"
 ```
 
 For a new team, an administrator can run
-`scena hosted first-review --create-organization Product` to create an
+`scena hosted first-review --remote "$APP_URL" --create-organization Product` to create an
 organization and publish the sample.
 
 Replace the example URLs with your instance URL. Save the printed review ID
 and open the review URL with the intended account. See [authentication](/docs/authentication/)
 for the access model.
 
+If you use the same server regularly, save it with
+`scena default set --remote "$APP_URL"`. Add `--organization "$ORG_ID"`
+to save an authenticated organization. Subsequent publish commands can use
+that saved destination without the flag.
+
 ## Publish another revision
 
-Edit the original file, set `review_id` to the saved ID, and publish to that review.
+Edit the original file, set `review_id` to the saved ID and `APP_URL` to the original server. Publish to that review.
 
 ```sh
-scena publish ./proposal.html --review "$review_id"
+scena publish ./proposal.html --remote "$APP_URL" --review "$review_id"
 ```
 
 The URL and threads stay with the same review. Open browser tabs refresh when the server signals the new revision. Publishing an HTML file creates or updates a hosted review independently of any local threads on that file.
@@ -52,11 +57,11 @@ The URL and threads stay with the same review. Open browser tabs refresh when th
 ## List and export
 
 ```sh
-scena list
-scena export "$review_id" -o ./exported.html
+scena list --remote "$APP_URL"
+scena export "$review_id" --remote "$APP_URL" -o ./exported.html
 ```
 
-The export contains the current portable HTML. The hosted instance retains the conversation. Set `thread_ref` to a browser reference, then run `scena threads show "$thread_ref" --json` with the same remote URL to read the feedback.
+The export contains the current portable HTML. The hosted instance retains the conversation. Set `thread_ref` to a browser reference, then run `scena threads show "$thread_ref" --remote "$APP_URL" --json` to read the feedback.
 
 ## Transfer a local review with its history
 

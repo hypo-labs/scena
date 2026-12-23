@@ -161,12 +161,12 @@ with your app URL and choose or create an organization.
 Sign in from your CLI and publish a sample.
 
 ```sh
-export SCENA_REMOTE=https://reviews.example.org
-scena auth login
-scena hosted first-review --create-organization Product
+APP_URL=https://reviews.example.org
+scena auth login --remote "$APP_URL"
+scena hosted first-review --create-organization Product --remote "$APP_URL"
 ```
 
-For an existing organization, use `scena org list` and pass
+For an existing organization, use `scena org list --remote "$APP_URL"` and pass
 `--organization ID` instead. The sample contains no local project files.
 Open the review and invite someone to comment through **Manage access**.
 

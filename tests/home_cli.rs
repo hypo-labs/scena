@@ -22,7 +22,7 @@ impl Profile {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_scena"));
         cmd.env("SCENA_PROFILE", self.path())
             .env("SCENA_NO_BROWSER", "1")
-            .env_remove("SCENA_REMOTE")
+            .env("SCENA_CONFIG", self.0.path().join("config.toml"))
             .env_remove("SCENA_BOARD_LINK");
         cmd
     }
@@ -175,27 +175,29 @@ fn new_creates_a_local_canvas_and_returns_the_author_launcher() {
 fn remote_configuration_requires_an_explicit_local_choice() {
     let profile = Profile(tempfile::tempdir().unwrap());
     let remote_url = "http://127.0.0.1:1";
-    for (variable, args) in [
-        ("SCENA_REMOTE", vec![]),
-        ("SCENA_REMOTE", vec!["home", "--json"]),
-        ("SCENA_BOARD_LINK", vec!["new", "--json"]),
-    ] {
-        let output = profile
-            .command()
-            .env(variable, remote_url)
-            .args(args)
-            .output()
-            .unwrap();
+    success(profile.run(&["default", "set", "--remote", remote_url]));
+    for args in [&[][..], &["home", "--json"], &["new", "--json"]] {
+        let output = profile.run(args);
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("--local"));
         assert!(!profile.path().exists());
     }
+    success(profile.run(&["default", "clear"]));
+    let output = profile
+        .command()
+        .env("SCENA_BOARD_LINK", remote_url)
+        .args(["new", "--json"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--local"));
+    assert!(!profile.path().exists());
+    success(profile.run(&["default", "set", "--remote", remote_url]));
     let explicit = profile.run(&["new", "--remote", remote_url, "--local", "--json"]);
     assert!(!explicit.status.success());
     assert!(!profile.path().exists());
     let local = profile
         .command()
-        .env("SCENA_REMOTE", remote_url)
         .args(["new", "--local", "--no-browser", "--json"])
         .output()
         .unwrap();

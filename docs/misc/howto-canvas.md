@@ -23,11 +23,13 @@ and look for the **Canvas** label.
 You can also start from a terminal.
 
 ```sh
-scena new "Checkout flow"
+scena new "Checkout flow" --local
 ```
 
 Omit the name to let Scena pick an available **Untitled canvas** title.
-Use `scena board open BOARD_ID` to return to a specific canvas.
+Use `scena board open BOARD_ID` to return to a specific canvas. Pass `--local`
+for a local canvas, or `--remote URL` for a hosted canvas. If you have saved
+a server, board commands use it unless you select another destination.
 
 ## Delete artifacts and canvases
 
@@ -49,7 +51,7 @@ Scena also removes marks and connections attached to deleted placements.
 To remove a card from one canvas, select it and use **Delete selection**. You can
 undo that edit. Deleting an artifact or canvas through its menu is permanent.
 On an authenticated server, you need management access to the item itself.
-For local work, open Home with `scena home` to manage the whole catalog.
+For local work, open Home with `scena home --local` to manage the whole catalog.
 The private launcher for one canvas lets you rename or delete that canvas.
 Local peer links and guest review links cannot delete artifacts or canvases.
 
@@ -91,20 +93,20 @@ You can still use regular JavaScript and controls inside each artifact. The pres
 The CLI calls a canvas a board. Run `scena board --help` to check that your build supports Canvas. This example uses `jq` and a local `index.html`. From the Scena checkout, you can use `tests/fixtures/proposal.html` as the file instead.
 
 ```sh
-unset SCENA_REMOTE SCENA_BOARD_LINK
+unset SCENA_BOARD_LINK
 file=./index.html
-board=$(scena board create 'Compare layouts' | jq -r .id)
-first=$(scena board add "$board" "$file" --x 0 --y 0 | jq -r .object_id)
-second=$(scena board add "$board" "$file" --x 800 --y 0 --width 375 | jq -r .object_id)
-scena board connect "$board" "$first" "$second"
-scena board note "$board" 'Check the narrow layout' --x 800 --y 520
-scena board open "$board"
+board=$(scena board create 'Compare layouts' --local | jq -r .id)
+first=$(scena board add "$board" "$file" --x 0 --y 0 --local | jq -r .object_id)
+second=$(scena board add "$board" "$file" --x 800 --y 0 --width 375 --local | jq -r .object_id)
+scena board connect "$board" "$first" "$second" --local
+scena board note "$board" 'Check the narrow layout' --x 800 --y 520 --local
+scena board open "$board" --local
 ```
 
-You should see the file at 640 and 375 pixels wide, with a note below the narrow preview. Save a change to the file and check both previews. Run `scena open "$file"` to work in the individual review.
+You should see the file at 640 and 375 pixels wide, with a note below the narrow preview. Save a change to the file and check both previews. Run `scena open "$file" --local` to work in the individual review.
 
-Use `scena board list` to recover an ID. For local HTML comments and agent requests,
-use `scena board open "$board"`. With `--no-browser`, open the private `browser_url`
+Use `scena board list --local` to recover an ID. For local HTML comments and agent requests,
+use `scena board open "$board" --local`. With `--no-browser`, open the private `browser_url`
 on the same machine. Both `board create` and `board open` return it as the
 `launcher_url`. The plain `board_url` lets you arrange objects and discuss the
 canvas. It carries no HTML author credential. `board_url_access` describes the
@@ -131,11 +133,11 @@ You can place the same canvas on several boards. Removing a card leaves the orig
 To try this with the two previews from the CLI example above, run the following commands in the same shell.
 
 ```sh
-overview=$(scena board create 'Screen overview' | jq -r .id)
-scena board cover "$board" "$second"
-scena board nest "$overview" "$board" --x 0 --y 0
-scena board open "$overview"
-scena board cover "$board" --reset
+overview=$(scena board create 'Screen overview' --local | jq -r .id)
+scena board cover "$board" "$second" --local
+scena board nest "$overview" "$board" --x 0 --y 0 --local
+scena board open "$overview" --local
+scena board cover "$board" --reset --local
 ```
 
 Grant access to each nested canvas separately. Sharing a canvas grants access to its direct HTML artifacts. A scoped Tailnet link and a CLI capture show a placeholder for a nested canvas. To move the boards to another server, publish them separately before linking them there. The CLI stops before uploading a board that contains links to other canvases.
@@ -184,7 +186,7 @@ Create frames and choose **Add slide** to make a frame sequence. Open the slide 
 
 Start a frame presentation to navigate slides and reveals. Pair a phone remote using the displayed QR code, or sync authorized participants during a live session. Use the laser pointer to highlight an area temporarily. The slide list also supports PDF and PowerPoint exports. Live HTML requires a tab capture before it can appear in an exported slide. Web embeds export as provider cards.
 
-Publish a presentation to create a separate read-only link. The published copy contains the pixels of the ordered slides and reveal steps. It excludes skipped slides, templates, private notes, conversations and nested boards. Choose whether to offer PDF or PowerPoint downloads. Publishing live HTML requires management access to each included artifact and an explicit capture of the current tab. The local author needs to open the canvas through its private launcher to publish or revoke a link. The link expires after 30 days. A published deck supports up to 128 slides and reveal steps in total, with a 32 MB limit. For a remote viewer of a local canvas, first run `scena board share "$board" --tailnet --role viewer`, then publish the presentation. Reopen the listener and publish again after a service restart. A hosted server uses its reachable listener. An authenticated server enforces board permissions separately from the slide link. Trusted hosting grants its network the usual board access. Publishing again replaces the previous link. Revoke the published presentation from the presentation controls or Canvas options.
+Publish a presentation to create a separate read-only link. The published copy contains the pixels of the ordered slides and reveal steps. It excludes skipped slides, templates, private notes, conversations and nested boards. Choose whether to offer PDF or PowerPoint downloads. Publishing live HTML requires management access to each included artifact and an explicit capture of the current tab. The local author needs to open the canvas through its private launcher to publish or revoke a link. The link expires after 30 days. A published deck supports up to 128 slides and reveal steps in total, with a 32 MB limit. For a remote viewer of a local canvas, first run `scena board share "$board" --local --tailnet --role viewer`, then publish the presentation. Reopen the listener and publish again after a service restart. A hosted server uses its reachable listener. An authenticated server enforces board permissions separately from the slide link. Trusted hosting grants its network the usual board access. Publishing again replaces the previous link. Revoke the published presentation from the presentation controls or Canvas options.
 
 Connected HTML presentations remain available through the prototype player.
 
@@ -223,7 +225,9 @@ A pin on empty space belongs to the canvas. To send an HTML comment to an agent,
 
 ## Give an agent visual context
 
-A drawing is a vector object. A screenshot shows what it means in the layout. Inspect both.
+A drawing is a vector object. A screenshot shows what it means in the layout. Inspect both. Use `--local` for a local canvas or `--remote URL` for its server
+on the commands below and on subsequent board and thread commands. A scoped
+Tailnet board uses `SCENA_BOARD_LINK`.
 
 ```sh
 scena board read "$board"
@@ -280,7 +284,7 @@ that session while responding to dispatched work. `scena board watch "$board"
 separately.
 
 For an author who wants to draw or arrange objects on another Tailnet device,
-run `scena board share "$board" --tailnet --role editor`. Use `commenter` for
+run `scena board share "$board" --local --tailnet --role editor`. Use `commenter` for
 guest feedback and `viewer` for reading (the CLI default). The command returns
 `browser_url` (also `url`), `ip_url` and `browser_access` with the role and
 capabilities. Open the full link with its fragment. If DNS fails, open `ip_url`.
@@ -370,15 +374,16 @@ Run the dispatcher on the machine where Codex runs. Pass the exact Codex
 thread UUID to deliver requests from a local board.
 
 ```sh
-scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background
+scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --local
 ```
 
 For a hosted board, sign in to the instance from that same machine. Use the
-same Scena profile for sign-in, dispatch, and the request commands.
+same Scena profile for sign-in, dispatch, and the request commands. Set
+`APP_URL` to the server app URL.
 
 ```sh
-scena auth login --remote "$SCENA_REMOTE"
-scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --remote "$SCENA_REMOTE"
+scena auth login --remote "$APP_URL"
+scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --remote "$APP_URL"
 ```
 
 Use the returned `agent_session` for presence updates. Keep the Codex thread UUID
