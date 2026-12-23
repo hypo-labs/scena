@@ -61,6 +61,15 @@ export function NotificationCenter({ notifications, review, onThread, container 
   }, [!!feed])
   useEffect(() => {
     if (!expanded) return
+    // A completed action can disable its focused button and move focus to body.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (view === 'settings') setView('feed')
+      else close()
+    }
+    document.addEventListener('keydown', escape, true)
     const outside = (event: PointerEvent) => {
       if (!(event.target instanceof Node) || trigger.current?.contains(event.target) || panel.current?.contains(event.target)) return
       setView(undefined)
@@ -70,11 +79,12 @@ export function NotificationCenter({ notifications, review, onThread, container 
     window.addEventListener('blur', blur)
     window.addEventListener('resize', positionPanel)
     return () => {
+      document.removeEventListener('keydown', escape, true)
       document.removeEventListener('pointerdown', outside)
       window.removeEventListener('blur', blur)
       window.removeEventListener('resize', positionPanel)
     }
-  }, [expanded])
+  }, [expanded, view])
   if (!feed) return null
 
   async function visit(group: NotificationGroup) {
@@ -97,13 +107,7 @@ export function NotificationCenter({ notifications, review, onThread, container 
       {count > 0 && <span aria-hidden="true" className="notification-count">{count}</span>}
     </ReviewButton>
     {expanded && createPortal(<aside id={id} ref={panel} data-ui data-review-occluder role="dialog" aria-labelledby={id + '-heading'}
-      className="notification-center" style={{ ...position, maxHeight: `calc(100dvh - ${position.top + 8}px - env(safe-area-inset-bottom))` }} onKeyDown={event => {
-        if (event.key !== 'Escape') return
-        event.preventDefault()
-        event.stopPropagation()
-        if (view === 'settings') setView('feed')
-        else close()
-      }}>
+      className="notification-center" style={{ ...position, maxHeight: `calc(100dvh - ${position.top + 8}px - env(safe-area-inset-bottom))` }}>
       <header className="notification-header">
         {view === 'settings' && <ReviewButton className={iconClass} aria-label="Back to notifications" onClick={() => setView('feed')}>
           <ArrowLeft {...iconProps} />
