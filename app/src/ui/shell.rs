@@ -132,6 +132,17 @@ enum Stage {
     Link(Url),
 }
 
+/// How much a page is zoomed for the size of text the person chose. A canvas is not: it has
+/// its own zoom, and Scena fits the words of a shape for a page that is not zoomed.
+fn zoom_of(stage: &Stage, text_size: f32) -> f32 {
+    let canvas = match stage {
+        Stage::Subject(subject) => subject.kind == Kind::Canvas,
+        Stage::Link(url) => subject_of(url).is_some_and(|subject| subject.kind == Kind::Canvas),
+        Stage::Home => false,
+    };
+    if canvas { 1. } else { text_size }
+}
+
 struct Loaded {
     stage: Stage,
     page: Page,
@@ -515,7 +526,7 @@ impl Shell {
                 return;
             }
         };
-        page.zoom(self.settings.read(cx).text_size);
+        page.zoom(zoom_of(&stage, self.settings.read(cx).text_size));
         // These work whatever the page does with the keys. The rest are the page's first.
         page.view.reserve_action::<Zen>();
         page.view.reserve_action::<ToggleChat>();
@@ -851,7 +862,7 @@ impl Shell {
         let (m, size) = (margin(cx), self.settings.read(cx).text_size);
         for loaded in &self.pages {
             loaded.page.wear(m.dark, m.paper, cx);
-            loaded.page.zoom(size);
+            loaded.page.zoom(zoom_of(&loaded.stage, size));
         }
     }
 
@@ -1389,9 +1400,13 @@ impl Render for Shell {
         let curtain = self.motion.at("curtain", one(waits), window).clamp(0., 1.);
         let alone = !beside;
         // As the page counts: its own points grow with the text.
+        let zoom = self
+            .middle
+            .as_ref()
+            .map_or(1., |middle| zoom_of(&middle.stage, settings.text_size));
         let page = [
-            page_width / settings.text_size,
-            (f32::from(window.viewport_size().height) - page_top) / settings.text_size,
+            page_width / zoom,
+            (f32::from(window.viewport_size().height) - page_top) / zoom,
         ];
         self.talks.update(cx, |talks, _| talks.page = page);
         let about = self.subject().map(|subject| {
@@ -1640,5 +1655,27 @@ impl Render for Shell {
                         ),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_canvas_is_never_zoomed_with_the_text() {
+        let subject = |kind| Subject {
+            place: Place::Local,
+            kind,
+            id: uuid::Uuid::from_u128(1),
+        };
+        let link =
+            |path: &str| Stage::Link(Url::parse(&format!("https://s.example/{path}")).unwrap());
+        assert_eq!(zoom_of(&Stage::Subject(subject(Kind::Canvas)), 1.5), 1.);
+        assert_eq!(zoom_of(&Stage::Subject(subject(Kind::Artifact)), 1.5), 1.5);
+        assert_eq!(zoom_of(&Stage::Home, 1.5), 1.5);
+        let id = uuid::Uuid::from_u128(1);
+        assert_eq!(zoom_of(&link(&format!("boards/{id}")), 1.5), 1.);
+        assert_eq!(zoom_of(&link(&format!("reviews/{id}")), 1.5), 1.5);
     }
 }
