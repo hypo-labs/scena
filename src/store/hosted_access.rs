@@ -975,6 +975,7 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
         ", o.id AS organization_id, o.name AS organization_name,
          creator.display_name AS owner_name,
          CASE WHEN creator.id=$1 THEN 1 ELSE 0 END AS created_by_me",
+        "AND $2!='automation' AND board_id IN (SELECT board_id FROM board_account_grants WHERE user_id=$1)",
         "JOIN artifact_access a USING(review) JOIN hosted_organizations o ON o.id=a.org_id
          LEFT JOIN hosted_users creator ON creator.id=(
              SELECT actor FROM access_audit
