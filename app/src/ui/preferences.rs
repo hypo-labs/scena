@@ -610,10 +610,31 @@ impl Preferences {
                 )
                 .into_any_element(),
         );
+        let publishing = vec![
+            line(
+                "Publish without asking",
+                Some(
+                    "A file the agent places on a canvas of an instance is uploaded there at \
+                     once. Off, each one waits for you in the conversation.",
+                ),
+                m,
+            )
+            .child(
+                Switch::new("publish-freely")
+                    .checked(settings.publish_freely)
+                    .accessibility_label("Publish without asking")
+                    .on_change(cx.listener(|this, on: &bool, _, cx| {
+                        this.change(cx, |settings| settings.publish_freely = *on);
+                    })),
+            )
+            .into_any_element(),
+        ];
         page()
             .child(group(answers, m))
             .child(part("Comments from Scena", m))
             .child(group(comments, m))
+            .child(part("Files on other Scenas", m))
+            .child(group(publishing, m))
             .child(part("Folders the agent can edit", m))
             .child(group(places, m))
             .into_any_element()

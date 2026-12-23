@@ -676,9 +676,10 @@ impl Talks {
             words: words.clone(),
             cli,
             asked: Asked {
-                publish: subject
-                    .as_ref()
-                    .is_some_and(|canvas| settings.publishes.contains(canvas)),
+                publish: settings.publish_freely
+                    || subject
+                        .as_ref()
+                        .is_some_and(|canvas| settings.publishes.contains(canvas)),
                 subject,
                 place: self.library.read(cx).place.clone(),
                 selected: match front {

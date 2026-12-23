@@ -73,6 +73,9 @@ pub struct Settings {
     pub echoes: Vec<Echoing>,
     /// Canvases of instances the agent may publish files to without asking each time.
     pub publishes: Vec<Subject>,
+    /// The agent publishes files to any canvas of an instance without asking, as it would
+    /// from a terminal.
+    pub publish_freely: bool,
     pub place: Place,
     pub sidebar: bool,
     pub sidebar_width: f32,
@@ -98,6 +101,7 @@ impl Default for Settings {
             shared: vec![],
             echoes: vec![],
             publishes: vec![],
+            publish_freely: false,
             place: Place::Local,
             sidebar: true,
             sidebar_width: 248.,
