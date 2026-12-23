@@ -1,22 +1,21 @@
-//! Saved destinations apply only to new reviews created with `scena start`.
+//! Per-user destination shared by client commands.
 use crate::{config, tailnet};
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
 use serde_json::json;
+use std::io::{self, IsTerminal};
 use toml_edit::{DocumentMut, Item, Table, value};
 use uuid::Uuid;
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Print the saved destination, ignoring environment overrides.
+    /// Print the saved destination.
     Show {
         #[arg(long)]
         json: bool,
     },
     /// Save --local, --tailscale or --remote URL. This never shares a review.
     Set {
-        #[arg(long)]
-        local: bool,
         #[arg(long)]
         tailscale: bool,
         /// Organization UUID for an authenticated HTTPS server.
@@ -34,6 +33,104 @@ pub enum Destination {
         origin: String,
         organization: Option<Uuid>,
     },
+}
+
+pub struct RemoteDestination {
+    pub origin: String,
+    pub organization: Option<Uuid>,
+    explicit: bool,
+}
+
+pub fn remote(remote: Option<String>, local: bool) -> Result<Option<RemoteDestination>> {
+    if let Some(origin) = remote {
+        return Ok(Some(RemoteDestination {
+            origin,
+            organization: None,
+            explicit: true,
+        }));
+    }
+    if local {
+        return Ok(None);
+    }
+    Ok(match load()? {
+        Some(Destination::Remote {
+            origin,
+            organization,
+        }) => Some(RemoteDestination {
+            origin,
+            organization,
+            explicit: false,
+        }),
+        _ => None,
+    })
+}
+
+pub fn require_remote(
+    remote_arg: Option<String>,
+    local: bool,
+    prompt: bool,
+) -> Result<RemoteDestination> {
+    ensure!(!local, "this command requires a remote instance");
+    if let Some(remote) = remote(remote_arg, false)? {
+        return Ok(remote);
+    }
+    if prompt && interactive() {
+        let origin = crate::hosted_setup::wizard::text(
+            "App URL",
+            "Enter the hosted Scena app address.",
+            "https://",
+        )?
+        .context("no remote instance selected")?;
+        let origin = validate_origin(&origin)?.origin().ascii_serialization();
+        return Ok(RemoteDestination {
+            origin,
+            organization: None,
+            explicit: true,
+        });
+    }
+    anyhow::bail!("missing --remote <URL>; set a default with scena default set --remote <URL>")
+}
+
+pub fn interactive() -> bool {
+    io::stdin().is_terminal() && io::stderr().is_terminal() && io::stdout().is_terminal()
+}
+
+impl RemoteDestination {
+    pub fn connect(&self, profile: &std::path::Path) -> Result<crate::remote::Remote> {
+        crate::remote::Remote::for_profile(&self.origin, profile)
+    }
+
+    pub fn require_upload_confirmation(&self, prompt: bool) -> Result<()> {
+        ensure!(
+            self.explicit || (prompt && interactive()),
+            "confirm publication with --remote URL or choose --local"
+        );
+        Ok(())
+    }
+
+    pub fn confirm_upload(&self, prompt: bool, organization: Option<Uuid>) -> Result<()> {
+        self.require_upload_confirmation(prompt)?;
+        if self.explicit {
+            return Ok(());
+        }
+        let organization = organization.map(|id| id.to_string());
+        let mut details = vec![self.origin.as_str()];
+        if let Some(id) = &organization {
+            details.extend(["Organization", id.as_str()]);
+        }
+        ensure!(
+            crate::hosted_setup::wizard::choose_with_details(
+                "Publish to this server?",
+                &details,
+                &[
+                    ("Cancel", "Leave the server unchanged."),
+                    ("Publish", "Send the HTML to the server and store it there."),
+                ],
+            )? == Some(1),
+            "publication cancelled"
+        );
+        Ok(())
+    }
 }
 
 pub fn validate_origin(raw: &str) -> Result<url::Url> {
@@ -154,10 +251,10 @@ fn save(destination: Option<&Destination>) -> Result<()> {
 }
 
 impl Command {
-    pub fn run(self, remote: Option<String>) -> Result<()> {
+    pub fn run(self, remote: Option<String>, local: bool) -> Result<()> {
         ensure!(
-            remote.is_none() || matches!(self, Self::Set { .. }),
-            "--remote only applies to default set"
+            (remote.is_none() && !local) || matches!(self, Self::Set { .. }),
+            "--local and --remote only apply to default set"
         );
         let (destination, json_output) = match self {
             Self::Show { json } => (load()?, json),
@@ -166,7 +263,6 @@ impl Command {
                 (None, false)
             }
             Self::Set {
-                local,
                 tailscale,
                 organization,
             } => {

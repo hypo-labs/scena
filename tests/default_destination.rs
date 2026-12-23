@@ -11,9 +11,9 @@ fn cli(dir: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_scena"));
     cmd.env("SCENA_CONFIG", dir.join("config.toml"))
         .env("SCENA_PROFILE", dir.join("profile"))
-        .env_remove("SCENA_REMOTE")
         .env_remove("SCENA_AUTOMATION_TOKEN_FILE")
-        .env_remove("SCENA_BOARD_LINK");
+        .env_remove("SCENA_BOARD_LINK")
+        .env("SCENA_NO_BROWSER", "1");
     cmd
 }
 
@@ -33,8 +33,7 @@ fn show(dir: &Path) -> Value {
     let output = success(
         cli(dir)
             .args(["default", "show", "--json"])
-            .env("SCENA_PROFILE", dir.join("other"))
-            .env("SCENA_REMOTE", "https://unrelated.example"),
+            .env("SCENA_PROFILE", dir.join("other")),
     );
     serde_json::from_slice(&output.stdout).unwrap()
 }
@@ -138,19 +137,9 @@ fn start_honors_precedence_and_never_publishes_from_a_saved_destination_alone() 
                 .contains("conflicts")
             );
         }
-        let invalid = "http://public.example";
         assert!(
-            fails(
-                cli(dir)
-                    .args(["start", "--json"])
-                    .env("SCENA_REMOTE", invalid)
-            )
-            .contains("private HTTP")
-        );
-        success(
-            cli(dir)
-                .args(["start", "--json", "--local"])
-                .env("SCENA_REMOTE", invalid),
+            fails(cli(dir).args(["start", "--json", "--remote", "http://public.example"]))
+                .contains("private HTTP")
         );
         success(cli(dir).args(["default", "set", "--remote", &origin]));
         for args in [
@@ -160,8 +149,13 @@ fn start_honors_precedence_and_never_publishes_from_a_saved_destination_alone() 
         ] {
             assert!(fails(cli(dir).args(args)).contains("confirm publication"));
         }
-        assert!(fails(cli(dir).args(["list", "--json"])).contains("missing --remote"));
-        let reopened = success(cli(dir).args(["open", "--review", id, "--json", "--no-browser"]));
+        let artifact = dir.join("artifact.html");
+        fs::write(&artifact, "<h1>Example</h1>").unwrap();
+        assert!(
+            fails(cli(dir).args(["open", "--json"]).arg(&artifact)).contains("confirm publication")
+        );
+        let reopened =
+            success(cli(dir).args(["--local", "open", "--review", id, "--json", "--no-browser"]));
         let reopened: Value = serde_json::from_slice(&reopened.stdout).unwrap();
         assert_eq!(reopened["review_id"], id);
         success(cli(dir).args(["start", "--local", "--json"]));
@@ -194,4 +188,140 @@ fn setting_a_default_uses_the_same_lock_as_notification_changes() {
     assert!(child.wait().unwrap().success());
     assert_eq!(show(dir), json!({"destination":"local"}));
     assert!(fs::read_to_string(path).unwrap().contains("system = true"));
+}
+
+#[test]
+fn normal_commands_share_the_saved_hosted_destination() {
+    use std::{
+        net::TcpStream,
+        process::{Child, Stdio},
+        thread,
+        time::Duration,
+    };
+
+    struct Server(Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let data = dir.join("hosted");
+    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = socket.local_addr().unwrap();
+    let origin = format!("http://{address}");
+    let preview = TcpListener::bind("127.0.0.1:0").unwrap();
+    let preview_origin = format!("http://{}", preview.local_addr().unwrap());
+    drop(socket);
+    let mut server = Server(
+        cli(dir)
+            .args([
+                "serve",
+                "--listen",
+                &address.to_string(),
+                "--public-url",
+                &origin,
+                "--preview-origin",
+                &preview_origin,
+                "--data-dir",
+            ])
+            .arg(&data)
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    for _ in 0..100 {
+        if TcpStream::connect(address).is_ok() {
+            break;
+        }
+        assert!(server.0.try_wait().unwrap().is_none());
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(TcpStream::connect(address).is_ok());
+
+    let artifact = dir.join("artifact.html");
+    fs::write(
+        &artifact,
+        "<!doctype html><title>Example</title><h1>Example</h1>",
+    )
+    .unwrap();
+    let value =
+        |cmd: &mut Command| -> Value { serde_json::from_slice(&success(cmd).stdout).unwrap() };
+    success(cli(dir).args(["default", "set", "--remote", &origin]));
+    let test = || {
+        let published = value(cli(dir).args(["publish", "--json"]).arg(&artifact));
+        let id = published["review_id"].as_str().unwrap();
+        assert_eq!(published["review_url"], format!("{origin}/reviews/{id}"));
+        let reopened = value(cli(dir).args(["open", "--review", id, "--json", "--no-browser"]));
+        assert_eq!(reopened["review_url"], published["review_url"]);
+        let listed = value(cli(dir).args(["list", "--json"]));
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+
+        let board = value(cli(dir).args(["board", "create", "Hosted board"]));
+        let board_id = board["id"].as_str().unwrap();
+        assert_eq!(board["board_url"], format!("{origin}/boards/{board_id}"));
+        let boards = value(cli(dir).args(["board", "list"]));
+        assert_eq!(boards.as_array().unwrap().len(), 1);
+        assert!(
+            fails(
+                cli(dir)
+                    .args(["board", "add", board_id, "--x", "0", "--y", "0"])
+                    .arg(&artifact)
+            )
+            .contains("confirm publication")
+        );
+        assert_eq!(
+            value(cli(dir).args(["list", "--json"]))
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        let added = value(cli(dir).args(["board", "add", board_id, id, "--x", "0", "--y", "0"]));
+        assert_eq!(added["board"]["objects"][0]["review"], id);
+
+        let local = value(cli(dir).args(["--local", "board", "create", "Local board"]));
+        let local_id = local["id"].as_str().unwrap();
+        assert!(local["launcher_url"].is_string());
+        let boards = value(cli(dir).args(["board", "list", "--local"]));
+        assert_eq!(boards.as_array().unwrap().len(), 1);
+        let copied = value(cli(dir).args(["board", "publish", local_id]));
+        assert!(copied["board_url"].as_str().unwrap().starts_with(&origin));
+
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let different = format!("http://{}", closed.local_addr().unwrap());
+        success(cli(dir).args(["default", "set", "--remote", &different]));
+        let explicit = value(
+            cli(dir)
+                .args(["--remote", &origin, "open", "--json", "--no-browser"])
+                .arg(&artifact),
+        );
+        assert!(
+            explicit["review_url"]
+                .as_str()
+                .unwrap()
+                .starts_with(&origin)
+        );
+        assert_eq!(
+            show(dir),
+            json!({"destination": "remote", "remote": different})
+        );
+        assert!(
+            fails(
+                cli(dir)
+                    .args(["board", "add", board_id, "--x", "0", "--y", "0"])
+                    .arg(&artifact)
+            )
+            .contains("confirm publication")
+        );
+        success(cli(dir).args(["default", "clear"]));
+        assert!(fails(cli(dir).args(["list", "--json"])).contains("missing --remote"));
+    };
+    let result = std::panic::catch_unwind(test);
+    cli(dir).arg("stop").output().unwrap();
+    result.unwrap();
 }

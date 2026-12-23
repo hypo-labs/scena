@@ -3,8 +3,7 @@ use std::{fs, net::TcpListener, process::Command};
 
 fn cli() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_scena"));
-    cmd.env_remove("SCENA_REMOTE")
-        .env_remove("SCENA_AUTOMATION_TOKEN_FILE");
+    cmd.env_remove("SCENA_AUTOMATION_TOKEN_FILE");
     cmd
 }
 

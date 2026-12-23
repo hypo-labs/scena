@@ -146,8 +146,8 @@ pub(super) fn prepare(args: Setup, ip: Ipv4Addr) -> Result<Bundle> {
     }
     next_steps.extend([
         format!("Open {app_url}/healthz from a trusted client. Allow both ports only on the trusted network."),
-        format!("export SCENA_REMOTE={app_url}"),
-        "scena start --headless --remote $SCENA_REMOTE".into(),
+        format!("scena default set --remote {app_url}"),
+        format!("scena start --headless --remote {app_url}"),
     ]);
     Ok(Bundle {
         files: Files::Private(compose),

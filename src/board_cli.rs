@@ -631,38 +631,56 @@ fn print_json(value: &Value) -> Result<()> {
 }
 
 impl BoardCommand {
-    pub(crate) async fn run(self, profile: &Path, remote_arg: Option<String>) -> Result<()> {
-        let link = std::env::var(peer::ENV);
-        let client = match link {
-            Ok(link) => {
-                ensure!(
-                    remote_arg.is_none()
-                        && std::env::var("SCENA_REMOTE")
-                            .ok()
-                            .is_none_or(|value| value.trim().is_empty()),
-                    "use SCENA_BOARD_LINK without --remote or SCENA_REMOTE"
-                );
-                ensure!(
-                    !matches!(self, Self::Publish { .. }),
-                    "publishing requires a local board"
-                );
-                Client::Peer(peer::Peer::connect(&link).await?)
-            }
-            Err(std::env::VarError::NotPresent) => {
-                let remote = crate::resolve_remote(remote_arg, profile)?;
-                if let Self::Publish {
-                    board,
-                    organization,
-                } = self
-                {
-                    let remote = remote.context("missing --remote <URL> (or set SCENA_REMOTE)")?;
-                    return print_json(&publish(profile, remote, board, organization).await?);
+    pub(crate) async fn run(
+        self,
+        profile: &Path,
+        remote_arg: Option<String>,
+        local: bool,
+    ) -> Result<()> {
+        let link = if local || remote_arg.is_some() {
+            None
+        } else {
+            match std::env::var(peer::ENV) {
+                Ok(link) => Some(link),
+                Err(std::env::VarError::NotPresent) => None,
+                Err(std::env::VarError::NotUnicode(_)) => {
+                    anyhow::bail!("SCENA_BOARD_LINK must contain a Scena Tailnet board URL")
                 }
-                Client::new(profile, remote).await?
             }
-            Err(std::env::VarError::NotUnicode(_)) => {
-                anyhow::bail!("SCENA_BOARD_LINK must contain a Scena Tailnet board URL")
+        };
+        let mut saved_organization = None;
+        let mut target = None;
+        let client = if let Some(link) = link {
+            ensure!(
+                !matches!(self, Self::Publish { .. }),
+                "publishing requires a local board and a remote destination"
+            );
+            Client::Peer(peer::Peer::connect(&link).await?)
+        } else if let Self::Publish {
+            board,
+            organization,
+        } = self
+        {
+            let target = crate::destination::require_remote(remote_arg, local, true)?;
+            let organization = organization.or(target.organization);
+            return print_json(
+                &publish(profile, target.connect(profile)?, board, organization).await?,
+            );
+        } else {
+            if matches!(self, Self::Share { .. }) {
+                ensure!(
+                    remote_arg.is_none(),
+                    "Tailnet board sharing requires a local board; omit --remote"
+                );
+            } else {
+                target = crate::destination::remote(remote_arg, local)?;
+                saved_organization = target.as_ref().and_then(|t| t.organization);
             }
+            Client::new(
+                profile,
+                target.as_ref().map(|t| t.connect(profile)).transpose()?,
+            )
+            .await?
         };
         let output = match self {
             Self::Publish { .. } => unreachable!(),
@@ -713,7 +731,14 @@ impl BoardCommand {
             Self::Create {
                 title,
                 organization,
-            } => client.create(profile, Some(&title), organization).await?.0,
+            } => {
+                let organization = organization.or(saved_organization);
+                ensure!(
+                    organization.is_none() || matches!(client, Client::Hosted(_)),
+                    "--organization requires a remote instance"
+                );
+                client.create(profile, Some(&title), organization).await?.0
+            }
             Self::List => match &client {
                 Client::Peer(peer) => {
                     let board = client.read(peer.board).await?;
@@ -795,12 +820,28 @@ impl BoardCommand {
                 height,
                 change,
             } => {
+                let upload = target.as_ref().filter(|_| {
+                    artifact
+                        .to_str()
+                        .and_then(|value| Uuid::parse_str(value).ok())
+                        .is_none()
+                });
+                if let Some(target) = upload {
+                    target.require_upload_confirmation(true)?;
+                }
                 let snapshot = client.read(board).await?;
                 let version = expected_version(&snapshot, &change)?;
                 ensure!(
                     snapshot["role"] == "editor",
                     "adding an artifact requires editor access"
                 );
+                if let Some(target) = upload {
+                    let organization = snapshot["organization_id"]
+                        .as_str()
+                        .map(Uuid::parse_str)
+                        .transpose()?;
+                    target.confirm_upload(true, organization)?;
+                }
                 let review = client.review_id(&artifact, &snapshot).await?;
                 let mut item = new_object("artifact", position.x, position.y, width, height);
                 item["review"] = json!(review);

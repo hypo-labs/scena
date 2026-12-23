@@ -22,14 +22,11 @@ use uuid::Uuid;
 pub struct Start {
     /// HTML file or folder. Omit to try the built-in sample.
     path: Option<PathBuf>,
-    /// Open on this computer only.
-    #[arg(long, conflicts_with_all=["ip", "tailscale", "remote"])]
-    local: bool,
     /// Share this review on one trusted LAN or VPN interface.
-    #[arg(long, conflicts_with_all=["tailscale", "remote"])]
+    #[arg(long, conflicts_with_all=["tailscale", "remote", "local"])]
     ip: Option<Ipv4Addr>,
     /// Share this review on the current Tailscale node.
-    #[arg(long, conflicts_with = "remote")]
+    #[arg(long, conflicts_with_all=["remote", "local"])]
     tailscale: bool,
     /// Include a private author link for commenting on another device.
     #[arg(long)]
@@ -64,6 +61,7 @@ impl Start {
     pub async fn prepare(
         mut self,
         mut remote: Option<String>,
+        mut local: bool,
         profile: &Path,
     ) -> Result<Option<Next>> {
         let interactive =
@@ -71,21 +69,20 @@ impl Start {
         let sharing = self.ip.is_some() || self.tailscale;
         // A global --remote before the subcommand bypasses clap's local conflicts.
         ensure!(
-            remote.is_none() || (!self.local && !sharing),
+            !local || !sharing,
+            "--local conflicts with --ip and --tailscale"
+        );
+        ensure!(
+            remote.is_none() || (!local && !sharing),
             "--remote conflicts with --local, --ip and --tailscale"
         );
         ensure!(
             !self.write || sharing,
             "--write requires --ip or --tailscale"
         );
-        if !self.local && !sharing && remote.is_none() {
-            remote = std::env::var("SCENA_REMOTE")
-                .ok()
-                .filter(|url| !url.trim().is_empty());
-        }
-        if !self.local && !sharing && remote.is_none() {
+        if !local && !sharing && remote.is_none() {
             match destination::load()? {
-                Some(Destination::Local) => self.local = true,
+                Some(Destination::Local) => local = true,
                 Some(Destination::Tailscale) => {
                     ensure!(
                         interactive,
@@ -113,7 +110,7 @@ impl Start {
         );
         let mut selected_node = None;
         let mut authenticated_deploy = false;
-        if !self.local && !sharing && !self.tailscale && remote.is_none() {
+        if !local && !sharing && !self.tailscale && remote.is_none() {
             ensure!(
                 interactive,
                 "choose --local, --ip ADDRESS, --tailscale or --remote URL"
@@ -149,7 +146,7 @@ impl Start {
                 ],
             )? {
                 None => return Ok(None),
-                Some(0) => self.local = true,
+                Some(0) => {}
                 Some(1) => self.tailscale = true,
                 Some(2) => {
                     let interfaces = hosted_setup::private::interfaces().unwrap_or_default();
@@ -319,6 +316,7 @@ impl Start {
                 file_or_folder: Some(path),
                 review: None,
                 no_browser: self.no_browser || self.headless || self.json,
+                organization: None,
                 allow_connect: self.allow_connect,
                 expect_revision: self.expect_revision,
                 deny_connect: false,

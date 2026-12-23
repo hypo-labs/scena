@@ -178,7 +178,12 @@ fn item(reference: &str) -> Result<String> {
 }
 
 impl Options {
-    pub(crate) async fn run(self, profile: &Path, remote: Option<String>) -> Result<()> {
+    pub(crate) async fn run(
+        self,
+        profile: &Path,
+        remote: Option<String>,
+        local: bool,
+    ) -> Result<()> {
         let watch = matches!(self.command, Command::Watch { .. });
         let admin = matches!(self.command, Command::Grant { .. } | Command::Revoke { .. });
         let local_admin = matches!(self.command, Command::RevokeLocal { .. });
@@ -197,9 +202,8 @@ impl Options {
         ensure!(
             local_admin
                 || remote.is_some()
-                || std::env::var("SCENA_REMOTE")
-                    .ok()
-                    .is_none_or(|value| value.trim().is_empty()),
+                || local
+                || crate::destination::remote(None, false)?.is_none(),
             "pass an explicit --remote to select a hosted submission queue"
         );
         let mut input = None;

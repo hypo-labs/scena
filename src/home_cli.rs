@@ -1,4 +1,4 @@
-use crate::{board_cli, owner, terminal};
+use crate::{board_cli, destination, owner, terminal};
 use anyhow::{Result, ensure};
 use clap::Args;
 use serde_json::{Value, json};
@@ -6,9 +6,6 @@ use std::{io::Write, path::Path};
 
 #[derive(Args, Default)]
 pub(crate) struct BrowserOptions {
-    /// Use the local profile even when a remote or shared board is configured.
-    #[arg(long)]
-    local: bool,
     /// Print the private launcher link without opening the desktop browser.
     #[arg(long)]
     no_browser: bool,
@@ -18,15 +15,15 @@ pub(crate) struct BrowserOptions {
 }
 
 impl BrowserOptions {
-    pub(crate) fn require_local(&self, remote: Option<&str>) -> Result<()> {
+    pub(crate) fn require_local(&self, remote: Option<&str>, local: bool) -> Result<()> {
         ensure!(
             remote.is_none(),
             "this command opens the local profile; omit --remote"
         );
-        let remote_configured = std::env::var_os("SCENA_REMOTE")
-            .is_some_and(|value| !value.to_string_lossy().trim().is_empty());
         ensure!(
-            self.local || (!remote_configured && std::env::var_os("SCENA_BOARD_LINK").is_none()),
+            local
+                || (destination::remote(None, false)?.is_none()
+                    && std::env::var_os("SCENA_BOARD_LINK").is_none()),
             "a remote or shared board is configured; use --local to open the local profile"
         );
         Ok(())
