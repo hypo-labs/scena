@@ -26,6 +26,9 @@ const SIGN_IN: Duration = Duration::from_secs(10 * 60);
 pub struct Cli {
     program: PathBuf,
     pub version: String,
+    /// The session the agent is seen under on a canvas. What changes with it shows there as
+    /// the agent's: its cursor goes to what it drew.
+    session: Option<String>,
 }
 
 /// A canvas or artifact ready to be shown.
@@ -80,6 +83,7 @@ impl Cli {
         let mut cli = Self {
             program,
             version: String::new(),
+            session: None,
         };
         let said = cli.run(&Place::Local, &["--version"], PATIENCE).await?;
         cli.version = String::from_utf8_lossy(&said)
@@ -100,6 +104,15 @@ impl Cli {
         Self {
             program: "/nonexistent/scena".into(),
             version: "0.17.0".into(),
+            session: None,
+        }
+    }
+
+    /// The same command line, acting as the agent that is present under `session`.
+    pub fn as_agent(&self, session: Option<String>) -> Self {
+        Self {
+            session,
+            ..self.clone()
         }
     }
 
@@ -138,6 +151,7 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
         command
             .args(args)
             .env_remove("SCENA_BOARD_SESSION")
+            .envs(self.session.iter().map(|s| ("SCENA_BOARD_SESSION", s)))
             .env("SCENA_NO_BROWSER", "1")
             .current_dir("/")
             .stdin(Stdio::null())
@@ -518,6 +532,7 @@ mod tests {
         let cli = Cli {
             program: "/bin/sh".into(),
             version: String::new(),
+            session: None,
         };
         let args = ["-c", "echo $$; exec sleep 60"];
         // A place that adds no words of its own to the command.

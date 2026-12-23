@@ -261,7 +261,7 @@ pub fn prepare(chat: Chat, folders: Vec<PathBuf>) -> Option<Ahead> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scena::{Place, finish, listen, said_in_test};
+    use crate::scena::{Place, Signal, finish, listen, said_in_test};
     use futures::StreamExt as _;
     use yokai::chat::{Choice, Role};
 
@@ -386,13 +386,50 @@ mod tests {
             "Claude".into(),
             start_runtime().unwrap(),
         );
-        let session = said_in_test::session(&cli, &canvas).await;
-        said_in_test::send(&cli, &canvas, &session, "Too small").await;
         let wait = std::time::Duration::from_secs(20);
-        let comment = tokio::time::timeout(wait, told.next())
-            .await
-            .unwrap()
-            .unwrap();
+        let mut next = async || {
+            tokio::time::timeout(wait, told.next())
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        // First it says that Scena hears it, and under which session the agent is seen.
+        let Signal::Live(Some(session)) = next().await else {
+            panic!("the listener did not join")
+        };
+        assert_eq!(said_in_test::session(&cli, &canvas).await, session);
+
+        // What the agent is doing shows beside its name on the canvas, and goes when it ends.
+        let doing = async |what: Option<&str>| {
+            listener.doing(what);
+            for _ in 0..50 {
+                let board = cli.read_board(&canvas).await.unwrap();
+                let shown = board["presence"][0]["activity"].as_str().unwrap_or("");
+                if shown == what.unwrap_or("") {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            panic!("the canvas does not show {what:?}");
+        };
+        doing(Some("Thinking")).await;
+        doing(None).await;
+
+        // What is drawn as the agent is selected under its session, where people look for it.
+        let board = cli.read_board(&canvas).await.unwrap();
+        let note = serde_json::json!({
+            "id": "n1", "kind": "note", "x": 0, "y": 0, "w": 200, "h": 120, "text": "Seen"
+        });
+        let patch = serde_json::json!({"version": board["version"], "put": [note], "remove": []});
+        let agent = cli.as_agent(Some(session.clone()));
+        agent.apply(&canvas, &patch).await.unwrap();
+        let board = cli.read_board(&canvas).await.unwrap();
+        assert_eq!(board["presence"][0]["selection"][0], "n1", "{board}");
+
+        said_in_test::send(&cli, &canvas, &session, "Too small").await;
+        let Signal::Comment(comment) = next().await else {
+            panic!("the comment did not come")
+        };
         assert_eq!((comment.text.as_str(), &comment.from), ("Too small", &None));
         finish(&cli, &comment, Some("Made it larger"))
             .await

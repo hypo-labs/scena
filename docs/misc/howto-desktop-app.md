@@ -70,6 +70,7 @@ The app changes nothing in Scena, and depends on it from outside in four places.
 | The app depends on | The test that fails when it changes |
 | --- | --- |
 | The commands of the CLI and what they answer | `scena_carries_out_what_the_app_draws`, `a_comment_goes_round` |
+| The agent's presence on a canvas: its session, its activity and the selection of what it drew | `a_comment_goes_round` |
 | What a shared canvas link lets a guest do | `a_shared_canvas_is_joined_through_its_link` |
 | What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
 | Marks in the pages that `src/page.js` and `src/page.rs` read | `the_web_app_still_has_what_the_app_copies_and_reads` |
