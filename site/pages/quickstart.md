@@ -29,6 +29,8 @@ If the agent needs a restart, reopen it and ask it to use the Scena skill to ope
 
 If your CLI supports `scena default`, ask the agent to remember this computer, Tailscale, or a server across projects. Say “local this time” for a private draft. With older versions, tell the agent where to open each review.
 
+<span id="leave-a-comment"></span>
+
 ## Make one change
 
 1. In **Our first review**, choose **Pick element** and select the proposal.
