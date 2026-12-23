@@ -344,10 +344,12 @@ try {
   assert.equal(await page.locator("#canvas .link").getAttribute("href"), "/docs/canvas/");
   const quick = page.locator("#quickstart");
   assert(await quick.evaluate((v: HTMLVideoElement) => v.paused && v.playsInline && v.preload === "none"));
+  assert.equal(await quick.locator('track[kind="captions"][srclang="en"]:not([default])').count(), 1);
   await page.locator("#watch").press("Enter");
   assert(await quick.evaluate(el => el === document.activeElement));
-  if (await quick.evaluate((v: HTMLVideoElement) => v.canPlayType("video/mp4"))) {
-    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#quickstart")!.currentTime > 0);
+  // Chromium can support the MP4 container without decoding H.264 and AAC.
+  if (await quick.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.640020, mp4a.40.2"'))) {
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#quickstart")!.currentTime > 0, null, { timeout: 15000 });
     const duration = await quick.evaluate((v: HTMLVideoElement) => Math.round(v.duration));
     assert.equal(await page.locator("#watch span").textContent(), Math.floor(duration / 60) + ":" + String(duration % 60).padStart(2, "0"));
   }
