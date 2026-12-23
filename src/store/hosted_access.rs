@@ -973,11 +973,14 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
     // reviews predate accounts, so a later editor cannot claim them.
     let rows = sqlx::query(review_summary_query!(
         ", o.id AS organization_id, o.name AS organization_name,
-         CASE WHEN (SELECT actor FROM access_audit
-                    WHERE resource=r.review AND event IN ('publish_revision','transfer_review')
-                    ORDER BY id LIMIT 1)=$1 AND NOT EXISTS (SELECT 1 FROM hosted_migrated_artifacts m WHERE m.artifact=r.artifact)
-         THEN 1 ELSE 0 END AS created_by_me",
+         NULLIF(creator.display_name, creator.email) AS owner_name,
+         CASE WHEN creator.id=$1 THEN 1 ELSE 0 END AS created_by_me",
         "JOIN artifact_access a USING(review) JOIN hosted_organizations o ON o.id=a.org_id
+         LEFT JOIN hosted_users creator ON creator.id=(
+             SELECT actor FROM access_audit
+             WHERE resource=r.review AND event IN ('publish_revision','transfer_review')
+             ORDER BY id LIMIT 1
+         ) AND NOT EXISTS (SELECT 1 FROM hosted_migrated_artifacts m WHERE m.artifact=r.artifact)
          WHERE EXISTS(SELECT 1 FROM artifact_effective_grants g WHERE g.review=r.review AND g.user_id=$1)
          AND ($2!='automation' OR EXISTS(SELECT 1 FROM access_scopes s WHERE s.credential_id=$3 AND s.review=r.review))"
     ))
@@ -1003,6 +1006,10 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
         let mut summary = ReviewSummary::from_row(row)?;
         summary.can_delete = managed.contains(&summary.review);
         summary.created_by_me = row.try_get::<i32, _>("created_by_me")? != 0;
+        // OIDC stores the email or a generic label when no name was supplied.
+        summary.owner_name = row
+            .try_get::<Option<String>, _>("owner_name")?
+            .filter(|name| !matches!(name.trim(), "" | "Scena user"));
         summary.organization = Some(CatalogOrganization {
             id: row.try_get("organization_id")?,
             name: row.try_get("organization_name")?,

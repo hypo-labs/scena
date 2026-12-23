@@ -137,6 +137,37 @@ test('keeps distant catalog entries keyboard accessible and checks open menus ag
   })
 })
 
+test('shows the owner without a version and refreshes names independently of revisions', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const item = {
+      review: 'example', revision: 'fixed', version: 27, title: 'Proposal', updated_at: '2026-01-01T00:00:00Z',
+      open_threads: 1, total_threads: 1, owner_name: 'Ana Silva' as string | undefined,
+    }
+    await page.route('**/api/reviews', route => route.fulfill({ json: [item] }))
+    await page.goto(origin)
+    const card = page.locator('.catalog-work').filter({ hasText: 'Proposal' })
+    const owner = card.locator('.catalog-owner')
+    await expect(owner).toContainText('Ana Silva')
+    await expect(card).not.toContainText('v27')
+    item.owner_name = 'LongName'.repeat(24)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(owner).toHaveAttribute('title', item.owner_name)
+    await page.setViewportSize({ width: 360, height: 800 })
+    for (const view of ['Gallery view', 'List view']) {
+      await page.getByRole('button', { name: view }).click()
+      await expect(owner).toBeVisible()
+      await expect(card.locator('time')).toBeVisible()
+      await expect(card.getByRole('link', { name: /1 open threads/ })).toHaveAttribute('href', '/reviews/example?threads=open')
+      await expect(card).not.toContainText('v27')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+    }
+    item.owner_name = undefined
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(owner).toHaveCount(0)
+    await expect(card.locator('time')).toBeVisible()
+  })
+})
+
 test('refreshes relative times and discussion links when the artifact revision stays the same', async ({ page, request }) => {
   await withBoard(request, async origin => {
     const updated = '2026-01-01T00:00:00Z'

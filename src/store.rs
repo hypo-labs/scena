@@ -178,6 +178,8 @@ pub struct ReviewSummary {
     #[serde(default)]
     pub created_by_me: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<CatalogOrganization>,
 }
 
@@ -216,6 +218,7 @@ impl ReviewSummary {
             updated_at: row.try_get("updated_at")?,
             can_delete: true,
             created_by_me: false,
+            owner_name: None,
             organization: None,
             latest_message: latest_message.map(|mut body| {
                 if let Some((end, _)) = body.char_indices().nth(180) {
