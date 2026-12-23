@@ -8,11 +8,12 @@ argument-hint: "[--taste <name>] <request>"
 
 ## Start here
 
-For installation, a sample, a new HTML review, or a change of destination,
-follow [Open the first Scena review](references/first-review.md). Check for
-a saved destination before asking where to open a new review. Keep existing
-reviews, threads, and canvases on their original profile or server.
-For a first review, return the link and show how to request one edit.
+For installation, a sample, a new HTML review or canvas, or a change of
+destination, follow [Open the first Scena review](references/first-review.md).
+Honor the user's explicit destination first. Otherwise check the saved
+choice with `scena default show --json` when available. Ask where to work
+if both are missing. Keep existing reviews, threads, and canvases on their
+original profile or server. Return the link and show how to request one edit.
 
 For any request to create, preview, revise or open an artifact or canvas, finish
 with a usable Scena browser link. Choose by the reader's device and intended

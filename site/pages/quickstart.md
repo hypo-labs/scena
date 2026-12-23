@@ -44,8 +44,10 @@ Ask your agent to [publish the HTML](/docs/publishing/) to your team's Scena app
 
 The server creates a new link. Local threads stay on the original review. Publish updates to the same server review ID to keep the conversation.
 
+For a canvas, ask the agent to publish a copy with its artifacts. Open **Manage access** and choose who can comment. Grant **Editor** to each teammate who needs to change the board. Copy the new link and share it with them. The local and hosted copies are independent.
+
 ## Start without an agent
 
-[Install the CLI](/docs/install/#cli-only) and run `scena start --local` to try the sample on this computer. Clear `SCENA_REMOTE` first if set. See [setup options](/docs/start/) for other devices.
+[Install the CLI](/docs/install/#cli-only) and run `scena start --local` to try the sample on this computer. See [setup options](/docs/start/) for other devices.
 
-Run `scena` and choose **New canvas**. Draw freely or choose **Add artifact** to place an existing review. **Comment area** keeps feedback on the [canvas](/docs/canvas/). **Comment on artifact** also shows it in the review.
+Open the local Home page (`scena --local home` on versions with saved destinations) and choose **New canvas**. Draw freely or choose **Add artifact** to place an existing review. Select a drawing and choose **Comment on selection** to attach feedback to that mark. Use **Comment area** to drag across a region of the [canvas](/docs/canvas/). **Comment on artifact** also shows it in the review.

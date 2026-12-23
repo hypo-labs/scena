@@ -18,15 +18,15 @@ if the user asks. An update can interrupt reviews in the current profile.
 
 ## Choose a destination
 
-Use the built-in sample when the user wants to try Scena and has no file.
+For a new canvas, choose the destination before running `scena board create`.
+For a review, use the built-in sample when the user wants to try Scena and has no file.
 Otherwise pass the path of the HTML you created or the user supplied.
 Use `scena start [path]` for the terminal wizard. In an agent shell, use
 the explicit headless commands below.
 
 1. Honor a direct request first. “Local this time” means this computer only.
-   Otherwise check `SCENA_REMOTE`, then the saved destination. Keep the
-   selected `SCENA_PROFILE`. Never change shell startup files.
-2. When neither specifies a destination, check `scena default --help`.
+   Keep the selected `SCENA_PROFILE`. Never change shell startup files.
+2. If the request leaves the destination open, check `scena default --help`.
    If it lists `show`, run `scena default show --json`.
    Use `destination` (`local`, `tailscale`, or `remote`) to skip the destination
    question. Check the returned `remote` app URL and optional `organization`
@@ -55,7 +55,7 @@ only on this machine. Never guess which network is trusted.
 
 ## On this desktop
 
-Clear `SCENA_REMOTE` and `SCENA_BOARD_LINK` for the local commands. Run `scena start --local --headless --no-browser --json` for the sample. Add the
+Clear `SCENA_BOARD_LINK` for the local commands. Run `scena start --local --headless --no-browser --json` for the sample. Add the
 HTML path for an existing file. Use `browser_url` (or `launcher_url` on older builds) to open the author view in
 the user's browser on this machine. Keep that URL private. If the CLI lacks `start`, use `scena open` with the user's file. For a sample,
 set `SKILL_DIR` to the directory containing this skill's SKILL.md and copy
@@ -64,12 +64,12 @@ the bundled starter first. Keep the copy while the review is active.
 ```sh
 sample_dir=$(mktemp -d)
 cp "$SKILL_DIR/assets/document/index.html" "$sample_dir/proposal.html"
-env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena open "$sample_dir/proposal.html" --no-browser --json
+env -u SCENA_BOARD_LINK scena open "$sample_dir/proposal.html" --no-browser --json
 ```
 
 ## From another device on a private network
 
-Clear `SCENA_REMOTE` and `SCENA_BOARD_LINK` for these local commands.
+Clear `SCENA_BOARD_LINK` for these local commands.
 For the author's own device, use `scena start --tailscale --write --headless --json`
 for the sample. Add the HTML path for an existing file.
 For a trusted LAN, replace `--tailscale` with `--ip 192.168.1.2` using the actual
@@ -78,7 +78,8 @@ Anyone with the `--write` link can act as the author. Use a named invite for gue
 The Scena process and source stay on the author's machine.
 
 For a shared sample, keep the returned `review_id` as `REVIEW_ID`. If the share
-response omits `source_path`, run `scena open --review "$REVIEW_ID" --no-browser --json`
+response omits `source_path`, run `scena --local open --review "$REVIEW_ID" --no-browser --json`
+(omit `--local` on versions without destination preferences)
 in the same local profile. Use its `source_path` for edits. Give the tablet user
 the original private network link.
 
@@ -187,7 +188,8 @@ with the same organization option when supported. Use the starter copy above
 for a sample on older builds.
 
 For a new instance, choose its first organization name with the operator.
-Use `scena --remote "$APP_URL" hosted first-review --create-organization Product`
+After confirming publication of the sample, use
+`scena --remote "$APP_URL" hosted first-review --create-organization Product`
 for the sample. To publish the operator's HTML first, get their user ID from
 `auth status` and create the organization with
 `scena --remote "$APP_URL" org create Product --owner "$USER_ID"`. Then
