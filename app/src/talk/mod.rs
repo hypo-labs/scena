@@ -26,7 +26,7 @@ use crate::page::{Eye, Selected};
 use crate::scena::{
     self, Act, Asked, Comment, Echo, Kind, Listener, Names, Place, Publish, Seat, Signal, Subject,
 };
-use crate::settings::{Feedback, Settings, write_private};
+use crate::settings::{Feedback, Persona, Settings, write_private};
 
 /// What is known of a conversation besides what was said.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -42,65 +42,52 @@ pub struct About {
     pub part: Option<Part>,
 }
 
-/// The part a conversation plays on a canvas that has several: what it is called there, and
-/// what it does. People on the canvas see the name, and the agent is told both.
+/// The agent a conversation is on its canvas: what it is called there, and what it does.
+/// People on the canvas see the name, and the agent is told both. It is one of the person's
+/// agents as it was when it was chosen, and follows that agent when it is changed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Part {
     pub name: String,
     pub does: String,
+    /// Which of the person's agents it is.
+    #[serde(default)]
+    pub agent: Option<String>,
+}
+
+impl From<&Persona> for Part {
+    fn from(persona: &Persona) -> Self {
+        Self {
+            name: persona.name.clone(),
+            does: persona.does.clone(),
+            agent: Some(persona.id.clone()),
+        }
+    }
 }
 
 impl Part {
-    /// Parts to start from. Each says what is its own and names what belongs to others.
-    pub const USUAL: [(&'static str, &'static str); 4] = [
-        (
-            "Architecture",
-            "Draw how the system is built: its parts, what each is for and what flows between \
-             them. Screens and prototypes belong to other roles.",
-        ),
-        (
-            "Prototype",
-            "Make HTML prototypes of screens and flows, and place them on the canvas. Diagrams \
-             of how the system is built belong to other roles.",
-        ),
-        (
-            "Review",
-            "Read what is on the canvas and leave notes beside what is unclear, missing or \
-             inconsistent. What others drew stays as they drew it.",
-        ),
-        (
-            "Writing",
-            "Write and tighten the words on the canvas: titles, labels and notes. Shapes and \
-             their layout belong to other roles.",
-        ),
-    ];
-
     fn is_empty(&self) -> bool {
         self.name.trim().is_empty() && self.does.trim().is_empty()
     }
 
-    /// What the agent is told: its own part, and those of the person's other conversations
-    /// on the same canvas, so that each keeps to its own.
+    /// What the agent is told: who it is, and which other agents the person has on the
+    /// same canvas. Of the others only the first line, which says what each one makes.
     fn told(&self, others: &[&Part]) -> String {
         use std::fmt::Write as _;
-        let mut told = format!(
-            "# Your role: {}\n\n{}\n",
-            self.name.trim(),
-            self.does.trim()
-        );
+        let mut told = format!("# You are {}\n\n{}\n", self.name.trim(), self.does.trim());
         if others.is_empty() {
             return told;
         }
         told.push_str(
-            "\nThe same person has other conversations on this canvas, each with a role of its \
-             own:\n",
+            "\n## The other agents on this canvas\n\nThe same person works here with other \
+             agents, each in a conversation of its own:\n",
         );
         for other in others {
-            let _ = writeln!(told, "- {}: {}", other.name.trim(), other.does.trim());
+            let makes = other.does.trim().lines().next().unwrap_or_default();
+            let _ = writeln!(told, "- {}: {}", other.name.trim(), makes.replace("**", ""));
         }
         told.push_str(
-            "A request that fits another role better is that role's: say which one, and do the \
-             part of it that is yours.\n",
+            "When a request is one of theirs, say which agent it is for, and do the part of \
+             it that is yours.\n",
         );
         told
     }
@@ -1101,6 +1088,7 @@ impl Talks {
     /// what is open, and each other one on its canvas, whether it works or waits. Going from
     /// one conversation to another leaves them all where they are.
     fn listen(&mut self, cx: &mut Context<Self>) {
+        self.follow_agents(cx);
         self.seat_all(None, cx);
     }
 
@@ -1277,6 +1265,67 @@ impl Talks {
         match id {
             Some(id) => self.about.get(&id)?.part.as_ref(),
             None => self.new_part.as_ref(),
+        }
+    }
+
+    /// The conversation on what is open that is `agent`, if the person has one there.
+    pub fn talk_as(&self, agent: &str) -> Option<u64> {
+        let is = |id: u64| {
+            let part = self.about.get(&id).and_then(|about| about.part.as_ref());
+            part.and_then(|part| part.agent.as_deref()) == Some(agent)
+        };
+        let found = self.beside_it().into_iter().find(|titled| is(titled.id));
+        found.map(|titled| titled.id)
+    }
+
+    /// A new conversation with one of the person's agents, about what is open. The coding
+    /// agent it names answers, when this Mac has it.
+    pub fn begin_as(&mut self, persona: &Persona, cx: &mut Context<Self>) {
+        let beside = self.beside.clone();
+        self.begin(beside, cx);
+        self.new_part = Some(Part::from(persona));
+        self.answer_as(persona, cx);
+        self.listen(cx);
+        cx.notify();
+    }
+
+    /// Makes the conversation in front one of the person's agents, or none.
+    pub fn become_agent(&mut self, persona: Option<&Persona>, cx: &mut Context<Self>) {
+        self.play(persona.map(Part::from).unwrap_or_default(), cx);
+        if let Some(persona) = persona {
+            self.answer_as(persona, cx);
+        }
+    }
+
+    /// Lets the coding agent an agent names answer in the conversation in front.
+    fn answer_as(&mut self, persona: &Persona, cx: &mut Context<Self>) {
+        let installed = self.catalog.read(cx).agents.clone().unwrap_or_default();
+        if let Some(engine) = persona.engine.clone().filter(|e| installed.contains(e)) {
+            let choice = self.settings.read(cx).choice(&engine);
+            self.pick(choice, cx);
+        }
+    }
+
+    /// Conversations follow their agents: one that was renamed or told something else is
+    /// that in every conversation that is it.
+    fn follow_agents(&mut self, cx: &mut Context<Self>) {
+        let personas = self.settings.read(cx).personas();
+        let mut changed = false;
+        for about in self.about.values_mut() {
+            let Some(part) = about.part.as_mut() else {
+                continue;
+            };
+            let now = part
+                .agent
+                .as_ref()
+                .and_then(|id| personas.iter().find(|p| p.id == *id));
+            if let Some(now) = now.filter(|now| now.name != part.name || now.does != part.does) {
+                (part.name, part.does) = (now.name.clone(), now.does.clone());
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_about();
         }
     }
 
@@ -1735,19 +1784,21 @@ mod tests {
 
     #[test]
     fn each_conversation_keeps_to_its_part() {
-        let part = |at: usize| Part {
-            name: Part::USUAL[at].0.into(),
-            does: Part::USUAL[at].1.into(),
-        };
-        let (architecture, prototype) = (part(0), part(1));
-        // Alone on the canvas, it is told its own part and nothing of others.
+        let bases = crate::settings::bases();
+        let (architecture, prototype) = (Part::from(&bases[0]), Part::from(&bases[1]));
+        assert_eq!(architecture.agent.as_deref(), Some("architecture"));
+        // Alone on the canvas, it is told who it is and nothing of others.
         let alone = architecture.told(&[]);
-        assert!(alone.starts_with("# Your role: Architecture\n\nDraw how the system is built"));
-        assert!(!alone.contains("other conversations"));
-        // Beside another, it is told the other's part too, and whose a request is.
+        assert!(alone.starts_with("# You are Architecture\n\nYou are the **architect**"));
+        assert!(!alone.contains("other agents"));
+        // Beside another, it is told what the other makes, in a line, and whose a request is.
         let beside = architecture.told(&[&prototype]);
-        assert!(beside.contains("- Prototype: Make HTML prototypes"));
-        assert!(beside.contains("say which one"));
+        assert!(beside.contains("- Prototype: You are the prototyper of this canvas. Make HTML"));
+        assert!(
+            !beside.contains("A prototype is done when"),
+            "only its first line"
+        );
+        assert!(beside.contains("say which agent it is for"));
         assert!(Part::default().is_empty() && !architecture.is_empty());
     }
 

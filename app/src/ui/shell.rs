@@ -383,6 +383,8 @@ impl Shell {
             SidebarEvent::Home => this.home(window, cx),
             SidebarEvent::Hide => this.toggle_sidebar(cx),
             SidebarEvent::Zen => this.toggle_zen(window, cx),
+            SidebarEvent::Agent(id) => this.talk_to(id, window, cx),
+            SidebarEvent::EditAgent(id) => this.edit_agents(id.clone(), window, cx),
             SidebarEvent::SignIn(origin) => {
                 this.shut(origin.clone(), cx);
                 this.sign_in_here(window, cx);
@@ -419,6 +421,16 @@ impl Shell {
                 this.focus_chat(window, cx);
             }
             ChatEvent::Show(id) => this.show_talk(*id, window, cx),
+            ChatEvent::Agents => {
+                let agent = this.talks.read(cx);
+                let agent = agent.part(agent.front).and_then(|part| part.agent.clone());
+                // On the one this conversation is, when it is one of them.
+                let agent = agent.or_else(|| {
+                    let all = this.settings.read(cx).personas();
+                    all.first().map(|persona| persona.id.clone())
+                });
+                this.edit_agents(agent, window, cx);
+            }
             ChatEvent::File(file) => this.open_file(file.clone(), window, cx),
         })
         .detach();
@@ -589,6 +601,48 @@ impl Shell {
                 _stop: None,
             });
         }
+    }
+
+    /// Brings one of the person's agents in front, on what is open: the conversation that
+    /// is it there, or a new one. What is open stays open.
+    fn talk_to(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(persona) = self.settings.read(cx).persona(agent) else {
+            return;
+        };
+        let beside = self.subject();
+        let there = self.talks.update(cx, |talks, cx| {
+            // The lists of what is beside follow what is open, before the agent is looked for.
+            if talks.beside != beside {
+                talks.begin(beside.clone(), cx);
+            }
+            let there = talks.talk_as(&persona.id);
+            if there.is_none() {
+                talks.begin_as(&persona, cx);
+            }
+            there
+        });
+        if let Some(id) = there {
+            self.talks.update(cx, |talks, cx| talks.show(id, cx));
+        }
+        self.settings.update(cx, |settings, cx| {
+            if !settings.chat {
+                settings.chat = true;
+                cx.notify();
+            }
+        });
+        self.focus_chat(window, cx);
+        cx.notify();
+    }
+
+    /// Opens Settings on the person's agents: on one of them, or on a new one.
+    fn edit_agents(&mut self, agent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.preferences.update(cx, |preferences, cx| {
+            preferences.edit_agent(agent, window, cx)
+        });
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.preferring = true;
+            cx.notify();
+        });
     }
 
     /// Puts the sign-in of an instance where its front page would be.
