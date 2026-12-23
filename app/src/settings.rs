@@ -49,6 +49,9 @@ pub struct Echoing {
     /// The agent follows the collaborate skill. The rule, if any, is added to it.
     #[serde(default)]
     pub skill: bool,
+    /// The conversation that answers. A canvas has several, and one of them listens.
+    #[serde(default)]
+    pub talk: Option<u64>,
 }
 
 /// The skill the agent follows when it collaborates on a canvas by itself, as shipped.
@@ -176,6 +179,7 @@ impl Settings {
     /// The same, saying also whether the agent follows the collaborate skill. With the
     /// skill there is something to act on without any words.
     pub fn echo_as(&mut self, canvas: &Subject, rule: &str, skill: bool, on: bool) {
+        let talk = self.echoing(canvas).and_then(|echoing| echoing.talk);
         self.echoes.retain(|echoing| echoing.canvas != *canvas);
         let rule = rule.trim().to_string();
         if skill || !rule.is_empty() {
@@ -184,7 +188,15 @@ impl Settings {
                 on,
                 rule,
                 skill,
+                talk,
             });
+        }
+    }
+
+    /// Names the conversation that answers the echoes of a canvas.
+    pub fn echo_to(&mut self, canvas: &Subject, talk: Option<u64>) {
+        if let Some(echoing) = self.echoes.iter_mut().find(|e| e.canvas == *canvas) {
+            echoing.talk = talk;
         }
     }
 

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use futures::StreamExt as _;
-use gpui::{AppContext as _, Context, Entity, EventEmitter, SharedString, Task};
+use gpui::{App, AppContext as _, Context, Entity, EventEmitter, SharedString, Task};
 use gpui_component::message_scroller::MessageScrollerState;
 use serde::{Deserialize, Serialize};
 use tori::CancelToken;
@@ -38,6 +38,72 @@ pub struct About {
     faults: Option<String>,
     /// Answered, and not looked at since.
     pub fresh: bool,
+    /// The part it plays on its canvas, when the person gave it one.
+    pub part: Option<Part>,
+}
+
+/// The part a conversation plays on a canvas that has several: what it is called there, and
+/// what it does. People on the canvas see the name, and the agent is told both.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    pub name: String,
+    pub does: String,
+}
+
+impl Part {
+    /// Parts to start from. Each says what is its own and names what belongs to others.
+    pub const USUAL: [(&'static str, &'static str); 4] = [
+        (
+            "Architecture",
+            "Draw how the system is built: its parts, what each is for and what flows between \
+             them. Screens and prototypes belong to other roles.",
+        ),
+        (
+            "Prototype",
+            "Make HTML prototypes of screens and flows, and place them on the canvas. Diagrams \
+             of how the system is built belong to other roles.",
+        ),
+        (
+            "Review",
+            "Read what is on the canvas and leave notes beside what is unclear, missing or \
+             inconsistent. What others drew stays as they drew it.",
+        ),
+        (
+            "Writing",
+            "Write and tighten the words on the canvas: titles, labels and notes. Shapes and \
+             their layout belong to other roles.",
+        ),
+    ];
+
+    fn is_empty(&self) -> bool {
+        self.name.trim().is_empty() && self.does.trim().is_empty()
+    }
+
+    /// What the agent is told: its own part, and those of the person's other conversations
+    /// on the same canvas, so that each keeps to its own.
+    fn told(&self, others: &[&Part]) -> String {
+        use std::fmt::Write as _;
+        let mut told = format!(
+            "# Your role: {}\n\n{}\n",
+            self.name.trim(),
+            self.does.trim()
+        );
+        if others.is_empty() {
+            return told;
+        }
+        told.push_str(
+            "\nThe same person has other conversations on this canvas, each with a role of its \
+             own:\n",
+        );
+        for other in others {
+            let _ = writeln!(told, "- {}: {}", other.name.trim(), other.does.trim());
+        }
+        told.push_str(
+            "A request that fits another role better is that role's: say which one, and do the \
+             part of it that is yours.\n",
+        );
+        told
+    }
 }
 
 /// Something to say: typed by the person, or a comment they handed over.
@@ -225,6 +291,8 @@ pub struct Talks {
     /// The session each conversation is seen under, the same for as long as the app runs.
     /// None is the new conversation, which keeps its session once something is said.
     seats: HashMap<Option<u64>, String>,
+    /// The part given to the new conversation, kept until something is said in it.
+    new_part: Option<Part>,
     /// The conversation a comment was sent to, by the comment's place in its queue.
     sent_to: Vec<(scena::Source, u64)>,
     /// How the listening stands, for the chat to show.
@@ -280,6 +348,13 @@ pub enum Link {
     },
     /// It stopped. It is tried again every few seconds.
     Lost(SharedString),
+}
+
+/// Which conversation answers an echo: the one named for it while it is `there`, still kept
+/// and about that canvas, else the one in front. One at a time, so that a change is answered
+/// once.
+fn answerer(named: Option<u64>, front: Option<u64>, there: impl Fn(&u64) -> bool) -> Option<u64> {
+    named.filter(there).or(front)
 }
 
 /// How long the canvas is quiet before the agent is woken for what changed.
@@ -343,6 +418,7 @@ impl Talks {
             listening: None,
             others: HashMap::new(),
             seats: HashMap::new(),
+            new_part: None,
             sent_to: vec![],
             link: Link::Off,
             heard: Echo::default(),
@@ -630,6 +706,9 @@ impl Talks {
         if let Some(seat) = self.seats.remove(&None) {
             self.seats.insert(Some(id), seat);
         }
+        if let Some(part) = self.new_part.take() {
+            self.about.entry(id).or_default().part = Some(part);
+        }
         self.front = Some(id);
         if let Some(subject) = self.beside.clone() {
             self.connect(id, subject);
@@ -688,6 +767,7 @@ impl Talks {
             (*of == Some(id) || of.is_none() && begun) && Some(&choice.agent) == agent.as_ref()
         });
         let ahead = ahead.map(|(.., ahead)| ahead);
+        let part = self.part_told(id);
         let Some(talk) = self.talks.get_mut(&id) else {
             return;
         };
@@ -710,6 +790,7 @@ impl Talks {
             words: words.clone(),
             cli,
             asked: Asked {
+                part,
                 skill: subject
                     .as_ref()
                     .and_then(|canvas| settings.echoing(canvas))
@@ -1070,6 +1151,11 @@ impl Talks {
     fn seat_name(&self, id: Option<u64>, canvas: &Subject, agent: &str) -> String {
         let is_about = |about: &About| about.subjects.first() == Some(canvas);
         let several = self.about.values().filter(|about| is_about(about)).count() > 1;
+        // Its part says who it is there. Without one, what it is about does.
+        if let Some(part) = self.part(id).filter(|part| !part.name.trim().is_empty()) {
+            let short: String = part.name.trim().chars().take(28).collect();
+            return format!("{agent} · {short}");
+        }
         let title = id.and_then(|id| self.titles.iter().find(|titled| titled.id == id));
         match title.filter(|_| several) {
             Some(titled) => {
@@ -1124,6 +1210,54 @@ impl Talks {
             });
             self.others.insert(id, (canvas, seat, listener, task));
         }
+    }
+
+    /// The part a conversation plays. None is asked for the new one.
+    pub fn part(&self, id: Option<u64>) -> Option<&Part> {
+        match id {
+            Some(id) => self.about.get(&id)?.part.as_ref(),
+            None => self.new_part.as_ref(),
+        }
+    }
+
+    /// Gives the conversation in front its part. Empty takes it away.
+    pub fn play(&mut self, part: Part, cx: &mut Context<Self>) {
+        let part = (!part.is_empty()).then_some(part);
+        match self.front {
+            Some(id) => {
+                self.about.entry(id).or_default().part = part;
+                self.save_about();
+            }
+            None => self.new_part = part,
+        }
+        // Its name on the canvas follows.
+        self.listen(cx);
+        cx.notify();
+    }
+
+    /// What a conversation is told of its part, and of those of the others on its canvas.
+    fn part_told(&self, id: u64) -> Option<String> {
+        let about = self.about.get(&id)?;
+        let (canvas, part) = (about.subjects.first()?, about.part.as_ref()?);
+        let others: Vec<&Part> = (self.about.iter())
+            .filter(|(other, about)| **other != id && about.subjects.first() == Some(canvas))
+            .filter(|(other, _)| self.titles.iter().any(|t| t.id == **other && !t.archived))
+            .filter_map(|(_, about)| about.part.as_ref())
+            .collect();
+        Some(part.told(&others))
+    }
+
+    /// The conversation that answers the echoes of the canvas that is listened to: the one
+    /// the person named, while it is still there and about this canvas, else the one in front.
+    pub fn echo_answerer(&self, cx: &App) -> Option<u64> {
+        let (canvas, ..) = self.listening.as_ref()?;
+        let named = self.settings.read(cx).echoing(canvas)?.talk;
+        let there = |id: &u64| {
+            let about = self.about.get(id).and_then(|about| about.subjects.first());
+            let kept = self.titles.iter().any(|t| t.id == *id && !t.archived);
+            kept && about == Some(canvas)
+        };
+        answerer(named, self.front, there)
     }
 
     /// The session a conversation's changes are made under, where it is seen on a canvas.
@@ -1219,7 +1353,32 @@ impl Talks {
             pictures: vec![],
             comment: None,
         };
-        self.say(message, cx);
+        // One conversation answers, so that two do not act on the same change.
+        match self.echo_answerer(cx).filter(|id| Some(*id) != self.front) {
+            Some(id) => {
+                if !self.talks.contains_key(&id) {
+                    let _ = self.load(id, cx);
+                }
+                if let Some(talk) = self.talks.get_mut(&id) {
+                    talk.queue.push_back(message);
+                }
+                self.next(id, cx);
+            }
+            None => {
+                self.say(message, cx);
+                // The one that answered first keeps answering, wherever the person goes.
+                let canvas = self.listening.as_ref().map(|(canvas, ..)| canvas.clone());
+                if let (Some(id), Some(canvas)) = (self.front, canvas) {
+                    self.settings.update(cx, |settings, cx| {
+                        let unnamed = settings.echoing(&canvas).is_some_and(|e| e.talk.is_none());
+                        if unnamed {
+                            settings.echo_to(&canvas, Some(id));
+                            cx.notify();
+                        }
+                    });
+                }
+            }
+        }
         cx.notify();
     }
 
@@ -1461,7 +1620,11 @@ impl Talks {
                 let (status, lasted) = talk.status()?;
                 Some(Beside {
                     id: titled.id,
-                    title: titled.title.clone().into(),
+                    // Its role tells it from the others better than what was first said.
+                    title: match self.part(Some(titled.id)).map(|part| part.name.trim()) {
+                        Some(name) if !name.is_empty() => name.to_string().into(),
+                        _ => titled.title.clone().into(),
+                    },
                     agent: agent::name(&talk.choice().agent).into(),
                     status,
                     lasted,
@@ -1524,6 +1687,37 @@ fn title(words: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_conversation_keeps_to_its_part() {
+        let part = |at: usize| Part {
+            name: Part::USUAL[at].0.into(),
+            does: Part::USUAL[at].1.into(),
+        };
+        let (architecture, prototype) = (part(0), part(1));
+        // Alone on the canvas, it is told its own part and nothing of others.
+        let alone = architecture.told(&[]);
+        assert!(alone.starts_with("# Your role: Architecture\n\nDraw how the system is built"));
+        assert!(!alone.contains("other conversations"));
+        // Beside another, it is told the other's part too, and whose a request is.
+        let beside = architecture.told(&[&prototype]);
+        assert!(beside.contains("- Prototype: Make HTML prototypes"));
+        assert!(beside.contains("say which one"));
+        assert!(Part::default().is_empty() && !architecture.is_empty());
+    }
+
+    #[test]
+    fn one_conversation_answers_the_echoes_of_a_canvas() {
+        let all = |_: &u64| true;
+        // The one the person named answers, wherever they are.
+        assert_eq!(answerer(Some(7), Some(9), all), Some(7));
+        assert_eq!(answerer(Some(7), None, all), Some(7));
+        // Deleted, archived or moved to another canvas, it gives way to the one in front.
+        assert_eq!(answerer(Some(7), Some(9), |_| false), Some(9));
+        // None named: the one in front. Nobody there: nobody answers.
+        assert_eq!(answerer(None, Some(9), all), Some(9));
+        assert_eq!(answerer(None, None, all), None);
+    }
 
     #[test]
     fn titles_are_short_and_whole() {
