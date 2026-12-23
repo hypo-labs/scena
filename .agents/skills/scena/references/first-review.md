@@ -18,7 +18,7 @@ if the user asks. An update can interrupt reviews in the current profile.
 
 ## Choose a destination
 
-For a new canvas, choose the destination before running `scena board create`.
+For a new canvas, choose the destination before running `scena canvas new`.
 For a review, use the built-in sample when the user wants to try Scena and has no file.
 Otherwise pass the path of the HTML you created or the user supplied.
 Use `scena start [path]` for the terminal wizard. In an agent shell, use
@@ -93,7 +93,7 @@ can reach the selected private interface.
 
 When the author requests an external guest, check that `cloudflared` is installed.
 Use an existing review ID or run `scena start --local --headless --json` with
-the optional source path. Run `scena share "$REVIEW_ID" --tunnel --name "$GUEST" --pin --ttl 24h`
+the optional source path. Run `scena share invite "$REVIEW_ID" --tunnel --name "$GUEST" --pin --ttl 24h`
 with the agreed name and lifetime. Give the private invite to its intended
 recipient and keep the PIN on a separate channel. Run `scena share revoke "$INVITE_ID"`
 to invalidate the invitation or `scena share stop "$REVIEW_ID"` to stop the tunnel.

@@ -36,7 +36,7 @@ profile even when you have a saved server.
 
 ## Notifications
 
-Run `scena home --local` and select the bell to see new feedback across your local
+Run `scena --local` and select the bell to see new feedback across your local
 reviews. Open a notification to go to the conversation. Without Home access,
 the bell in a private review covers that review only.
 
@@ -57,8 +57,8 @@ You can omit any setting that matches the default.
 }
 ```
 
-Set `agent_replies = false` to keep notifications from people only.
-Set `system = true` if you want desktop notifications while the local service
+Set `"agent_replies": false` to keep notifications from people only.
+Set `"system": true` if you want desktop notifications while the local service
 runs, even with the browser closed. These can show the sender, target and
 first line of a message on your desktop.
 

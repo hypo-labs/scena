@@ -848,7 +848,7 @@ async fn share(
     else {
         return (
             StatusCode::CONFLICT,
-            "Quick Tunnel closed or changed; run scena share again",
+            "Quick Tunnel closed or changed; run scena share invite again",
         )
             .into_response();
     };

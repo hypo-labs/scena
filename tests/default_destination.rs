@@ -280,6 +280,23 @@ fn normal_commands_share_the_saved_hosted_destination() {
         let listed = value(cli(dir).args(["list", "--json"]));
         assert_eq!(listed.as_array().unwrap().len(), 1);
 
+        let reopened = value(cli(dir).args(["open", "--review", id, "--agent"]));
+        assert_eq!(reopened["destination"], "remote");
+        assert_eq!(reopened["id"], id);
+        assert_eq!(reopened["browser_access"]["role"], "server-dependent");
+        let agent_list = value(cli(dir).args(["review", "list", "--agent"]));
+        assert_eq!(agent_list["reviews"], listed);
+        let exported = success(cli(dir).args(["review", "export", id]));
+        assert_eq!(exported.stdout, fs::read(&artifact).unwrap());
+        assert!(
+            fails(
+                cli(dir)
+                    .args(["open", "--remote", &origin, "--deny-connect", "--agent"])
+                    .arg(&artifact)
+            )
+            .contains("connection permissions")
+        );
+
         let board = value(cli(dir).args(["board", "create", "Hosted board"]));
         let board_id = board["id"].as_str().unwrap();
         assert_eq!(board["board_url"], format!("{origin}/boards/{board_id}"));
@@ -312,6 +329,20 @@ fn normal_commands_share_the_saved_hosted_destination() {
         let copied = value(cli(dir).args(["board", "publish", local_id]));
         assert!(copied["board_url"].as_str().unwrap().starts_with(&origin));
 
+        let canvas = value(cli(dir).args(["canvas", "new", "Planning", "--agent"]));
+        assert_eq!(canvas["destination"], "remote");
+        assert_eq!(canvas["browser_access"]["role"], "server-dependent");
+        let hosted_id = canvas["id"].as_str().unwrap();
+        assert!(
+            fails(
+                cli(dir)
+                    .args([
+                        "canvas", "add", hosted_id, "--x", "0", "--y", "0", "--agent"
+                    ])
+                    .arg(&artifact)
+            )
+            .contains("DESTINATION_REQUIRED")
+        );
         let closed = TcpListener::bind("127.0.0.1:0").unwrap();
         let different = format!("http://{}", closed.local_addr().unwrap());
         success(cli(dir).args(["default", "set", "--remote", &different]));

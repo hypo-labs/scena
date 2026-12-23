@@ -19,7 +19,7 @@ asks where to work. Ask it to remember a choice for later reviews.
 | Check a layout on a phone | “Share this review read-only over Wi-Fi.” | Choose **Private LAN or VPN**, then the computer's LAN address. |
 | Review over Tailscale | “Open this review on my other Tailscale device.” | Choose **Tailscale** on the computer running Scena. |
 | Use another VPN | “Share this review through my VPN.” | Choose **Private LAN or VPN** and use the VPN's private IPv4 address. |
-| Invite someone outside the network | “Invite Ana to this review for seven days with a PIN.” | Open locally, then [create a guest invite](howto-local-review.md#invite-a-guest-through-a-quick-tunnel) with `scena share`. |
+| Invite someone outside the network | “Invite Ana to this review for seven days with a PIN.” | Open locally, then [create a guest invite](howto-local-review.md#invite-a-guest-through-a-quick-tunnel) with `scena share invite`. |
 | Keep reviews on a home server | “Set up Scena on this host over Tailscale. I have no domain.” | Choose **New server** and **Private network** on the server. |
 | Require sign-in inside a VPN | “Set up Scena behind our private HTTPS proxy with OIDC.” | Choose **New server** and **Authenticated**. Restrict both hosts to the VPN. |
 | Require sign-in over the internet | “Set up Scena on this VPS with Google sign-in.” | Choose **New server** and **Authenticated**. Configure both public HTTPS names. |

@@ -1,5 +1,6 @@
 mod board_cli;
 mod browser_link;
+mod cli;
 mod config;
 mod connect;
 mod desktop;
@@ -56,8 +57,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Operation {
     /// Open the Home screen for your local profile (the default command).
+    #[command(hide = true)]
     Home(home_cli::BrowserOptions),
     /// Create and open an empty local canvas.
+    #[command(hide = true)]
     New {
         name: Option<String>,
         #[command(flatten)]
@@ -85,7 +88,7 @@ enum Operation {
         /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
         #[arg(long)]
         allow_connect: Vec<String>,
-        /// Require the SHA-256 revision digest returned by connect --json.
+        /// Require the SHA-256 revision digest returned by inspect --json.
         #[arg(long, value_name = "DIGEST")]
         expect_revision: Option<String>,
         /// Revoke external API access for this review.
@@ -96,15 +99,18 @@ enum Operation {
         json: bool,
     },
     /// Inspect declared external API origins without opening a review.
+    #[command(name = "inspect", alias = "connect")]
     Connect {
         file_or_folder: PathBuf,
         /// Print requested origins and revision as JSON.
         #[arg(long)]
         json: bool,
     },
-    /// Create and work on artifact boards.
+    /// Create and edit canvases.
     #[command(
-        after_help = "To work on a shared Tailnet board, set SCENA_BOARD_LINK to its private URL and use the board ID from the URL."
+        name = "canvas",
+        alias = "board",
+        after_help = "For a shared Tailnet canvas, set SCENA_BOARD_LINK to its private URL and use the canvas ID from that URL."
     )]
     Board {
         #[command(subcommand)]
@@ -117,23 +123,9 @@ enum Operation {
         #[command(subcommand)]
         command: ThreadCommand,
     },
-    /// Share one review on Tailscale or a selected private interface.
-    Tailnet {
-        review: Uuid,
-        /// Use a trusted LAN or VPN address instead of detecting Tailscale.
-        #[arg(long)]
-        ip: Option<std::net::Ipv4Addr>,
-        /// Generate a private link that lets the author comment and reply.
-        #[arg(long)]
-        write: bool,
-        /// Generate an expiring link that lets a reviewer send form responses.
-        #[arg(long, conflicts_with = "write")]
-        submit: bool,
-        /// Allow submission credentials and values over unencrypted LAN HTTP.
-        #[arg(long, requires = "submit")]
-        allow_insecure_submissions: bool,
-    },
-    /// Share one review with guests through a Cloudflare Quick Tunnel.
+    #[command(hide = true)]
+    Tailnet(PrivateShare),
+    /// Share a local review on a private network or invite a guest through a tunnel.
     #[command(
         subcommand_precedence_over_arg = true,
         args_conflicts_with_subcommands = true
@@ -141,20 +133,8 @@ enum Operation {
     Share {
         #[command(subcommand)]
         command: Option<ShareCommand>,
-        #[arg(requires = "tunnel")]
-        review: Option<Uuid>,
-        /// Start or reuse the review's Quick Tunnel.
-        #[arg(long, requires = "review")]
-        tunnel: bool,
-        /// Attribute this guest's posts to this label.
-        #[arg(long, requires = "review")]
-        name: Option<String>,
-        /// Require a separately shared six-digit PIN.
-        #[arg(long, requires = "review")]
-        pin: bool,
-        /// Invite lifetime (for example 7d, 24h, 30m, or 60s).
-        #[arg(long, requires = "review", value_parser = share_ttl)]
-        ttl: Option<i64>,
+        #[command(flatten)]
+        legacy: InviteArgs,
     },
     /// Manage hosted organizations and membership.
     Org {
@@ -181,13 +161,17 @@ enum Operation {
         /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
         #[arg(long)]
         allow_connect: Vec<String>,
-        /// Require the SHA-256 revision digest returned by connect --json.
+        /// Require the SHA-256 revision digest returned by inspect --json.
         #[arg(long, value_name = "DIGEST")]
         expect_revision: Option<String>,
         /// Print the publish result as JSON.
         #[arg(long)]
         json: bool,
     },
+    /// List or export reviews from a hosted instance.
+    #[command(subcommand)]
+    Review(ReviewCommand),
+    #[command(hide = true)]
     /// List reviews on a hosted Scena instance.
     List {
         /// Print the review list as JSON.
@@ -195,6 +179,7 @@ enum Operation {
         json: bool,
     },
     /// Download the current portable HTML of a hosted review.
+    #[command(hide = true)]
     Export {
         review: Uuid,
         /// Write HTML to this file instead of stdout.
@@ -332,7 +317,67 @@ enum HostedCommand {
 }
 
 #[derive(Subcommand)]
+enum ReviewCommand {
+    /// List reviews on a hosted Scena instance.
+    List {
+        /// Print the review list as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Download the current portable HTML of a hosted review.
+    Export {
+        review: Uuid,
+        /// Write HTML to this file instead of stdout.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+    },
+}
+
+#[derive(clap::Args)]
+struct PrivateShare {
+    /// Use the Tailscale interface (the default).
+    #[arg(long, conflicts_with = "ip")]
+    tailscale: bool,
+
+    review: Uuid,
+    /// Use a trusted LAN or VPN address instead of detecting Tailscale.
+    #[arg(long)]
+    ip: Option<std::net::Ipv4Addr>,
+    /// Generate a private link that lets the author comment and reply.
+    #[arg(long)]
+    write: bool,
+    /// Generate an expiring link that lets a reviewer send form responses.
+    #[arg(long, conflicts_with = "write")]
+    submit: bool,
+    /// Allow submission credentials and values over unencrypted LAN HTTP.
+    #[arg(long, requires = "submit")]
+    allow_insecure_submissions: bool,
+}
+
+#[derive(clap::Args)]
+struct InviteArgs {
+    #[arg(requires = "tunnel")]
+    review: Option<Uuid>,
+    /// Start or reuse the review's Quick Tunnel.
+    #[arg(long, requires = "review")]
+    tunnel: bool,
+    /// Attribute this guest's posts to this label.
+    #[arg(long, requires = "review")]
+    name: Option<String>,
+    /// Require a separately shared six-digit PIN.
+    #[arg(long, requires = "review")]
+    pin: bool,
+    /// Invite lifetime (for example 7d, 24h, 30m, or 60s).
+    #[arg(long, requires = "review", value_parser = share_ttl)]
+    ttl: Option<i64>,
+}
+
+#[derive(Subcommand)]
 enum ShareCommand {
+    /// Share over Tailscale or a trusted LAN or VPN.
+    Private(PrivateShare),
+    /// Invite a guest through a public Cloudflare Quick Tunnel.
+    Invite(InviteArgs),
     /// List invite metadata and the current tunnel URL.
     List { review: Option<Uuid> },
     /// Revoke one invite and its sessions.
@@ -428,7 +473,7 @@ fn require_remote(
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let terminal = Terminal::stdout();
-    let mut parser = Cli::command().styles(terminal::help_styles());
+    let mut parser = cli::commands(Cli::command()).styles(terminal::help_styles());
     if terminal.interactive() {
         parser = parser.before_help(terminal.help_banner());
     }
@@ -436,23 +481,45 @@ async fn main() -> ExitCode {
         parser = parser.color(clap::ColorChoice::Never);
     }
     let mut matches = parser.get_matches();
+    let agent = cli::agent_mode(&matches);
     let cli = Cli::from_arg_matches_mut(&mut matches).unwrap_or_else(|error| error.exit());
-    if let Err(error) = run(cli, terminal).await {
-        Terminal::stderr().report_error(&error);
+    if let Err(error) = run(cli, terminal, agent).await {
+        if agent {
+            cli::report(&error);
+        } else {
+            Terminal::stderr().report_error(&error);
+        }
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
     }
 }
 
-async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
+async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
     let remote_arg = cli.remote;
     let mut local = cli.local;
     anyhow::ensure!(
         !local || remote_arg.is_none(),
         "--remote conflicts with --local"
     );
-    let command = cli.command.unwrap_or(Operation::Home(Default::default()));
+    let command = match cli.command.unwrap_or(Operation::Home(Default::default())) {
+        Operation::Review(ReviewCommand::List { json }) => Operation::List { json },
+        Operation::Review(ReviewCommand::Export { review, output }) => {
+            Operation::Export { review, output }
+        }
+        Operation::Share {
+            command: Some(ShareCommand::Private(args)),
+            ..
+        } => Operation::Tailnet(args),
+        Operation::Share {
+            command: Some(ShareCommand::Invite(args)),
+            ..
+        } => Operation::Share {
+            command: None,
+            legacy: args,
+        },
+        other => other,
+    };
     if let Operation::Default(args) = command {
         return args.run(remote_arg, local);
     }
@@ -673,6 +740,10 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 local,
                 (!json).then_some("Where do you want to open this review?"),
             )? {
+                anyhow::ensure!(
+                    !deny_connect,
+                    "publish a new revision to change hosted connection permissions"
+                );
                 let organization = organization.or(target.organization);
                 target.confirm_upload(!json, organization)?;
                 open_published = !no_browser;
@@ -711,7 +782,8 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         command => (command, remote_arg),
     };
     match command {
-        Operation::Start(_)
+        Operation::Review(_)
+        | Operation::Start(_)
         | Operation::Default(_)
         | Operation::Serve { .. }
         | Operation::Hosted { .. }
@@ -731,7 +803,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             }
         }
         Operation::Board { command } => {
-            command.run(&profile, remote_arg, local).await?;
+            command.run(&profile, remote_arg, local, agent).await?;
         }
         Operation::Org { command } => {
             command
@@ -792,6 +864,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 board_cli::open_browser(url.as_ref());
             }
             if json {
+                if agent {
+                    cli::review(&mut published, "remote");
+                }
                 println!("{published}");
             } else {
                 let id = published["review_id"].as_str().unwrap_or("");
@@ -822,7 +897,9 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             let remote =
                 destination::require_remote(remote_arg, local, !json)?.connect(&profile)?;
             let reviews = remote.list().await?;
-            if json {
+            if agent {
+                println!("{}", json!({"schema_version":2,"reviews":reviews}));
+            } else if json {
                 println!("{}", serde_json::to_string_pretty(&reviews)?);
             } else if terminal.interactive() {
                 println!("{}", terminal.heading("Hosted reviews"));
@@ -881,7 +958,10 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 std::io::stdout().write_all(html.as_bytes())?;
             }
         }
-        Operation::Submissions(options) => options.run(&profile, remote_arg, local).await?,
+        Operation::Submissions(mut options) => {
+            options.json |= agent;
+            options.run(&profile, remote_arg, local).await?
+        }
         Operation::Threads { command } => {
             let remote = destination::remote(remote_arg, local, None)?
                 .map(|target| target.connect(&profile))
@@ -1023,18 +1103,26 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         Operation::Update => update::run(&profile).await?,
         Operation::Share {
             command,
-            review,
-            tunnel,
-            name,
-            pin,
-            ttl,
+            legacy:
+                InviteArgs {
+                    review,
+                    tunnel,
+                    name,
+                    pin,
+                    ttl,
+                },
         } => {
             anyhow::ensure!(
                 remote_arg.is_none(),
                 "share requires a local review; omit --remote"
             );
+            anyhow::ensure!(
+                command.is_some() || (tunnel && review.is_some()),
+                "expected scena share invite <review> --tunnel"
+            );
             let owner = owner::start(&profile).await?;
             match command {
+                Some(ShareCommand::Private(_) | ShareCommand::Invite(_)) => unreachable!(),
                 Some(ShareCommand::List { review }) => {
                     let query = review
                         .map(|review| format!("?review={review}"))
@@ -1060,11 +1148,13 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 None => {
                     let review = review
                         .filter(|_| tunnel)
-                        .context("expected scena share <review> --tunnel")?;
+                        .context("expected scena share invite <review> --tunnel")?;
                     let warning =
                         "Cloudflare Quick Tunnels are for testing and have no uptime guarantee.";
                     let stderr = Terminal::stderr();
-                    if stderr.interactive() {
+                    if agent {
+                        eprintln!("{}", json!({"warning":warning}));
+                    } else if stderr.interactive() {
                         eprintln!("{}", stderr.heading("Open a Quick Tunnel"));
                         eprintln!("{}", stderr.warning(warning));
                     } else {
@@ -1079,7 +1169,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                             "ttl":ttl.unwrap_or(7 * 86400)}),
                         )
                         .await?;
-                    if terminal.interactive() {
+                    if terminal.interactive() && !agent {
                         let invite: serde_json::Value = serde_json::from_str(&result)?;
                         println!("{}", terminal.heading("Guest invite"));
                         println!(
@@ -1100,16 +1190,17 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 }
             }
         }
-        Operation::Tailnet {
+        Operation::Tailnet(PrivateShare {
+            tailscale: _,
             review,
             write,
             ip,
             submit,
             allow_insecure_submissions,
-        } => {
+        }) => {
             anyhow::ensure!(
                 remote_arg.is_none(),
-                "tailnet requires a local review; omit --remote"
+                "share private requires a local review; omit --remote"
             );
             let node = tailnet::resolve(ip).await?;
             share_private(
@@ -1123,8 +1214,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 } else {
                     PrivateAccess::Viewer
                 },
-                false,
-                terminal,
+                ShareOutput::new(agent, false, terminal),
                 None,
             )
             .await?;
@@ -1152,11 +1242,12 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 connect::check_revision(expect_revision.as_deref(), &snapshot.revision)?;
                 let url = format!("{}/reviews/{id}", remote.base_url());
                 if json {
-                    println!(
-                        "{}",
-                        json!({"schema_version":1, "review_id":id, "review_url":url,
-                        "browser_url":url, "browser_access":browser_link::hosted(), "revision":snapshot.revision})
-                    );
+                    let mut result = json!({"schema_version":1, "review_id":id, "review_url":url,
+                        "browser_url":url, "browser_access":browser_link::hosted(), "revision":snapshot.revision});
+                    if agent {
+                        cli::review(&mut result, "remote");
+                    }
+                    println!("{result}");
                 } else {
                     println!("Review {id}\nReview URL {url}");
                 }
@@ -1208,7 +1299,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                 connect::hint(&review.connect_requested, &review.connect_allowed);
             }
             if let Some((node, write)) = share {
-                let connection = (!review.connect_requested.is_empty()).then(|| {
+                let connection = (agent || !review.connect_requested.is_empty()).then(|| {
                     json!({
                         "connect_requested":review.connect_requested,
                         "connect_allowed":review.connect_allowed,
@@ -1224,8 +1315,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                     } else {
                         PrivateAccess::Viewer
                     },
-                    json,
-                    terminal,
+                    ShareOutput::new(agent, json, terminal),
                     connection,
                 )
                 .await;
@@ -1245,10 +1335,13 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
                     "review_url_access": browser_link::review("viewer", false, false, true),
                     "source_path": review.source,
                 });
-                if !review.connect_requested.is_empty() {
+                if agent || !review.connect_requested.is_empty() {
                     result["connect_requested"] = json!(review.connect_requested);
                     result["connect_allowed"] = json!(review.connect_allowed);
                     result["revision"] = json!(review.revision);
+                }
+                if agent {
+                    cli::review(&mut result, "local");
                 }
                 println!("{result}");
             } else if terminal.interactive() {
@@ -1309,13 +1402,30 @@ enum PrivateAccess {
     Submitter(bool),
 }
 
+enum ShareOutput {
+    Human(Terminal),
+    Json,
+    Agent,
+}
+
+impl ShareOutput {
+    fn new(agent: bool, json: bool, terminal: Terminal) -> Self {
+        if agent {
+            Self::Agent
+        } else if json || !terminal.interactive() {
+            Self::Json
+        } else {
+            Self::Human(terminal)
+        }
+    }
+}
+
 async fn share_private(
     profile: &Path,
     review: Uuid,
     node: tailnet::Node,
     access: PrivateAccess,
-    json: bool,
-    terminal: Terminal,
+    output: ShareOutput,
     connection: Option<serde_json::Value>,
 ) -> Result<()> {
     let write = matches!(access, PrivateAccess::Author);
@@ -1379,7 +1489,7 @@ async fn share_private(
         response["ip_url"].clone()
     };
     response["browser_access"] = access;
-    if terminal.interactive() && !json {
+    if let ShareOutput::Human(terminal) = output {
         println!(
             "{}",
             terminal.heading(if submit.is_some() {
@@ -1420,6 +1530,9 @@ async fn share_private(
                 .as_object_mut()
                 .unwrap()
                 .extend(connection.as_object().unwrap().clone());
+        }
+        if matches!(output, ShareOutput::Agent) {
+            cli::review(&mut result, "local");
         }
         println!("{result}");
     }

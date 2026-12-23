@@ -21,22 +21,33 @@ use uuid::Uuid;
 
 #[derive(Subcommand)]
 pub(crate) enum BoardCommand {
-    /// Create an empty board.
-    Create {
-        title: String,
-        /// Organization for an authenticated hosted board.
+    /// Create a canvas and open it in the browser.
+    New {
+        title: Option<String>,
+        /// Organization for a hosted canvas.
         #[arg(long)]
         organization: Option<Uuid>,
-    },
-    /// List boards available to the current profile.
-    List,
-    /// Open a board in the desktop browser and print its URL.
-    Open {
-        board: Uuid,
+        /// Print the link without opening a browser.
         #[arg(long)]
         no_browser: bool,
     },
-    /// Share a local board with someone on your Tailnet.
+    #[command(hide = true)]
+    Create {
+        title: String,
+        /// Organization for an authenticated hosted canvas.
+        #[arg(long)]
+        organization: Option<Uuid>,
+    },
+    /// List canvases available to the current profile.
+    List,
+    /// Open a canvas in the desktop browser and print its URL.
+    Open {
+        board: Uuid,
+        /// Print the link without opening a browser.
+        #[arg(long)]
+        no_browser: bool,
+    },
+    /// Share a local canvas with someone on your Tailnet.
     Share {
         board: Uuid,
         #[arg(long, required = true)]
@@ -44,17 +55,17 @@ pub(crate) enum BoardCommand {
         #[arg(long, value_enum, default_value = "viewer")]
         role: Role,
     },
-    /// Publish a copy including HTML, board threads and attached screenshots.
+    /// Publish a copy including HTML, canvas threads and attached screenshots.
     Publish {
         board: Uuid,
         /// Destination organization on an authenticated server.
         #[arg(long)]
         organization: Option<Uuid>,
     },
-    /// Read the complete board state as JSON.
-    #[command(alias = "show")]
+    /// Read the complete canvas state as JSON.
+    #[command(name = "show", alias = "read")]
     Read { board: Uuid },
-    /// Inspect board objects, artifact elements, and threads in an area.
+    /// Inspect canvas objects, artifact elements, and threads in an area.
     Inspect {
         board: Uuid,
         #[command(flatten)]
@@ -63,12 +74,12 @@ pub(crate) enum BoardCommand {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Render a board area as PNG or download saved live context.
+    /// Render a canvas area as PNG or download saved live context.
     Capture {
         board: Uuid,
         #[command(flatten)]
         area: inspect::Area,
-        /// Download the live PNG saved on this board object.
+        /// Download the live PNG saved on this canvas object.
         #[arg(long, conflicts_with_all = ["object", "region", "session", "zoom", "clean"])]
         context: Option<String>,
         /// Write PNG to a file. Omit to write PNG bytes to stdout.
@@ -78,14 +89,14 @@ pub(crate) enum BoardCommand {
     /// Wait for changes and write one JSON snapshot per line.
     Watch {
         board: Uuid,
-        /// Wait until the board reaches a version greater than this one.
+        /// Wait until the canvas reaches a version greater than this one.
         #[arg(long)]
         after: Option<u64>,
         /// Keep watching after writing a snapshot.
         #[arg(long)]
         follow: bool,
     },
-    /// Send board feedback to an agent and consume its queue.
+    /// Send canvas feedback to an agent and consume its queue.
     Requests {
         #[command(subcommand)]
         command: requests::RequestCommand,
@@ -100,13 +111,13 @@ pub(crate) enum BoardCommand {
         #[arg(long)]
         attempt: Option<Uuid>,
     },
-    /// Apply a JSON board update using an explicit expected version.
+    /// Apply a JSON canvas update using an explicit expected version.
     Apply {
         board: Uuid,
         /// File with version, put, and remove. Use - to read stdin.
         file: PathBuf,
     },
-    /// Add an existing review or a portable HTML file to the board.
+    /// Add an existing review or a portable HTML file to the canvas.
     Add {
         board: Uuid,
         /// Review ID or path to a portable HTML file.
@@ -120,7 +131,7 @@ pub(crate) enum BoardCommand {
         #[command(flatten)]
         change: Change,
     },
-    /// Place a link to another board on this server.
+    /// Place a link to another canvas on this server.
     Nest {
         board: Uuid,
         child: Uuid,
@@ -143,7 +154,7 @@ pub(crate) enum BoardCommand {
         #[command(flatten)]
         change: Change,
     },
-    /// Add a note at a position on the board.
+    /// Add a note at a position on the canvas.
     Note {
         board: Uuid,
         text: String,
@@ -154,7 +165,7 @@ pub(crate) enum BoardCommand {
         #[command(flatten)]
         change: Change,
     },
-    /// Move a board object to a position.
+    /// Move a canvas object to a position.
     Move {
         board: Uuid,
         object: String,
@@ -163,7 +174,7 @@ pub(crate) enum BoardCommand {
         #[command(flatten)]
         change: Change,
     },
-    /// Connect two board objects.
+    /// Connect two canvas objects.
     Connect {
         board: Uuid,
         from: String,
@@ -173,7 +184,7 @@ pub(crate) enum BoardCommand {
         #[command(flatten)]
         change: Change,
     },
-    /// Remove one or more board objects.
+    /// Remove one or more canvas objects.
     Remove {
         board: Uuid,
         #[arg(required = true)]
@@ -181,7 +192,7 @@ pub(crate) enum BoardCommand {
         #[command(flatten)]
         change: Change,
     },
-    /// Join or update a short-lived agent session on the board.
+    /// Join or update a short-lived agent session on the canvas.
     Join {
         board: Uuid,
         #[arg(long)]
@@ -212,11 +223,11 @@ pub(crate) enum BoardCommand {
         session: Uuid,
         objects: Vec<String>,
     },
-    /// Remove an agent session from the board.
+    /// Remove an agent session from the canvas.
     Leave { board: Uuid, session: Uuid },
-    /// Read access for an authenticated hosted board.
+    /// Read access for an authenticated hosted canvas.
     Access { board: Uuid },
-    /// Grant a person access to an authenticated hosted board.
+    /// Grant a person access to an authenticated hosted canvas.
     Grant {
         board: Uuid,
         user: Uuid,
@@ -225,7 +236,7 @@ pub(crate) enum BoardCommand {
         #[arg(long)]
         manage_access: bool,
     },
-    /// Revoke a person's access to an authenticated hosted board.
+    /// Revoke a person's access to an authenticated hosted canvas.
     Revoke { board: Uuid, user: Uuid },
 }
 
@@ -239,7 +250,7 @@ pub(crate) struct Position {
 
 #[derive(Args)]
 pub(crate) struct Change {
-    /// Require this version of the board before applying the change.
+    /// Require this version of the canvas before applying the change.
     #[arg(long)]
     version: Option<u64>,
 }
@@ -623,6 +634,19 @@ fn new_object(kind: &str, x: f64, y: f64, width: f64, height: f64) -> Value {
     json!({"id": Uuid::new_v4(), "kind": kind, "x": x, "y": y, "w": width, "h": height})
 }
 
+fn canvas_result(client: &Client, result: &mut Value) {
+    result["schema_version"] = json!(2);
+    result["resource"] = json!("canvas");
+    result["destination"] = json!(match client {
+        Client::Local(_) => "local",
+        Client::Hosted(_) => "remote",
+        Client::Peer(_) => "peer",
+    });
+    if let Some(fields) = result.as_object_mut() {
+        fields.remove("launcher_url");
+    }
+}
+
 fn print_json(value: &Value) -> Result<()> {
     let mut out = stdout().lock();
     writeln!(out, "{value}")?;
@@ -636,6 +660,7 @@ impl BoardCommand {
         profile: &Path,
         remote_arg: Option<String>,
         local: bool,
+        agent: bool,
     ) -> Result<()> {
         let link = if local || remote_arg.is_some() {
             None
@@ -661,7 +686,7 @@ impl BoardCommand {
             organization,
         } = self
         {
-            let target = crate::destination::require_remote(remote_arg, local, true)?;
+            let target = crate::destination::require_remote(remote_arg, local, !agent)?;
             let organization = organization.or(target.organization);
             return print_json(
                 &publish(profile, target.connect(profile)?, board, organization).await?,
@@ -673,8 +698,8 @@ impl BoardCommand {
                     "Tailnet board sharing requires a local board; omit --remote"
                 );
             } else {
-                let prompt = matches!(self, Self::Create { .. })
-                    .then_some("Where do you want to create this board?");
+                let prompt = (!agent && matches!(self, Self::Create { .. } | Self::New { .. }))
+                    .then_some("Where do you want to create this canvas?");
                 target = crate::destination::remote(remote_arg, local, prompt)?;
                 saved_organization = target.as_ref().and_then(|t| t.organization);
             }
@@ -684,7 +709,8 @@ impl BoardCommand {
             )
             .await?
         };
-        let output = match self {
+        let list = matches!(self, Self::List);
+        let mut output = match self {
             Self::Publish { .. } => unreachable!(),
             Self::Share {
                 board,
@@ -730,6 +756,52 @@ impl BoardCommand {
                 output["browser_access"] = browser_link::board(role.as_str(), true);
                 output
             }
+            Self::New {
+                title,
+                organization,
+                no_browser,
+            } => {
+                let organization = organization.or(saved_organization);
+                ensure!(
+                    organization.is_none() || matches!(client, Client::Hosted(_)),
+                    "--organization requires a remote instance"
+                );
+                let (mut result, _) = client
+                    .create(profile, title.as_deref(), organization)
+                    .await?;
+                if agent {
+                    canvas_result(&client, &mut result);
+                }
+                let terminal = terminal::Terminal::stdout();
+                if !agent && terminal.interactive() {
+                    let title = result["title"].as_str().unwrap_or("Untitled canvas");
+                    let url = result["browser_url"]
+                        .as_str()
+                        .context("missing canvas URL")?;
+                    println!(
+                        "{}",
+                        terminal.card(
+                            "Canvas created",
+                            &[
+                                ("Title", &title),
+                                ("Canvas ID", &result["id"].as_str().unwrap_or_default()),
+                                ("Browser URL", &url)
+                            ]
+                        )
+                    );
+                } else {
+                    print_json(&result)?;
+                }
+                if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
+                    open_browser(
+                        result["browser_url"]
+                            .as_str()
+                            .context("missing canvas URL")?
+                            .as_ref(),
+                    );
+                }
+                return Ok(());
+            }
             Self::Create {
                 title,
                 organization,
@@ -754,6 +826,9 @@ impl BoardCommand {
                 let mut output = json!({"id": board, "title": state["title"]});
                 let launcher =
                     client.browser_link(profile, board, &mut output, state["role"].as_str())?;
+                if agent {
+                    canvas_result(&client, &mut output);
+                }
                 print_json(&output)?;
                 if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
                     let destination = match &client {
@@ -765,7 +840,13 @@ impl BoardCommand {
                 }
                 return Ok(());
             }
-            Self::Read { board } => client.read(board).await?,
+            Self::Read { board } => {
+                let mut state = client.read(board).await?;
+                if agent {
+                    canvas_result(&client, &mut state);
+                }
+                state
+            }
             Self::Inspect {
                 board,
                 area,
@@ -829,7 +910,7 @@ impl BoardCommand {
                         .is_none()
                 });
                 if let Some(target) = upload {
-                    target.require_upload_confirmation(true)?;
+                    target.require_upload_confirmation(!agent)?;
                 }
                 let snapshot = client.read(board).await?;
                 let version = expected_version(&snapshot, &change)?;
@@ -842,7 +923,7 @@ impl BoardCommand {
                         .as_str()
                         .map(Uuid::parse_str)
                         .transpose()?;
-                    target.confirm_upload(true, organization)?;
+                    target.confirm_upload(!agent, organization)?;
                 }
                 let review = client.review_id(&artifact, &snapshot).await?;
                 let mut item = new_object("artifact", position.x, position.y, width, height);
@@ -1046,6 +1127,9 @@ impl BoardCommand {
                 json!({"board": board, "user_id": user, "role": null})
             }
         };
+        if agent && list {
+            output = json!({"schema_version":2,"canvases":output});
+        }
         print_json(&output)
     }
 }

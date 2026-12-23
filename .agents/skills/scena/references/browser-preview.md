@@ -2,7 +2,7 @@
 
 Use a browser tool on the same host and account as Scena. Open the authorized
 HTTP review or board URL on `127.0.0.1`. Browser tools can reject `file://` navigation.
-Read the redirect destination from the private launcher that `scena open` or `scena board open` just
+Read the redirect destination from the private launcher that `scena open` or `scena canvas open` just
 printed. Set `launcher_url` to that `file://` URL and capture the output privately.
 
 ```sh

@@ -14,7 +14,7 @@ Keep the private Home launcher to yourself. It authorizes the browser tab to
 open reviews and canvases in that profile as their author. To share one item,
 use a link for that item. A plain local URL in a fresh browser session does
 not carry Home access. If **New canvas** or **Import HTML** is unavailable,
-open Scena from the desktop shortcut or run `scena home --local`. Use that tab to
+open Scena from the desktop shortcut or run `scena --local`. Use that tab to
 rename or delete items. After `scena stop`, reopen Home to renew access.
 
 ## Start with an agent
@@ -48,7 +48,7 @@ Inline CSS and JavaScript, and embed media as data URLs or inline SVG.
 An optional favicon uses `rel="icon"` or `rel="shortcut icon"` with an image data URL in `href`.
 Keep external and relative assets, script imports, and nested documents out.
 For optional live API data, declare each exact HTTPS origin with
-`scena:connect` metadata. Run `scena connect FILE --json` to discover the
+`scena:connect` metadata. Run `scena inspect FILE --json` to discover the
 requested origins and revision digest. Approve them on `scena open` or
 `scena start` with `--allow-connect ORIGIN`. Use `--expect-revision DIGEST`
 with the digest from discovery to reject a changed revision. In the review,
@@ -95,7 +95,7 @@ without Scena or a network connection.
 
 ## Notifications
 
-Run `scena home --local` and open the bell to see comments and replies across local
+Run `scena --local` and open the bell to see comments and replies across local
 reviews. Without Home access, a private launcher limits the bell to one review.
 See [notification settings](https://scena.hypolabs.co/docs/local/#notifications)
 for the configuration file and optional desktop notifications.
@@ -350,7 +350,7 @@ On the source machine, open the review and use its ID. Run the command
 without `--ip` to select the encrypted Tailscale connection.
 
 ```sh
-scena tailnet "$review_id" --submit
+scena share private "$review_id" --submit
 ```
 
 Give the full `browser_url` or its `ip_url` fallback only to the intended sender.
@@ -365,7 +365,7 @@ to the source machine. This option sends the grant and answers over
 unencrypted HTTP.
 
 ```sh
-scena tailnet "$review_id" --ip 192.168.1.20 --submit --allow-insecure-submissions
+scena share private "$review_id" --ip 192.168.1.20 --submit --allow-insecure-submissions
 ```
 
 Keep the returned `grant_id` so you can revoke the link on the source machine.
@@ -441,7 +441,7 @@ history, pass the last `sequence` from each 100-item page to `list` with `--afte
 When both devices are on Tailscale, use the review ID from `scena open`:
 
 ```sh
-scena tailnet REVIEW_ID --write
+scena share private REVIEW_ID --write
 ```
 
 Open `browser_url` on the other device, or `ip_url` if the hostname does not
@@ -460,7 +460,7 @@ Quick Tunnels work without a Cloudflare account. They are intended for testing a
 
 ```sh
 scena open ./proposal.html --local --no-browser
-scena share REVIEW_ID --tunnel --name "Ana" --pin --ttl 7d
+scena share invite REVIEW_ID --tunnel --name "Ana" --pin --ttl 7d
 scena share list REVIEW_ID
 scena share revoke INVITE_ID
 scena share stop REVIEW_ID

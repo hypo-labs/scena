@@ -7,6 +7,29 @@ use serde_json::json;
 use std::io::{self, IsTerminal};
 use uuid::Uuid;
 
+#[derive(Debug)]
+pub enum ChoiceRequired {
+    Server,
+    Upload,
+    Share,
+    Destination,
+}
+
+impl std::fmt::Display for ChoiceRequired {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Server => {
+                "missing --remote <URL>; set a default with scena default set --remote <URL>"
+            }
+            Self::Upload => "confirm publication with --remote URL or choose --local",
+            Self::Share => "confirm sharing with --tailscale or choose --local",
+            Self::Destination => "choose --local, --ip ADDRESS, --tailscale or --remote URL",
+        })
+    }
+}
+
+impl std::error::Error for ChoiceRequired {}
+
 #[derive(Subcommand)]
 pub enum Command {
     /// Print the saved destination.
@@ -124,7 +147,7 @@ pub fn require_remote(
     if prompt && interactive() {
         return prompt_remote();
     }
-    anyhow::bail!("missing --remote <URL>; set a default with scena default set --remote <URL>")
+    anyhow::bail!(ChoiceRequired::Server)
 }
 
 pub fn interactive() -> bool {
@@ -141,7 +164,7 @@ impl RemoteDestination {
         require_explicit_automation_remote(self.explicit)?;
         ensure!(
             self.explicit || (prompt && interactive()),
-            "confirm publication with --remote URL or choose --local"
+            ChoiceRequired::Upload
         );
         Ok(())
     }

@@ -19,7 +19,7 @@ use uuid::Uuid;
 pub(crate) struct Options {
     /// Print compact JSON.
     #[arg(long, global = true)]
-    json: bool,
+    pub(crate) json: bool,
     /// Read a trusted-private hosted processor token from an owner-only file.
     #[arg(long, global = true)]
     submission_token_file: Option<PathBuf>,
