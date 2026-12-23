@@ -216,3 +216,6 @@ fn scopes(request: &str) -> Option<String> {
             .join(" ")
     })
 }
+
+#[cfg(test)]
+mod tests;
