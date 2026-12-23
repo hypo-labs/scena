@@ -29,7 +29,7 @@ need your attention. Select a notification to open its thread, or choose
 **Mark all as read** to clear the count. Reading a notification leaves the
 thread open. Only resolving the thread changes its status.
 
-Notifications show the first line of each new message. Scena groups replies
+The bell lists up to 100 recent messages with a short preview of each. Scena groups replies
 that arrive close together in the same thread and skips your own messages.
 Signed-in users see activity across reviews they can access. The browser
 stores read status and preferences separately for each account.

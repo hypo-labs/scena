@@ -37,8 +37,8 @@ before working with local threads.
 ## Notifications
 
 Run `scena home` and select the bell to see new feedback across your local
-reviews. Open a notification to go to the conversation. If you opened a
-single review from its private launcher, the bell covers that review only.
+reviews. Open a notification to go to the conversation. Without Home access,
+the bell in a private review covers that review only.
 
 Open the gear in **Notifications** to change your defaults. You can turn off
 banners and still use the bell. To silence one review, use the bell in its
@@ -61,7 +61,9 @@ first line of a message on your desktop.
 
 On Linux, Scena uses the desktop notification service over D-Bus. On macOS,
 Scena uses `terminal-notifier` when available and falls back to the built-in
-notification service. Allow notifications in your operating system settings.
+notification service. The built-in alert shows the message. To open its
+thread, use the bell in Scena or install `terminal-notifier` for clickable
+alerts. Allow notifications in your operating system settings.
 
 If you set `XDG_CONFIG_HOME`, Scena uses `$XDG_CONFIG_HOME/scena/config.toml`.
 Set `SCENA_CONFIG` to an absolute file path to override both locations.

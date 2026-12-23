@@ -96,7 +96,7 @@ without Scena or a network connection.
 ## Notifications
 
 Run `scena home` and open the bell to see comments and replies across local
-reviews. A private launcher for one review limits the bell to that review.
+reviews. Without Home access, a private launcher limits the bell to one review.
 See [notification settings](https://scena.hypolabs.co/docs/local/#notifications)
 for the configuration file and optional desktop notifications.
 
