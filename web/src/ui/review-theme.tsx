@@ -1,8 +1,8 @@
 import { Check, Monitor, Moon, Sun } from 'lucide-react'
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import darkMark from '../assets/scena-lockup-dark.svg?raw'
-import lightMark from '../assets/scena-lockup-light.svg?raw'
+import darkMark from '../assets/scena-lockup-dark.svg?no-inline'
+import lightMark from '../assets/scena-lockup-light.svg?no-inline'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { Menu } from '@base-ui/react/menu'
@@ -86,9 +86,7 @@ export function ThemeMenu({ showLabel = false }: { showLabel?: boolean }) {
 
 export function BrandLockup() {
   const { theme } = useReviewTheme()
-  return <span role="img" aria-label="Scena" className="brand-lockup inline-block">
-    <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: theme === 'dark' ? darkMark : lightMark }} />
-  </span>
+  return <img className="brand-lockup inline-block" src={theme === 'dark' ? darkMark : lightMark} alt="Scena" />
 }
 
 function AccountMenu({ account, manager }: { account: HostedAccount, manager?: boolean }) {
