@@ -16,6 +16,7 @@ export function useNotifications({ enabled, session, review }: Options) {
   const mutationPending = useRef(false)
   const seen = useRef<Set<string> | null>(null)
   const raw = useRef<NotificationFeed | undefined>(undefined)
+  const clockOffset = useRef(0)
   const latestAt = useRef(0)
   const prefs = useRef<ReturnType<typeof loadPreferences> | undefined>(undefined)
   const timer = useRef<number | undefined>(undefined)
@@ -67,7 +68,8 @@ export function useNotifications({ enabled, session, review }: Options) {
     if (mutation) { mutationPending.current = true; setPending(true); setError('') }
     try {
       const before = session ? prefs.current ?? loadPreferences(session.user.id) : undefined
-      const preferences = before && mutation ? changePreferences(before, action) : before
+      const at = Math.round(performance.now() + clockOffset.current)
+      const preferences = before && mutation ? changePreferences(before, action, at) : before
       const payload = preferences ? { action: 'list', quiet: preferences.quiet } : action
       const response = await fetch(endpoint, {
         method: 'POST', cache: 'no-store', redirect: 'error', referrerPolicy: 'same-origin',
@@ -88,13 +90,15 @@ export function useNotifications({ enabled, session, review }: Options) {
       if (controller.signal.aborted) return false
       if (!validFeed(next) || next.scope !== scope) throw Error()
       raw.current = next
-      const date = Date.parse(response.headers.get('Date') ?? '')
-      const serverTime = Number.isFinite(date) ? date : Date.now()
+      const serverTime = next.server_ms
+      clockOffset.current = serverTime - performance.now()
       if (session && preferences) {
         if (!mutation && prefs.current !== before) return false
-        if (mutation) localStorage.setItem('scena/notifications:' + session.user.id, JSON.stringify(preferences))
-        prefs.current = preferences
-        apply(applyPreferences(next, preferences), serverTime)
+        // Another tab may have changed a different setting while this request was pending.
+        const current = mutation ? changePreferences(loadPreferences(session.user.id), action, at) : preferences
+        if (mutation) localStorage.setItem('scena/notifications:' + session.user.id, JSON.stringify(current))
+        prefs.current = current
+        apply(applyPreferences(next, current), serverTime)
       } else apply(next, serverTime)
       setError('')
       return true

@@ -128,6 +128,14 @@ pub(super) struct Feed {
     muted: Vec<String>,
     settings: Settings,
     scope: &'static str,
+    server_ms: u64,
+}
+
+fn server_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
 }
 
 pub(super) async fn local_feed(
@@ -185,6 +193,7 @@ pub(super) async fn local_feed(
         items: db::local_items(&mut tx, scope.as_deref()).await?,
         muted: db::muted_reviews(&mut tx, scope.as_deref()).await?,
         settings: notification_config::load().unwrap_or_default(),
+        server_ms: server_ms(),
         scope: if scope.is_some() { "review" } else { "home" },
     };
     tx.commit().await?;
@@ -217,6 +226,7 @@ pub(super) async fn hosted_feed(
         items,
         muted: vec![],
         settings: Settings::default(),
+        server_ms: server_ms(),
         scope: "hosted",
     }))
 }

@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS notification_state (
     PRIMARY KEY(review,thread,message,is_reply),
     FOREIGN KEY(review,thread) REFERENCES threads(review,thread) ON DELETE CASCADE
 );
+";
+
+pub(super) const INDEXES: &str = "
 CREATE INDEX IF NOT EXISTS notification_comments_time ON threads(created_at);
 CREATE INDEX IF NOT EXISTS notification_replies_time ON replies(created_at);";
 

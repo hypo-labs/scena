@@ -885,10 +885,6 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             onOpenThread={openThread} onPinLost={() => focusToolbar(true)} />
         </div>
       </section>
-      {!embedded && notifications.feed && !(phone && drawer) && <div data-ui data-review-occluder
-        className="absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[7] rounded-surface border border-solid border-border bg-panel shadow-lift" style={inspecting ? { visibility: "hidden" } : undefined}>
-        {notificationCenter}
-      </div>}
       {enabled && <div data-ui data-review-occluder={status !== 'Ready' || !!accessNotice || undefined}
         className={status === 'Ready' && !accessNotice ? 'sr-only' :
           'absolute top-[max(.5rem,env(safe-area-inset-top))] z-[4] flex flex-wrap items-center gap-x-2 rounded-surface border border-solid border-border bg-panel px-3 text-xs text-muted shadow-lift [overflow-wrap:anywhere] ' +
@@ -899,6 +895,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           preview.reload()
           focusToolbar(true)
         }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
+      </div>}
+      {!embedded && notifications.feed && !drawer && <div data-ui data-review-occluder
+        className="absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[7] rounded-surface border border-solid border-border bg-panel shadow-lift" style={inspecting ? { visibility: "hidden" } : undefined}>
+        {notificationCenter}
       </div>}
       {submissionScope && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
@@ -930,7 +930,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       {enabled && (!phone || !drawer) && feedback}
       {!connect && toolbar}
       {connect && <ConnectionsDialog key={connections.scope} connections={connections} container={shell} trigger={connectionsButton} />}
-      {drawer && pane && panel(<ThreadPanel reviewNotifications={phone && notifications.feed ? notificationCenter : undefined} reviewMute={review && notifications.feed ? <ReviewMuteButton notifications={notifications} review={review.review} /> : undefined} pane={pane} size={size} modal={phone} id={inboxId} style={panelStyle}
+      {drawer && pane && panel(<ThreadPanel reviewNotifications={!embedded && notifications.feed ? notificationCenter : undefined} reviewMute={review && notifications.feed ? <ReviewMuteButton notifications={notifications} review={review.review} /> : undefined} pane={pane} size={size} modal={phone} id={inboxId} style={panelStyle}
         number={numbered.find(({ thread }) => thread.thread === selected)?.number}
         agentRequest={canWrite && selected === embedded?.agentRequest?.thread ? embedded?.agentRequest?.editor : undefined}
         requestStatus={pane.page === 'conversation' ? embedded?.reviewRequestStatus?.(pane.thread.thread) : undefined}

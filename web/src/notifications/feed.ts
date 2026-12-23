@@ -15,6 +15,7 @@ export type NotificationItem = {
 }
 export type NotificationSettings = { web_toasts: boolean, agent_replies: boolean, system: boolean }
 export type NotificationFeed = {
+  server_ms: number
   items: NotificationItem[]
   muted: string[]
   settings: NotificationSettings
@@ -39,7 +40,7 @@ function validSettings(value: unknown): value is NotificationSettings {
     typeof value.system === 'boolean'
 }
 export function validFeed(value: unknown): value is NotificationFeed {
-  return isRecord(value) && Array.isArray(value.items) && value.items.every(validItem) &&
+  return isRecord(value) && Number.isSafeInteger(value.server_ms) && Array.isArray(value.items) && value.items.every(validItem) &&
     Array.isArray(value.muted) && value.muted.every(id => typeof id === 'string') && validSettings(value.settings) &&
     (value.scope === 'home' || value.scope === 'review' || value.scope === 'hosted')
 }
@@ -99,14 +100,13 @@ export function applyPreferences(feed: NotificationFeed, prefs: HostedPreference
     })).map(item => ({ ...item, read: read.has(item.id) })),
   }
 }
-export function changePreferences(prefs: HostedPreferences, action: NotificationAction): HostedPreferences {
-  const now = Date.now()
+export function changePreferences(prefs: HostedPreferences, action: NotificationAction, now: number): HostedPreferences {
   const next = { ...prefs }
   function silence(review: string | null, off: boolean) {
     const active = next.quiet.some(interval => interval.review === review && interval.until === null)
     if (off && !active) next.quiet = [...next.quiet, { review, from: now, until: null }]
     else if (!off && active) next.quiet = next.quiet.map(interval =>
-      interval.review === review && interval.until === null ? { ...interval, until: now } : interval)
+      interval.review === review && interval.until === null ? { ...interval, until: Math.max(now, interval.from) } : interval)
   }
   if (action.action === 'read') {
     const read = new Set(next.read)

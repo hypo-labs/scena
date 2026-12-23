@@ -692,6 +692,9 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
+        sqlx::raw_sql(notification_preferences::INDEXES)
+            .execute(&mut *tx)
+            .await?;
         sqlx::raw_sql(connect::SCHEMA).execute(&mut *tx).await?;
         if stored_mode.is_none() {
             let has_other_registrations: bool = sqlx::query_scalar::<_,crate::store::backend::Flag>(

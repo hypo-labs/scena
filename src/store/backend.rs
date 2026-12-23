@@ -259,6 +259,9 @@ impl Store {
                 .await?;
         }
         if matches!(purpose, Open::Serve { .. }) {
+            sqlx::raw_sql(super::notification_preferences::INDEXES)
+                .execute(&mut *tx)
+                .await?;
             // Public tickets expire with the serving process on both backends.
             sqlx::query("DELETE FROM hosted_public_tickets")
                 .execute(&mut *tx)
