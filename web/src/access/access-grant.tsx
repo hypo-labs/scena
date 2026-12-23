@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef } from 'react'
 import { menuItem } from '../ui/menu'
 import { ReviewButton } from '../ui/review-controls'
 import { RoleMenu, type MenuControls } from './access-controls'
-import { Person } from './access-person'
+import { Person, personName } from './access-person'
 import { roleLabels, type Member, type Role } from './hosted-api'
 
 function inheritedAccess(person: Member, organization: string) {
@@ -20,8 +20,8 @@ function inheritedAccess(person: Member, organization: string) {
   return { role, details, through } as const
 }
 
-export function AccessGrant({ person, self, organization, resource, controls, removing, onRemove, onUpdate, onInvite }: {
-  person: Member, self: boolean, organization: string, resource: string, controls: MenuControls,
+export function AccessGrant({ person, identify, self, organization, resource, controls, removing, onRemove, onUpdate, onInvite }: {
+  person: Member, identify: boolean, self: boolean, organization: string, resource: string, controls: MenuControls,
   removing: boolean, onRemove: (id?: string) => void,
   onUpdate: (person: Member, role: Role | null, manage: boolean, feedback: string) => void,
   onInvite: (email: string, person: Member) => void,
@@ -29,7 +29,7 @@ export function AccessGrant({ person, self, organization, resource, controls, re
   const cancel = useRef<HTMLButtonElement>(null)
   const row = useRef<HTMLLIElement>(null)
   const { email } = person
-  const name = person.name || email || 'Unnamed account'
+  const name = personName(person, identify)
   const inherited = inheritedAccess(person, organization)
   const action = inherited ? 'Remove direct access' : 'Remove access'
   const remaining = inherited ? `${roleLabels[inherited.role]} access through ${inherited.through}` : undefined
@@ -49,7 +49,7 @@ export function AccessGrant({ person, self, organization, resource, controls, re
   }, [removing])
 
   return <li ref={row} className="access-grant">
-    <Person person={person} />
+    <Person person={person} identify={identify} />
     <RoleMenu controls={controls} role={person.role} name={name}
       onRole={role => onUpdate(person, role, person.manage_access, 'Role updated.')}>
       {(person.role || email) && <Menu.Separator className="mx-1.5 my-1 h-px bg-border" />}

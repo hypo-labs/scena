@@ -4,6 +4,9 @@ import { ReviewButton } from '../ui/review-controls'
 import type { AdmissionInvitation, AdmissionMember, Person, Provider } from './hosted-api'
 import type { AdministrationData } from './organizations'
 import { plural } from './administration-controls'
+import { duplicateIdentities, personName } from './access-person'
+
+export { duplicateIdentities, personName }
 
 export function invitationStatus(item: AdmissionInvitation) {
   if (item.used_at !== null) return 'Accepted'
@@ -25,30 +28,10 @@ export function providerName(providers: Provider[], id: string) {
   return providers.find(provider => provider.id === id)?.label || id
 }
 
-export function personName(person: Person) {
-  return person.name || person.email || 'Unnamed account'
-}
-
 export function Avatar({ person }: { person: Person }) {
   const initials = personName(person).trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()
   const tint = Array.from(person.id).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 8
   return <span className="admin-avatar" data-tint={tint} aria-hidden>{initials}</span>
-}
-
-// An email can identify more than one account, even on the same provider.
-export function duplicateIdentities(people: Person[]) {
-  const seen = new Map<string, string>()
-  const duplicates = new Set<string>()
-  for (const person of people) {
-    const key = (person.email || personName(person)).toLowerCase()
-    const previous = seen.get(key)
-    if (previous !== undefined) {
-      duplicates.add(previous)
-      duplicates.add(person.id)
-    }
-    seen.set(key, person.id)
-  }
-  return duplicates
 }
 
 export function Profile({ person, self, identify }: { person: Person, self?: boolean, identify?: boolean }) {

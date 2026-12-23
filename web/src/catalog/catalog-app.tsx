@@ -1,4 +1,4 @@
-import { managesOrganization, type Organization } from '../access/organizations'
+import { labelOrganizations, managesOrganization, type LabeledOrganization } from '../access/organizations'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDownWideNarrow, Building2, ChevronDown, FileText, Filter, LayoutGrid, MessageCircle, Monitor, PanelsTopLeft, Plus, Rows3, Search, Server, UsersRound } from 'lucide-react'
 import type { HostedAccount } from '../access/hosted-app'
@@ -51,7 +51,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const [deleting, setDeleting] = useState<DeleteResource>()
   const [renaming, setRenaming] = useState<DeleteResource>()
   const [importing, setImporting] = useState(false)
-  const [organizations, setOrganizations] = useState<Organization[]>()
+  const [organizations, setOrganizations] = useState<LabeledOrganization[]>()
   const [organization, setOrganization] = useState(() => {
     try { return localStorage.getItem('scena/catalog-organization:' + account?.session.user.id) ?? '' } catch { return '' }
   })
@@ -141,7 +141,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
     const controller = new AbortController()
     void loadOrganizations(controller.signal).then(organizations => {
       if (controller.signal.aborted) return
-      setOrganizations(organizations.filter(org => org.role !== null))
+      setOrganizations(labelOrganizations(organizations).filter(org => org.role !== null))
       setOrganizationError(false)
     }).catch(reason => {
       if (controller.signal.aborted) return
@@ -152,7 +152,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   }, [authenticated])
 
   const destination = organizations?.find(org => org.id === organization) ?? organizations?.[0]
-  const destinationName = account ? destination?.name ?? 'No organization' : local ? 'This computer' : location.host
+  const destinationName = account ? destination?.label ?? 'No organization' : local ? 'This computer' : location.host
   const canCreate = !publishing && (!account || !!destination) && (!local || !!homeHeaders().Authorization)
   const blocked = boardList.status === 'loading' || reviewList.status === 'loading' ||
     (boardList.status === 'denied' || boardList.status === 'failed' && !boardList.items) &&
@@ -255,7 +255,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   return (
     <div className="catalog h-dvh overflow-y-auto">
       <CatalogHeader account={account} manager={organizations?.some(managesOrganization)} actions={<NotificationCenter notifications={notifications} />}>
-        {account ? <label className="catalog-context catalog-picker" title="Create and import in this organization">
+        {account ? <label className="catalog-context catalog-picker" title={destination ? `Create and import in ${destinationName}` : destinationName}>
           <UsersRound aria-hidden size={18} strokeWidth={1.65} />
           <span>{destination ? `Create in ${destinationName}` : destinationName}</span>
           {organizations && organizations.length > 1 && <>
@@ -264,7 +264,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
               setOrganization(event.target.value)
               try { localStorage.setItem('scena/catalog-organization:' + account.session.user.id, event.target.value) } catch {}
             }}>
-              {organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
+              {organizations.map(org => <option key={org.id} value={org.id}>{org.label}</option>)}
             </select>
           </>}
         </label> : <span className="catalog-context">

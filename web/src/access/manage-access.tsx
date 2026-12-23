@@ -1,7 +1,7 @@
 import { Link2, UserRoundPlus } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton, ReviewButton } from '../ui/review-controls'
-import { Person } from './access-person'
+import { duplicateIdentities, Person, personName } from './access-person'
 import { AudienceMenu, RoleMenu, RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { AccessGrant } from './access-grant'
 import { AddPeople } from './add-people'
@@ -44,9 +44,13 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
   const resourceAccess = '/api' + resourcePath + '/access'
   const changeAccess: typeof updateAccess = (path, session, payload, method) => updateAccess(path, session, payload, method, resourceAccess)
   const requests = overview?.requests ?? []
-  const direct = overview?.people.filter(person => person.role) ?? []
-  const inherited = overview?.people.filter(person => !person.role) ?? []
-  const unavailable = new Set([...direct.map(person => person.id), ...requests.map(request => request.person.id)])
+  const people = overview?.people ?? []
+  const direct = people.filter(person => person.role)
+  const inherited = people.filter(person => !person.role)
+  const applicants = requests.map(request => request.person)
+  const known = [...people, ...applicants]
+  const duplicates = duplicateIdentities(known)
+  const unavailable = new Set([...direct, ...applicants].map(person => person.id))
   const providers = !canvas && session.user.instance_admin ? session.providers ?? [] : []
   const selected = selection.filter(person => !unavailable.has(person.id))
 
@@ -212,7 +216,7 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
 
   function grant(person: Member) {
     if (!overview) return null
-    return <AccessGrant key={person.id} person={person} self={person.id === session.user.id}
+    return <AccessGrant key={person.id} person={person} identify={duplicates.has(person.id)} self={person.id === session.user.id}
       organization={overview.organization_name} resource={resource} controls={controls}
       removing={removing === person.id} onRemove={setRemoving} onUpdate={updateMember}
       onInvite={(email, person) => openAdd('invite', email, person)} />
@@ -266,7 +270,8 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
           {!!providers.length && <option value="both">Sign-in and review invitation</option>}
         </select>
       </label>}
-      {subpage === 'add' && <AddPeople resourceAccess={resourceAccess} canvas={canvas} phone={phone} unavailable={unavailable} selected={selected} setSelected={setSelection}
+      {subpage === 'add' && <AddPeople resourceAccess={resourceAccess} canvas={canvas} phone={phone} known={known}
+        unavailable={unavailable} selected={selected} setSelected={setSelection}
         role={role} setRole={setRole} canChange={!busy} onError={handleError} onInvite={email => openAdd('invite', email)}
         onGrant={() => void mutate(() => changeAccess('/grants', session, {
           people: selected.map(person => person.id), role, manage_access: false,
@@ -284,7 +289,7 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
           void copyLink(url, 'Invitation link', true)
         }, 'Invitation created.')
       }}>
-        {invitedPerson ? <Person person={invitedPerson} /> : <label htmlFor="invite-email">
+        {invitedPerson ? <Person person={invitedPerson} identify={duplicates.has(invitedPerson.id)} /> : <label htmlFor="invite-email">
           Email
           <input id="invite-email" className="review-field" type="email" required autoComplete="email" value={inviting}
             onChange={event => setInviting(event.target.value)} />
@@ -295,7 +300,7 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
           </select>
         </label>}
         <p className="access-role-detail">{subpage === 'both'
-          ? 'Accepting grants sign-in and review access without adding organization membership.'
+          ? 'This invitation grants sign-in and review access. It grants no organization membership. Google Workspace rules can still add the recipient to an organization.'
           : invitedPerson ? `Accepting grants this account access to the ${resource}.`
             : `The recipient must be able to sign in. A ${resource} manager must then approve the request.`}</p>
         <div className="access-batch-role">
@@ -326,18 +331,22 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
         <h3 className="access-request-heading">Access requests <span>{requests.length}</span></h3>
         {requests.length ? <ul className="access-people">
           {requests.map(request => {
+            const identify = duplicates.has(request.person.id)
+            const name = personName(request.person, identify)
             const role = requestRoles[request.id] ?? request.invited_role ?? 'commenter'
             return <li key={request.id} className="access-grant">
-              <Person person={request.person} />
-              <RoleMenu controls={controls} name={request.person.name || request.person.email || 'Unnamed account'}
+              <Person person={request.person} identify={identify} />
+              <RoleMenu controls={controls} name={name}
                 role={role} onRole={next => {
                   setRequestRoles(previous => ({ ...previous, [request.id]: next }))
                   setNotice(`Approve to grant ${roleLabels[next]} access.`)
                 }} />
               {request.message && <p className="access-note">{request.message}</p>}
               <div className="access-actions col-span-full">
-                <ReviewButton disabled={busy} onClick={() => decide(request.id, 'decline', role)}>Decline</ReviewButton>
-                <ReviewButton primary disabled={busy} onClick={() => decide(request.id, 'approve', role)}>Approve</ReviewButton>
+                <ReviewButton disabled={busy} aria-label={`Decline request from ${name}`}
+                  onClick={() => decide(request.id, 'decline', role)}>Decline</ReviewButton>
+                <ReviewButton primary disabled={busy} aria-label={`Approve request from ${name}`}
+                  onClick={() => decide(request.id, 'approve', role)}>Approve</ReviewButton>
               </div>
             </li>
           })}
