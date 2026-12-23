@@ -1,6 +1,6 @@
-import { Ban, Check, ChevronDown, Copy, MailCheck, RotateCcw, ShieldCheck } from 'lucide-react'
+import { Ban, Check, Copy, MailCheck, RotateCcw, ShieldCheck } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { ReviewButton } from '../ui/review-controls'
+import { ReviewButton, ReviewSelect } from '../ui/review-controls'
 import type { AdmissionInvitation, AdmissionMember } from './hosted-api'
 import { managesOrganization, membershipRoles, membershipSource, type AdministrationData } from './organizations'
 import { ActionRow, Actions, DrawerTitle, Note, Pair, validDomain, type Controls } from './administration-controls'
@@ -100,19 +100,15 @@ export function CreateInvitation({ data, initial, busy, error, close, save }: Co
         </label>
         {invalid && <span className="admin-error" role="alert" id="admin-invalid">Enter a full email address, such as name@example.com.</span>}
         <label className="admin-label">Sign-in provider
-          <span className="admin-choice"><ChevronDown size={18} aria-hidden />
-            <select name="provider" required disabled={busy}>
-              {data.providers.map(provider => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
-            </select>
-          </span>
+          <ReviewSelect name="provider" required disabled={busy}>
+            {data.providers.map(provider => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
+          </ReviewSelect>
         </label>
         <label className="admin-label">Organization
-          <span className="admin-choice"><ChevronDown size={18} aria-hidden />
-            <select value={organization} disabled={busy} onChange={event => setOrganization(event.target.value)}>
-              <option value="">Instance only</option>
-              {organizations.map(org => <option key={org.id} value={org.id}>{org.label}</option>)}
-            </select>
-          </span>
+          <ReviewSelect value={organization} disabled={busy} onChange={event => setOrganization(event.target.value)}>
+            <option value="">Instance only</option>
+            {organizations.map(org => <option key={org.id} value={org.id}>{org.label}</option>)}
+          </ReviewSelect>
         </label>
         <p>{selected ? <>The recipient joins <strong>{selected.label}</strong> as a member and can publish and open organization-shared reviews and canvases.</>
           : 'This invitation grants sign-in only. Automatic membership rules still apply.'}</p>

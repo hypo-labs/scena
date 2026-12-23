@@ -17,7 +17,7 @@
   .notification-center, .notification-banner {
     background: var(--margin-paper);
     border: 1px solid var(--margin-border);
-    border-radius: 14px;
+    border-radius: var(--radius-surface);
     box-shadow: var(--margin-shadow);
     color: var(--margin-text);
   }
@@ -43,37 +43,6 @@
     gap: 4px;
     padding: 15px 14px 9px 20px;
   }
-  .notification-header h2 {
-    flex: 1;
-    margin: 0;
-    font: 550 25px/1.16 Fraunces, Georgia, serif;
-    letter-spacing: -.03em;
-    outline: none;
-  }
-  .notification-header button { width: 36px; }
-  .notification-filters {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    padding: 0 20px;
-    border-bottom: 1px solid var(--margin-border);
-  }
-  .notification-filters button {
-    min-height: 40px;
-    padding: 0;
-    border-radius: 0;
-    border-bottom: 2px solid transparent;
-    font-size: 14px;
-    color: var(--margin-muted);
-  }
-  .notification-filters button:enabled:hover { color: var(--margin-rust); background: transparent; }
-  .notification-filters button[aria-pressed="true"] {
-    color: var(--margin-rust);
-    border-color: var(--margin-rust);
-    font-weight: 650;
-    background: transparent;
-  }
-  .notification-filters .notification-mark-all { margin-left: auto; font-size: 13px; }
   .notification-feed, .notification-settings {
     min-height: 0;
     overflow: auto;
@@ -142,7 +111,7 @@
   .notification-excerpt { margin: 4px 0 5px; line-height: 1.4; }
   .notification-place { color: var(--margin-muted); font-size: 12px; }
   .notification-row[data-unread="true"] .notification-place { color: var(--margin-rust); }
-  .notification-row .notification-mark { z-index: 1; flex: none; min-width: 23px; min-height: 26px; padding: 0; }
+  .notification-row .notification-mark { z-index: 1; flex: none; padding: 0; }
   .notification-dot {
     width: 8px;
     height: 8px;
@@ -202,11 +171,9 @@
   @media (max-width: 690px) {
     .notification-center { right: 6px !important; width: calc(100% - 12px); }
     .notification-header { padding: 10px 10px 6px 16px; }
-    .notification-header h2 { font-size: 22px; }
-    .notification-filters { gap: 12px; }
   }
   @media (any-pointer: coarse) {
-    .notification-row .notification-mark { min-width: 44px; min-height: 44px; }
+    .notification-banner .notification-row { padding-right: 48px; }
     .notification-mark .notification-dot { opacity: 1; }
   }
   @media (prefers-reduced-motion: no-preference) {

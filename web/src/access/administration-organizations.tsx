@@ -1,6 +1,6 @@
 import { ArrowLeft, Building2, ChevronRight, Mail, Plus, Settings2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ReviewButton } from '../ui/review-controls'
+import { ReviewButton, ReviewSelect } from '../ui/review-controls'
 import { HostedError, loadRoster, type AdmissionOverview } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 import { managesOrganization, membershipRoles, membershipSource, organizationPath, type LabeledOrganization, type Roster, type RosterMember } from './organizations'
@@ -215,10 +215,10 @@ function CreateOrganization({ data, userId, org, save, close, busy, error }: Con
         </label>}
         {duplicate && <Note warning>Choose a different organization name.</Note>}
         <label className="admin-label">Owner
-          <select className="admin-field" name="owner" defaultValue={userId} required disabled={busy}>
+          <ReviewSelect name="owner" defaultValue={userId} required disabled={busy}>
             {data?.people.filter(person => !person.disabled).map(person =>
               <option key={person.id} value={person.id}>{person.name} · {person.email ?? person.id}{person.email && duplicates.has(person.id) && ' · ' + person.id}{person.id === userId && ' (you)'}</option>)}
-          </select>
+          </ReviewSelect>
         </label>
         <Note>Owners can add and remove members, assign roles and configure automatic membership.</Note>
       </div>

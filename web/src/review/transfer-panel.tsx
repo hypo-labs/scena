@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Server, Laptop, MessagesSquare, Layers } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { isRecord } from '../preview/preview-protocol'
-import { IconButton, ReviewButton, buttonClass } from '../ui/review-controls'
+import { buttonClass, fieldClass, IconButton, ReviewButton, ReviewSelect } from '../ui/review-controls'
 import { transferRequest } from './use-review'
 
 type Destination = {
@@ -149,11 +149,11 @@ export function TransferPanel({ onClose, onChanged, phone }: { onClose: () => vo
     pending ? busy ? 'Transferring review' : 'Transfer interrupted' : 'Transfer review'
   const progress = pending ? Math.min(state.uploaded, data?.revisions ?? 0) : 0
 
-  return <aside aria-label="Transfer review" className={'z-10 flex min-h-0 flex-col overflow-auto bg-panel p-5 ' +
+  return <aside aria-label="Transfer review" className={'z-10 flex min-h-0 flex-col overflow-auto bg-panel p-5 text-sm ' +
     (phone ? 'max-h-[56dvh] border-0 border-b border-solid border-border' : 'border-0 border-l border-solid border-border')}
     style={{ gridArea: phone ? '1 / 1' : '1 / 2' }}>
-    <div className="mb-2 flex items-start justify-between gap-3">
-      <h2 className="review-heading m-0 text-2xl">{title}</h2>
+    <div className="mb-2 flex items-center justify-between gap-3">
+      <h2 className="inbox-heading m-0">{title}</h2>
       <IconButton icon="close" label="Close transfer panel" onClick={() => { interrupted.current = true; onClose() }} />
     </div>
     {!data && <p className="text-sm text-muted">Loading review history…</p>}
@@ -168,7 +168,7 @@ export function TransferPanel({ onClose, onChanged, phone }: { onClose: () => vo
         <form className="mt-4 flex flex-col gap-2" onSubmit={event => { event.preventDefault(); void inspectDestination() }}>
           <label className="grid gap-1 text-sm font-semibold">
             Hosted instance
-            <input className="review-field min-h-11 rounded-control px-2 text-base font-normal"
+            <input className={fieldClass}
               placeholder="https://scena.example.com" type="url" required value={origin} disabled={busy}
               onChange={event => { setOrigin(event.target.value); setTarget(undefined); setConsent(false) }} />
           </label>
@@ -176,11 +176,11 @@ export function TransferPanel({ onClose, onChanged, phone }: { onClose: () => vo
         </form>
         {target && !target.trusted && <label className="mt-3 grid gap-1 text-sm font-semibold">
           Organization
-          <select className="review-field min-h-11 rounded-control px-2 text-base font-normal" value={organization}
+          <ReviewSelect value={organization}
             disabled={busy} onChange={event => setOrganization(event.target.value)}>
             <option value="">Select organization</option>
             {target.organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-          </select>
+          </ReviewSelect>
           <span className="font-normal text-muted">Signed in as {target.name}. Only you have access until you share it.</span>
         </label>}
         {target?.trusted && <label className="mt-3 flex items-start gap-2 text-sm text-ink">
@@ -220,7 +220,7 @@ export function TransferPanel({ onClose, onChanged, phone }: { onClose: () => vo
           <ReviewButton onClick={() => { interrupted.current = true }}>Interrupt upload</ReviewButton> : <>
             <ReviewButton onClick={() => void run(async () => { await update({ action: 'cancel' }) })}>Cancel</ReviewButton>
             <ReviewButton primary className="flex-1" onClick={() => void transfer(false)}>Retry transfer</ReviewButton>
-          </> : <ReviewButton primary className="min-h-11 flex-1" disabled={busy || !target || (target.trusted ? !consent : !organization)}
+          </> : <ReviewButton primary className="flex-1" disabled={busy || !target || (target.trusted ? !consent : !organization)}
             onClick={() => void transfer(true)}>Transfer{destinationName ? ' to ' + destinationName : ' review'} →</ReviewButton>}
       </div>
     </>}

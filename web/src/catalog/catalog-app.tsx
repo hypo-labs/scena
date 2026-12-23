@@ -9,7 +9,7 @@ import { HostedError, hostedWrite, loadOrganizations } from '../access/hosted-ap
 import { homeHeaders, resourceHeaders } from '../local-access'
 import { ArtifactItem, formatTime } from './artifact-item'
 import { CatalogMenu, catalogKey } from './catalog-menu'
-import { ReviewButton } from '../ui/review-controls'
+import { PanelSearch, ReviewButton } from '../ui/review-controls'
 import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
 import { useNotifications } from '../notifications/use-notifications'
 import { NotificationCenter } from '../notifications/notification-center'
@@ -280,11 +280,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       <main className="catalog-main">
         <header className="catalog-hero">
           <h1>Artifacts</h1>
-          <label className="catalog-search">
-            <Search aria-hidden size={18} strokeWidth={1.6} className="shrink-0" />
-            <input type="search" aria-label="Search by title" placeholder="Search by title"
-              value={query} onChange={event => setQuery(event.target.value)} />
-          </label>
+          <PanelSearch form className="catalog-search" label="Search by title" placeholder="Search by title"
+            value={query} onChange={setQuery} />
           <div className="catalog-hero-actions">
             <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" disabled={!canCreate || blocked} onClick={() => setImporting(true)}>
               <FileText size={18} strokeWidth={1.65} aria-hidden />Import HTML

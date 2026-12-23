@@ -1,8 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
-import { Building2, Check, ChevronDown, LockKeyhole } from 'lucide-react'
+import { Building2, Check, LockKeyhole } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass, Icon, ReviewSelect } from '../ui/review-controls'
 import { roleLabels, validRole } from './hosted-api'
 import type { AccessOverview, OrganizationRole, Role } from './hosted-api'
 
@@ -22,13 +22,10 @@ const roles: Role[] = ['viewer', 'commenter', 'editor']
 
 export function RoleSelect({ id, label, role, onRole, disabled }:
   { id: string, label: string, role: Role, onRole: (role: Role) => void, disabled?: boolean }) {
-  return <span className="access-role-control">
-    <select id={id} aria-label={label} className="review-field" value={role} disabled={disabled}
-      onChange={event => { if (validRole(event.target.value)) onRole(event.target.value) }}>
-      {roles.map(value => <option key={value} value={value}>{roleLabels[value]}</option>)}
-    </select>
-    <ChevronDown aria-hidden="true" size={15} strokeWidth={1.55} />
-  </span>
+  return <ReviewSelect id={id} aria-label={label} value={role} disabled={disabled}
+    onChange={event => { if (validRole(event.target.value)) onRole(event.target.value) }}>
+    {roles.map(value => <option key={value} value={value}>{roleLabels[value]}</option>)}
+  </ReviewSelect>
 }
 
 export type MenuControls = {
@@ -47,18 +44,18 @@ function AccessMenu({ controls, label, trigger, children }: {
     else controls.onOpen()
   }}>
     <Menu.Trigger className={buttonClass + ' access-trigger'} aria-label={label} aria-disabled={controls.busy}>
-      {trigger}<ChevronDown aria-hidden size={15} />
+      {trigger}<Icon name="down" />
     </Menu.Trigger>
     <Menu.Portal container={controls.dialog}>
       <Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
-        <Menu.Popup className={menuPopup + ' access-options'}>{children}</Menu.Popup>
+        <Menu.Popup className={menuPopup}>{children}</Menu.Popup>
       </Menu.Positioner>
     </Menu.Portal>
   </Menu.Root>
 }
 
 function Option({ value, children }: { value: string, children: ReactNode }) {
-  return <Menu.RadioItem value={value} closeOnClick className={menuItem}>
+  return <Menu.RadioItem value={value} closeOnClick className={menuItem + ' gap-2'}>
     {children}
     <Menu.RadioItemIndicator className="ml-auto"><Check aria-hidden size={16} /></Menu.RadioItemIndicator>
   </Menu.RadioItem>
@@ -83,10 +80,10 @@ export function AudienceMenu({ controls, overview, resource, onSave }: {
 }) {
   const restricted = overview.audience === 'specific'
   const name = overview.organization_name
-  const Icon = restricted ? LockKeyhole : Building2
+  const AudienceIcon = restricted ? LockKeyhole : Building2
   const permission = overview.organization_role === 'viewer' ? 'view' : 'comment on'
   return <div className="access-scope">
-    <Icon aria-hidden size={19} />
+    <AudienceIcon aria-hidden size={19} />
     <div>
       <strong>{restricted ? 'Restricted' : name}</strong>
       <span>{restricted ? 'Only approved people have access.' : `${name} members can ${permission} this ${resource}.`}</span>

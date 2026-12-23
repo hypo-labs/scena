@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ReviewSelect } from '../ui/review-controls'
 import { organizationPath, type LabeledOrganization, type Roster } from './organizations'
 import { Actions, DrawerTitle, Note, plural, validDomain, type Controls } from './administration-controls'
 import { duplicateIdentities, Profile } from './administration-directory'
@@ -30,11 +31,11 @@ export function AutomaticRule({ org, roster, busy, error, close, save }: Workspa
     }}>
       <div className="admin-stack admin-block">
         <label className="admin-label">Google Workspace rule
-          <select className="admin-field" value={enabled ? 'on' : 'off'} disabled={busy}
+          <ReviewSelect value={enabled ? 'on' : 'off'} disabled={busy}
             onChange={event => { setEnabled(event.target.value === 'on'); setInvalid(false) }}>
             <option value="off">Off</option>
             <option value="on" disabled={!roster.google_workspace}>On</option>
-          </select>
+          </ReviewSelect>
         </label>
         {enabled && <>
           <label className="admin-label">Verified Workspace domain

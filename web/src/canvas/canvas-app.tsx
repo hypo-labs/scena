@@ -7,7 +7,7 @@ import {
   Ellipsis, Focus, MessageSquarePlus, Eye, EyeOff,
   Minimize2, Play, Plus, X,
 } from 'lucide-react'
-import { buttonClass, ReviewButton } from '../ui/review-controls'
+import { buttonClass, fieldClass, IconButton, ReviewButton } from '../ui/review-controls'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
@@ -1802,14 +1802,14 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         </Dialog.Portal>
       </Dialog.Root>}
       {linkEditor && <dialog open className="canvas-transfer canvas-link-dialog" onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setLinkEditor(undefined) } }} aria-label="Edit object link" data-ui>
-        <header><h2>Edit object link</h2><button className={buttonClass} aria-label="Close" onClick={() => setLinkEditor(undefined)}>×</button></header>
+        <header><h2 className="review-heading m-0">Edit object link</h2><IconButton icon="close" label="Close" onClick={() => setLinkEditor(undefined)} /></header>
         <form className="canvas-transfer-body" onSubmit={event => {
           event.preventDefault(); const object = byId.get(linkEditor.id); if (!object || !canEdit) return
           const value = linkEditor.value.trim(); const link = value.startsWith('#') && byId.has(value.slice(1)) ? value : portableLink(safeWebAddress(value))
           if (value && !link) { const field = event.currentTarget.querySelector('input'); field?.setCustomValidity('Enter a valid web address or #object-id.'); field?.reportValidity(); return }
           if (object.kind === 'embed' && !link) return; sync.update([{ ...object, link }]); setLinkEditor(undefined)
         }}>
-          <label>Web address or object ID<input autoFocus value={linkEditor.value} placeholder="https://… or #object-id" onChange={event => { event.target.setCustomValidity(''); setLinkEditor({ ...linkEditor, value: event.target.value }) }}/></label>
+          <label>Web address or object ID<input className={fieldClass} autoFocus value={linkEditor.value} placeholder="https://… or #object-id" onChange={event => { event.target.setCustomValidity(''); setLinkEditor({ ...linkEditor, value: event.target.value }) }}/></label>
           <div className="canvas-transfer-row"><button type="submit" className="canvas-transfer-primary">Save link</button><button type="button" className="canvas-transfer-action" onClick={() => { const object = byId.get(linkEditor.id); if (object && canEdit && object.kind !== 'embed') sync.update([{ ...object, link: undefined }]); setLinkEditor(undefined) }}>Remove link</button></div>
         </form>
       </dialog>}

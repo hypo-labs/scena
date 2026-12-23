@@ -40,6 +40,10 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     await expect(page.locator('.catalog-bar')).toHaveCSS('height', '58px')
     const search = page.getByRole('searchbox', { name: 'Search by title' })
     await expect(search).toBeVisible()
+    await expect(search).toHaveCSS('height', '44px')
+    await expect(search).toHaveCSS('font-size', '14px')
+    await expect(search).toHaveCSS('border-radius', '9px')
+    await expect(search).toHaveCSS('border-color', 'rgb(150, 136, 124)')
     const centers = await page.locator('.catalog-hero h1, .catalog-search, .catalog-search svg, .catalog-search input')
       .evaluateAll(nodes => nodes.map(node => {
         const box = node.getBoundingClientRect()

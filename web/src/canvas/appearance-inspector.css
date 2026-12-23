@@ -1,12 +1,12 @@
 .canvas-property { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; font-size: .8125rem; }
-.canvas-property > :is(input,select) { border: 1px solid var(--margin-field-border); border-radius: 7px; background: var(--margin-field); color: var(--margin-ink); padding: 5px 7px; min-width: 0; min-height: 34px; width: 112px; font: inherit; }
+.canvas-property > :is(input,select) { border: 1px solid var(--margin-field-border); border-radius: var(--radius-control); background: var(--margin-field); color: var(--margin-text); padding: 5px 7px; min-width: 0; min-height: 34px; width: 112px; font: inherit; }
 .canvas-property input[type=color] { width: 52px; min-height: 34px; padding: 3px; }
 .canvas-property-check { display: flex; align-items: center; gap: 8px; font-size: .8125rem; }
 .canvas-property-check input { accent-color: var(--margin-action); width: 18px; height: 18px; }
 .canvas-property-swatches { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
 .canvas-property-swatches button { aspect-ratio: 1; border: 1px solid var(--margin-field-border); border-radius: 5px; min-width: 0; }
 .canvas-property-swatches button[aria-pressed=true] { outline: 2px solid var(--margin-focus); outline-offset: 2px; }
-.canvas-property-swatches button[data-transparent] { background: linear-gradient(to bottom right, transparent 45%, #ae421e 47%, #ae421e 53%, transparent 55%); }
+.canvas-property-swatches button[data-transparent] { background: linear-gradient(to bottom right, transparent 45%, var(--margin-rust) 47%, var(--margin-rust) 53%, transparent 55%); }
 .canvas-property-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .canvas-property-grid label { flex-direction: column; align-items: stretch; }
 .canvas-property-grid input { width: 100%; }

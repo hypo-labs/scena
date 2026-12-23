@@ -306,3 +306,22 @@ test('publishes a separate, revocable slide-only snapshot with a download prefer
     } finally { await guest.close() }
   })
 })
+
+test.describe('touch presentation controls', () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 768 } })
+
+  test('keeps slide layout controls large enough to tap', async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      const api = origin + '/api/boards/' + board.id
+      expect((await request.post(api, { data: { version: board.version, put: [first] } })).ok()).toBeTruthy()
+      await page.goto(origin + '/boards/' + board.id)
+      await page.getByRole('button', { name: 'Present', exact: true }).tap()
+      const player = page.getByRole('dialog', { name: 'Frame presentation' })
+      await player.getByRole('button', { name: 'Slides', exact: true }).tap()
+      const layouts = player.getByRole('button', { name: 'Layouts', exact: true })
+      await expect(layouts).toHaveCSS('min-height', '44px')
+      await layouts.tap()
+      await expect(player.getByRole('button', { name: 'Save personal layout' })).toHaveCSS('min-height', '44px')
+    })
+  })
+})

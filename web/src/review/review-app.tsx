@@ -16,7 +16,7 @@ import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
 import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
-import { Icon, ReviewButton } from '../ui/review-controls'
+import { Icon, ReviewButton, ReviewSelect } from '../ui/review-controls'
 import { usePageTitle } from '../use-page-title'
 import { ReviewTour, useReviewTour } from './review-tour'
 import { ReviewToolbar, statusText } from './review-toolbar'
@@ -918,13 +918,13 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         style={transferOpen && phone ? { gridArea: '2 / 1' } : undefined}>
         {!embedded && (transferOpen || hosted || currentReview?.transfer_read_only || historical) &&
           (currentReview?.history?.length ?? 0) > 1 && <div data-ui className="flex shrink-0 flex-wrap items-center gap-2 border-0 border-b border-solid border-border bg-panel px-3 py-2 text-xs text-muted">
-          <select aria-label="Preview revision" className="review-field min-h-9 rounded-control px-2 text-sm text-ink"
+          <ReviewSelect aria-label="Preview revision"
             value={historical?.revision ?? currentReview?.revision} onChange={event => {
               closeDrawer()
               setHistoryRevision(event.target.value === defaultRevision ? undefined : event.target.value)
             }}>
             {currentReview?.history?.map((entry, index) => <option key={entry.revision} value={entry.revision}>Revision {index + 1}{entry.revision === currentReview.latest_published_revision ? ' · Published copy' : entry.revision === currentReview.revision ? currentReview.transfer_read_only ? ' · Transferred' : ' · Current' : ''}</option>)}
-          </select>
+          </ReviewSelect>
           <span>{publishedCopy ? 'Published from this computer' : historical ? 'Original snapshot' : currentReview?.transfer_read_only ? 'Transferred snapshot' : 'Current revision'}</span>
         </div>}
         <div ref={previewRegion} className="relative min-h-0 flex-1">

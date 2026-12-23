@@ -53,17 +53,17 @@ export function AccessGrant({ person, identify, self, organization, resource, co
     <RoleMenu controls={controls} role={person.role} name={name}
       onRole={role => onUpdate(person, role, person.manage_access, 'Role updated.')}>
       {(person.role || email) && <Menu.Separator className="mx-1.5 my-1 h-px bg-border" />}
-      {person.role && <Menu.CheckboxItem className={menuItem} checked={person.manage_access} closeOnClick
+      {person.role && <Menu.CheckboxItem className={menuItem + ' gap-2'} checked={person.manage_access} closeOnClick
         onCheckedChange={checked => onUpdate(person, person.role, checked, 'Access updated.')}>
         Manage access
         <Menu.CheckboxItemIndicator className="ml-auto"><Check aria-hidden size={16} /></Menu.CheckboxItemIndicator>
       </Menu.CheckboxItem>}
-      {email && <Menu.Item className={menuItem} onClick={() => onInvite(email, person)}>
+      {email && <Menu.Item className={menuItem + ' gap-2'} onClick={() => onInvite(email, person)}>
         <MailPlus aria-hidden size={16} />Create invitation
       </Menu.Item>}
       {person.role && <>
         <Menu.Separator className="mx-1.5 my-1 h-px bg-border" />
-        <Menu.Item className={menuItem + ' access-danger'} onClick={() => onRemove(person.id)}>
+        <Menu.Item className={menuItem + ' gap-2 access-danger'} onClick={() => onRemove(person.id)}>
           <UserMinus aria-hidden size={16} />{action}
         </Menu.Item>
       </>}

@@ -1,6 +1,6 @@
 import { Link2, UserRoundPlus } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { IconButton, ReviewButton } from '../ui/review-controls'
+import { fieldClass, IconButton, ReviewButton, ReviewSelect } from '../ui/review-controls'
 import { duplicateIdentities, Person, personName } from './access-person'
 import { AudienceMenu, RoleMenu, RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { AccessGrant } from './access-grant'
@@ -248,7 +248,7 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
     <header className="access-panel-head">
       {subpage && <IconButton icon="left" label="Back to people" className="access-back-button" onClick={closeSubpage} />}
       <div>
-        <h2 ref={heading} tabIndex={-1} id="manage-access-heading" className="inbox-heading">
+        <h2 ref={heading} tabIndex={-1} id="manage-access-heading" className="review-heading m-0 outline-none">
           {subpage ? 'Add people' : 'Manage access'}
         </h2>
         <p>{title}{overview && <> · {overview.organization_name}</>}</p>
@@ -261,14 +261,14 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
     <div ref={body} className="access-panel-body">
       {!overview && <p role="status">{error || 'Loading access…'}</p>}
       {subpage && !invitedPerson && <label className="access-method">Grant access through
-        <select className="review-field" disabled={busy} value={subpage} onChange={event => {
+        <ReviewSelect disabled={busy} value={subpage} onChange={event => {
           const value = event.target.value
           if (value === 'add' || value === 'invite' || value === 'both') openAdd(value, inviting)
         }}>
           <option value="add">Existing account</option>
           <option value="invite">Email invitation</option>
           {!!providers.length && <option value="both">Sign-in and review invitation</option>}
-        </select>
+        </ReviewSelect>
       </label>}
       {subpage === 'add' && <AddPeople resourceAccess={resourceAccess} canvas={canvas} phone={phone} known={known}
         unavailable={unavailable} selected={selected} setSelected={setSelection}
@@ -291,13 +291,13 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
       }}>
         {invitedPerson ? <Person person={invitedPerson} identify={duplicates.has(invitedPerson.id)} /> : <label htmlFor="invite-email">
           Email
-          <input id="invite-email" className="review-field" type="email" required autoComplete="email" value={inviting}
+          <input id="invite-email" className={fieldClass} type="email" required autoComplete="email" value={inviting}
             onChange={event => setInviting(event.target.value)} />
         </label>}
         {subpage === 'both' && <label>Sign-in provider
-          <select className="review-field" disabled={busy} value={admissionProvider} onChange={event => setAdmissionProvider(event.target.value)}>
+          <ReviewSelect disabled={busy} value={admissionProvider} onChange={event => setAdmissionProvider(event.target.value)}>
             {providers.map(provider => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
-          </select>
+          </ReviewSelect>
         </label>}
         <p className="access-role-detail">{subpage === 'both'
           ? 'This invitation grants sign-in and review access. It grants no organization membership. Google Workspace rules can still add the recipient to an organization.'
@@ -411,7 +411,7 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
         )}><Link2 aria-hidden size={16} />Copy link</ReviewButton>
         <ReviewButton primary={!requests.length} onClick={onClose}>Done</ReviewButton>
       </div>}
-      {copying && !subpage && <input ref={copyField} className="review-field" aria-label={copying.label}
+      {copying && !subpage && <input ref={copyField} className={fieldClass} aria-label={copying.label}
         readOnly value={copying.url} onFocus={event => event.currentTarget.select()} />}
     </footer>
   </dialog>

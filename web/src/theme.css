@@ -137,7 +137,7 @@
 
   * { box-sizing: border-box; }
   body { margin: 0; color: var(--margin-text); background: var(--margin-frame); overflow: hidden; }
-  button, input, textarea { font: inherit; }
+  button, input, select, textarea { font: inherit; }
   ::selection { background: var(--margin-selection); color: var(--margin-text); }
   :focus-visible { outline: 2px solid var(--margin-focus); outline-offset: -2px; }
 }
@@ -383,6 +383,7 @@
     caret-color: var(--margin-text);
     transition: border-color var(--motion-control) var(--ease-control);
   }
+  select.review-field:enabled:hover { background-color: var(--margin-hover); }
   .review-field::placeholder { color: var(--margin-muted); opacity: 1; }
   .review-field:focus { border-color: var(--margin-focus); }
 
