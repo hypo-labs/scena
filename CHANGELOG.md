@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.18.0
+
+On a team server, open **My artifacts** to find the HTML files you published and the canvases you created. **All artifacts** shows everything you can access. Switch between the two tabs without losing your search or filters. Use **Reviews** to return to a conversation.
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.18.0.webp" aria-label="Find your artifacts and comment on a passage">
+  <source src="/assets/releases/v0.18.0.webm" type="video/webm">
+  <source src="/assets/releases/v0.18.0.mp4" type="video/mp4">
+</video>
+
+[Watch the catalog and text selection demo](https://scena.hypolabs.co/assets/releases/v0.18.0.mp4).
+
+Scena now recognizes more text selections around italics, line breaks and accented characters. If a selection starts at the edge of an italic phrase and Scena rejects it, try selecting a few words inside the phrase. The review toolbar stays in place as it opens. On phones, the notification button sits farther from the edge of the screen.
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.18.0-touch.webp" aria-label="Browse artifacts on iPad and read a thread on iPhone">
+  <source src="/assets/releases/v0.18.0-touch.webm" type="video/webm">
+  <source src="/assets/releases/v0.18.0-touch.mp4" type="video/mp4">
+</video>
+
+[Watch the iPad and iPhone demo](https://scena.hypolabs.co/assets/releases/v0.18.0-touch.mp4).
+
+Scena keeps a single loading screen visible while it checks your session and opens the catalog, a review or a canvas.
+
+Run `scena update` to update the local app.
+
+**Self-hosting.** [Back up the database and external artifact files](https://scena.hypolabs.co/docs/operations/) before upgrading to `ghcr.io/hypo-labs/scena:v0.18.0`. Keep your current configuration. Scena adds catalog indexes at startup. Items without a recorded creator stay in **All artifacts**. Existing permissions stay the same.
+
 ## v0.17.0
 
 Open a review or canvas and choose **Start tour** to leave your first comment. You can format comments and replies with Markdown. Open **Notifications** to jump back to a reply. For desktop alerts, open local Home and turn on **System notifications** in **Notification settings**.
