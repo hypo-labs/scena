@@ -159,7 +159,15 @@ test('shows the owner without a version and refreshes names independently of rev
       await expect(card.locator('time')).toBeVisible()
       await expect(card.getByRole('link', { name: /1 open threads/ })).toHaveAttribute('href', '/reviews/example?threads=open')
       await expect(card).not.toContainText('v27')
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+      const catalog = page.locator('.catalog')
+      expect(await catalog.evaluate(el => [el.scrollWidth, el.clientWidth])).toEqual([360, 360])
+      const bounds = await card.boundingBox()
+      const time = await card.locator('time').boundingBox()
+      if (!bounds || !time) throw Error('Missing card or timestamp')
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(360)
+      expect(time.x).toBeGreaterThanOrEqual(bounds.x)
+      expect(time.x + time.width).toBeLessThanOrEqual(bounds.x + bounds.width)
     }
     item.owner_name = undefined
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))

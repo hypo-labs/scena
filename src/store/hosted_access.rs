@@ -973,7 +973,7 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
     // reviews predate accounts, so a later editor cannot claim them.
     let rows = sqlx::query(review_summary_query!(
         ", o.id AS organization_id, o.name AS organization_name,
-         NULLIF(creator.display_name, creator.email) AS owner_name,
+         creator.display_name AS owner_name,
          CASE WHEN creator.id=$1 THEN 1 ELSE 0 END AS created_by_me",
         "JOIN artifact_access a USING(review) JOIN hosted_organizations o ON o.id=a.org_id
          LEFT JOIN hosted_users creator ON creator.id=(
@@ -1006,10 +1006,10 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
         let mut summary = ReviewSummary::from_row(row)?;
         summary.can_delete = managed.contains(&summary.review);
         summary.created_by_me = row.try_get::<i32, _>("created_by_me")? != 0;
-        // OIDC stores the email or a generic label when no name was supplied.
+        // A provider can supply an email as the name even without a verified email claim.
         summary.owner_name = row
             .try_get::<Option<String>, _>("owner_name")?
-            .filter(|name| !matches!(name.trim(), "" | "Scena user"));
+            .filter(|name| !matches!(name.trim(), "" | "Scena user") && !name.contains('@'));
         summary.organization = Some(CatalogOrganization {
             id: row.try_get("organization_id")?,
             name: row.try_get("organization_name")?,

@@ -4954,7 +4954,17 @@ async fn catalog_rename_requires_management_and_preserves_the_revision() {
 async fn catalog_omits_unknown_owners_and_identity_fallbacks() {
     let f = Fixture::new().await;
     let mut tx = f.store.access_tx().await.unwrap();
-    for name in ["owner@example.org", "Scena user", "  "] {
+    grant(&mut tx, &f.id, "outsider", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    for name in [
+        "owner@example.org",
+        "  Owner@EXAMPLE.org  ",
+        "other@example.net",
+        "Ana <other@example.net>",
+        "Scena user",
+        "  ",
+    ] {
         sqlx::query("UPDATE hosted_users SET display_name=$1 WHERE id='owner'")
             .bind(name)
             .execute(&mut *tx)
@@ -4963,6 +4973,9 @@ async fn catalog_omits_unknown_owners_and_identity_fallbacks() {
         let reviews = list(&mut tx, &f.owner).await.unwrap();
         assert!(reviews[0].created_by_me);
         assert!(json!(reviews)[0].get("owner_name").is_none());
+        let shared = list(&mut tx, &f.outsider).await.unwrap();
+        assert_eq!(shared[0].review, f.id);
+        assert!(json!(shared)[0].get("owner_name").is_none());
     }
     sqlx::query("UPDATE hosted_users SET display_name='Ana Silva' WHERE id='owner'")
         .execute(&mut *tx)
