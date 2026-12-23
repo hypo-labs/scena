@@ -334,6 +334,17 @@ fn paint_the_window() {
                     kind: "note".into(),
                     text: text.into(),
                 };
+                talks.publishing = vec![crate::scena::Publish {
+                    file: "/Users/ada/Scena/praia-por-do-sol.html".into(),
+                    canvas: crate::scena::Subject {
+                        place: crate::scena::Place::Host(
+                            url::Url::parse("https://reviews.example.org/").unwrap(),
+                        ),
+                        ..subject(Kind::Canvas, 1)
+                    },
+                    spot: [0., 0.],
+                    sides: [640., 480.],
+                }];
                 talks.echo_waiting = Some(crate::scena::Echo {
                     added: vec![seen("n1", "Why three steps?"), seen("n2", "Too long")],
                     changed: vec![seen("b1", "Pay")],

@@ -26,4 +26,5 @@ A drawing is good when it is read at a glance:
 - Colors: {colors}. One or two, with a meaning. Most boxes have none.
 
 Write an HTML artifact only for something to use or look at as a page: a prototype, a calculator, a
-chart. Then `place` it here. {artifact}
+chart. Then `place` it here. {artifact} On a canvas that is on an instance, a file you place is
+published there once the person agrees in the app: say that it waits for them, not that it is there.

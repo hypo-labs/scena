@@ -24,7 +24,7 @@ use crate::agent::{self, Ahead, Catalog, Done, End, Heard, Order};
 use crate::library::{Library, work};
 use crate::page::{Eye, Selected};
 use crate::scena::{
-    self, Act, Asked, Comment, Echo, Kind, Listener, Names, Place, Signal, Subject,
+    self, Act, Asked, Comment, Echo, Kind, Listener, Names, Place, Publish, Signal, Subject,
 };
 use crate::settings::{Feedback, Settings, write_private};
 
@@ -222,6 +222,8 @@ pub struct Talks {
     echoed: usize,
     /// An echo from a canvas others can change, until the person decides.
     pub echo_waiting: Option<Echo>,
+    /// Files the agent wants on a canvas of an instance, until the person decides.
+    pub publishing: Vec<Publish>,
     pub problem: Option<SharedString>,
     /// What is selected on the canvas that is open.
     pub selected: Vec<Selected>,
@@ -319,6 +321,7 @@ impl Talks {
             deaf_until: Instant::now(),
             echoed: 0,
             echo_waiting: None,
+            publishing: vec![],
             problem: None,
             selected: vec![],
             page: [900., 700.],
@@ -673,6 +676,9 @@ impl Talks {
             words: words.clone(),
             cli,
             asked: Asked {
+                publish: subject
+                    .as_ref()
+                    .is_some_and(|canvas| settings.publishes.contains(canvas)),
                 subject,
                 place: self.library.read(cx).place.clone(),
                 selected: match front {
@@ -767,6 +773,11 @@ impl Talks {
                 Heard::Act(Act::Ask { question, choices }) => {
                     let choices = choices.into_iter().map(SharedString::from).collect();
                     talk.asking = Some((question.into(), choices));
+                }
+                Heard::Act(Act::Publish(publish)) => {
+                    if !self.publishing.contains(&publish) {
+                        self.publishing.push(publish);
+                    }
                 }
                 Heard::Act(Act::Failed { .. }) => {}
                 Heard::Over(done) => over = Some(done),
@@ -1078,6 +1089,49 @@ impl Talks {
             comment: None,
         };
         self.say(message, cx);
+        cx.notify();
+    }
+
+    /// Uploads a file the agent made to the instance of the canvas and places it there:
+    /// the person said so. `always` lets the agent do the same on that canvas from now on.
+    pub fn publish(&mut self, publish: &Publish, always: bool, cx: &mut Context<Self>) {
+        let Some(cli) = self.library.read(cx).cli.clone() else {
+            return;
+        };
+        self.publishing.retain(|other| other != publish);
+        if always {
+            let canvas = publish.canvas.clone();
+            self.settings.update(cx, |settings, cx| {
+                if !settings.publishes.contains(&canvas) {
+                    settings.publishes.push(canvas);
+                    cx.notify();
+                }
+            });
+        }
+        let sent = publish.clone();
+        cx.spawn(async move |this, cx| {
+            let done = work(async move { cli.publish(&sent).await }).await;
+            let _ = this.update(cx, |this, cx| {
+                match done {
+                    Ok(()) => {
+                        // The canvas says it once more: that is not an echo.
+                        this.deaf_until = Instant::now() + OWN_CHANGES;
+                        this.library.update(cx, |library, cx| library.refresh(cx));
+                        cx.emit(TalkEvent::Drew);
+                    }
+                    Err(error) => {
+                        this.problem = Some(format!("It was not published: {error:#}").into());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn keep_here(&mut self, publish: &Publish, cx: &mut Context<Self>) {
+        self.publishing.retain(|other| other != publish);
         cx.notify();
     }
 

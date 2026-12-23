@@ -6,7 +6,7 @@ mod brief;
 mod cli;
 mod inbox;
 
-pub use acts::{Act, Acts, Names, is_html};
+pub use acts::{Act, Acts, Names, Publish, is_html};
 pub use brief::{Asked, Scene, instructions, scene};
 pub use cli::{Cli, Opened, Service};
 #[cfg(test)]

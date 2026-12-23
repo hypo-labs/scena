@@ -19,6 +19,8 @@ use super::{Item, Kind, Place, Subject};
 /// The first Scena with `--local`, `canvas` and a saved destination.
 const LEAST: (u64, u64) = (0, 17);
 const PATIENCE: Duration = Duration::from_secs(30);
+/// A file on its way to an instance.
+const UPLOAD: Duration = Duration::from_secs(120);
 /// Signing in waits for a person in a browser.
 const SIGN_IN: Duration = Duration::from_secs(10 * 60);
 
@@ -360,6 +362,27 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
             kind: Kind::Canvas,
             id: made.id,
         })
+    }
+
+    /// Uploads an HTML file to the instance of a canvas and places it there. Only called
+    /// once the person allowed it.
+    pub async fn publish(&self, publish: &super::Publish) -> Result<()> {
+        let file = publish
+            .file
+            .to_str()
+            .context("that file's name cannot be read")?;
+        ensure!(
+            file.starts_with('/'),
+            "a file is published by its full path"
+        );
+        let id = publish.canvas.id.to_string();
+        let [x, y] = publish.spot.map(|at| at.round().to_string());
+        let [w, h] = publish.sides.map(|side| side.round().to_string());
+        let place = ["--x", &x, "--y", &y, "--width", &w, "--height", &h];
+        let args = [&["canvas", "add", &id, file, "--agent"][..], &place].concat();
+        self.run(&publish.canvas.place, &args, UPLOAD)
+            .await
+            .map(drop)
     }
 
     pub async fn read_board(&self, subject: &Subject) -> Result<Value> {

@@ -109,6 +109,8 @@ scena serve --listen 127.0.0.1:18787 --data-dir "$(mktemp -d)" \
 SCENA_TRIAL_REMOTE=http://127.0.0.1:18787 cargo test -- --ignored a_comment_goes_round a_real_agent_draws
 ```
 
+With the same instance, `a_file_reaches_an_instance_when_the_person_allows_it` uploads an HTML file to a canvas there, first after asking and then let through.
+
 The shared-link test needs a second profile and Tailscale, so it runs by hand. Share a canvas from one profile and join it from another:
 
 ```sh
