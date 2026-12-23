@@ -1,9 +1,10 @@
+import { managesOrganization, type Organization } from '../access/organizations'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDownWideNarrow, ChevronDown, FileText, Filter, LayoutGrid, MessageCircle, Monitor, PanelsTopLeft, Plus, Rows3, Search, Server, UsersRound } from 'lucide-react'
 import type { HostedAccount } from '../access/hosted-app'
 import { isRecord } from '../preview/preview-protocol'
 import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
-import { hostedWrite } from '../access/hosted-api'
+import { HostedError, hostedWrite, loadOrganizations } from '../access/hosted-api'
 import { homeHeaders, resourceHeaders } from '../local-access'
 import { ArtifactItem, formatTime } from './artifact-item'
 import { CatalogMenu, catalogKey } from './catalog-menu'
@@ -45,7 +46,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const [deleting, setDeleting] = useState<DeleteResource>()
   const [renaming, setRenaming] = useState<DeleteResource>()
   const [importing, setImporting] = useState(false)
-  const [organizations, setOrganizations] = useState<{id: string, name: string}[]>()
+  const [organizations, setOrganizations] = useState<Organization[]>()
   const [organization, setOrganization] = useState(() => {
     try { return localStorage.getItem('scena/catalog-organization:' + account?.session.user.id) ?? '' } catch { return '' }
   })
@@ -132,17 +133,14 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   useEffect(() => {
     if (!authenticated) return
     const controller = new AbortController()
-    void fetch('/api/organizations', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) }).then(async response => {
-      if (response.status === 401) return sessionEnded.current?.()
-      if (!response.ok) throw Error()
-      const data: unknown = await response.json()
-      if (!isRecord(data) || !Array.isArray(data.organizations)) throw Error()
-      const memberships = data.organizations.filter(org => isRecord(org) && typeof org.id === 'string' &&
-        typeof org.name === 'string' && typeof org.role === 'string')
-      setOrganizations(memberships.map(org => ({ id: org.id, name: org.name })))
+    void loadOrganizations(controller.signal).then(organizations => {
+      if (controller.signal.aborted) return
+      setOrganizations(organizations.filter(org => org.role !== null))
       setOrganizationError(false)
-    }).catch(() => {
-      if (!controller.signal.aborted) setOrganizationError(true)
+    }).catch(reason => {
+      if (controller.signal.aborted) return
+      if (reason instanceof HostedError && reason.status === 401) sessionEnded.current?.()
+      else setOrganizationError(true)
     })
     return () => controller.abort()
   }, [authenticated])
@@ -225,7 +223,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
 
   return (
     <div className="catalog h-dvh overflow-y-auto">
-      <CatalogHeader account={account}>
+      <CatalogHeader account={account} manager={organizations?.some(managesOrganization)}>
         {account ? <label className="catalog-context catalog-picker" title="Create and import in this organization">
           <UsersRound aria-hidden size={18} strokeWidth={1.65} />
           <span>{destinationName}</span>
