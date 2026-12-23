@@ -10,9 +10,9 @@ If the user already gave an instruction, follow it without asking again.
 Explain what each choice covers before starting a listener. The canvas queue
 receives explicit **Send to agent** requests. Ordinary comments, drawings and
 stickies stay on the canvas or HTML review until someone sends them. Read
-them on demand. The local HTML watcher receives comments marked **Send to
-agent** on that review. Hosted HTML comments are available through
-`threads list`. An embedded HTML handoff goes to the canvas queue.
+them on demand. The HTML watcher receives comments marked **Send to agent**
+on a standalone local or hosted review. An embedded HTML handoff goes to
+the canvas queue.
 
 ## Choose delivery for this agent session
 

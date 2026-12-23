@@ -69,7 +69,7 @@ credentials out of logs, screenshots and public reports.
   - Publish a new review: `scena publish <path> --remote <url>`. Pass the chosen organization with `--organization <id>` when applicable, including the saved organization.
   - Publish a new revision to an existing review: `scena publish <path> --review <review-id> --remote <url>`.
   - List reviews or export portable HTML: `scena review list --remote <url>` and `scena review export <review-id> --remote <url>`.
-  - Read or post in threads on demand: `scena threads list`, `scena threads show`, `scena threads comment`, and `scena threads reply` accept `--remote <url>` or use the saved server. Standalone `threads watch`, `threads ack`, and `threads dispatch` require a local review. Hosted canvases support `canvas requests watch` and `canvas requests dispatch`.
+  - All thread commands accept `--remote <url>` or use the saved server. On authenticated servers, `threads watch`, `threads ack`, and `threads dispatch` require CLI sign-in and Editor access. Hosted canvases use `canvas requests watch` and `canvas requests dispatch`.
 - **Other remote access:** Use a port forward the browser client already
   provides, if it preserves Scena's port and loopback origin. Otherwise
   tell the author the browser needs a route to the host. An SSH session
