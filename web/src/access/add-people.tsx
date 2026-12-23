@@ -6,8 +6,8 @@ import { RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-c
 import { searchPeople } from './hosted-api'
 import type { Person as Identity, Role } from './hosted-api'
 
-export function AddPeople({ resourceAccess, canvas, phone, granted, selected, setSelected, role, setRole, canChange, onGrant, onInvite, onError }: {
-  resourceAccess: string, canvas: boolean, phone: boolean, granted: ReadonlySet<string>, selected: Identity[],
+export function AddPeople({ resourceAccess, canvas, phone, unavailable, selected, setSelected, role, setRole, canChange, onGrant, onInvite, onError }: {
+  resourceAccess: string, canvas: boolean, phone: boolean, unavailable: ReadonlySet<string>, selected: Identity[],
   setSelected: (value: Identity[]) => void, role: Role, setRole: (value: Role) => void,
   canChange: boolean, onGrant: () => void, onInvite: (email: string) => void, onError: (error: unknown) => void,
 }) {
@@ -41,7 +41,7 @@ export function AddPeople({ resourceAccess, canvas, phone, granted, selected, se
     }
   }, [term, resourceAccess])
 
-  const matches = result?.query === term ? result.people.filter(person => !granted.has(person.id)) : []
+  const matches = result?.query === term ? result.people.filter(person => !unavailable.has(person.id)) : []
   const visible = [...new Map([...matches, ...selected].map(person => [person.id, person])).values()]
   const failed = failedQuery === term
   const loading = !failed && result?.query !== term
@@ -75,7 +75,7 @@ export function AddPeople({ resourceAccess, canvas, phone, granted, selected, se
       {externalEmail && <ReviewButton className="mt-2 text-left" onClick={() => onInvite(term)}>Invite {term}</ReviewButton>}
     </fieldset>
     <div className="access-batch-role">
-      <label htmlFor="access-batch-role">Role</label>
+      <label htmlFor="access-batch-role">{canvas ? 'Canvas' : 'Review'} role</label>
       <RoleSelect id="access-batch-role" label="Role for selected people" role={role} onRole={setRole} disabled={!canChange} />
       <span className="access-role-detail">{(canvas ? canvasRoleDescriptions : roleDescriptions)[role]}</span>
     </div>

@@ -17,6 +17,8 @@ export type Invitation = { id: string, email: string, role: Role }
 export type Publication = { url: string, revision: string, title: string }
 export type RequestStatus = 'none' | 'pending' | 'approved' | 'declined' | 'revoked'
 export type AccessOverview = {
+  organization_id: string
+  organization_name: string
   audience: Audience
   organization_role: OrganizationRole
   people: Member[]
@@ -75,6 +77,7 @@ function validPublication(value: unknown): value is Publication {
 }
 function validAccess(value: unknown): value is AccessOverview {
   return isRecord(value) && (value.audience === 'specific' || value.audience === 'organization') &&
+    typeof value.organization_id === 'string' && typeof value.organization_name === 'string' &&
     validOrganizationRole(value.organization_role) && Array.isArray(value.people) && value.people.every(validMember) &&
     Array.isArray(value.requests) && value.requests.every(validAccessRequest) &&
     Array.isArray(value.invitations) && value.invitations.every(validInvitation) &&
