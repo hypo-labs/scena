@@ -74,8 +74,8 @@ type EmbeddedReview = {
   reviewRequestStatus?: (thread: string) => ReactNode
 }
 
-function canDelete(thread: Thread, input: ReviewDeletion, canWrite: boolean) {
-  if (input.kind === 'thread') return thread.can_delete_thread && thread.replies.length + 1 === input.message_count
+function canDelete(thread: Thread, input: ReviewDeletion, canWrite: boolean, canDeleteThread: boolean) {
+  if (input.kind === 'thread') return canDeleteThread && thread.replies.length + 1 === input.message_count
   const message = input.kind === 'comment' ? thread : thread.replies.find(reply => reply.id === input.id)
   return canWrite && message?.can_delete && !message.deleted
 }
@@ -187,6 +187,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   })
   const selected = 'thread' in view ? view.thread : undefined
   const thread = review?.threads.find(thread => thread.thread === selected)
+  const canDeleteThread = !!thread?.can_delete_thread && (!embedded || canWrite)
   const activeAttachment = (!embedded || embedded.panelOpen) && view.page === 'conversation' ? view.thread : undefined
   const trackPins = !embedded || embedded.showPins
   const numbered = useMemo(() => trackPins ? review?.threads.map((thread, index) => ({ thread, number: index + 1 })) ?? [] : [],
@@ -542,10 +543,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       if (view.page === 'pick-replacement') preview.changeMode('browse', false)
       setView({ page: 'list' })
       setNotice('Thread was deleted.')
-    } else if (view.page === 'delete' && !canDelete(thread, view.input, canWrite)) {
+    } else if (view.page === 'delete' && !canDelete(thread, view.input, canWrite, canDeleteThread)) {
       setView({ page: 'conversation', thread: selected })
     }
-  }, [enabled, review, selected, thread, view, canWrite, preview])
+  }, [enabled, review, selected, thread, view, canWrite, canDeleteThread, preview])
 
   function focusToolbar(preferThreads: boolean) {
     const control = !controlsOpen ? expandButton.current :
@@ -717,7 +718,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }
 
   async function deleteContent(thread: Thread, input: ReviewDeletion) {
-    if (mutation.current || !canDelete(thread, input, canWrite)) return
+    if (mutation.current || !canDelete(thread, input, canWrite, canDeleteThread)) return
     mutation.current = true
     let saved = false
     embedded?.onWrite('pending')
@@ -803,7 +804,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     },
     onReplace: () => startReplacement(thread),
     onLifecycle: () => void lifecycle(thread, thread.lifecycle === 'open' ? 'resolved' : 'open'),
-    onDeleteThread: thread.can_delete_thread ? () => confirmDelete(thread, { kind: 'thread', message_count: thread.replies.length + 1 }) : undefined,
+    onDeleteThread: canDeleteThread ? () => confirmDelete(thread, { kind: 'thread', message_count: thread.replies.length + 1 }) : undefined,
     onDeleteMessage: canWrite ? (id?: string) => confirmDelete(thread, id ? { kind: 'reply', id } : { kind: 'comment' }) : undefined,
   } : null
 

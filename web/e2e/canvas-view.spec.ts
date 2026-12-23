@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { chooseTool, withBoard } from './canvas-fixture'
+import { chooseThreads, chooseTool, withBoard } from './canvas-fixture'
 
 const camera = async (page: Page) => page.locator('.canvas-world').evaluate(element => {
   const transform = new DOMMatrixReadOnly(getComputedStyle(element).transform)
@@ -181,5 +182,43 @@ test('hides delete controls for an editor reading a canvas in View mode', async 
     await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
     await expect(discussion).toContainText('Keep this thread')
     await expect(discussion.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
+  })
+})
+
+test('opens an HTML conversation read-only from the canvas inbox in View mode', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const author = randomUUID()
+    await page.addInitScript(key => localStorage.setItem('scena/author-key', key), author)
+    const published = await request.post(origin + '/api/publish', { data: {
+      title: 'Checkout', html: '<!doctype html><button id="buy" data-scena-anchor>Confirm purchase</button>',
+    } })
+    const { review_id: review, revision } = await published.json()
+    const comment = await request.post(origin + '/api/reviews/' + review + '/threads', {
+      headers: { origin, 'X-Scena-Author': author },
+      data: { revision, attempt: randomUUID(), body: 'Keep this purchase button',
+        target: { anchor: 'buy', label: 'Confirm purchase', quote: 'Confirm purchase', before: '', after: '', truncated: false } },
+    })
+    expect(comment.ok()).toBe(true)
+    expect((await request.post(origin + '/api/boards/' + board.id, { data: { version: board.version, put: [
+      { id: 'checkout', kind: 'artifact', review, x: 20, y: 20, w: 700, h: 500 },
+    ] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    const dialog = page.locator('.canvas-review-overlay dialog')
+    const openThread = async () => {
+      await chooseThreads(page)
+      await page.getByRole('button', { name: /Checkout.*Keep this purchase button/ }).click()
+      await expect(dialog.getByRole('article')).toContainText('Keep this purchase button')
+    }
+    await openThread()
+    await expect(dialog.getByRole('button', { name: 'Delete comment' })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Delete thread' }).click()
+    await expect(dialog.getByRole('heading', { name: 'Delete thread?' })).toBeVisible()
+    await command(page, 'View mode')
+    await expect(dialog.getByRole('heading', { name: 'Delete thread?' })).toHaveCount(0)
+    await expect(dialog.getByRole('article')).toContainText('Keep this purchase button')
+    await dialog.getByRole('button', { name: 'Close inbox' }).click()
+    await openThread()
+    await expect(dialog.getByRole('button', { name: /Delete|Resolve|Replace attachment/ })).toHaveCount(0)
+    await expect(dialog.getByRole('textbox', { name: 'Reply' })).toHaveCount(0)
   })
 })

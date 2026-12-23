@@ -1527,7 +1527,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           frame={frame} neighbors={artifactSurfaces} actionSlot={actionSlot}
           key={object.id + (object.review ?? '')} object={object}
           bounds={bounds} viewport={captureBounds} reads={reviewReads} focusMode={!!focused}
-          capture={capture} boardId={id} boardRole={board?.role}
+          capture={capture} viewOnly={viewOnly} boardId={id} boardRole={board?.role}
           session={session} onDelete={!capture && !shared && (!local || object.review && resourceHeaders('artifact', object.review).Authorization) ? setDeleting : undefined} scale={focused && openPreview === object.id ? 1 : view.zoom}
           reviewPanel={{
             onTourPost: tour.posted, onWrite: navigation.trackWrite,
