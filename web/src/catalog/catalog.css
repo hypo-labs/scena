@@ -211,7 +211,7 @@
   .catalog-work:has(.catalog-title:hover) .catalog-sheet { outline: 2px solid var(--margin-focus); outline-offset: 1px; }
   .catalog-foot, .catalog-badges, .catalog-action { display: flex; align-items: center; gap: 8px; }
   .catalog-foot { min-height: 36px; padding-right: 42px; flex-wrap: wrap; }
-  .catalog-badges { gap: 6px; color: var(--margin-muted); font-size: 12px; }
+  .catalog-badges { min-width: 0; max-width: 100%; gap: 6px; color: var(--margin-muted); font-size: 12px; }
   .catalog-badges svg { flex: none; }
   .catalog-action {
     position: relative;
@@ -246,7 +246,7 @@
   [data-catalog]:not([data-catalog="gallery"]) .catalog-open { display: grid; align-items: center; grid-template-columns: 92px minmax(0, 1fr); gap: 0 16px; flex: 1; }
   [data-catalog]:not([data-catalog="gallery"]) .catalog-title { margin: 0; }
   [data-catalog]:not([data-catalog="gallery"]) .catalog-sheet { grid-row: 1 / 3; width: 92px; border-radius: 6px; }
-  [data-catalog]:not([data-catalog="gallery"]) .catalog-foot { gap: 15px; padding: 0; }
+  [data-catalog]:not([data-catalog="gallery"]) .catalog-foot { min-width: 0; max-width: 50%; gap: 15px; padding: 0; }
   [data-catalog]:not([data-catalog="gallery"]) .catalog-action { min-height: 44px; }
   [data-catalog]:not([data-catalog="gallery"]) .catalog-dots { top: 50%; bottom: auto; transform: translateY(-50%); }
   .catalog-skeleton { height: 180px; background: var(--margin-panel); border: 1px solid var(--margin-border); border-radius: 12px; }
@@ -280,7 +280,7 @@
     [data-catalog]:not([data-catalog="gallery"]) .catalog-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
     [data-catalog]:not([data-catalog="gallery"]) .catalog-open { grid-template-columns: 60px minmax(0, 1fr); gap: 5px; }
     [data-catalog]:not([data-catalog="gallery"]) .catalog-sheet { width: 60px; }
-    [data-catalog]:not([data-catalog="gallery"]) .catalog-foot { margin-left: 65px; gap: 0 8px; }
+    [data-catalog]:not([data-catalog="gallery"]) .catalog-foot { max-width: none; margin-left: 65px; gap: 0 8px; }
   }
   @media (max-width: 620px) {
     .catalog-tools:has(.catalog-organization-filter) .catalog-tool-group { width: 100%; justify-content: space-between; }

@@ -543,7 +543,7 @@ test('filters the authenticated catalog across tabs without changing the creatio
     const partner = { id: 'partner', name: 'Partner organization' }
     let memberships = [{ ...design, role: 'owner' }, { ...product, role: 'member' }]
     await page.route('**/api/organizations', route => route.fulfill({ json: { organizations: memberships } }))
-    const summary = { revision: 'revision', version: 1, open_threads: 1, total_threads: 1, updated_at: '2026-01-02T00:00:00Z' }
+    const summary = { revision: 'revision', version: 1, open_threads: 1, total_threads: 1, updated_at: '2026-01-02T00:00:00Z', latest_message: 'Feedback '.repeat(20) }
     let reviews = [
       { ...summary, review: 'a', title: 'Atlas proposal', organization: design },
       { ...summary, review: 'b', title: 'Atlas feedback', organization: partner, open_threads: 0 },
@@ -614,5 +614,29 @@ test('filters the authenticated catalog across tabs without changing the creatio
     await filter.selectOption('product')
     await expect(titles).toHaveText(['Product canvas'])
     await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(360)
+
+    // Long metadata must leave room for the titles and support unbroken text.
+    const longTitle = 'LongTitle'.repeat(15)
+    const longName = 'Organization'.repeat(10)
+    reviews = reviews.map(item => ({ ...item, title: longTitle }))
+    boards = boards.map(item => ({ ...item, organization: { ...item.organization, name: longName } }))
+    await page.reload()
+    await page.getByRole('button', { name: 'List view' }).click()
+    for (const width of [360, 768, 1024]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const tab of ['Artifacts', 'Reviews']) {
+        await page.getByRole('button', { name: new RegExp('^' + tab) }).click()
+        await expect(titles).toHaveCount(tab === 'Artifacts' ? 2 : 1)
+        const minTitleWidth = width === 1024 ? 280 : 180
+        await expect.poll(() => titles.evaluateAll(nodes => Math.min(...nodes.map(node => node.getBoundingClientRect().width)))).toBeGreaterThanOrEqual(minTitleWidth)
+        await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(width)
+        expect(await page.locator('.catalog-title, .catalog-badges').evaluateAll(nodes =>
+          nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true)
+        if (tab === 'Reviews') {
+          await expect(page.locator('.catalog-summary')).toBeVisible()
+          await expect(page.getByRole('link', { name: 'View artifact ' + longTitle })).toBeVisible()
+        }
+      }
+    }
   })
 })
