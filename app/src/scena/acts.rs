@@ -111,10 +111,22 @@ pub enum Act {
         question: String,
         choices: Vec<String>,
     },
+    /// A file the agent wants on a canvas of an instance. Placing it there uploads it, so
+    /// it waits for the person to say so.
+    Publish(Publish),
     Failed {
         line: String,
         why: String,
     },
+}
+
+/// A file to upload to an instance and place on one of its canvases.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Publish {
+    pub file: PathBuf,
+    pub canvas: Subject,
+    pub spot: [f64; 2],
+    pub sides: [f64; 2],
 }
 
 /// The canvas as last read, to change it without asking for it before every line.
@@ -209,6 +221,8 @@ pub struct Acts {
     cli: Cli,
     /// The Scena the person is looking at.
     home: Place,
+    /// Whether a file may be uploaded to the canvas without asking again.
+    publish: bool,
     workspace: PathBuf,
     /// The folders files may come from, links followed.
     roots: Vec<PathBuf>,
@@ -223,6 +237,12 @@ pub struct Acts {
 }
 
 impl Acts {
+    /// The person allowed files to be published to the canvas that is open.
+    pub fn publishing(mut self, allowed: bool) -> Self {
+        self.publish = allowed;
+        self
+    }
+
     /// `home` is the Scena the person is looking at, where a new canvas is made.
     pub fn at(mut self, home: Place) -> Self {
         self.home = home;
@@ -237,6 +257,7 @@ impl Acts {
         Self {
             cli,
             home: Place::Local,
+            publish: false,
             workspace,
             roots,
             names,
@@ -569,10 +590,36 @@ impl Acts {
     async fn place(&mut self, file: &Path, line: &Map<String, Value>) -> Result<Step> {
         let canvas = self.names.canvas.clone().context(NO_CANVAS)?;
         ensure!(
-            canvas.place == Place::Local,
-            "placing a file on {} would publish it. That is for the person to do",
-            canvas.place.name()
+            !matches!(canvas.place, Place::Shared(_)),
+            "a file cannot be placed on a canvas someone shared by link. Draw on it instead"
         );
+        if canvas.place != Place::Local {
+            // On an instance, placing a file uploads it for others to see. The app finds
+            // the place, and the person says whether it goes there.
+            let board = self.board().await?;
+            let spot = match placed(line) {
+                true => at(line)?,
+                false => board.free(),
+            };
+            let sides = [
+                size(line, "width")?.unwrap_or(640.),
+                size(line, "height")?.unwrap_or(480.),
+            ];
+            let publish = Publish {
+                file: file.to_path_buf(),
+                canvas,
+                spot,
+                sides,
+            };
+            if !self.publish {
+                return Ok(Step::Done(Act::Publish(publish)));
+            }
+            self.cli.publish(&publish).await?;
+            // Scena placed it: the canvas is read again before the next line.
+            let fit = self.blank;
+            self.board = None;
+            return Ok(Step::Done(Act::Drew { count: 1, fit }));
+        }
         let review = self.cli.open_file(file).await?.subject.id.to_string();
         let board = self.board().await?;
         let shows =
@@ -919,19 +966,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_is_not_published_by_the_agent() {
+    async fn a_file_is_published_only_when_the_person_says_so() {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("a.html"), "").unwrap();
-        let mut names = Names::default();
-        names.turn_to(&canvas(Place::Host(
+        let team = canvas(Place::Host(
             url::Url::parse("https://team.example/").unwrap(),
-        )));
-        let mut acts = acts(folder.path(), names);
-        assert!(
-            why(&mut acts, r#"{"place":"a.html","x":0,"y":0}"#)
-                .await
-                .contains("publish")
-        );
+        ));
+        let mut names = Names::default();
+        names.turn_to(&team);
+        let mut asking = acts(folder.path(), names);
+        asking.board = Some(Board::default());
+        // It is not sent: it waits, with the place the app found for it.
+        let line = r#"{"place":"a.html","width":800}"#;
+        let Some(Act::Publish(publish)) = asking.take(vec![line.into()]).await.pop() else {
+            panic!("the file waits for the person")
+        };
+        assert_eq!((&publish.canvas, publish.sides), (&team, [800., 480.]));
+        assert!(publish.file.ends_with("a.html") && publish.file.is_absolute());
+
+        // Once allowed for this canvas it goes by itself: here Scena cannot be started.
+        let mut names = Names::default();
+        names.turn_to(&team);
+        let mut allowed = acts(folder.path(), names).publishing(true);
+        allowed.board = Some(Board::default());
+        let said = why(&mut allowed, r#"{"place":"a.html"}"#).await;
+        assert!(said.contains("could not be started"), "{said}");
+
+        // A link someone shared carries no right to upload.
+        let link = "http://100.64.0.2:4100/boards/00000000-0000-0000-0000-000000000000";
+        let mut names = Names::default();
+        names.turn_to(&canvas(Place::Shared(url::Url::parse(link).unwrap())));
+        let mut shared = acts(folder.path(), names).publishing(true);
+        let said = why(&mut shared, r#"{"place":"a.html"}"#).await;
+        assert!(said.contains("shared by link"), "{said}");
     }
 
     #[tokio::test]
@@ -1121,6 +1188,63 @@ mod tests {
         }
     }
 
+    /// SCENA_APP_CLI=… SCENA_PROFILE=… SCENA_TRIAL_REMOTE=http://127.0.0.1:18787 \
+    ///   cargo test a_file_reaches_an_instance -- --ignored
+    ///
+    /// On a canvas of an instance a file waits for the person, and is uploaded and placed
+    /// once they allow it: asked each time, or let through for that canvas.
+    #[tokio::test]
+    #[ignore = "needs Scena and an instance"]
+    async fn a_file_reaches_an_instance_when_the_person_allows_it() {
+        let origin = std::env::var("SCENA_TRIAL_REMOTE").expect("name the instance");
+        let place = Place::Host(url::Url::parse(&origin).unwrap());
+        let cli = Cli::find(crate::agent::path()).await.unwrap();
+        let canvas = cli.new_canvas(&place, "Published").await.unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let page = "<!doctype html><title>Beach</title><h1>Sunset</h1>";
+        std::fs::write(folder.path().join("beach.html"), page).unwrap();
+        let pages = async |cli: &Cli| {
+            let board = cli.read_board(&canvas).await.unwrap();
+            let all = board["objects"].as_array().unwrap().clone();
+            all.into_iter()
+                .filter(|object| object["kind"] == "artifact")
+                .count()
+        };
+
+        // Asked each time: nothing is sent until the person says so.
+        let mut names = Names::default();
+        names.turn_to(&canvas);
+        let mut acts = Acts::new(cli.clone(), folder.path().into(), &[], names);
+        let line = r#"{"place":"beach.html"}"#;
+        let Some(Act::Publish(publish)) = acts.take(vec![line.into()]).await.pop() else {
+            panic!("the file waits for the person")
+        };
+        assert_eq!(pages(&cli).await, 0);
+        cli.publish(&publish).await.unwrap();
+        assert_eq!(pages(&cli).await, 1);
+
+        // Let through for this canvas: the agent's line places it, beside the first.
+        std::fs::write(folder.path().join("waves.html"), page).unwrap();
+        let mut names = Names::default();
+        names.turn_to(&canvas);
+        let mut acts = Acts::new(cli.clone(), folder.path().into(), &[], names).publishing(true);
+        let lines = [r#"{"place":"waves.html"}"#, r#"{"note":"Two takes"}"#];
+        let done = acts.take(lines.map(String::from).into()).await;
+        assert!(
+            done.iter().all(|act| matches!(act, Act::Drew { .. })),
+            "{done:?}"
+        );
+        assert_eq!(pages(&cli).await, 2);
+        let board = cli.read_board(&canvas).await.unwrap();
+        let all = board["objects"].as_array().unwrap();
+        let at: Vec<f64> = all
+            .iter()
+            .filter(|object| object["kind"] == "artifact")
+            .filter_map(|object| object["x"].as_f64())
+            .collect();
+        assert_ne!(at[0], at[1], "the second is not put over the first");
+    }
+
     /// SCENA_APP_CLI=… SCENA_PROFILE=… SCENA_SHARED_LINK=… cargo test a_shared_canvas -- --ignored
     ///
     /// The link is what `scena canvas share <id> --tailnet --role editor` prints on another
@@ -1163,7 +1287,7 @@ mod tests {
         // What is made on this Mac is not sent to someone else's through a link.
         std::fs::write(folder.path().join("a.html"), "<p>a</p>").unwrap();
         let why = why(&mut acts, r#"{"place":"a.html"}"#).await;
-        assert!(why.contains("would publish"), "{why}");
+        assert!(why.contains("shared by link"), "{why}");
         let leave = ["canvas", "leave", &id, &session];
         cli.quiet(&canvas.place, &leave).await.unwrap();
     }

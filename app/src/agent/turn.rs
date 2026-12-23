@@ -120,10 +120,14 @@ async fn turn(order: Order, cancel: CancelToken, say: &(dyn Fn(Heard) + Send + S
         workspace,
         folders,
         place,
+        publish,
         ..
     } = asked;
-    let mut acts =
-        cli.map(|cli| Acts::new(cli, workspace.clone(), &folders, names.clone()).at(place.clone()));
+    let mut acts = cli.map(|cli| {
+        Acts::new(cli, workspace.clone(), &folders, names.clone())
+            .at(place.clone())
+            .publishing(publish)
+    });
     let (line, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
     let carrying_out = async {
         let mut faults = vec![];
@@ -357,6 +361,7 @@ mod tests {
                     selected: selected.clone(),
                     page: [900., 700.],
                     place: trial_place(),
+                    publish: std::env::var_os("SCENA_TRIAL_PUBLISH").is_some(),
                     workspace: work.path().into(),
                     folders: vec![],
                 },

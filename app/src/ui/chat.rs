@@ -28,7 +28,7 @@ use yokai::chat::{Choice, Picture};
 use super::{arrive, breath, card, chips, heading, icon, icon_button, small, word_button};
 use crate::agent::{self, Catalog, effort_name};
 use crate::motion::ARRIVE;
-use crate::scena::{Comment, Echo, Kind, Place, Subject};
+use crate::scena::{Comment, Echo, Kind, Place, Publish, Subject};
 use crate::settings::{Settings, check_grant, home};
 use crate::talk::{Link, Message, Row, TalkEvent, Talks};
 use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, margin, px, weight};
@@ -1396,6 +1396,64 @@ impl Chat {
             .into_any_element()
     }
 
+    /// A file the agent made and wants on a canvas of an instance. Putting it there uploads
+    /// it, so the person says whether, and whether to ask again for this canvas.
+    fn publish_card(&self, at: usize, publish: &Publish, m: Margin, cx: &mut Context<Self>) -> Div {
+        let name = publish.file.file_name().unwrap_or_default();
+        let name = name.to_string_lossy().into_owned();
+        let host = publish.canvas.place.name();
+        let (once, always, keep) = (publish.clone(), publish.clone(), publish.clone());
+        card(m)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .text_color(m.muted)
+                    .child(icon(IconName::Server, 13., m.rust))
+                    .child(div().truncate().child(format!("Publish to {host}"))),
+            )
+            .child(div().child(div().truncate().child(name)).child(small(
+                "Placing it on this canvas uploads the file. People with access to \
+                         the canvas can then see it.",
+                m,
+            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(8.))
+                    .child(word_button(
+                        ("publish", at),
+                        "Publish",
+                        true,
+                        cx.listener(move |this, _, _, cx| {
+                            this.talks
+                                .update(cx, |talks, cx| talks.publish(&once, false, cx));
+                        }),
+                    ))
+                    .child(word_button(
+                        ("publish-always", at),
+                        "Always on this canvas",
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.talks
+                                .update(cx, |talks, cx| talks.publish(&always, true, cx));
+                        }),
+                    ))
+                    .child(word_button(
+                        ("publish-keep", at),
+                        "Not now",
+                        false,
+                        cx.listener(move |this, _, _, cx| {
+                            this.talks
+                                .update(cx, |talks, cx| talks.keep_here(&keep, cx));
+                        }),
+                    )),
+            )
+    }
+
     /// What people changed on a canvas that is not only the person's, until they decide.
     fn echo_card(&self, echo: &Echo, m: Margin, cx: &mut Context<Self>) -> Div {
         let take = echo.clone();
@@ -1553,6 +1611,7 @@ impl Chat {
         let talks = self.talks.read(cx);
         let (inbox, problem) = (talks.inbox.clone(), talks.problem.clone());
         let echo = talks.echo_waiting.clone();
+        let publishing = talks.publishing.clone();
         let talk = talks.talk();
         let trouble =
             talk.and_then(|talk| talk.trouble.clone().zip(Some(talk.choice().agent.clone())));
@@ -1594,6 +1653,14 @@ impl Chat {
             }))
             .children(inbox)
             .children(echo.map(|echo| arrive(self.echo_card(&echo, m, cx), "echo-in", 0, cx)))
+            .children(publishing.iter().enumerate().map(|(at, one)| {
+                arrive(
+                    self.publish_card(at, one, m, cx),
+                    ("publish-in", at),
+                    at,
+                    cx,
+                )
+            }))
             .children(outside)
             .children(queue)
             .children(problem.map(|problem| {

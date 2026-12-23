@@ -71,6 +71,8 @@ pub struct Settings {
     pub shared: Vec<Shared>,
     /// The canvases whose echoes the agent acts on.
     pub echoes: Vec<Echoing>,
+    /// Canvases of instances the agent may publish files to without asking each time.
+    pub publishes: Vec<Subject>,
     pub place: Place,
     pub sidebar: bool,
     pub sidebar_width: f32,
@@ -95,6 +97,7 @@ impl Default for Settings {
             hosts: vec![],
             shared: vec![],
             echoes: vec![],
+            publishes: vec![],
             place: Place::Local,
             sidebar: true,
             sidebar_width: 248.,

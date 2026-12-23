@@ -24,6 +24,8 @@ pub struct Asked {
     pub subject: Option<Subject>,
     /// Which Scena the person is looking at: what is made anew is made there.
     pub place: Place,
+    /// The person allowed files to be published to the canvas that is open.
+    pub publish: bool,
     /// What the person has selected on the canvas, by Scena's ids.
     pub selected: Vec<String>,
     /// The size of the page in the window, to tell what is in view.
