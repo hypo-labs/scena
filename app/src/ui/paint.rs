@@ -296,8 +296,26 @@ fn paint_the_window() {
                 cx.notify();
             });
         });
+        step("2-echoes", &|shell, window, cx| {
+            shell.chat.update(cx, |chat, cx| {
+                chat.stage_echoes("Answer each new note beside it", window, cx);
+            });
+        });
         step("3-everything-waits", &|shell, _, cx| {
             shell.chat.update(cx, |chat, _| chat.who_open = false);
+            shell.chat.update(cx, |chat, _| chat.echoes_open = false);
+            shell.talks.update(cx, |talks, _| {
+                let seen = |id: &str, text: &str| crate::scena::Seen {
+                    id: id.into(),
+                    kind: "note".into(),
+                    text: text.into(),
+                };
+                talks.echo_waiting = Some(crate::scena::Echo {
+                    added: vec![seen("n1", "Why three steps?"), seen("n2", "Too long")],
+                    changed: vec![seen("b1", "Pay")],
+                    ..Default::default()
+                });
+            });
             shell.chat.update(cx, |chat, _| {
                 chat.outside = Some("/Users/Shared/shop/checkout.html".into());
             });

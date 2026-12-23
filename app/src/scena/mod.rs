@@ -9,7 +9,9 @@ mod inbox;
 pub use acts::{Act, Acts, Names, is_html};
 pub use brief::{Asked, Scene, instructions, scene};
 pub use cli::{Cli, Opened, Service};
-pub use inbox::{Comment, Listener, Signal, finish, listen, start};
+#[cfg(test)]
+pub use inbox::Seen;
+pub use inbox::{Comment, Echo, Listener, Signal, finish, listen, start};
 #[cfg(test)]
 pub use inbox::{Source, said_in_test};
 

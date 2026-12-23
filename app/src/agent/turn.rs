@@ -303,22 +303,50 @@ mod tests {
                 ahead
             }
         };
+        // The third is an echo: a person adds a note, and the agent does what it was asked
+        // to do about such changes, without being told in the chat.
+        let asked = "Where are the photos kept?";
+        let echo = crate::scena::Echo {
+            added: vec![crate::scena::Seen {
+                id: "asked".into(),
+                kind: "note".into(),
+                text: asked.into(),
+            }],
+            ..Default::default()
+        };
+        let rule = "Answer each new note with a short note of your own beside it";
         let asks = [
-            "draw the architecture of a full stack application that clones instagram",
-            "make this one red and say in one line what it does",
+            "draw the architecture of a full stack application that clones instagram".to_string(),
+            "make this one red and say in one line what it does".into(),
+            crate::talk::rows::echo(&echo.title(), &echo.told(), rule),
         ];
         let (mut names, mut ahead) = (Names::default(), ahead);
         for (turn, words) in asks.into_iter().enumerate() {
+            if turn == 2 {
+                let board = cli.read_board(&canvas).await.unwrap();
+                let note = serde_json::json!({
+                    "id": "asked", "kind": "note", "x": -400, "y": -300, "w": 220, "h": 140,
+                    "text": asked
+                });
+                let patch = serde_json::json!({
+                    "version": board["version"], "put": [note], "remove": []
+                });
+                cli.apply(&canvas, &patch).await.unwrap();
+            }
             let board = cli.read_board(&canvas).await.unwrap();
             let all = board["objects"].as_array().unwrap();
+            let notes = all.iter().filter(|o| o["kind"] == "note").count();
             let one = all
                 .iter()
                 .find(|o| o["kind"] == "rect")
                 .and_then(|o| o["id"].as_str());
-            let selected: Vec<String> = one.into_iter().map(String::from).collect();
+            let selected: Vec<String> = match turn {
+                2 => vec![],
+                _ => one.into_iter().map(String::from).collect(),
+            };
             let order = Order {
                 chat,
-                words: Some((words.into(), vec![])),
+                words: Some((words.clone(), vec![])),
                 cli: Some(cli.clone()),
                 asked: Asked {
                     subject: Some(canvas.clone()),
@@ -368,6 +396,14 @@ mod tests {
                     .find(|o| o["id"] == selected[0].as_str())
                     .unwrap();
                 assert_eq!(one["color"], "#e03131", "it changed what was selected");
+            }
+            if turn == 2 {
+                let board = cli.read_board(&canvas).await.unwrap();
+                let all = board["objects"].as_array().unwrap();
+                let now = all.iter().filter(|o| o["kind"] == "note").count();
+                assert!(now > notes, "it answered the note with one of its own");
+                let kept = all.iter().any(|o| o["id"] == "asked" && o["text"] == asked);
+                assert!(kept, "it left the person's note as it was");
             }
             (chat, names) = (done.chat, done.names);
         }
@@ -420,11 +456,28 @@ mod tests {
         let note = serde_json::json!({
             "id": "n1", "kind": "note", "x": 0, "y": 0, "w": 200, "h": 120, "text": "Seen"
         });
-        let patch = serde_json::json!({"version": board["version"], "put": [note], "remove": []});
+        let patch =
+            serde_json::json!({"version": board["version"], "put": [note.clone()], "remove": []});
         let agent = cli.as_agent(Some(session.clone()));
         agent.apply(&canvas, &patch).await.unwrap();
         let board = cli.read_board(&canvas).await.unwrap();
         assert_eq!(board["presence"][0]["selection"][0], "n1", "{board}");
+        // Every change to the canvas is told, whoever made it: the conversation knows which
+        // were the agent's own. Something a person adds and edits comes as what they did.
+        let Signal::Echo(echo) = next().await else {
+            panic!("the change was not heard")
+        };
+        assert_eq!((echo.added.len(), echo.added[0].id.as_str()), (1, "n1"));
+        let mut asks = note.clone();
+        asks["text"] = "Why?".into();
+        let version = cli.read_board(&canvas).await.unwrap()["version"].clone();
+        let patch = serde_json::json!({"version": version, "put": [asks], "remove": []});
+        cli.apply(&canvas, &patch).await.unwrap();
+        let Signal::Echo(echo) = next().await else {
+            panic!("the edit was not heard")
+        };
+        assert_eq!(echo.title(), "1 changed");
+        assert_eq!(echo.told(), "- changed note n1: \"Why?\"\n");
 
         said_in_test::send(&cli, &canvas, &session, "Too small").await;
         let Signal::Comment(comment) = next().await else {
