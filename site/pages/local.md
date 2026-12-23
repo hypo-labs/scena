@@ -5,7 +5,7 @@ Keep the working HTML in your project. Scena runs the review on your machine and
 ## Open your project
 
 ```sh
-scena open ./index.html
+scena open ./index.html --local
 ```
 
 Try a control in the browser, then save a change in your editor. Scena refreshes the preview in place. Use **Pick element** to mark a control, or select text and choose **Comment**.
@@ -23,12 +23,12 @@ You can use a self-contained artifact offline. Your coding agent may still need 
 Open the original file again from the same profile. Scena reuses its review.
 
 ```sh
-scena open ./index.html
+scena open ./index.html --local
 ```
 
-If you saved the review ID, you can run `scena open --review REVIEW_ID` instead.
-If you set `SCENA_REMOTE` for a hosted instance, run `unset SCENA_REMOTE`
-before working with local threads.
+If you saved the review ID, run `scena open --review REVIEW_ID --local`.
+Use `--local` on thread and canvas commands to keep working with your local
+profile even when you have a saved server.
 
 ## Invite someone
 
@@ -36,7 +36,7 @@ before working with local threads.
 
 ## Notifications
 
-Run `scena home` and select the bell to see new feedback across your local
+Run `scena home --local` and select the bell to see new feedback across your local
 reviews. Open a notification to go to the conversation. Without Home access,
 the bell in a private review covers that review only.
 
@@ -72,4 +72,4 @@ files. You can also ask your agent to use the Scena skill to change one setting.
 
 ## Run without a desktop
 
-Use `scena open ./index.html --no-browser` to print the review information without launching a browser. Open the private launcher on the owner's machine. The plain local HTTP link permits reading and resolving threads. Use the launcher to post comments and replies. For another device, use [the sharing guide](/docs/sharing/).
+Use `scena open ./index.html --local --no-browser` to print the review information without launching a browser. Open the private launcher on the owner's machine. The plain local HTTP link permits reading and resolving threads. Use the launcher to post comments and replies. For another device, use [the sharing guide](/docs/sharing/).

@@ -10,7 +10,7 @@ Try this prompt with the Scena skill in Codex.
 $scena Turn the notes in launch.md into a one-page brief. Keep the typography from our existing site. Put the decision first.
 ```
 
-Your agent can reuse your design system as long as the result works as [standalone HTML](/docs/portability/). Without the skill, open a file directly with `scena open ./index.html`.
+Your agent can reuse your design system as long as the result works as [standalone HTML](/docs/portability/). Without the skill, open a file directly with `scena open ./index.html --local`.
 
 ## Choose a taste
 

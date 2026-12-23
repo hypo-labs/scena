@@ -12,7 +12,7 @@ For a skill installed with `install.sh --with-skill`, copy a starter into the pr
 
 ```sh
 cp "$HOME/.agents/skills/scena/assets/document/index.html" ./proposal.html
-scena open ./proposal.html
+scena open ./proposal.html --local
 ```
 
 For the interactive starter, change `document` in the source path to `interactive`. You can also ask your [agent](/docs/agents/) to copy the starter into a path you choose.
@@ -72,7 +72,7 @@ the HTTPS origin if you trust the artifact.
 ```sh
 scena connect weather.html --json
 # Set DIGEST to the revision from the JSON result.
-scena open weather.html --expect-revision "$DIGEST" \
+scena open weather.html --local --expect-revision "$DIGEST" \
   --allow-connect https://api.open-meteo.com
 ```
 
@@ -107,9 +107,9 @@ publications stay offline.
 The author's approval applies to the current artifact revision. A file edit
 or new published revision needs new approval, even if the origins stay the
 same. After discovery and approval of the new revision, reopen locally with
-`scena open --review REVIEW_ID --expect-revision DIGEST --allow-connect
+`scena open --review REVIEW_ID --local --expect-revision DIGEST --allow-connect
 https://api.open-meteo.com`. Revoke local approval with `scena open --review
-REVIEW_ID --deny-connect`. For hosted reviews, publish the same HTML with
+REVIEW_ID --local --deny-connect`. For hosted reviews, publish the same HTML with
 `--review REVIEW_ID` and omit `--allow-connect`. Revocation blocks future
 online preview loads. A preview that has already loaded can keep making
 requests until its iframe reloads or closes.

@@ -2,11 +2,11 @@
 
 Use a local profile for desktop reviews, a remote URL for hosted client commands, and SQLite storage or a PostgreSQL database for a hosted server.
 
-## Default destination for new reviews
+## Default destination
 
-Run `scena default set --local` once to open new reviews on this computer.
-The next time you run `scena start checkout.html`, Scena skips the destination
-picker. The setting applies across projects and local profiles for your OS account.
+Save your preferred destination once with `scena default set`. The setting
+applies across projects and local profiles for your OS account. Scena uses
+it for new reviews and commands that support the selected destination.
 
 ```sh
 scena default show
@@ -22,16 +22,26 @@ Each `set` replaces the previous choice. Use the app origin, without credentials
 paths, queries, or fragments. A private IPv4 server can use HTTP. An organization
 UUID requires HTTPS. Scena keeps sign-in credentials in the selected profile.
 
-For a single review, pass `--local`, `--ip ADDRESS`, `--tailscale`, or `--remote URL`
-to `scena start`. An explicit destination wins over `SCENA_REMOTE`, which wins over
-the saved choice. An override leaves the saved choice intact. The saved organization
-applies only when Scena uses the saved server.
+Pass `--local` or `--remote URL` to override the saved destination for one
+command. With `scena start`, you can also pass `--ip ADDRESS` or `--tailscale`.
+The override leaves the saved choice intact. The saved organization applies
+when Scena uses the saved server.
 
-Scena asks before sharing over Tailscale or publishing to a saved server.
-Without a terminal, or with `--headless` or `--json`, only a saved local choice
-can run on its own. Pass `--tailscale` or supply a server with `--remote URL` or
-`SCENA_REMOTE` to authorize network access. Existing reviews, `scena open`,
-`scena publish`, and canvas commands keep their own destinations.
+Scena uses the saved server for hosted commands, including canvas commands
+and reading or updating hosted reviews. A saved Tailscale choice uses the local
+profile for regular commands. `scena start` can create a Tailscale link.
+For Home and `scena new`, select `--local` explicitly when a server is saved.
+Keep using the original profile or app URL for existing reviews and canvases.
+
+Scena asks before sharing or uploading a new file through `start`, `open` or
+`board add` when you rely on a saved network destination. In scripts, use
+an explicit destination for these operations. `publish` and `board publish`
+can upload directly to the saved server.
+
+Without a saved choice, `scena start` offers its destination picker in a terminal.
+Commands that support local work use the local profile. Commands that require
+a server ask for its app URL in a terminal. An agent should check the saved
+choice and ask where to work if the destination is still unknown.
 
 `scena default show --json` reports the saved `destination` as `local`, `tailscale`,
 `remote`, or `null`. A remote choice includes `remote` and, when set, `organization`.
@@ -91,8 +101,8 @@ Follow the [PostgreSQL setup guide](../../docs/misc/howto-postgres.md) or
 [artifact storage guide](../../docs/misc/howto-artifact-storage.md) for
 credentials, storage requirements, and backup and recovery procedures.
 
-On the client, set `SCENA_REMOTE` to the app URL. Use `--remote URL` to
-override it for an individual command.
+On the client, pass `--remote URL` when working with a server. To reuse
+that server across commands, run `scena default set --remote URL`.
 Pass the flag explicitly for hosted submission commands. See the
 [trusted private submission guide](/docs/self-hosting/#grant-form-submission-access) for HTTP setup.
 

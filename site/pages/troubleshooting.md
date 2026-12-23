@@ -11,7 +11,7 @@ Check the path first. If you pass a directory, Scena looks for `index.html` insi
 Use the same [profile](/docs/profiles/) that opened the review. Set `review_id` to the saved ID.
 
 ```sh
-scena open --review "$review_id"
+scena open --review "$review_id" --local
 ```
 
 If you use `--no-browser`, open the private launcher on the machine running Scena. A remote browser needs a route to that machine. See [local reviews](/docs/local/) for access from a headless host.
@@ -24,7 +24,7 @@ If the preview reports **Blocked resource**, remove the runtime dependency named
 
 ## An agent cannot find a thread
 
-Copy the reference again from the thread menu. Supply both parts separated by `/`. For a local review, check `SCENA_PROFILE` in both the agent and the terminal. For a hosted review, check the app URL in `SCENA_REMOTE` or `--remote`. See [threads](/docs/threads/).
+Copy the reference again from the thread menu. Supply both parts separated by `/`. For a local review, check `SCENA_PROFILE` in both the agent and the terminal. For a hosted review, check the app URL in `scena default show` or the explicit `--remote` flag. See [threads](/docs/threads/).
 
 ## A guest link fails
 

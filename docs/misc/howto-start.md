@@ -3,8 +3,13 @@
 [Install Scena](https://scena.hypolabs.co/docs/install/) on the computer with your HTML file.
 If you installed the Scena skill, restart your coding agent and try a prompt
 below. To choose in a terminal, run `scena start` for a sample or
-`scena start ./proposal.html` for your file. Clear `SCENA_REMOTE` first if
-you set a default server and want to see the destination menu.
+`scena start ./proposal.html` for your file. If you saved a destination, use
+`scena default clear` to forget it and choose again. To override it for one review,
+pass a destination flag such as `--local` or `--remote URL`.
+
+Your agent checks your saved destination first when you ask for a new review.
+If you have no preference and your request leaves the destination open, it
+asks where to work. Ask it to remember a choice for later reviews.
 
 ## Choose who can open the review
 

@@ -2,7 +2,7 @@
 
 Update the CLI and an existing Scena skill in one command.
 
-After updating, run `scena` to open Home. If you moved the binary, run `scena shortcut` again to update the desktop shortcut.
+After updating, run `scena home --local` to open Home. If you moved the binary, run `scena shortcut` again to update the desktop shortcut.
 
 ## Update the CLI
 
@@ -22,7 +22,7 @@ A successful update restarts a running local Scena service for the current profi
 Set `review_id` to the ID from the original open command, then reopen it.
 
 ```sh
-scena open --review "$review_id"
+scena open --review "$review_id" --local
 ```
 
 ## Update the skill

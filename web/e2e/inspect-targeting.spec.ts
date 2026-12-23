@@ -54,7 +54,7 @@ test('picks nested content and keeps actions available in Browse', async ({ page
   const source = join(run, 'inspect-targets.html')
   const cliOptions = {
     encoding: 'utf8' as const,
-    env: { ...process.env, SCENA_PROFILE: profile },
+    env: { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.toml') },
     timeout: 20_000,
   }
   try {

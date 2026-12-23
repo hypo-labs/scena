@@ -5,7 +5,7 @@ cli=${1:?Pass the path to the built Scena binary}
 export FIXTURE
 FIXTURE=$(mktemp -d)
 trap 'rm -rf "$FIXTURE"' EXIT
-export HOME="$FIXTURE" SCENA_PROFILE="$FIXTURE/profile" SCENA_REF=v1.2.3
+export HOME="$FIXTURE" SCENA_PROFILE="$FIXTURE/profile" SCENA_CONFIG="$FIXTURE/config.toml" SCENA_REF=v1.2.3
 export SCENA_BIN_DIR="$HOME/bin" PATH="$HOME/bin:$PATH"
 unset SCENA_SKILLS_DIR SCENA_SOURCE_SHA
 case $(uname -s) in

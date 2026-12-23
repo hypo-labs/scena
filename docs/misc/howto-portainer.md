@@ -109,9 +109,9 @@ Enter the one-time credential at `https://reviews.example.org/auth/bootstrap`
 in your browser. Sign in as the administrator, then connect your local CLI.
 
 ```sh
-export SCENA_REMOTE=https://reviews.example.org
-scena auth login
-scena auth status
+APP_URL=https://reviews.example.org
+scena auth login --remote "$APP_URL"
+scena auth status --remote "$APP_URL"
 ```
 
 Follow the

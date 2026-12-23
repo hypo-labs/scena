@@ -4,7 +4,7 @@ Authors open local reviews through a private launcher. Guests use an invite. On 
 
 ## Local access
 
-Run `scena open` as the owner to open the browser with author access. The private launcher and the author URL fragment grant comment and reply access. Keep both with the author. A reader on the exact local review origin can also resolve or reopen a thread.
+Run `scena open --local` with the file as the owner to open the browser with author access. The private launcher and the author URL fragment grant comment and reply access. Keep both with the author. A reader on the exact local review origin can also resolve or reopen a thread.
 
 The local CLI verifies the owner service before making privileged requests. Keep the [profile](/docs/profiles/) private.
 

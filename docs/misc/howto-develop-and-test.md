@@ -28,7 +28,7 @@ needs Docker, OpenSSL, and curl. It starts Keycloak and Caddy with a test CA and
 two local accounts. Follow [Hosted login QA](#hosted-login-qa) to complete bootstrap and publish the first authenticated review.
 
 Pass the run ID printed by `up` to `status`, `logs`, `down`, or `reset`.
-Each run has its own profile and data directory under `.qa/`. Ports are
+Each run has its own configuration, profile and data directory under `.qa/`. Ports are
 chosen automatically. Use `up private --port 8787` to pin the server port.
 `down` stops the run and keeps its data. `reset` stops it and deletes its
 directory.
@@ -155,18 +155,18 @@ For a script-managed run, set the following variables and replace `<app-url>`
 with the printed app URL.
 
 ```sh
-export SCENA_REMOTE='<app-url>'
+APP_URL='<app-url>'
 export SSL_CERT_FILE="$RUN/oidc/ca.pem"
-export SCENA_PROFILE="$RUN/profile"
+export SCENA_PROFILE="$RUN/profile" SCENA_CONFIG="$RUN/config.toml"
 ```
 
 For a manual run, use the paths and URLs below.
 
 ```sh
-export SCENA_REMOTE=https://localhost:18443
+APP_URL=https://localhost:18443
 export SSL_CERT_FILE="$RUN/ca.pem"
-export SCENA_PROFILE="$RUN/cli-profile"
-curl -fsS --cacert "$SSL_CERT_FILE" "$SCENA_REMOTE/healthz"
+export SCENA_PROFILE="$RUN/cli-profile" SCENA_CONFIG="$RUN/config.toml"
+curl -fsS --cacert "$SSL_CERT_FILE" "$APP_URL/healthz"
 curl -fsS --cacert "$SSL_CERT_FILE" https://127.0.0.2:18444/healthz
 ```
 
@@ -175,7 +175,7 @@ Run
 code privately on the app's `/auth/bootstrap` page. Sign in as the owner, then start CLI login.
 
 ```sh
-target/debug/scena auth login --no-browser
+target/debug/scena auth login --remote "$APP_URL" --no-browser
 ```
 
 Open the printed URL, approve the CLI flow, and complete provider sign-in.
@@ -184,8 +184,8 @@ the CLI completes the loopback callback without a second password prompt or
 a blocked form redirect. Check the CLI identity and publish a review.
 
 ```sh
-target/debug/scena auth status
-target/debug/scena hosted first-review --create-organization "QA Hosted"
+target/debug/scena auth status --remote "$APP_URL"
+target/debug/scena hosted first-review --create-organization "QA Hosted" --remote "$APP_URL"
 ```
 
 Stop a script-managed run with `scripts/qa-hosted down <run-id>`. For a manual
@@ -235,7 +235,8 @@ mkdir -p .qa
 RUN="$PWD/.qa/compose-oidc"
 SCENA_QA_COMPOSE=1 bash tests/hosted-oidc/start.sh "$RUN"
 docker build -t scena:local .
-export SCENA_PROFILE="$RUN/profile" SCENA_REMOTE=https://reviews.localhost
+export SCENA_PROFILE="$RUN/profile" SCENA_CONFIG="$RUN/config.toml"
+APP_URL=https://reviews.localhost
 export SSL_CERT_FILE="$RUN/ca.pem"
 target/debug/scena hosted setup --external-proxy --app reviews.localhost \
   --preview preview.localhost --client-id scena --image scena:local \
@@ -248,7 +249,7 @@ using the two fixture hostnames. Run Compose commands inside `$RUN/stack`.
 Check both routes and the event stream with the published review ID.
 
 ```sh
-target/debug/scena hosted doctor --public-url "$SCENA_REMOTE" \
+target/debug/scena hosted doctor --public-url "$APP_URL" \
   --preview-origin https://preview.localhost --review "$REVIEW_ID" \
   --auth-config "$RUN/auth.json"
 ```

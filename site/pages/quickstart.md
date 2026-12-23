@@ -9,13 +9,15 @@ to open a sample Scena review, or give it a path to your own HTML file. Tell
 it if someone else needs to open the review.
 
 To choose in a terminal, run the wizard. It opens the built-in sample unless
-you pass an HTML path. Unset `SCENA_REMOTE` first if you have set a default server.
+you pass an HTML path. If you have saved a destination, use `scena start --local`
+for a sample on this computer.
 
 ```sh
 scena start
 ```
 
-Choose **This computer** for your first review. See [Choose a review setup](/docs/start/)
+Choose **This computer** for your first review. To remember your choice,
+run `scena default set --local`. See [Choose a review setup](/docs/start/)
 for sharing and hosting options.
 
 ## Leave a comment

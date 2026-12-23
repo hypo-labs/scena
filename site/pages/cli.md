@@ -6,17 +6,17 @@ Use the Scena CLI to open HTML, manage local review access, or work with a hoste
 
 Run `scena` or `scena home` to open Home in the browser. Run `scena new "Product review"` to create a canvas and open it immediately. Use `scena shortcut` to [install a desktop shortcut](/docs/install/#open-scena).
 
-Home and new canvases use the local profile. If `SCENA_REMOTE` or `SCENA_BOARD_LINK`
-is set, run `scena home --local` or `scena new --local` to choose the local
-profile explicitly. For scripts, use `scena home --no-browser --json` or
+Home and `scena new` use the local profile. If you saved a remote destination
+or set `SCENA_BOARD_LINK`, run `scena home --local` or `scena new --local`
+to choose the local profile explicitly. For scripts, use `scena home --no-browser --json` or
 `scena new --no-browser --json`. Open the returned private `launcher_url`
 on the same computer.
 
 ## Start a review
 
 Run `scena start [PATH]` to choose where to open, share, or publish a review.
-Omit the path to use the built-in sample. For `scena start [PATH] --headless
---json`, supply the destination with `--local`, `--ip IP`, `--tailscale`,
+Omit the path to use the built-in sample. A saved local destination also
+works with `--headless --json`. Otherwise, supply the destination with `--local`, `--ip IP`, `--tailscale`,
 or `--remote URL`. Add `--write` with `--ip` or `--tailscale` for an author link. Use
 `--organization ID` for an authenticated server.
 
@@ -33,12 +33,31 @@ has changed. This also works with `open --review REVIEW_ID`. When declarations
 exist, JSON review details include `connect_requested` and `connect_allowed`.
 See [live data from an API](/docs/artifacts/#fetch-live-data-from-an-api).
 
+## Default destination
+
+Run `scena default show --json` to inspect the saved destination. Save one with
+`scena default set --local`, `scena default set --tailscale`, or
+`scena default set --remote URL`. Use `--organization ID` with an authenticated
+server. Run `scena default clear` to forget the choice.
+
+`--local` and `--remote URL` override that choice for individual commands.
+Use the original profile or server when working with an existing review or
+canvas. See [configuration](/docs/configuration/#default-destination).
+
+## Open an existing hosted review
+
+Run `scena open --review REVIEW_ID --remote URL` to open a published review.
+To publish and open a new artifact, use `scena open FILE --remote URL`.
+A saved server also works. When `open` sends a new file to that server,
+Scena asks for confirmation in a terminal. Use an explicit server flag in
+scripts. Add `--organization ID` for a new authenticated review.
+
 ## Local commands
 
 | Command | Purpose |
 | --- | --- |
-| `scena open FILE_OR_FOLDER` | Open a local HTML file or a folder containing `index.html`. |
-| `scena open --review REVIEW_ID` | Reopen a saved review in the current profile. |
+| `scena open FILE_OR_FOLDER --local` | Open a local HTML file or a folder containing `index.html`. |
+| `scena open --review REVIEW_ID --local` | Reopen a saved review in the current profile. |
 | `scena tailnet REVIEW_ID [--ip IP] [--write]` | Share a link on a trusted LAN or VPN. With no IP, use the Tailscale interface. |
 | `scena share REVIEW_ID --tunnel` | Create a guest invite through a Quick Tunnel. |
 | `scena share list [REVIEW_ID]` | List invite metadata, optionally for one review. |
@@ -63,6 +82,10 @@ The CLI calls a canvas a board. Use the `id` from `create` or `list` as `BOARD_I
 | `scena board add BOARD_ID ./index.html --x 0 --y 0` | Place an HTML preview at the origin. |
 | `scena board open BOARD_ID` | Open the canvas in your browser. |
 
+For a local canvas, add `--local` to each command. To use a hosted canvas,
+pass `--remote URL` or use the saved server. Uploading HTML with `board add`
+requires an explicit server flag or confirmation in a terminal.
+
 See [Canvas](/docs/canvas/) to compare two previews, inspect a marked area, or send feedback to an agent.
 
 ## Thread commands
@@ -77,7 +100,8 @@ See [Canvas](/docs/canvas/) to compare two previews, inspect a marked area, or s
 | `scena threads ack REVIEW_ID/THREAD_ID` | Acknowledge delivery on a local review. |
 | `scena threads dispatch REVIEW_ID --agent codex` | Run an agent to handle queued feedback on a local review. |
 
-List, show, comment, and reply also accept a hosted destination. See [agent delivery](/docs/delivery/#run-an-unattended-dispatcher) for dispatcher options.
+List, show, comment, and reply also accept a hosted destination. Pass
+`--local` for a local review when you have a saved server. See [agent delivery](/docs/delivery/#run-an-unattended-dispatcher) for dispatcher options.
 
 ## Form submission commands
 
@@ -136,8 +160,8 @@ Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.1 or later, or 
 | `scena export REVIEW_ID -o FILE` | Download the current portable HTML. Omit `-o` to print it to stdout. |
 | `scena serve --listen ADDRESS --data-dir DIR --public-url URL --preview-origin ORIGIN` | Run a hosted instance with SQLite. For PostgreSQL, omit `--data-dir` and configure the database through environment variables. |
 
-Pass `--remote URL` or set `SCENA_REMOTE` for hosted client commands. Hosted
-submission commands require the explicit flag. Use the hosted app URL.
+Pass `--remote URL` or save the server with `scena default set --remote URL`.
+Hosted submission commands require the explicit flag. Use the hosted app URL.
 [Configuration](/docs/configuration/) lists the server variables.
 
 See [Deploy Scena](/docs/deploy/) for configuration, login and recovery.

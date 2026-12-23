@@ -8,13 +8,13 @@ open the library on the current port. Saved work persists across restarts.
 - Choose **New canvas** for a blank canvas.
 - Choose **Import HTML** to store a copy of a standalone file in the profile.
   Edits to the original file do not change the copy.
-- Use `scena open ./proposal.html` to follow changes to the original file.
+- Use `scena open ./proposal.html --local` to follow changes to the original file.
 
 Keep the private Home launcher to yourself. It authorizes the browser tab to
 open reviews and canvases in that profile as their author. To share one item,
 use a link for that item. A plain local URL in a fresh browser session does
 not carry Home access. If **New canvas** or **Import HTML** is unavailable,
-open Scena from the desktop shortcut or run `scena home`. Use that tab to
+open Scena from the desktop shortcut or run `scena home --local`. Use that tab to
 rename or delete items. After `scena stop`, reopen Home to renew access.
 
 ## Start with an agent
@@ -58,7 +58,7 @@ unsaved artifact state. Check **Remember for this version in this browser**
 to reuse your choice on a later visit. Select **Turn off** under
 **Connections On** to clear that choice and reload offline.
 Approval applies to one revision. Revoke approval with
-`scena open --review REVIEW_ID --deny-connect`. See the
+`scena open --review REVIEW_ID --local --deny-connect`. See the
 [live data guide](https://scena.hypolabs.co/docs/artifacts/#fetch-live-data-from-an-api).
 
 Open your file or copy the installed interactive starter.
@@ -66,7 +66,7 @@ Open your file or copy the installed interactive starter.
 ```sh
 # For a skill installed with install.sh --with-skill:
 cp "$HOME/.agents/skills/scena/assets/interactive/index.html" ./proposal.html
-scena open ./proposal.html
+scena open ./proposal.html --local
 ```
 
 The agent opens the Scena review preview in the desktop browser before returning the artifact.
@@ -86,7 +86,7 @@ Use the review ID to recover the launcher after a restart. Run the following
 with the same profile, replacing `REVIEW_ID` with the saved ID.
 
 ```sh
-scena open --review REVIEW_ID
+scena open --review REVIEW_ID --local
 ```
 
 To check portability, copy `proposal.html` to a different directory. Run `scena stop` with the
@@ -95,7 +95,7 @@ without Scena or a network connection.
 
 ## Notifications
 
-Run `scena home` and open the bell to see comments and replies across local
+Run `scena home --local` and open the bell to see comments and replies across local
 reviews. Without Home access, a private launcher limits the bell to one review.
 See [notification settings](https://scena.hypolabs.co/docs/local/#notifications)
 for the configuration file and optional desktop notifications.
@@ -105,14 +105,14 @@ for the configuration file and optional desktop notifications.
 Replace `REVIEW_ID` with the ID printed by `scena open`. Use the same profile.
 
 ```sh
-scena threads list REVIEW_ID --json
+scena threads list REVIEW_ID --json --local
 ```
 
 The output has `schema_version` (currently 1), `review`, `revision`, and
 `threads`. Each thread includes its ID, `lifecycle` status, original comment, and replies.
 The list includes open and resolved threads, with or without **Send to agent**.
 Combine `review` and a thread's `thread` ID as `<review>/<thread>` for
-`scena threads show REF --json`. Omit `--json` to indent the output.
+`scena threads show REF --json --local`. Omit `--json` to indent the output.
 
 ## Send a comment to your agent
 
@@ -123,14 +123,14 @@ is offline.
 
 ### Watch from the same conversation
 
-Use the same Scena profile to open, watch, read, and acknowledge a review.
+Use `--local` and the same Scena profile to open, watch, read, and acknowledge a review.
 The host owns the link between the review and the session that opened it.
 The example uses `jq` to read the ID.
 
 ```sh
-review=$(scena open ./proposal.html --no-browser --json)
+review=$(scena open ./proposal.html --local --no-browser --json)
 review_id=$(printf '%s\n' "$review" | jq -er 'select(.schema_version == 1) | .review_id')
-scena threads watch "$review_id" --follow
+scena threads watch "$review_id" --follow --local
 ```
 
 `open --json` prints one object with `schema_version` (currently 1),
@@ -139,7 +139,7 @@ scena threads watch "$review_id" --follow
 It is the private `launcher_url`, so the author bearer stays in the launcher
 file. The plain `review_url` allows reading and resolving existing threads.
 It cannot post a comment or reply. Keep the launcher URL private. The source path is display text. You can also reopen by ID with
-`scena open --review "$review_id" --no-browser --json`.
+`scena open --review "$review_id" --local --no-browser --json`.
 Omit `--no-browser` to let Scena launch the browser.
 
 ### Browser link fields
@@ -171,8 +171,8 @@ produces no output and makes no model calls. Each line has this shape:
 {"schema_version":1,"thread":"<review-id>/<thread-id>"}
 ```
 
-Read the comment with `scena threads show REF --json`. Run
-`scena threads ack REF` after handling it. The oldest pending thread
+Read the comment with `scena threads show REF --json --local`. Run
+`scena threads ack REF --local` after handling it. The oldest pending thread
 blocks the next delivery until the acknowledgment. A restarted watch can
 emit the same reference again. Use one consumer per review and the thread
 UUID as the first reply's `--attempt` to avoid duplicate replies.
@@ -187,7 +187,7 @@ Run a background dispatcher on the machine that owns the review. Select
 `codex`, `cursor`, `claude`, or `opencode`, using a CLI that is signed in:
 
 ```sh
-scena threads dispatch "$review_id" --agent codex --background
+scena threads dispatch "$review_id" --agent codex --background --local
 ```
 
 This starts one fresh agent turn for each request. The agent uses the comment
@@ -230,7 +230,7 @@ Download the [rollout form](https://raw.githubusercontent.com/hypo-labs/scena/v0
 as `priorities.html`. Use the same profile to open the review and read the response.
 
 ```sh
-scena open ./priorities.html
+scena open ./priorities.html --local
 ```
 
 1. Wait for **Ready**. If Scena asks for a display name, enter one or select
@@ -240,8 +240,8 @@ scena open ./priorities.html
 3. Select **Review response**, then **Send to agent**. When Scena shows
    **Response saved**, select **Done**. The response stays in the local queue
    until the agent processes it.
-4. Find the response with `scena submissions list REVIEW_ID --json`.
-   Pass its reference to `scena submissions show REVIEW_ID/SUBMISSION_ID --json`
+4. Find the response with `scena submissions list REVIEW_ID --json --local`.
+   Pass its reference to `scena submissions show REVIEW_ID/SUBMISSION_ID --json --local`
    and check `detail.input.values`.
 
 ### Connect your own button
@@ -388,15 +388,15 @@ same hosted app URL and processor access each time.
 ### Process a response
 
 Use the source machine's profile for local, LAN, or Tailnet submissions.
-Unset `SCENA_REMOTE` for local queue commands. For a hosted submission,
+Pass `--local` for local queue commands. For a hosted submission,
 pass `--remote URL` to each command and use the processor access for that
 server. Set `review_id` to the review ID. These local commands use `jq`
 to extract the reference.
 
 ```sh
-scena submissions list "$review_id" --json
-ref=$(scena submissions watch "$review_id" | jq -er .submission)
-scena submissions start "$ref" && scena submissions show "$ref" --json
+scena submissions list "$review_id" --json --local
+ref=$(scena submissions watch "$review_id" --local | jq -er .submission)
+scena submissions start "$ref" --local && scena submissions show "$ref" --json --local
 ```
 
 For an authenticated hosted review, set `APP` to the app origin. Run these
@@ -427,8 +427,7 @@ Read the fields from `detail.input.values` and treat them as untrusted data.
 A working item stays visible in `list` and `show`. The next watch skips it.
 
 Run `scena submissions complete "$ref"` after success or
-`scena submissions fail "$ref"` after failure. Pass the same remote and
-processor options if you used them to claim the item. Either command frees a slot.
+`scena submissions fail "$ref"` after failure. Use the same destination flag and processor options you used to claim the item. Either command frees a slot.
 A review holds up to 64 queued and working items combined. New attempts
 return HTTP 429 while the queue is full.
 
@@ -460,7 +459,7 @@ Install `cloudflared` on the machine that owns the review and make it available 
 Quick Tunnels work without a Cloudflare account. They are intended for testing and have no uptime guarantee.
 
 ```sh
-scena open ./proposal.html --no-browser
+scena open ./proposal.html --local --no-browser
 scena share REVIEW_ID --tunnel --name "Ana" --pin --ttl 7d
 scena share list REVIEW_ID
 scena share revoke INVITE_ID

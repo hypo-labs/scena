@@ -53,14 +53,15 @@ preview rejects app API requests with HTTP 404.
 curl -fsS http://192.168.1.20:8787/healthz
 curl -fsS http://192.168.1.20:8788/healthz
 curl -sS -o /dev/null -w '%{http_code}\n' http://192.168.1.20:8788/api/reviews
-export SCENA_REMOTE=http://192.168.1.20:8787
-scena start --headless --remote "$SCENA_REMOTE"
+APP_URL=http://192.168.1.20:8787
+scena start --headless --remote "$APP_URL"
 ```
 
 Open the printed sample review and post a comment. Restart with
 `docker compose restart` from the generated directory. Reload the link and
 check that the review and comment remain. Pass your own HTML file to
-`scena start` for a new review. Use `scena publish FILE --review REVIEW_ID`
+`scena start --remote "$APP_URL"` for a new review. Use
+`scena publish FILE --review REVIEW_ID --remote "$APP_URL"`
 to update an existing review and keep its URL and threads.
 
 If startup fails after setup writes the files, run `docker compose ps` and
@@ -93,7 +94,7 @@ docker run -d --name scena-hosted \
   -e SCENA_PUBLIC_URL=http://127.0.0.1:8787 \
   -e SCENA_PREVIEW_ORIGIN=http://localhost:8787 \
   scena
-export SCENA_REMOTE=http://127.0.0.1:8787
+APP_URL=http://127.0.0.1:8787
 ```
 
 ### Behind a reverse proxy on a private network
@@ -116,7 +117,7 @@ docker run -d --name scena-hosted \
   -e SCENA_PUBLIC_URL=https://scena.example.lan \
   -e SCENA_PREVIEW_ORIGIN=https://scena-preview.example.lan \
   scena
-export SCENA_REMOTE=https://scena.example.lan
+APP_URL=https://scena.example.lan
 ```
 
 To use a bind mount, create the host directory first. The image runs as UID and GID 568, so set the directory owner to `568:568` and mode to `0700` before mounting it.
@@ -126,7 +127,7 @@ To use a bind mount, create the host directory first. The image runs as UID and 
 Publish a file and open the review URL.
 
 ```sh
-scena publish ./proposal.html --title "Architecture proposal"
+scena publish ./proposal.html --remote "$APP_URL" --title "Architecture proposal"
 ```
 
 Post a comment, run `docker restart scena-hosted`, and reopen the link. Check that the artifact and comment are still there.

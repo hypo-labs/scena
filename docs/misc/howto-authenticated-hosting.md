@@ -146,15 +146,15 @@ docker compose exec scena scena hosted doctor --data-dir /data
    sample in a new organization.
 
    ```sh
-   export SCENA_REMOTE=https://reviews.example.org
-   scena auth login
-   scena auth status
-   scena hosted first-review --create-organization Product
+   APP_URL=https://reviews.example.org
+   scena auth login --remote "$APP_URL"
+   scena auth status --remote "$APP_URL"
+   scena hosted first-review --create-organization Product --remote "$APP_URL"
    ```
 
-   For an existing organization, run `scena org list` and use
-   `scena hosted first-review --organization "$ORG_ID"` with its ID.
-   To publish your own file, run `scena publish ./proposal.html --organization "$ORG_ID"`.
+   For an existing organization, run `scena org list --remote "$APP_URL"` and use
+   `scena hosted first-review --organization "$ORG_ID" --remote "$APP_URL"` with its ID.
+   To publish your own file, run `scena publish ./proposal.html --organization "$ORG_ID" --remote "$APP_URL"`.
 
 4. Open the printed review URL. In **Manage access**, grant a member Viewer,
    Commenter, or Editor. For an external reviewer, create an invitation
@@ -201,8 +201,9 @@ admitted solely through that domain.
 
 ## Use the CLI from another machine
 
-Use browser sign-in on a machine with a graphical session. In a terminal
-without a browser, use `scena auth login --no-browser`, open the printed
+Use browser sign-in on a machine with a graphical session. Set `APP_URL` to
+the server app URL. In a terminal without a browser, use
+`scena auth login --remote "$APP_URL" --no-browser`, open the printed
 URL in a browser that can reach the CLI's loopback listener, and confirm.
 For SSH, forward the printed loopback port to the machine running Scena if
 your browser runs elsewhere. Use a separate `SCENA_PROFILE` for another CLI
@@ -210,10 +211,10 @@ identity on the same machine. Both login and logout apply to the selected
 instance.
 
 ```sh
-export SCENA_REMOTE=https://reviews.example.org
-scena auth status
-scena list
-scena export "$REVIEW_ID" --output review.html
+APP_URL=https://reviews.example.org
+scena auth status --remote "$APP_URL"
+scena list --remote "$APP_URL"
+scena export "$REVIEW_ID" --output review.html --remote "$APP_URL"
 ```
 
 While signed in as a manager, issue a credential for one review. Keep
@@ -223,18 +224,18 @@ the issued token in a private file. Use the credential ID to revoke it.
 umask 077
 credential_dir=$(mktemp -d)
 chmod 700 "$credential_dir"
-scena automation issue "$REVIEW_ID" --role commenter --expires-in 3600 > "$credential_dir/issued.json"
+scena automation issue "$REVIEW_ID" --role commenter --expires-in 3600 --remote "$APP_URL" > "$credential_dir/issued.json"
 jq -r '.token' "$credential_dir/issued.json" > "$credential_dir/automation.token"
 chmod 600 "$credential_dir/automation.token"
 CREDENTIAL_ID=$(jq -er '.id' "$credential_dir/issued.json")
 rm "$credential_dir/issued.json"
-SCENA_AUTOMATION_TOKEN_FILE="$credential_dir/automation.token" scena threads list "$REVIEW_ID"
-scena automation revoke "$REVIEW_ID" "$CREDENTIAL_ID"
+SCENA_AUTOMATION_TOKEN_FILE="$credential_dir/automation.token" scena threads list "$REVIEW_ID" --remote "$APP_URL"
+scena automation revoke "$REVIEW_ID" "$CREDENTIAL_ID" --remote "$APP_URL"
 ```
 
 Check that the same job can no longer list threads with the revoked token.
 Keep the ID until you confirm revocation. Remove the job's token file
-and run `scena auth logout` when you finish.
+and run `scena auth logout --remote "$APP_URL"` when you finish.
 
 ## Grant form submission access
 
@@ -254,7 +255,7 @@ scena submissions grant "$REVIEW_ID" --user "$PROCESSOR_ID" --access process \
 
 The sender signs in to the browser and opens the review. The processor
 signs in with `scena auth login --remote "$APP"`. Pass `--remote "$APP"`
-on each queue command, even when `SCENA_REMOTE` is set.
+on each queue command, even when you have a saved server.
 If the shell sets `SCENA_AUTOMATION_TOKEN_FILE`, unset it before running
 submission commands under the signed-in account.
 
@@ -328,9 +329,10 @@ that owner's signed-in CLI session. Open a migrated review and compare the
 revision, conversation, and original attribution with the old instance.
 
 ```sh
-scena org list
-scena org set-member "$ORG_ID" "$OWNER_ID" --role owner
-scena org recover "$ORG_ID" "$REVIEW_ID" --user "$OWNER_ID"
+APP_URL=https://reviews.example.org
+scena org list --remote "$APP_URL"
+scena org set-member "$ORG_ID" "$OWNER_ID" --role owner --remote "$APP_URL"
+scena org recover "$ORG_ID" "$REVIEW_ID" --user "$OWNER_ID" --remote "$APP_URL"
 ```
 
 ### Back up a host directory

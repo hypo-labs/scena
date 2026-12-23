@@ -16,11 +16,24 @@ shell lacks it. The installer leaves the active skill in place. If the CLI
 predates `scena start`, use the corresponding commands below or update Scena
 if the user asks. An update can interrupt reviews in the current profile.
 
-Use the location in the user's request. When the request leaves it open,
-start locally if the user is at the same desktop. Use the built-in sample
-if the user wants to try Scena and has no file. Pass the source path when
-starting a review of their own HTML. Run `scena start [path]` when the user
-wants to choose in a terminal. For an agent shell, use the headless forms.
+## Choose a destination
+
+For a new review or canvas, use the location in the user's request when
+specified. Otherwise, run `scena default show --json`. If `destination` is
+`local`, use the local profile. If it is `tailscale`, keep the review or
+canvas in the local profile and share it with the author's device. If it is
+`remote`, use the saved `remote` URL and `organization` when present.
+
+If the CLI has no saved destination, or predates `scena default`, ask
+where to open the new review or canvas. Offer the relevant choices from the
+next section and ask whether to remember the chosen destination. Ask only
+for missing information. If the user says where to work, honor that choice.
+Keep explicit overrides temporary unless the user asks to change the default.
+
+Use the built-in sample when the user wants to try Scena and has no file.
+Pass their source path for a new HTML review. Run `scena start [path]` when
+the user wants to choose in a terminal. In an agent shell, pass an explicit
+destination to the headless command.
 
 ## Choose by intent
 
@@ -42,7 +55,8 @@ only on this machine. Never guess which network is trusted.
 
 ## On this desktop
 
-Clear `SCENA_REMOTE` and `SCENA_BOARD_LINK` for the local commands. Run `scena start --local --headless --no-browser --json` for the sample. Add the
+Clear `SCENA_BOARD_LINK` for the local commands. Run
+`scena start --local --headless --no-browser --json` for the sample. Add the
 HTML path for an existing file. Use `browser_url` (or `launcher_url` on older builds) to open the author view in
 the user's browser on this machine. Keep that URL private. If the CLI lacks `start`, use `scena open` with the user's file. For a sample,
 set `SKILL_DIR` to the directory containing this skill's SKILL.md and copy
@@ -51,15 +65,17 @@ the bundled starter first. Keep the copy while the review is active.
 ```sh
 sample_dir=$(mktemp -d)
 cp "$SKILL_DIR/assets/document/index.html" "$sample_dir/proposal.html"
-env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena open "$sample_dir/proposal.html" --no-browser --json
+env -u SCENA_BOARD_LINK scena open "$sample_dir/proposal.html" --no-browser --json
 ```
 
 ## From another device on a private network
 
-For the author's own device, use `scena start ./proposal.html --tailscale --write --headless --json`.
+For the author's own device, use
+`scena start ./proposal.html --tailscale --write --headless --json`.
+Omit the path for the sample.
 For a trusted LAN, replace `--tailscale` with `--ip 192.168.1.2` using the actual
 private IP assigned to the Scena host. Omit `--write` for a read-only guest link.
-Anyone with that link can act as the author. Use a named invite for guests. The Scena process and source stay on the author's machine.
+Anyone with the `--write` link can act as the author. Use a named invite for guests. The Scena process and source stay on the author's machine.
 
 With an older CLI, open the source or the starter copy as above, then run
 `scena tailnet <review-id> --write` for the author's Tailscale device. Check `scena tailnet --help` for
@@ -150,15 +166,23 @@ if an administrator already exists.
 ## Publish and check
 
 For a server that already runs, start with its app URL and skip server setup.
-Run `scena start --remote "$APP_URL" --headless --json` for the sample. Add the
-HTML path to publish an artifact. For an authenticated instance, check the
+For an authenticated instance, check the
 client login with `scena --remote "$APP_URL" auth status`. Ask the operator to
 complete browser sign-in with `scena --remote "$APP_URL" auth login` as needed.
 Scena uses the account's only organization by default. If there are several,
 list them with `scena --remote "$APP_URL" org list` and pass `--organization`.
+
+Use the saved organization when the user selected their saved server. Before
+publishing, name the file or sample, destination, organization and intended
+readers. Confirm the upload if the user has yet to authorize it. Then run
+`scena start --remote "$APP_URL" --headless --json` for the sample. Add the
+HTML path for an artifact and `--organization "$ORG_ID"` when applicable.
+For older CLIs without `start`, use `scena publish "$FILE" --remote "$APP_URL" --json`
+with the same organization option when supported.
+
 For a new instance, choose its first organization name with the operator.
-Use `scena --remote "$APP_URL" hosted first-review --create-organization Product`
-for the sample. To publish the operator's HTML first, get their user ID from
+After confirming publication of the sample, use
+`scena --remote "$APP_URL" hosted first-review --create-organization Product`. To publish the operator's HTML first, get their user ID from
 `auth status` and create the organization with
 `scena --remote "$APP_URL" org create Product --owner "$USER_ID"`. Then
 publish their HTML into the new organization.
@@ -166,6 +190,21 @@ publish their HTML into the new organization.
 Check the review in a browser from the reader's network when available. Check
 that the preview loads and that the intended reader can view or comment. Give
 the review URL first, then the review ID and source path if there is one.
+
+## Remember a choice
+
+If the user asks to remember their preferred destination, save it with the
+matching command.
+
+- Local desktop: `scena default set --local`.
+- Tailscale: `scena default set --tailscale`.
+- Hosted server: `scena default set --remote "$APP_URL"`, with
+  `--organization "$ORG_ID"` when applicable.
+
+Run `scena default show --json` to verify the saved choice. Change or clear
+an existing default only on request. Use `scena default clear` to forget it.
+On older versions without `scena default`, the choice applies to the current
+review or canvas.
 
 [deploy]: https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md
 [managed-names]: https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md#use-managed-https-names
