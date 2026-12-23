@@ -190,6 +190,7 @@ impl Sidebar {
                 .when(fresh, |dot| dot.bg(m.rust))
         };
         let all = self.talks.clone();
+        let name = titled.title.clone();
         row(("talk", id), talks.front == Some(id), m)
             .group("talk")
             .child(if at_work || fresh {
@@ -214,11 +215,34 @@ impl Sidebar {
             )
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::Talk(id))))
             .context_menu(move |menu, _, _| {
-                let talks = all.clone();
+                let (talks, gone, named) = (all.clone(), all.clone(), name.clone());
                 let says = if away { "Put back" } else { "Archive" };
                 menu.item(PopupMenuItem::new(says).disabled(at_work).on_click(
                     move |_, _, cx: &mut App| {
                         talks.update(cx, |talks, cx| talks.archive(id, !away, cx));
+                    },
+                ))
+                .separator()
+                .item(PopupMenuItem::new("Delete…").disabled(at_work).on_click(
+                    move |_, window, cx: &mut App| {
+                        // For good, so it is asked once.
+                        let asked = window.prompt(
+                            gpui::PromptLevel::Warning,
+                            &format!("Delete \u{201c}{named}\u{201d}?"),
+                            Some(
+                                "The conversation is deleted from this Mac. What the agent \
+                                  made in Scena stays.",
+                            ),
+                            &["Delete", "Cancel"],
+                            cx,
+                        );
+                        let gone = gone.clone();
+                        cx.spawn(async move |cx| {
+                            if asked.await == Ok(0) {
+                                gone.update(cx, |talks, cx| talks.delete(id, cx));
+                            }
+                        })
+                        .detach();
                     },
                 ))
             })

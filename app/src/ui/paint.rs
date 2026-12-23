@@ -301,6 +301,17 @@ fn paint_the_window() {
                 chat.stage_echoes("Answer each new note beside it", window, cx);
             });
         });
+        step("2-threads", &|shell, _, cx| {
+            shell.chat.update(cx, |chat, _| chat.echoes_open = false);
+            shell.talks.update(cx, |talks, cx| {
+                talks.begin(Some(subject(Kind::Canvas, 1)), cx);
+                talks.stage("Try a darker palette", conversation(), None, cx);
+            });
+        });
+        step("2-door", &|shell, _, cx| {
+            shell.stage_door(url::Url::parse("https://reviews.example.org/").unwrap());
+            cx.notify();
+        });
         step("3-everything-waits", &|shell, _, cx| {
             shell.chat.update(cx, |chat, _| chat.who_open = false);
             shell.chat.update(cx, |chat, _| chat.echoes_open = false);

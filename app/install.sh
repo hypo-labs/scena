@@ -98,18 +98,41 @@ else
   [[ -f $app/mac/bundle.sh ]] || fail "$ref has no desktop app yet. Name a branch that has it with SCENA_APP_REF."
 fi
 
-info "Building. The first time takes several minutes"
 # What the build prints is kept, and shown only when it fails.
 log=$(mktemp -t scena-install)
-{
-  # The review interface is built again: one left from an older checkout would be stale.
-  npm --prefix "$app/../web" ci &&
-    npm --prefix "$app/../web" run build &&
-    "$app/mac/bundle.sh" ${build[@]+"${build[@]}"}
-} >"$log" 2>&1 || {
-  tail -n 40 "$log" >&2
-  fail "The build did not finish. All it printed is in $log"
+# Runs one step of the build. While it runs, a terminal shows how long it has taken and
+# what it is doing now. Elsewhere the step is named once.
+step() {
+  local says=$1 began=$SECONDS now last pid
+  shift
+  "$@" >>"$log" 2>&1 &
+  pid=$!
+  if [[ -t 1 ]]; then
+    while kill -0 "$pid" 2>/dev/null; do
+      now=$((SECONDS - began))
+      # The crate being compiled, or whatever else was printed last.
+      last=$(tail -n 1 "$log" 2>/dev/null | tr -d '\r' | sed -e 's/^ *//' | cut -c1-48)
+      printf '\r\033[K  %s%s%s  %dm %02ds  %s' "$cyan" "$says" "$reset" \
+        $((now / 60)) $((now % 60)) "$last"
+      sleep 1
+    done
+    printf '\r\033[K'
+  else
+    info "$says"
+  fi
+  if ! wait "$pid"; then
+    tail -n 40 "$log" >&2
+    fail "$says did not finish. All it printed is in $log"
+  fi
+  now=$((SECONDS - began))
+  printf '  %s%s%s  %dm %02ds\n' "$green" "$says" "$reset" $((now / 60)) $((now % 60))
 }
+
+info "The first build takes 5 to 10 minutes. Later ones take about one"
+# The review interface is built again: one left from an older checkout would be stale.
+step "Fetching the review interface's packages" npm --prefix "$app/../web" ci
+step "Building the review interface" npm --prefix "$app/../web" run build
+step "Building the app and the command line" "$app/mac/bundle.sh" ${build[@]+"${build[@]}"}
 rm -f "$log"
 built=$app/dist/Scena.app
 [[ -d $built ]] || fail "The build finished without an app."

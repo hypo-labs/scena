@@ -160,6 +160,27 @@ struct Middle {
     _opening: Option<Task<()>>,
 }
 
+/// An instance that asks who this is before it shows what is open.
+struct Door {
+    stage: Stage,
+    origin: Url,
+    /// The person's browser is open on its sign-in.
+    signing_in: bool,
+    why: Option<String>,
+}
+
+/// Why something on an instance was not opened: nobody is signed in there.
+#[derive(Debug)]
+struct SignedOut(Url);
+
+impl std::fmt::Display for SignedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not signed in to {}", Place::Host(self.0.clone()).name())
+    }
+}
+
+impl std::error::Error for SignedOut {}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Edge {
     Sidebar,
@@ -193,6 +214,8 @@ pub struct Shell {
     /// The conversation over the page, in zen.
     pub(super) whisper: bool,
     dragging: Option<Drag>,
+    /// What is open is on an instance this Mac is not signed in to.
+    door: Option<Door>,
     /// How wide the sidebar was last drawn: it leaves as wide as it was.
     side_drawn: f32,
     notice: Option<(SharedString, Option<PathBuf>, Task<()>)>,
@@ -324,6 +347,15 @@ impl Shell {
             SidebarEvent::Zen => this.toggle_zen(window, cx),
         })
         .detach();
+        cx.subscribe_in(&preferences, window, |this, _, connected, window, cx| {
+            // What was just connected is what the person wants to see.
+            this.sidebar.update(cx, |sidebar, cx| {
+                sidebar.preferring = false;
+                cx.notify();
+            });
+            this.follow(connected.0.clone(), window, cx);
+        })
+        .detach();
         cx.subscribe_in(&chat, window, |this, _, event, window, cx| match event {
             ChatEvent::Hide => this.toggle_chat(window, cx),
             ChatEvent::New => {
@@ -331,6 +363,7 @@ impl Shell {
                 this.talks.update(cx, |talks, cx| talks.begin(beside, cx));
                 this.focus_chat(window, cx);
             }
+            ChatEvent::Show(id) => this.show_talk(*id, window, cx),
             ChatEvent::File(file) => this.open_file(file.clone(), window, cx),
         })
         .detach();
@@ -349,6 +382,7 @@ impl Shell {
             zen: false,
             whisper: false,
             dragging: None,
+            door: None,
             side_drawn: SIDEBAR[0],
             notice: None,
             said: false,
@@ -466,7 +500,71 @@ impl Shell {
         let Some(cli) = self.library.read(cx).cli.clone() else {
             return;
         };
-        self.fetch(stage, async move { cli.open(&subject).await }, window, cx);
+        let opened = async move {
+            // An instance that signs people in is asked first who this Mac is there. The
+            // page would open without it, but the agent could not read or draw.
+            if let Place::Host(origin) = &subject.place
+                && origin.scheme() == "https"
+                && cli.who(origin).await?.is_none()
+            {
+                return Err(SignedOut(origin.clone()).into());
+            }
+            cli.open(&subject).await
+        };
+        self.fetch(stage, opened, window, cx);
+    }
+
+    /// Shuts what is open behind a sign-in, for a picture of it.
+    #[cfg(test)]
+    pub(super) fn stage_door(&mut self, origin: Url) {
+        if let Some(middle) = &mut self.middle {
+            middle.problem = Some(String::new());
+            self.door = Some(Door {
+                stage: middle.stage.clone(),
+                origin,
+                signing_in: false,
+                why: None,
+            });
+        }
+    }
+
+    /// Signs in to the instance of what is open with `scena auth login`, in the person's
+    /// browser, and opens it once that is done.
+    fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cli = self.library.read(cx).cli.clone();
+        let (Some(cli), Some(door)) = (cli, self.door.as_mut()) else {
+            return;
+        };
+        (door.signing_in, door.why) = (true, None);
+        let origin = door.origin.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let asked = origin.clone();
+            let done = work(async move { cli.sign_in(&asked).await }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(door) = this.door.as_mut().filter(|door| door.origin == origin) else {
+                    return;
+                };
+                door.signing_in = false;
+                match done {
+                    Ok(()) => {
+                        // Its canvases and artifacts are listed from now on.
+                        this.settings.update(cx, |settings, cx| {
+                            if !settings.hosts.contains(&origin) {
+                                settings.hosts.push(origin.clone());
+                            }
+                            settings.place = Place::Host(origin.clone());
+                            cx.notify();
+                        });
+                        this.library.update(cx, |library, cx| library.refresh(cx));
+                        this.reload(window, cx);
+                    }
+                    Err(error) => door.why = Some(format!("Sign-in did not finish: {error:#}")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     /// Shows a stage at once, with its page if that is still loaded, and asks Scena for it.
@@ -478,6 +576,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.cover();
+        self.door = None;
         let expected = stage.clone();
         let opening = cx.spawn_in(window, async move |this, cx| {
             let opened = work(opened).await;
@@ -486,6 +585,20 @@ impl Shell {
                     return;
                 };
                 match opened {
+                    Err(error) if error.is::<SignedOut>() => {
+                        let origin = match error.downcast_ref::<SignedOut>() {
+                            Some(SignedOut(origin)) => origin.clone(),
+                            None => return,
+                        };
+                        // Nothing to wait for: the door shows in place of the page.
+                        middle.problem = Some(String::new());
+                        this.door = Some(Door {
+                            stage: expected,
+                            origin,
+                            signing_in: false,
+                            why: None,
+                        });
+                    }
                     Ok(opened) => {
                         middle.source = opened.source;
                         this.load(expected, &opened.url, window, cx);
@@ -777,7 +890,14 @@ impl Shell {
     fn follow(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
         // A canvas shared with its key is one Scena's command line reaches too, so the agent
         // joins it like any other. Other links are pages to look at.
-        if let Some(subject) = subject_of(&url).filter(|s| matches!(s.place, Place::Shared(_))) {
+        // So is a canvas or an artifact of an instance, by its plain address: it opens as
+        // that instance's own, with the sign-in Scena's command line keeps.
+        let reached = |subject: &Subject| match &subject.place {
+            Place::Shared(_) => true,
+            Place::Host(_) => url.fragment().is_none() && url.query().is_none(),
+            Place::Local => false,
+        };
+        if let Some(subject) = subject_of(&url).filter(reached) {
             self.open(subject.clone(), window, cx);
             self.talks.update(cx, |talks, cx| talks.about(&subject, cx));
             return;
@@ -1166,6 +1286,37 @@ impl Shell {
                 .justify_center()
                 .gap(px(14.))
         };
+        let stage = self.middle.as_ref().map(|middle| &middle.stage);
+        if let Some(door) = self.door.as_ref().filter(|door| Some(&door.stage) == stage) {
+            let host = Place::Host(door.origin.clone()).name();
+            let says = match door.signing_in {
+                true => "Finish signing in in your browser. This opens here when you are done.",
+                false => {
+                    "Your browser opens to sign in. Your agent then reads and draws here as \
+                     you, and nothing of your password passes through this app."
+                }
+            };
+            return center()
+                .child(heading(format!("Sign in to {host}"), 24., m))
+                .child(small(says, m).max_w(px(420.)).text_center())
+                .children(door.why.clone().map(|why| {
+                    small(why, m)
+                        .max_w(px(420.))
+                        .text_center()
+                        .text_color(m.rust)
+                }))
+                .child(word_button(
+                    "door-sign-in",
+                    if door.signing_in {
+                        "Open the browser again"
+                    } else {
+                        "Sign in"
+                    },
+                    !door.signing_in,
+                    cx.listener(|this, _, window, cx| this.sign_in(window, cx)),
+                ))
+                .into_any_element();
+        }
         if let Some(problem) = problem.filter(|problem| !problem.is_empty()) {
             return center()
                 .child(heading("This could not be opened", 24., m))

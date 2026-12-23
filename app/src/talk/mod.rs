@@ -1204,6 +1204,43 @@ impl Talks {
         self.listed(cx);
     }
 
+    /// Deletes a conversation for good: what was said, and what was known about it.
+    pub fn delete(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.is_at_work(id) {
+            return;
+        }
+        match self.store.delete(id) {
+            Ok(_) => {
+                self.titles.retain(|titled| titled.id != id);
+                self.talks.remove(&id);
+                self.about.remove(&id);
+                self.save_about();
+                if self.front == Some(id) {
+                    let beside = self.beside.clone();
+                    self.begin(beside, cx);
+                }
+            }
+            Err(error) => self.problem = Some(format!("{error:#}").into()),
+        }
+        self.listed(cx);
+    }
+
+    /// The conversations about what is open, the latest first. A canvas can have several.
+    pub fn beside_it(&self) -> Vec<&Titled> {
+        let Some(subject) = &self.beside else {
+            return vec![];
+        };
+        let is_about = |id: u64| {
+            let about = self.about.get(&id);
+            about.is_some_and(|about| about.subjects.contains(subject))
+        };
+        let mut found: Vec<&Titled> = (self.titles.iter())
+            .filter(|titled| !titled.archived && is_about(titled.id))
+            .collect();
+        found.sort_by_key(|titled| std::cmp::Reverse(titled.used));
+        found
+    }
+
     /// Ends every turn and stops listening, before the app closes.
     pub fn close(&mut self) {
         self.listening = None;
