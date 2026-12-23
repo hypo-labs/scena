@@ -9,7 +9,7 @@ use std::{
 
 fn cli(dir: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_scena"));
-    cmd.env("SCENA_CONFIG", dir.join("config.toml"))
+    cmd.env("SCENA_CONFIG", dir.join("config.json"))
         .env("SCENA_PROFILE", dir.join("profile"))
         .env_remove("SCENA_AUTOMATION_TOKEN_FILE")
         .env_remove("SCENA_BOARD_LINK")
@@ -42,11 +42,15 @@ fn show(dir: &Path) -> Value {
 fn preference_crosses_processes_and_profiles_and_preserves_other_sections() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    let path = dir.join("config.toml");
+    let path = dir.join("config.json");
     assert_eq!(show(dir), json!({"destination":null}));
     assert!(!path.exists());
-    let original = "# My settings\n[notifications]\nsystem = true # keep\n[other]\nfuture = 3\n[start]\nextra = 'ok'\n";
-    fs::write(&path, original).unwrap();
+    let original = json!({
+        "notifications": {"system": true},
+        "other": {"future": 3},
+        "default": {"extra": "ok"}
+    });
+    fs::write(&path, original.to_string()).unwrap();
     let id = uuid::Uuid::new_v4().to_string();
     success(cli(dir).args([
         "default",
@@ -63,11 +67,18 @@ fn preference_crosses_processes_and_profiles_and_preserves_other_sections() {
     assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
     success(cli(dir).args(["default", "set", "--tailscale"]));
     assert_eq!(show(dir), json!({"destination":"tailscale"}));
-    assert!(!fs::read_to_string(&path).unwrap().contains(&id));
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        saved["default"],
+        json!({"destination": "tailscale", "extra": "ok"})
+    );
     assert!(fails(cli(dir).args(["start", "--json"])).contains("--tailscale"));
     success(cli(dir).args(["default", "clear"]));
     assert_eq!(show(dir), json!({"destination":null}));
-    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&path).unwrap()).unwrap(),
+        original
+    );
     assert!(!dir.join("other").exists());
 }
 
@@ -76,7 +87,7 @@ fn reject_conflicts_and_secrets_without_replacing_config_or_printing_credentials
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
     success(cli(dir).args(["default", "set", "--local"]));
-    let path = dir.join("config.toml");
+    let path = dir.join("config.json");
     let before = fs::read(&path).unwrap();
     for args in [
         &[][..],
@@ -98,9 +109,15 @@ fn reject_conflicts_and_secrets_without_replacing_config_or_printing_credentials
         assert_eq!(fs::read(&path).unwrap(), before);
     }
     for invalid in [
-        "[start",
-        "[start]\ndestination='local'\nremote='https://example.org'",
-        "[start]\ndestination='remote'\nremote='https://alice:SECRET@example.org'",
+        "{",
+        "[]",
+        "null",
+        r#"{"default":false}"#,
+        r#"{"default":{"destination":"local","remote":"https://example.org"}}"#,
+        r#"{"default":{"destination":"remote","remote":"https://alice:SECRET@example.org"}}"#,
+        r#"{"default":{"destination":null}}"#,
+        r#"{"default":{"destination":"local","destination":"remote","remote":"https://example.org"}}"#,
+        r#"{"default":{"destination":"remote","remote":"https://example.org","organization":"invalid"}}"#,
     ] {
         fs::write(&path, invalid).unwrap();
         for args in [
@@ -182,12 +199,15 @@ fn setting_a_default_uses_the_same_lock_as_notification_changes() {
         .spawn()
         .unwrap();
     // Simulate a notification update already holding the shared directory lock.
-    let path = dir.join("config.toml");
-    fs::write(&path, "[notifications]\nsystem = true\n").unwrap();
+    let path = dir.join("config.json");
+    fs::write(&path, r#"{"notifications":{"system":true}}"#).unwrap();
     lock.unlock().unwrap();
     assert!(child.wait().unwrap().success());
     assert_eq!(show(dir), json!({"destination":"local"}));
-    assert!(fs::read_to_string(path).unwrap().contains("system = true"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(path).unwrap()).unwrap(),
+        json!({"default": {"destination": "local"}, "notifications": {"system": true}})
+    );
 }
 
 #[test]

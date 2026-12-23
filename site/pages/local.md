@@ -44,14 +44,17 @@ Open the gear in **Notifications** to change your defaults. You can turn off
 banners and still use the bell. To silence one review, use the bell in its
 conversation.
 
-Scena reads the following defaults from `~/.config/scena/config.toml`.
+Scena reads the following defaults from `~/.config/scena/config.json`.
 You can omit any setting that matches the default.
 
-```toml
-[notifications]
-web_toasts = true
-agent_replies = true
-system = false
+```json
+{
+  "notifications": {
+    "web_toasts": true,
+    "agent_replies": true,
+    "system": false
+  }
+}
 ```
 
 Set `agent_replies = false` to keep notifications from people only.
@@ -65,7 +68,7 @@ notification service. The built-in alert shows the message. To open its
 thread, use the bell in Scena or install `terminal-notifier` for clickable
 alerts. Allow notifications in your operating system settings.
 
-If you set `XDG_CONFIG_HOME`, Scena uses `$XDG_CONFIG_HOME/scena/config.toml`.
+If you set an absolute `XDG_CONFIG_HOME`, Scena uses `$XDG_CONFIG_HOME/scena/config.json`.
 Set `SCENA_CONFIG` to an absolute file path to override both locations.
 Local profiles share these defaults unless you give them separate configuration
 files. You can also ask your agent to use the Scena skill to change one setting.

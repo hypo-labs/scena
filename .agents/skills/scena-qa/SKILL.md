@@ -45,7 +45,7 @@ qa_run=$(mktemp -d "$PWD/.qa/run.XXXXXXXX")
 mkdir -m 700 "$qa_run/profile"
 mkdir "$qa_run/artifacts" "$qa_run/evidence"
 export SCENA_PROFILE="$qa_run/profile"
-export SCENA_CONFIG="$qa_run/config.toml"
+export SCENA_CONFIG="$qa_run/config.json"
 export PATH="$PWD/target/debug:$PATH"
 ```
 
@@ -60,7 +60,7 @@ requested flow. For a quick baseline, copy `tests/fixtures/proposal.html`.
 
 ```sh
 cp tests/fixtures/proposal.html "$qa_run/artifacts/proposal.html"
-SCENA_PROFILE="$qa_run/profile" SCENA_CONFIG="$qa_run/config.toml" \
+SCENA_PROFILE="$qa_run/profile" SCENA_CONFIG="$qa_run/config.json" \
   ./target/debug/scena open "$qa_run/artifacts/proposal.html" --local --no-browser
 ```
 
@@ -68,7 +68,7 @@ SCENA_PROFILE="$qa_run/profile" SCENA_CONFIG="$qa_run/config.toml" \
 
 The script builds the checkout and prints the run ID, directory, and endpoints.
 Use the printed directory as `qa_run` and set `SCENA_PROFILE="$qa_run/profile"`
-and `SCENA_CONFIG="$qa_run/config.toml"` for every CLI call. Use separate browser contexts for each run.
+and `SCENA_CONFIG="$qa_run/config.json"` for every CLI call. Use separate browser contexts for each run.
 
 - **Private.** Open the printed review URL in a new Playwright context. Wait for
   **Ready**, post a comment, and reload. Verify that the comment still appears.

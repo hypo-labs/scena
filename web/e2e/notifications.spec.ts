@@ -19,13 +19,14 @@ test('Home and review share notification history, banners, settings and mute sta
   test.setTimeout(90_000)
   const run = mkdtempSync(join(tmpdir(), 'scena-notifications-'))
   const profile = join(run, 'profile')
-  const env = { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.toml'), SCENA_NO_BROWSER: '1' }
+  const env = { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.json'), SCENA_NO_BROWSER: '1' }
   const cli = (...args: string[]) => execFileSync(binary, args, { env, encoding: 'utf8', timeout: 20_000 })
   const launch = (...args: string[]) => cli(...args).split('\n').find(line => line.startsWith('file://'))!
   const bell = () => page.getByRole('button', { name: /^Notifications, / })
   const center = () => page.getByRole('dialog', { name: 'Notifications', exact: true })
   const banner = () => page.getByRole('region', { name: 'New notifications' })
   try {
+    cli('default', 'set', '--local')
     const first = join(run, 'first.html')
     const second = join(run, 'second.html')
     writeFileSync(first, fixture)
@@ -94,6 +95,17 @@ test('Home and review share notification history, banners, settings and mute sta
     await toastSwitch.click()
     expect((await settingRequest).postDataJSON().settings).toEqual({ web_toasts: false })
     await expect(toastSwitch).not.toBeChecked()
+    await expect.poll(() => JSON.parse(readFileSync(env.SCENA_CONFIG, 'utf8'))).toEqual({
+      default: { destination: 'local' },
+      notifications: { web_toasts: false, agent_replies: true, system: false },
+    })
+    const settings = page.getByRole('dialog', { name: 'Notification settings' })
+    await settings.getByText('Local configuration', { exact: true }).click()
+    await expect(settings.getByText('~/.config/scena/config.json', { exact: true })).toBeVisible()
+    const snippet = settings.locator('pre code')
+    expect(JSON.parse((await snippet.textContent())!)).toEqual({
+      notifications: { web_toasts: false, agent_replies: true, system: false },
+    })
     await page.getByRole('button', { name: 'Close notifications' }).click()
     cli('threads', 'comment', firstReview, '--anchor', 'cutover', '--body', 'Another review')
     await expect(bell()).toHaveAccessibleName('Notifications, 1 unread')

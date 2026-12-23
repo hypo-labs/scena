@@ -29,7 +29,7 @@ def environment(run):
     env = os.environ.copy()
     env.pop("SCENA_AUTH_CONFIG", None)
     env["SCENA_PROFILE"] = str(run / "profile")
-    env["SCENA_CONFIG"] = str(run / "config.toml")
+    env["SCENA_CONFIG"] = str(run / "config.json")
     return env
 
 
