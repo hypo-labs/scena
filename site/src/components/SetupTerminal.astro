@@ -9,7 +9,7 @@ interface Props {
 const local = Astro.props.target === "local";
 const skill = local ? "scena" : "scena-self-host";
 const prompt = local
-  ? "Use the scena skill to install Scena if needed. Open a sample review here and show me how to comment."
+  ? "Install Scena and its skill from https://scena.hypolabs.co/docs/install/ if needed. Keep my existing settings. Ask where to open the sample if I have no default. Confirm before uploading. Show me how to request one change."
   : "Use scena-self-host to choose a recipe for my server and set up Scena. Show me who can connect before you deploy.";
 ---
 <div class="terminal">
@@ -24,10 +24,12 @@ const prompt = local
       </svg>
     </button>
   </div>
-  <SetupSnippet label="Install the skill" action={`Copy install command for ${skill}`}>
-    <span>npx</span> skills add hypo-labs/scena{" "}<span>--skill {skill}</span>
-  </SetupSnippet>
-  <SetupSnippet prompt label="Restart your agent and paste" action={`Copy prompt for ${skill}`}>
+  {!local && (
+    <SetupSnippet label="Install the skill" action={`Copy install command for ${skill}`}>
+      <span>npx</span> skills add hypo-labs/scena{" "}<span>--skill {skill}</span>
+    </SetupSnippet>
+  )}
+  <SetupSnippet prompt label={local ? "Paste into your coding agent" : "Restart your agent and paste"} action={`Copy prompt for ${skill}`}>
     {prompt}
   </SetupSnippet>
   {local && (

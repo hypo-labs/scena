@@ -504,6 +504,13 @@ function chime() {
   }
 }
 
+$("#copySetup").onclick = () => {
+  const button = $("#install .snippet button");
+  button.focus({ preventScroll: true });
+  button.click();
+  $("#install .snippet").scrollIntoView({ block: "center" });
+};
+
 for (const row of all(".snippet")) {
   const button = $("button", row);
   const label = $("span", button);

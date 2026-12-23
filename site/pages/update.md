@@ -27,6 +27,8 @@ scena open --review "$review_id"
 
 ## Update the skill
 
+Restart your agent after updating its skill. Use the [quickstart](/docs/quickstart/) to check that it can open the sample and read a comment.
+
 `scena update` looks for the first eligible copy of the Scena skill in
 `~/.agents/skills`, `~/.claude/skills`, then `~/.codex/skills`.
 To check a single directory, set the absolute path to its skills folder.

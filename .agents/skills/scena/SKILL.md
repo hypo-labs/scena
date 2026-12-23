@@ -8,9 +8,11 @@ argument-hint: "[--taste <name>] <request>"
 
 ## Start here
 
-When the user asks to install Scena, try a review, choose where to run it, or
-set up a server, follow [Open the first Scena review](references/first-review.md).
-Run the setup on the intended machine and return the review link.
+For installation, a sample, a new HTML review, or a change of destination,
+follow [Open the first Scena review](references/first-review.md). Check for
+a saved destination before asking where to open a new review. Keep existing
+reviews, threads, and canvases on their original profile or server.
+For a first review, return the link and show how to request one edit.
 
 For any request to create, preview, revise or open an artifact or canvas, finish
 with a usable Scena browser link. Choose by the reader's device and intended

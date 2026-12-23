@@ -2,6 +2,13 @@
 
 Scena runs on macOS 11+ and Linux with glibc 2.35+ on ARM64 and x86-64. You need Bash, curl, tar, and either shasum or sha256sum.
 
+## Before you install
+
+If your agent can run terminal commands, [start with the setup prompt](/docs/quickstart/).
+Check `scena --version`, `~/.local/bin/scena`, and the agent's installed skills first.
+Keep working installations, settings, and local edits. If only one component
+is missing, install [just that component](#cli-only). Ask before replacing a skill.
+
 ## CLI and skill
 
 ```sh

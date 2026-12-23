@@ -200,16 +200,17 @@ p {
   font-size: clamp(17px, 1.36vw, 21px);
 }
 .actions {
+  flex-wrap: wrap;
   gap: 14px;
   justify-content: center;
   margin: 27px auto 44px;
 }
-.actions button {
+#watch {
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--ink);
 }
-.actions button:hover {
+#watch:hover {
   background: var(--tint);
 }
 .actions button i {

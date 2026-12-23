@@ -4,37 +4,50 @@ Run commands on the machine that should run Scena. For a new team instance,
 run setup on the Docker host and publish from the machine with the HTML file.
 Install the CLI on both machines if they differ.
 
-Run `scena --version` and `scena start --help`. If Scena is missing, install
-it in the user's home directory and check the version again.
+Check `scena --version` and `scena start --help`. If the shell cannot find
+Scena, check `~/.local/bin/scena` before installing. Preserve the active
+skill, settings and existing files. If the CLI is missing, install it in
+the user's home directory and check the version again.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh | bash
 ```
 
-The default executable is `~/.local/bin/scena`. Use that path if the agent's
-shell lacks it. The installer leaves the active skill in place. If the CLI
-predates `scena start`, use the corresponding commands below or update Scena
+If the CLI predates `scena start`, use the alternatives below or update Scena
 if the user asks. An update can interrupt reviews in the current profile.
 
-Use the location in the user's request. When the request leaves it open,
-start locally if the user is at the same desktop. Use the built-in sample
-if the user wants to try Scena and has no file. Pass the source path when
-starting a review of their own HTML. Run `scena start [path]` when the user
-wants to choose in a terminal. For an agent shell, use the headless forms.
+## Choose a destination
 
-## Choose by intent
+Use the built-in sample when the user wants to try Scena and has no file.
+Otherwise pass the path of the HTML you created or the user supplied.
+Use `scena start [path]` for the terminal wizard. In an agent shell, use
+the explicit headless commands below.
 
-Ask only for missing information. Who should open it? Must it stay online
-after this computer shuts down? Should each person sign in? A private network
-can use either form of hosting. Never expose a trusted catalog publicly.
+1. Honor a direct request first. “Local this time” means this computer only.
+   Otherwise check `SCENA_REMOTE`, then the saved destination. Keep the
+   selected `SCENA_PROFILE`. Never change shell startup files.
+2. When neither specifies a destination, check `scena default --help`.
+   If it lists `show`, run `scena default show --json`.
+   Use `destination` (`local`, `tailscale`, or `remote`) to skip the destination
+   question. Check the returned `remote` app URL and optional `organization`
+   before publishing. Pass the matching destination flags explicitly.
+   If reading a preference fails, report it and ask where to work.
+   Leave the setting intact.
+3. If the destination is still unknown (`destination` is null or the CLI
+   lacks `default`), offer two choices in the user's language.
+   - **Local.** The HTML stays here. Ask whether the author will use this
+     computer or a tablet on a private network. For a tablet, keep this
+     computer awake and confirm the network and comment access.
+   - **Existing server.** The review stays online when this computer is off.
+     Ask for the Scena app URL. Skip deployment and [check access](#publish-and-check).
+4. A saved choice selects a destination. Confirm the file, audience and
+   destination before upload or network sharing unless the user has already
+   authorized that action. Always honor a request to ask before uploading.
+   If the destination fails, explain why and offer a local review.
 
-- Only the author on this computer. Open locally.
-- Another device while this computer stays on. Give the author a write link
-  for commenting. For guests, choose a read-only link or a scoped invite.
-- An outside guest for a limited time. Issue a scoped invite.
-- A server already exists. Skip installation on that server. Use its app URL.
-- A permanent catalog for a trusted network. Use private IP only after
-  explicit full-access consent. For accounts or public reach, use HTTPS and sign-in.
+For a guest, offer read-only access or a scoped invite. Set up a new
+server only on request. A trusted private catalog requires consent to full
+access for everyone who can reach it. Use authenticated HTTPS for public access.
 
 For LAN and VPN options, run `scena hosted interfaces --json` on the machine
 that will serve the review. Match the network the reader uses. Loopback works
@@ -56,7 +69,9 @@ env -u SCENA_REMOTE -u SCENA_BOARD_LINK scena open "$sample_dir/proposal.html" -
 
 ## From another device on a private network
 
-For the author's own device, use `scena start ./proposal.html --tailscale --write --headless --json`.
+Clear `SCENA_REMOTE` and `SCENA_BOARD_LINK` for these local commands.
+For the author's own device, use `scena start --tailscale --write --headless --json`
+for the sample. Add the HTML path for an existing file.
 For a trusted LAN, replace `--tailscale` with `--ip 192.168.1.2` using the actual
 private IP assigned to the Scena host. Omit `--write` for a read-only guest link.
 Anyone with that link can act as the author. Use a named invite for guests. The Scena process and source stay on the author's machine.
@@ -150,12 +165,20 @@ if an administrator already exists.
 ## Publish and check
 
 For a server that already runs, start with its app URL and skip server setup.
-Run `scena start --remote "$APP_URL" --headless --json` for the sample. Add the
-HTML path to publish an artifact. For an authenticated instance, check the
+For an authenticated instance, check the
 client login with `scena --remote "$APP_URL" auth status`. Ask the operator to
 complete browser sign-in with `scena --remote "$APP_URL" auth login` as needed.
 Scena uses the account's only organization by default. If there are several,
 list them with `scena --remote "$APP_URL" org list` and pass `--organization`.
+
+Before publishing, name the file or sample, app URL, organization if applicable,
+and intended readers. Get confirmation. Then run
+`scena start --remote "$APP_URL" --headless --json` for the sample. Add the
+HTML path to publish an artifact and `--organization "$ORG_ID"` for the selected
+organization. If the CLI predates `start`, use `scena publish "$FILE" --remote "$APP_URL" --json`
+with the same organization option when supported. Use the starter copy above
+for a sample on older builds.
+
 For a new instance, choose its first organization name with the operator.
 Use `scena --remote "$APP_URL" hosted first-review --create-organization Product`
 for the sample. To publish the operator's HTML first, get their user ID from
@@ -166,6 +189,48 @@ publish their HTML into the new organization.
 Check the review in a browser from the reader's network when available. Check
 that the preview loads and that the intended reader can view or comment. Give
 the review URL first, then the review ID and source path if there is one.
+
+## Remember a choice
+
+After opening the review, offer to save the destination across projects on
+this computer if the CLI supports it and the user has no default. Ask
+before saving and run only the command for the agreed choice. Keep
+one-time choices and explicit overrides temporary. Change an existing default
+only on request. Never save a link with a fragment, credentials or a LAN IP
+for a one-off share.
+
+- This computer: `scena default set --local`.
+- This user's Tailscale devices: `scena default set --tailscale`.
+- Existing server: `scena default set --remote "$APP_URL"`. Add
+  `--organization "$ORG_ID"` for the chosen organization.
+- Forget the choice on request with `scena default clear`.
+
+Verify the result with `scena default show --json`. On older CLIs, explain
+that this choice applies only to the current review. Do not claim it was saved.
+
+## Teach one edit
+
+Give the private author link or server review URL first. Keep the
+review ID and local `source_path` for the edit. Show the user these steps.
+
+1. In **Our first review**, choose **Pick element** and select the proposal.
+   For a different file or older starter, name a real element from that file.
+2. Type “Start with a launch checklist.” Choose **Post comment**.
+3. Choose **Copy reference** in the thread menu. Paste it here and ask
+   me to make the edit. If an agent is listening, **Send to agent** and
+   **Post and send** can queue the request instead.
+
+Read the referenced thread and check its target before editing. For a hosted
+sample without a source path, export it to a fresh file with
+`scena --remote "$APP_URL" export "$REVIEW_ID" -o "$FILE"`.
+Verify the local refresh or publish the approved revision to the same
+server review with `scena --remote "$APP_URL" publish "$FILE" --review "$REVIEW_ID"`.
+Ask the user to check the preview and resolve the thread in **Threads**.
+
+To move a local draft to a server, confirm the destination and audience,
+then publish the local source as a new review. Return the new link and
+explain that local threads stay on the original review. Offer to switch
+the default if supported.
 
 [deploy]: https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md
 [managed-names]: https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md#use-managed-https-names

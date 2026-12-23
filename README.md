@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://scena.hypolabs.co/docs/install/"><strong>Get started</strong></a> ·
+  <a href="https://scena.hypolabs.co/docs/quickstart/"><strong>Get started</strong></a> ·
   <a href="https://scena.hypolabs.co/examples/">Examples</a> ·
   <a href="https://scena.hypolabs.co/docs/">Documentation</a> ·
   <a href="https://github.com/hypo-labs/scena/releases">Releases</a>
@@ -39,10 +39,12 @@ Scena is experimental. Commands and storage formats may change. See the
 
 ## Get started
 
-The CLI runs on Linux and macOS on x86-64 and ARM64. Start with the
-[installation guide](https://scena.hypolabs.co/docs/install/), then run `scena`
-to open Home in your browser. Run `scena new` to start an empty canvas or
-[open the built-in sample](https://scena.hypolabs.co/docs/start/).
+Paste the [setup prompt](https://scena.hypolabs.co/docs/quickstart/) into your
+coding agent to open a sample review and request your first edit.
+
+To try Scena without an agent, [install the CLI](https://scena.hypolabs.co/docs/install/)
+on Linux or macOS (x86-64 or ARM64). Run `scena start` for the sample,
+`scena` to open Home, or `scena new` to start an empty canvas.
 
 Run `scena update` to update the CLI and an existing Scena skill.
 [See which skill gets updated](https://scena.hypolabs.co/docs/update/).

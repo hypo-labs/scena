@@ -96,6 +96,8 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
       );
     }
     await page.setViewportSize({ width: 320, height: 568 });
+    await page.tap("#copySetup");
+    await page.locator("#install .copied").waitFor();
     await page.tap('.hero a[href="#self-host"]');
     await page.waitForURL("**/#self-host");
     await page.tap("#self-host .sound");
