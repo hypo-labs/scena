@@ -23,7 +23,7 @@ use yokai::chat::{Chat, Choice, Entry, Picture, Role};
 use crate::agent::{self, Ahead, Catalog, Done, End, Heard, Order};
 use crate::library::{Library, work};
 use crate::page::{Eye, Selected};
-use crate::scena::{self, Act, Asked, Comment, Listener, Names, Subject};
+use crate::scena::{self, Act, Asked, Comment, Kind, Listener, Names, Place, Signal, Subject};
 use crate::settings::{Feedback, Settings, write_private};
 
 /// What is known of a conversation besides what was said.
@@ -207,6 +207,10 @@ pub struct Talks {
     /// Comments waiting for the person to hand them over.
     pub inbox: Vec<Comment>,
     listening: Option<(Subject, String, Listener, Task<()>)>,
+    /// How the listening stands, for the chat to show.
+    pub link: Link,
+    /// The session the agent is seen under on the canvas that is open.
+    session: Option<String>,
     pub problem: Option<SharedString>,
     /// What is selected on the canvas that is open.
     pub selected: Vec<Selected>,
@@ -221,6 +225,21 @@ pub struct Talks {
     settings: Entity<Settings>,
     catalog: Entity<Catalog>,
     library: Entity<Library>,
+}
+
+/// How the conversation is tied to the canvas or artifact beside it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Link {
+    /// Nothing is listened to: nothing is open, or listening is turned off.
+    #[default]
+    Off,
+    Joining,
+    /// Scena hears this app. `seen` is whether the agent shows on the canvas under its name.
+    Live {
+        seen: bool,
+    },
+    /// It stopped. It is tried again every few seconds.
+    Lost(SharedString),
 }
 
 impl EventEmitter<TalkEvent> for Talks {}
@@ -275,6 +294,8 @@ impl Talks {
             pick: None,
             inbox: vec![],
             listening: None,
+            link: Link::Off,
+            session: None,
             problem: None,
             selected: vec![],
             page: [900., 700.],
@@ -320,6 +341,7 @@ impl Talks {
         });
         talk.redraw(cx);
         self.turned(cx);
+        self.link = Link::Live { seen: true };
     }
 
     #[cfg(test)]
@@ -576,8 +598,11 @@ impl Talks {
     ) {
         let settings = self.settings.read(cx);
         let (workspace, folders) = (settings.workspace(), settings.folders.clone());
-        let cli = self.library.read(cx).cli.clone();
         let about = self.about.entry(id).or_default().clone();
+        // On the canvas the agent is seen on, what it draws is drawn as that session.
+        let session = self.session.clone().filter(|_| self.is_beside(id));
+        let cli = self.library.read(cx).cli.clone();
+        let cli = cli.map(|cli| cli.as_agent(session));
         let front = self.front == Some(id);
         // The one called for this conversation, or for a new one that this has just become.
         let begun = self
@@ -667,6 +692,7 @@ impl Talks {
             }
         })
         .detach();
+        self.tell_canvas(cx);
         self.listed(cx);
     }
 
@@ -715,6 +741,7 @@ impl Talks {
             Some(done) => self.over(id, *done, cx),
             None => cx.notify(),
         }
+        self.tell_canvas(cx);
     }
 
     fn over(&mut self, id: u64, done: Done, cx: &mut Context<Self>) {
@@ -884,7 +911,7 @@ impl Talks {
             .zip(self.choice(cx).map(|choice| agent::name(&choice.agent)))
             .zip(cli);
         let Some(((subject, name), cli)) = wanted else {
-            self.listening = None;
+            self.unlink();
             return;
         };
         if self
@@ -895,15 +922,19 @@ impl Talks {
             return;
         }
         // The queue of a canvas is left before it is joined again.
-        self.listening = None;
+        self.unlink();
+        // A published review has no queue here: its comments are read with it.
+        if subject.kind == Kind::Artifact && subject.place != Place::Local {
+            return;
+        }
         let Ok(runtime) = agent::start_runtime() else {
             return;
         };
         let (listener, mut told) = scena::listen(cli, subject.clone(), name.clone(), runtime);
         let task = cx.spawn(async move |this, cx| {
-            while let Some(comment) = told.next().await {
+            while let Some(signal) = told.next().await {
                 if this
-                    .update(cx, |this, cx| this.arrived(comment, cx))
+                    .update(cx, |this, cx| this.signaled(signal, cx))
                     .is_err()
                 {
                     return;
@@ -911,6 +942,55 @@ impl Talks {
             }
         });
         self.listening = Some((subject, name, listener, task));
+        self.link = Link::Joining;
+    }
+
+    fn unlink(&mut self) {
+        self.listening = None;
+        self.session = None;
+        self.link = Link::Off;
+    }
+
+    fn signaled(&mut self, signal: Signal, cx: &mut Context<Self>) {
+        match signal {
+            Signal::Comment(comment) => return self.arrived(*comment, cx),
+            Signal::Live(session) => {
+                self.link = Link::Live {
+                    seen: session.is_some(),
+                };
+                self.session = session;
+                // A turn under way when the listening began again is still under way.
+                self.tell_canvas(cx);
+            }
+            Signal::Lost(why) => {
+                self.link = Link::Lost(why.into());
+                self.session = None;
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether `id` is a conversation about what is listened to.
+    fn is_beside(&self, id: u64) -> bool {
+        let listened = self.listening.as_ref().map(|(subject, ..)| subject);
+        let about = self.about.get(&id).and_then(|about| about.subjects.first());
+        listened.is_some() && listened == about
+    }
+
+    /// Says on the canvas what the agent is doing there, as the chat says it here.
+    fn tell_canvas(&mut self, _cx: &mut Context<Self>) {
+        let Some((.., listener, _)) = &self.listening else {
+            return;
+        };
+        let doing = self
+            .talks
+            .iter()
+            .filter(|(id, _)| self.is_beside(**id))
+            .find_map(|(_, talk)| talk.status())
+            .map(|(says, _)| says);
+        // Without the count, which would be said again at every change.
+        let doing = doing.as_deref().and_then(|says| says.split(',').next());
+        listener.doing(doing);
     }
 
     fn arrived(&mut self, comment: Comment, cx: &mut Context<Self>) {

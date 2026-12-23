@@ -27,7 +27,7 @@ use crate::agent::{self, Catalog, effort_name};
 use crate::motion::ARRIVE;
 use crate::scena::{Comment, Kind};
 use crate::settings::{Settings, check_grant, home};
-use crate::talk::{Message, Row, TalkEvent, Talks};
+use crate::talk::{Link, Message, Row, TalkEvent, Talks};
 use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, margin, px, weight};
 
 /// The longest line of conversation, wherever it sits.
@@ -1052,6 +1052,7 @@ impl Chat {
             many => Some(format!("{} selected", many.len())),
         };
         let chosen = says.is_some();
+        let link = self.link(kind, m, cx);
         Some(
             div()
                 .px(px(4.))
@@ -1072,7 +1073,78 @@ impl Chat {
                         .bg(m.active)
                         .text_color(m.ink)
                         .child(says)
-                })),
+                }))
+                .child(div().flex_1())
+                .children(link),
+        )
+    }
+
+    /// How this conversation is tied to Scena: a dot that says the agent is there and hears
+    /// what is sent to it, and words only when that is not so.
+    fn link(&self, kind: Kind, m: Margin, cx: &App) -> Option<AnyElement> {
+        let talks = self.talks.read(cx);
+        let where_ = if kind == Kind::Canvas {
+            "canvas"
+        } else {
+            "artifact"
+        };
+        // The green of something alive, quiet on either paper.
+        let alive = match m.dark {
+            true => gpui::hsla(140. / 360., 0.36, 0.58, 1.),
+            false => gpui::hsla(140. / 360., 0.42, 0.36, 1.),
+        };
+        let (color, filled, says, tells) = match &talks.link {
+            Link::Off => return None,
+            Link::Joining => (
+                m.muted,
+                false,
+                Some("Connecting"),
+                "Reaching Scena".to_string(),
+            ),
+            Link::Live { seen: true } => (
+                alive,
+                true,
+                None,
+                format!(
+                    "Your agent is on this {where_}. People see what it does, and what they \
+                     send to it arrives here"
+                ),
+            ),
+            Link::Live { seen: false } => (
+                alive,
+                true,
+                None,
+                format!("Comments sent to the agent from this {where_} arrive here"),
+            ),
+            Link::Lost(why) => (
+                m.rust,
+                false,
+                Some("Reconnecting"),
+                format!("Scena stopped answering: {why}. Trying again"),
+            ),
+        };
+        let dot = div()
+            .size(px(7.))
+            .rounded_full()
+            .border_1()
+            .border_color(color)
+            .when(filled, |dot| dot.bg(color));
+        Some(
+            div()
+                .id("link")
+                .flex_none()
+                .h(px(18.))
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_color(color)
+                .children(says)
+                .child(dot)
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tells.clone()).build(window, cx)
+                })
+                .into_any_element(),
         )
     }
 

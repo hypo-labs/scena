@@ -15,6 +15,10 @@ use super::{Cli, Kind, Place, Subject};
 
 /// Between two tries, when Scena stops or cannot be reached.
 const AGAIN: Duration = Duration::from_secs(5);
+/// How long a command that listens runs before it is taken to be listening.
+const STEADY: Duration = Duration::from_millis(1500);
+/// Between two times the canvas is told what the agent does.
+const SAID_AGAIN: Duration = Duration::from_secs(25);
 /// What is quoted of a comment and what surrounds it.
 const QUOTED: usize = 6_000;
 
@@ -44,12 +48,38 @@ pub struct Comment {
     pub context: String,
 }
 
+/// What a listener tells: how it stands with Scena, and what was sent to the agent.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Signal {
+    /// Scena hears this app. On a canvas, with the session the agent is seen under.
+    Live(Option<String>),
+    /// It stopped, and why. It is tried again by itself.
+    Lost(String),
+    Comment(Box<Comment>),
+}
+
 /// Listens until it is dropped. The processes it started end with it.
-pub struct Listener(tokio::task::JoinHandle<()>);
+pub struct Listener {
+    task: tokio::task::JoinHandle<()>,
+    doing: tokio::sync::watch::Sender<Option<String>>,
+}
+
+impl Listener {
+    /// Says on the canvas what the agent is doing, in a few words. None is nothing.
+    pub fn doing(&self, what: Option<&str>) {
+        self.doing.send_if_modified(|said| {
+            let changed = said.as_deref() != what;
+            if changed {
+                *said = what.map(String::from);
+            }
+            changed
+        });
+    }
+}
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.0.abort();
+        self.task.abort();
     }
 }
 
@@ -59,27 +89,28 @@ pub fn listen(
     subject: Subject,
     agent: String,
     runtime: &tokio::runtime::Runtime,
-) -> (Listener, UnboundedReceiver<Comment>) {
+) -> (Listener, UnboundedReceiver<Signal>) {
     let (tell, told) = unbounded();
+    let (doing, done) = tokio::sync::watch::channel(None);
     let task = runtime.spawn(async move {
         loop {
             let heard = match subject.kind {
-                Kind::Canvas => canvas(&cli, &subject, &agent, &tell).await,
+                Kind::Canvas => canvas(&cli, &subject, &agent, &tell, done.clone()).await,
                 Kind::Artifact => artifact(&cli, &subject, &tell).await,
             };
             if tell.is_closed() {
                 return;
             }
             if let Err(error) = heard {
-                eprintln!("scena: comments are not heard for now: {error:#}");
+                let _ = tell.unbounded_send(Signal::Lost(format!("{error:#}")));
             }
             tokio::time::sleep(AGAIN).await;
         }
     });
-    (Listener(task), told)
+    (Listener { task, doing }, told)
 }
 
-async fn artifact(cli: &Cli, subject: &Subject, tell: &UnboundedSender<Comment>) -> Result<()> {
+async fn artifact(cli: &Cli, subject: &Subject, tell: &UnboundedSender<Signal>) -> Result<()> {
     if subject.place != Place::Local {
         // Hosted reviews have no queue to watch: their comments are read with the review.
         return std::future::pending().await;
@@ -90,15 +121,31 @@ async fn artifact(cli: &Cli, subject: &Subject, tell: &UnboundedSender<Comment>)
     }
     let id = subject.id.to_string();
     let mut watch = Follow::start(cli, &subject.place, &["threads", "watch", &id, "--follow"])?;
+    // Scena says nothing until a comment comes. One that still runs after a moment listens.
+    let mut live = false;
     loop {
-        let event: Event = watch.next().await?;
+        let event: Event = match live {
+            true => watch.next().await?,
+            false => {
+                live = true;
+                let first = tokio::time::timeout(STEADY, watch.next()).await;
+                let _ = tell.unbounded_send(Signal::Live(None));
+                match first {
+                    Ok(event) => event?,
+                    Err(_) => continue,
+                }
+            }
+        };
         let shown: Value = cli
             .json(
                 &subject.place,
                 &["threads", "show", &event.thread, "--json"],
             )
             .await?;
-        let _ = tell.unbounded_send(thread_comment(event.thread, &shown));
+        let _ = tell.unbounded_send(Signal::Comment(Box::new(thread_comment(
+            event.thread,
+            &shown,
+        ))));
     }
 }
 
@@ -106,7 +153,8 @@ async fn canvas(
     cli: &Cli,
     subject: &Subject,
     agent: &str,
-    tell: &UnboundedSender<Comment>,
+    tell: &UnboundedSender<Signal>,
+    mut doing: tokio::sync::watch::Receiver<Option<String>>,
 ) -> Result<()> {
     #[derive(Deserialize)]
     struct Event {
@@ -114,45 +162,66 @@ async fn canvas(
     }
     let (board, session) = (subject.id.to_string(), Uuid::new_v4().to_string());
     // Present on the canvas under the agent's name, which is where comments are sent to.
-    let join = [
-        "canvas",
-        "join",
-        &board,
-        "--session",
-        &session,
-        "--name",
-        agent,
-        "--follow",
-    ];
-    let mut presence = Follow::start(cli, &subject.place, &join)?;
+    let join = ["canvas", "join", &board, "--session", &session];
+    let named = [&join[..], &["--name", agent, "--follow"]].concat();
+    let mut presence = Follow::start(cli, &subject.place, &named)?;
     let _: Value = presence.next().await?;
-    if matches!(subject.place, Place::Shared(_)) {
-        // A shared link reads no queue: that is its owner's. The agent is seen on the canvas
-        // for as long as this lasts, and is asked from the conversation.
-        loop {
-            let _: Value = presence.next().await?;
-        }
-    }
-    let args = [
-        "canvas",
-        "requests",
-        "watch",
-        &board,
-        "--agent-session",
-        &session,
-        "--follow",
-    ];
-    let mut watch = Follow::start(cli, &subject.place, &args)?;
-    loop {
-        let event: Event = watch.next().await?;
-        let shown: Value = cli
-            .json(
+    let _ = tell.unbounded_send(Signal::Live(Some(session.clone())));
+    // A shared link reads no queue: that is its owner's. The agent is seen on the canvas and
+    // is asked from the conversation.
+    let mut watch = match subject.place {
+        Place::Shared(_) => None,
+        _ => {
+            let args = ["canvas", "requests", "watch", &board];
+            let queue = ["--agent-session", &session, "--follow"];
+            Some(Follow::start(
+                cli,
                 &subject.place,
-                &["canvas", "requests", "show", &event.request],
-            )
-            .await?;
-        let read = cli.read_board(subject).await.unwrap_or_default();
-        let _ = tell.unbounded_send(request_comment(event.request, subject, &shown, &read));
+                &[&args[..], &queue].concat(),
+            )?)
+        }
+    };
+    // What the agent does shows beside its name. Scena forgets it after 45 seconds, so it is
+    // said again while it lasts.
+    let mut again = tokio::time::interval(SAID_AGAIN);
+    doing.mark_changed();
+    loop {
+        tokio::select! {
+            event = async {
+                match &mut watch {
+                    Some(watch) => watch.next::<Event>().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                let request = event?.request;
+                let shown: Value = cli
+                    .json(&subject.place, &["canvas", "requests", "show", &request])
+                    .await?;
+                let read = cli.read_board(subject).await.unwrap_or_default();
+                let comment = request_comment(request, subject, &shown, &read);
+                let _ = tell.unbounded_send(Signal::Comment(Box::new(comment)));
+            }
+            // It writes nothing more: when it ends, the agent is no longer seen.
+            ended = presence.next::<Value>() => {
+                ended?;
+            }
+            changed = doing.changed() => {
+                if changed.is_err() {
+                    return Ok(());
+                }
+                let what = doing.borrow_and_update().clone().unwrap_or_default();
+                let said = [&join[..], &["--activity", &what]].concat();
+                let _ = cli.quiet(&subject.place, &said).await;
+                again.reset();
+            }
+            _ = again.tick() => {
+                let lasting = doing.borrow().clone();
+                if let Some(what) = lasting {
+                    let said = [&join[..], &["--activity", &what]].concat();
+                    let _ = cli.quiet(&subject.place, &said).await;
+                }
+            }
+        }
     }
 }
 
