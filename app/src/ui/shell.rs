@@ -351,6 +351,23 @@ impl Shell {
             SidebarEvent::Home => this.home(window, cx),
             SidebarEvent::Hide => this.toggle_sidebar(cx),
             SidebarEvent::Zen => this.toggle_zen(window, cx),
+            SidebarEvent::SignIn(origin) => {
+                this.shut(origin.clone(), cx);
+                this.sign_in_here(window, cx);
+            }
+            SidebarEvent::SignOut(origin) => this.sign_out(origin.clone(), window, cx),
+        })
+        .detach();
+        // An instance that is listed and asks who this is shows its sign-in at once, where
+        // its front page would be. Something else that is open stays.
+        cx.observe(&library, |this, library, cx| {
+            let State::SignIn(origin) = library.read(cx).state.clone() else {
+                return;
+            };
+            let idle = (this.middle.as_ref()).is_none_or(|middle| middle.stage == Stage::Home);
+            if idle {
+                this.shut(origin, cx);
+            }
         })
         .detach();
         cx.subscribe_in(&preferences, window, |this, _, connected, window, cx| {
@@ -537,6 +554,62 @@ impl Shell {
         }
     }
 
+    /// Puts the sign-in of an instance where its front page would be.
+    fn shut(&mut self, origin: Url, cx: &mut Context<Self>) {
+        if self.door.as_ref().is_some_and(|door| door.origin == origin) {
+            return;
+        }
+        self.sidebar.update(cx, |sidebar, _| sidebar.open = None);
+        self.pages.retain(|loaded| loaded.stage != Stage::Home);
+        self.middle = Some(Middle {
+            stage: Stage::Home,
+            source: None,
+            // Nothing to wait for: the door shows in place of the page.
+            problem: Some(String::new()),
+            _opening: None,
+        });
+        self.door = Some(Door {
+            stage: Stage::Home,
+            origin,
+            signing_in: false,
+            here: false,
+            why: None,
+            _stop: None,
+        });
+        cx.notify();
+    }
+
+    /// Signs out of an instance everywhere in this app: Scena's command line revokes its
+    /// credential, which the agent used, and the pages forget their session.
+    fn sign_out(&mut self, origin: Url, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(cli) = self.library.read(cx).cli.clone() else {
+            return;
+        };
+        let place = Place::Host(origin.clone());
+        // Its pages go first: they would keep showing what the person may no longer see.
+        self.pages.retain(|loaded| match &loaded.stage {
+            Stage::Subject(subject) => subject.place != place,
+            Stage::Home | Stage::Link(_) | Stage::SignIn(_) => false,
+        });
+        if let Some(host) = origin.host_str()
+            && let Err(error) = crate::page::forget(host)
+        {
+            eprintln!("scena: {error:#}");
+        }
+        cx.spawn_in(window, async move |this, cx| {
+            let asked = origin.clone();
+            let done = work(async move { cli.sign_out(&asked).await }).await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                if let Err(error) = done {
+                    this.say(format!("Sign-out did not finish: {error:#}"), None, cx);
+                }
+                this.library.update(cx, |library, cx| library.refresh(cx));
+                this.shut(origin, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Signs in to the instance of what is open, on its own page shown here. Scena's command
     /// line begins the sign-in and waits for it, so one sign-in serves the page and the agent:
     /// the provider remembers the person when the page asks next.
@@ -632,7 +705,11 @@ impl Shell {
                     settings.place = Place::Host(origin.clone());
                     cx.notify();
                 });
-                self.library.update(cx, |library, cx| library.refresh(cx));
+                // Not "sign in" any more, before the lists are read again.
+                self.library.update(cx, |library, cx| {
+                    library.state = State::Loading;
+                    library.refresh(cx);
+                });
                 self.reload(window, cx);
             }
             Err(error) => {
@@ -949,6 +1026,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.cover();
+        self.door = None;
         let opening = cx.spawn_in(window, async move |this, cx| {
             let url = work(url).await;
             let _ = this.update_in(cx, |this, window, cx| {

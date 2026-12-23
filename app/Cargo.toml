@@ -43,8 +43,8 @@ uuid = { version = "1", features = ["v4", "serde"] }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["block2", "NSAppearance", "NSBitmapImageRep", "NSButton", "NSControl", "NSImage", "NSImageRep", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSView", "NSWindow", "NSWorkspace"] }
-objc2-foundation = { version = "0.3", features = ["block2", "NSArray", "NSData", "NSDictionary", "NSError", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSURLResponse", "NSUserDefaults", "NSValue"] }
-objc2-web-kit = { version = "0.3", features = ["block2", "objc2-app-kit", "WKContentWorld", "WKDownload", "WKDownloadDelegate", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKScriptMessage", "WKScriptMessageHandler", "WKSnapshotConfiguration", "WKUIDelegate", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWindowFeatures"] }
+objc2-foundation = { version = "0.3", features = ["block2", "NSArray", "NSData", "NSDictionary", "NSError", "NSHTTPCookie", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSURLResponse", "NSUserDefaults", "NSValue"] }
+objc2-web-kit = { version = "0.3", features = ["block2", "objc2-app-kit", "WKContentWorld", "WKDownload", "WKDownloadDelegate", "WKFrameInfo", "WKHTTPCookieStore", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKNavigationResponse", "WKOpenPanelParameters", "WKPreferences", "WKScriptMessage", "WKScriptMessageHandler", "WKSnapshotConfiguration", "WKUIDelegate", "WKUserContentController", "WKUserScript", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKWindowFeatures"] }
 
 [dev-dependencies]
 gpui = { version = "=0.3.0", features = ["test-support"] }

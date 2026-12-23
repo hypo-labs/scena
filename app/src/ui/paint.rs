@@ -312,7 +312,20 @@ fn paint_the_window() {
             shell.stage_door(url::Url::parse("https://reviews.example.org/").unwrap());
             cx.notify();
         });
+        step("2-account", &|shell, _, cx| {
+            shell.library.update(cx, |library, cx| {
+                let origin = url::Url::parse("https://reviews.example.org/").unwrap();
+                library.place = crate::scena::Place::Host(origin);
+                library.who = Some("Ada Lovelace".into());
+                cx.notify();
+            });
+        });
         step("3-everything-waits", &|shell, _, cx| {
+            shell.library.update(cx, |library, cx| {
+                library.place = crate::scena::Place::Local;
+                library.who = None;
+                cx.notify();
+            });
             shell.chat.update(cx, |chat, _| chat.who_open = false);
             shell.chat.update(cx, |chat, _| chat.echoes_open = false);
             shell.talks.update(cx, |talks, _| {

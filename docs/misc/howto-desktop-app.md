@@ -116,6 +116,8 @@ When a change to Scena fails one of them, change the app in the same pull reques
 
 The plain address of a canvas or an artifact on an instance, such as `reviews.example.org/boards/<id>`, opens as that instance's own. When `scena auth status` names nobody, the app shows a sign-in in place of the page. **Sign in** runs `scena auth login --no-browser`, reads the address it prints and shows that page in the web view, where links may lead to the provider's sites. The command receives the code on its loopback address and ends. The instance is then listed and the page opens. The page asks for its own session once, and the provider already knows the person. **Use my browser** runs `scena auth login` in the default browser, for a provider that refuses to sign people in inside another app. The agent then works, and the page in the app still asks.
 
+The sign-in also stands where the front page would be as soon as a listed instance names nobody. Once signed in, the sidebar shows the account under the instance, read from `scena auth status` with each listing. **Sign out** there runs `scena auth logout` and deletes the cookies that host set in the web view, which all pages of the app share. The provider's own cookies stay.
+
 A link printed by `scena canvas share --tailnet` is a place of its own, `Place::Shared`. The app passes it to the command in `SCENA_BOARD_LINK` and never in an argument. The agent joins that canvas under its name and draws with the link's role. It cannot place files there or read the owner's queue.
 
 ## Type and motion
