@@ -921,7 +921,7 @@ test('queues a standalone hosted comment for the remote CLI after explicit opt-i
     const { review_id: review } = await published.json()
     await page.goto(origin + '/reviews/' + review)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.locator('[data-tour="pick"]').click()
     await page.frameLocator('iframe').locator('#cutover').click()
     const delivery = page.getByRole('checkbox', { name: 'Send to agent' })
     await expect(delivery).not.toBeChecked()
