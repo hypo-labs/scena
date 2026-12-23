@@ -775,6 +775,13 @@ impl Shell {
     }
 
     fn follow(&mut self, url: Url, window: &mut Window, cx: &mut Context<Self>) {
+        // A canvas shared with its key is one Scena's command line reaches too, so the agent
+        // joins it like any other. Other links are pages to look at.
+        if let Some(subject) = subject_of(&url).filter(|s| matches!(s.place, Place::Shared(_))) {
+            self.open(subject.clone(), window, cx);
+            self.talks.update(cx, |talks, cx| talks.about(&subject, cx));
+            return;
+        }
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar.open = None;
             cx.notify();
@@ -789,7 +796,7 @@ impl Shell {
         });
         self.load(stage, &url, window, cx);
         self.look_outside(cx);
-        // The command line has no key to a shared link, so its comments are not listened to.
+        // The command line has no key to this link, so its comments are not listened to.
         self.talks.update(cx, |talks, cx| talks.begin(None, cx));
         cx.notify();
     }

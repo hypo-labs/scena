@@ -16,8 +16,8 @@ use uuid::Uuid;
 
 use super::{Item, Kind, Place, Subject};
 
-/// The first Scena with `home` and `new`.
-const LEAST: (u64, u64) = (0, 16);
+/// The first Scena with `--local`, `canvas` and a saved destination.
+const LEAST: (u64, u64) = (0, 17);
 const PATIENCE: Duration = Duration::from_secs(30);
 /// Signing in waits for a person in a browser.
 const SIGN_IN: Duration = Duration::from_secs(10 * 60);
@@ -99,7 +99,7 @@ impl Cli {
     pub fn nowhere() -> Self {
         Self {
             program: "/nonexistent/scena".into(),
-            version: "0.16.1".into(),
+            version: "0.17.0".into(),
         }
     }
 
@@ -123,15 +123,20 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
     }
 
     fn asked(&self, mut command: Command, place: &Place, args: &[&str]) -> Command {
-        if let Place::Host(origin) = place {
-            command
+        command
+            .env_remove("SCENA_REMOTE")
+            .env_remove("SCENA_BOARD_LINK");
+        // Always said: a destination saved for the terminal is not what the app asks.
+        match place {
+            Place::Local => command.arg("--local"),
+            Place::Host(origin) => command
                 .arg("--remote")
-                .arg(origin.as_str().trim_end_matches('/'));
-        }
+                .arg(origin.as_str().trim_end_matches('/')),
+            // The link is the key, and Scena reads it from the environment only.
+            Place::Shared(link) => command.env("SCENA_BOARD_LINK", link.as_str()),
+        };
         command
             .args(args)
-            .env_remove("SCENA_REMOTE")
-            .env_remove("SCENA_BOARD_LINK")
             .env_remove("SCENA_BOARD_SESSION")
             .env("SCENA_NO_BROWSER", "1")
             .current_dir("/")
@@ -171,15 +176,17 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
                 // is the one its own Home reads.
                 let home = self.home().await?;
                 let reviews = home.join("api/reviews")?;
-                tokio::try_join!(self.json::<Vec<Board>>(place, &["board", "list"]), async {
+                tokio::try_join!(self.json::<Vec<Board>>(place, &["canvas", "list"]), async {
                     let answer = reqwest::get(reviews).await?.error_for_status()?;
                     Ok(answer.json::<Vec<Review>>().await?)
                 })?
             }
             Place::Host(_) => tokio::try_join!(
-                self.json::<Vec<Board>>(place, &["board", "list"]),
-                self.json::<Vec<Review>>(place, &["list", "--json"]),
+                self.json::<Vec<Board>>(place, &["canvas", "list"]),
+                self.json::<Vec<Review>>(place, &["review", "list", "--json"]),
             )?,
+            // A shared link opens one canvas and nothing else.
+            Place::Shared(_) => (self.json(place, &["canvas", "list"]).await?, vec![]),
         };
         let subject = |kind, id| Subject {
             place: place.clone(),
@@ -260,18 +267,15 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
     }
 
     async fn launch_home(&self) -> Result<Home> {
-        self.json(
-            &Place::Local,
-            &["home", "--local", "--no-browser", "--json"],
-        )
-        .await
+        self.json(&Place::Local, &["home", "--no-browser", "--json"])
+            .await
     }
 
     /// What to load for the front page of an instance.
     pub async fn open_home(&self, place: &Place) -> Result<Url> {
         match place {
             Place::Local => Ok(self.launch_home().await?.launcher_url),
-            Place::Host(origin) => Ok(origin.clone()),
+            Place::Host(origin) | Place::Shared(origin) => Ok(origin.clone()),
         }
     }
 
@@ -291,8 +295,15 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
                     source: None,
                 });
             }
+            (Place::Shared(link), _) => {
+                return Ok(Opened {
+                    subject: subject.clone(),
+                    url: link.clone(),
+                    source: None,
+                });
+            }
             (place, Kind::Canvas) => {
-                self.json(place, &["board", "open", &id, "--no-browser"])
+                self.json(place, &["canvas", "open", &id, "--no-browser"])
                     .await?
             }
             (place, Kind::Artifact) => {
@@ -327,7 +338,9 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
     }
 
     pub async fn new_canvas(&self, place: &Place, title: &str) -> Result<Subject> {
-        let made: Launchless = self.json(place, &["board", "create", "--", title]).await?;
+        let made: Launchless = self
+            .json(place, &["canvas", "new", "--agent", "--", title])
+            .await?;
         Ok(Subject {
             place: place.clone(),
             kind: Kind::Canvas,
@@ -336,7 +349,7 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
     }
 
     pub async fn read_board(&self, subject: &Subject) -> Result<Value> {
-        self.json(&subject.place, &["board", "read", &subject.id.to_string()])
+        self.json(&subject.place, &["canvas", "show", &subject.id.to_string()])
             .await
     }
 
@@ -348,23 +361,70 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
         std::io::Write::flush(&mut file)?;
         let path = file.path().to_str().context("no temporary folder")?;
         let id = canvas.id.to_string();
-        self.json(&canvas.place, &["board", "apply", &id, path])
+        self.json(&canvas.place, &["canvas", "apply", &id, path])
             .await
     }
 
-    pub async fn signed_in(&self, origin: &Url) -> bool {
+    /// Who this profile is on an instance, or nobody. Scena answers both without failing.
+    pub async fn who(&self, origin: &Url) -> Result<Option<String>> {
         let place = Place::Host(origin.clone());
-        self.run(&place, &["auth", "status"], PATIENCE)
-            .await
-            .is_ok()
+        let said = self.run(&place, &["auth", "status"], PATIENCE).await?;
+        Ok(signed_in_as(&String::from_utf8_lossy(&said)))
     }
 
-    /// Signs in through the person's browser and waits for them.
+    /// Signs in through the person's browser and waits for them. Scena opens the browser:
+    /// the password, and the code that comes back, never pass through the app.
     pub async fn sign_in(&self, origin: &Url) -> Result<()> {
-        self.run(&Place::Host(origin.clone()), &["auth", "login"], SIGN_IN)
+        let mut command = self.command(&Place::Host(origin.clone()), &["auth", "login"]);
+        command.env_remove("SCENA_NO_BROWSER");
+        let output = tokio::time::timeout(SIGN_IN, command.output())
             .await
-            .map(drop)
+            .context("nobody signed in")?
+            .context("Scena could not be started")?;
+        ensure!(
+            output.status.success(),
+            "{}",
+            plain_error(&String::from_utf8_lossy(&output.stderr))
+        );
+        Ok(())
     }
+
+    /// Revokes this profile's credential on an instance and forgets it.
+    pub async fn sign_out(&self, origin: &Url) -> Result<()> {
+        self.quiet(&Place::Host(origin.clone()), &["auth", "logout"])
+            .await
+    }
+
+    /// The instance saved for the terminal with `scena default set --remote`, if any.
+    pub async fn saved(&self) -> Result<Option<Url>> {
+        #[derive(Deserialize)]
+        struct Saved {
+            remote: Option<Url>,
+        }
+        // Asked without `--local`: that would be an answer, not a question.
+        let mut asked = Command::new(&self.program);
+        asked
+            .args(["default", "show", "--json"])
+            .env_remove("SCENA_REMOTE")
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let output = tokio::time::timeout(PATIENCE, asked.output())
+            .await
+            .context("Scena took too long to answer")??;
+        let saved: Saved = serde_json::from_slice(&output.stdout)
+            .context("Scena answered something this app cannot read")?;
+        Ok(saved.remote.filter(|url| url.scheme() == "https"))
+    }
+}
+
+/// The name in what `scena auth status` prints: `Signed in to <origin> as <name>`.
+fn signed_in_as(said: &str) -> Option<String> {
+    let first = said.lines().next()?.trim();
+    let (_, name) = first.strip_prefix("Signed in to ")?.split_once(" as ")?;
+    Some(name.trim().to_string())
 }
 
 #[derive(Deserialize)]
@@ -460,7 +520,9 @@ mod tests {
             version: String::new(),
         };
         let args = ["-c", "echo $$; exec sleep 60"];
-        let mut child = cli.watching(&Place::Local, &args).spawn().unwrap();
+        // A place that adds no words of its own to the command.
+        let place = Place::Shared(Url::parse("http://100.64.0.2:4100/").unwrap());
+        let mut child = cli.watching(&place, &args).spawn().unwrap();
         let pipe = child.stdin.take().unwrap();
         let out = child.stdout.take().unwrap();
         let pid = BufReader::new(out)
@@ -493,8 +555,44 @@ mod tests {
 
     #[test]
     fn old_versions_are_refused() {
-        assert!(new_enough("0.16.1") && new_enough("1.0.0-alpha.1") && new_enough("0.20.0"));
-        assert!(!new_enough("0.13.0") && !new_enough("unknown"));
+        assert!(new_enough("0.17.0") && new_enough("1.0.0-alpha.1") && new_enough("0.20.0"));
+        assert!(!new_enough("0.16.1") && !new_enough("unknown"));
+    }
+
+    fn asked(place: &Place) -> (Vec<String>, Option<String>) {
+        let cli = Cli::nowhere();
+        let command = cli.command(place, &["canvas", "list"]);
+        let command = command.as_std();
+        let args = command.get_args().map(|arg| arg.to_string_lossy().into());
+        let link = command
+            .get_envs()
+            .find(|(name, _)| *name == "SCENA_BOARD_LINK")
+            .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into()));
+        (args.collect(), link)
+    }
+
+    #[test]
+    fn every_command_says_where_it_goes() {
+        // A destination saved for the terminal would answer in place of this Mac otherwise.
+        assert_eq!(asked(&Place::Local).0, ["--local", "canvas", "list"]);
+        let host = Place::Host(Url::parse("https://reviews.example.org/").unwrap());
+        let said = ["--remote", "https://reviews.example.org", "canvas", "list"];
+        assert_eq!(asked(&host), (said.map(String::from).to_vec(), None));
+        let link = "http://100.64.0.2:4100/boards/7e6e46d2-be67-4232-a8f0-dfa237710e11#k";
+        let shared = Place::Shared(Url::parse(link).unwrap());
+        let (args, key) = asked(&shared);
+        assert_eq!(
+            (args, key.as_deref()),
+            (vec!["canvas".into(), "list".into()], Some(link))
+        );
+    }
+
+    #[test]
+    fn who_is_signed_in_is_read_from_what_scena_prints() {
+        let said = "Signed in to https://r.example.org as Ada Lovelace\nUser 1\nCredential 2\n";
+        assert_eq!(signed_in_as(said).as_deref(), Some("Ada Lovelace"));
+        assert_eq!(signed_in_as("Signed out of https://r.example.org\n"), None);
+        assert_eq!(signed_in_as(""), None);
     }
 
     #[test]

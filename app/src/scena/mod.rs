@@ -29,13 +29,16 @@ pub enum Place {
     Local,
     /// A hosted instance, by its origin.
     Host(Url),
+    /// One canvas of someone else's Mac, by the private link they shared. The link is the
+    /// key: whoever holds it has the role it was shared with.
+    Shared(Url),
 }
 
 impl Place {
     pub fn name(&self) -> String {
         match self {
             Self::Local => "This Mac".into(),
-            Self::Host(origin) => {
+            Self::Host(origin) | Self::Shared(origin) => {
                 let host = origin.host_str().unwrap_or_default();
                 match origin.port() {
                     Some(port) => format!("{host}:{port}"),
@@ -109,7 +112,8 @@ pub fn address(text: &str) -> anyhow::Result<Address> {
     Ok(Address::Link(url))
 }
 
-/// What a link shows, when its path says so: `…/boards/<id>` or `…/reviews/<id>`.
+/// What a link shows, when its path says so: `…/boards/<id>` or `…/reviews/<id>`. A canvas
+/// link with a key, as `scena canvas share --tailnet` prints, is its own place.
 pub fn subject_of(url: &Url) -> Option<Subject> {
     let mut parts = url.path_segments()?.rev().filter(|p| !p.is_empty());
     let id = Uuid::parse_str(parts.next()?).ok()?;
@@ -118,12 +122,24 @@ pub fn subject_of(url: &Url) -> Option<Subject> {
         "reviews" => Kind::Artifact,
         _ => return None,
     };
-    let origin = Url::parse(&url.origin().ascii_serialization()).ok()?;
-    Some(Subject {
-        place: Place::Host(origin),
-        kind,
-        id,
-    })
+    let place = if kind == Kind::Canvas && has_key(url) {
+        Place::Shared(url.clone())
+    } else {
+        Place::Host(Url::parse(&url.origin().ascii_serialization()).ok()?)
+    };
+    Some(Subject { place, kind, id })
+}
+
+/// Whether a link carries the key of a shared canvas: plain http to a port, with 64
+/// lowercase hex digits after the `#`. Scena checks the rest, and that the host is private.
+fn has_key(url: &Url) -> bool {
+    let hex = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+    url.scheme() == "http"
+        && url.port().is_some()
+        && url.query().is_none()
+        && url
+            .fragment()
+            .is_some_and(|key| key.len() == 64 && key.bytes().all(hex))
 }
 
 #[cfg(test)]
@@ -155,13 +171,22 @@ mod tests {
     #[test]
     fn a_link_names_its_subject() {
         let id = "7e6e46d2-be67-4232-a8f0-dfa237710e11";
-        let url = Url::parse(&format!("http://100.64.0.2:4100/boards/{id}#secret")).unwrap();
+        let url = Url::parse(&format!("https://reviews.example.org/boards/{id}")).unwrap();
         let subject = subject_of(&url).unwrap();
         assert_eq!(
             (subject.kind, subject.id.to_string().as_str()),
             (Kind::Canvas, id)
         );
+        assert_eq!(subject.place.name(), "reviews.example.org");
+        assert!(matches!(subject.place, Place::Host(_)));
+        // With its key, a canvas shared from another Mac is asked through the link itself.
+        let key = "0123456789abcdef".repeat(4);
+        let url = Url::parse(&format!("http://100.64.0.2:4100/boards/{id}#{key}")).unwrap();
+        let subject = subject_of(&url).unwrap();
+        assert_eq!(subject.place, Place::Shared(url));
         assert_eq!(subject.place.name(), "100.64.0.2:4100");
+        let short = Url::parse(&format!("http://100.64.0.2:4100/boards/{id}#secret")).unwrap();
+        assert!(matches!(subject_of(&short).unwrap().place, Place::Host(_)));
         assert_eq!(
             subject_of(&Url::parse("https://example.org/docs/").unwrap()),
             None

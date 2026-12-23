@@ -361,9 +361,14 @@ fn paint_the_window() {
                         url,
                     }];
                 });
-                shell
-                    .preferences
-                    .update(cx, |preferences, _| preferences.tab = tab);
+                shell.preferences.update(cx, |preferences, _| {
+                    preferences.tab = tab;
+                    preferences.stage_connections(
+                        url::Url::parse("https://reviews.example.org/").unwrap(),
+                        "Ada Lovelace",
+                        url::Url::parse("https://team.example.org/").unwrap(),
+                    );
+                });
                 shell.sidebar.update(cx, |sidebar, cx| {
                     sidebar.preferring = true;
                     cx.notify();

@@ -231,7 +231,7 @@ impl Sidebar {
         let hosts = self.settings.read(cx).hosts.clone();
         let mark = match place {
             Place::Local => IconName::Monitor,
-            Place::Host(_) => IconName::Server,
+            Place::Host(_) | Place::Shared(_) => IconName::Server,
         };
         let home = icon_button(
             "home",

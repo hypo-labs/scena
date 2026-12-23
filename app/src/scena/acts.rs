@@ -674,7 +674,7 @@ impl Acts {
         );
         let canvas = self.names.canvas.clone().context(NO_CANVAS)?;
         // The command also lets go of the arrows that were attached to it.
-        let args = ["board", "remove", &canvas.id.to_string(), &id];
+        let args = ["canvas", "remove", &canvas.id.to_string(), &id];
         self.cli.quiet(&canvas.place, &args).await?;
         self.names.own.remove(&id);
         self.names.objects.retain(|_, known| *known != id);
@@ -1110,6 +1110,53 @@ mod tests {
             );
             assert_eq!(frames[0][1], frames[1][1]);
         }
+    }
+
+    /// SCENA_APP_CLI=… SCENA_PROFILE=… SCENA_SHARED_LINK=… cargo test a_shared_canvas -- --ignored
+    ///
+    /// The link is what `scena canvas share <id> --tailnet --role editor` prints on another
+    /// profile. With it alone, the app finds the canvas, the agent is seen on it and draws.
+    #[tokio::test]
+    #[ignore = "needs Scena and a shared canvas"]
+    async fn a_shared_canvas_is_joined_through_its_link() {
+        let link = std::env::var("SCENA_SHARED_LINK").expect("name the shared link");
+        let canvas = crate::scena::subject_of(&url::Url::parse(&link).unwrap()).unwrap();
+        assert!(matches!(canvas.place, Place::Shared(_)));
+        let cli = Cli::find(crate::agent::path()).await.unwrap();
+        let listed = cli.list(&canvas.place).await.unwrap();
+        assert_eq!(listed.len(), 1, "a link opens one canvas");
+        assert_eq!(listed[0].subject, canvas);
+        assert_eq!(cli.open(&canvas).await.unwrap().url.as_str(), link);
+
+        let id = canvas.id.to_string();
+        let join = ["canvas", "join", &id, "--name", "App"];
+        let joined: Value = cli.json(&canvas.place, &join).await.unwrap();
+        let session = joined["session"].as_str().unwrap().to_string();
+
+        let folder = tempfile::tempdir().unwrap();
+        let mut names = Names::default();
+        names.turn_to(&canvas);
+        let mut acts = Acts::new(cli.clone(), folder.path().into(), &[], names);
+        let lines = [
+            r#"{"box":"From a guest","id":"guest"}"#,
+            r#"{"note":"Drawn through the link"}"#,
+        ];
+        let done = acts.take(lines.map(String::from).into()).await;
+        assert!(
+            done.iter().all(|act| !matches!(act, Act::Failed { .. })),
+            "{done:?}"
+        );
+        let board = cli.read_board(&canvas).await.unwrap();
+        let said = board.to_string();
+        assert!(said.contains("From a guest") && said.contains("Drawn through the link"));
+        let present = board["presence"].to_string();
+        assert!(present.contains(&session), "{present}");
+        // What is made on this Mac is not sent to someone else's through a link.
+        std::fs::write(folder.path().join("a.html"), "<p>a</p>").unwrap();
+        let why = why(&mut acts, r#"{"place":"a.html"}"#).await;
+        assert!(why.contains("would publish"), "{why}");
+        let leave = ["canvas", "leave", &id, &session];
+        cli.quiet(&canvas.place, &leave).await.unwrap();
     }
 
     /// SCENA_APP_CLI=… SCENA_PROFILE=… cargo test scena_carries_out -- --ignored
