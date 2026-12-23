@@ -133,6 +133,10 @@ The sign-in also stands where the front page would be as soon as a listed instan
 
 A link printed by `scena canvas share --tailnet` is a place of its own, `Place::Shared`. The app passes it to the command in `SCENA_BOARD_LINK` and never in an argument. The agent joins that canvas under its name and draws with the link's role. It cannot place files there or read the owner's queue.
 
+## Agents
+
+The sidebar lists the person's agents. A click starts a conversation with one on what is open, or brings the one already there in front. **Settings**, then **Agents**, changes them and makes new ones. Those that come with the app are the files in `app/skills/agents/`, one prompt each, compiled in. A prompt names who the agent is, says when its work is done in a way that can be checked, and says what it leaves to the other agents. `agents_are_the_apps_and_the_persons_own` holds each base to that shape. One the person changed is kept in the settings under the same id, and **Restore as it came** drops that copy.
+
 ## The collaborate skill
 
 `app/skills/collaborate/SKILL.md` says how the agent answers echoes as a co-author. It is compiled into the app and added to the agent's instructions only on a turn that answers an echo of a canvas set to **Collaborate**. **Edit the skill** in the echoes sheet copies it to `skills/collaborate/SKILL.md` in the app's folder and opens it; from then on that copy is read at each echo. Delete the copy to return to the shipped one. Write changes to it by the same rules as any document for an agent: steps that end on a criterion that can be checked, and the behavior wanted stated rather than the one to avoid.

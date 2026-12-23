@@ -54,6 +54,59 @@ pub struct Echoing {
     pub talk: Option<u64>,
 }
 
+/// An agent the person works with on a canvas: a name people see there, and what it does,
+/// which is what it is told. Some come with the app, and the person makes their own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Persona {
+    pub id: String,
+    pub name: String,
+    pub does: String,
+    /// The coding agent that answers as it. None is whichever the person usually uses.
+    #[serde(default)]
+    pub engine: Option<String>,
+}
+
+/// The agents that come with the app. Each says what is its own, when its work is done, and
+/// what it leaves to the others.
+const BASES: [(&str, &str, &str); 4] = [
+    (
+        "architecture",
+        "Architecture",
+        include_str!("../skills/agents/architecture.md"),
+    ),
+    (
+        "prototype",
+        "Prototype",
+        include_str!("../skills/agents/prototype.md"),
+    ),
+    (
+        "review",
+        "Review",
+        include_str!("../skills/agents/review.md"),
+    ),
+    (
+        "writing",
+        "Writing",
+        include_str!("../skills/agents/writing.md"),
+    ),
+];
+
+/// The agents that come with the app, as shipped.
+pub fn bases() -> Vec<Persona> {
+    let base = |(id, name, does): &(&str, &str, &str)| Persona {
+        id: id.to_string(),
+        name: name.to_string(),
+        does: does.trim().to_string(),
+        engine: None,
+    };
+    BASES.iter().map(base).collect()
+}
+
+/// Whether an agent is one that comes with the app.
+pub fn is_base(id: &str) -> bool {
+    BASES.iter().any(|(base, ..)| *base == id)
+}
+
 /// The skill the agent follows when it collaborates on a canvas by itself, as shipped.
 const COLLABORATE: &str = include_str!("../skills/collaborate/SKILL.md");
 
@@ -113,6 +166,8 @@ pub struct Settings {
     pub shared: Vec<Shared>,
     /// The canvases whose echoes the agent acts on.
     pub echoes: Vec<Echoing>,
+    /// The person's own agents, and the ones of the app that they changed, by the same id.
+    pub agents: Vec<Persona>,
     /// Canvases of instances the agent may publish files to without asking each time.
     pub publishes: Vec<Subject>,
     /// The agent publishes files to any canvas of an instance without asking, as it would
@@ -142,6 +197,7 @@ impl Default for Settings {
             hosts: vec![],
             shared: vec![],
             echoes: vec![],
+            agents: vec![],
             publishes: vec![],
             publish_freely: false,
             place: Place::Local,
@@ -163,6 +219,35 @@ impl Settings {
             bolder: self.bolder_text,
             contrast: self.more_contrast || system,
         }
+    }
+
+    /// Every agent there is: those of the app, as the person changed them, then their own.
+    pub fn personas(&self) -> Vec<Persona> {
+        let changed = |base: Persona| {
+            let own = self.agents.iter().find(|own| own.id == base.id);
+            own.cloned().unwrap_or(base)
+        };
+        let own = self.agents.iter().filter(|own| !is_base(&own.id));
+        (bases().into_iter().map(changed))
+            .chain(own.cloned())
+            .collect()
+    }
+
+    pub fn persona(&self, id: &str) -> Option<Persona> {
+        self.personas().into_iter().find(|persona| persona.id == id)
+    }
+
+    /// Keeps an agent as it is now: a new one, or one that was changed.
+    pub fn keep_persona(&mut self, persona: Persona) {
+        match self.agents.iter_mut().find(|own| own.id == persona.id) {
+            Some(own) => *own = persona,
+            None => self.agents.push(persona),
+        }
+    }
+
+    /// Deletes one of the person's agents. One of the app's returns to how it shipped.
+    pub fn drop_persona(&mut self, id: &str) {
+        self.agents.retain(|own| own.id != id);
     }
 
     pub fn echoing(&self, canvas: &Subject) -> Option<&Echoing> {
@@ -338,6 +423,47 @@ mod tests {
         assert!(kept.skill && kept.rule == "Also keep it short");
         settings.echo_as(&canvas, "", false, true);
         assert!(settings.echoing(&canvas).is_none());
+    }
+
+    #[test]
+    fn agents_are_the_apps_and_the_persons_own() {
+        let mut settings = Settings::default();
+        let names = |settings: &Settings| -> Vec<String> {
+            let all = settings.personas();
+            all.into_iter().map(|persona| persona.name).collect()
+        };
+        assert_eq!(
+            names(&settings),
+            ["Architecture", "Prototype", "Review", "Writing"]
+        );
+        // Each base says who it is, when its work is done and what it leaves to others.
+        for base in bases() {
+            assert!(base.does.starts_with("You are the **"), "{}", base.id);
+            assert!(base.does.contains(" is done when "), "{}", base.id);
+            assert!(!base.does.contains("\n\n\n") && base.does.len() < 700);
+        }
+        // One of the app's that the person changed keeps its place. Their own come after.
+        let mut review = settings.persona("review").unwrap();
+        review.name = "Critic".into();
+        settings.keep_persona(review);
+        settings.keep_persona(Persona {
+            id: "x1".into(),
+            name: "Data".into(),
+            does: "Draw the tables.".into(),
+            engine: Some("codex".into()),
+        });
+        assert_eq!(
+            names(&settings),
+            ["Architecture", "Prototype", "Critic", "Writing", "Data"]
+        );
+        // Dropped, the app's is as it shipped and the person's own is gone.
+        settings.drop_persona("review");
+        settings.drop_persona("x1");
+        assert_eq!(
+            names(&settings),
+            ["Architecture", "Prototype", "Review", "Writing"]
+        );
+        assert!(is_base("review") && !is_base("x1"));
     }
 
     #[test]

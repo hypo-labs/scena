@@ -34,6 +34,10 @@ pub enum SidebarEvent {
     Home,
     Hide,
     Zen,
+    /// Talk to one of the person's agents about what is open.
+    Agent(String),
+    /// Change one of the person's agents, or make a new one.
+    EditAgent(Option<String>),
     /// Sign in to the instance that is listed, here in the app.
     SignIn(url::Url),
     /// Sign out of it: the agent's credential and the pages' session.
@@ -273,6 +277,68 @@ impl Sidebar {
             .into_any_element()
     }
 
+    /// The person's agents: who they work with on what is open. A click starts a
+    /// conversation with one, or brings the one already there in front. Each shows whether
+    /// it is present on the canvas and whether it is at work.
+    fn agents(&self, m: Margin, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let talks = self.talks.read(cx);
+        let front = talks.part(talks.front).and_then(|part| part.agent.clone());
+        let mut rows: Vec<AnyElement> = (self.settings.read(cx).personas().into_iter())
+            .enumerate()
+            .map(|(at, persona)| {
+                let there = talks.talk_as(&persona.id);
+                let at_work = there.is_some_and(|id| talks.is_at_work(id));
+                let present = there.is_some_and(|id| talks.is_seated(id));
+                let chosen = front.as_deref() == Some(persona.id.as_str());
+                let (id, edit) = (persona.id.clone(), persona.id.clone());
+                let mark = div()
+                    .size(px(7.))
+                    .flex_none()
+                    .rounded_full()
+                    .when(at_work, |dot| dot.border_2().border_color(m.rust))
+                    .when(present && !at_work, |dot| dot.bg(m.alive()));
+                row(("agent", at), chosen, m)
+                    .group("agent")
+                    .child(icon(
+                        IconName::Bot,
+                        15.,
+                        if chosen { m.rust } else { m.muted },
+                    ))
+                    .child(div().flex_1().min_w_0().truncate().child(persona.name))
+                    .child(mark)
+                    .child(
+                        div()
+                            .invisible()
+                            .group_hover("agent", |edit| edit.visible())
+                            .child(
+                                Button::new(("edit-agent", at))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(icon(IconName::PencilLine, 13., m.muted))
+                                    .tooltip("Change this agent")
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        cx.stop_propagation();
+                                        cx.emit(SidebarEvent::EditAgent(Some(edit.clone())));
+                                    })),
+                            ),
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        cx.emit(SidebarEvent::Agent(id.clone()));
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        rows.push(
+            row("new-agent", false, m)
+                .text_color(m.muted)
+                .child(icon(IconName::SquarePen, 15., m.muted))
+                .child("New agent")
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::EditAgent(None))))
+                .into_any_element(),
+        );
+        rows
+    }
+
     /// Which Scena the lists are of. One alone needs no choosing.
     fn place(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
         let place = self.library.read(cx).place.clone();
@@ -446,6 +512,7 @@ impl Render for Sidebar {
                 std::cmp::Reverse(t.used),
             )
         });
+        let agents = self.agents(m, cx);
         let (away, talks): (Vec<_>, Vec<_>) = talks.into_iter().partition(|t| t.archived);
         let shared = self.settings.read(cx).shared.clone();
 
@@ -590,6 +657,8 @@ impl Render for Sidebar {
                         .flex()
                         .flex_col()
                         .overflow_y_scrollbar()
+                        .child(Self::head("Agents", m).mt(px(4.)))
+                        .children(agents)
                         .child(place)
                         .children(trouble)
                         .when(ready, |lists| {

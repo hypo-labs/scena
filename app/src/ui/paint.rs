@@ -387,13 +387,13 @@ fn paint_the_window() {
                 talks.stage("Try a darker palette", conversation(), None, cx);
             });
         });
-        step("2-role", &|shell, window, cx| {
+        step("2-agent", &|shell, _, cx| {
+            let agent = shell.settings.read(cx).persona("architecture").unwrap();
             shell
-                .chat
-                .update(cx, |chat, cx| chat.stage_part(window, cx));
+                .talks
+                .update(cx, |talks, cx| talks.become_agent(Some(&agent), cx));
         });
         step("2-door", &|shell, _, cx| {
-            shell.chat.update(cx, |chat, _| chat.part_open = false);
             shell.stage_door(url::Url::parse("https://reviews.example.org/").unwrap());
             cx.notify();
         });
@@ -484,13 +484,19 @@ fn paint_the_window() {
             });
         });
         for (name, tab) in [
-            ("5-agent", Tab::Agent),
+            ("5-agents", Tab::Agents),
+            ("5-defaults", Tab::Agent),
             ("6-connections", Tab::Connections),
             ("7-general", Tab::General),
             ("7-keys", Tab::Keys),
             ("7-about", Tab::About),
         ] {
-            step(name, &|shell, _, cx| {
+            step(name, &|shell, window, cx| {
+                if tab == Tab::Agents {
+                    shell.preferences.update(cx, |preferences, cx| {
+                        preferences.edit_agent(Some("prototype".into()), window, cx);
+                    });
+                }
                 shell.settings.update(cx, |settings, _| {
                     settings.hosts = vec![url::Url::parse("https://reviews.example.org/").unwrap()];
                     let url = url::Url::parse("http://100.64.0.2:4100/boards/x").unwrap();
