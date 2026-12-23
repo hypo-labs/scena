@@ -968,7 +968,9 @@ async fn remove_automatic_members(
     Ok(status)
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Membership {
+    #[serde(deserialize_with = "Option::deserialize")]
     role: Option<String>,
     expected: Option<db::MembershipSnapshot>,
 }

@@ -546,6 +546,10 @@ async fn stale_edits_cannot_overwrite_or_restore_memberships() {
     let manual = json!({"role":"member","source":"manual","source_domain":null});
     let make_manual = json!({"role":"member","expected":automatic});
     let promote = json!({"role":"admin","expected":manual});
+    // Only an explicit null role removes a member.
+    assert_eq!(edit(json!({"expected":automatic})).await, 422);
+    assert_eq!(edit(json!({"roles":"admin"})).await, 422);
+    assert_eq!(edit(json!({"role":null,"expect":automatic})).await, 422);
     let mut old_domain = automatic.clone();
     old_domain["source_domain"] = json!("old.example.org");
     assert_eq!(edit(json!({"role":null,"expected":old_domain})).await, 409);
