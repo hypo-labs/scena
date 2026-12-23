@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, BellOff, Bot, CheckCheck, Settings2, X } from 'lucide-react'
+import { ArrowLeft, Bell, Bot, CheckCheck, Settings2, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { formatTime } from '../catalog/artifact-item'
@@ -15,10 +15,9 @@ export function ReviewMuteButton({ notifications, review }: { notifications: Not
   if (!notifications.feed) return null
   const muted = notifications.feed.muted.includes(review)
   const label = muted ? 'Unmute this review' : 'Mute this review'
-  const Glyph = muted ? BellOff : Bell
   return <ReviewButton aria-label={label} title={label} aria-pressed={muted} disabled={notifications.pending}
-    className={iconClass} onClick={() => void notifications.send({ action: 'mute', review, muted: !muted })}>
-    <Glyph {...iconProps} />
+    className="shrink-0 px-2 text-xs text-muted" onClick={() => void notifications.send({ action: 'mute', review, muted: !muted })}>
+    {muted ? 'Unmute' : 'Mute'}
   </ReviewButton>
 }
 
@@ -42,6 +41,7 @@ export function NotificationCenter({ notifications, review, onThread, container 
   const banners = groupNotifications(feed?.items.filter(item => toastIds.includes(item.id)) ?? []).slice(0, 3)
 
   function positionPanel() {
+    if (container) return
     const bounds = trigger.current?.getBoundingClientRect()
     if (!bounds) return
     setPosition({ top: Math.min(bounds.bottom + 7, Math.max(8, innerHeight - 300)), right: Math.max(8, window.innerWidth - bounds.right) })
@@ -107,7 +107,7 @@ export function NotificationCenter({ notifications, review, onThread, container 
       {count > 0 && <span aria-hidden="true" className="notification-count">{count}</span>}
     </ReviewButton>
     {expanded && createPortal(<aside id={id} ref={panel} data-ui data-review-occluder role="dialog" aria-labelledby={id + '-heading'}
-      className="notification-center" style={{ ...position, maxHeight: `calc(100dvh - ${position.top + 8}px - env(safe-area-inset-bottom))` }}>
+      className="notification-center" style={container ? undefined : { ...position, maxHeight: `calc(100dvh - ${position.top + 8}px - env(safe-area-inset-bottom))` }}>
       <header className="notification-header">
         {view === 'settings' && <ReviewButton className={iconClass} aria-label="Back to notifications" onClick={() => setView('feed')}>
           <ArrowLeft {...iconProps} />
