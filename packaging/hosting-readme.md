@@ -16,6 +16,7 @@ The `SCENA_IMAGE` file records the full image reference for this release.
 - [Artifact storage](docs/misc/howto-artifact-storage.md) covers database, filesystem, and S3 bytes.
 
 [Check network access and rehearse recovery](docs/misc/howto-harden.md) before an upgrade.
+For an existing v0.16.1 host, follow the [organization membership upgrade procedure](docs/misc/howto-harden.md#upgrade-to-organization-membership).
 
 ## Install
 

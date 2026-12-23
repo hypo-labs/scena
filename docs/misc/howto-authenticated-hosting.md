@@ -178,26 +178,113 @@ Withdraw it to stop new public responses.
 
 ## Manage sign-in access
 
-New accounts need an invitation by default. Open the account menu and choose
-**Administration**. On **People**, choose **Invite someone**, enter the email
-address, and select the sign-in provider. Copy the one-time link and share it
-with the recipient. It expires after seven days. You can revoke a pending
-invitation from this page.
+An account lets Ana sign in. To open a review shared with Product, she
+needs a membership in Product or another grant for that review. In v0.16.1,
+the **Member** label in Administration describes an account. Check the
+organization's member list before assuming Ana belongs to it.
 
-On **Sign-in & access**, you can allow managed accounts from one exact Google
-Workspace domain. Scena checks the signed ID token's hosted-domain claim.
-You can also explicitly allow open sign-in. When you upgrade a hosted server, existing accounts retain access. Review
-private access grants separately.
+From Home, open the account menu and choose **Administration**. Instance
+administrators manage accounts and the sign-in policy. New accounts need
+an invitation by default. **Sign-in & access** also allows open sign-in
+or one exact Google Workspace domain. Neither policy grants membership
+by itself.
 
-A new account starts with an empty catalog. An administrator who also manages
-a review can include sign-in access when creating a review invitation. The
-recipient receives both permissions after signing in with the invited account.
+Disabling an account revokes its browser, CLI and automation credentials.
+Other authorized people keep access to its reviews and comments. You can
+restore the account later. Scena protects the last active instance
+administrator. Changing or removing the instance sign-in domain disables
+accounts admitted solely through that domain.
 
-Disabling a person revokes their browser, CLI, and automation credentials.
-Their existing reviews and comments stay available to other authorized people.
-Restore their access from **People**. Scena protects the last active
-administrator. Changing or removing a Workspace domain disables accounts
-admitted solely through that domain.
+## Manage organization membership
+
+Use a server with [migration 010](howto-harden.md#upgrade-to-organization-membership).
+In **Administration**, open **Organizations** and select the organization.
+To start a team as an instance administrator, choose **Create organization**.
+Check **Owner** before saving. Scena selects your account by default.
+For an imported organization without an owner, choose **Assign first owner**.
+
+Check the organization name before adding people. Members can publish
+there and access existing reviews and canvases shared with that organization.
+Canvas access includes the artifacts shared through the canvas. Other
+private reviews still require a separate grant.
+
+### Add existing accounts
+
+As an organization owner or administrator, choose **Add accounts**.
+Instance administrators can browse all accounts. Other managers look up
+the exact verified email. Check the issuer and account ID if two accounts
+share an address. Select one or more accounts and choose **Add selected**.
+Scena applies the whole batch together and preserves existing roles.
+
+Scena adds accounts as members. To promote someone to administrator,
+choose **Edit**, change **Organization role** and save. Only owners can
+assign or change an owner role. Scena protects the last owner.
+Instance administration alone gives no organization role.
+
+### Invite someone
+
+As an instance administrator, choose **Invite someone**. Enter the email
+address and sign-in provider. Choose the scope before creating the link.
+
+| Intended access | What to choose |
+| --- | --- |
+| Sign in only | Choose **Instance only**. |
+| Sign in and join Product | Select Product. You must administer the instance and own or administer Product. Scena checks both permissions at creation and acceptance. |
+| Review one artifact | From the review's **Manage access**, invite the reviewer with the intended role. If you manage the review and administer the instance, you can include sign-in access. |
+
+Create the invitation and copy the one-time link. Share it privately with
+the recipient. Sign-in invitations require the matching provider and
+verified address, expire after seven days and can be revoked before use.
+A review invitation grants no membership. For requests that need approval,
+verify the account and role in **Requests**.
+
+An instance administrator can choose **Set as default** for an organization.
+This preselects it only for senders who can add members there. They can
+choose another eligible organization or **Instance only**. Changing or
+clearing the default leaves outstanding invitations unchanged. When the
+verified recipient accepts an organization invitation, Scena adds them as
+a member and preserves any existing role.
+
+### Join on Google Workspace sign-in
+
+Only an organization owner can enable automatic membership. Before saving,
+check the work already shared with this organization. Ask authors who may
+gain a second membership to [set a publishing destination](https://scena.hypolabs.co/docs/publishing/#publish-a-new-review)
+in their scripts.
+
+1. Under **Automatic membership**, choose **Configure rule**. Turn on the
+   Google Workspace rule and enter one exact domain, such as `example.org`.
+2. Confirm the organization and choose **Save rule**. Existing sessions
+   stay as they are. To add someone immediately, use **Add accounts**.
+3. Have a matching account sign in again through Google. Check its role
+   and open an organization-shared review. Verify that an account outside
+   the domain still needs a separate grant.
+
+After the instance admits the account, Scena checks Google's verified
+`hd` claim at each new browser or CLI sign-in. An email suffix alone
+cannot qualify. A rule for `example.org` excludes `team.example.org`.
+For CLI login, the rule applies when the CLI exchanges the code for a
+credential. An abandoned login adds nobody.
+
+An account can join several matching organizations in one sign-in.
+This includes existing accounts and recipients of instance-only or review
+invitations. Existing roles stay intact. Scena skips organizations that
+previously removed the account.
+
+### Stop automatic joins or remove members
+
+Changing or disabling a rule stops future joins under the old rule.
+Current members keep access. Choose **Review automatic members**, select
+the accounts to remove and confirm **Remove selected**. If a selected
+membership changed role, became manual or came from another domain,
+Scena cancels the batch. Refresh the list and check the selection again.
+
+To remove one member, choose **Edit** and **Remove from organization**,
+or run `scena org remove-member "$ORG_ID" "$USER_ID"`. Both paths block
+future automatic joins for this account in this organization and revoke
+pending invitations to it for the same issuer and verified address.
+Direct grants and other memberships remain. To restore membership,
+add the account again or send a new organization invitation.
 
 ## Use the CLI from another machine
 
@@ -273,6 +360,9 @@ scena submissions revoke "$REVIEW_ID" "$GRANT_ID" --remote "$APP"
 
 ## Upgrade, back up, or restore
 
+For the first upgrade from v0.16.1 to a release with migration 010,
+follow the [organization membership upgrade procedure](howto-harden.md#upgrade-to-organization-membership).
+
 ### Back up the Compose volume
 
 This procedure covers SQLite. Use [PostgreSQL recovery](howto-postgres.md#back-up-and-restore)
@@ -346,11 +436,10 @@ scena hosted restore --data-dir /srv/scena/restore --backup /srv/backups/scena.s
 Restore into a fresh private directory as the user that runs Scena. Start a
 separate instance on the restored data. Verify the expected access policy,
 publication state, content, and history before bringing it into service.
-An older snapshot can contain a link or invitation that someone later
-withdrew. Review these records before reopening ingress.
-Old browser and CLI sessions, automation credentials, and preview tickets
-expire on restore. Users sign in again. Use the pre-migration snapshot and
-old binary in an isolated trusted environment to rehearse rollback.
+Restore revokes pending invitations, browser and CLI sessions, automation
+credentials and preview tickets. It also withdraws public links. Users sign
+in again. Reissue invitations and links as needed. To rehearse rollback,
+use the pre-migration snapshot and old binary in an isolated environment.
 
 ## Diagnose an installation
 
@@ -362,6 +451,6 @@ old binary in an isolated trusted environment to rehearse rollback.
 | A signed-in user sees an access gate | Confirm the review ID, organization role, named grant and request status. |
 | CLI sign-in waits | Check that the browser can reach the loopback URL printed by the sign-in flow and that the intended profile is active. |
 | Updates arrive late | Keep the review event stream open at the proxy. Check browser connectivity and the active session. |
-| Storage opens only with the old binary | Use the migration command against the stopped trusted volume. Confirm the backup path and directory owner. |
+| Schema migration fails during an upgrade | Check the startup log, selected database and permissions. Follow the [rollback procedure](howto-harden.md#roll-back-after-migration) if needed. |
 
 Use a pilot volume before migrating a live installation.

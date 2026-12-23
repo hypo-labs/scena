@@ -94,7 +94,7 @@ async fn configure_postgres(
     if validate {
         let compatible: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM scena_schema s JOIN storage_mode m USING(id)
-             WHERE s.id=1 AND s.version=9 AND m.mode=$1) AND ($3 OR NOT EXISTS(
+             WHERE s.id=1 AND s.version=10 AND m.mode=$1) AND ($3 OR NOT EXISTS(
                 SELECT 1 FROM artifact_storage WHERE location IS DISTINCT FROM $2::text))",
         )
         .bind(mode)
@@ -193,7 +193,7 @@ impl Store {
                     .await?;
             }
             None => anyhow::bail!("missing PostgreSQL schema version"),
-            Some(1..=9) => (),
+            Some(1..=10) => (),
             Some(v) => anyhow::bail!("unsupported Scena PostgreSQL schema version {v}"),
         }
         let stored: String = sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id=1")
@@ -203,7 +203,8 @@ impl Store {
             stored == mode,
             "refusing to open {stored} storage in {mode} mode"
         );
-        if !matches!(version, Some(2..=9)) {
+        let version = version.unwrap_or_default();
+        if version < 2 {
             sqlx::raw_sql(super::payload::SCHEMA)
                 .execute(&mut *tx)
                 .await?;
@@ -214,7 +215,7 @@ impl Store {
         // Both features previously used version 3 on separate branches. Reapply
         // the idempotent submission migration and connection table creation
         // for either version 3 database, preserving existing data and grants.
-        if !matches!(version, Some(4..=9)) {
+        if version < 4 {
             sqlx::raw_sql(include_str!("postgres/003.sql"))
                 .execute(&mut *tx)
                 .await?;
@@ -226,7 +227,7 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        if !matches!(version, Some(5..=9)) {
+        if version < 5 {
             sqlx::raw_sql(super::boards::SETTINGS_SCHEMA)
                 .execute(&mut *tx)
                 .await?;
@@ -234,7 +235,7 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        if !matches!(version, Some(6..=9)) {
+        if version < 6 {
             sqlx::raw_sql(super::boards::SLIDE_SCHEMA)
                 .execute(&mut *tx)
                 .await?;
@@ -242,7 +243,7 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        if !matches!(version, Some(7..=9)) {
+        if version < 7 {
             sqlx::raw_sql(include_str!("postgres/007.sql"))
                 .execute(&mut *tx)
                 .await?;
@@ -250,7 +251,7 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        if !matches!(version, Some(8..=9)) {
+        if version < 8 {
             sqlx::raw_sql(super::admission::SCHEMA)
                 .execute(&mut *tx)
                 .await?;
@@ -258,11 +259,19 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
         }
-        if version != Some(9) {
+        if version < 9 {
             sqlx::raw_sql(super::transfer::SCHEMA)
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("UPDATE scena_schema SET version=9 WHERE id=1")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 10 {
+            sqlx::raw_sql(super::admission::MEMBERSHIP_SCHEMA)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE scena_schema SET version=10 WHERE id=1")
                 .execute(&mut *tx)
                 .await?;
         }

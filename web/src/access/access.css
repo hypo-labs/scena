@@ -3,7 +3,7 @@
 @layer components {
   .access-panel-head h2:focus { outline: none; }
 
-  .access-people, .access-requests { padding: 0; margin: 0; list-style: none; }
+  .access-people { padding: 0; margin: 0; list-style: none; }
 
   .access-person {
     display: flex;
@@ -42,7 +42,6 @@
     justify-content: end;
     margin-top: 6px;
   }
-  .access-actions .review-button { padding-inline: 13px; }
 
   .access-menu-account {
     display: grid;
@@ -60,12 +59,12 @@
     flex-direction: column;
     inset: 0;
     z-index: 6;
-    width: min(490px, calc(100% - 32px));
+    width: min(535px, calc(100% - 32px));
     max-width: none;
-    max-height: min(88dvh, calc(100% - 32px));
+    max-height: calc(100dvh - 60px);
     margin: auto;
     padding: 0;
-    overflow: clip;
+    overflow: visible;
     color: var(--margin-text);
     background: var(--margin-panel);
     border: 1px solid var(--margin-border);
@@ -82,29 +81,38 @@
     justify-content: space-between;
     align-items: start;
     gap: 8px;
-    padding: 13px 9px 6px 16px;
+    padding: 22px 22px 14px;
+    max-height: 32dvh;
+    overflow: auto;
+    flex: none;
   }
-  .access-panel-head h2 { margin: 6px 0 0; }
+  .access-panel-head h2 { margin: 0; font: 510 1.9375rem/1.18 var(--font-heading); letter-spacing: -.04em; }
   .access-panel-head > div { flex: 1; min-width: 0; }
-  .access-panel-head p { margin: 2px 0 0; color: var(--margin-muted); overflow-wrap: anywhere; }
+  .access-panel-head p { margin: 2px 0 0; color: var(--margin-muted); font-size: .8125rem; overflow-wrap: anywhere; }
+  .access-panel h3, .access-panel summary { margin: 0; font-size: 1rem; font-weight: 620; letter-spacing: -.02em; }
+  .access-panel summary { cursor: pointer; }
   .access-back-button { margin-inline-start: -7px; }
   .access-panel-body {
     min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    padding: 0 16px;
+    padding: 4px 22px 20px;
+    overflow-wrap: anywhere;
   }
 
   .access-scope {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--margin-border);
+    padding: 12px 10px 12px 14px;
+    border: 1px solid var(--margin-border);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--margin-panel), var(--margin-active) 35%);
+    margin-bottom: 6px;
   }
 
   .access-scope > svg { color: var(--margin-action); flex: none; }
-  .access-scope > div { display: grid; }
+  .access-scope > div { flex: 1; display: grid; min-width: 0; }
   .access-scope strong { font-weight: 650; }
   .access-scope span { color: var(--margin-muted); font-size: .8125rem; }
 
@@ -114,7 +122,7 @@
     align-items: center;
     padding: 6px 0;
     gap: 4px;
-    min-height: 58px;
+    min-height: 65px;
     border-bottom: 1px solid var(--margin-border);
   }
 
@@ -124,7 +132,9 @@
     color: var(--margin-muted);
     font-size: .75rem;
   }
-  .access-grant-controls { display: flex; gap: 1px; align-items: center; }
+  .access-grant:last-child { border-bottom: 0; }
+  .access-trigger { display: flex; align-items: center; gap: 6px; flex: none; }
+  .access-danger { color: var(--margin-rust); }
   .access-role-control { position: relative; display: block; min-width: 0; }
   .access-role-control select {
     width: 100%;
@@ -145,16 +155,10 @@
     pointer-events: none;
     transform: translateY(-50%);
   }
-  .access-role-control-compact select {
-    background: var(--margin-panel);
-    border-color: transparent;
-    font-size: .8125rem;
-  }
-
   .access-remove {
     grid-column: 1 / -1;
     margin: 3px 0 5px;
-    padding: 8px 10px;
+    padding: 12px;
     border: 1px solid var(--margin-border);
     border-radius: var(--radius-control);
     background: var(--margin-field);
@@ -169,41 +173,25 @@
     font-weight: 600;
   }
 
-  .access-add-button { margin-block: 12px; padding-inline: 12px; }
-  .access-people-actions { display: flex; flex-wrap: wrap; column-gap: 14px; }
-  .access-edit { display: grid; gap: 8px; padding-block: 12px; }
-  .access-edit input[type="email"] {
-    display: block;
+  .access-add-button { margin-block: 4px; }
+  .access-edit, .access-edit > label, .access-method { display: grid; gap: 8px; min-width: 0; }
+  .access-edit, .access-method { margin-top: 12px; grid-template-columns: minmax(0, 1fr); }
+  .access-edit { gap: 16px; padding-bottom: 12px; }
+  .access-edit > label > .review-field, .access-method > select {
     width: 100%;
+    min-width: 0;
     min-height: 44px;
-    margin-top: 4px;
     padding-inline: 10px;
     border-radius: var(--radius-control);
   }
   .access-edit .access-role-detail { margin: 0; }
-  .access-audience-options { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0; margin: 0; border: 0; }
-  .access-audience-options label, .access-manage-check { display: flex; align-items: center; gap: 6px; min-height: 44px; }
-  .access-audience-options input, .access-manage-check input { accent-color: var(--margin-action); }
-  .access-sharing { padding: 12px 0; border-top: 1px solid var(--margin-border); }
-  .access-sharing h3 { font-size: .9375rem; font-weight: 650; margin: 0; }
+  .access-sharing { margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--margin-border); }
   .access-sharing p { margin: 4px 0 0; }
   .access-picker { height: 568px; }
   .access-picker:modal { min-height: 0; }
-  .access-picker .access-panel-head {
-    padding: 0 8px;
-    min-height: 48px;
-    flex: none;
-    gap: 0;
-    align-items: center;
-    border-bottom: 1px solid var(--margin-border);
-  }
-  .access-picker .access-panel-head h2 { margin: 0; }
-  .access-picker .access-panel-body { flex: 1; padding-inline: var(--drawer-gutter); }
-  .access-add {
-    min-height: 100%;
-    grid-template-rows: auto 1fr auto;
-    padding-block: 12px 14px;
-  }
+  .access-picker .access-panel-head { align-items: center; border-bottom: 1px solid var(--margin-border); }
+  .access-picker .access-panel-body { flex: 1; }
+  .access-add { padding-top: 12px; }
   .access-person-search { position: relative; display: block; }
   .access-person-search > svg {
     position: absolute;
@@ -260,10 +248,17 @@
   .access-batch-role .access-role-detail { grid-column: 1 / -1; }
   .access-role-detail { color: var(--margin-muted); font-size: .8125rem; }
 
-  .access-requests > li { padding: 15px 0; }
-  .access-requests > li + li { border-top: 1px solid var(--margin-border); }
+  .access-panel .access-request-heading { margin: 19px 0 5px; }
+  .access-request-heading span {
+    margin-left: 5px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--margin-active);
+    font-size: .8125rem;
+  }
   .access-note {
-    margin: 12px 0;
+    grid-column: 1 / -1;
+    margin: 6px 0;
     padding: 9px 11px;
     border: 1px solid var(--margin-border);
     border-radius: var(--radius-control);
@@ -272,24 +267,21 @@
     overflow-wrap: anywhere;
   }
 
-  .access-request-approval { display: grid; grid-template-columns: max-content 1fr; align-items: center; gap: 9px; margin-top: 12px; }
-  .access-empty { padding: 28px 0; text-align: center; }
-  .access-empty svg { color: var(--margin-action); }
-  .access-empty h3 { margin: 3px 0 2px; font-weight: 650; font-size: .9375rem; }
-  .access-empty p { color: var(--margin-muted); margin: 0; }
-
   .access-panel-foot {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
+    gap: 5px 10px;
     border-top: 1px solid var(--margin-border);
-    padding: 5px 8px 5px 16px;
+    padding: 12px 22px;
+    flex: none;
+    max-height: 35dvh;
+    overflow: auto;
   }
-
-  .access-panel-foot span { color: var(--margin-muted); font-size: .8125rem; }
-  .access-panel-foot .access-actions { margin-top: 0; }
-  .access-panel-foot input { grid-column: 1 / -1; margin: 0 8px 8px 0; }
+  .access-panel-foot span { color: var(--margin-muted); font-size: .8125rem; overflow-wrap: anywhere; flex: 1 1 114px; }
+  .access-panel-foot span:empty { display: none; }
+  .access-panel-foot .access-actions { margin: 0 0 0 auto; }
+  .access-panel-foot input { width: 100%; }
 
   @media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
     .access-panel {
@@ -298,20 +290,32 @@
       margin: 0;
       width: 100%;
       min-height: min(405px, 80dvh);
-      max-height: 80dvh;
+      max-height: calc(100dvh - 32px);
       border-radius: 14px 14px 0 0;
     }
     .access-panel::backdrop { background: var(--margin-scrim); backdrop-filter: blur(5px); }
     .access-panel-body { flex: 1; }
-    .access-panel-foot { padding-bottom: max(5px, env(safe-area-inset-bottom)); }
-    .access-role-control select { font-size: 1rem; }
+    .access-panel-foot { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    .access-panel .review-field { font-size: 1rem; }
   }
 
-  @media (max-width: 350px) {
-    .access-person { gap: 7px; }
-    .access-avatar { flex-basis: 29px; height: 29px; }
-    .access-grant-controls .review-button { min-width: 44px; }
-    .access-role-control-compact select { padding-inline: 5px 20px; font-size: .8125rem; }
-    .access-role-control-compact > svg { right: 4px; }
+  @media (max-width: 500px) {
+    .access-panel-head, .access-panel-body, .access-panel-foot { padding-inline: 14px; }
+    .access-panel-head { padding-block: 13px 9px; }
+    .access-panel-head h2 { font-size: 1.55rem; }
+    .access-scope { padding: 9px; }
+    .access-scope > svg, .access-panel .access-avatar { display: none; }
+    .access-grant-details { margin-left: 0; }
+  }
+}
+
+@layer utilities {
+  .access-panel .review-button, .access-options .review-menu-item { min-height: 44px; min-width: 44px; }
+  .access-panel .review-button-primary { border-radius: 24px; padding-inline: 18px; }
+  .access-panel .access-trigger { padding-inline: 10px; }
+  .access-panel .access-options { min-width: 205px; font-size: .875rem; }
+  .access-options .review-menu-item { gap: 10px; padding-inline: 12px; }
+  @media (max-width: 500px) {
+    .access-panel .access-trigger { padding-inline: 5px; }
   }
 }

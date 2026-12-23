@@ -22,7 +22,10 @@ scena auth status
 scena org list
 ```
 
-Set `ORG_ID` to the organization's ID, then publish.
+Set `ORG_ID` to the ID of an organization where you have a role. With
+multiple memberships, you must pass `--organization` for a new review.
+Set it in scripts before a second organization adds your account.
+The default for invitations has no effect on publishing.
 
 ```sh
 scena publish ./proposal.html --organization "$ORG_ID"

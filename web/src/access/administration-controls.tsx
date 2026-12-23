@@ -4,8 +4,8 @@ import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { ReviewButton } from '../ui/review-controls'
 
 export type Change =
-  | { path: '/policy' | `/people/${string}` | `/invitations/${string}`, payload?: object, message: string, self?: boolean }
-  | { path: '/invitations', payload: { email: string, provider: string } }
+  | { path: '/policy' | '/default-organization' | '/organizations' | `/organizations/${string}` | `/people/${string}` | `/invitations/${string}`, payload?: object, message: string, self?: boolean }
+  | { path: '/invitations', payload: { email: string, provider: string, organization_id: string | null } }
 
 export type Controls = { busy: boolean, error: string, close: () => void, save: (change: Change) => void }
 
@@ -77,12 +77,12 @@ export function ActionRow({ icon: Icon, title, detail, onClick, critical }: {
   </ReviewButton>
 }
 
-export function Actions({ label, critical, cancel, confirm, busy, error }: {
-  label: string, critical?: boolean, cancel: () => void, confirm?: () => void, busy?: boolean, error?: string,
+export function Actions({ label, critical, cancel, confirm, busy, disabled, error }: {
+  label: string, critical?: boolean, cancel: () => void, confirm?: () => void, busy?: boolean, disabled?: boolean, error?: string,
 }) {
   return <div className="admin-actions">
     {error && <Note warning>{error}</Note>}
-    <ReviewButton primary disabled={busy} data-critical={critical} type={confirm ? 'button' : 'submit'}
+    <ReviewButton primary disabled={busy || disabled} data-critical={critical} type={confirm ? 'button' : 'submit'}
       onClick={confirm}>{label}</ReviewButton>
     <ReviewButton disabled={busy} type="button" onClick={cancel}>Cancel</ReviewButton>
   </div>

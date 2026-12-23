@@ -176,6 +176,83 @@ with its own HTTPS names and provider configuration. Sign in again after
 restore. Check a known review and comment, then confirm old sessions and
 automation credentials no longer work. Restoring preserves the access mode.
 
+## Upgrade to organization membership
+
+Use this procedure when upgrading from v0.16.1 to a release that includes
+migration 010. Check the target release notes and download the matching
+`scena-hosting-vX.Y.Z.tar.gz`. Verify its checksum against `SHA256SUMS`.
+The archive includes this guide in `docs/misc/howto-harden.md` and the
+pinned image reference in `SCENA_IMAGE`.
+
+On authenticated hosts, keep your Google or other OIDC client, callback URL,
+scopes and secrets unchanged. Leave the instance sign-in policy in place.
+
+### Prepare a rollback point
+
+1. Record the running version and image digest. On an authenticated host,
+   pick a member and an account outside the organization. Check which reviews
+   and canvases each can open. Record their roles and any pending invitation
+   scopes without copying invitation links.
+2. Pause incoming traffic and jobs. Let writes finish before taking the
+   rollback snapshot. Use the running version's [SQLite backup](#back-up-before-an-upgrade)
+   or a [PostgreSQL backup](howto-postgres.md#back-up-and-restore). If you use
+   filesystem or S3 storage, [back up the matching artifact bytes](howto-artifact-storage.md#back-up-and-restore)
+   while writes remain paused. Keep the previous image and a protected copy
+   of the backup off the host.
+3. [Rehearse recovery](#rehearse-recovery) on separate storage. For PostgreSQL,
+   run the matching [cleanup script](howto-postgres.md#invalidate-restored-credentials-and-links)
+   only on the restored copy. Verify external bytes with
+   `scena hosted verify-artifacts` before starting the copy. Add
+   `--data-dir "$RESTORED_DATA_DIR"` for SQLite. Test the target release
+   there, restart it and repeat the access checks.
+
+### Replace the server and check access
+
+Stop the old server. [Update the image](#update-the-server) in the existing
+deployment and start one server against the original database and artifact
+store. Keep both URLs and the hosting mode. Skip bootstrap.
+Reserve `scena hosted migrate` for converting a trusted SQLite instance to
+authenticated hosting.
+
+Scena applies migration 010 once at startup. Authenticated SQLite hosts
+detect the installed tables and check the required columns. PostgreSQL
+advances from schema 8 to 10 in both hosting modes. If migration fails,
+the transaction rolls back and startup stops. Check the server log and the
+database target before retrying. Leave the schema and version marker alone.
+
+Check both origins with a matching CLI and `scena hosted doctor`.
+Open a known revision, comment and canvas. Before reopening traffic on
+an authenticated host, compare the two accounts with your earlier checks.
+
+- Existing accounts keep their status. Scena marks existing memberships
+  as manual and preserves roles, direct grants and organization audiences.
+  Recorded removals still block automatic joins unless someone restored
+  the membership.
+- No default organization or automatic membership rule exists after the
+  upgrade, even with one organization and a Google Workspace sign-in domain.
+  An account without a membership stays outside the organization.
+- Pending invitations keep their original scope. A sign-in link issued by
+  v0.16.1 still grants sign-in alone. A review invitation still applies to
+  its review. Older clients that omit the organization keep this behavior.
+
+If you want to [add accounts or enable automatic membership](howto-authenticated-hosting.md#manage-organization-membership),
+check publishing scripts first. When an account joins a second organization,
+new reviews require an explicit destination. Run `scena org list` and pass
+`--organization ID` to `scena publish`. The invitation default never selects
+a publishing destination.
+
+### Roll back after migration
+
+Stop the replacement server and keep its storage for reconciliation.
+Restore the pre-upgrade snapshot and matching bytes into separate storage.
+Use the previous release's restore tools and image. Verify external bytes
+before starting the old image. Never point it at the upgraded database.
+
+SQLite restore and PostgreSQL cleanup invalidate sessions, credentials,
+pending invitations and public links. Sign in again, repeat the checks
+and reissue needed links. Reconcile writes made after the snapshot
+before switching traffic.
+
 ## Update the server
 
 For authenticated servers, follow the upgrade steps for

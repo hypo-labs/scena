@@ -1,6 +1,7 @@
 mod admission;
 mod board_batches;
 mod database;
+mod membership;
 
 use super::*;
 use crate::{portable, store::hosted_auth};
@@ -47,10 +48,10 @@ impl Fixture {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-        change_member(&mut tx, &owner, &org, "owner", Some("owner"))
+        change_member(&mut tx, &owner, &org, "owner", Some("owner"), None)
             .await
             .unwrap();
-        change_member(&mut tx, &owner, &org, "member", Some("member"))
+        change_member(&mut tx, &owner, &org, "member", Some("member"), None)
             .await
             .unwrap();
         create_org(&mut tx, &owner, "Other", "outsider", false)
@@ -100,7 +101,7 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
     ));
     assert!(list(&mut tx, &f.outsider).await.unwrap().is_empty());
     assert!(matches!(
-        change_member(&mut tx, &f.owner, &f.migrated_org, "owner", None).await,
+        change_member(&mut tx, &f.owner, &f.migrated_org, "owner", None, None).await,
         Err(StoreError::Forbidden)
     ));
     assert!(
@@ -218,7 +219,7 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
             .role,
         ArtifactRole::Commenter
     );
-    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None)
+    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None, None)
         .await
         .unwrap();
     assert!(
@@ -799,6 +800,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .unwrap()
         .unwrap();
 
+    membership::downgrade(&f.database, &f.store).await;
     // Schema 3 on the API connections branch has no submission tables.
     sqlx::raw_sql(
         "DROP TABLE submission_grants, submission_instance, submissions;
@@ -836,6 +838,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
             .await
             .unwrap();
 
+    membership::downgrade(&f.database, &merged).await;
     // Schema 3 on main has submissions, with no API connection table.
     sqlx::raw_sql("DROP TABLE preview_connections;
         DROP VIEW artifact_effective_grants, board_artifact_grants, board_account_grants;
@@ -852,7 +855,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 9);
+    assert_eq!(version, 10);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())
@@ -907,6 +910,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
     let f = Fixture::new().await;
     // Reopen a published review from the preceding PostgreSQL schema.
     if matches!(&f.database, Database::Postgres(_)) {
+        membership::downgrade(&f.database, &f.store).await;
         sqlx::raw_sql(
             "DROP TABLE submission_grants, submission_instance, submissions, preview_connections;
              DROP TABLE hosted_admission_invites, hosted_admission_policy;
@@ -923,7 +927,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            8
+            10
         );
     }
     let user = Uuid::new_v4().to_string();
@@ -4630,7 +4634,7 @@ async fn canvas_role_changes_preserve_tickets_for_unaffected_accounts() {
         .await
         .unwrap();
     let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
-    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None)
+    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None, None)
         .await
         .unwrap();
     assert_eq!(

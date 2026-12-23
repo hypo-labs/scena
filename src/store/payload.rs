@@ -185,8 +185,8 @@ impl crate::hosted_storage::HostedStorage {
                 .fetch_one(&mut *tx)
                 .await?;
             ensure!(
-                matches!(version, 2..=9),
-                "expected PostgreSQL schema version 2 through 9"
+                matches!(version, 2..=10),
+                "expected PostgreSQL schema version 2 through 10"
             );
         }
         let pinned: Option<String> = sqlx::query_scalar(

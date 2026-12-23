@@ -190,7 +190,7 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
             .is_err()
     );
     let invite = store
-        .admission_invite(&admin, "LiA@example.org", "google", google)
+        .admission_invite(&admin, "LiA@example.org", "google", google, None)
         .await
         .unwrap();
     let proof = invite_proof(&invite);
@@ -240,7 +240,7 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
     assert!(list(&mut tx, &lia).await.unwrap().is_empty());
     tx.commit().await.unwrap();
     let revoked = store
-        .admission_invite(&admin, "new@example.org", "google", google)
+        .admission_invite(&admin, "new@example.org", "google", google, None)
         .await
         .unwrap();
     let overview = store.admission_overview(&admin).await.unwrap();
@@ -265,7 +265,7 @@ async fn hosted_admission_enforces_bootstrap_invites_and_policy_on_both_backends
             .is_none()
     );
     let expired = store
-        .admission_invite(&admin, "expired@example.org", "google", google)
+        .admission_invite(&admin, "expired@example.org", "google", google, None)
         .await
         .unwrap();
     sqlx::query("UPDATE hosted_admission_invites SET expires_at=unixepoch() WHERE email='expired@example.org'").execute(store.pool()).await.unwrap();
@@ -589,6 +589,7 @@ async fn administrator_review_invites_grant_admission_and_review_access() {
 async fn hosted_admission_migration_preserves_existing_accounts() {
     let (database, store) = Database::new().await;
     let prior = account(&store, "legacy", false).await;
+    membership::downgrade(&database, &store).await;
     match &database {
         Database::Postgres(_) => {
             sqlx::raw_sql(

@@ -334,7 +334,7 @@ async fn restore_revokes_pending_admission_and_preserves_admitted_accounts() {
         .unwrap();
     let admin = store.hosted_principal(&token, true).await.unwrap().unwrap();
     let used = store
-        .admission_invite(&admin, "member@example.test", "local", issuer)
+        .admission_invite(&admin, "member@example.test", "local", issuer, None)
         .await
         .unwrap();
     let member_token = store
@@ -356,7 +356,7 @@ async fn restore_revokes_pending_admission_and_preserves_admitted_accounts() {
         .unwrap()
         .unwrap();
     let pending = store
-        .admission_invite(&admin, "pending@example.test", "local", issuer)
+        .admission_invite(&admin, "pending@example.test", "local", issuer, None)
         .await
         .unwrap();
     let proof = invite_proof(&pending);
