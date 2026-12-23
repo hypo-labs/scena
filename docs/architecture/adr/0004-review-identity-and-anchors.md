@@ -12,7 +12,9 @@ Capture and retain the original target evidence with each thread. Authored ancho
 
 Capture evidence when the reviewer confirms a selection. Some stylesheets and embedded fonts prevent collecting complete anchor evidence. If the bridge can verify the selected text is visible, retain its bounded quote and any verified surrounding text as incomplete evidence. Within the same revision, a unique quote at the containing element can recover its location after rechecking visibility. Across revisions, require verified surrounding text. Keep the saved quote and omit the pin when the bridge cannot distinguish two matches.
 
-For an element with incomplete evidence, the bridge can save a fingerprint of its tag, ID, classes, role and ancestry. Exclude text, URLs and form values. The structure must be unique when the reviewer picks the element and when the bridge checks it again. If several elements share the same structure, a short label can distinguish them only if it passes the automatic text visibility checks. Both methods require the original path and revision. Check visibility and any saved text again before attaching. A dashed pin can identify the exact node picked in the current document while its location remains unconfirmed.
+For an element with incomplete evidence, the bridge can save a fingerprint of its tag, ID, classes, role and ancestry. Exclude text, URLs and form values from the fingerprint. Save a short label separately when it passes the automatic visibility checks, even if the structure is unique.
+
+Require the same revision and path. Recheck visibility, the fingerprint and all saved text. If the structure repeats, only a unique verified quote can confirm the match. Count hidden copies and labels wrapped in other elements. If the pick was ambiguous from the start, a dashed pin can mark the exact node in the current document. Clear a confirmed pin when the evidence changes.
 
 A comment from an outdated preview retains its draft and requires selection in the current revision. Replies belong to the existing thread. Writes use stable attempt identities so retries recover the accepted result without duplicating feedback.
 

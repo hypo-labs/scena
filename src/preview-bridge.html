@@ -1908,26 +1908,37 @@
     if (attached && !uncertain && !hidden) return attached
     return !uncertain && hidden ? { status: 'hidden' } : ambiguous
   }
-  // For repeated layouts, a short single text node can distinguish peers.
-  // Count hidden duplicates too. Only export a unique label after applying
-  // the automatic context check, including its font restrictions.
-  function plainLabel(el) {
-    const node = el.firstChild
-    return el.childNodes.length === 1 && node.nodeType === Node.TEXT_NODE && node.length <= 256
-      ? normalizeQuote(node.data) : ''
-  }
+  // A label is evidence even when the structure is unique. Keep the same
+  // automatic visibility and font checks as surrounding text on a selection.
   function verifiedLabel(el, projection) {
-    const label = plainLabel(el)
-    const peers = document.getElementsByTagName(el.localName)
-    if (!label || peers.length > 4096) return ''
-    for (const peer of peers) {
-      if (peer !== el && plainLabel(peer) === label) return ''
-    }
+    const index = explicitPassageIndex(el, { remaining: 512 })
+    const label = index?.text.trimEnd()
+    if (!label || label.length > 256) return ''
+    const range = indexedRange(index, 0, label.length)
+    if (!range || range.startContainer !== range.endContainer) return ''
     const scene = explicitSelectionScene()
     if (!scene?.selectionStyles) return ''
-    const range = document.createRange()
-    range.selectNodeContents(el.firstChild)
-    return verifyExplicitRange(range, range.toString(), { ...scene, projection }, false, true) ? label : ''
+    return verifyExplicitRange(range, label, { ...scene, projection }, false, true) ? label : ''
+  }
+  function uniqueLabel(el, target) {
+    const quote = target.quote.replace(/\s/gu, '')
+    const peers = document.getElementsByTagName(target.tag)
+    if (!quote || target.truncated || peers.length > 4096) return false
+    // Hidden and wrapped duplicates count. An ancestor includes this same
+    // occurrence, so only search other subtrees for potential matches.
+    const scan = { nodes: 16384, chars: 1048576 }
+    for (const peer of peers) {
+      if (!peer.contains(el) && canContainQuote(peer, quote, scan)) return false
+    }
+    return true
+  }
+  function elementTextMatches(el, target, projection) {
+    if (!target.quote && !target.before && !target.after) return true
+    const current = evidence(el, { projection })
+    if (!current) return false
+    if (current.quote === target.quote && sameSurroundings(current, target)) return true
+    return target.incomplete && !target.truncated && !target.before && !target.after &&
+      !current.quote && !!target.quote && verifiedLabel(el, projection) === target.quote
   }
   function resolveIncompleteElement(target, sameRevision) {
     if (!sameRevision) return ambiguous
@@ -1935,17 +1946,12 @@
     if (el?.localName !== target.tag) return ambiguous
     if (target.structure) {
       if (uniqueStructure(el) !== target.structure) return ambiguous
-    } else if (!target.quote || target.truncated || target.before || target.after) return ambiguous
+    } else if (!uniqueLabel(el, target)) return ambiguous
     const plans = projections(el, 'element', { remaining: 24 })
     if (!plans) return ambiguous
     for (const projection of [undefined, ...plans]) {
       if (!isVisible(el, false, projection)) continue
-      if (!target.structure) {
-        if (verifiedLabel(el, projection) !== target.quote) return ambiguous
-      } else if (target.quote || target.before || target.after) {
-        const current = evidence(el, { projection })
-        if (!current || current.quote !== target.quote || !sameSurroundings(current, target)) return ambiguous
-      }
+      if (!elementTextMatches(el, target, projection)) return ambiguous
       return { status: 'attached', el, projection }
     }
     return { status: 'hidden' }
@@ -2144,22 +2150,22 @@
   measurementSheet = measurementStyle.sheet
 
   const pickedElements = new Map()
-  const locatorKey = target => target.tag + ':' + target.path.join('.')
+  const pickKey = target => JSON.stringify([target.tag, target.path, target.label, target.quote,
+    target.before, target.after, !!target.incomplete, target.truncated])
   function displayTarget({ target, sameRevision }) {
     const resolved = resolveTarget(target, sameRevision)
-    if (resolved.status !== 'ambiguous' || !sameRevision || target.kind === 'range' ||
-        target.structure || (target.kind === 'element' && target.quote)) return resolved
+    if (resolved.status !== 'ambiguous' || !sameRevision || target.kind === 'range' || target.structure) return resolved
     // A unique authored anchor or the exact element picked in this document
     // can show a location while the saved evidence remains unconfirmed.
-    let el
-    if (target.anchor) {
-      const matches = [...document.querySelectorAll('[data-scena-anchor]')].filter(node => anchorId(node) === target.anchor)
-      if (matches.length === 1) [el] = matches
-    } else {
-      const remembered = pickedElements.get(locatorKey(target))
-      if (remembered && located(target.path) === remembered) el = remembered
+    if (!target.anchor) {
+      const el = pickedElements.get(pickKey(target))
+      return el && located(target.path) === el && isVisible(el) && elementTextMatches(el, target)
+        ? { ...resolved, el } : resolved
     }
-    if (!el || !isVisible(el)) return resolved
+    const matches = [...document.querySelectorAll('[data-scena-anchor]')].filter(node => anchorId(node) === target.anchor)
+    if (matches.length !== 1) return resolved
+    const [el] = matches
+    if (!isVisible(el)) return resolved
     const current = target.quote && evidence(el)
     if (current && current.quote && current.quote !== target.quote) return resolved
     return { ...resolved, el }
@@ -2392,14 +2398,19 @@
     if (target.kind === 'element') {
       const structure = target.incomplete && uniqueStructure(el)
       if (structure) target.structure = structure
-      else if (target.incomplete && !target.quote && !target.before && !target.after && !target.truncated) {
+      if (target.incomplete && !target.quote && !target.before && !target.after && !target.truncated) {
         const label = verifiedLabel(el)
         if (label) target.label = target.quote = label
       }
-      if (!target.structure && !target.quote) {
-        const key = locatorKey(target)
-        if (pickedElements.size >= 64) pickedElements.delete(pickedElements.keys().next().value)
-        pickedElements.set(key, el)
+      // Approximation applies only to picks that were already ambiguous.
+      // A later conflict must clear a previously confirmed location.
+      if (!target.structure) {
+        const key = pickKey(target)
+        pickedElements.delete(key)
+        if (resolveTarget(target, true).status === 'ambiguous') {
+          if (pickedElements.size >= 64) pickedElements.delete(pickedElements.keys().next().value)
+          pickedElements.set(key, el)
+        }
       }
     }
     highlight(el, 'locked')

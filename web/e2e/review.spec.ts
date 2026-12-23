@@ -1206,6 +1206,58 @@ for (const style of ['', `${embeddedFont} :root { --accent: blue } div { font-fa
   })
 }
 
+for (const { name, style, content, selector, label, approximate } of [
+  { name: 'a unique structure', style: ':root { --accent: teal }', selector: '.action', label: 'Submit',
+    content: '<div class="action">Submit</div>' },
+  { name: 'a wrapped duplicate', style: ':root { --accent: teal }', selector: '.action', label: 'Pack order',
+    content: '<div class="action">Pack order</div><div class="action"><span>Pack order</span></div>', approximate: true },
+  { name: 'identical complete captures', style: '', selector: '.action', label: 'Pack order',
+    content: '<div class="action">Pack order</div><div class="action">Pack order</div>', approximate: true },
+  { name: 'an incomplete list item with context', style: '', selector: 'li', label: 'Pack order',
+    content: '<ul><li>Pack order</li><li>Ship order</li></ul>' },
+]) {
+  test(`checks the picked label for ${name} before showing a pin`, async ({ page }) => {
+    const html = `<!doctype html><style>body { margin: 40px; font: 16px system-ui } ${style}</style>${content}`
+    const review = openReview(html)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const target = page.frameLocator('iframe').locator(selector).first()
+      await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+      await target.click()
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check this action.')
+      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+      const pin = page.locator('[data-thread-pin]')
+      await expect(pin).toBeVisible()
+      await expect(pin).toHaveAccessibleName(`Thread 1: ${label}${approximate ? ', approximate location' : ''}`)
+      await target.evaluate(node => node.textContent = 'Cancel')
+      await expect(pin).toHaveCount(0)
+      await target.evaluate((node, text) => node.textContent = text, label)
+      await expect(pin).toBeVisible()
+      if (approximate) {
+        await target.evaluate(node => node.replaceWith(node.cloneNode(true)))
+        await expect(pin).toHaveCount(0)
+      }
+      await page.reload()
+      await openOnlyThread(page)
+      const outline = page.locator('[data-scena-attachment-outline]').first()
+      await expect(page.getByRole('article')).toContainText('Check this action.')
+      if (approximate) {
+        await expect(pin).toHaveCount(0)
+        await expect(outline).toHaveCount(0)
+      } else {
+        await expect(outline).toBeInViewport()
+        await expect(pin).toBeVisible()
+        await target.evaluate(node => node.textContent = 'Cancel')
+        await expect(pin).toHaveCount(0)
+        await expect(outline).toHaveCount(0)
+      }
+    } finally {
+      review.dispose()
+    }
+  })
+}
+
 test('verifies a unique plain label in repeated controls with CSS variables', async ({ page }) => {
   const html = fixture.replace('</style>', ':root { --accent: teal } .item { color: var(--accent) }</style>')
     .replace('</nav>', '</nav><div class="item">Pack order</div><div class="item">Ship order</div>')
