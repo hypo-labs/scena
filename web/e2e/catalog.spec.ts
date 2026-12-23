@@ -364,6 +364,7 @@ test('keeps the same canvas loader while checking the hosted session and reading
     const status = page.getByRole('status').filter({ hasText: 'Opening canvas' })
     await expect(page.getByRole('heading', { name: 'Checking sign-in' })).toHaveCount(0)
     await expect(status).toBeVisible()
+    await expect(status).toHaveCSS('transition-duration', '0s')
     const logo = await status.getByRole('img', { name: 'Scena' }).elementHandle()
     const reading = page.waitForRequest(api)
     signIn()

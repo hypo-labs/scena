@@ -5,13 +5,13 @@
   display: grid;
   place-items: center;
   background: var(--margin-paper);
-  transition: opacity var(--motion-exit), visibility var(--motion-exit);
 }
 .canvas-app[data-capture] + .app-opening { display: none; }
 .app-opening[aria-hidden="true"] {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  transition: opacity var(--motion-exit), visibility var(--motion-exit);
 }
 .app-opening > div {
   display: grid;
