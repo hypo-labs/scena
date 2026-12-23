@@ -44,7 +44,7 @@ impl Profile {
         let mut cmd = Command::new(&self.binary);
         cmd.current_dir(self.dir.path())
             .env("SCENA_PROFILE", self.dir.path().join("private"))
-            .env("SCENA_CONFIG", self.dir.path().join("config.toml"))
+            .env("SCENA_CONFIG", self.dir.path().join("config.json"))
             .env("SCENA_NO_BROWSER", "1");
         cmd
     }
@@ -2136,8 +2136,8 @@ fn invalid_xdg_state_home_uses_home_directory() {
 fn guest_tunnel_is_scoped_and_credentials_expire_or_revoke() {
     let p = Profile::new();
     fs::write(
-        p.dir.path().join("config.toml"),
-        "[notifications]\nsystem = true\nagent_replies = false\n",
+        p.dir.path().join("config.json"),
+        r#"{"notifications":{"system":true,"agent_replies":false}}"#,
     )
     .unwrap();
     let fake = p.dir.path().join("cloudflared");

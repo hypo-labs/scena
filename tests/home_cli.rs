@@ -22,7 +22,7 @@ impl Profile {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_scena"));
         cmd.env("SCENA_PROFILE", self.path())
             .env("SCENA_NO_BROWSER", "1")
-            .env("SCENA_CONFIG", self.0.path().join("config.toml"))
+            .env("SCENA_CONFIG", self.0.path().join("config.json"))
             .env_remove("SCENA_BOARD_LINK");
         cmd
     }

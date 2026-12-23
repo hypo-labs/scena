@@ -222,8 +222,8 @@ function Preferences({ notifications, review }: { notifications: Notifications, 
     {scope === 'home' && <>
       <details>
         <summary>Local configuration</summary>
-        <p>Preferences for <code>~/.config/scena/config.toml</code>.</p>
-        <pre><code>[notifications]{'\n'}web_toasts = <b>{String(settings.web_toasts)}</b>{'\n'}agent_replies = <b>{String(settings.agent_replies)}</b>{'\n'}system = <b>{String(settings.system)}</b></code></pre>
+        <p>Default configuration path: <code>~/.config/scena/config.json</code>. The path follows <code>SCENA_CONFIG</code> or an absolute <code>XDG_CONFIG_HOME</code> when set.</p>
+        <pre><code>{JSON.stringify({ notifications: settings }, null, 2)}</code></pre>
         <p>On macOS, Scena uses <code>terminal-notifier</code> when installed, or native alerts. Linux uses the desktop notification service.</p>
       </details>
       <details>

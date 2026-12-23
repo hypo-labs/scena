@@ -50,25 +50,32 @@ explicitly on each command.
 
 `scena default show --json` reports the saved `destination` as `local`, `tailscale`,
 `remote`, or `null`. A remote choice includes `remote` and, when set, `organization`.
-Scena stores these fields under `[start]` in the same file as notification settings.
+Scena stores these fields in the `default` object alongside notification settings.
 Set `SCENA_CONFIG` to override the file path. Otherwise Scena uses
-`$XDG_CONFIG_HOME/scena/config.toml` when that directory is absolute, or
-`$HOME/.config/scena/config.toml`.
+`$XDG_CONFIG_HOME/scena/config.json` when that directory is absolute, or
+`$HOME/.config/scena/config.json`.
 
 For example, a saved server can share the file with notification preferences.
 The organization ID is optional. Sign-in credentials stay in the profile.
 
-```toml
-[start]
-destination = "remote"
-remote = "https://reviews.example.org"
-organization = "12345678-1234-4234-8234-123456789012"
-
-[notifications]
-web_toasts = true
-agent_replies = true
-system = false
+```json
+{
+  "default": {
+    "destination": "remote",
+    "remote": "https://reviews.example.org",
+    "organization": "12345678-1234-4234-8234-123456789012"
+  },
+  "notifications": {
+    "web_toasts": true,
+    "agent_replies": true,
+    "system": false
+  }
+}
 ```
+
+The file and both objects are optional. With an empty object (`{}`), Scena uses
+the notification defaults and has no saved destination. A local or Tailscale
+choice needs only the `destination` field. Use valid JSON with unique, double-quoted keys.
 
 ## Local reviews
 

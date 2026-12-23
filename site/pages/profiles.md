@@ -21,7 +21,7 @@ export SCENA_PROFILE="$(mktemp -d /tmp/scena-profile.XXXXXXXX)"
 scena open ./proposal.html --local
 ```
 
-If you open another terminal, set `SCENA_PROFILE` there to the same absolute path before you look up threads or reopen the review. The saved destination applies across profiles. Set `SCENA_CONFIG` to a separate absolute TOML path to isolate configuration as well.
+If you open another terminal, set `SCENA_PROFILE` there to the same absolute path before you look up threads or reopen the review. The saved destination applies across profiles. Set `SCENA_CONFIG` to a separate absolute JSON path to isolate configuration as well.
 
 ## Stop and reopen
 

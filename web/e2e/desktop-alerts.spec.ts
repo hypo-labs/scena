@@ -36,7 +36,7 @@ test('desktop alerts group saved messages and reopen the thread with the tab clo
   // so this test runs on machines without a notification server or a GUI.
   writeFileSync(join(run, 'xdg-open'), `#!/bin/sh\nprintf '%s\\n' "$1" > "$SCENA_TEST_OPENED"\n`, { mode: 0o700 })
   writeFileSync(join(run, 'terminal-notifier'), `#!/bin/sh\nprintf '%s\\n' 'NOTICE' "$@" >> "$SCENA_TEST_ALERTS"\ncat >> "$SCENA_TEST_ALERTS"\nfor arg do last=$arg; done\nprintf '%s\\n' "$last" > "$SCENA_TEST_OPENED"\n`, { mode: 0o700 })
-  const env: NodeJS.ProcessEnv = { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.toml'), SCENA_NO_BROWSER: '1',
+  const env: NodeJS.ProcessEnv = { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.json'), SCENA_NO_BROWSER: '1',
     SCENA_TEST_ALERTS: alerts, SCENA_TEST_OPENED: opened, PATH: run + delimiter + process.env.PATH }
   const cli = (...args: string[]) => execFileSync(binary, args, { encoding: 'utf8', env, timeout: 20_000 })
   const launch = (...args: string[]) => cli('open', '--no-browser', ...args).split('\n').find(line => line.startsWith('file://'))!

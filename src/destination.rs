@@ -1,10 +1,10 @@
 //! Per-user destination shared by client commands.
+use crate::config::Document;
 use crate::{config, tailnet};
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
 use serde_json::json;
 use std::io::{self, IsTerminal};
-use toml_edit::{DocumentMut, Item, Table, value};
 use uuid::Uuid;
 
 #[derive(Subcommand)]
@@ -221,19 +221,19 @@ impl Destination {
     }
 }
 
-fn parse(document: &DocumentMut) -> Result<Option<Destination>> {
-    let Some(section) = document.get("start") else {
+fn parse(document: &Document) -> Result<Option<Destination>> {
+    let Some(section) = document.get("default") else {
         return Ok(None);
     };
     let section = section
-        .as_table_like()
-        .context("start must be a TOML table")?;
+        .as_object()
+        .context("default must be a JSON object")?;
     let string = |key: &str| {
         section
             .get(key)
             .map(|i| {
                 i.as_str()
-                    .with_context(|| format!("start.{key} must be a string"))
+                    .with_context(|| format!("default.{key} must be a string"))
             })
             .transpose()
     };
@@ -242,13 +242,13 @@ fn parse(document: &DocumentMut) -> Result<Option<Destination>> {
     let organization = string("organization")?
         .map(Uuid::parse_str)
         .transpose()
-        .context("invalid start.organization UUID")?;
+        .context("invalid default.organization UUID")?;
     Ok(match (mode, origin, organization) {
         (None, None, None) => None,
         (Some("local"), None, None) => Some(Destination::Local),
         (Some("tailscale"), None, None) => Some(Destination::Tailscale),
         (Some("remote"), Some(raw), organization) => Some(Destination::remote(raw, organization)?),
-        _ => anyhow::bail!("invalid or conflicting destination in [start]"),
+        _ => anyhow::bail!("invalid or conflicting destination in default"),
     })
 }
 
@@ -259,30 +259,29 @@ pub fn load() -> Result<Option<Destination>> {
 fn save(destination: Option<&Destination>) -> Result<()> {
     config::update(&config::config_path()?, |document| {
         parse(document)?;
-        if !document.contains_key("start") {
-            document["start"] = Item::Table(Table::new());
-        }
-        let section = document["start"]
-            .as_table_like_mut()
-            .context("start must be a TOML table")?;
+        let section = document
+            .entry("default")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .context("default must be a JSON object")?;
         for key in ["destination", "remote", "organization"] {
             section.remove(key);
         }
         if let Some(destination) = destination {
-            section.insert("destination", value(destination.name()));
+            section.insert("destination".into(), json!(destination.name()));
             if let Destination::Remote {
                 origin,
                 organization,
             } = destination
             {
-                section.insert("remote", value(origin));
+                section.insert("remote".into(), json!(origin));
                 if let Some(id) = organization {
-                    section.insert("organization", value(id.to_string()));
+                    section.insert("organization".into(), json!(id.to_string()));
                 }
             }
         }
         if section.is_empty() {
-            document.remove("start");
+            document.remove("default");
         }
         Ok(())
     })

@@ -1,12 +1,15 @@
 //! Per-user configuration shared across profiles and processes.
 use anyhow::{Context, Result};
+use serde::{Deserialize, Deserializer, de};
+use serde_json::{Map, Value};
 use std::{
-    env, fs,
+    env, fmt, fs,
     io::{Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
-use toml_edit::DocumentMut;
+
+pub(crate) type Document = Map<String, Value>;
 pub(crate) const MAX_CONFIG_BYTES: u64 = 1_048_576;
 
 pub(crate) fn config_path() -> Result<PathBuf> {
@@ -31,10 +34,10 @@ fn path_from(
         Some(path) => path,
         None => home.context("HOME is not set")?.join(".config"),
     };
-    Ok(directory.join("scena/config.toml"))
+    Ok(directory.join("scena/config.json"))
 }
 
-pub(crate) fn read_document(path: &Path) -> Result<DocumentMut> {
+pub(crate) fn read_document(path: &Path) -> Result<Document> {
     // Open without waiting in case the configured path is a FIFO.
     let file = match fs::File::options()
         .read(true)
@@ -46,7 +49,7 @@ pub(crate) fn read_document(path: &Path) -> Result<DocumentMut> {
             // Treat an absent file as defaults, but reject a dangling symlink.
             match fs::symlink_metadata(path) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(DocumentMut::new());
+                    return Ok(Document::new());
                 }
                 _ => return Err(error).with_context(|| format!("Read {}", path.display())),
             }
@@ -62,14 +65,82 @@ pub(crate) fn read_document(path: &Path) -> Result<DocumentMut> {
         text.len() as u64 <= MAX_CONFIG_BYTES,
         "Config exceeds 1 MiB"
     );
-    text.parse()
-        .map_err(|_| anyhow::anyhow!("Invalid TOML at {}", path.display()))
+    match serde_json::from_str::<ConfigValue>(&text) {
+        Ok(ConfigValue(Value::Object(document))) => Ok(document),
+        _ => anyhow::bail!("Invalid JSON object at {}", path.display()),
+    }
 }
 
-pub(crate) fn update<T>(
-    path: &Path,
-    edit: impl FnOnce(&mut DocumentMut) -> Result<T>,
-) -> Result<T> {
+// Reject ambiguous duplicate keys before they can be overwritten by a map.
+struct ConfigValue(Value);
+
+impl<'de> Deserialize<'de> for ConfigValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl<'de> de::Visitor<'de> for Visitor {
+            type Value = ConfigValue;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a JSON value with unique object keys")
+            }
+
+            fn visit_map<A: de::MapAccess<'de>>(
+                self,
+                mut entries: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut object = Map::new();
+                while let Some((key, ConfigValue(value))) =
+                    entries.next_entry::<String, ConfigValue>()?
+                {
+                    if object.insert(key, value).is_some() {
+                        return Err(de::Error::custom("duplicate configuration key"));
+                    }
+                }
+                Ok(ConfigValue(Value::Object(object)))
+            }
+
+            fn visit_seq<A: de::SeqAccess<'de>>(
+                self,
+                mut entries: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut array = Vec::new();
+                while let Some(ConfigValue(value)) = entries.next_element()? {
+                    array.push(value);
+                }
+                Ok(ConfigValue(Value::Array(array)))
+            }
+
+            fn visit_bool<E: de::Error>(self, value: bool) -> Result<Self::Value, E> {
+                Ok(ConfigValue(Value::from(value)))
+            }
+
+            fn visit_i64<E: de::Error>(self, value: i64) -> Result<Self::Value, E> {
+                Ok(ConfigValue(Value::from(value)))
+            }
+
+            fn visit_u64<E: de::Error>(self, value: u64) -> Result<Self::Value, E> {
+                Ok(ConfigValue(Value::from(value)))
+            }
+
+            fn visit_f64<E: de::Error>(self, value: f64) -> Result<Self::Value, E> {
+                Ok(ConfigValue(Value::from(value)))
+            }
+
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(ConfigValue(Value::from(value)))
+            }
+
+            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+                Ok(ConfigValue(Value::Null))
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+pub(crate) fn update<T>(path: &Path, edit: impl FnOnce(&mut Document) -> Result<T>) -> Result<T> {
     // Update a symlink's target so dotfile-managed links remain intact.
     // Canonicalization also rejects existing dangling symlinks.
     let path = match fs::symlink_metadata(path) {
@@ -88,7 +159,8 @@ pub(crate) fn update<T>(
     let mut document = read_document(&path)?;
     let result = edit(&mut document)?;
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    let text = document.to_string();
+    let mut text = serde_json::to_string_pretty(&document)?;
+    text.push('\n');
     anyhow::ensure!(
         text.len() as u64 <= MAX_CONFIG_BYTES,
         "Config exceeds 1 MiB"
@@ -106,20 +178,20 @@ mod tests {
     fn config_path_precedence() {
         assert_eq!(
             path_from(
-                Some("override.toml".into()),
+                Some("override.json".into()),
                 Some("/xdg".into()),
                 Some("/home".into()),
             )
             .unwrap(),
-            Path::new("override.toml")
+            Path::new("override.json")
         );
         assert_eq!(
             path_from(None, Some("/xdg".into()), None).unwrap(),
-            Path::new("/xdg/scena/config.toml")
+            Path::new("/xdg/scena/config.json")
         );
         assert_eq!(
             path_from(None, Some("relative".into()), Some("/home".into())).unwrap(),
-            Path::new("/home/.config/scena/config.toml")
+            Path::new("/home/.config/scena/config.json")
         );
         assert!(path_from(None, None, None).is_err());
     }

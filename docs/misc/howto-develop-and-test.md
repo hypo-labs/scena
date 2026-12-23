@@ -157,7 +157,7 @@ with the printed app URL.
 ```sh
 APP_URL='<app-url>'
 export SSL_CERT_FILE="$RUN/oidc/ca.pem"
-export SCENA_PROFILE="$RUN/profile" SCENA_CONFIG="$RUN/config.toml"
+export SCENA_PROFILE="$RUN/profile" SCENA_CONFIG="$RUN/config.json"
 ```
 
 For a manual run, use the paths and URLs below.
@@ -165,7 +165,7 @@ For a manual run, use the paths and URLs below.
 ```sh
 APP_URL=https://localhost:18443
 export SSL_CERT_FILE="$RUN/ca.pem"
-export SCENA_PROFILE="$RUN/cli-profile" SCENA_CONFIG="$RUN/config.toml"
+export SCENA_PROFILE="$RUN/cli-profile" SCENA_CONFIG="$RUN/config.json"
 curl -fsS --cacert "$SSL_CERT_FILE" "$APP_URL/healthz"
 curl -fsS --cacert "$SSL_CERT_FILE" https://127.0.0.2:18444/healthz
 ```
@@ -235,7 +235,7 @@ mkdir -p .qa
 RUN="$PWD/.qa/compose-oidc"
 SCENA_QA_COMPOSE=1 bash tests/hosted-oidc/start.sh "$RUN"
 docker build -t scena:local .
-export SCENA_PROFILE="$RUN/profile" SCENA_CONFIG="$RUN/config.toml"
+export SCENA_PROFILE="$RUN/profile" SCENA_CONFIG="$RUN/config.json"
 APP_URL=https://reviews.localhost
 export SSL_CERT_FILE="$RUN/ca.pem"
 target/debug/scena hosted setup --external-proxy --app reviews.localhost \

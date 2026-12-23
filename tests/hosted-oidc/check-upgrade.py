@@ -119,7 +119,7 @@ def main():
         key: value for key, value in os.environ.items() if not key.startswith("SCENA_")
     }
     environment["SCENA_PROFILE"] = str(profile)
-    environment["SCENA_CONFIG"] = str(run / "config.toml")
+    environment["SCENA_CONFIG"] = str(run / "config.json")
     base = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "proposal.html"
     revision_a = run / "a.html"
     revision_b = run / "b.html"

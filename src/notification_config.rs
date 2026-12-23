@@ -1,9 +1,9 @@
 //! Machine-wide notification settings shared by local owner processes.
-use crate::config::{config_path, read_document, update};
+use crate::config::{Document, config_path, read_document, update};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::path::Path;
-use toml_edit::{DocumentMut, Item, Table, Value, value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,14 +39,14 @@ pub(crate) fn apply(patch: Patch) -> Result<Settings> {
     apply_to(&config_path()?, patch)
 }
 
-fn settings(document: &DocumentMut) -> Result<Settings> {
+fn settings(document: &Document) -> Result<Settings> {
     let defaults = Settings::default();
     let Some(section) = document.get("notifications") else {
         return Ok(defaults);
     };
     let section = section
-        .as_table_like()
-        .context("notifications must be a TOML table")?;
+        .as_object()
+        .context("notifications must be a JSON object")?;
     let boolean = |key: &str, default: bool| -> Result<bool> {
         match section.get(key) {
             Some(item) => item
@@ -72,24 +72,17 @@ fn apply_to(path: &Path, patch: Patch) -> Result<Settings> {
             agent_replies: patch.agent_replies.unwrap_or(previous.agent_replies),
             system: patch.system.unwrap_or(previous.system),
         };
-        if !document.contains_key("notifications") {
-            document["notifications"] = Item::Table(Table::new());
-        }
-        let section = document["notifications"]
-            .as_table_like_mut()
-            .context("notifications must be a TOML table")?;
+        let section = document
+            .entry("notifications")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .context("notifications must be a JSON object")?;
         for (key, enabled) in [
             ("web_toasts", new_settings.web_toasts),
             ("agent_replies", new_settings.agent_replies),
             ("system", new_settings.system),
         ] {
-            if let Some(previous) = section.get_mut(key).and_then(Item::as_value_mut) {
-                let mut updated = Value::from(enabled);
-                *updated.decor_mut() = previous.decor().clone();
-                *previous = updated;
-            } else {
-                section.insert(key, value(enabled));
-            }
+            section.insert(key.into(), json!(enabled));
         }
         Ok(new_settings)
     })
@@ -104,8 +97,8 @@ mod tests {
     #[test]
     fn unrelated_changes_keep_system_disabled() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("config.toml");
-        fs::write(&path, "[notifications]\nsystem = true\n").unwrap();
+        let path = directory.path().join("config.json");
+        fs::write(&path, r#"{"notifications":{"system":true}}"#).unwrap();
         let update = |json| apply_to(&path, serde_json::from_str(json).unwrap()).unwrap();
         update(r#"{"system":false}"#);
         let latest = update(r#"{"web_toasts":false}"#);
@@ -127,7 +120,7 @@ mod tests {
     #[test]
     fn defaults_and_partial_values() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("new/config.toml");
+        let path = directory.path().join("new/config.json");
         let defaults = Settings::default();
         assert!(defaults.web_toasts);
         assert!(defaults.agent_replies);
@@ -136,7 +129,7 @@ mod tests {
         assert!(!path.exists());
         save_to(&path, defaults).unwrap();
         assert_eq!(settings(&read_document(&path).unwrap()).unwrap(), defaults);
-        fs::write(&path, "[notifications]\nagent_replies = false\n").unwrap();
+        fs::write(&path, r#"{"notifications":{"agent_replies":false}}"#).unwrap();
         assert_eq!(
             settings(&read_document(&path).unwrap()).unwrap(),
             Settings {
@@ -147,11 +140,15 @@ mod tests {
     }
 
     #[test]
-    fn updates_preserve_other_keys_and_comments() {
+    fn updates_preserve_other_keys_and_sections() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("config.toml");
-        let original = "# My config\n[notifications]\n# Native alerts\nsystem = false # desktop\nfuture = 3\n\n[other]\nkey = 'keep me'\n";
-        fs::write(&path, original).unwrap();
+        let path = directory.path().join("config.json");
+        let original = json!({
+            "notifications": {"system": false, "future": 3},
+            "default": {"destination": "remote", "remote": "https://reviews.example.org"},
+            "other": {"key": ["keep me", 42, -1, 0.125, null]}
+        });
+        fs::write(&path, original.to_string()).unwrap();
         let enabled = Settings {
             web_toasts: false,
             agent_replies: false,
@@ -159,16 +156,10 @@ mod tests {
         };
         save_to(&path, enabled).unwrap();
         assert_eq!(settings(&read_document(&path).unwrap()).unwrap(), enabled);
-        let updated = fs::read_to_string(&path).unwrap();
-        for text in [
-            "# My config",
-            "# Native alerts",
-            "system = true # desktop",
-            "future = 3",
-            "key = 'keep me'",
-        ] {
-            assert!(updated.contains(text), "{updated}");
-        }
+        let updated = read_document(&path).unwrap();
+        assert_eq!(updated["default"], original["default"]);
+        assert_eq!(updated["other"], original["other"]);
+        assert_eq!(updated["notifications"]["future"], json!(3));
         save_to(&path, Settings::default()).unwrap();
         assert_eq!(
             settings(&read_document(&path).unwrap()).unwrap(),
@@ -177,26 +168,47 @@ mod tests {
     }
 
     #[test]
-    fn inline_notification_tables_keep_unknown_keys() {
+    fn partial_updates_keep_unknown_keys() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("config.toml");
-        fs::write(&path, "notifications = { system = true, future = 3 }\n").unwrap();
-        save_to(&path, Settings::default()).unwrap();
+        let path = directory.path().join("config.json");
+        fs::write(
+            &path,
+            r#"{"notifications":{"system":true,"future":{"enabled":false}}}"#,
+        )
+        .unwrap();
+        apply_to(
+            &path,
+            Patch {
+                agent_replies: Some(false),
+                ..Patch::default()
+            },
+        )
+        .unwrap();
         let document = read_document(&path).unwrap();
-        assert_eq!(settings(&document).unwrap(), Settings::default());
-        assert_eq!(document["notifications"]["future"].as_integer(), Some(3));
+        assert_eq!(
+            settings(&document).unwrap(),
+            Settings {
+                system: true,
+                agent_replies: false,
+                ..Settings::default()
+            }
+        );
+        assert_eq!(
+            document["notifications"]["future"],
+            json!({"enabled":false})
+        );
     }
 
     #[test]
     fn updates_follow_existing_symlinks() {
         let directory = tempfile::tempdir().unwrap();
-        let target = directory.path().join("target.toml");
-        let path = directory.path().join("config.toml");
+        let target = directory.path().join("target.json");
+        let path = directory.path().join("config.json");
         std::os::unix::fs::symlink(&target, &path).unwrap();
         assert!(read_document(&path).is_err());
         assert!(save_to(&path, Settings::default()).is_err());
         assert!(!target.exists());
-        fs::write(&target, "[notifications]\nsystem = true\n").unwrap();
+        fs::write(&target, r#"{"notifications":{"system":true}}"#).unwrap();
         assert!(settings(&read_document(&path).unwrap()).unwrap().system);
         save_to(&path, Settings::default()).unwrap();
         assert!(fs::symlink_metadata(&path).unwrap().is_symlink());
@@ -210,7 +222,7 @@ mod tests {
     fn rejects_oversized_or_nonregular_files() {
         let directory = tempfile::tempdir().unwrap();
         assert!(read_document(directory.path()).is_err());
-        let path = directory.path().join("config.toml");
+        let path = directory.path().join("config.json");
         fs::File::create(&path)
             .unwrap()
             .set_len(MAX_CONFIG_BYTES + 1)
@@ -233,19 +245,27 @@ mod tests {
     #[test]
     fn rejects_unknown_fields_in_settings_requests() {
         let unknown =
-            r#"{"web_toasts":true,"agent_replies":true,"system":true,"path":"/tmp/config.toml"}"#;
+            r#"{"web_toasts":true,"agent_replies":true,"system":true,"path":"/tmp/config.json"}"#;
         assert!(serde_json::from_str::<Patch>(unknown).is_err());
     }
 
     #[test]
     fn malformed_config_is_rejected_and_untouched() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("config.toml");
+        let path = directory.path().join("config.json");
         for malformed in [
-            "[notifications\n",
-            "notifications = true\n",
-            "[notifications]\nsystem = 'yes'\n",
-            "[notifications]\nsystem = true\nagent_replies = 3\n",
+            "{",
+            "[]",
+            "null",
+            r#"{"notifications":true}"#,
+            r#"{"notifications":null}"#,
+            r#"{"notifications":{"system":"yes"}}"#,
+            r#"{"notifications":{"system":true,"agent_replies":3}}"#,
+            r#"{"notifications":{"system":null}}"#,
+            r#"{"notifications":{"system":true,}}"#,
+            r#"{"notifications":{"system":false,"system":true}}"#,
+            r#"{"notifications":{},"notifications":{}}"#,
+            r#"{"other":[{"key":1,"key":2}]}"#,
         ] {
             fs::write(&path, malformed).unwrap();
             assert!(
