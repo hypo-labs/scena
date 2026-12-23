@@ -403,6 +403,39 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
         Ok(())
     }
 
+    /// Begins `scena auth login` without a browser of its own, and says where the person
+    /// signs in. The app shows that page itself. What is typed there stays between the page
+    /// and the instance, and the code that comes back goes to Scena's command line.
+    pub async fn begin_sign_in(&self, origin: &Url) -> Result<SigningIn> {
+        use tokio::io::{AsyncBufReadExt as _, BufReader};
+        let args = ["auth", "login", "--no-browser"];
+        let mut child = self.command(&Place::Host(origin.clone()), &args).spawn()?;
+        let out = child.stdout.take().context("no output")?;
+        let mut lines = BufReader::new(out).lines();
+        let url = tokio::time::timeout(PATIENCE, async {
+            while let Some(line) = lines.next_line().await? {
+                if let Some(url) = line.strip_prefix("Open ") {
+                    return Ok(Url::parse(url.trim())?);
+                }
+            }
+            anyhow::Ok(Url::parse("about:blank")?)
+        })
+        .await
+        .context("Scena took too long to answer")??;
+        if url.origin() != origin.origin() {
+            // It ended without saying where: what it wrote on the way out says why.
+            // One that still runs asked for somewhere else, and is not waited for.
+            let _ = child.start_kill();
+            let output = child.wait_with_output().await?;
+            bail!("{}", plain_error(&String::from_utf8_lossy(&output.stderr)));
+        }
+        Ok(SigningIn {
+            url,
+            child,
+            _lines: lines,
+        })
+    }
+
     /// Revokes this profile's credential on an instance and forgets it.
     pub async fn sign_out(&self, origin: &Url) -> Result<()> {
         self.quiet(&Place::Host(origin.clone()), &["auth", "logout"])
@@ -431,6 +464,35 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
         let saved: Saved = serde_json::from_slice(&output.stdout)
             .context("Scena answered something this app cannot read")?;
         Ok(saved.remote.filter(|url| url.scheme() == "https"))
+    }
+}
+
+/// A sign-in under way: Scena's command line waits for the person at `url`.
+pub struct SigningIn {
+    pub url: Url,
+    child: tokio::process::Child,
+    /// Kept open, so that what Scena prints as it ends has somewhere to go.
+    _lines: tokio::io::Lines<tokio::io::BufReader<tokio::process::ChildStdout>>,
+}
+
+impl SigningIn {
+    /// Waits for the person. It is given up when `stop` is dropped, and Scena ends with it.
+    pub async fn done(mut self, stop: tokio::sync::oneshot::Receiver<()>) -> Result<()> {
+        let status = tokio::select! {
+            status = tokio::time::timeout(SIGN_IN, self.child.wait()) => {
+                status.context("nobody signed in")??
+            }
+            _ = stop => bail!("the sign-in was left"),
+        };
+        if status.success() {
+            return Ok(());
+        }
+        let mut said = String::new();
+        if let Some(mut err) = self.child.stderr.take() {
+            use tokio::io::AsyncReadExt as _;
+            let _ = err.read_to_string(&mut said).await;
+        }
+        bail!("{}", plain_error(&said))
     }
 }
 
@@ -600,6 +662,56 @@ mod tests {
             (args, key.as_deref()),
             (vec!["canvas".into(), "list".into()], Some(link))
         );
+    }
+
+    /// A stand-in for Scena that prints what `auth login` prints, then ends as `ends` says.
+    fn stand_in(ends: &str) -> (tempfile::TempDir, Cli) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("scena");
+        let script = format!(
+            "#!/bin/sh\necho 'Open https://r.example.org/auth/cli/abc'\necho Callback x\n{ends}\n"
+        );
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cli = Cli {
+            program,
+            version: String::new(),
+            session: None,
+        };
+        (folder, cli)
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_says_where_and_waits_for_the_person() {
+        let origin = Url::parse("https://r.example.org/").unwrap();
+        let (_folder, cli) = stand_in("sleep 0.2; echo 'Signed in'");
+        let signing = cli.begin_sign_in(&origin).await.unwrap();
+        assert_eq!(signing.url.as_str(), "https://r.example.org/auth/cli/abc");
+        let (_stop, stopped) = tokio::sync::oneshot::channel();
+        signing.done(stopped).await.unwrap();
+
+        // What Scena says as it fails is what the person is told.
+        let (_folder, cli) = stand_in("echo 'Error: CLI sign-in timed out' >&2; exit 1");
+        let signing = cli.begin_sign_in(&origin).await.unwrap();
+        let (_stop, stopped) = tokio::sync::oneshot::channel();
+        let why = signing.done(stopped).await.unwrap_err().to_string();
+        assert_eq!(why, "CLI sign-in timed out");
+
+        // Left behind, it ends at once, and Scena with it.
+        let (_folder, cli) = stand_in("exec sleep 60");
+        let signing = cli.begin_sign_in(&origin).await.unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        drop(stop);
+        let wait = Duration::from_secs(5);
+        let left = tokio::time::timeout(wait, signing.done(stopped))
+            .await
+            .unwrap();
+        assert!(left.is_err());
+
+        // A sign-in page somewhere else than the instance is not shown.
+        let other = Url::parse("https://elsewhere.example.org/").unwrap();
+        assert!(cli.begin_sign_in(&other).await.is_err());
     }
 
     #[test]

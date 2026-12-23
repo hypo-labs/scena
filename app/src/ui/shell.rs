@@ -130,6 +130,8 @@ enum Stage {
     Home,
     Subject(Subject),
     Link(Url),
+    /// The sign-in of an instance, shown in place of what waits behind it.
+    SignIn(Url),
 }
 
 /// How much a page is zoomed for the size of text the person chose. A canvas is not: it has
@@ -138,7 +140,7 @@ fn zoom_of(stage: &Stage, text_size: f32) -> f32 {
     let canvas = match stage {
         Stage::Subject(subject) => subject.kind == Kind::Canvas,
         Stage::Link(url) => subject_of(url).is_some_and(|subject| subject.kind == Kind::Canvas),
-        Stage::Home => false,
+        Stage::Home | Stage::SignIn(_) => false,
     };
     if canvas { 1. } else { text_size }
 }
@@ -164,9 +166,13 @@ struct Middle {
 struct Door {
     stage: Stage,
     origin: Url,
-    /// The person's browser is open on its sign-in.
+    /// A sign-in is under way: here, or in the person's browser.
     signing_in: bool,
+    /// Its page is shown here, in place of what waits.
+    here: bool,
     why: Option<String>,
+    /// Dropped with the door: Scena's command line then stops waiting.
+    _stop: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 /// Why something on an instance was not opened: nobody is signed in there.
@@ -474,7 +480,8 @@ impl Shell {
     fn subject(&self) -> Option<Subject> {
         match &self.middle.as_ref()?.stage {
             Stage::Subject(subject) => Some(subject.clone()),
-            Stage::Home => None,
+            // A sign-in is a page of its own, never what the middle is about.
+            Stage::Home | Stage::SignIn(_) => None,
             Stage::Link(url) => subject_of(url),
         }
     }
@@ -523,47 +530,127 @@ impl Shell {
                 stage: middle.stage.clone(),
                 origin,
                 signing_in: false,
+                here: false,
                 why: None,
+                _stop: None,
             });
         }
     }
 
-    /// Signs in to the instance of what is open with `scena auth login`, in the person's
-    /// browser, and opens it once that is done.
+    /// Signs in to the instance of what is open, on its own page shown here. Scena's command
+    /// line begins the sign-in and waits for it, so one sign-in serves the page and the agent:
+    /// the provider remembers the person when the page asks next.
+    fn sign_in_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let cli = self.library.read(cx).cli.clone();
+        let (Some(cli), Some(door)) = (cli, self.door.as_mut()) else {
+            return;
+        };
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        (door.signing_in, door.here, door.why) = (true, false, None);
+        door._stop = Some(stop);
+        let origin = door.origin.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let asked = origin.clone();
+            let begun = work(async move { cli.begin_sign_in(&asked).await }).await;
+            let signing = match begun {
+                Ok(signing) => signing,
+                Err(error) => {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.signed_in(&origin, Err(error), window, cx);
+                    });
+                    return;
+                }
+            };
+            let shown = this.update_in(cx, |this, window, cx| {
+                let stage = Stage::SignIn(origin.clone());
+                this.pages.retain(|loaded| loaded.stage != stage);
+                this.load(stage.clone(), &signing.url, window, cx);
+                if let Some(loaded) = this.pages.iter().find(|loaded| loaded.stage == stage) {
+                    loaded.page.roam();
+                }
+                if let Some(door) = this.door.as_mut().filter(|door| door.origin == origin) {
+                    door.here = true;
+                }
+                cx.notify();
+            });
+            if shown.is_err() {
+                return;
+            }
+            let done = work(signing.done(stopped)).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.signed_in(&origin, done, window, cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Signs in with `scena auth login` in the person's own browser: for an instance whose
+    /// provider does not sign people in inside another app. The agent can then read and draw.
+    /// The page here still asks, because a browser's session is not this app's.
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let cli = self.library.read(cx).cli.clone();
         let (Some(cli), Some(door)) = (cli, self.door.as_mut()) else {
             return;
         };
-        (door.signing_in, door.why) = (true, None);
+        (door.signing_in, door.here, door.why) = (true, false, None);
+        door._stop = None;
         let origin = door.origin.clone();
+        self.pages
+            .retain(|loaded| loaded.stage != Stage::SignIn(origin.clone()));
         cx.spawn_in(window, async move |this, cx| {
             let asked = origin.clone();
             let done = work(async move { cli.sign_in(&asked).await }).await;
             let _ = this.update_in(cx, |this, window, cx| {
-                let Some(door) = this.door.as_mut().filter(|door| door.origin == origin) else {
-                    return;
-                };
-                door.signing_in = false;
-                match done {
-                    Ok(()) => {
-                        // Its canvases and artifacts are listed from now on.
-                        this.settings.update(cx, |settings, cx| {
-                            if !settings.hosts.contains(&origin) {
-                                settings.hosts.push(origin.clone());
-                            }
-                            settings.place = Place::Host(origin.clone());
-                            cx.notify();
-                        });
-                        this.library.update(cx, |library, cx| library.refresh(cx));
-                        this.reload(window, cx);
-                    }
-                    Err(error) => door.why = Some(format!("Sign-in did not finish: {error:#}")),
-                }
-                cx.notify();
+                this.signed_in(&origin, done, window, cx);
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    /// A sign-in ended. Done well, the instance is listed and what waited opens.
+    fn signed_in(
+        &mut self,
+        origin: &Url,
+        done: Result<()>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(door) = self.door.as_mut().filter(|door| door.origin == *origin) else {
+            return;
+        };
+        (door.signing_in, door.here, door._stop) = (false, false, None);
+        self.pages
+            .retain(|loaded| loaded.stage != Stage::SignIn(origin.clone()));
+        match done {
+            Ok(()) => {
+                self.settings.update(cx, |settings, cx| {
+                    if !settings.hosts.contains(origin) {
+                        settings.hosts.push(origin.clone());
+                    }
+                    settings.place = Place::Host(origin.clone());
+                    cx.notify();
+                });
+                self.library.update(cx, |library, cx| library.refresh(cx));
+                self.reload(window, cx);
+            }
+            Err(error) => {
+                if let Some(door) = self.door.as_mut() {
+                    door.why = Some(format!("Sign-in did not finish: {error:#}"));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Leaves a sign-in that is under way, back to the choice of how to sign in.
+    fn leave_sign_in(&mut self, cx: &mut Context<Self>) {
+        if let Some(door) = self.door.as_mut() {
+            (door.signing_in, door.here, door._stop) = (false, false, None);
+            let stage = Stage::SignIn(door.origin.clone());
+            self.pages.retain(|loaded| loaded.stage != stage);
+        }
         cx.notify();
     }
 
@@ -596,7 +683,9 @@ impl Shell {
                             stage: expected,
                             origin,
                             signing_in: false,
+                            here: false,
                             why: None,
+                            _stop: None,
                         });
                     }
                     Ok(opened) => {
@@ -958,7 +1047,7 @@ impl Shell {
         };
         self.pages.retain(|loaded| loaded.stage != middle.stage);
         match middle.stage {
-            Stage::Home => self.home(window, cx),
+            Stage::Home | Stage::SignIn(_) => self.home(window, cx),
             Stage::Subject(subject) => self.open(subject, window, cx),
             Stage::Link(url) => self.follow(url, window, cx),
         }
@@ -1185,7 +1274,7 @@ impl Shell {
     fn head(&self, sidebar: bool, side: f32, m: Margin, cx: &mut Context<Self>) -> AnyElement {
         let middle = self.middle.as_ref();
         let (title, place) = match middle.map(|middle| &middle.stage) {
-            None => (String::new(), None),
+            None | Some(Stage::SignIn(_)) => (String::new(), None),
             Some(Stage::Home) => ("Home".into(), Some(self.library.read(cx).place.name())),
             Some(Stage::Link(url)) => {
                 let host = Place::Host(url.clone()).name();
@@ -1289,11 +1378,64 @@ impl Shell {
         let stage = self.middle.as_ref().map(|middle| &middle.stage);
         if let Some(door) = self.door.as_ref().filter(|door| Some(&door.stage) == stage) {
             let host = Place::Host(door.origin.clone()).name();
+            let signing = Stage::SignIn(door.origin.clone());
+            let shown = self.pages.iter().find(|loaded| loaded.stage == signing);
+            if let Some(loaded) = shown.filter(|_| door.here) {
+                // The instance's own sign-in, with a way out above it.
+                return div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .bg(m.paper)
+                    .child(
+                        div()
+                            .h(px(44.))
+                            .flex_none()
+                            .px(px(16.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .border_b_1()
+                            .border_color(m.border)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .text_color(m.muted)
+                                    .child(format!(
+                                        "Signing in to {host}. What you type goes to it, \
+                                         not to this app"
+                                    )),
+                            )
+                            .child(word_button(
+                                "door-browser",
+                                "Use my browser instead",
+                                false,
+                                cx.listener(|this, _, window, cx| this.sign_in(window, cx)),
+                            ))
+                            .child(word_button(
+                                "door-leave",
+                                "Cancel",
+                                false,
+                                cx.listener(|this, _, _, cx| this.leave_sign_in(cx)),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .relative()
+                            .child(loaded.page.view.clone()),
+                    )
+                    .into_any_element();
+            }
             let says = match door.signing_in {
                 true => "Finish signing in in your browser. This opens here when you are done.",
                 false => {
-                    "Your browser opens to sign in. Your agent then reads and draws here as \
-                     you, and nothing of your password passes through this app."
+                    "Sign in once, here. Your agent then reads and draws as you, and nothing \
+                     you type passes through this app."
                 }
             };
             return center()
@@ -1305,16 +1447,37 @@ impl Shell {
                         .text_center()
                         .text_color(m.rust)
                 }))
-                .child(word_button(
-                    "door-sign-in",
-                    if door.signing_in {
-                        "Open the browser again"
-                    } else {
-                        "Sign in"
-                    },
-                    !door.signing_in,
-                    cx.listener(|this, _, window, cx| this.sign_in(window, cx)),
-                ))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .when(!door.signing_in, |buttons| {
+                            buttons.child(word_button(
+                                "door-sign-in",
+                                "Sign in",
+                                true,
+                                cx.listener(|this, _, window, cx| this.sign_in_here(window, cx)),
+                            ))
+                        })
+                        .child(word_button(
+                            "door-browser",
+                            if door.signing_in {
+                                "Open the browser again"
+                            } else {
+                                "Use my browser"
+                            },
+                            false,
+                            cx.listener(|this, _, window, cx| this.sign_in(window, cx)),
+                        ))
+                        .when(door.signing_in, |buttons| {
+                            buttons.child(word_button(
+                                "door-leave",
+                                "Cancel",
+                                false,
+                                cx.listener(|this, _, _, cx| this.leave_sign_in(cx)),
+                            ))
+                        }),
+                )
                 .into_any_element();
         }
         if let Some(problem) = problem.filter(|problem| !problem.is_empty()) {
