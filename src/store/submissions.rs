@@ -484,6 +484,16 @@ impl Store {
             tx.commit().await?;
             return Ok(id);
         }
+        let frozen = sqlx::query_scalar::<_, super::backend::Flag>(
+            "SELECT EXISTS(SELECT 1 FROM local_review_transfers WHERE review=$1)",
+        )
+        .bind(review)
+        .fetch_one(&mut *tx)
+        .await?
+        .0;
+        if frozen {
+            return Err(StoreError::Forbidden);
+        }
         let (revision, source_status): (String, String) =
             sqlx::query_as("SELECT revision,source_status FROM registrations WHERE review=$1")
                 .bind(review)

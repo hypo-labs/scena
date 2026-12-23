@@ -50,4 +50,4 @@ The local owner CLI and the private Home launcher can create, rename, and delete
 
 The app and preview have distinct origins on hosted servers. Trusted-network hosting grants access through reachability. Authenticated hosting uses OIDC and resource grants.
 
-The [six architecture decisions](adr/readme.md) define the contracts for isolation, identity, delivery, access, collaboration, and storage. See [development and QA](../misc/howto-develop-and-test.md) for verification and the [public docs](https://scena.hypolabs.co/docs/) for user workflows.
+The [architecture decision records](adr/readme.md) define the contracts for isolation, identity, delivery, access, collaboration, and storage. See [development and QA](../misc/howto-develop-and-test.md) for verification and the [public docs](https://scena.hypolabs.co/docs/) for user workflows.

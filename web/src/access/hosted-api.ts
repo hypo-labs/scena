@@ -1,3 +1,4 @@
+import { organizationPath, validMembership, validOrganization, type Account, type Membership, type Organization, type Roster, type RosterMember } from './organizations'
 import { isRecord } from '../preview/preview-protocol'
 
 export const authenticated = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'authenticated'
@@ -16,6 +17,8 @@ export type Invitation = { id: string, email: string, role: Role }
 export type Publication = { url: string, revision: string, title: string }
 export type RequestStatus = 'none' | 'pending' | 'approved' | 'declined' | 'revoked'
 export type AccessOverview = {
+  organization_id: string
+  organization_name: string
   audience: Audience
   organization_role: OrganizationRole
   people: Member[]
@@ -74,6 +77,7 @@ function validPublication(value: unknown): value is Publication {
 }
 function validAccess(value: unknown): value is AccessOverview {
   return isRecord(value) && (value.audience === 'specific' || value.audience === 'organization') &&
+    typeof value.organization_id === 'string' && typeof value.organization_name === 'string' &&
     validOrganizationRole(value.organization_role) && Array.isArray(value.people) && value.people.every(validMember) &&
     Array.isArray(value.requests) && value.requests.every(validAccessRequest) &&
     Array.isArray(value.invitations) && value.invitations.every(validInvitation) &&
@@ -179,9 +183,31 @@ export async function createInvitation(session: Session, invitee: { email: strin
 }
 
 export type AdmissionMember = Person & { admin: boolean, disabled: boolean, issuer: string, admission_source: 'member' | 'domain' }
-export type AdmissionInvitation = { id: string, email: string, provider: string, expires_at: number, used_at: number | null, revoked_at: number | null }
+export type AdmissionInvitation = {
+  id: string
+  email: string
+  provider: string
+  expires_at: number
+  used_at: number | null
+  revoked_at: number | null
+  organization_id: string | null
+  organization_name: string | null
+  review_invitation: boolean
+}
 export type AdmissionPolicy = { mode: 'invite' | 'domain' | 'open', domain: string | null }
-export type AdmissionOverview = { people: AdmissionMember[], invitations: AdmissionInvitation[], providers: Provider[], policy: AdmissionPolicy, impact: string, google_workspace: boolean }
+type DirectoryMembership = Membership & { user_id: string, organization_id: string }
+type DirectoryOrganization = Organization & { can_invite: boolean }
+export type AdmissionOverview = {
+  default_organization_id: string | null
+  organizations: DirectoryOrganization[]
+  memberships: DirectoryMembership[]
+  people: AdmissionMember[]
+  invitations: AdmissionInvitation[]
+  providers: Provider[]
+  policy: AdmissionPolicy
+  impact: string
+  google_workspace: boolean
+}
 
 function validAdmissionMember(value: unknown): value is AdmissionMember {
   return isRecord(value) && typeof value.admin === 'boolean' && typeof value.disabled === 'boolean' &&
@@ -189,6 +215,9 @@ function validAdmissionMember(value: unknown): value is AdmissionMember {
 }
 function validAdmissionInvitation(value: unknown): value is AdmissionInvitation {
   return isRecord(value) && typeof value.id === 'string' && typeof value.email === 'string' &&
+    typeof value.review_invitation === 'boolean' &&
+    (value.organization_id === null ? value.organization_name === null :
+      typeof value.organization_id === 'string' && typeof value.organization_name === 'string') &&
     typeof value.provider === 'string' && typeof value.expires_at === 'number' &&
     (value.used_at === null || typeof value.used_at === 'number') && (value.revoked_at === null || typeof value.revoked_at === 'number')
 }
@@ -196,13 +225,42 @@ function validAdmissionPolicy(value: unknown): value is AdmissionPolicy {
   return isRecord(value) && (value.mode === 'invite' || value.mode === 'domain' || value.mode === 'open') &&
     (value.domain === null || typeof value.domain === 'string')
 }
-export async function loadAdministration(): Promise<AdmissionOverview> {
-  const data = await read('/api/administration')
+export async function loadOrganizations(signal?: AbortSignal): Promise<Organization[]> {
+  const data = await read('/api/organizations', signal)
+  if (!isRecord(data) || !Array.isArray(data.organizations) || !data.organizations.every(validOrganization)) throw Error()
+  return data.organizations
+}
+
+export async function loadRoster(org: Organization, signal: AbortSignal): Promise<Roster> {
+  const data = await read('/api' + organizationPath(org) + '/members', signal)
+  if (!isRecord(data) || (data.role !== 'admin' && data.role !== 'owner') ||
+    !(data.workspace_domain === null || typeof data.workspace_domain === 'string') ||
+    typeof data.google_workspace !== 'boolean' || !Array.isArray(data.people) ||
+    !data.people.every((item): item is RosterMember => validPerson(item) && validMembership(item))) throw Error()
+  return { role: data.role, people: data.people, workspace_domain: data.workspace_domain, google_workspace: data.google_workspace }
+}
+
+export async function lookupAccount(session: Session, org: Organization, email: string, signal: AbortSignal): Promise<Account[]> {
+  const response = await requireOk(await hostedWrite('/api' + organizationPath(org) + '/lookup', session, { email }, 'POST', signal))
+  const data: unknown = await response.json()
+  if (!isRecord(data) || !Array.isArray(data.people) || !data.people.every((item): item is Account =>
+    isRecord(item) && typeof item.issuer === 'string' && validPerson(item))) throw Error()
+  return data.people
+}
+
+export async function loadAdministration(signal?: AbortSignal): Promise<AdmissionOverview> {
+  const data = await read('/api/administration', signal)
   if (!isRecord(data) || !Array.isArray(data.people) || !data.people.every(validAdmissionMember) ||
+    !(data.default_organization_id === null || typeof data.default_organization_id === 'string') ||
+    !Array.isArray(data.organizations) || !data.organizations.every((org): org is DirectoryOrganization =>
+      isRecord(org) && typeof org.can_invite === 'boolean' && validOrganization(org)) ||
+    !Array.isArray(data.memberships) || !data.memberships.every((item): item is DirectoryMembership =>
+      isRecord(item) && typeof item.user_id === 'string' && typeof item.organization_id === 'string' && validMembership(item)) ||
     !Array.isArray(data.invitations) || !data.invitations.every(validAdmissionInvitation) ||
     !Array.isArray(data.providers) || !data.providers.every(validProvider) ||
     !validAdmissionPolicy(data.policy) || typeof data.impact !== 'string' || typeof data.google_workspace !== 'boolean') throw Error()
-  return { people: data.people, invitations: data.invitations, providers: data.providers,
+  return { default_organization_id: data.default_organization_id, organizations: data.organizations, memberships: data.memberships,
+    people: data.people, invitations: data.invitations, providers: data.providers,
     policy: data.policy, impact: data.impact, google_workspace: data.google_workspace }
 }
 

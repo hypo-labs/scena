@@ -91,7 +91,7 @@ export function BrandLockup() {
   </span>
 }
 
-function AccountMenu({ account }: { account: HostedAccount }) {
+function AccountMenu({ account, manager }: { account: HostedAccount, manager?: boolean }) {
   const { name, email } = account.session.user
   const label = name || email || 'Account'
   const initials = label.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()
@@ -108,7 +108,7 @@ function AccountMenu({ account }: { account: HostedAccount }) {
             <strong>{label}</strong>
             {name && email && <span>{email}</span>}
           </div>
-          {account.session.user.instance_admin && <Menu.Item className={menuItem} onClick={() => { location.href = "/administration" }}>Administration</Menu.Item>}
+          {(account.session.user.instance_admin || manager) && <Menu.Item className={menuItem} onClick={() => { location.href = "/administration" }}>Administration</Menu.Item>}
           <Menu.Item className={menuItem} onClick={account.onSignOut}>Sign out</Menu.Item>
         </Menu.Popup>
       </Menu.Positioner>
@@ -116,8 +116,8 @@ function AccountMenu({ account }: { account: HostedAccount }) {
   </Menu.Root>
 }
 
-export function CatalogHeader({ account, children, actions }: {
-  account?: HostedAccount, children?: ReactNode, actions?: ReactNode,
+export function CatalogHeader({ account, manager, actions, children }: {
+  account?: HostedAccount, manager?: boolean, actions?: ReactNode, children?: ReactNode,
 }) {
   const { theme } = useReviewTheme()
   return <header className="catalog-bar flex shrink-0 items-center justify-between">
@@ -131,7 +131,7 @@ export function CatalogHeader({ account, children, actions }: {
     <div className="catalog-header-actions flex items-center">
       <ThemeMenu showLabel />
       {actions}
-      {account && <AccountMenu account={account} />}
+      {account && <AccountMenu account={account} manager={manager} />}
     </div>
   </header>
 }

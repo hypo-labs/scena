@@ -139,6 +139,10 @@ pub(crate) async fn directory(conn: &mut AnyConnection, id: &str, q: &str) -> Re
 
 pub(crate) async fn management(conn: &mut AnyConnection, p: &Principal, id: &str) -> Result<Value> {
     let org = management_org(conn, p, id).await?;
+    let name: String = sqlx::query_scalar("SELECT name FROM hosted_organizations WHERE id=$1")
+        .bind(&org)
+        .fetch_one(&mut *conn)
+        .await?;
     let org_role: Option<String> =
         sqlx::query_scalar("SELECT org_role FROM board_audiences WHERE board_id=$1")
             .bind(id)
@@ -160,7 +164,7 @@ pub(crate) async fn management(conn: &mut AnyConnection, p: &Principal, id: &str
     let (requests, invitations) =
         access::request_lists(access::AccessKind::Board, conn, id).await?;
     Ok(
-        json!({"organization_id":org,"manage_access":true,"audience":if org_role.is_some(){"organization"}else{"specific"},
+        json!({"organization_id":org,"organization_name":name,"manage_access":true,"audience":if org_role.is_some(){"organization"}else{"specific"},
         "organization_role":org_role.as_deref().unwrap_or("viewer"),"people":people,"requests":requests,"invitations":invitations,
         "publication":null,"can_publish_publicly":false,"needs_artifact_approval":needs_artifact_approval}),
     )

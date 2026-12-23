@@ -15,6 +15,10 @@ pub(super) fn router(app: Arc<HostedAuth>) -> Router {
         .route("/api/administration/invitations/{id}", post(revoke_invite))
         .route("/api/administration/people/{id}", post(member))
         .route("/api/administration/policy", post(policy))
+        .route(
+            "/api/administration/default-organization",
+            post(default_organization),
+        )
         .layer(DefaultBodyLimit::max(4096))
         .with_state(app)
 }
@@ -60,17 +64,34 @@ async fn overview(
                 login_url: format!("/auth/login/{}", provider.id),
             })
             .collect(),
-        google_workspace: app
-            .providers
-            .iter()
-            .any(|p| p.issuer() == "https://accounts.google.com"),
+        google_workspace: app.google_workspace(),
     }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DefaultOrganization {
+    #[serde(deserialize_with = "Option::deserialize")]
+    organization_id: Option<String>,
+}
+
+async fn default_organization(
+    State(app): State<Arc<HostedAuth>>,
+    headers: HeaderMap,
+    Json(input): Json<DefaultOrganization>,
+) -> Result<StatusCode, StoreError> {
+    let principal = browser(&app, &headers, true).await?;
+    app.store
+        .default_organization(&principal, input.organization_id.as_deref())
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
 struct Invite {
     email: String,
     provider: String,
+    organization_id: Option<String>,
 }
 
 async fn invite(
@@ -82,7 +103,13 @@ async fn invite(
     let provider = app.provider(&input.provider).ok_or(StoreError::Invalid)?;
     let token = app
         .store
-        .admission_invite(&principal, &input.email, &provider.id, provider.issuer())
+        .admission_invite(
+            &principal,
+            &input.email,
+            &provider.id,
+            provider.issuer(),
+            input.organization_id.as_deref(),
+        )
         .await?;
     Ok(Json(
         serde_json::json!({"url":format!("{}/auth/invite/{token}",app.app_origin)}),
@@ -133,12 +160,7 @@ async fn policy(
     Json(input): Json<PolicyUpdate>,
 ) -> Result<StatusCode, StoreError> {
     let principal = browser(&app, &headers, true).await?;
-    if input.mode == "domain"
-        && !app
-            .providers
-            .iter()
-            .any(|p| p.issuer() == "https://accounts.google.com")
-    {
+    if input.mode == "domain" && !app.google_workspace() {
         return Err(StoreError::Invalid);
     }
     app.store

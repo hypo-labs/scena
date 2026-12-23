@@ -1,7 +1,3 @@
-CREATE TABLE IF NOT EXISTS hosted_memberships (
- org_id TEXT NOT NULL REFERENCES hosted_organizations(id), user_id TEXT NOT NULL REFERENCES hosted_users(id),
- role TEXT NOT NULL CHECK(role IN ('member','admin','owner')), PRIMARY KEY(org_id,user_id)
-);
 CREATE TABLE IF NOT EXISTS artifact_access (
  review TEXT PRIMARY KEY REFERENCES registrations(review), org_id TEXT NOT NULL REFERENCES hosted_organizations(id),
  org_role TEXT CHECK(org_role IN ('viewer','commenter'))
@@ -28,10 +24,6 @@ CREATE TABLE IF NOT EXISTS access_invitations (
  id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, review TEXT NOT NULL REFERENCES artifact_access(review),
  email TEXT NOT NULL COLLATE NOCASE, bound_user TEXT REFERENCES hosted_users(id), role TEXT NOT NULL,
  expires_at INTEGER NOT NULL, claimant TEXT REFERENCES hosted_users(id), redeemed_at INTEGER, revoked INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS access_audit (
- id INTEGER PRIMARY KEY, at INTEGER NOT NULL DEFAULT(unixepoch()), actor TEXT NOT NULL, credential TEXT NOT NULL,
- resource TEXT NOT NULL, event TEXT NOT NULL, subject TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS access_scopes (
  credential_id TEXT PRIMARY KEY REFERENCES hosted_credentials(id), review TEXT NOT NULL REFERENCES artifact_access(review),
