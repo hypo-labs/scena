@@ -1,8 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
-import { Check, MailPlus, UserMinus } from 'lucide-react'
+import { MailPlus, UserMinus } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import { menuItem } from '../ui/menu'
-import { ReviewButton } from '../ui/review-controls'
+import { Icon, ReviewButton } from '../ui/review-controls'
 import { RoleMenu, type MenuControls } from './access-controls'
 import { Person, personName } from './access-person'
 import { roleLabels, type Member, type Role } from './hosted-api'
@@ -56,7 +56,7 @@ export function AccessGrant({ person, identify, self, organization, resource, co
       {person.role && <Menu.CheckboxItem className={menuItem + ' gap-2'} checked={person.manage_access} closeOnClick
         onCheckedChange={checked => onUpdate(person, person.role, checked, 'Access updated.')}>
         Manage access
-        <Menu.CheckboxItemIndicator className="ml-auto"><Check aria-hidden size={16} /></Menu.CheckboxItemIndicator>
+        <Menu.CheckboxItemIndicator className="ml-auto"><Icon name="check" /></Menu.CheckboxItemIndicator>
       </Menu.CheckboxItem>}
       {email && <Menu.Item className={menuItem + ' gap-2'} onClick={() => onInvite(email, person)}>
         <MailPlus aria-hidden size={16} />Create invitation

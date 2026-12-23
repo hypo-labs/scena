@@ -1,4 +1,4 @@
-import { Check, Monitor, Moon, Sun } from 'lucide-react'
+import { Monitor, Moon, Sun } from 'lucide-react'
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import darkMark from '../assets/scena-lockup-dark.svg?no-inline'
@@ -7,7 +7,7 @@ import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { Menu } from '@base-ui/react/menu'
 import type { HostedAccount } from '../access/hosted-app'
-import { buttonClass } from './review-controls'
+import { buttonClass, Icon } from './review-controls'
 import { menuItem, menuPopup } from './menu'
 
 type Theme = 'light' | 'dark'
@@ -62,7 +62,7 @@ export function ThemeOptions() {
     {modes.map(({ value, label, Icon }) =>
       <Menu.RadioItem key={value} value={value} closeOnClick className={menuItem + ' gap-2'}>
         <Icon aria-hidden size={16} />{label}
-        <Menu.RadioItemIndicator className="ml-auto"><Check aria-hidden size={16} /></Menu.RadioItemIndicator>
+        <Menu.RadioItemIndicator className="ml-auto"><Icon name="check" /></Menu.RadioItemIndicator>
       </Menu.RadioItem>)}
   </Menu.RadioGroup>
 }
