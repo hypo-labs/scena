@@ -48,10 +48,10 @@ impl Fixture {
             .fetch_one(&mut *tx)
             .await
             .unwrap();
-        change_member(&mut tx, &owner, &org, "owner", Some("owner"))
+        change_member(&mut tx, &owner, &org, "owner", Some("owner"), None)
             .await
             .unwrap();
-        change_member(&mut tx, &owner, &org, "member", Some("member"))
+        change_member(&mut tx, &owner, &org, "member", Some("member"), None)
             .await
             .unwrap();
         create_org(&mut tx, &owner, "Other", "outsider", false)
@@ -101,7 +101,7 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
     ));
     assert!(list(&mut tx, &f.outsider).await.unwrap().is_empty());
     assert!(matches!(
-        change_member(&mut tx, &f.owner, &f.migrated_org, "owner", None).await,
+        change_member(&mut tx, &f.owner, &f.migrated_org, "owner", None, None).await,
         Err(StoreError::Forbidden)
     ));
     assert!(
@@ -219,7 +219,7 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
             .role,
         ArtifactRole::Commenter
     );
-    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None)
+    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None, None)
         .await
         .unwrap();
     assert!(
@@ -4634,7 +4634,7 @@ async fn canvas_role_changes_preserve_tickets_for_unaffected_accounts() {
         .await
         .unwrap();
     let member_ticket = preview_proof(&mut tx, &f.member, &f.id).await;
-    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None)
+    change_member(&mut tx, &f.owner, &f.migrated_org, "member", None, None)
         .await
         .unwrap();
     assert_eq!(

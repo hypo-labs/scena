@@ -970,6 +970,7 @@ async fn remove_automatic_members(
 #[derive(Deserialize)]
 struct Membership {
     role: Option<String>,
+    expected: Option<db::MembershipSnapshot>,
 }
 async fn change_member(
     State(app): State<App>,
@@ -978,7 +979,15 @@ async fn change_member(
     Json(input): Json<Membership>,
 ) -> AccessResult<StatusCode> {
     let mut tx = human(&app, &p).await?;
-    db::change_member(&mut tx, &p, &org, &user, input.role.as_deref()).await?;
+    db::change_member(
+        &mut tx,
+        &p,
+        &org,
+        &user,
+        input.role.as_deref(),
+        input.expected.as_ref(),
+    )
+    .await?;
     let status = done(tx).await?;
     app.board_presence.notify_access();
     Ok(status)

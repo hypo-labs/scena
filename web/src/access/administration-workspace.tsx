@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { organizationPath, type Organization, type Roster } from './organizations'
+import { organizationPath, type LabeledOrganization, type Roster } from './organizations'
 import { Actions, DrawerTitle, Note, plural, validDomain, type Controls } from './administration-controls'
 import { duplicateIdentities, Profile } from './administration-directory'
 import { RemovalNote } from './administration-members'
 
-type WorkspaceProps = Controls & { org: Organization, roster: Roster }
+type WorkspaceProps = Controls & { org: LabeledOrganization, roster: Roster }
 export function automaticMembers(roster: Roster) {
   return roster.people.filter(member => member.role === 'member' && member.source === 'workspace')
 }
@@ -20,7 +20,7 @@ export function AutomaticRule({ org, roster, busy, error, close, save }: Workspa
 
   return <>
     <DrawerTitle busy={busy}>Automatic membership</DrawerTitle>
-    <p>Apply this rule to {org.name} after sign-in. It does not change who can sign in.</p>
+    <p>Apply this rule to {org.label} after sign-in. It does not change who can sign in.</p>
     <form onSubmit={event => {
       event.preventDefault()
       if (next === current) return
@@ -45,7 +45,7 @@ export function AutomaticRule({ org, roster, busy, error, close, save }: Workspa
           {invalid && <span role="alert" className="admin-error">Enter a domain like example.org, without @ or https://.</span>}
           <p>New and existing accounts join at their next browser or CLI sign-in when Google verifies this exact domain.
             An email address alone does not qualify. Removed members stay excluded.</p>
-          <Note warning>Members can publish and open existing reviews and canvases shared with <strong>{org.name}</strong>,
+          <Note warning>Members can publish and open existing reviews and canvases shared with <strong>{org.label}</strong>,
             including artifacts shared through canvases.</Note>
           <Note>People in multiple organizations must use <code>--organization</code> to publish new reviews from the CLI.
             Update scripts that assume a single organization.</Note>
@@ -73,18 +73,18 @@ export function AutomaticMembers({ org, roster, busy, error, close, save }: Work
 
   if (confirming) return <>
     <DrawerTitle key="confirm" busy={busy} back={back}>Remove {plural(chosen.length, 'member')}?</DrawerTitle>
-    <p>Remove these accounts from {org.name}?</p>
+    <p>Remove these accounts from {org.label}?</p>
     <div className="admin-picker">{chosen.map(person => <Profile person={person} identify={duplicates.has(person.id)} key={person.id} />)}</div>
     <RemovalNote />
     <Actions label="Confirm removal" critical busy={busy} cancel={back} error={error}
       confirm={() => save({ path: `${organizationPath(org)}/workspace/removals`,
         payload: { members: chosen.map(person => ({ user_id: person.id, source_domain: person.source_domain })) },
-        message: plural(chosen.length, 'member') + ' removed from ' + org.name + '.' })} />
+        message: plural(chosen.length, 'member') + ' removed from ' + org.label + '.' })} />
   </>
 
   return <>
     <DrawerTitle key="review" busy={busy}>Automatic members</DrawerTitle>
-    <p>Choose up to 500 members to remove from {org.name}. Everyone else keeps access.</p>
+    <p>Choose up to 500 members to remove from {org.label}. Everyone else keeps access.</p>
     <div className="admin-picker">
       {people.map(person => {
         const checked = selected.includes(person.id)

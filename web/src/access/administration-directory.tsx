@@ -1,7 +1,8 @@
 import { ChevronDown, ChevronRight, ListFilter, Mail, MailCheck, Search, ShieldCheck, UserRound, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { ReviewButton } from '../ui/review-controls'
-import type { AdmissionInvitation, AdmissionMember, AdmissionOverview, Person, Provider } from './hosted-api'
+import type { AdmissionInvitation, AdmissionMember, Person, Provider } from './hosted-api'
+import type { AdministrationData } from './organizations'
 import { plural } from './administration-controls'
 
 export function invitationStatus(item: AdmissionInvitation) {
@@ -10,9 +11,10 @@ export function invitationStatus(item: AdmissionInvitation) {
   return item.expires_at * 1000 <= Date.now() ? 'Expired' : 'Pending'
 }
 
-export function invitationScope(item: AdmissionInvitation) {
+export function invitationScope(item: AdmissionInvitation, organizations: ReadonlyMap<string, string>) {
   if (item.review_invitation) return 'Review invitation'
-  return item.organization_name ?? 'Instance only'
+  if (item.organization_id === null) return 'Instance only'
+  return organizations.get(item.organization_id) ?? `${item.organization_name} (${item.organization_id})`
 }
 
 export function expiration(item: AdmissionInvitation) {
@@ -75,7 +77,7 @@ const peopleFilters: Record<string, (person: AdmissionMember) => boolean> = {
 }
 
 export function Directory({ tab, data, pending, userId, open }: {
-  tab: 'people' | 'invitations', data: AdmissionOverview, pending?: number, userId: string, open: (id: string) => void,
+  tab: 'people' | 'invitations', data: AdministrationData, pending?: number, userId: string, open: (id: string) => void,
 }) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
@@ -86,7 +88,7 @@ export function Directory({ tab, data, pending, userId, open }: {
   const active = data.people.filter(person => !person.disabled)
   const headings = people ? ['Person', 'Instance role', 'Status', 'Access via', 'Organizations']
     : ['Recipient', 'Organization', 'Provider', 'Expires', 'Status']
-  const organizations = new Map(data.organizations.map(org => [org.id, org.name]))
+  const organizations = new Map(data.organizations.map(org => [org.id, org.label]))
   const memberships = new Map<string, string[]>()
   for (const { user_id, organization_id } of data.memberships) {
     const ids = memberships.get(user_id) ?? []
@@ -119,7 +121,7 @@ export function Directory({ tab, data, pending, userId, open }: {
             <small className="admin-compact">{provider}{dated && ' · ' + (state === 'Pending' ? 'Expires ' : 'Expired ') + expiration(item)}</small>
           </span>
         </span>
-        <span className="admin-scope">{invitationScope(item)}</span>
+        <span className="admin-scope">{invitationScope(item, organizations)}</span>
         <span className="admin-provider">{provider}</span>
         <span className="admin-expires">{dated ? expiration(item) : '—'}</span>
         <Status value={state} />

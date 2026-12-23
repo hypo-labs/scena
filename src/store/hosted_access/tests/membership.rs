@@ -145,16 +145,23 @@ async fn upgrade_preserves_legacy_removals_and_later_restorations() {
     let identity = || google("removed", Some(DOMAIN));
     let removed = sign_in(&f.store, identity(), None).await.unwrap();
     let mut tx = f.store.access_tx().await.unwrap();
-    change_member(&mut tx, &f.owner, org, &removed.user_id, Some("member"))
+    change_member(
+        &mut tx,
+        &f.owner,
+        org,
+        &removed.user_id,
+        Some("member"),
+        None,
+    )
+    .await
+    .unwrap();
+    change_member(&mut tx, &f.owner, org, &removed.user_id, None, None)
         .await
         .unwrap();
-    change_member(&mut tx, &f.owner, org, &removed.user_id, None)
+    change_member(&mut tx, &f.owner, org, "member", None, None)
         .await
         .unwrap();
-    change_member(&mut tx, &f.owner, org, "member", None)
-        .await
-        .unwrap();
-    change_member(&mut tx, &f.owner, org, "member", Some("admin"))
+    change_member(&mut tx, &f.owner, org, "member", Some("admin"), None)
         .await
         .unwrap();
     // Duplicate audit events and missing identities cannot break the upgrade.
@@ -240,7 +247,7 @@ async fn combined_invitation_pins_organization_and_rechecks_both_permissions() {
     );
     let manager = account(store, "manager", true).await;
     let mut tx = store.access_tx().await.unwrap();
-    change_member(&mut tx, &f.owner, org, "manager", Some("admin"))
+    change_member(&mut tx, &f.owner, org, "manager", Some("admin"), None)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -278,7 +285,7 @@ async fn combined_invitation_pins_organization_and_rechecks_both_permissions() {
         .await
         .unwrap();
     let mut tx = store.access_tx().await.unwrap();
-    change_member(&mut tx, &f.owner, org, "manager", Some("member"))
+    change_member(&mut tx, &f.owner, org, "manager", Some("member"), None)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -288,7 +295,7 @@ async fn combined_invitation_pins_organization_and_rechecks_both_permissions() {
             .is_none()
     );
     let mut tx = store.access_tx().await.unwrap();
-    change_member(&mut tx, &f.owner, org, "manager", Some("admin"))
+    change_member(&mut tx, &f.owner, org, "manager", Some("admin"), None)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -333,7 +340,7 @@ async fn roster_lookup_and_atomic_existing_account_additions_preserve_authority(
             .await
             .is_err()
     );
-    change_member(&mut tx, &f.owner, org, "member", Some("admin"))
+    change_member(&mut tx, &f.owner, org, "member", Some("admin"), None)
         .await
         .unwrap();
     assert!(
@@ -473,7 +480,7 @@ async fn matching_accounts_join_shared_resources_once_and_removal_survives_sign_
         .await
         .unwrap();
     let ticket = preview_proof(&mut tx, &p, &f.id).await;
-    change_member(&mut tx, &f.owner, org, &p.user_id, None)
+    change_member(&mut tx, &f.owner, org, &p.user_id, None, None)
         .await
         .unwrap();
     assert!(
@@ -516,6 +523,52 @@ async fn matching_accounts_join_shared_resources_once_and_removal_survives_sign_
 }
 
 #[tokio::test]
+async fn stale_edits_cannot_overwrite_or_restore_memberships() {
+    let f = Fixture::new().await;
+    let org = &f.migrated_org;
+    configure(&f, Some(DOMAIN)).await;
+    open_sign_in(&f).await;
+    let identity = || google("automatic", Some(DOMAIN));
+    let user = sign_in(&f.store, identity(), None).await.unwrap().user_id;
+    let h = Http::start(&f).await;
+    let token = cli(&f.store, "owner").await;
+    let path = format!("/api/organizations/{org}/members/{user}");
+    let edit = async |body: Value| {
+        h.post(&path)
+            .bearer_auth(&token)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status()
+    };
+    let automatic = json!({"role":"member","source":"workspace","source_domain":DOMAIN});
+    let manual = json!({"role":"member","source":"manual","source_domain":null});
+    let make_manual = json!({"role":"member","expected":automatic});
+    let promote = json!({"role":"admin","expected":manual});
+    let mut old_domain = automatic.clone();
+    old_domain["source_domain"] = json!("old.example.org");
+    assert_eq!(edit(json!({"role":null,"expected":old_domain})).await, 409);
+    assert_eq!(edit(make_manual.clone()).await, 204);
+    let mut invited = manual.clone();
+    invited["source"] = json!("invitation");
+    assert_eq!(edit(json!({"role":null,"expected":invited})).await, 409);
+    assert_eq!(edit(promote.clone()).await, 204);
+    assert_eq!(edit(json!({"role":null,"expected":manual})).await, 409);
+    assert_eq!(edit(make_manual.clone()).await, 409);
+    assert_eq!(
+        membership(&f.store, org, &user).await,
+        Some(("admin".into(), "manual".into()))
+    );
+    // Legacy clients can still remove a member without a snapshot.
+    assert_eq!(edit(json!({"role":null})).await, 204);
+    assert_eq!(edit(make_manual).await, 409);
+    assert_eq!(edit(promote).await, 409);
+    sign_in(&f.store, identity(), None).await.unwrap();
+    assert!(membership(&f.store, org, &user).await.is_none());
+}
+
+#[tokio::test]
 async fn cleanup_rechecks_automatic_source_and_never_downgrades_roles() {
     let f = Fixture::new().await;
     let store = &f.store;
@@ -534,7 +587,7 @@ async fn cleanup_rechecks_automatic_source_and_never_downgrades_roles() {
     let removable = login("automatic").await.unwrap();
     let mut tx = store.access_tx().await.unwrap();
     for (person, role) in [(&owner, "owner"), (&admin, "admin"), (&member, "member")] {
-        change_member(&mut tx, &f.owner, org, &person.user_id, Some(role))
+        change_member(&mut tx, &f.owner, org, &person.user_id, Some(role), None)
             .await
             .unwrap();
     }
@@ -602,7 +655,7 @@ async fn removal_revokes_outstanding_membership_invites_but_allows_explicit_rein
     let pending = invite_proof(&invite(Some(org)).await.unwrap());
     let instance = invite_proof(&invite(None).await.unwrap());
     let mut tx = store.access_tx().await.unwrap();
-    change_member(&mut tx, &f.owner, org, &p.user_id, None)
+    change_member(&mut tx, &f.owner, org, &p.user_id, None, None)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -693,7 +746,7 @@ async fn cli_uses_current_rules_and_exclusions_only_when_issuing_a_credential() 
     );
     let (flow, code, verifier) = handoff(store, "cli").await;
     let mut tx = store.access_tx().await.unwrap();
-    change_member(&mut tx, &f.owner, org, &user, None)
+    change_member(&mut tx, &f.owner, org, &user, None, None)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -791,7 +844,7 @@ async fn organization_http_separates_management_from_instance_administration() {
     let f = Fixture::new().await;
     let org = &f.migrated_org;
     let mut tx = f.store.access_tx().await.unwrap();
-    change_member(&mut tx, &f.owner, org, "member", Some("admin"))
+    change_member(&mut tx, &f.owner, org, "member", Some("admin"), None)
         .await
         .unwrap();
     tx.commit().await.unwrap();

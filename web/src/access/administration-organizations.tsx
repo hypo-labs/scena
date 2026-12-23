@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ReviewButton } from '../ui/review-controls'
 import { HostedError, loadRoster, type AdmissionOverview } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
-import { managesOrganization, membershipRoles, membershipSource, organizationPath, type Organization, type Roster, type RosterMember } from './organizations'
+import { managesOrganization, membershipRoles, membershipSource, organizationPath, type LabeledOrganization, type Roster, type RosterMember } from './organizations'
 import { Actions, DrawerTitle, Note, plural, type Controls } from './administration-controls'
 import { duplicateIdentities, Profile } from './administration-directory'
 import { AddAccounts, EditMembership } from './administration-members'
@@ -11,15 +11,15 @@ import { AutomaticRule, AutomaticMembers, automaticMembers } from './administrat
 
 export type OrganizationAction =
   | { kind: 'create' }
-  | { kind: 'default', org: Organization, clear: boolean }
-  | { kind: 'owner', org: Organization }
-  | { kind: 'add' | 'rule' | 'cleanup', org: Organization, roster: Roster }
-  | { kind: 'edit', org: Organization, roster: Roster, member: RosterMember }
+  | { kind: 'default', org: LabeledOrganization, clear: boolean }
+  | { kind: 'owner', org: LabeledOrganization }
+  | { kind: 'add' | 'rule' | 'cleanup', org: LabeledOrganization, roster: Roster }
+  | { kind: 'edit', org: LabeledOrganization, roster: Roster, member: RosterMember }
 
 type DirectoryProps = {
   account: HostedAccount
   data?: AdmissionOverview
-  organizations: Organization[]
+  organizations: LabeledOrganization[]
   selected?: string
   select: (id?: string) => void
   open: (action: OrganizationAction) => void
@@ -40,7 +40,7 @@ export function OrganizationDirectory({ organizations, selected, select, account
     <div className="admin-org-list">
       {organizations.map(item => <button key={item.id} className="admin-org-card" onClick={() => select(item.id)}>
         <Building2 size={21} aria-hidden />
-        <span><strong>{item.name}</strong><small className="block">
+        <span><strong>{item.label}</strong><small className="block">
           {data && plural(counts.get(item.id) ?? 0, 'member') + ' · '}
           {item.role ? membershipRoles[item.role] : 'No membership'}
         </small></span>
@@ -57,7 +57,7 @@ export function OrganizationDirectory({ organizations, selected, select, account
   const settings = data && <>
     <section className="admin-org-card">
       <h3>Default organization</h3>
-      <p>{current ? <>Invitations preselect <strong>{current.name}</strong> when the sender can add members there.</>
+      <p>{current ? <>Invitations preselect <strong>{current.label}</strong> when the sender can add members there.</>
         : 'Invitations start with Instance only.'}</p>
       <ReviewButton className="admin-outline" onClick={() => open({ kind: 'default', org, clear: isDefault })}>
         {isDefault ? 'Clear default' : 'Set as default'}
@@ -71,7 +71,7 @@ export function OrganizationDirectory({ organizations, selected, select, account
   </>
   return <>
     <ReviewButton onClick={() => select()}><ArrowLeft size={17} aria-hidden /> All organizations</ReviewButton>
-    <div className="admin-org-heading"><h2>{org.name}</h2>{isDefault && <span className="admin-chip">Default</span>}</div>
+    <div className="admin-org-heading"><h2>{org.label}</h2>{isDefault && <span className="admin-chip">Default</span>}</div>
     <div className="admin-org-detail">
       {managesOrganization(org)
         ? <ManagedOrganization key={org.id} org={org} account={account} open={open}
@@ -86,9 +86,9 @@ export function OrganizationDirectory({ organizations, selected, select, account
 }
 
 function ManagedOrganization({ org, account, open, invite, settings }: {
-  org: Organization, account: HostedAccount, open: DirectoryProps['open'], invite?: DirectoryProps['invite'], settings: ReactNode,
+  org: LabeledOrganization, account: HostedAccount, open: DirectoryProps['open'], invite?: DirectoryProps['invite'], settings: ReactNode,
 }) {
-  const [result, setResult] = useState<{ org: Organization, roster?: Roster }>()
+  const [result, setResult] = useState<{ org: LabeledOrganization, roster?: Roster }>()
   const [attempt, setAttempt] = useState(0)
   const { onSessionEnded } = account
   useEffect(() => {
@@ -177,8 +177,8 @@ export function OrganizationPanel({ action, account, data, ...controls }: Contro
     case 'default':
       return <>
         <DrawerTitle busy={busy}>{action.clear ? 'Clear default?' : 'Set as default?'}</DrawerTitle>
-        <p>{action.clear ? 'New invitations will start with Instance only.'
-          : <>New invitations preselect <strong>{action.org.name}</strong> for administrators who can add members there.</>}</p>
+        <p>{action.clear ? <>Clear <strong>{action.org.label}</strong> as the default. New invitations will start with Instance only.</>
+          : <>New invitations preselect <strong>{action.org.label}</strong> for administrators who can add members there.</>}</p>
         <p>Existing invitations, memberships and publishing destinations stay the same.</p>
         <Actions label={action.clear ? 'Clear default' : 'Set as default'} busy={busy} error={error} cancel={close}
           confirm={() => save({ path: '/default-organization', payload: { organization_id: action.clear ? null : action.org.id },
@@ -192,7 +192,7 @@ export function OrganizationPanel({ action, account, data, ...controls }: Contro
 }
 
 function CreateOrganization({ data, userId, org, save, close, busy, error }: Controls & {
-  data?: AdmissionOverview, userId: string, org?: Organization,
+  data?: AdmissionOverview, userId: string, org?: LabeledOrganization,
 }) {
   const [name, setName] = useState('')
   const duplicates = duplicateIdentities(data?.people ?? [])
@@ -209,7 +209,7 @@ function CreateOrganization({ data, userId, org, save, close, busy, error }: Con
         payload: { name: name.trim(), owner_id: owner, require_new_name: true }, message: 'Organization created.' })
     }}>
       <div className="admin-stack admin-block">
-        {org ? <p>Choose an owner for {org.name}.</p> : <label className="admin-label">Organization name
+        {org ? <p>Choose an owner for {org.label}.</p> : <label className="admin-label">Organization name
           <input className="admin-field" maxLength={120} required value={name} disabled={busy}
             onChange={event => setName(event.target.value)} />
         </label>}

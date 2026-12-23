@@ -167,20 +167,12 @@ pub(crate) async fn remove_automatic_members(
         return Err(StoreError::Invalid);
     }
     for member in members {
-        let automatic = sqlx::query_scalar::<_, backend::Flag>(
-            "SELECT EXISTS(SELECT 1 FROM hosted_memberships WHERE org_id=$1 AND user_id=$2
-                AND role='member' AND source='workspace' AND source_domain=$3)",
-        )
-        .bind(org)
-        .bind(&member.user_id)
-        .bind(&member.source_domain)
-        .fetch_one(&mut **tx)
-        .await?
-        .0;
-        if !automatic {
-            return Err(StoreError::LifecycleChanged);
-        }
-        change_member(tx, p, org, &member.user_id, None).await?;
+        let expected = MembershipSnapshot {
+            role: "member".into(),
+            source: "workspace".into(),
+            source_domain: Some(member.source_domain.clone()),
+        };
+        change_member(tx, p, org, &member.user_id, None, Some(&expected)).await?;
     }
     Ok(())
 }

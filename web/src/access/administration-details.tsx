@@ -1,15 +1,15 @@
 import { Ban, Check, ChevronDown, Copy, MailCheck, RotateCcw, ShieldCheck } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { ReviewButton } from '../ui/review-controls'
-import type { AdmissionInvitation, AdmissionMember, AdmissionOverview, Provider } from './hosted-api'
-import { managesOrganization, membershipRoles, membershipSource } from './organizations'
+import type { AdmissionInvitation, AdmissionMember } from './hosted-api'
+import { managesOrganization, membershipRoles, membershipSource, type AdministrationData } from './organizations'
 import { ActionRow, Actions, DrawerTitle, Note, Pair, validDomain, type Controls } from './administration-controls'
 import { Avatar, Profile, Role, Status, duplicateIdentities, expiration, invitationScope, invitationStatus, personName, providerName } from './administration-directory'
 
 export const revocation = 'Scena ends browser sessions and revokes CLI and automation credentials. Reviews and comments stay available.'
 
 export function PersonDetails({ person, self, data, busy, error, save }: Controls & {
-  person: AdmissionMember, self: boolean, data: AdmissionOverview,
+  person: AdmissionMember, self: boolean, data: AdministrationData,
 }) {
   const [action, setAction] = useState<'role' | 'toggle'>()
   const { id, admin, disabled } = person
@@ -31,7 +31,7 @@ export function PersonDetails({ person, self, data, busy, error, save }: Control
       <Pair label="Access via">{workspace ? 'Google Workspace' : 'Individual account'}</Pair>
       <Pair label="Organizations">{memberships.length ? memberships.map(item =>
         <span key={item.organization_id} className="block">
-          {data.organizations.find(org => org.id === item.organization_id)?.name ?? item.organization_id}
+          {data.organizations.find(org => org.id === item.organization_id)?.label ?? item.organization_id}
           <small className="block">{membershipRoles[item.role]} · {membershipSource(item)}</small>
         </span>) : 'Instance only'}</Pair>
     </div>
@@ -71,10 +71,11 @@ export function PersonDetails({ person, self, data, busy, error, save }: Control
   </>
 }
 
-export function CreateInvitation({ data, initial, busy, error, close, save }: Controls & { data: AdmissionOverview, initial?: string }) {
+export function CreateInvitation({ data, initial, busy, error, close, save }: Controls & { data: AdministrationData, initial?: string }) {
   const organizations = data.organizations.filter(org => org.can_invite && managesOrganization(org))
   const [organization, setOrganization] = useState(() =>
     organizations.find(org => org.id === (initial ?? data.default_organization_id))?.id ?? '')
+  const selected = organizations.find(org => org.id === organization)
   const [invalid, setInvalid] = useState(false)
   return <>
     <DrawerTitle busy={busy}>Invite <em>someone</em></DrawerTitle>
@@ -109,11 +110,11 @@ export function CreateInvitation({ data, initial, busy, error, close, save }: Co
           <span className="admin-choice"><ChevronDown size={18} aria-hidden />
             <select value={organization} disabled={busy} onChange={event => setOrganization(event.target.value)}>
               <option value="">Instance only</option>
-              {organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
+              {organizations.map(org => <option key={org.id} value={org.id}>{org.label}</option>)}
             </select>
           </span>
         </label>
-        <p>{organization ? 'The recipient joins as a member and can publish and open organization-shared reviews and canvases.'
+        <p>{selected ? <>The recipient joins <strong>{selected.label}</strong> as a member and can publish and open organization-shared reviews and canvases.</>
           : 'This invitation grants sign-in only. Automatic membership rules still apply.'}</p>
       </div>
       <Note>The recipient must use this email and provider within seven days.</Note>
@@ -159,15 +160,17 @@ export function InvitationReady({ email, provider, scope, link, close, busy, err
   </>
 }
 
-export function InvitationDetails({ invitation, providers, save, busy, error }: Controls & {
-  invitation: AdmissionInvitation, providers: Provider[],
+export function InvitationDetails({ invitation, data, save, busy, error }: Controls & {
+  invitation: AdmissionInvitation, data: AdministrationData,
 }) {
   const [confirming, setConfirming] = useState(false)
   const state = invitationStatus(invitation)
+  const scope = invitationScope(invitation, new Map(data.organizations.map(org => [org.id, org.label])))
   const back = () => setConfirming(false)
   if (confirming) return <>
     <DrawerTitle key="confirm" back={back} busy={busy}>Revoke invitation?</DrawerTitle>
     <p>The link for <strong>{invitation.email}</strong> will stop working immediately.</p>
+    <Pair label="Organization">{scope}</Pair>
     <Actions label="Revoke invitation" critical busy={busy} error={error} cancel={back}
       confirm={() => save({ path: `/invitations/${encodeURIComponent(invitation.id)}`, message: 'Invitation revoked.' })} />
   </>
@@ -176,8 +179,8 @@ export function InvitationDetails({ invitation, providers, save, busy, error }: 
     <p>{invitation.email}</p>
     <div className="admin-rule">
       <Pair label="Status"><Status value={state} /></Pair>
-      <Pair label="Organization">{invitationScope(invitation)}</Pair>
-      <Pair label="Provider">{providerName(providers, invitation.provider)}</Pair>
+      <Pair label="Organization">{scope}</Pair>
+      <Pair label="Provider">{providerName(data.providers, invitation.provider)}</Pair>
       {(state === 'Pending' || state === 'Expired') &&
         <Pair label={state === 'Expired' ? 'Expired' : 'Expires'}>{expiration(invitation)}</Pair>}
     </div>

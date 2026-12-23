@@ -3,13 +3,13 @@ import { Building2, KeyRound, Mail, Server, UserPlus, UsersRound } from 'lucide-
 import { CatalogHeader } from '../ui/review-theme'
 import { ReviewButton } from '../ui/review-controls'
 import { hostedWrite, HostedError, invitationUrl, loadAdministration, loadOrganizations } from './hosted-api'
-import type { AdmissionOverview, AdmissionPolicy } from './hosted-api'
+import type { AdmissionPolicy } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 import { Directory, invitationStatus, providerName } from './administration-directory'
 import { PolicyForm, PolicyReview, policyChanged } from './administration-policy'
 import { CreateInvitation, InvitationDetails, InvitationReady, PersonDetails } from './administration-details'
 import { Drawer, DrawerTitle, Actions, Note, type Change } from './administration-controls'
-import { managesOrganization, type Organization } from './organizations'
+import { labelOrganizations, managesOrganization, type AdministrationData, type LabeledOrganization } from './organizations'
 import { OrganizationDirectory, OrganizationPanel, type OrganizationAction } from './administration-organizations'
 import { isRecord } from '../preview/preview-protocol'
 import './administration.css'
@@ -17,7 +17,7 @@ import './administration.css'
 const tabs = { people: 'People', invitations: 'Invitations', organizations: 'Organizations', policy: 'Sign-in & access' }
 type Tab = keyof typeof tabs
 const icons = { people: UsersRound, invitations: Mail, organizations: Building2, policy: KeyRound }
-type Overview = AdmissionOverview | { organizations: Organization[] }
+type Overview = AdministrationData | { organizations: LabeledOrganization[] }
 type Panel =
   | { kind: 'organization', action: OrganizationAction }
   | { kind: 'invite', initial?: string }
@@ -58,8 +58,9 @@ export function Administration({ account }: { account: HostedAccount }) {
 
   async function refresh(message = '', signal?: AbortSignal): Promise<Overview | undefined> {
     try {
-      const current: Overview = session.user.instance_admin ? await loadAdministration(signal)
-        : { organizations: (await loadOrganizations(signal)).filter(managesOrganization) }
+      const directory = session.user.instance_admin ? await loadAdministration(signal) : undefined
+      const current: Overview = directory ? { ...directory, organizations: labelOrganizations(directory.organizations) }
+        : { organizations: labelOrganizations(await loadOrganizations(signal)).filter(managesOrganization) }
       if (signal?.aborted) return
       if (!session.user.instance_admin && !current.organizations.length) throw new HostedError(403)
       setOverview(current)
@@ -121,7 +122,8 @@ export function Administration({ account }: { account: HostedAccount }) {
       if (change.path === '/invitations') {
         if (!data) return
         const link = await invitationUrl(response)
-        const scope = data.organizations.find(org => org.id === change.payload.organization_id)?.name ?? 'Instance only'
+        const id = change.payload.organization_id
+        const scope = id === null ? 'Instance only' : data.organizations.find(org => org.id === id)?.label ?? id
         setPanel({ kind: 'ready', link, scope, email: change.payload.email, provider: providerName(data.providers, change.payload.provider) })
         setDirectoryVersion(value => value + 1)
         await refresh()
@@ -197,7 +199,7 @@ export function Administration({ account }: { account: HostedAccount }) {
     <main className="catalog-main">
       <div className="catalog-hero">
         <h1 ref={heading} tabIndex={-1}>Administration</h1>
-        {data && tab !== 'policy' && <div className="catalog-hero-actions">
+        {data && tab !== 'policy' && !organizationId && <div className="catalog-hero-actions">
           <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" primary disabled={busy} onClick={() => { setError(''); setPanel({ kind: 'invite' }) }}>
             <UserPlus size={18} strokeWidth={1.65} aria-hidden /><span>Invite<span className="admin-long"> someone</span></span>
           </ReviewButton>
@@ -245,7 +247,7 @@ export function Administration({ account }: { account: HostedAccount }) {
       {panel.kind === 'invite' && data && <CreateInvitation data={data} initial={panel.initial} {...controls} />}
       {panel.kind === 'ready' && <InvitationReady {...panel} {...controls} />}
       {person && data && <PersonDetails person={person} data={data} self={person.id === session.user.id} {...controls} />}
-      {invitation && data && <InvitationDetails invitation={invitation} providers={data.providers} {...controls} />}
+      {invitation && data && <InvitationDetails invitation={invitation} data={data} {...controls} />}
       {panel.kind === 'review' && draft && data && <PolicyReview data={data} draft={draft} {...controls} />}
       {panel.kind === 'discard' && <>
         <DrawerTitle>Discard changes?</DrawerTitle>

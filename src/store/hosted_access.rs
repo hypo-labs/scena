@@ -769,29 +769,42 @@ pub(crate) async fn roster(conn: &mut AnyConnection, p: &Principal, org: &str) -
         .collect::<Result<Vec<_>>>()?;
     Ok(json!({"people":people,"role":role,"workspace_domain":domain}))
 }
+
+#[derive(Deserialize, sqlx::FromRow, PartialEq)]
+pub(crate) struct MembershipSnapshot {
+    pub role: String,
+    pub source: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub source_domain: Option<String>,
+}
+
 pub(crate) async fn change_member(
-    conn: &mut AnyConnection,
+    tx: &mut Tx,
     p: &Principal,
     org: &str,
     user: &str,
     role: Option<&str>,
+    expected: Option<&MembershipSnapshot>,
 ) -> Result<()> {
     if !matches!(role, None | Some("member" | "admin" | "owner")) {
         return Err(StoreError::Invalid);
     }
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT role FROM hosted_memberships WHERE org_id=$1 AND user_id=$2")
-            .bind(org)
-            .bind(user)
-            .fetch_optional(&mut *conn)
-            .await?;
+    let conn = &mut **tx;
+    let membership = sqlx::query_as::<_, MembershipSnapshot>(
+        "SELECT role,source,source_domain FROM hosted_memberships WHERE org_id=$1 AND user_id=$2",
+    )
+    .bind(org)
+    .bind(user)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let current = membership.as_ref().map(|member| member.role.as_str());
     let owners: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM hosted_memberships WHERE org_id=$1 AND role='owner'",
     )
     .bind(org)
     .fetch_one(&mut *conn)
     .await?;
-    if owners == 0 && role == Some("owner") {
+    if expected.is_none() && owners == 0 && role == Some("owner") {
         // Explicit first-owner assignment allows recovery of an imported organization.
         let admin: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
             "SELECT instance_admin FROM hosted_users WHERE id=$1",
@@ -805,10 +818,13 @@ pub(crate) async fn change_member(
         }
     } else {
         let manager = roster_manager(conn, p, org).await?;
-        if (current.as_deref() == Some("owner") || role == Some("owner")) && manager != "owner" {
+        if expected.is_some() && membership.as_ref() != expected {
+            return Err(StoreError::LifecycleChanged);
+        }
+        if (current == Some("owner") || role == Some("owner")) && manager != "owner" {
             return Err(StoreError::Forbidden);
         }
-        if current.as_deref() == Some("owner") && owners == 1 && role != Some("owner") {
+        if current == Some("owner") && owners == 1 && role != Some("owner") {
             return Err(StoreError::Forbidden);
         }
     }

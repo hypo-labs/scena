@@ -295,6 +295,88 @@ test('shows account memberships and keeps organization invitation scope separate
   })
 })
 
+test('identifies ambiguous organizations from the directory through invitation revocation', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const data = await setup(page, origin)
+    const other = { ...studio, id: 'other' }
+    const reserved = { ...studio, id: 'reserved', name: 'Instance only' }
+    data.organizations.push(studio, other, reserved)
+    data.default_organization_id = studio.id
+    data.memberships.push({ user_id: '0', organization_id: 'other', role: 'owner', source: 'manual', source_domain: null })
+    const owner = { ...data.people[0]!, role: 'owner', source: 'manual', source_domain: null }
+    await page.route('**/api/organizations/other/members', route => route.fulfill({ json: {
+      role: 'owner', people: [owner], workspace_domain: null, google_workspace: false,
+    } }))
+    const email = 'new@example.org'
+    await page.route('**/api/administration/invitations', route => {
+      expect(route.request().postDataJSON()).toEqual({ email, provider: 'google', organization_id: other.id })
+      data.invitations.push({ id: 'new', email, provider: 'google', expires_at: Date.now() / 1000 + 86400,
+        revoked_at: null, used_at: null, organization_id: other.id, organization_name: other.name, review_invitation: false })
+      return route.fulfill({ json: { url: '/auth/invite/new' } })
+    })
+    await page.goto(origin + '/administration')
+    await expect(page.getByRole('button', { name: /Alex Morgan.*Design Studio \(other\)/ })).toBeVisible()
+    await page.getByRole('button', { name: /^Organizations/ }).click()
+    await expect(page.getByRole('button', { name: /Design Studio \(studio\)/ })).toBeVisible()
+    await page.getByRole('button', { name: /Design Studio \(other\)/ }).click()
+    await expect(page.getByRole('heading', { name: 'Design Studio (other)' })).toBeVisible()
+    await page.getByRole('button', { name: 'Set as default' }).click()
+    await expect(await expectDrawer(page, 'Set as default?')).toContainText('Design Studio (other)')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: /^Invite/ })).toHaveCount(1)
+    await page.getByRole('button', { name: 'Invite', exact: true }).click()
+    const invite = await expectDrawer(page, 'Invite someone')
+    const selector = invite.getByLabel('Organization')
+    await expect(selector).toHaveValue(other.id)
+    await expect(selector.locator('option')).toHaveText([
+      'Instance only', 'Organization · Design Studio (studio)', 'Organization · Design Studio (other)', 'Organization · Instance only (reserved)',
+    ])
+    await selector.selectOption(reserved.id)
+    await expect(invite).toContainText('joins Organization · Instance only (reserved)')
+    await selector.selectOption(other.id)
+    await invite.getByLabel('Email address').fill(email)
+    await invite.getByRole('button', { name: 'Create invitation' }).click()
+    const ready = await expectDrawer(page, 'Invitation ready')
+    await expect(ready).toContainText('Design Studio (other)')
+    await ready.getByRole('button', { name: 'Done' }).click()
+    await page.getByRole('button', { name: /^Invitations/ }).click()
+    await page.getByRole('button', { name: /new@example.org.*Design Studio \(other\)/ }).click()
+    await expect(await expectDrawer(page, 'Invitation')).toContainText('Design Studio (other)')
+    await page.getByRole('button', { name: /Revoke invitation/ }).click()
+    await expect(await expectDrawer(page, 'Revoke invitation?')).toContainText('Design Studio (other)')
+  })
+})
+
+test('refreshes the roster after a stale Make manual member request', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const data = await setup(page, origin)
+    data.organizations.push(studio)
+    const expected = { role: 'member', source: 'workspace', source_domain: 'example.org' }
+    let changed = false
+    await page.route('**/api/organizations/studio/members', route => route.fulfill({ json: {
+      role: 'owner', workspace_domain: 'example.org', google_workspace: true,
+      people: [
+        { ...data.people[0]!, role: 'owner', source: 'manual', source_domain: null },
+        { ...data.people[1]!, ...(changed ? { role: 'admin', source: 'manual', source_domain: null } : expected) },
+      ],
+    } }))
+    await page.route('**/api/organizations/studio/members/1', route => {
+      expect(route.request().postDataJSON()).toEqual({ role: 'member', expected })
+      changed = true
+      return route.fulfill({ status: 409 })
+    })
+    await page.goto(origin + '/administration')
+    await openOrg(page)
+    const edit = page.getByRole('button', { name: /Edit membership for Beatriz/ })
+    await edit.click()
+    await page.getByRole('button', { name: 'Make manual member' }).click()
+    await expect(page.getByRole('alert')).toContainText('Access has changed')
+    await edit.click()
+    await expect(page.getByLabel('Organization role')).toHaveValue('admin')
+    await expect(page.getByRole('button', { name: 'Make manual member' })).toHaveCount(0)
+  })
+})
+
 test('creates an organization, sets and clears the default and changes membership without editing account roles', async ({ page, request }) => {
   await withBoard(request, async origin => {
     const data = await setup(page, origin)
@@ -321,7 +403,8 @@ test('creates an organization, sets and clears the default and changes membershi
       return route.fulfill({ status: 204 })
     })
     await page.route('**/api/organizations/studio/members/1', route => {
-      const { role } = route.request().postDataJSON()
+      const { role, expected } = route.request().postDataJSON()
+      expect(expected).toEqual({ role: second.role, source: second.source, source_domain: second.source_domain })
       if (role === null) people.pop()
       else second.role = role
       return route.fulfill({ status: 204 })
