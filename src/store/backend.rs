@@ -94,7 +94,7 @@ async fn configure_postgres(
     if validate {
         let compatible: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM scena_schema s JOIN storage_mode m USING(id)
-             WHERE s.id=1 AND s.version=10 AND m.mode=$1) AND ($3 OR NOT EXISTS(
+             WHERE s.id=1 AND s.version=11 AND m.mode=$1) AND ($3 OR NOT EXISTS(
                 SELECT 1 FROM artifact_storage WHERE location IS DISTINCT FROM $2::text))",
         )
         .bind(mode)
@@ -193,7 +193,7 @@ impl Store {
                     .await?;
             }
             None => anyhow::bail!("missing PostgreSQL schema version"),
-            Some(1..=10) => (),
+            Some(1..=11) => (),
             Some(v) => anyhow::bail!("unsupported Scena PostgreSQL schema version {v}"),
         }
         let stored: String = sqlx::query_scalar("SELECT mode FROM storage_mode WHERE id=1")
@@ -272,6 +272,12 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
             sqlx::query("UPDATE scena_schema SET version=10 WHERE id=1")
+                .execute(&mut *tx)
+                .await?;
+        }
+        if version < 11 {
+            sqlx::raw_sql(super::mcp::SCHEMA).execute(&mut *tx).await?;
+            sqlx::query("UPDATE scena_schema SET version=11 WHERE id=1")
                 .execute(&mut *tx)
                 .await?;
         }

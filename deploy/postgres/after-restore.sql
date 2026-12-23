@@ -5,13 +5,16 @@ BEGIN
     IF NOT pg_catalog.pg_try_advisory_xact_lock(736236241774) THEN
         RAISE EXCEPTION 'Stop the Scena server before cleaning up the restored database';
     END IF;
-    IF NOT EXISTS (SELECT FROM public.scena_schema WHERE id = 1 AND version BETWEEN 1 AND 10) THEN
-        RAISE EXCEPTION 'This script requires Scena PostgreSQL schema version 1 through 10';
+    IF NOT EXISTS (SELECT FROM public.scena_schema WHERE id = 1 AND version BETWEEN 1 AND 11) THEN
+        RAISE EXCEPTION 'This script requires Scena PostgreSQL schema version 1 through 11';
     END IF;
     IF NOT EXISTS (
         SELECT FROM public.storage_mode WHERE id = 1 AND mode IN ('hosted', 'authenticated')
     ) THEN
         RAISE EXCEPTION 'This script requires a hosted Scena PostgreSQL database';
+    END IF;
+    IF pg_catalog.to_regclass('public.mcp_clients') IS NOT NULL THEN
+        DELETE FROM public.mcp_clients;
     END IF;
     IF pg_catalog.to_regclass('public.hosted_admission_invites') IS NOT NULL THEN
         UPDATE public.hosted_admission_invites

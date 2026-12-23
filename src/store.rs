@@ -7,6 +7,7 @@ pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
 pub mod invites;
+pub(crate) mod mcp;
 pub(crate) mod notification_preferences;
 mod payload;
 pub(crate) mod submissions;

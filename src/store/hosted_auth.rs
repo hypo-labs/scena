@@ -410,6 +410,7 @@ pub(crate) async fn restore(directory: &Path, backup: &Path) -> Result<()> {
                 "access_preview_tickets",
                 "DELETE FROM access_preview_tickets",
             ),
+            ("mcp_clients", "DELETE FROM mcp_clients"),
             ("access_observations", "DELETE FROM access_observations"),
             ("preview_connections", "DELETE FROM preview_connections"),
             (
