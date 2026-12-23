@@ -1276,6 +1276,7 @@ async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
                 connect_requested: Vec<String>,
                 #[serde(default)]
                 connect_allowed: Vec<String>,
+                transfer_read_only: Option<bool>,
             }
             let mut review: Registration = serde_json::from_str(&body)?;
             let id = Uuid::parse_str(&review.review)?;
@@ -1324,6 +1325,8 @@ async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
             let browser_url = url::Url::from_file_path(&handoff)
                 .map_err(|_| anyhow::anyhow!("invalid browser handoff path"))?;
             let review_url = format!("{}/reviews/{id}", owner.origin());
+            let read_only =
+                review_transfer_read_only(&owner, id, review.transfer_read_only).await?;
             if json {
                 let mut result = json!({
                     "schema_version": 1,
@@ -1331,8 +1334,8 @@ async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
                     "review_url": review_url,
                     "launcher_url": browser_url.as_str(),
                     "browser_url": browser_url.as_str(),
-                    "browser_access": browser_link::review("author", true, true, true),
-                    "review_url_access": browser_link::review("viewer", false, false, true),
+                    "browser_access": browser_link::review("author", !read_only, !read_only, !read_only),
+                    "review_url_access": browser_link::review("viewer", false, false, !read_only),
                     "source_path": review.source,
                 });
                 if agent || !review.connect_requested.is_empty() {
@@ -1353,9 +1356,23 @@ async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
                             ("Source", &review.source),
                             ("Review ID", &id),
                             ("Launcher", &browser_url),
-                            ("Launcher access", &"Author (comment and submit)"),
+                            (
+                                "Launcher access",
+                                &if read_only {
+                                    "Author (read-only due to transfer)"
+                                } else {
+                                    "Author (comment and submit)"
+                                }
+                            ),
                             ("Review URL", &review_url),
-                            ("Review URL access", &"Read and resolve threads"),
+                            (
+                                "Review URL access",
+                                &if read_only {
+                                    "Read-only due to transfer"
+                                } else {
+                                    "Read and resolve threads"
+                                }
+                            ),
                         ]
                     )
                 );
@@ -1363,9 +1380,15 @@ async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
                 let display = terminal::visible(&review.source);
                 println!("Review {id}\n{browser_url}\nSource {display}");
                 println!("Review URL {review_url}");
-                eprintln!(
-                    "Open the private launcher above for author access. The Review URL can read and resolve threads."
-                );
+                if read_only {
+                    eprintln!(
+                        "The private author launcher and Review URL are read-only due to transfer."
+                    );
+                } else {
+                    eprintln!(
+                        "Open the private launcher above for author access. The Review URL can read and resolve threads."
+                    );
+                }
             }
             std::io::stdout().flush()?;
             if !no_browser && std::env::var_os("SCENA_NO_BROWSER").is_none() {
@@ -1394,6 +1417,24 @@ async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+async fn review_transfer_read_only(
+    owner: &owner::Owner,
+    review: Uuid,
+    reported: Option<bool>,
+) -> Result<bool> {
+    if let Some(read_only) = reported {
+        return Ok(read_only);
+    }
+    // An already running owner may predate the registration and sharing field.
+    #[derive(serde::Deserialize)]
+    struct TransferState {
+        #[serde(default)]
+        transfer_read_only: bool,
+    }
+    let snapshot: TransferState = serde_json::from_str(&owner.review_snapshot(review).await?)?;
+    Ok(snapshot.transfer_read_only)
 }
 
 enum PrivateAccess {
@@ -1476,10 +1517,16 @@ async fn share_private(
             "private network URLs disagree; run scena stop and retry"
         );
     }
+    let reported = response
+        .as_object_mut()
+        .and_then(|fields| fields.remove("transfer_read_only"))
+        .map(serde_json::from_value)
+        .transpose()?;
+    let read_only = review_transfer_read_only(&owner, review, reported).await?;
     let access = if submit.is_some() {
-        browser_link::review("submitter", false, true, false)
+        browser_link::review("submitter", false, !read_only, false)
     } else if write {
-        browser_link::review("author", true, false, true)
+        browser_link::review("author", !read_only, false, !read_only)
     } else {
         browser_link::review("viewer", false, false, false)
     };
@@ -1507,6 +1554,9 @@ async fn share_private(
                 response["browser_url"].as_str().unwrap_or("")
             )
         );
+        if read_only {
+            println!("{}", terminal.detail("Read-only due to transfer"));
+        }
         println!(
             "{}",
             terminal.field("IP URL", response["ip_url"].as_str().unwrap_or(""))

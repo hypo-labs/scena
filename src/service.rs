@@ -245,9 +245,10 @@ async fn expose_tailnet(
     // Hold the share registry lock while checking existence and creating the
     // listener so deletion cannot leave a newly inserted obsolete link.
     let mut links = app.tailnet_links.lock().await;
-    if let Err(error) = app.store.snapshot(&id).await {
-        return error.into_response();
-    }
+    let transfer_read_only = match app.store.snapshot(&id).await {
+        Ok(review) => review.transfer_read_only,
+        Err(error) => return error.into_response(),
+    };
     let fragment = if query.write {
         format!("#{}", app.owner.review_authority(&id))
     } else {
@@ -261,7 +262,7 @@ async fn expose_tailnet(
             )
                 .into_response();
         }
-        return tailnet_links(&app, link, &id, &fragment, query.submit).await;
+        return tailnet_links(&app, link, &id, &fragment, query.submit, transfer_read_only).await;
     }
     let listener = match TcpListener::bind((node.ip, 0)).await {
         Ok(listener) => listener,
@@ -297,7 +298,15 @@ async fn expose_tailnet(
         ))
         .with_state(app.clone());
     let link = TailnetLink::serve(node, port, listener, routes, app.shutdown.subscribe());
-    let response = tailnet_links(&app, &link, &id, &fragment, query.submit).await;
+    let response = tailnet_links(
+        &app,
+        &link,
+        &id,
+        &fragment,
+        query.submit,
+        transfer_read_only,
+    )
+    .await;
     links.insert(id, link);
     response
 }
@@ -308,10 +317,13 @@ async fn tailnet_links(
     review: &str,
     fragment: &str,
     submit: bool,
+    transfer_read_only: bool,
 ) -> Response {
     use crate::store::submissions::{Access, DEFAULT_TTL_DAYS, GrantKind};
     if !submit {
-        return Json(link.urls(review, fragment)).into_response();
+        let mut urls = link.urls(review, fragment);
+        urls["transfer_read_only"] = serde_json::json!(transfer_read_only);
+        return Json(urls).into_response();
     }
     match app
         .store
@@ -322,6 +334,7 @@ async fn tailnet_links(
             let mut urls = link.urls(review, &format!("#submit={}", grant.token.unwrap()));
             urls["grant_id"] = serde_json::json!(grant.grant_id);
             urls["expires_at"] = serde_json::json!(grant.expires_at);
+            urls["transfer_read_only"] = serde_json::json!(transfer_read_only);
             Json(urls).into_response()
         }
         Err(error) => error.into_response(),
@@ -459,10 +472,11 @@ async fn handoff(app: &Service, id: &str, path: &std::path::Path) -> Response {
             .await?
             .map(|g| g.origins)
             .unwrap_or_default();
-        Ok::<_, StoreError>((revision, requested, allowed))
+        let transfer_read_only = app.store.transfer_state(id).await?.is_some();
+        Ok::<_, StoreError>((revision, requested, allowed, transfer_read_only))
     }
     .await;
-    let (revision, requested, allowed) = match result {
+    let (revision, requested, allowed, transfer_read_only) = match result {
         Ok(value) => value,
         Err(error) => return error.into_response(),
     };
@@ -470,6 +484,7 @@ async fn handoff(app: &Service, id: &str, path: &std::path::Path) -> Response {
         Ok(launcher) => Json(serde_json::json!({
             "review": id, "launcher": launcher.as_os_str().as_bytes(), "source": path.display().to_string(),
             "revision": revision, "connect_requested":requested, "connect_allowed":allowed,
+            "transfer_read_only":transfer_read_only,
         })).into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
