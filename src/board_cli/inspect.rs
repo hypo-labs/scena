@@ -29,7 +29,7 @@ pub(crate) struct Area {
     /// Output pixels per world unit. Defaults to a scale that fits the area.
     #[arg(long, value_parser = positive_number)]
     zoom: Option<f64>,
-    /// Hide board annotations in the PNG.
+    /// Hide canvas annotations in the PNG.
     #[arg(long)]
     clean: bool,
 }

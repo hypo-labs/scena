@@ -10,7 +10,7 @@ Replace `192.168.1.20` with the private IPv4 address on the author's computer.
 Both devices must reach that address on the LAN or VPN.
 
 ```sh
-scena tailnet "$review_id" --ip 192.168.1.20
+scena share private "$review_id" --ip 192.168.1.20
 ```
 
 The printed link gives read access. Add `--write` to generate an author link
@@ -22,7 +22,7 @@ To let someone else comment under their own name, [invite a guest](#invite-a-gue
 Connect both devices to the same tailnet. Set `review_id` to the ID printed by `scena open`.
 
 ```sh
-scena tailnet "$review_id"
+scena share private "$review_id"
 ```
 
 Open the DNS URL on the other device. Use the IP URL if the name fails to resolve.
@@ -35,7 +35,7 @@ URL, including its fragment, private.
 Install `cloudflared` on the machine running Scena and make it available on `PATH`. Start a Quick Tunnel and create an invite for your review.
 
 ```sh
-scena share "$review_id" --tunnel --name "Ana" --pin --ttl 7d
+scena share invite "$review_id" --tunnel --name "Ana" --pin --ttl 7d
 ```
 
 Send the full invite URL to Ana, including the fragment. If you use `--pin`, send the six-digit PIN separately. The invite allows her to read, comment, and reply under the name you assigned. The default lifetime is seven days.

@@ -2853,14 +2853,14 @@ test('local canvas can draw without its launcher and comment on HTML with it', a
       const card = page.locator(`[data-object="${object_id}"]`)
       await expect(card.locator('iframe')).toBeVisible()
       await expect(page.getByText('Canvas editing and comments are available.', { exact: false })).toContainText(
-        'scena board open ' + id + ' --local')
+        'scena canvas open ' + id + ' --local')
       await expect(page.getByRole('button', { name: 'Freehand', exact: true })).toBeEnabled()
       await expect(card.getByRole('button', { name: 'Comment on artifact' })).toBeDisabled()
     }
     await page.getByRole('button', { name: 'Threads', exact: true }).click()
     const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
     await inbox.getByRole('button', { name: 'Filter by agent' }).click()
-    await expect(inbox.getByText('scena board open ' + id + ' --local', { exact: true })).toBeVisible()
+    await expect(inbox.getByText('scena canvas open ' + id + ' --local', { exact: true })).toBeVisible()
     const { browser_url } = JSON.parse(review.cli('board', 'open', id, '--local', '--no-browser'))
     await page.goto(browser_url)
     const card = page.locator(`[data-object="${object_id}"]`)
@@ -3368,7 +3368,7 @@ test('private Home authorizes new tabs only in the same browser profile', async 
       await prepareControls(outsider)
       await expect(outsider.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
       await outsider.goto(home.home_url + '#' + '0'.repeat(64))
-      await expect(outsider.getByText(/Open Scena Home from the desktop/)).toContainText('scena home --local')
+      await expect(outsider.getByText(/Open Scena Home from the desktop/)).toContainText('scena --local')
       expect(await outsider.evaluate(() => localStorage.getItem('scena/local-home'))).toBeNull()
     } finally { await outsider.close() }
     await page.goto(home.home_url)
@@ -3376,7 +3376,7 @@ test('private Home authorizes new tabs only in the same browser profile', async 
     await page.getByRole('button', { name: 'New canvas' }).click()
     expect((await grant).ok()).toBeTruthy()
     await expect(page.getByRole('heading', { name: 'Untitled canvas' })).toBeVisible()
-    await expect(page.getByText(/scena board open/)).toHaveCount(0)
+    await expect(page.getByText(/scena canvas open/)).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Freehand', exact: true })).toBeEnabled()
   } finally { review.dispose() }
 })

@@ -274,7 +274,7 @@ try {
   await page.waitForSelector('dialog a[href="/docs/canvas/"]');
   await page.keyboard.press("Enter");
   await page.waitForURL("**/docs/canvas/");
-  assert.match(await page.locator("article").innerText(), /scena board create/);
+  assert.match(await page.locator("article").innerText(), /scena canvas new/);
   await page.click("#search");
   await page.fill("dialog input", "self-hosting");
   await page.waitForSelector("dialog a");

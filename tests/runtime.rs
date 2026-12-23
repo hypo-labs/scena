@@ -3886,11 +3886,11 @@ async fn board_dispatcher_passes_only_one_reference_to_the_exact_codex_thread() 
     )));
     assert!(queued.contains(&format!("SCENA_BOARD_SESSION={public} ")));
     assert!(queued.contains(&format!(
-        "board focus {id} {public} --x X --y Y --activity TEXT"
+        "canvas focus {id} {public} --x X --y Y --activity TEXT"
     )));
-    assert!(queued.contains(&format!("board select {id} {public} OBJECT")));
+    assert!(queued.contains(&format!("canvas select {id} {public} OBJECT")));
     for step in ["start", "complete", "fail"] {
-        assert!(queued.contains(&format!("board requests {step} {first_ref}")));
+        assert!(queued.contains(&format!("canvas requests {step} {first_ref}")));
     }
     let waiting = profile.cmd().args(["board", "read", id]).output().unwrap();
     let waiting: Value = serde_json::from_slice(&waiting.stdout).unwrap();

@@ -57,8 +57,8 @@ The URL and threads stay with the same review. Open browser tabs refresh when th
 ## List and export
 
 ```sh
-scena list --remote "$APP_URL"
-scena export "$review_id" --remote "$APP_URL" -o ./exported.html
+scena review list --remote "$APP_URL"
+scena review export "$review_id" --remote "$APP_URL" -o ./exported.html
 ```
 
 The export contains the current portable HTML. The hosted instance retains the conversation. Set `thread_ref` to a browser reference, then run `scena threads show "$thread_ref" --remote "$APP_URL" --json` to read the feedback.

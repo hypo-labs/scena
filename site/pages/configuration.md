@@ -30,15 +30,15 @@ when Scena uses the saved server.
 Scena uses the saved server for hosted commands, including canvas commands
 and reading or updating hosted reviews. A saved Tailscale choice uses the local
 profile for regular commands. `scena start` can create a Tailscale link.
-For Home and `scena new`, select `--local` explicitly when a server is saved.
+For Home and `scena canvas new`, select `--local` explicitly when a server is saved.
 Keep using the original profile or app URL for existing reviews and canvases.
 
 Scena asks before sharing or uploading a new file through `start`, `open` or
-`board add` when you rely on a saved network destination. In scripts, use
-an explicit destination for these operations. `publish` and `board publish`
+`canvas add` when you rely on a saved network destination. In scripts, use
+an explicit destination for these operations. `publish` and `canvas publish`
 can upload directly to the saved server.
 
-Without a saved choice, `scena start`, `scena open FILE` and `scena board create`
+Without a saved choice, `scena start`, `scena open FILE` and `scena canvas new`
 ask where to work in an interactive terminal. Commands that require a server
 ask for its app URL. In an agent session, the agent checks the saved choice
 and asks you when the destination is still unknown.

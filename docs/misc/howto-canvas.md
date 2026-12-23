@@ -23,11 +23,11 @@ and look for the **Canvas** label.
 You can also start from a terminal.
 
 ```sh
-scena new "Checkout flow" --local
+scena canvas new "Checkout flow" --local
 ```
 
 Omit the name to let Scena pick an available **Untitled canvas** title.
-Use `scena board open BOARD_ID` to return to a specific canvas. Pass `--local`
+Use `scena canvas open BOARD_ID` to return to a specific canvas. Pass `--local`
 for a local canvas, or `--remote URL` for a hosted canvas. If you have saved
 a server, board commands use it unless you select another destination.
 
@@ -51,7 +51,7 @@ Scena also removes marks and connections attached to deleted placements.
 To remove a card from one canvas, select it and use **Delete selection**. You can
 undo that edit. Deleting an artifact or canvas through its menu is permanent.
 On an authenticated server, you need management access to the item itself.
-For local work, open Home with `scena home --local` to manage the whole catalog.
+For local work, open Home with `scena --local` to manage the whole catalog.
 The private launcher for one canvas lets you rename or delete that canvas.
 Local peer links and guest review links cannot delete artifacts or canvases.
 
@@ -76,7 +76,7 @@ For a prototype, add a `data-scena-navigate` attribute to a native button or lin
 <button type="button" data-scena-navigate="next">Continue</button>
 ```
 
-For a branch, use the destination artifact's canvas object ID. Get the ID from `scena board add` or `scena board read`:
+For a branch, use the destination artifact's canvas object ID. Get the ID from `scena canvas add` or `scena canvas show`:
 
 ```html
 <button type="button" data-scena-navigate="DESTINATION_OBJECT_ID">Open settings</button>
@@ -90,25 +90,24 @@ You can still use regular JavaScript and controls inside each artifact. The pres
 
 ## Try it locally
 
-The CLI calls a canvas a board. Run `scena board --help` to check that your build supports Canvas. This example uses `jq` and a local `index.html`. From the Scena checkout, you can use `tests/fixtures/proposal.html` as the file instead.
+The CLI calls a canvas a board. Run `scena canvas --help` to check that your build supports Canvas. This example uses `jq` and a local `index.html`. From the Scena checkout, you can use `tests/fixtures/proposal.html` as the file instead.
 
 ```sh
 unset SCENA_BOARD_LINK
 file=./index.html
-board=$(scena board create 'Compare layouts' --local | jq -r .id)
-first=$(scena board add "$board" "$file" --x 0 --y 0 --local | jq -r .object_id)
-second=$(scena board add "$board" "$file" --x 800 --y 0 --width 375 --local | jq -r .object_id)
-scena board connect "$board" "$first" "$second" --local
-scena board note "$board" 'Check the narrow layout' --x 800 --y 520 --local
-scena board open "$board" --local
+board=$(scena canvas new 'Compare layouts' --local --agent | jq -r .id)
+first=$(scena canvas add "$board" "$file" --x 0 --y 0 --local | jq -r .object_id)
+second=$(scena canvas add "$board" "$file" --x 800 --y 0 --width 375 --local | jq -r .object_id)
+scena canvas connect "$board" "$first" "$second" --local
+scena canvas note "$board" 'Check the narrow layout' --x 800 --y 520 --local
+scena canvas open "$board" --local
 ```
 
 You should see the file at 640 and 375 pixels wide, with a note below the narrow preview. Save a change to the file and check both previews. Run `scena open "$file" --local` to work in the individual review.
 
-Use `scena board list --local` to recover an ID. For local HTML comments and agent requests,
-use `scena board open "$board" --local`. With `--no-browser`, open the private `browser_url`
-on the same machine. Both `board create` and `board open` return it as the
-`launcher_url`. The plain `board_url` lets you arrange objects and discuss the
+Use `scena canvas list --local` to recover an ID. For local HTML comments and agent requests,
+use `scena canvas open "$board" --local`. With `--no-browser`, open the private `browser_url`
+on the same machine. Reuse the `browser_url` from `canvas new` while the service is running. The plain `board_url` lets you arrange objects and discuss the
 canvas. It carries no HTML author credential. `board_url_access` describes the
 plain link, and `browser_access` describes the link to open. See the
 [browser link fields](howto-local-review.md#browser-link-fields).
@@ -133,11 +132,11 @@ You can place the same canvas on several boards. Removing a card leaves the orig
 To try this with the two previews from the CLI example above, run the following commands in the same shell.
 
 ```sh
-overview=$(scena board create 'Screen overview' --local | jq -r .id)
-scena board cover "$board" "$second" --local
-scena board nest "$overview" "$board" --x 0 --y 0 --local
-scena board open "$overview" --local
-scena board cover "$board" --reset --local
+overview=$(scena canvas new 'Screen overview' --local --agent | jq -r .id)
+scena canvas cover "$board" "$second" --local
+scena canvas nest "$overview" "$board" --x 0 --y 0 --local
+scena canvas open "$overview" --local
+scena canvas cover "$board" --reset --local
 ```
 
 Grant access to each nested canvas separately. Sharing a canvas grants access to its direct HTML artifacts. A scoped Tailnet link and a CLI capture show a placeholder for a nested canvas. To move the boards to another server, publish them separately before linking them there. The CLI stops before uploading a board that contains links to other canvases.
@@ -186,7 +185,7 @@ Create frames and choose **Add slide** to make a frame sequence. Open the slide 
 
 Start a frame presentation to navigate slides and reveals. Pair a phone remote using the displayed QR code, or sync authorized participants during a live session. Use the laser pointer to highlight an area temporarily. The slide list also supports PDF and PowerPoint exports. Live HTML requires a tab capture before it can appear in an exported slide. Web embeds export as provider cards.
 
-Publish a presentation to create a separate read-only link. The published copy contains the pixels of the ordered slides and reveal steps. It excludes skipped slides, templates, private notes, conversations and nested boards. Choose whether to offer PDF or PowerPoint downloads. Publishing live HTML requires management access to each included artifact and an explicit capture of the current tab. The local author needs to open the canvas through its private launcher to publish or revoke a link. The link expires after 30 days. A published deck supports up to 128 slides and reveal steps in total, with a 32 MB limit. For a remote viewer of a local canvas, first run `scena board share "$board" --local --tailnet --role viewer`, then publish the presentation. Reopen the listener and publish again after a service restart. A hosted server uses its reachable listener. An authenticated server enforces board permissions separately from the slide link. Trusted hosting grants its network the usual board access. Publishing again replaces the previous link. Revoke the published presentation from the presentation controls or Canvas options.
+Publish a presentation to create a separate read-only link. The published copy contains the pixels of the ordered slides and reveal steps. It excludes skipped slides, templates, private notes, conversations and nested boards. Choose whether to offer PDF or PowerPoint downloads. Publishing live HTML requires management access to each included artifact and an explicit capture of the current tab. The local author needs to open the canvas through its private launcher to publish or revoke a link. The link expires after 30 days. A published deck supports up to 128 slides and reveal steps in total, with a 32 MB limit. For a remote viewer of a local canvas, first run `scena canvas share "$board" --local --tailnet --role viewer`, then publish the presentation. Reopen the listener and publish again after a service restart. A hosted server uses its reachable listener. An authenticated server enforces board permissions separately from the slide link. Trusted hosting grants its network the usual board access. Publishing again replaces the previous link. Revoke the published presentation from the presentation controls or Canvas options.
 
 Connected HTML presentations remain available through the prototype player.
 
@@ -230,10 +229,10 @@ on the commands below and on subsequent board and thread commands. A scoped
 Tailnet board uses `SCENA_BOARD_LINK`.
 
 ```sh
-scena board read "$board"
-scena board inspect "$board" --object "$first" -o annotated.png
-scena board capture "$board" --object "$first" --clean -o clean.png
-scena board inspect "$board" --region 0 0 640 480 -o detail.png
+scena canvas show "$board"
+scena canvas inspect "$board" --object "$first" -o annotated.png
+scena canvas capture "$board" --object "$first" --clean -o clean.png
+scena canvas inspect "$board" --region 0 0 640 480 -o detail.png
 ```
 
 Fresh rendering requires Chromium or Chrome. Set `SCENA_CHROMIUM` to the executable if needed. The browser must trust the server's TLS certificate. Inspect returns the rendered revision, visible element text and bounds, board objects and related review threads. Use `--session ID` to inspect another participant's selection.
@@ -241,16 +240,16 @@ Fresh rendering requires Chromium or Chrome. Set `SCENA_CHROMIUM` to the executa
 A fresh render starts a new document. If an object already has an attached screenshot, use `--context` to retrieve it. You need access to the object and every review visible in the screenshot.
 
 ```sh
-object=$(scena board read "$board" | jq -r '.screenshots[0] // empty')
+object=$(scena canvas show "$board" | jq -r '.screenshots[0] // empty')
 if [ -n "$object" ]; then
-  scena board capture "$board" --context "$object" -o observed.png
+  scena canvas capture "$board" --context "$object" -o observed.png
 fi
 ```
 
 Read the saved context and check the current target before replying. A combined comment and send
 request identifies its canvas discussion in `canvas_thread`. A plain request can also identify a
 canvas discussion if a thread is the sole selected object. Use
-`scena board reply "$board/$thread" --body "$answer" --attempt "$request"`.
+`scena canvas reply "$board/$thread" --body "$answer" --attempt "$request"`.
 
 For HTML, check the structured `review_thread` against the placement and use
 `scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`. Reuse the request ID
@@ -261,46 +260,46 @@ for retries.
 For an agent session, use the same profile and board across commands.
 
 ```sh
-export SCENA_BOARD_SESSION=$(scena board join "$board" --name Codex | jq -r .session)
-scena board join "$board" --session "$SCENA_BOARD_SESSION" --follow &
+export SCENA_BOARD_SESSION=$(scena canvas join "$board" --name Codex | jq -r .session)
+scena canvas join "$board" --session "$SCENA_BOARD_SESSION" --follow &
 heartbeat=$!
-scena board focus "$board" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking layout'
-scena board select "$board" "$SCENA_BOARD_SESSION" "$first"
-scena board inspect "$board" --object "$first" -o layout.png
+scena canvas focus "$board" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking layout'
+scena canvas select "$board" "$SCENA_BOARD_SESSION" "$first"
+scena canvas inspect "$board" --object "$first" -o layout.png
 kill "$heartbeat"
 wait "$heartbeat" || true
-scena board leave "$board" "$SCENA_BOARD_SESSION"
+scena canvas leave "$board" "$SCENA_BOARD_SESSION"
 unset SCENA_BOARD_SESSION
 ```
 
 A spinning ring marks active work. The label comes from the agent's last reported step. Use `--activity ''` with the current coordinates to clear it. After 45 seconds without an update the activity expires, even if a worker keeps the agent connected.
 
-Presence expires after 15 seconds without a heartbeat. `board join --follow`
+Presence expires after 15 seconds without a heartbeat. `canvas join --follow`
 sends a heartbeat every five seconds. Use the same session UUID and profile on
 every tool call, even if the agent runs each command in a fresh shell. A queue
 dispatcher publishes its own `agent_session` and maintains its heartbeat. Use
-that session while responding to dispatched work. `scena board watch "$board"
+that session while responding to dispatched work. `scena canvas watch "$board"
 --follow` tracks saved board changes. The file watcher handles HTML revisions
 separately.
 
 For an author who wants to draw or arrange objects on another Tailnet device,
-run `scena board share "$board" --local --tailnet --role editor`. Use `commenter` for
+run `scena canvas share "$board" --local --tailnet --role editor`. Use `commenter` for
 guest feedback and `viewer` for reading (the CLI default). The command returns
 `browser_url` (also `url`), `ip_url` and `browser_access` with the role and
 capabilities. Open the full link with its fragment. If DNS fails, open `ip_url`.
 The address bar loses the fragment after the browser stores the credential.
 
 A peer can set `SCENA_BOARD_LINK` to the full link and use the scoped board
-commands. `board open --no-browser` returns a full `browser_url` and `board_url`
+commands. `canvas open --no-browser` returns a full `browser_url` and `board_url`
 with the peer credential and the role reported by the scoped API. Keep these
 links out of shell history. Unset `SCENA_BOARD_LINK` before switching servers.
 A peer can reuse reviews already attached to the board. The owner's local
 catalog stays private. Run `scena stop` to stop all links in that profile.
 Reopen the board and share it again after an owner restart.
 
-To publish a separate copy, run `scena --remote "$server" board publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
+To publish a separate copy, run `scena --remote "$server" canvas publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
 
-On a trusted server, everyone with network access can edit. On an authenticated server, open **Manage access** to add people, invite someone, approve requests, or grant a role to the organization. You can also run `scena --remote "$server" board grant "$remote_board" "$user_id" commenter`.
+On a trusted server, everyone with network access can edit. On an authenticated server, open **Manage access** to add people, invite someone, approve requests, or grant a role to the organization. You can also run `scena --remote "$server" canvas grant "$remote_board" "$user_id" commenter`.
 
 A canvas Viewer can open the HTML artifacts on the canvas. Commenters and Editors can also comment on those artifacts. Grant an artifact Editor role separately to let someone publish revisions. Manage access to an artifact before placing it on a canvas for the first time.
 
@@ -338,15 +337,15 @@ Choose another agent or select **Any available agent** to return to the default.
 List and handle requests with the same profile or hosted CLI account.
 
 ```sh
-scena board requests list "$board"
-scena board requests watch "$board"
-scena board requests show "$board/$request"
-scena board requests start "$board/$request"
+scena canvas requests list "$board"
+scena canvas requests watch "$board"
+scena canvas requests show "$board/$request"
+scena canvas requests start "$board/$request"
 # After the work succeeds
-scena board requests complete "$board/$request"
+scena canvas requests complete "$board/$request"
 ```
 
-Use `scena board requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
+Use `scena canvas requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
 
 Open **Threads** and select **Agent** to find requests and agent replies.
 Open a conversation to see the latest request status below the messages. Expand
@@ -357,7 +356,7 @@ the hostname or port, or clearing site data, can hide those receipts.
 Use **Copy reference** to look up the saved context. A new request shows
 **Waiting for agent**. It changes to **Agent working** when the agent runs
 `start` and **Request completed** after `complete`. If the work fails, run
-`scena board requests fail "$board/$request"`. Both `complete` and `fail`
+`scena canvas requests fail "$board/$request"`. Both `complete` and `fail`
 acknowledge the request and release the next item. Older consumers can still
 use `ack` to acknowledge a request without reporting an outcome. Scena shows
 **Agent received request** for that acknowledgment.
@@ -374,7 +373,7 @@ Run the dispatcher on the machine where Codex runs. Pass the exact Codex
 thread UUID to deliver requests from a local board.
 
 ```sh
-scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --local
+scena canvas requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --local
 ```
 
 For a hosted board, sign in to the instance from that same machine. Use the
@@ -383,7 +382,7 @@ same Scena profile for sign-in, dispatch, and the request commands. Set
 
 ```sh
 scena auth login --remote "$APP_URL"
-scena board requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --remote "$APP_URL"
+scena canvas requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --remote "$APP_URL"
 ```
 
 Use the returned `agent_session` for presence updates. Keep the Codex thread UUID
@@ -393,7 +392,7 @@ one. Only one Scena dispatcher can use that Codex thread at a time.
 
 Scena reconnects after a stream interruption and reads the saved queue again.
 If a proxy blocks event streams, the dispatcher uses the same bounded wait as
-`scena board requests watch`. Use `watch --follow` to route references through
+`scena canvas requests watch`. Use `watch --follow` to route references through
 another agent host.
 
 The background command prints the worker PID and private log path. Run

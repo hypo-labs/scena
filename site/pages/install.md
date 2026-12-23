@@ -50,9 +50,9 @@ scena --version
 ## Open Scena
 
 Run `scena` to open Home in your browser and find your local work. Run
-`scena new "Product review"` to create and open a canvas. With no name, the
+`scena canvas new "Product review"` to create and open a canvas. With no name, the
 canvas is called **Untitled canvas**. If you saved a remote destination,
-use `scena home --local` and `scena new --local` for local work.
+use `scena --local` and `scena canvas new --local` for local work.
 
 Once you open Home, you can create canvases, edit, and comment in other tabs
 of the same browser profile. If you restart the local service or switch

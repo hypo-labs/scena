@@ -300,8 +300,8 @@ instance.
 ```sh
 APP_URL=https://reviews.example.org
 scena auth status --remote "$APP_URL"
-scena list --remote "$APP_URL"
-scena export "$REVIEW_ID" --output review.html --remote "$APP_URL"
+scena review list --remote "$APP_URL"
+scena review export "$REVIEW_ID" --output review.html --remote "$APP_URL"
 ```
 
 While signed in as a manager, issue a credential for one review. Keep

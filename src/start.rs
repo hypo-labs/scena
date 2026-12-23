@@ -43,7 +43,7 @@ pub struct Start {
     /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
     #[arg(long)]
     allow_connect: Vec<String>,
-    /// Require the SHA-256 revision digest returned by connect --json.
+    /// Require the SHA-256 revision digest returned by inspect --json.
     #[arg(long, value_name = "DIGEST")]
     expect_revision: Option<String>,
     /// Return review details as JSON without prompting.
@@ -84,10 +84,7 @@ impl Start {
             match destination::load()? {
                 Some(Destination::Local) => local = true,
                 Some(Destination::Tailscale) => {
-                    ensure!(
-                        interactive,
-                        "confirm sharing with --tailscale or choose --local"
-                    );
+                    ensure!(interactive, destination::ChoiceRequired::Share);
                     self.tailscale = true;
                 }
                 Some(Destination::Remote {
@@ -95,10 +92,7 @@ impl Start {
                     organization,
                 }) => {
                     destination::require_explicit_automation_remote(false)?;
-                    ensure!(
-                        interactive,
-                        "confirm publication with --remote URL or choose --local"
-                    );
+                    ensure!(interactive, destination::ChoiceRequired::Upload);
                     remote = Some(origin);
                     self.organization = self.organization.or(organization);
                 }
@@ -113,10 +107,7 @@ impl Start {
         let mut authenticated_deploy = false;
         if !local && !sharing && !self.tailscale && remote.is_none() {
             destination::require_explicit_automation_remote(false)?;
-            ensure!(
-                interactive,
-                "choose --local, --ip ADDRESS, --tailscale or --remote URL"
-            );
+            ensure!(interactive, destination::ChoiceRequired::Destination);
             let source = self
                 .path
                 .as_ref()

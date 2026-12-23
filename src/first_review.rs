@@ -73,7 +73,9 @@ impl FirstReview {
             )
             .await
             .with_context(|| {
-                format!("check scena list before retrying with --organization {organization}")
+                format!(
+                    "check scena review list before retrying with --organization {organization}"
+                )
             })?;
         let id: Uuid = serde_json::from_value(result["review_id"].clone())?;
         let url = format!("{}/reviews/{id}", remote.base_url());

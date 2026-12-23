@@ -262,3 +262,93 @@ fn shortcut_preserves_existing_icons() {
     assert_eq!(fs::read_to_string(&legacy).unwrap(), "unrelated icon");
     assert_eq!(fs::read_to_string(&icon).unwrap(), "customized icon");
 }
+
+#[test]
+fn agent_opens_only_the_requested_revision_and_keeps_external_access_off() {
+    let profile = Profile(tempfile::tempdir().unwrap());
+    let path = profile.0.path().join("report.html");
+    fs::write(
+        &path,
+        r#"<meta name="scena:connect" content="https://api.example.com"><p>Report</p>"#,
+    )
+    .unwrap();
+    let file = path.to_str().unwrap();
+    let inspected = read_json(profile.run(&["inspect", file, "--agent"]));
+    assert_eq!(inspected["connect_requested"][0], "https://api.example.com");
+    let open = [
+        "open",
+        file,
+        "--local",
+        "--agent",
+        "--expect-revision",
+        inspected["revision"].as_str().unwrap(),
+    ];
+    let result = read_json(profile.run(&open));
+    assert_eq!(result["schema_version"], 2);
+    assert_eq!(result["destination"], "local");
+    assert_eq!(result["resource"], "review");
+    assert_eq!(result["revision"], inspected["revision"]);
+    assert_eq!(result["connect_allowed"], serde_json::json!([]));
+    assert_eq!(result["browser_access"]["artifact_comment"], true);
+    assert!(result["browser_url"].is_string());
+    let id = result["id"].as_str().unwrap();
+    for command in ["submissions", "threads"] {
+        let list = read_json(profile.run(&[command, "list", id, "--local", "--agent"]));
+        assert_eq!(list["review"], id);
+        assert_eq!(list[command], serde_json::json!([]));
+    }
+    success(profile.run(&["stop"]));
+    let reopened =
+        read_json(profile.run(&["open", "--review", id, "--local", "--no-browser", "--json"]));
+    assert_eq!(reopened["review_id"], id);
+    assert_eq!(reopened["revision"], result["revision"]);
+    fs::write(&path, "<p>Changed</p>").unwrap();
+    let failed = profile.run(&open);
+    assert!(!failed.status.success());
+    assert!(failed.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&failed.stderr).unwrap();
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("revision")
+    );
+}
+
+#[test]
+fn canvas_handoff_survives_an_owner_restart_and_an_older_command_spelling() {
+    let profile = Profile(tempfile::tempdir().unwrap());
+    let board = read_json(profile.run(&["board", "create", "Planning", "--local"]));
+    let id = board["id"].as_str().unwrap();
+    success(profile.run(&["stop"]));
+    let opened = read_json(profile.run(&["canvas", "open", id, "--local", "--agent"]));
+    assert_eq!(opened["id"], id);
+    assert_eq!(opened["resource"], "canvas");
+    assert_eq!(opened["browser_access"]["artifact_comment"], true);
+    assert_eq!(opened["board_url_access"]["artifact_comment"], false);
+    let new = read_json(profile.run(&["canvas", "new", "--local", "--agent"]));
+    assert_eq!(new["schema_version"], 2);
+    assert_ne!(new["id"], id);
+    let list = read_json(profile.run(&["canvas", "list", "--local", "--agent"]));
+    assert_eq!(list["canvases"].as_array().unwrap().len(), 2);
+    let state = read_json(profile.run(&["canvas", "show", id, "--local", "--agent"]));
+    assert_eq!(state["title"], "Planning");
+    assert_eq!(state["destination"], "local");
+}
+
+#[test]
+fn saved_server_never_authorizes_an_agent_upload() {
+    let profile = Profile(tempfile::tempdir().unwrap());
+    let missing = profile.run(&["review", "list", "--agent"]);
+    assert!(!missing.status.success());
+    let error: Value = serde_json::from_slice(&missing.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "REMOTE_REQUIRED");
+    success(profile.run(&["default", "set", "--remote", "https://example.org"]));
+    let settings = read_json(profile.run(&["default", "show", "--agent"]));
+    assert_eq!(settings["destination"], "remote");
+    let failed = profile.run(&["open", "report.html", "--agent"]);
+    assert!(!failed.status.success());
+    assert!(failed.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&failed.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "DESTINATION_REQUIRED");
+}

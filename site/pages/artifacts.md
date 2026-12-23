@@ -70,7 +70,7 @@ opening it. Save the returned `revision` digest as `DIGEST`, then approve
 the HTTPS origin if you trust the artifact.
 
 ```sh
-scena connect weather.html --json
+scena inspect weather.html --json
 # Set DIGEST to the revision from the JSON result.
 scena open weather.html --local --expect-revision "$DIGEST" \
   --allow-connect https://api.open-meteo.com

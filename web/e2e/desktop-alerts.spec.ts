@@ -138,7 +138,7 @@ test('desktop alerts group saved messages and reopen the thread with the tab clo
     await ready(reopened)
     await settings(reopened)
     await expect(reopened.getByRole('switch', { name: 'Agent replies' })).toBeDisabled()
-    await expect(reopened.getByText('Open Home with')).toContainText('scena home --local')
+    await expect(reopened.getByText('Open Home with')).toContainText('scena --local')
     cli('stop')
     const restarted = launch('--review', review)
     await reopened.goto(restarted)

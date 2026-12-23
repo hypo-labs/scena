@@ -44,7 +44,7 @@ coding agent to open a sample review and request your first edit.
 
 To try Scena without an agent, [install the CLI](https://scena.hypolabs.co/docs/install/)
 on Linux or macOS (x86-64 or ARM64). Run `scena start` for the sample,
-`scena` to open Home, or `scena new` to start an empty canvas.
+`scena` to open Home, or `scena canvas new` to start an empty canvas.
 
 Run `scena update` to update the CLI and an existing Scena skill.
 [See which skill gets updated](https://scena.hypolabs.co/docs/update/).

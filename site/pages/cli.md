@@ -4,13 +4,36 @@ Use the Scena CLI to open HTML, manage local review access, or work with a hoste
 
 ## Open Home or create a canvas
 
-Run `scena` or `scena home` to open Home in the browser. Run `scena new "Product review"` to create a canvas and open it immediately. Use `scena shortcut` to [install a desktop shortcut](/docs/install/#open-scena).
+Run `scena` to open Home. Use `scena shortcut` to [install a desktop shortcut](/docs/install/#open-scena).
+Run `scena canvas new "Product review" --local` to create and open a local canvas.
+Omit the name for an automatic title. Use `--remote URL` for a hosted canvas.
+If you saved a server, use `scena --local` to open the local Home.
 
-Home and `scena new` use the local profile. If you saved a remote destination
-or set `SCENA_BOARD_LINK`, run `scena home --local` or `scena new --local`
-to choose the local profile explicitly. For scripts, use `scena home --no-browser --json` or
-`scena new --no-browser --json`. Open the returned private `launcher_url`
-on the same computer.
+## Run from an agent
+
+Use `--agent` on commands that list it in their help. Scena skips prompts
+and browser launches. For example, these commands open a local review, check
+its comments and reopen it by ID.
+
+```sh
+result=$(scena open report.html --local --agent)
+id=$(printf '%s' "$result" | jq -r .id)
+scena threads list "$id" --local --agent
+scena open --review "$id" --local --agent
+```
+
+Opening a review or canvas, creating a canvas and publishing HTML return
+`schema_version: 2`, `resource`, `id`, `destination`, `browser_url` and
+`browser_access` in agent mode. Keep the private link with the author.
+`canvas list` and `review list` return arrays under `canvases` and `reviews`.
+Inspection, comments and submissions keep their own schemas.
+On an operation failure, read `error.code`, `error.message` and `error.hint`
+from stderr and check the exit status. A saved destination alone cannot
+authorize a file upload through `open` or `canvas add`. Pass the approved URL.
+
+Existing scripts can keep `--json` and their current field names.
+`threads dispatch --agent NAME` still selects the agent program.
+Watch streams, PNG captures and HTML exports keep their original formats.
 
 ## Start a review
 
@@ -24,7 +47,7 @@ Run `scena hosted interfaces --json` to list this machine's active private
 IPv4 addresses and interface names. A listed address does not guarantee
 another device can reach it.
 
-To inspect an artifact's requested external API origins, run `scena connect
+To inspect an artifact's requested external API origins, run `scena inspect
 FILE_OR_FOLDER --json`. The result includes `connect_requested` and
 `revision`. With the author's approval, repeat `--allow-connect ORIGIN` on
 `open`, `start`, or `publish` for each origin to allow. Pass the discovered
@@ -58,8 +81,8 @@ scripts. Add `--organization ID` for a new authenticated review.
 | --- | --- |
 | `scena open FILE_OR_FOLDER --local` | Open a local HTML file or a folder containing `index.html`. |
 | `scena open --review REVIEW_ID --local` | Reopen a saved review in the current profile. |
-| `scena tailnet REVIEW_ID [--ip IP] [--write]` | Share a link on a trusted LAN or VPN. With no IP, use the Tailscale interface. |
-| `scena share REVIEW_ID --tunnel` | Create a guest invite through a Quick Tunnel. |
+| `scena share private REVIEW_ID [--ip IP] [--write]` | Share a link on a trusted LAN or VPN. With no IP, use the Tailscale interface. |
+| `scena share invite REVIEW_ID --tunnel` | Create a guest invite through a Quick Tunnel. |
 | `scena share list [REVIEW_ID]` | List invite metadata, optionally for one review. |
 | `scena share revoke INVITE_ID` | Revoke one invite and its sessions. |
 | `scena share stop REVIEW_ID` | Stop the review's tunnel. |
@@ -73,17 +96,18 @@ and `review_url_access`. See [browser link fields](/docs/delivery/#browser-link-
 
 ## Canvas commands
 
-The CLI calls a canvas a board. Use the `id` from `create` or `list` as `BOARD_ID`.
+Use the `id` from `new` or `list` as `BOARD_ID`.
 
 | Command | Purpose |
 | --- | --- |
-| `scena board create "Layouts"` | Create an empty canvas. |
-| `scena board list` | Find a saved canvas. |
-| `scena board add BOARD_ID ./index.html --x 0 --y 0` | Place an HTML preview at the origin. |
-| `scena board open BOARD_ID` | Open the canvas in your browser. |
+| `scena canvas new "Layouts"` | Create an empty canvas. |
+| `scena canvas show BOARD_ID` | Read the full canvas state. |
+| `scena canvas list` | Find a saved canvas. |
+| `scena canvas add BOARD_ID ./index.html --x 0 --y 0` | Place an HTML preview at the origin. |
+| `scena canvas open BOARD_ID` | Open the canvas in your browser. |
 
 For a local canvas, add `--local` to each command. To use a hosted canvas,
-pass `--remote URL` or use the saved server. Uploading HTML with `board add`
+pass `--remote URL` or use the saved server. Uploading HTML with `canvas add`
 requires an explicit server flag or confirmation in a terminal.
 
 See [Canvas](/docs/canvas/) to compare two previews, inspect a marked area, or send feedback to an agent.
@@ -123,7 +147,7 @@ require `--allow-insecure-submissions` and a literal private IPv4 app origin.
 
 | Access command | Purpose |
 | --- | --- |
-| `scena tailnet REVIEW_ID --submit` | Issue a seven-day Tailscale link to send responses to the local queue. For LAN HTTP add `--ip IP --allow-insecure-submissions`. |
+| `scena share private REVIEW_ID --submit` | Issue a seven-day Tailscale link to send responses to the local queue. For LAN HTTP add `--ip IP --allow-insecure-submissions`. |
 | `scena submissions revoke-local REVIEW_ID GRANT_ID` | Revoke a private link issued by the local owner. |
 | `scena submissions grant REVIEW_ID --user USER_ID --access ACCESS --ttl-days DAYS --remote URL` | Grant one account submission or queue access on an authenticated server. |
 | `scena submissions revoke REVIEW_ID GRANT_ID --remote URL` | Revoke an account's submission or queue grant. |
@@ -158,8 +182,8 @@ Run `scena hosted setup` for the terminal wizard. Use Scena v0.6.1 or later, or 
 | `scena org list` | Find the organization IDs and your roles on an authenticated host. |
 | `scena org members ORG_ID` | List members and roles as an organization owner or administrator. |
 | `scena publish FILE_OR_FOLDER` | For a new review, pass `--organization ID` if you have several memberships. Use `--review REVIEW_ID` to update an existing review. |
-| `scena list` | List hosted reviews. |
-| `scena export REVIEW_ID -o FILE` | Download the current portable HTML. Omit `-o` to print it to stdout. |
+| `scena review list` | List hosted reviews. |
+| `scena review export REVIEW_ID -o FILE` | Download the current portable HTML. Omit `-o` to print it to stdout. |
 | `scena serve --listen ADDRESS --data-dir DIR --public-url URL --preview-origin ORIGIN` | Run a hosted instance with SQLite. For PostgreSQL, omit `--data-dir` and configure the database through environment variables. |
 
 Pass `--remote URL` or save the server with `scena default set --remote URL`.
