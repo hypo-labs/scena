@@ -59,9 +59,9 @@ export function ThemeOptions() {
   const { preference, choose } = useReviewTheme()
   return <Menu.RadioGroup aria-label="Color theme" value={preference} onValueChange={choose}>
     <div className="px-2.5 py-1 text-xs text-muted">Color theme</div>
-    {modes.map(({ value, label, Icon }) =>
+    {modes.map(({ value, label, Icon: ModeIcon }) =>
       <Menu.RadioItem key={value} value={value} closeOnClick className={menuItem + ' gap-2'}>
-        <Icon aria-hidden size={16} />{label}
+        <ModeIcon aria-hidden size={16} />{label}
         <Menu.RadioItemIndicator className="ml-auto"><Icon name="check" /></Menu.RadioItemIndicator>
       </Menu.RadioItem>)}
   </Menu.RadioGroup>
