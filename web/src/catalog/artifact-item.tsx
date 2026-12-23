@@ -35,7 +35,7 @@ export const ArtifactItem = memo(function ArtifactItem({ item, view, time }: {
     <div className="catalog-foot">
       <span className="catalog-badges">
         <FileText size={14} strokeWidth={1.6} aria-hidden />
-        <span>HTML artifact · v{item.version} · {item.organization && <>{item.organization.name} · </>}<time dateTime={item.updated_at} title={item.updated_at}>{time}</time></span>
+        <span>HTML artifact · v{item.version} · <time dateTime={item.updated_at} title={item.updated_at}>{time}</time></span>
       </span>
       {reviews && <a className="catalog-action text-muted" href={artifact} aria-label={'View artifact ' + title}>
         <Eye size={14} strokeWidth={1.6} /><span className="max-sm:hidden">Artifact</span>

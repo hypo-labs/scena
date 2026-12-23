@@ -586,13 +586,13 @@ test('filters the authenticated catalog across tabs without changing the creatio
     await page.route('**/api/organizations', route => route.fulfill({ json: { organizations: memberships } }))
     const summary = { revision: 'revision', version: 1, open_threads: 1, total_threads: 1, updated_at: '2026-01-02T00:00:00Z', latest_message: 'Feedback '.repeat(20) }
     let reviews = [
-      { ...summary, review: 'a', title: 'Atlas proposal', organization: design },
+      { ...summary, review: 'a', title: 'Atlas proposal', created_by_me: true, organization: design },
       { ...summary, review: 'b', title: 'Atlas feedback', organization: partner, open_threads: 0 },
       { ...summary, review: 'c', title: 'Other proposal', organization: partner },
     ]
     await page.route('**/api/reviews', route => route.fulfill({ json: reviews }))
     let boards = [
-      { ...board, title: 'Atlas canvas', organization: partner },
+      { ...board, title: 'Atlas canvas', created_by_me: true, organization: partner },
       { ...board, id: 'product-canvas', title: 'Product canvas', organization: product },
     ]
     await page.route('**/api/boards', route => route.fulfill({ json: boards }))
@@ -601,6 +601,16 @@ test('filters the authenticated catalog across tabs without changing the creatio
     const destination = page.getByLabel('Destination organization')
     const titles = page.locator('.catalog-title')
     await expect(titles).toHaveCount(5)
+    await expect(page.getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible()
+    await expect(page.locator('.catalog-badges').filter({ hasText: /Design studio|Partner organization|Product team/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'My artifacts 2' }).click()
+    await expect(titles).toHaveCount(2)
+    await expect(filter.locator('option[value="partner"]')).toHaveText('Partner organization (1)')
+    await filter.selectOption('partner')
+    await expect(titles).toHaveText(['Atlas canvas'])
+    await page.getByRole('button', { name: 'All artifacts 3' }).click()
+    await expect(titles).toHaveCount(3)
+    await filter.selectOption('')
     await expect(filter).toHaveValue('')
     await expect(filter.locator('option[value="partner"]')).toHaveText('Partner organization (3)')
     await expect(destination.locator('option')).toHaveCount(2)
@@ -623,7 +633,7 @@ test('filters the authenticated catalog across tabs without changing the creatio
     await page.getByRole('button', { name: 'Clear filters' }).click()
     await expect(filter).toHaveValue('')
     await expect(titles).toHaveCount(3)
-    await page.getByRole('button', { name: /^Artifacts/ }).click()
+    await page.getByRole('button', { name: /^All artifacts/ }).click()
     await filter.selectOption('partner')
     await page.setViewportSize({ width: 360, height: 800 })
     await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(360)
@@ -665,9 +675,9 @@ test('filters the authenticated catalog across tabs without changing the creatio
     await page.getByRole('button', { name: 'List view' }).click()
     for (const width of [360, 768, 1024]) {
       await page.setViewportSize({ width, height: 800 })
-      for (const tab of ['Artifacts', 'Reviews']) {
+      for (const tab of ['All artifacts', 'Reviews']) {
         await page.getByRole('button', { name: new RegExp('^' + tab) }).click()
-        await expect(titles).toHaveCount(tab === 'Artifacts' ? 2 : 1)
+        await expect(titles).toHaveCount(tab === 'All artifacts' ? 2 : 1)
         const minTitleWidth = width === 1024 ? 280 : 180
         await expect.poll(() => titles.evaluateAll(nodes => Math.min(...nodes.map(node => node.getBoundingClientRect().width)))).toBeGreaterThanOrEqual(minTitleWidth)
         await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(width)

@@ -19,6 +19,7 @@ import { validCatalogOrganization, type CatalogOrganization } from './catalog-or
 
 export type ReviewSummary = {
   organization?: CatalogOrganization
+  created_by_me?: boolean
   can_delete?: boolean
   latest_message?: string | null
   review: string
@@ -33,6 +34,7 @@ export type ReviewSummary = {
 
 function validReviewSummary(value: unknown): value is ReviewSummary {
   return isRecord(value) && validCatalogOrganization(value.organization) && (value.latest_message == null || typeof value.latest_message === 'string') &&
+    (value.created_by_me === undefined || typeof value.created_by_me === 'boolean') &&
     (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     typeof value.review === 'string' && typeof value.title === 'string' &&
     typeof value.revision === 'string' && typeof value.version === 'number' &&
@@ -63,7 +65,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const [publishError, setPublishError] = useState('')
   const [publishing, setPublishing] = useState(false)
   const [retrying, setRetrying] = useState(false)
-  const [conversations, setConversations] = useState(false)
+  const [tab, setTab] = useState<'all' | 'mine' | 'reviews'>('all')
+  const conversations = tab === 'reviews'
   const [compact, setCompact] = useState(false)
   const [openOnly, setOpenOnly] = useState(false)
   const [query, setQuery] = useState('')
@@ -190,7 +193,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
     const created: unknown = await response.json()
     if (!isRecord(created) || typeof created.review_id !== 'string') throw Error()
     setImporting(false)
-    setConversations(false)
+    setTab('all')
     setSort('Recent')
     setKind('All types')
     setOrganizationFilter('')
@@ -232,7 +235,10 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const organizationLabel = (id: string, name: string) =>
     organizationNameCounts.get(name) === 1 ? name : `${name} (${id})`
   const organizationCounts = new Map<string, number>()
-  const tabResources = conversations ? reviews.filter(item => item.total_threads > 0) : [...reviews, ...boards]
+  const artifacts = [...reviews, ...boards]
+  const mine = artifacts.filter(item => item.created_by_me)
+  const discussions = reviews.filter(item => item.total_threads > 0)
+  const tabResources = tab === 'mine' ? mine : conversations ? discussions : artifacts
   for (const item of tabResources) {
     if (item.organization) organizationCounts.set(item.organization.id, (organizationCounts.get(item.organization.id) ?? 0) + 1)
   }
@@ -240,12 +246,9 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const filterLabel = !organizationFilter ? 'All organizations' : filterName === undefined ? 'Unavailable organization' : organizationLabel(organizationFilter, filterName)
   const matchesOrganization = (item: ReviewSummary | BoardSummary) =>
     !organizationFilter || item.organization?.id === organizationFilter
-  const scopedReviews = reviews.filter(matchesOrganization)
-  const scopedBoards = boards.filter(matchesOrganization)
-  const discussions = scopedReviews.filter(item => item.total_threads > 0)
   const search = query.trim().toLocaleLowerCase()
-  const count = scopedReviews.length + scopedBoards.length
-  const shown = (conversations ? discussions : [...scopedReviews, ...scopedBoards]).filter(item =>
+  const shown = tabResources.filter(item =>
+    matchesOrganization(item) &&
     (!conversations || !openOnly || 'review' in item && item.open_threads > 0) &&
     (conversations || kind === 'All types' || (kind === 'Canvas' ? 'id' in item : 'review' in item)) &&
     item.title.toLocaleLowerCase().includes(search))
@@ -276,7 +279,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       </CatalogHeader>
       <main className="catalog-main">
         <header className="catalog-hero">
-          <h1>Your <em>{conversations ? 'reviews' : 'artifacts'}</em></h1>
+          <h1>Artifacts</h1>
           <label className="catalog-search">
             <Search aria-hidden size={18} strokeWidth={1.6} className="shrink-0" />
             <input type="search" aria-label="Search by title" placeholder="Search by title"
@@ -293,11 +296,14 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         </header>
         <div className="catalog-nav">
           <div role="group" aria-label="Catalog view" className="catalog-tabs">
-            <ReviewButton className="catalog-tab min-h-12" aria-pressed={!conversations} onClick={() => setConversations(false)}>
-              Artifacts <small>{loading ? '–' : count}</small>
+            <ReviewButton className="catalog-tab min-h-12" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>
+              {account ? 'All artifacts' : 'Artifacts'} <small>{loading ? '–' : artifacts.filter(matchesOrganization).length}</small>
             </ReviewButton>
-            <ReviewButton className="catalog-tab min-h-12" aria-pressed={conversations} onClick={() => setConversations(true)}>
-              Reviews <small>{reviewList.status === 'loading' ? '–' : discussions.length}</small>
+            {account && <ReviewButton className="catalog-tab min-h-12" aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>
+              My artifacts <small>{loading ? '–' : mine.filter(matchesOrganization).length}</small>
+            </ReviewButton>}
+            <ReviewButton className="catalog-tab min-h-12" aria-pressed={conversations} onClick={() => setTab('reviews')}>
+              Reviews <small>{reviewList.status === 'loading' ? '–' : discussions.filter(matchesOrganization).length}</small>
             </ReviewButton>
           </div>
         </div>
@@ -316,7 +322,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             </label>}
             {conversations ? <label className="catalog-check">
               <input type="checkbox" checked={openOnly} onChange={event => setOpenOnly(event.target.checked)} />Open only
-            </label> : <label className="catalog-picker">
+            </label> : <label className="catalog-picker" data-active={kind !== 'All types'}>
               <Filter aria-hidden size={18} strokeWidth={1.6} />{kind}<ChevronDown aria-hidden size={15} />
               <select aria-label="Artifact type" value={kind} onChange={event => setKind(event.target.value)}>
                 <option>All types</option><option>Canvas</option><option>HTML artifact</option>
@@ -324,7 +330,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             </label>}
           </div>
           <div className="catalog-tool-group">
-            <label className="catalog-picker">
+            <label className="catalog-picker" data-active={sort !== 'Recent'}>
               <ArrowDownWideNarrow size={18} strokeWidth={1.6} aria-hidden />{sort}<ChevronDown aria-hidden size={15} />
               <select aria-label="Sort by" value={sort} onChange={event => setSort(event.target.value)}>
                 <option>Recent</option><option>Oldest</option><option>Title</option>
