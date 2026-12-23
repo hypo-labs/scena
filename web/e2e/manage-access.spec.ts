@@ -278,6 +278,25 @@ test('account IDs distinguish identical people in grants, requests and the direc
 test.describe('touch controls', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
+  test('shows the invitation role and description above the footer on tablets', async ({ page, request }) => {
+    await page.setViewportSize({ width: 1024, height: 1366 })
+    await withBoard(request, async origin => {
+      const { dialog, api } = await openAccess(page, request, origin, access())
+      await page.route(api + '/access/people?*', route => route.fulfill({ json: { people: [] } }))
+      await dialog.getByRole('button', { name: 'Add people' }).tap()
+      const add = page.getByRole('dialog', { name: 'Add people' })
+      await add.getByLabel('Grant access through').selectOption('both')
+      const description = add.getByText('Open the review and read its threads.')
+      await expect(description).toBeInViewport({ ratio: 1 })
+      await expect(add.getByLabel('Invitation role')).toBeInViewport({ ratio: 1 })
+
+      await page.setViewportSize({ width: 390, height: 568 })
+      await description.scrollIntoViewIfNeeded()
+      await expect(description).toBeInViewport({ ratio: 1 })
+      await expect(add.getByRole('button', { name: 'Create invitation' })).toBeInViewport({ ratio: 1 })
+    })
+  })
+
   test('keeps role actions and menu rows large enough to tap', async ({ page, request }) => {
     await withBoard(request, async origin => {
       const { dialog } = await openAccess(page, request, origin, access())

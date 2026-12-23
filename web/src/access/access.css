@@ -152,7 +152,7 @@
   .access-edit .access-role-detail { margin: 0; }
   .access-sharing { margin-top: 15px; padding-top: 12px; border-top: 1px solid var(--margin-border); }
   .access-sharing p { margin: 4px 0 0; }
-  .access-picker { height: 568px; }
+  .access-picker { height: 640px; }
   .access-picker:modal { min-height: 0; }
   .access-picker .access-panel-head { align-items: center; border-bottom: 1px solid var(--margin-border); }
   .access-picker .access-panel-body { flex: 1; }
