@@ -372,8 +372,25 @@ async fn show(title: &str, body: &str, launcher: &FsPath) {
     // Only the launcher path and a fixed title enter the process arguments.
     // Pipe review text via stdin so other users cannot read it from argv.
     let _ = timeout(Duration::from_secs(10), async {
-        let mut child = Command::new("terminal-notifier")
+        if let Ok(mut child) = Command::new("terminal-notifier")
             .args(["-title", "Scena", "-open", url.as_str()])
+            .kill_on_drop(true)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                stdin
+                    .write_all(format!("{title}\n{body}").as_bytes())
+                    .await?;
+            }
+            return child.wait().await;
+        }
+        // macOS can display alerts without terminal-notifier. Standard
+        // Additions does not support opening a thread when the alert is clicked.
+        let mut child = Command::new("/usr/bin/osascript")
+            .args(["-l", "JavaScript", "-"])
             .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -381,12 +398,41 @@ async fn show(title: &str, body: &str, launcher: &FsPath) {
             .spawn()?;
         if let Some(mut stdin) = child.stdin.take() {
             stdin
-                .write_all(format!("{title}\n{body}").as_bytes())
+                .write_all(macos_notification_script(title, body).as_bytes())
                 .await?;
         }
         child.wait().await
     })
     .await;
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_notification_script(title: &str, body: &str) -> String {
+    // JSON string literals keep user content inside JavaScript strings.
+    // Escape Unicode line separators for older JavaScript engines as well.
+    format!(
+        "var app = Application.currentApplication();\napp.includeStandardAdditions = true;\napp.displayNotification({}, {{withTitle: {}}});\n",
+        serde_json::json!(body),
+        serde_json::json!(title),
+    )
+    .replace('\u{2028}', "\\u2028")
+    .replace('\u{2029}', "\\u2029")
+}
+
+#[test]
+fn macos_script_quotes_notification_content() {
+    let body = "\"}); app.quit(); //\n\\\u{2028}\u{2029}";
+    let title = "Title \"quoted\"";
+    let script = macos_notification_script(title, body);
+    assert_eq!(
+        script,
+        concat!(
+            "var app = Application.currentApplication();\n",
+            "app.includeStandardAdditions = true;\n",
+            r#"app.displayNotification("\"}); app.quit(); //\n\\\u2028\u2029", {withTitle: "Title \"quoted\""});"#,
+            "\n",
+        )
+    );
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
