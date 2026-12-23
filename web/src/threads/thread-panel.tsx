@@ -212,11 +212,11 @@ function ResolveButton({ thread, pending, onClick }: { thread: Thread, pending: 
 
 const deletedMessage = 'Message deleted'
 
-export function DeleteMessageButton({ reply, pending, onDelete }: {
-  reply?: boolean, pending?: boolean, onDelete: (opener: HTMLButtonElement) => void,
+export function DeleteMessageButton({ reply, replyId, pending, onDelete }: {
+  reply?: boolean, replyId?: string, pending?: boolean, onDelete: (opener: HTMLButtonElement) => void,
 }) {
   const label = reply ? 'Delete reply' : 'Delete comment'
-  return <IconButton icon="trash" label={label} title={label} disabled={pending}
+  return <IconButton icon="trash" data-delete-target={reply ? replyId : 'comment'} label={label} title={label} disabled={pending}
     className="text-muted hover:text-[var(--margin-rust)]" onClick={event => onDelete(event.currentTarget)} />
 }
 
@@ -224,7 +224,7 @@ export function DeleteThreadButton({ pending, onDelete }: {
   pending?: boolean, onDelete: (opener: HTMLButtonElement) => void,
 }) {
   return <div className="flex justify-end border-0 border-t border-solid border-border py-1">
-    <ReviewButton disabled={pending} className="text-[var(--margin-rust)]" onClick={event => onDelete(event.currentTarget)}>
+    <ReviewButton data-delete-target="thread" disabled={pending} className="text-[var(--margin-rust)]" onClick={event => onDelete(event.currentTarget)}>
       Delete thread
     </ReviewButton>
   </div>
@@ -271,7 +271,7 @@ function Conversation({ thread, replies, canWrite, canReplace, attachment, showR
             onDelete={() => onDeleteMessage()} />} />
         {thread.replies.map(reply => <ConversationMessage key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor}
           reply deleted={reply.deleted} actions={!reply.deleted && reply.can_delete && onDeleteMessage && <DeleteMessageButton pending={pending}
-            reply onDelete={() => onDeleteMessage(reply.id)} />} />)}
+            reply replyId={reply.id} onDelete={() => onDeleteMessage(reply.id)} />} />)}
       </article>
       {requestStatus}
       {onDeleteThread && <DeleteThreadButton pending={pending} onDelete={onDeleteThread} />}

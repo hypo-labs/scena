@@ -32,7 +32,7 @@ import type { ReviewDeletion, Thread, WriteProgress } from './use-review'
 
 type View = { page: 'closed' | 'list' | 'compose' | 'pick-draft' } |
   { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement', thread: string } |
-  { page: 'delete', thread: string, input: ReviewDeletion }
+  { page: 'delete', thread: string, input: ReviewDeletion, scrollTop: number }
 type Undo = { thread: string, previous: Filter, current: Filter, version: number }
 type DraftPick = Pick & { capture?: DraftCapture }
 const emptySpace: PreviewSpace = { width: 0, height: 0, covers: [] }
@@ -469,6 +469,17 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       returnButton.current?.focus({ preventScroll: true })
     } else if (drawer) {
       if (drawerElement.current?.querySelector('[data-agent-panel]')) return
+      if (view.page === 'conversation' && previous.page === 'delete' && previous.thread === view.thread && !pending) {
+        const target = previous.input.kind === 'reply' ? previous.input.id : previous.input.kind
+        const content = drawerElement.current?.querySelector<HTMLElement>('.inbox-content')
+        const opener = Array.from(content?.querySelectorAll<HTMLButtonElement>('[data-delete-target]') ?? [])
+          .find(button => button.dataset.deleteTarget === target)
+        if (content && opener) {
+          content.scrollTop = previous.scrollTop
+          opener.focus({ preventScroll: true })
+          return
+        }
+      }
       const field = !phone && view.page === 'compose' && focusComment.current
         ? drawerElement.current?.querySelector<HTMLTextAreaElement>('textarea') : null
       ;(field ?? heading.current)?.focus({ preventScroll: true })
@@ -743,7 +754,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
 
   function confirmDelete(thread: Thread, input: ReviewDeletion) {
     setNotice('')
-    setView({ page: 'delete', thread: thread.thread, input })
+    const scrollTop = drawerElement.current?.querySelector('.inbox-content')?.scrollTop ?? 0
+    setView({ page: 'delete', thread: thread.thread, input, scrollTop })
   }
 
   function goBack() {

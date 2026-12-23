@@ -199,8 +199,8 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
   const forwarding = !!agentRequest
   const wasForwarding = useRef(forwarding)
   const snapshot = JSON.stringify(thread?.messages ?? [])
-  const deleting = confirm && confirm.snapshot === snapshot && (confirm.index === null ? rights?.thread :
-    canComment && rights?.messages.includes(confirm.index) && !thread?.messages?.[confirm.index]?.deleted) ? confirm : undefined
+  const deleting = canComment && confirm && confirm.snapshot === snapshot && (confirm.index === null ? rights?.thread :
+    rights?.messages.includes(confirm.index) && !thread?.messages?.[confirm.index]?.deleted) ? confirm : undefined
   useLayoutEffect(() => {
     if (deleting) confirmationHeading.current?.focus({ preventScroll: true })
   }, [deleting])
@@ -251,7 +251,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
               onDelete={opener => setConfirm({ index, snapshot, opener })} />} />)}
       </article>}
       {requestStatus}
-      {thread && rights?.thread && <DeleteThreadButton onDelete={opener => setConfirm({ index: null, snapshot, opener })} />}
+      {thread && canComment && rights?.thread && <DeleteThreadButton onDelete={opener => setConfirm({ index: null, snapshot, opener })} />}
     </div>}
     {deleting ? <>
       <header className="flex min-h-11 items-center px-[var(--drawer-gutter)]">

@@ -163,3 +163,23 @@ test('navigates to the nearest visible flowchart node even without a binding', a
     await expect(page.locator('.canvas-selection[data-object="far"]')).toHaveCount(1)
   })
 })
+
+test('hides delete controls for an editor reading a canvas in View mode', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.goto(origin + '/boards/' + board.id)
+    await page.getByRole('button', { name: 'Comment area', exact: true }).press('Enter')
+    const picker = page.getByRole('group', { name: 'Select an area' })
+    await picker.press('Enter')
+    await picker.press('ArrowRight')
+    await picker.press('Enter')
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Keep this thread')
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    const discussion = page.getByRole('complementary', { name: /Canvas thread/ })
+    await expect(discussion.getByRole('button', { name: 'Delete thread' })).toBeVisible()
+    await discussion.getByRole('button', { name: 'Close thread' }).click()
+    await command(page, 'View mode')
+    await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+    await expect(discussion).toContainText('Keep this thread')
+    await expect(discussion.getByRole('button', { name: /^Delete/ })).toHaveCount(0)
+  })
+})
