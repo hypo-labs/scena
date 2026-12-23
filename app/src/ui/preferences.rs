@@ -17,21 +17,28 @@ use gpui_component::switch::Switch;
 use gpui_component_assets::IconName;
 use url::Url;
 
-use super::{heading, icon, icon_button, many, small, word_button};
+use super::{
+    chips, group, heading, icon, icon_button, keys, many, row, small, symbol, word_button,
+};
 use crate::agent::{self, Catalog, effort_name};
 use crate::library::{Library, work};
 use crate::scena::{Address, Place, Service, address, subject_of};
 use crate::settings::{Feedback, Liking, Settings, Shared, check_grant, home};
-use crate::theme::{Appearance, Margin, R_CONTROL, SIZES, Typeface, fixed, margin, px, weight};
+use crate::theme::{Appearance, Margin, SIZES, Typeface, fixed, margin, px, weight};
 
-const WIDE: f32 = 420.;
-const TALL: f32 = 520.;
+const WIDE: f32 = 664.;
+const TALL: f32 = 548.;
+/// The list of pages at the left.
+const RAIL: f32 = 176.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Agent,
     Connections,
+    /// How the app looks and reads.
     General,
+    Keys,
+    About,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -329,19 +336,18 @@ impl Preferences {
         let model = catalog.model_name(&choice);
 
         let me = cx.entity();
-        let agent_menu = {
-            let (me, usual) = (me.clone(), usual.clone());
-            picker("pick-agent", agent::name(&usual)).dropdown_menu(move |menu, _, _| {
-                agents.iter().fold(menu, |menu, agent| {
-                    let (me, agent) = (me.clone(), agent.clone());
-                    let item = PopupMenuItem::new(agent::name(&agent)).checked(agent == usual);
-                    menu.item(item.on_click(move |_, _, cx: &mut App| {
-                        me.update(cx, |this, cx| {
-                            this.change(cx, |settings| settings.agent = Some(agent.clone()));
-                            this.ask(&agent, false, cx);
-                        });
-                    }))
-                })
+        let agent_chips = {
+            let me = me.clone();
+            let all = agents
+                .iter()
+                .map(|agent| (agent.clone(), agent::name(agent).into()))
+                .collect();
+            chips("pick-agent", all, Some(&usual), m, move |agent, _, cx| {
+                let agent = agent.clone();
+                me.update(cx, |this, cx| {
+                    this.change(cx, |settings| settings.agent = Some(agent.clone()));
+                    this.ask(&agent, false, cx);
+                });
             })
         };
         let set = {
@@ -382,29 +388,25 @@ impl Preferences {
         let efforts = offer
             .filter(|offer| !offer.efforts.is_empty())
             .map(|offer| {
-                let (me, choice) = (me.clone(), choice.clone());
-                let says = choice
-                    .effort
-                    .as_deref()
-                    .map_or("Its own choice".into(), effort_name);
-                picker("pick-effort", says).dropdown_menu(move |menu, _, _| {
-                    offer.efforts.iter().fold(menu, |menu, effort| {
-                        let (me, set, model) = (me.clone(), set.clone(), choice.model.clone());
-                        let chosen = choice.effort.as_ref() == Some(effort);
-                        let item = PopupMenuItem::new(effort_name(effort)).checked(chosen);
-                        let effort = effort.clone();
-                        menu.item(item.on_click(move |_, _, cx: &mut App| {
-                            set(
-                                &me,
-                                cx,
-                                Liking {
-                                    model: model.clone(),
-                                    effort: Some(effort.clone()),
-                                },
-                            );
-                        }))
-                    })
-                })
+                let (me, model) = (me.clone(), choice.model.clone());
+                let all = offer
+                    .efforts
+                    .iter()
+                    .map(|effort| (effort.clone(), effort_name(effort).into()))
+                    .collect();
+                chips(
+                    "pick-effort",
+                    all,
+                    choice.effort.as_ref(),
+                    m,
+                    move |effort, _, cx| {
+                        let liking = Liking {
+                            model: model.clone(),
+                            effort: Some(effort.clone()),
+                        };
+                        set(&me, cx, liking);
+                    },
+                )
             });
         let state = match (asking, failed) {
             (true, _) => Some(small("Asking which models it offers…", m).into_any_element()),
@@ -457,71 +459,95 @@ impl Preferences {
                     .into_any_element()
             })
             .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(line("Agent", None, m).child(agent_menu))
-            .children(models.map(|menu| line("Model", None, m).child(menu)))
-            .children(efforts.map(|menu| line("Effort", None, m).child(menu)))
-            .children(state)
-            .child(part("Comments from Scena", m))
+        let mut answers = vec![
+            stacked("Agent", None, m)
+                .child(agent_chips)
+                .into_any_element(),
+        ];
+        answers.extend(models.map(|menu| line("Model", None, m).child(menu).into_any_element()));
+        answers.extend(efforts.map(|efforts| {
+            stacked(
+                "Effort",
+                Some("Lower answers sooner. Higher thinks longer."),
+                m,
+            )
+            .child(efforts)
+            .into_any_element()
+        }));
+        answers.extend(state.map(|state| {
+            div()
+                .px(px(14.))
+                .py(px(10.))
+                .child(state)
+                .into_any_element()
+        }));
+        let comments = vec![
+            line(
+                "Bring comments here",
+                Some("Those sent to the agent from what is open."),
+                m,
+            )
             .child(
-                line(
-                    "Bring comments here",
-                    Some("Those sent to the agent from what is open."),
-                    m,
-                )
+                Switch::new("listen")
+                    .checked(settings.listen)
+                    .accessibility_label("Bring comments here")
+                    .on_change(cx.listener(|this, on: &bool, _, cx| {
+                        this.change(cx, |settings| settings.listen = *on);
+                    })),
+            )
+            .into_any_element(),
+            line(
+                "Start on mine at once",
+                Some("Comments from other people always wait for you."),
+                m,
+            )
+            .child(
+                Switch::new("starts")
+                    .checked(starts)
+                    .accessibility_label("Start on my comments at once")
+                    .on_change(cx.listener(|this, on: &bool, _, cx| {
+                        let feedback = if *on { Feedback::Start } else { Feedback::Ask };
+                        this.change(cx, |settings| settings.feedback = feedback);
+                    })),
+            )
+            .into_any_element(),
+        ];
+        let mut places = vec![
+            line(
+                shorter(&settings.workspace()),
+                Some("New artifacts are made here."),
+                m,
+            )
+            .child(word_button(
+                "workspace",
+                "Change",
+                false,
+                cx.listener(|this, _, _, cx| this.choose_folder(true, cx)),
+            ))
+            .into_any_element(),
+        ];
+        places.extend(folders);
+        places.push(
+            div()
+                .px(px(6.))
+                .py(px(6.))
+                .flex()
                 .child(
-                    Switch::new("listen")
-                        .checked(settings.listen)
-                        .accessibility_label("Bring comments here")
-                        .on_change(cx.listener(|this, on: &bool, _, cx| {
-                            this.change(cx, |settings| settings.listen = *on);
-                        })),
-                ),
-            )
-            .child(
-                line(
-                    "Start on mine at once",
-                    Some("Comments from other people always wait for you."),
-                    m,
-                )
-                .child(
-                    Switch::new("starts")
-                        .checked(starts)
-                        .accessibility_label("Start on my comments at once")
-                        .on_change(cx.listener(|this, on: &bool, _, cx| {
-                            let feedback = if *on { Feedback::Start } else { Feedback::Ask };
-                            this.change(cx, |settings| settings.feedback = feedback);
-                        })),
-                ),
-            )
-            .child(part("Folders the agent can edit", m))
-            .child(
-                line(
-                    shorter(&settings.workspace()),
-                    Some("New artifacts are made here."),
-                    m,
-                )
-                .child(word_button(
-                    "workspace",
-                    "Change",
-                    false,
-                    cx.listener(|this, _, _, cx| this.choose_folder(true, cx)),
-                )),
-            )
-            .children(folders)
-            .child(
-                div().flex().child(
                     Button::new("add-folder")
                         .ghost()
                         .small()
                         .icon(icon(IconName::FolderPlus, 15., m.muted))
                         .label("Add a folder")
                         .on_click(cx.listener(|this, _, _, cx| this.choose_folder(false, cx))),
-                ),
-            )
+                )
+                .into_any_element(),
+        );
+        page()
+            .child(group(answers, m))
+            .child(part("Comments from Scena", m))
+            .child(group(comments, m))
+            .child(part("Folders the agent can edit", m))
+            .child(group(places, m))
             .into_any_element()
     }
 
@@ -590,58 +616,82 @@ impl Preferences {
                     .into_any_element()
             })
             .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(line("This Mac", Some(&version), m))
-            .children(hosts)
+        let mut places = vec![line("This Mac", Some(&version), m).into_any_element()];
+        places.extend(hosts);
+        let connect = vec![
+            div()
+                .px(px(14.))
+                .py(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(div().flex_1().child(Input::new(&self.field)))
+                        .child(word_button(
+                            "connect",
+                            "Connect",
+                            true,
+                            cx.listener(|this, _, window, cx| this.connect(window, cx)),
+                        )),
+                )
+                .child(small(
+                    "The address of your team's Scena, or the link to a canvas or artifact \
+                     someone shared with you.",
+                    m,
+                ))
+                .into_any_element(),
+        ];
+        page()
+            .child(group(places, m))
             .when(!shared.is_empty(), |page| {
                 page.child(part("Shared with you", m))
-                    .children(many(shared))
+                    .child(group(many(shared), m))
             })
             .child(part("Connect to another Scena", m))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().flex_1().child(Input::new(&self.field)))
-                    .child(word_button(
-                        "connect",
-                        "Connect",
-                        true,
-                        cx.listener(|this, _, window, cx| this.connect(window, cx)),
-                    )),
-            )
-            .child(small(
-                "The address of your team's Scena, or the link to a canvas or artifact someone \
-                 shared with you.",
-                m,
-            ))
+            .child(group(connect, m))
             .into_any_element()
     }
 
     fn general(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
-        let now = self.settings.read(cx).appearance;
-        let looks: Vec<_> = Appearance::ALL
-            .into_iter()
-            .map(|look| {
-                tab(look.name(), look == now, m).on_click(cx.listener(move |this, _, _, cx| {
-                    this.change(cx, |settings| settings.appearance = look);
-                }))
-            })
-            .collect();
         let settings = self.settings.read(cx).clone();
-        let faces: Vec<_> = Typeface::ALL
-            .into_iter()
-            .map(|face| {
-                let chosen = face == settings.typeface;
-                tab(face.name(), chosen, m).on_click(cx.listener(move |this, _, _, cx| {
-                    this.change(cx, |settings| settings.typeface = face);
-                }))
-            })
-            .collect();
+        let me = cx.entity();
+        let looks = {
+            let me = me.clone();
+            let all = Appearance::ALL
+                .map(|look| (look, look.name().into()))
+                .into();
+            chips(
+                "look",
+                all,
+                Some(&settings.appearance),
+                m,
+                move |look, _, cx| {
+                    let look = *look;
+                    me.update(cx, |this, cx| {
+                        this.change(cx, |settings| settings.appearance = look)
+                    });
+                },
+            )
+        };
+        let faces = {
+            let all = Typeface::ALL.map(|face| (face, face.name().into())).into();
+            chips(
+                "face",
+                all,
+                Some(&settings.typeface),
+                m,
+                move |face, _, cx| {
+                    let face = *face;
+                    me.update(cx, |this, cx| {
+                        this.change(cx, |settings| settings.typeface = face)
+                    });
+                },
+            )
+        };
         let resize = |larger: bool| {
             let to = crate::theme::step(settings.text_size, larger);
             let (id, name, says) = match larger {
@@ -672,105 +722,183 @@ impl Preferences {
                     })),
             )
             .child(resize(true));
-        let versions = self.versions(cx);
-        let keys = [
-            ("Larger or smaller text", "⌘+  ⌘−"),
-            ("Text as designed", "⌘0"),
-            ("New chat", "⌘N"),
-            ("New canvas", "⇧⌘N"),
-            ("Add artifact", "⌘O"),
-            ("Show or hide the chat", "⌘L"),
-            ("Show or hide the sidebar", "⌘\\"),
-            ("Zen mode", "⇧⌘F"),
-            ("Stop the agent", "⌘."),
-            ("Say what waits now", "⌘↵"),
-        ];
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .child(
-                line("Appearance", None, m).child(div().flex().gap(px(2.)).children(many(looks))),
+        let look = vec![line("Appearance", None, m).child(looks).into_any_element()];
+        let reading = vec![
+            line(
+                "Text size",
+                Some("Also ⌘+ and ⌘−. ⌘0 is the designed size."),
+                m,
             )
-            .child(part("Reading", m))
-            .child(line("Text size", None, m).child(size))
-            .child(
-                line(
-                    "Typeface",
-                    Some("System is the face of macOS, for those who read it more easily."),
-                    m,
-                )
-                .child(div().flex().gap(px(2.)).children(many(faces))),
+            .child(size)
+            .into_any_element(),
+            line(
+                "Typeface",
+                Some("System is the face of macOS, for those who read it more easily."),
+                m,
             )
-            .child(
-                line("Bolder text", None, m).child(
+            .child(faces)
+            .into_any_element(),
+            line("Bolder text", None, m)
+                .child(
                     Switch::new("bolder")
                         .checked(settings.bolder_text)
                         .accessibility_label("Bolder text")
                         .on_change(cx.listener(|this, on: &bool, _, cx| {
                             this.change(cx, |settings| settings.bolder_text = *on);
                         })),
-                ),
+                )
+                .into_any_element(),
+            line(
+                "More contrast",
+                Some("Darker lines and text. Always on when macOS is set to increase contrast."),
+                m,
             )
             .child(
-                line(
-                    "More contrast",
-                    Some(
-                        "Darker lines and text. Always on when macOS is set to increase contrast.",
-                    ),
-                    m,
+                Switch::new("contrast")
+                    .checked(settings.more_contrast)
+                    .accessibility_label("More contrast")
+                    .on_change(cx.listener(|this, on: &bool, _, cx| {
+                        this.change(cx, |settings| settings.more_contrast = *on);
+                    })),
+            )
+            .into_any_element(),
+        ];
+        page()
+            .child(group(look, m))
+            .child(part("Reading", m))
+            .child(group(reading, m))
+            .into_any_element()
+    }
+
+    fn keys(&self, m: Margin) -> AnyElement {
+        const WINDOW: [(&str, &[&str]); 5] = [
+            ("New chat", &["⌘", "N"]),
+            ("New canvas", &["⇧", "⌘", "N"]),
+            ("Add an artifact", &["⌘", "O"]),
+            ("Reload what is open", &["⌘", "R"]),
+            ("Close what is open", &["⌘", "W"]),
+        ];
+        const VIEW: [(&str, &[&str]); 6] = [
+            ("Show or hide the chat", &["⌘", "L"]),
+            ("Show or hide the sidebar", &["⌘", "\\"]),
+            ("Zen mode", &["⇧", "⌘", "F"]),
+            ("Larger text", &["⌘", "+"]),
+            ("Smaller text", &["⌘", "−"]),
+            ("Text as designed", &["⌘", "0"]),
+        ];
+        const AGENT: [(&str, &[&str]); 4] = [
+            ("Send", &["↵"]),
+            ("Say what waits now", &["⌘", "↵"]),
+            ("Stop the agent", &["⌘", "."]),
+            ("Settings", &["⌘", ","]),
+        ];
+        let rows = |all: &[(&'static str, &'static [&'static str])]| -> Vec<AnyElement> {
+            all.iter()
+                .map(|(what, caps)| line(*what, None, m).child(keys(caps, m)).into_any_element())
+                .collect()
+        };
+        page()
+            .child(group(rows(&WINDOW), m))
+            .child(part("View", m))
+            .child(group(rows(&VIEW), m))
+            .child(part("Conversation", m))
+            .child(group(rows(&AGENT), m))
+            .into_any_element()
+    }
+
+    fn about(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
+        let versions = self.versions(cx);
+        let copy = versions.clone();
+        // The app itself is named over the list.
+        let rows = versions.into_iter().skip(1).map(|(name, says, warns)| {
+            // A dot says at a glance whether a part is as it should be.
+            let dot = if warns { m.rust } else { m.border };
+            div()
+                .px(px(14.))
+                .py(px(11.))
+                .flex()
+                .items_start()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .mt(px(7.))
+                        .size(px(7.))
+                        .flex_none()
+                        .rounded_full()
+                        .bg(dot),
                 )
                 .child(
-                    Switch::new("contrast")
-                        .checked(settings.more_contrast)
-                        .accessibility_label("More contrast")
-                        .on_change(cx.listener(|this, on: &bool, _, cx| {
-                            this.change(cx, |settings| settings.more_contrast = *on);
-                        })),
-                ),
-            )
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(name)
+                        .child(small(says, m).when(warns, |says| says.text_color(m.rust))),
+                )
+                .into_any_element()
+        });
+        let app = match env!("SCENA_APP_COMMIT") {
+            "" => format!("Version {}", env!("CARGO_PKG_VERSION")),
+            commit => format!("Version {}, built from {commit}", env!("CARGO_PKG_VERSION")),
+        };
+        page()
             .child(
                 div()
+                    .py(px(6.))
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .child(part("Versions", m))
-                    .child(icon_button("copy-versions", IconName::Copy, "Copy", {
-                        let all = versions.clone();
+                    .gap(px(14.))
+                    .child(
+                        div()
+                            .size(px(52.))
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(13.))
+                            .border_1()
+                            .border_color(m.border)
+                            .bg(m.paper)
+                            .child(symbol(m, 22.)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(heading("Scena for macOS", 20., m))
+                            .child(small(app, m)),
+                    )
+                    .child(word_button(
+                        "copy-versions",
+                        "Copy details",
+                        false,
                         move |_, _, cx| {
-                            let lines: Vec<_> = all
+                            let lines: Vec<_> = copy
                                 .iter()
                                 .map(|(name, says, _)| format!("{name}: {says}"))
                                 .collect();
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                 lines.join("\n"),
                             ));
-                        }
-                    })),
+                        },
+                    )),
             )
-            .children(versions.into_iter().map(|(name, says, warns)| {
-                let color = if warns { m.rust } else { m.muted };
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(12.))
-                    .child(div().w(px(150.)).flex_none().child(name))
-                    .child(div().flex_1().min_w_0().text_color(color).child(says))
-            }))
-            .child(part("Keys", m))
-            .children(
-                keys.map(|(what, key)| {
-                    line(what, None, m).child(div().text_color(m.muted).child(key))
-                }),
-            )
+            .child(part("What it runs on", m))
+            .child(group(rows.collect(), m))
             .into_any_element()
     }
+}
+
+/// A page of settings: its groups, one under the other.
+fn page() -> gpui::Div {
+    div().flex().flex_col().gap(px(10.))
 }
 
 /// A line of settings: what it is, a word about it, and its control.
 fn line(says: impl Into<SharedString>, about: Option<&str>, m: Margin) -> gpui::Div {
     div()
-        .min_h(px(32.))
+        .min_h(px(46.))
+        .px(px(14.))
+        .py(px(8.))
         .flex()
         .items_center()
         .gap(px(12.))
@@ -783,9 +911,25 @@ fn line(says: impl Into<SharedString>, about: Option<&str>, m: Margin) -> gpui::
         )
 }
 
+/// A setting whose choices take the width: its name over them.
+fn stacked(says: &'static str, about: Option<&str>, m: Margin) -> gpui::Div {
+    div()
+        .px(px(14.))
+        .py(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .child(
+            div()
+                .child(says)
+                .children(about.map(|about| small(about.to_string(), m))),
+        )
+}
+
 fn part(says: &'static str, m: Margin) -> gpui::Div {
     div()
-        .pt(px(8.))
+        .pt(px(10.))
+        .px(px(4.))
         .text_size(px(12.))
         .font_weight(weight(FontWeight::SEMIBOLD))
         .text_color(m.muted)
@@ -802,24 +946,6 @@ fn picker(id: &'static str, says: String) -> Button {
         .dropdown_caret(true)
 }
 
-fn tab(says: &'static str, chosen: bool, m: Margin) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(says)
-        .h(px(30.))
-        .px(px(11.))
-        .flex()
-        .items_center()
-        .rounded(px(R_CONTROL))
-        .cursor_pointer()
-        .when(chosen, |tab| {
-            tab.bg(m.active).font_weight(weight(FontWeight::SEMIBOLD))
-        })
-        .when(!chosen, |tab| {
-            tab.text_color(m.muted).hover(|tab| tab.bg(m.hover))
-        })
-        .child(says)
-}
-
 /// A path as people say it: from the home folder.
 fn shorter(path: &std::path::Path) -> String {
     match path.strip_prefix(home()) {
@@ -831,49 +957,96 @@ fn shorter(path: &std::path::Path) -> String {
 impl Render for Preferences {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = margin(cx);
-        let page = match self.tab {
-            Tab::Agent => self.agent(m, cx),
-            Tab::Connections => self.connections(m, cx),
-            Tab::General => self.general(m, cx),
+        let (title, about, page) = match self.tab {
+            Tab::Agent => (
+                "Agent",
+                "Who answers in the chat, what reaches it and where it may write.",
+                self.agent(m, cx),
+            ),
+            Tab::Connections => (
+                "Connections",
+                "The Scena on this Mac, your team's, and what was shared with you.",
+                self.connections(m, cx),
+            ),
+            Tab::General => (
+                "Appearance",
+                "How the app looks and how its text is set.",
+                self.general(m, cx),
+            ),
+            Tab::Keys => (
+                "Shortcuts",
+                "Everything the keyboard does here.",
+                self.keys(m),
+            ),
+            Tab::About => (
+                "About",
+                "What this app is made of. Copy it into a report of a fault.",
+                self.about(m, cx),
+            ),
         };
-        let tabs = [
-            ("Agent", Tab::Agent),
-            ("Connections", Tab::Connections),
-            ("General", Tab::General),
+        let pages = [
+            ("Agent", IconName::Bot, Tab::Agent),
+            ("Connections", IconName::Cable, Tab::Connections),
+            ("Appearance", IconName::Palette, Tab::General),
+            ("Shortcuts", IconName::Keyboard, Tab::Keys),
+            ("About", IconName::Info, Tab::About),
         ]
-        .map(|(says, to)| {
-            tab(says, self.tab == to, m).on_click(cx.listener(move |this, _, _, cx| {
-                (this.tab, this.problem) = (to, None);
-                cx.notify();
-            }))
+        .map(|(says, name, to)| {
+            let chosen = self.tab == to;
+            row(says, chosen, m)
+                .child(icon(name, 15., if chosen { m.ink } else { m.muted }))
+                .child(says)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    (this.tab, this.problem) = (to, None);
+                    cx.notify();
+                }))
         });
         let room = f32::from(window.viewport_size().height) - 80.;
         div()
             .w(px(WIDE))
             .h(px(TALL).min(fixed(room)))
             .flex()
-            .flex_col()
             .text_size(px(14.))
             .text_color(m.ink)
             .child(
                 div()
-                    .px(px(18.))
-                    .pt(px(18.))
-                    .pb(px(10.))
+                    .w(px(RAIL))
+                    .h_full()
+                    .flex_none()
+                    .p(px(10.))
                     .flex()
                     .flex_col()
-                    .gap(px(12.))
-                    .child(heading("Settings", 22., m))
-                    .child(div().ml(px(-6.)).flex().gap(px(2.)).children(tabs)),
+                    .gap(px(2.))
+                    .border_r_1()
+                    .border_color(m.border)
+                    .bg(m.frame)
+                    .child(
+                        div()
+                            .px(px(8.))
+                            .pt(px(8.))
+                            .pb(px(12.))
+                            .child(heading("Settings", 20., m)),
+                    )
+                    .children(pages),
             )
             .child(
-                div().flex_1().min_h_0().child(
+                div().flex_1().min_w_0().h_full().child(
                     div()
                         .id("page")
                         .size_full()
-                        .px(px(18.))
-                        .pb(px(18.))
+                        .p(px(20.))
                         .overflow_y_scrollbar()
+                        .child(
+                            div()
+                                .pb(px(14.))
+                                .child(
+                                    div()
+                                        .text_size(px(16.))
+                                        .font_weight(weight(FontWeight::SEMIBOLD))
+                                        .child(title),
+                                )
+                                .child(small(about, m)),
+                        )
                         .child(page)
                         .children(self.problem.clone().map(|problem| {
                             div()

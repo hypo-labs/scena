@@ -14,15 +14,15 @@ use gpui::{
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
-use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::message_scroller::MessageScroller;
+use gpui_component::popover::Popover;
 use gpui_component::text::TextView;
 use gpui_component_assets::IconName;
 use yokai::chat::diagnose::{Cause, Diagnosis};
 use yokai::chat::thread::PlanState;
 use yokai::chat::{Choice, Picture};
 
-use super::{arrive, breath, card, heading, icon, icon_button, small, word_button};
+use super::{arrive, breath, card, chips, heading, icon, icon_button, small, word_button};
 use crate::agent::{self, Catalog, effort_name};
 use crate::motion::ARRIVE;
 use crate::scena::{Comment, Kind};
@@ -61,6 +61,8 @@ pub struct Chat {
     /// Over the page, in zen: it has no heading of its own.
     pub floating: bool,
     hint: &'static str,
+    /// The sheet of who answers is open from the start, for a picture of it.
+    pub who_open: bool,
     /// Counts the seconds of a turn, also when nothing else is drawn.
     ticking: Option<Task<()>>,
     /// How many rows of each conversation were drawn, and the first of those that are new.
@@ -132,6 +134,7 @@ impl Chat {
             alone: true,
             floating: false,
             hint: FIRST_HINT,
+            who_open: false,
             ticking: None,
             drawn: HashMap::new(),
             born: None,
@@ -174,6 +177,25 @@ impl Chat {
                 }
             }));
         }
+    }
+
+    /// Gives the agents models and efforts to choose from, for a picture of the sheet.
+    #[cfg(test)]
+    pub fn stage_offers(&mut self, cx: &mut Context<Self>) {
+        let models = [
+            ("opus", "Opus 5.6"),
+            ("sonnet", "Sonnet 5.6"),
+            ("haiku", "Haiku 5.5"),
+        ];
+        let offer = crate::agent::Offer::staged(&models, &["low", "medium", "high", "xhigh"]);
+        self.catalog.update(cx, |catalog, cx| {
+            let agents = catalog.agents.clone().unwrap_or_default();
+            for agent in agents {
+                catalog.offers.insert(agent, offer.clone());
+            }
+            cx.notify();
+        });
+        self.who_open = true;
     }
 
     /// Notes which rows are new since the last drawing, so that they arrive and the rest, which
@@ -789,75 +811,203 @@ impl Chat {
             ))
     }
 
-    /// Who answers: agent, model and effort in one place.
+    /// Who answers: agent, model and effort in one place. The button says what is chosen, and
+    /// opens a sheet where all three can be changed without it closing in between.
     fn who(&self, m: Margin, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let talks = self.talks.clone();
-        let choice = talks.update(cx, |talks, cx| talks.choice(cx))?;
+        let choice = self.talks.update(cx, |talks, cx| talks.choice(cx))?;
         let catalog = self.catalog.read(cx);
-        let agents = catalog.agents.clone()?;
-        let offer = catalog.offers.get(&choice.agent).cloned();
+        catalog.agents.as_ref()?;
         let model = catalog.model_name(&choice);
-        let says = match (&model, &choice.effort) {
-            (Some(model), Some(effort)) => {
-                format!("{model}, {}", effort_name(effort).to_lowercase())
-            }
-            (Some(model), None) => model.clone(),
-            (None, _) => agent::name(&choice.agent),
+        let effort = choice.effort.as_deref().map(effort_name);
+        let name = model.unwrap_or_else(|| agent::name(&choice.agent));
+        let me = cx.entity();
+        let trigger = Button::new("who")
+            .ghost()
+            .small()
+            .h(px(28.))
+            .tooltip("Who answers")
+            .accessibility_label("Who answers")
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(13.))
+                    .child(div().text_color(m.ink).child(name))
+                    .children(effort.map(|effort| {
+                        div()
+                            .px(px(6.))
+                            .rounded(px(5.))
+                            .bg(m.active)
+                            .text_size(px(11.5))
+                            .text_color(m.muted)
+                            .child(effort)
+                    }))
+                    .child(icon(IconName::ChevronDown, 13., m.muted)),
+            );
+        Some(
+            // Open from the start, it is another sheet than the one that was closed.
+            Popover::new(if self.who_open {
+                "who-sheet-open"
+            } else {
+                "who-sheet"
+            })
+            .anchor(gpui::Anchor::BottomLeft)
+            .default_open(self.who_open)
+            .p_0()
+            .trigger(trigger)
+            .content(move |_, _, cx| me.update(cx, |this, cx| this.who_sheet(margin(cx), cx)))
+            .into_any_element(),
+        )
+    }
+
+    fn who_sheet(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
+        let Some(choice) = self.talks.update(cx, |talks, cx| talks.choice(cx)) else {
+            return div().into_any_element();
         };
-        let settings = self.settings.clone();
+        let catalog = self.catalog.read(cx);
+        let agents = catalog.agents.clone().unwrap_or_default();
+        let offer = catalog.offers.get(&choice.agent).cloned();
+        let asking = catalog.asking.contains(&choice.agent);
+        let settings = self.settings.read(cx).clone();
+        let talks = self.talks.clone();
         let pick = move |choice: Choice, cx: &mut App| {
             talks.update(cx, |talks, cx| talks.pick(choice, cx));
         };
-        Some(
-            Button::new("who")
-                .ghost()
-                .small()
-                .label(says)
+        let caption = |says: &'static str| {
+            div()
+                .text_size(px(11.5))
+                .font_weight(weight(FontWeight::SEMIBOLD))
                 .text_color(m.muted)
-                .dropdown_caret(true)
-                .tooltip("Who answers")
-                .dropdown_menu_with_anchor(gpui::Anchor::BottomLeft, move |menu, _, cx| {
-                    let settings = settings.read(cx).clone();
-                    let mut menu = menu.scrollable(true).max_h(px(420.)).label("Agent");
-                    for agent in &agents {
-                        let (pick, to) = (pick.clone(), settings.choice(agent));
-                        let item = PopupMenuItem::new(agent::name(agent))
-                            .checked(*agent == choice.agent)
-                            .on_click(move |_, _, cx: &mut App| pick(to.clone(), cx));
-                        menu = menu.item(item);
-                    }
-                    let Some(offer) = &offer else { return menu };
-                    menu = menu.separator().label("Model");
-                    let now = choice.model.as_ref().or(offer.own.as_ref());
-                    for model in &offer.models {
-                        let to = Choice {
-                            model: Some(model.id.clone()),
-                            ..choice.clone()
-                        };
-                        let pick = pick.clone();
-                        let item = PopupMenuItem::new(model.name.clone())
-                            .checked(now == Some(&model.id))
-                            .on_click(move |_, _, cx: &mut App| pick(to.clone(), cx));
-                        menu = menu.item(item);
-                    }
-                    if !offer.efforts.is_empty() {
-                        menu = menu.separator().label("Effort");
-                    }
-                    for effort in &offer.efforts {
-                        let to = Choice {
-                            effort: Some(effort.clone()),
-                            ..choice.clone()
-                        };
-                        let pick = pick.clone();
-                        let item = PopupMenuItem::new(effort_name(effort))
-                            .checked(choice.effort.as_ref() == Some(effort))
-                            .on_click(move |_, _, cx: &mut App| pick(to.clone(), cx));
-                        menu = menu.item(item);
-                    }
-                    menu
-                })
-                .into_any_element(),
-        )
+                .child(says)
+        };
+        let part = || div().p(px(12.)).flex().flex_col().gap(px(8.));
+
+        let who = {
+            let pick = pick.clone();
+            let all = agents
+                .iter()
+                .map(|agent| (agent.clone(), agent::name(agent).into()))
+                .collect();
+            chips(
+                "who-agent",
+                all,
+                Some(&choice.agent),
+                m,
+                move |agent, _, cx| {
+                    pick(settings.choice(agent), cx);
+                },
+            )
+        };
+        let now = offer
+            .as_ref()
+            .and_then(|offer| choice.model.clone().or(offer.own.clone()));
+        let models = offer.as_ref().map(|offer| {
+            let rows = offer.models.iter().enumerate().map(|(at, model)| {
+                let is = now.as_ref() == Some(&model.id);
+                let (pick, to) = (pick.clone(), choice.clone());
+                let id = model.id.clone();
+                div()
+                    .id(("who-model", at))
+                    .h(px(32.))
+                    .px(px(10.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(px(R_CONTROL))
+                    .cursor_pointer()
+                    .when(is, |row| {
+                        row.bg(m.active).font_weight(weight(FontWeight::MEDIUM))
+                    })
+                    .when(!is, |row| row.hover(|row| row.bg(m.hover)))
+                    .active(|row| row.bg(m.pressed))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(model.name.clone()),
+                    )
+                    .when(is, |row| row.child(icon(IconName::Check, 14., m.rust)))
+                    .on_click(move |_, _, cx| {
+                        let model = Some(id.clone());
+                        pick(
+                            Choice {
+                                model,
+                                ..to.clone()
+                            },
+                            cx,
+                        );
+                    })
+            });
+            div()
+                .id("who-models")
+                .max_h(px(232.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(1.))
+                .children(rows)
+        });
+        let efforts = offer
+            .as_ref()
+            .filter(|offer| !offer.efforts.is_empty())
+            .map(|offer| {
+                let (pick, to) = (pick.clone(), choice.clone());
+                let all = offer
+                    .efforts
+                    .iter()
+                    .map(|effort| (effort.clone(), effort_name(effort).into()))
+                    .collect();
+                chips(
+                    "who-effort",
+                    all,
+                    choice.effort.as_ref(),
+                    m,
+                    move |effort, _, cx| {
+                        let effort = Some(effort.clone());
+                        pick(
+                            Choice {
+                                effort,
+                                ..to.clone()
+                            },
+                            cx,
+                        );
+                    },
+                )
+            });
+        div()
+            .w(px(312.))
+            .flex()
+            .flex_col()
+            .text_size(px(14.))
+            .text_color(m.ink)
+            .child(part().child(caption("Agent")).child(who))
+            .when(asking && models.is_none(), |sheet| {
+                sheet.child(
+                    part()
+                        .border_t_1()
+                        .border_color(m.border)
+                        .child(small("Asking which models it offers…", m)),
+                )
+            })
+            .children(models.map(|models| {
+                part()
+                    .px(px(6.))
+                    .border_t_1()
+                    .border_color(m.border)
+                    .child(div().px(px(6.)).child(caption("Model")))
+                    .child(models)
+            }))
+            .children(efforts.map(|efforts| {
+                part()
+                    .border_t_1()
+                    .border_color(m.border)
+                    .child(caption("Effort"))
+                    .child(efforts)
+                    .child(small("Lower answers sooner. Higher thinks longer.", m))
+            }))
+            .into_any_element()
     }
 
     /// What the field says while it is empty follows what is open.

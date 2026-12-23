@@ -290,7 +290,14 @@ fn paint_the_window() {
                 );
             });
         });
+        step("2-who-answers", &|shell, _, cx| {
+            shell.chat.update(cx, |chat, cx| {
+                chat.stage_offers(cx);
+                cx.notify();
+            });
+        });
         step("3-everything-waits", &|shell, _, cx| {
+            shell.chat.update(cx, |chat, _| chat.who_open = false);
             shell.chat.update(cx, |chat, _| {
                 chat.outside = Some("/Users/Shared/shop/checkout.html".into());
             });
@@ -342,6 +349,8 @@ fn paint_the_window() {
             ("5-agent", Tab::Agent),
             ("6-connections", Tab::Connections),
             ("7-general", Tab::General),
+            ("7-keys", Tab::Keys),
+            ("7-about", Tab::About),
         ] {
             step(name, &|shell, _, cx| {
                 shell.settings.update(cx, |settings, _| {

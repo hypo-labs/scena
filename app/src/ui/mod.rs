@@ -20,23 +20,28 @@ use gpui_component::{Icon, Sizable as _};
 use gpui_component_assets::{Assets as ComponentIcons, IconName, icon_assets};
 
 use crate::motion::{ARRIVE, STAGGER, staggered};
-use crate::theme::{Margin, R_CONTROL, heading_font, px, weight};
+use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, px, weight};
 
 icon_assets!(
     ScenaIcons,
     [
         Archive,
         ArchiveRestore,
+        Bot,
+        Cable,
         CornerDownRight,
         FilePlus,
         Focus,
         FolderPlus,
         House,
         Image,
+        Info,
+        Keyboard,
         Link,
         LogIn,
         MessageSquare,
         Monitor,
+        Palette,
         Paperclip,
         PencilLine,
         Server,
@@ -197,6 +202,83 @@ fn breath(m: Margin, cx: &App) -> AnyElement {
         dot.opacity(0.35 + 0.65 * (0.5 - 0.5 * (at * std::f32::consts::TAU).cos()))
     })
     .into_any_element()
+}
+
+/// Rows that belong together: one sheet, a line between them.
+fn group(rows: Vec<AnyElement>, m: Margin) -> Div {
+    let rows = rows.into_iter().enumerate().map(|(at, row)| {
+        div()
+            .when(at > 0, |row| row.border_t_1().border_color(m.border))
+            .child(row)
+    });
+    div()
+        .rounded(px(R_SURFACE))
+        .border_1()
+        .border_color(m.border)
+        .bg(m.paper)
+        .overflow_hidden()
+        .children(rows)
+}
+
+/// A few choices, all in view. The chosen one is filled; a click takes another.
+fn chips<T: Clone + PartialEq + 'static>(
+    id: &'static str,
+    all: Vec<(T, SharedString)>,
+    chosen: Option<&T>,
+    m: Margin,
+    pick: impl Fn(&T, &mut Window, &mut App) + 'static,
+) -> Div {
+    let pick = std::rc::Rc::new(pick);
+    let chips = all.into_iter().enumerate().map(|(at, (value, says))| {
+        let (is, pick) = (chosen == Some(&value), pick.clone());
+        div()
+            .id((id, at))
+            .h(px(28.))
+            .px(px(11.))
+            .flex()
+            .flex_none()
+            .items_center()
+            .rounded(px(R_CONTROL))
+            .border_1()
+            .text_size(px(13.))
+            .cursor_pointer()
+            .when(is, |chip| {
+                chip.border_color(m.action)
+                    .bg(m.action)
+                    .text_color(m.on_action)
+                    .font_weight(weight(FontWeight::MEDIUM))
+            })
+            .when(!is, |chip| {
+                chip.border_color(m.border)
+                    .bg(m.paper)
+                    .hover(|chip| chip.bg(m.hover))
+                    .active(|chip| chip.bg(m.pressed))
+            })
+            .child(says)
+            .on_click(move |_, window, cx| pick(&value, window, cx))
+    });
+    div().flex().flex_wrap().gap(px(6.)).children(chips)
+}
+
+/// The keys of a shortcut, each on its own cap.
+fn keys(caps: &[&'static str], m: Margin) -> Div {
+    let caps = caps.iter().map(|cap| {
+        div()
+            .min_w(px(24.))
+            .h(px(24.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(m.border)
+            .bg(m.panel)
+            .text_size(px(12.))
+            .text_color(m.ink)
+            .child(*cap)
+    });
+    div().flex().flex_none().gap(px(4.)).children(caps)
 }
 
 fn many(all: Vec<impl IntoElement>) -> Vec<AnyElement> {
