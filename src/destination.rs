@@ -41,7 +41,11 @@ pub struct RemoteDestination {
     explicit: bool,
 }
 
-pub fn remote(remote: Option<String>, local: bool) -> Result<Option<RemoteDestination>> {
+pub fn remote(
+    remote: Option<String>,
+    local: bool,
+    creation_prompt: Option<&str>,
+) -> Result<Option<RemoteDestination>> {
     if let Some(origin) = remote {
         return Ok(Some(RemoteDestination {
             origin,
@@ -52,16 +56,58 @@ pub fn remote(remote: Option<String>, local: bool) -> Result<Option<RemoteDestin
     if local {
         return Ok(None);
     }
-    Ok(match load()? {
-        Some(Destination::Remote {
-            origin,
-            organization,
-        }) => Some(RemoteDestination {
+    Ok(match (load()?, creation_prompt) {
+        (
+            Some(Destination::Remote {
+                origin,
+                organization,
+            }),
+            _,
+        ) => Some(RemoteDestination {
             origin,
             organization,
             explicit: false,
         }),
+        (None, Some(title)) if interactive() => {
+            require_explicit_automation_remote(false)?;
+            let choices = [
+                (
+                    "This computer",
+                    "Keep this review or canvas in the local profile.",
+                ),
+                ("Existing server", "Use a hosted Scena instance."),
+            ];
+            match crate::hosted_setup::wizard::choose(title, &choices)? {
+                Some(0) => None,
+                Some(_) => Some(prompt_remote()?),
+                None => anyhow::bail!("destination selection cancelled"),
+            }
+        }
         _ => None,
+    })
+}
+
+pub fn require_explicit_automation_remote(explicit: bool) -> Result<()> {
+    ensure!(
+        explicit || std::env::var_os("SCENA_AUTOMATION_TOKEN_FILE").is_none(),
+        "SCENA_AUTOMATION_TOKEN_FILE requires an explicit --remote URL for remote operations"
+    );
+    Ok(())
+}
+
+fn prompt_remote() -> Result<RemoteDestination> {
+    require_explicit_automation_remote(false)?;
+    let origin = crate::hosted_setup::wizard::text(
+        "App URL",
+        "Enter the hosted Scena app address.",
+        "https://",
+    )?
+    .context("no remote instance selected")?;
+    let origin = validate_origin(&origin)?.origin().ascii_serialization();
+    Ok(RemoteDestination {
+        origin,
+        organization: None,
+        explicit: false,
     })
 }
 
@@ -71,22 +117,12 @@ pub fn require_remote(
     prompt: bool,
 ) -> Result<RemoteDestination> {
     ensure!(!local, "this command requires a remote instance");
-    if let Some(remote) = remote(remote_arg, false)? {
+    if let Some(remote) = remote(remote_arg, false, None)? {
         return Ok(remote);
     }
+    require_explicit_automation_remote(false)?;
     if prompt && interactive() {
-        let origin = crate::hosted_setup::wizard::text(
-            "App URL",
-            "Enter the hosted Scena app address.",
-            "https://",
-        )?
-        .context("no remote instance selected")?;
-        let origin = validate_origin(&origin)?.origin().ascii_serialization();
-        return Ok(RemoteDestination {
-            origin,
-            organization: None,
-            explicit: true,
-        });
+        return prompt_remote();
     }
     anyhow::bail!("missing --remote <URL>; set a default with scena default set --remote <URL>")
 }
@@ -97,10 +133,12 @@ pub fn interactive() -> bool {
 
 impl RemoteDestination {
     pub fn connect(&self, profile: &std::path::Path) -> Result<crate::remote::Remote> {
+        require_explicit_automation_remote(self.explicit)?;
         crate::remote::Remote::for_profile(&self.origin, profile)
     }
 
     pub fn require_upload_confirmation(&self, prompt: bool) -> Result<()> {
+        require_explicit_automation_remote(self.explicit)?;
         ensure!(
             self.explicit || (prompt && interactive()),
             "confirm publication with --remote URL or choose --local"

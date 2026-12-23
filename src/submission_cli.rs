@@ -203,7 +203,7 @@ impl Options {
             local_admin
                 || remote.is_some()
                 || local
-                || crate::destination::remote(None, false)?.is_none(),
+                || crate::destination::remote(None, false, None)?.is_none(),
             "pass an explicit --remote to select a hosted submission queue"
         );
         let mut input = None;

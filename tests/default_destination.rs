@@ -325,3 +325,82 @@ fn normal_commands_share_the_saved_hosted_destination() {
     cli(dir).arg("stop").output().unwrap();
     result.unwrap();
 }
+
+#[test]
+fn unscoped_automation_tokens_require_an_explicit_remote() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let origin = format!("https://{}", listener.local_addr().unwrap());
+    success(cli(dir).args(["default", "set", "--remote", &origin]));
+    let artifact = dir.join("artifact.html");
+    fs::write(&artifact, "<h1>Example</h1>").unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    // An absent token file proves the destination is rejected before the token
+    // is even read, let alone sent to the configured instance.
+    let run = |args: &[&str]| {
+        let mut cmd = cli(dir);
+        cmd.env("SCENA_AUTOMATION_TOKEN_FILE", dir.join("missing-token"))
+            .args(args);
+        cmd
+    };
+    let artifact = artifact.to_str().unwrap();
+    for args in [
+        &["list", "--json"][..],
+        &["publish", artifact, "--json"],
+        &["start", "--headless"],
+        &["open", artifact, "--json"],
+        &["open", "--review", &id, "--json"],
+        &["board", "create", "Hosted board"],
+        &["board", "list"],
+        &["board", "add", &id, artifact, "--x", "0", "--y", "0"],
+        &["board", "requests", "dispatch", &id, "--session", &id],
+        &["threads", "list", &id],
+        &["threads", "watch", &id],
+        &["auth", "status"],
+        &["org", "list"],
+        &["export", &id],
+        &["hosted", "first-review", "--organization", &id],
+    ] {
+        let message = fails(&mut run(args));
+        assert!(
+            message.contains("requires an explicit --remote"),
+            "{args:?}: {message}"
+        );
+        assert!(!message.contains("reading automation token"), "{message}");
+    }
+
+    // Explicit remote selection permits credential reading; the missing file
+    // fails here without any network access.
+    assert!(
+        fails(&mut run(&["list", "--json", "--remote", &origin]))
+            .contains("reading automation token metadata")
+    );
+
+    let test = || {
+        success(&mut run(&[
+            "open",
+            artifact,
+            "--local",
+            "--json",
+            "--no-browser",
+        ]));
+        success(&mut run(&["board", "create", "Local board", "--local"]));
+        success(&mut run(&["start", "--local", "--json"]));
+        success(cli(dir).args(["default", "clear"]));
+        assert!(fails(&mut run(&["list", "--json"])).contains("requires an explicit --remote"));
+        success(&mut run(&[
+            "board",
+            "create",
+            "Local board without a saved default",
+        ]));
+    };
+    let result = std::panic::catch_unwind(test);
+    cli(dir).arg("stop").output().unwrap();
+    result.unwrap();
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}

@@ -668,7 +668,11 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             deny_connect,
             json,
         } => {
-            if let Some(target) = destination::remote(remote_arg, local)? {
+            if let Some(target) = destination::remote(
+                remote_arg,
+                local,
+                (!json).then_some("Where do you want to open this review?"),
+            )? {
                 let organization = organization.or(target.organization);
                 target.confirm_upload(!json, organization)?;
                 open_published = !no_browser;
@@ -879,7 +883,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
         }
         Operation::Submissions(options) => options.run(&profile, remote_arg, local).await?,
         Operation::Threads { command } => {
-            let remote = destination::remote(remote_arg, local)?
+            let remote = destination::remote(remote_arg, local, None)?
                 .map(|target| target.connect(&profile))
                 .transpose()?;
             let result = match command {
@@ -1136,7 +1140,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
             json,
         } => {
             if let Some(id) = review
-                && let Some(target) = destination::remote(remote_arg, local)?
+                && let Some(target) = destination::remote(remote_arg, local, None)?
             {
                 anyhow::ensure!(
                     allow_connect.is_empty() && !deny_connect,

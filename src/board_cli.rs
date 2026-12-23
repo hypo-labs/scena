@@ -673,7 +673,9 @@ impl BoardCommand {
                     "Tailnet board sharing requires a local board; omit --remote"
                 );
             } else {
-                target = crate::destination::remote(remote_arg, local)?;
+                let prompt = matches!(self, Self::Create { .. })
+                    .then_some("Where do you want to create this board?");
+                target = crate::destination::remote(remote_arg, local, prompt)?;
                 saved_organization = target.as_ref().and_then(|t| t.organization);
             }
             Client::new(

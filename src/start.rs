@@ -37,7 +37,7 @@ pub struct Start {
     /// Do not open the desktop browser.
     #[arg(long)]
     no_browser: bool,
-    /// Never prompt. Only a saved local destination can run unattended.
+    /// Never prompt. Pass a destination or save a local default.
     #[arg(long)]
     headless: bool,
     /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
@@ -94,6 +94,7 @@ impl Start {
                     origin,
                     organization,
                 }) => {
+                    destination::require_explicit_automation_remote(false)?;
                     ensure!(
                         interactive,
                         "confirm publication with --remote URL or choose --local"
@@ -111,6 +112,7 @@ impl Start {
         let mut selected_node = None;
         let mut authenticated_deploy = false;
         if !local && !sharing && !self.tailscale && remote.is_none() {
+            destination::require_explicit_automation_remote(false)?;
             ensure!(
                 interactive,
                 "choose --local, --ip ADDRESS, --tailscale or --remote URL"

@@ -22,7 +22,7 @@ impl BrowserOptions {
         );
         ensure!(
             local
-                || (destination::remote(None, false)?.is_none()
+                || (destination::remote(None, false, None)?.is_none()
                     && std::env::var_os("SCENA_BOARD_LINK").is_none()),
             "a remote or shared board is configured; use --local to open the local profile"
         );
