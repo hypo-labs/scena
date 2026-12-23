@@ -42,6 +42,27 @@ pub struct Catalog {
     pub failed: HashSet<String>,
 }
 
+impl Offer {
+    /// What an agent offers, for a picture of it.
+    #[cfg(test)]
+    pub fn staged(models: &[(&str, &str)], efforts: &[&str]) -> Self {
+        Self {
+            own: models.first().map(|(id, _)| id.to_string()),
+            models: models
+                .iter()
+                .map(|(id, name)| Model {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                })
+                .collect(),
+            efforts: efforts.iter().map(|effort| effort.to_string()).collect(),
+            modes: vec![],
+            mode: None,
+            at: SystemTime::now(),
+        }
+    }
+}
+
 impl Catalog {
     pub fn new(file: PathBuf, cx: &mut Context<Self>) -> Self {
         let offers = std::fs::read(&file)

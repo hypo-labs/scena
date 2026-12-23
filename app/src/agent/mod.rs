@@ -5,6 +5,8 @@
 mod catalog;
 mod turn;
 
+#[cfg(test)]
+pub use catalog::Offer;
 pub use catalog::{Catalog, effort_name};
 pub use turn::{Ahead, Done, End, Heard, Order, Sight, is_seen, prepare, run};
 
