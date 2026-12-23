@@ -60,6 +60,16 @@ function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | und
   const width = tip.offsetWidth
   let x = (left + right - width) / 2
   let y = lower ? bottom - tip.scrollHeight - 94 : top
+  // An embedded preview has its own dock above the bottom of the canvas.
+  if (lower) {
+    const dock = findControl('.review-embedded [data-tour="pick"][aria-pressed="true"]')
+      ?.closest('.review-toolbar')?.getBoundingClientRect()
+    if (dock && dock.bottom > y && dock.top < y + tip.scrollHeight + gap) {
+      if (right - dock.right >= width + gap) x = right - width
+      else if (dock.left - left >= width + gap) x = left
+      else y = dock.top - gap - tip.scrollHeight
+    }
+  }
   let available = bottom - top
   ring.hidden = !box
   if (box) {
