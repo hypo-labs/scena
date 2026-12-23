@@ -193,7 +193,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const validPick = pick?.revision === revision ? pick : null
   const validReplacement = replacement?.revision === revision ? replacement : null
   const composer = useCommentComposer({
-    name, write, onWrite: embedded?.onWrite, persist, scope, canSendToAgent: embedded ? !!embedded.onSendReview : undefined,
+    name, write, onWrite: embedded?.onWrite, persist, scope,
+    canSendToAgent: canWrite && (embedded ? !!embedded.onSendReview : !guest),
     onHandoff: embedded?.onSendReview && (thread => {
       embedded.onOpenPanel()
       setExpanded(true)
