@@ -408,12 +408,41 @@
     // Across separate boxes a subpixel fringe can touch the edge letter.
     // Keep it only if its ink demonstrably extends past the overlap.
     const letter = box.advanceRight === rect.left ? text?.at(0) : text?.at(-1)
+    return edgeLetterVisible(parent, letter, rect.width)
+  }
+  function edgeLetterVisible(parent, letter, width) {
     if (!letter || !/^[a-z0-9]$/i.test(letter)) return false
     const css = getComputedStyle(parent)
     if (css.direction !== 'ltr' || css.textTransform !== 'none') return false
     inkMetrics.font = css.font
     const ink = inkMetrics.measureText(letter)
-    return ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight > 2 && rect.width >= ink.width
+    return ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight > 2 && width >= ink.width
+  }
+  // Normal inline ink can extend over the whitespace between adjacent runs.
+  // Measure the selected whitespace itself before exempting that overlap.
+  function adjacentSelectionSpace(box, fragment, rect, projection) {
+    const line = box.line || box
+    const parent = fragment.startContainer.parentElement
+    if (box.el?.nodeType !== Node.TEXT_NODE || !box.inline || box.inline !== inlineContainer(parent) ||
+        line.top !== rect.top || line.bottom !== rect.bottom) return false
+    const leading = box.advanceRight === rect.left
+    if (!leading && box.advanceLeft !== rect.right) return false
+    const space = fragment.toString().match(leading ? /^\s+/u : /\s+$/u)?.[0]
+    if (!space) return false
+    const edge = fragment.cloneRange()
+    if (leading) edge.setEnd(edge.startContainer, edge.startOffset + space.length)
+    else edge.setStart(edge.endContainer, edge.endOffset - space.length)
+    const rects = edge.getClientRects()
+    if (rects.length !== 1) return false
+    const blank = projectedRect(rects[0], edge.startContainer, projection)
+    if (leading ? blank.left !== rect.left : blank.right !== rect.right) return false
+    const overlap = leading ? box.right - blank.right : blank.left - box.left
+    if (overlap <= 0) return true
+    // If the ink crosses the blank by a subpixel fringe, apply the same
+    // edge-letter check used for adjacent boxes without whitespace.
+    const text = fragment.toString()
+    const letter = leading ? text.at(space.length) : text.at(-space.length - 1)
+    return overlap < 1 && edgeLetterVisible(parent, letter, rect.width - blank.width)
   }
   function collectPaintBoxes(details) {
     const boxes = []
@@ -425,7 +454,10 @@
       const top = Math.max(rect.top, clip.top), bottom = Math.min(rect.bottom, clip.bottom)
       if (right > left && bottom > top) boxes.push({ el, left, right, top, bottom, ...ink })
     }
-    let visited = 0, children = 0
+    // Bound the additional shaping work and reuse measurements across nodes.
+    // Repeated prose can have many layout fragments but few distinct words.
+    const expandedMetrics = new Map()
+    let visited = 0, children = 0, expandedTextBudget = 1048576, expandedInkBudget = 65536
     for (let el = walker.root; el; el = walker.nextNode()) {
       if (el === measurementSheet.ownerNode) continue
       if (++visited > 4096) return null
@@ -582,11 +614,8 @@
         const range = document.createRange()
         range.selectNodeContents(child)
         const fragments = range.getClientRects()
-        // In the explicit font fallback, a short slanted word can be measured
-        // as one run. Its ink bounds still serve only as possible cover.
-        const slantedWord = details.explicitSelection && fragments.length === 1 && hostStyle.font &&
-          child.length <= 128 && /^\S+$/u.test(child.data)
-        if (fragments.length > 4096 || (fragments.length && hostStyle.fontStyle !== 'normal' && !slantedWord)) return null
+        const slanted = hostStyle.fontStyle !== 'normal'
+        if (fragments.length > 4096 || (fragments.length && slanted && !details.explicitSelection)) return null
         if (!fragments.length || hiddenBack) continue
         // Directional controls can reorder adjacent text across inline nodes.
         if (/\p{Bidi_Control}/u.test(child.data)) return null
@@ -603,29 +632,55 @@
         inkMetrics.font = hostStyle.font
         inkMetrics.textAlign = 'left'
         inkMetrics.direction = hostStyle.direction
-        // Combining marks and long, mixed wrapped runs can extend ink at
-        // interior line boundaries which two endpoint samples cannot bound.
-        if (/\p{Mark}/u.test(child.data) || (child.length > 256 && fragments.length > 1 &&
-            !/^(.)\1*$/su.test(child.data))) return null
-        const edges = child.length <= 256 ? [child.data] :
+        // Keep automatic evidence within its existing subset. In an explicit
+        // selection, measure the wider set of possible ink for these runs.
+        const expanded = slanted || /\p{Mark}/u.test(child.data) ||
+          (child.length > 256 && fragments.length > 1 && !/^(.)\1*$/su.test(child.data))
+        let text = child.data, measured
+        if (expanded) {
+          if (!details.explicitSelection || !hostStyle.font || hostStyle.writingMode !== 'horizontal-tb' ||
+              (expandedTextBudget -= child.length) < 0) return null
+          if (hostStyle.textTransform !== 'none') {
+            // The browser applies language-specific casing to a rendered,
+            // text-only host. Use its painted text for possible covers.
+            if (!(el instanceof HTMLElement) || el.childNodes.length !== 1) return null
+            text = el.innerText
+          }
+          const key = inkMetrics.font + '\n' + inkMetrics.direction
+          if (!expandedMetrics.has(key)) expandedMetrics.set(key, new Map())
+          measured = expandedMetrics.get(key)
+        }
+        const edges = expanded || child.length <= 256 ? [text] :
           [child.substringData(0, 128), child.substringData(child.length - 128, 128)]
-        let leftInk = 0, rightInk = 0, topInk = 0, bottomInk = 0
-        for (const edge of edges) {
-          for (const word of edge.match(/\S+/gu) || []) {
-            const ink = inkMetrics.measureText(word)
-            topInk = Math.max(topInk, ink.actualBoundingBoxAscent - ink.fontBoundingBoxAscent)
-            bottomInk = Math.max(bottomInk, ink.actualBoundingBoxDescent - ink.fontBoundingBoxDescent)
-            leftInk = Math.max(leftInk, ink.actualBoundingBoxLeft)
-            rightInk = Math.max(rightInk, ink.actualBoundingBoxRight - ink.width)
+        const samples = new Set(edges.flatMap(edge => edge.match(/\S+/gu) || []))
+        if (expanded && fragments.length > 1) {
+          // Wrapped lines can split words. Include grapheme clusters as well
+          // as whole words so an interior line edge cannot escape the cover.
+          for (const { segment } of new Intl.Segmenter().segment(text)) {
+            if (segment.trim()) samples.add(segment)
           }
         }
+        let leftInk = 0, rightInk = 0, topInk = 0, bottomInk = 0
+        for (const sample of samples) {
+          let ink = measured?.get(sample)
+          if (!ink) {
+            if (expanded && (expandedInkBudget -= sample.length) < 0) return null
+            ink = inkMetrics.measureText(sample)
+            measured?.set(sample, ink)
+          }
+          topInk = Math.max(topInk, ink.actualBoundingBoxAscent - ink.fontBoundingBoxAscent)
+          bottomInk = Math.max(bottomInk, ink.actualBoundingBoxDescent - ink.fontBoundingBoxDescent)
+          leftInk = Math.max(leftInk, ink.actualBoundingBoxLeft)
+          rightInk = Math.max(rightInk, ink.actualBoundingBoxRight - ink.width)
+        }
         const fringe = Math.max(leftInk, rightInk) < 1
-        const inline = fringe && inlineContainer(el)
+        const inline = (fringe || expanded) && inlineContainer(el)
         for (const fragment of fragments) {
           const r = projectedRect(fragment, child, projection)
           addFragment(child, { left: r.left - leftInk, right: r.right + rightInk,
-            top: r.top, bottom: r.bottom }, clip, { fringe, inline, advanceLeft: r.left, advanceRight: r.right })
-          if (topInk || bottomInk) addFragment(child, { left: r.left, right: r.right,
+            top: expanded ? r.top - topInk : r.top, bottom: expanded ? r.bottom + bottomInk : r.bottom },
+            clip, { fringe, inline, advanceLeft: r.left, advanceRight: r.right, ...(expanded ? { line: r } : {}) })
+          if (!expanded && (topInk || bottomInk)) addFragment(child, { left: r.left, right: r.right,
             top: r.top - topInk, bottom: r.bottom + bottomInk }, clip, { verticalInk: true })
           if (customUnderline) addFragment(child, { left: r.left, right: r.right,
             top: r.top, bottom: r.bottom + 2 * parseFloat(hostStyle.fontSize) }, clip)
@@ -1359,7 +1414,8 @@
         if (covers.some(cover => !cover.el?.contains(fragment.startContainer) &&
             cover.left < rect.right && cover.right > rect.left &&
             cover.top < rect.bottom && cover.bottom > rect.top &&
-            !(supportedStyles && adjacentInline(cover, parent, rect, rects.length === 1 ? chunk : null)))) return false
+            !(supportedStyles && (adjacentInline(cover, parent, rect, rects.length === 1 ? chunk : null) ||
+              (rects.length === 1 && adjacentSelectionSpace(cover, fragment, rect, projection)))))) return false
       }
       usesEmbeddedFont ||= embedded
     }

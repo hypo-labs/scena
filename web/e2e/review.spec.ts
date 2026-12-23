@@ -1575,6 +1575,107 @@ for (const { name, html, selector, quote } of [
   })
 }
 
+const wrappedParagraph = 'Review this ordinary paragraph with several sentences and a variety of words. '.repeat(5) +
+  'The final sentence contains a unique passage for feedback.'
+
+for (const embedded of [false, true]) {
+  const fontStyle = embedded ? '<style>@font-face { font-family: ReviewFont; src: url(data:font/woff2;base64,' +
+    readFileSync(new URL('../../.agents/skills/scena/assets/taste/instrument-sans.woff2', import.meta.url)).toString('base64') +
+    '); } body { font-family: ReviewFont; }</style>' : ''
+  const fontName = embedded ? 'an embedded font' : 'a default font'
+  const intro = '<p id="intro">Select part of this sentence and click Comment.</p>'
+  const italic = '<p><em id="italic">A few italic words on a line.</em></p>'
+  const wrapped = `<p id="wrapped" style="width: 440px">${wrappedParagraph}</p>`
+  const accents = '<p id="accents">A decomposed e\u0301 accent appears here.</p>'
+  for (const { name, html, selector, quote } of [
+    { name: 'beside multi-word italics', html: intro + italic, selector: '#intro', quote: 'part of this sentence' },
+    { name: 'inside multi-word italics', html: intro + italic, selector: '#italic', quote: 'few italic words' },
+    { name: 'beside a long wrapped paragraph', html: intro + wrapped, selector: '#intro', quote: 'part of this sentence' },
+    { name: 'inside a long wrapped paragraph', html: intro + wrapped, selector: '#wrapped', quote: 'unique passage' },
+    { name: 'beside combining marks', html: intro + accents, selector: '#intro', quote: 'part of this sentence' },
+    { name: 'inside combining marks', html: intro + accents, selector: '#accents', quote: 'decomposed e\u0301 accent' },
+    { name: 'across italic inline runs', html: '<p id="mixed" style="font-size: 18px; line-height: 1.6">' +
+      'Check this <strong>bold note</strong> before <em>signing off</em> today.</p>',
+      selector: '#mixed', quote: 'this bold note before signing off today' },
+  ]) {
+    test(`posts and reloads a selection ${name} with ${fontName}`, async ({ page }) => {
+      const review = openReview(`<!doctype html><meta charset="utf-8">${fontStyle}${html}`)
+      try {
+        await page.goto(review.launcher)
+        await prepareControls(page)
+        const passage = page.frameLocator('iframe[title="Artifact preview"]').locator(selector)
+        await passage.evaluate(async (element, quote) => {
+          await document.fonts.ready
+          const point = (offset: number) => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+            for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+              if (offset <= node.length) return [node, offset] as const
+              offset -= node.length
+            }
+            throw Error('Missing selection endpoint')
+          }
+          const start = element.textContent!.indexOf(quote)
+          if (start < 0) throw Error('Missing quote in test fixture')
+          window.getSelection()!.setBaseAndExtent(...point(start + quote.length), ...point(start))
+        }, quote)
+        await expect.poll(() => passage.evaluate(() => window.getSelection()?.toString())).toBe(quote)
+        await page.getByRole('button', { name: 'Comment on selected text' }).click()
+        const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+        await expect(field).toBeVisible()
+        await field.fill('Review this passage.')
+        await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+        const pin = page.getByRole('button', { name: `Thread 1: ${quote}`, exact: true })
+        await expect(pin).toBeVisible()
+        const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+        expect(snapshot.threads[0].current_target).toMatchObject({ quote, incomplete: true })
+        await page.reload()
+        await openOnlyThread(page)
+        await expect(page.locator('[data-scena-attachment-outline]').first()).toBeInViewport()
+        await expect(pin).toBeVisible()
+        await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toHaveCount(0)
+      } finally {
+        review.dispose()
+      }
+    })
+  }
+
+  test(`rejects a selection under overflowing italic paint with ${fontName}`, async ({ page }) => {
+    const review = openReview(`<!doctype html><meta charset="utf-8">${fontStyle}${intro}${wrapped}${accents}`)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.frameLocator('iframe[title="Artifact preview"]')
+      const passage = frame.locator('#intro')
+      await passage.evaluate(async element => {
+        await document.fonts.ready
+        const range = document.createRange()
+        range.setStart(element.firstChild!, 7)
+        range.setEnd(element.firstChild!, 28)
+        window.getSelection()!.addRange(range)
+        const rect = range.getBoundingClientRect()
+        const cover = document.createElement('div')
+        cover.id = 'overflowing-cover'
+        cover.innerHTML = '<em>This text covers the selection.</em>'
+        Object.assign(cover.style, {
+          position: 'fixed', left: rect.left + 'px', top: rect.top + 'px', width: '0px',
+          whiteSpace: 'nowrap', pointerEvents: 'none',
+        })
+        document.body.append(cover)
+      })
+      const action = page.getByRole('button', { name: 'Comment on selected text' })
+      const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+      await action.click()
+      await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
+      await expect(field).toHaveCount(0)
+      await frame.locator('#overflowing-cover').evaluate(element => element.remove())
+      await action.click()
+      await expect(field).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
+}
+
 test('recovers a legacy incomplete quote and drops its pin when runtime content becomes uncertain', async ({ page }) => {
   const html = fixture.replace('</style>', ':root { --unused: 1; }</style>')
   const review = openReview(html)
