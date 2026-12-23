@@ -50,6 +50,15 @@ npm --prefix web run test:e2e
 With Tailscale connected, also run `SCENA_TEST_TAILNET=1 npm --prefix web run test:e2e`.
 The Tailscale test uses the host's private IP and opens separate author and reader sessions.
 
+The desktop alert test uses a private D-Bus session on Linux. Install `dbus-daemon`,
+`python3-dbus`, and `python3-gi` to run it. On macOS, the test uses a fixture in
+place of terminal-notifier. The tests do not need permission to show alerts on
+the host desktop.
+
+```sh
+npm --prefix web run test:e2e -- desktop-alerts.spec.ts
+```
+
 ## Rust tests
 
 Build the browser interface first, then run the CLI and service tests:

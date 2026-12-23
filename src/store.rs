@@ -7,6 +7,7 @@ pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 pub(crate) mod hosted_publication;
 pub mod invites;
+pub(crate) mod notification_preferences;
 mod payload;
 pub(crate) mod submissions;
 use payload::PreparedRevision;
@@ -260,6 +261,25 @@ pub struct Evidence {
 }
 
 impl Target {
+    pub(crate) fn notification_label(&self) -> &str {
+        match self {
+            Self::Authored { anchor, evidence } => {
+                if evidence.label.trim().is_empty() {
+                    anchor
+                } else {
+                    &evidence.label
+                }
+            }
+            Self::Rendered { tag, evidence, .. } => {
+                if evidence.label.trim().is_empty() {
+                    tag
+                } else {
+                    &evidence.label
+                }
+            }
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         let evidence = match self {
             Self::Authored { anchor, evidence }
@@ -385,6 +405,14 @@ impl Actor {
             name: None,
             invite_id: None,
             principal_id: None,
+        }
+    }
+
+    pub(crate) fn notification_actor(&self) -> Option<(&str, bool)> {
+        match self.role {
+            Role::Author => None,
+            Role::Agent => Some((self.name.as_deref().unwrap_or("Agent"), true)),
+            Role::Reviewer => Some((self.name.as_deref().unwrap_or("Reviewer"), false)),
         }
     }
 
@@ -669,6 +697,14 @@ impl Store {
             }
         }
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        if !hosted {
+            sqlx::raw_sql(notification_preferences::SCHEMA)
+                .execute(&mut *tx)
+                .await?;
+        }
+        sqlx::raw_sql(notification_preferences::INDEXES)
+            .execute(&mut *tx)
+            .await?;
         sqlx::raw_sql(connect::SCHEMA).execute(&mut *tx).await?;
         if stored_mode.is_none() {
             let has_other_registrations: bool = sqlx::query_scalar::<_,crate::store::backend::Flag>(
@@ -1053,6 +1089,15 @@ impl Store {
         input: Attempt,
         guest: Option<Actor>,
     ) -> Result<Thread> {
+        Ok(self.create_with_receipt(review, input, guest).await?.0)
+    }
+
+    pub async fn create_with_receipt(
+        &self,
+        review: &str,
+        input: Attempt,
+        guest: Option<Actor>,
+    ) -> Result<(Thread, bool)> {
         let mut tx = self.0.begin().await?;
         let result = Self::create_in(&mut tx, review, input, guest).await?;
         tx.commit().await?;
@@ -1064,7 +1109,7 @@ impl Store {
         review: &str,
         mut input: Attempt,
         guest: Option<Actor>,
-    ) -> Result<Thread> {
+    ) -> Result<(Thread, bool)> {
         let actor = match guest {
             Some(actor) => {
                 input.send_to_agent = false;
@@ -1094,6 +1139,19 @@ impl Store {
         anchor: String,
         body: &str,
     ) -> Result<Thread> {
+        Ok(self
+            .comment_with_receipt(review, attempt, anchor, body)
+            .await?
+            .0)
+    }
+
+    pub async fn comment_with_receipt(
+        &self,
+        review: &str,
+        attempt: &str,
+        anchor: String,
+        body: &str,
+    ) -> Result<(Thread, bool)> {
         let attempt = canonical_attempt(attempt)?;
         let target = Target::Authored {
             evidence: Evidence {
@@ -1120,7 +1178,7 @@ impl Store {
         .await
     }
 
-    async fn create_thread(&self, review: &str, input: NewThread<'_>) -> Result<Thread> {
+    async fn create_thread(&self, review: &str, input: NewThread<'_>) -> Result<(Thread, bool)> {
         let mut tx = self.0.begin().await?;
         let result = Self::create_thread_in(&mut tx, review, input).await?;
         tx.commit().await?;
@@ -1131,7 +1189,7 @@ impl Store {
         tx: &mut AnyConnection,
         review: &str,
         input: NewThread<'_>,
-    ) -> Result<Thread> {
+    ) -> Result<(Thread, bool)> {
         let NewThread {
             attempt,
             expected_revision,
@@ -1163,7 +1221,7 @@ impl Store {
             {
                 return Err(StoreError::Conflict);
             }
-            return Ok(previous);
+            return Ok((previous, false));
         }
         let deleted: bool = sqlx::query_scalar::<_, crate::store::backend::Flag>(
             "SELECT EXISTS(SELECT 1 FROM deleted_thread_attempts WHERE review=$1 AND attempt=$2)",
@@ -1199,8 +1257,10 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         let thread = thread_from(&row)?;
+        notification_preferences::suppress_if_disabled(tx, review, &thread.thread, None, &actor)
+            .await?;
         bump_version(tx, review).await?;
-        Ok(thread)
+        Ok((thread, true))
     }
 
     pub async fn next_agent_request(&self, review: &str) -> Result<Option<String>> {
@@ -1283,8 +1343,11 @@ impl Store {
         .fetch_optional(&mut *tx)
         .await?;
         let (reply, added) = if let Some(row) = inserted {
+            let reply = reply_from(&row)?;
+            notification_preferences::suppress_if_disabled(tx, review, id, Some(&reply.id), &actor)
+                .await?;
             bump_version(tx, review).await?;
-            (reply_from(&row)?, true)
+            (reply, true)
         } else {
             let row = sqlx::query(
                 "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=$1 AND thread=$2 AND attempt=$3",

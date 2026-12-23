@@ -981,6 +981,7 @@ pub(crate) async fn create_thread(
         },
     )
     .await
+    .map(|(thread, _)| thread)
 }
 pub(crate) async fn agent_comment(
     conn: &mut AnyConnection,
@@ -1016,6 +1017,7 @@ pub(crate) async fn agent_comment(
         },
     )
     .await
+    .map(|(thread, _)| thread)
 }
 
 async fn credential(conn: &mut AnyConnection, id: &str) -> Result<Principal> {

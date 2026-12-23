@@ -4377,6 +4377,221 @@ async fn canvas_role_changes_preserve_tickets_for_unaffected_accounts() {
 }
 
 #[tokio::test]
+async fn hosted_notifications_follow_effective_access_and_ignore_own_messages() {
+    use crate::store::notification_preferences::hosted_items;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    set_audience(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        Audience {
+            audience: "organization".into(),
+            organization_role: ArtifactRole::Commenter,
+        },
+    )
+    .await
+    .unwrap();
+    let comment = agent_comment(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        &Uuid::new_v4().to_string(),
+        "Target".into(),
+        "Owner feedback\nMore detail",
+    )
+    .await
+    .unwrap();
+    let actor = actor(&mut tx, &f.member, false).await.unwrap();
+    let (reply, _) = Store::reply_in(
+        &mut tx,
+        &f.id,
+        &comment.thread,
+        &Uuid::new_v4().to_string(),
+        "Member reply",
+        actor,
+        false,
+    )
+    .await
+    .unwrap();
+    let automation = issue_automation(&mut tx, &f.owner, &f.id, ArtifactRole::Commenter, 600)
+        .await
+        .unwrap();
+    let agent = credential(&mut tx, automation["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    agent_comment(
+        &mut tx,
+        &agent,
+        &f.id,
+        &Uuid::new_v4().to_string(),
+        "Other target".into(),
+        "Owner automation",
+    )
+    .await
+    .unwrap();
+    let notices = |items| serde_json::to_value(items).unwrap();
+    let owner = notices(hosted_items(&mut tx, &f.owner, &[]).await.unwrap());
+    assert_eq!(owner.as_array().unwrap().len(), 1);
+    assert_eq!(owner[0]["body"], "Member reply");
+    assert_eq!(owner[0]["reply"], true);
+    assert!(owner[0]["id"].as_str().unwrap().ends_with(&reply.id));
+    let member = notices(hosted_items(&mut tx, &f.member, &[]).await.unwrap());
+    assert_eq!(member.as_array().unwrap().len(), 2);
+    assert!(
+        member
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["body"] == "Owner feedback" && item["agent"] == false)
+    );
+    assert!(
+        member
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["body"] == "Owner automation" && item["agent"] == true)
+    );
+    use crate::store::notification_preferences::Quiet;
+    // Quiet intervals apply before the latest-100 limit. Old eligible notices
+    // stay visible even if newer messages fill the result with suppressed ones.
+    let january_2 = 1767312000000;
+    let january_3 = 1767398400000;
+    sqlx::query(
+        "UPDATE threads SET created_at='2026-01-01T00:00:00.000Z' WHERE review=$1 AND thread=$2",
+    )
+    .bind(&f.id)
+    .bind(&comment.thread)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE threads SET created_at='2026-01-02T00:00:00.000Z' WHERE review=$1 AND thread!=$2",
+    )
+    .bind(&f.id)
+    .bind(&comment.thread)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let quiet = [Quiet {
+        review: None,
+        from: january_2,
+        until: Some(january_3),
+    }];
+    let filtered = notices(hosted_items(&mut tx, &f.member, &quiet).await.unwrap());
+    assert_eq!(filtered.as_array().unwrap().len(), 1);
+    assert_eq!(filtered[0]["body"], "Owner feedback");
+    let agent_actor =
+        serde_json::to_string(&super::actor(&mut tx, &agent, true).await.unwrap()).unwrap();
+    for _ in 0..101 {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO replies(review,thread,id,attempt,body,actor,created_at)
+                     VALUES($1,$2,$3,$4,'Suppressed',$5,'2026-01-02T01:00:00.000Z')",
+        )
+        .bind(&f.id)
+        .bind(&comment.thread)
+        .bind(&id)
+        .bind(&id)
+        .bind(&agent_actor)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    assert_eq!(
+        hosted_items(&mut tx, &f.member, &[]).await.unwrap().len(),
+        100
+    );
+    let filtered = notices(hosted_items(&mut tx, &f.member, &quiet).await.unwrap());
+    assert_eq!(filtered.as_array().unwrap().len(), 1);
+    assert_eq!(filtered[0]["body"], "Owner feedback");
+    let review_quiet = [Quiet {
+        review: Some(Uuid::parse_str(&f.id).unwrap()),
+        from: 0,
+        until: Some(january_2),
+    }];
+    let review_filtered = notices(
+        hosted_items(&mut tx, &f.member, &review_quiet)
+            .await
+            .unwrap(),
+    );
+    assert!(
+        review_filtered
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["body"] != "Owner feedback")
+    );
+    let invalid = [Quiet {
+        review: None,
+        from: january_3,
+        until: Some(january_2),
+    }];
+    assert!(matches!(
+        hosted_items(&mut tx, &f.member, &invalid).await,
+        Err(StoreError::Invalid)
+    ));
+    sqlx::query("DELETE FROM replies WHERE review=$1 AND body='Suppressed'")
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        hosted_items(&mut tx, &f.outsider, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(matches!(
+        hosted_items(&mut tx, &agent, &[]).await,
+        Err(StoreError::Forbidden)
+    ));
+    set_audience(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        Audience {
+            audience: "specific".into(),
+            organization_role: ArtifactRole::Viewer,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        hosted_items(&mut tx, &f.member, &[])
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        hosted_items(&mut tx, &f.member, &[]).await.unwrap().len(),
+        2
+    );
+    sqlx::query("UPDATE threads SET deleted=1 WHERE review=$1 AND thread=$2")
+        .bind(&f.id)
+        .bind(&comment.thread)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        hosted_items(&mut tx, &f.member, &[]).await.unwrap().len(),
+        1
+    );
+    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=$1")
+        .bind(&f.member.credential_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(matches!(
+        hosted_items(&mut tx, &f.member, &[]).await,
+        Err(StoreError::Unauthorized)
+    ));
+}
+
+#[tokio::test]
 async fn catalog_rename_requires_management_and_preserves_the_revision() {
     use crate::store::boards::{self, deletion::Resource};
     let f = Fixture::new().await;
