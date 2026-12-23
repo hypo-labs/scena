@@ -116,8 +116,8 @@ function AccountMenu({ account }: { account: HostedAccount }) {
   </Menu.Root>
 }
 
-export function CatalogHeader({ account, children }: {
-  account?: HostedAccount, children?: ReactNode,
+export function CatalogHeader({ account, children, actions }: {
+  account?: HostedAccount, children?: ReactNode, actions?: ReactNode,
 }) {
   const { theme } = useReviewTheme()
   return <header className="catalog-bar flex shrink-0 items-center justify-between">
@@ -130,6 +130,7 @@ export function CatalogHeader({ account, children }: {
     </div>
     <div className="catalog-header-actions flex items-center">
       <ThemeMenu showLabel />
+      {actions}
       {account && <AccountMenu account={account} />}
     </div>
   </header>

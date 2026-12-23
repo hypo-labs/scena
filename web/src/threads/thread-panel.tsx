@@ -54,6 +54,8 @@ type ThreadPanelProps = {
   geometry: ReadonlyMap<string, TargetGeometry>
   canWrite: boolean
   canManageThreads: boolean
+  reviewNotifications?: ReactNode
+  reviewMute?: ReactNode
   agentRequest?: ReactNode
   requestStatus?: ReactNode
   onSend?: (thread: string, opener: HTMLButtonElement) => void
@@ -62,7 +64,7 @@ type ThreadPanelProps = {
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, reviewNotifications, reviewMute, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const drag = useRef<{ id: number, y: number } | null>(null)
   const titleText = useRef<HTMLSpanElement>(null)
   const [titleClipped, setTitleClipped] = useState(false)
@@ -126,13 +128,15 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
             onClick={event => onSend(pane.thread.thread, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
           <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
-        </> : title}
+        </> : <>{title}{reviewNotifications}</>}
         {modal && pane.page !== 'delete' && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
           label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
           onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
         <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
       </div>
-      {conversation && title}
+      {conversation && <div className="flex min-w-0 items-center gap-0.5 pr-1">
+        <div className="min-w-0 flex-1">{title}</div>{reviewMute}{reviewNotifications}
+      </div>}
     </header>
     {!conversation && feedback}
     {pane.page === 'list' && <InboxList {...pane} />}

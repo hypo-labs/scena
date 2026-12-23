@@ -9,6 +9,8 @@ import { ArtifactItem, formatTime } from './artifact-item'
 import { CatalogMenu, catalogKey } from './catalog-menu'
 import { ReviewButton } from '../ui/review-controls'
 import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
+import { useNotifications } from '../notifications/use-notifications'
+import { NotificationCenter } from '../notifications/notification-center'
 import { CatalogHeader } from '../ui/review-theme'
 import { ImportDialog, RenameDialog } from './catalog-dialogs'
 
@@ -41,6 +43,7 @@ type CatalogList<T> =
 
 export function CatalogApp({ account }: { account?: HostedAccount }) {
   const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
+  const notifications = useNotifications({ enabled: !!account || local, session: account?.session })
   const [boardList, setBoardList] = useState<CatalogList<BoardSummary>>({ status: 'loading' })
   const [deleting, setDeleting] = useState<DeleteResource>()
   const [renaming, setRenaming] = useState<DeleteResource>()
@@ -225,7 +228,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
 
   return (
     <div className="catalog h-dvh overflow-y-auto">
-      <CatalogHeader account={account}>
+      <CatalogHeader account={account} actions={<NotificationCenter notifications={notifications} />}>
         {account ? <label className="catalog-context catalog-picker" title="Create and import in this organization">
           <UsersRound aria-hidden size={18} strokeWidth={1.65} />
           <span>{destinationName}</span>
