@@ -550,9 +550,13 @@ impl Store {
     ) -> Result<Option<CompletedLogin>> {
         let token = random_token()?;
         let mut tx = super::backend::write(&self.0).await?;
-        let Some((user_id, claim)) =
-            super::admission::admit(&mut tx, identity, provider, admission, cli_flow.is_some())
-                .await?
+        let Some(super::admission::Admission {
+            user_id,
+            review_claim: claim,
+            organization_id,
+            workspace,
+        }) = super::admission::admit(&mut tx, identity, provider, admission, cli_flow.is_some())
+            .await?
         else {
             return Ok(None);
         };
@@ -562,11 +566,12 @@ impl Store {
         };
         if let Some(flow) = cli_flow {
             let callback: Option<String> = sqlx::query_scalar(
-                "UPDATE hosted_cli_login SET user_id = $1, code_digest = $2
-                WHERE id = $3 AND expires_at > unixepoch() AND user_id IS NULL RETURNING callback",
+                "UPDATE hosted_cli_login SET user_id = $1, code_digest = $2, hosted_domain = $3
+                WHERE id = $4 AND expires_at > unixepoch() AND user_id IS NULL RETURNING callback",
             )
             .bind(user_id)
             .bind(digest("cli-code", &token))
+            .bind(workspace)
             .bind(flow)
             .fetch_optional(&mut *tx)
             .await?;
@@ -581,6 +586,13 @@ impl Store {
                 CredentialKind::Browser,
                 &token,
                 BROWSER_TTL,
+            )
+            .await?;
+            super::hosted_access::memberships::join_on_login(
+                &mut tx,
+                &principal,
+                organization_id.as_deref(),
+                workspace.as_deref(),
             )
             .await?;
             if let Some((review, invitation)) = claim {
@@ -690,18 +702,29 @@ impl Store {
     ) -> Result<Option<String>> {
         let token = random_token()?;
         let mut tx = super::backend::write(&self.0).await?;
-        let user: Option<String> = sqlx::query_scalar(
+        let user: Option<(String, Option<String>)> = sqlx::query_as(
             "DELETE FROM hosted_cli_login
             WHERE id = $1 AND code_digest = $2 AND challenge = $3 AND expires_at > unixepoch()
-            AND user_id IS NOT NULL RETURNING user_id",
+            AND EXISTS(SELECT 1 FROM hosted_users WHERE id=hosted_cli_login.user_id AND disabled=0)
+            RETURNING user_id,hosted_domain",
         )
         .bind(flow)
         .bind(digest("cli-code", code))
         .bind(cli_challenge(verifier))
         .fetch_optional(&mut *tx)
         .await?;
-        let Some(user) = user else { return Ok(None) };
-        insert_credential(&mut tx, &user, CredentialKind::Cli, &token, CLI_TTL).await?;
+        let Some((user, workspace)) = user else {
+            return Ok(None);
+        };
+        let principal =
+            insert_credential(&mut tx, &user, CredentialKind::Cli, &token, CLI_TTL).await?;
+        super::hosted_access::memberships::join_on_login(
+            &mut tx,
+            &principal,
+            None,
+            workspace.as_deref(),
+        )
+        .await?;
         tx.commit().await?;
         Ok(Some(token))
     }

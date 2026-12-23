@@ -10,3 +10,4 @@ Keep these records for architectural contracts that future changes must preserve
 | [0011](0011-organization-artifact-access.md) | Hosted identity and resource access |
 | [0013](0013-collaborative-canvas.md) | Collaborative canvas consistency and access |
 | [0014](0014-hosted-postgresql.md) | Persistence and hosted storage |
+| [0015](0015-organization-membership.md) | Organization membership on authenticated hosts |

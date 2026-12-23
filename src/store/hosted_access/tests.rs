@@ -1,6 +1,7 @@
 mod admission;
 mod board_batches;
 mod database;
+mod membership;
 
 use super::*;
 use crate::{portable, store::hosted_auth};
@@ -528,6 +529,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .unwrap()
         .unwrap();
 
+    membership::downgrade(&f.database, &f.store).await;
     // Schema 3 on the API connections branch has no submission tables.
     sqlx::raw_sql(
         "DROP TABLE submission_grants, submission_instance, submissions;
@@ -565,6 +567,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
             .await
             .unwrap();
 
+    membership::downgrade(&f.database, &merged).await;
     // Schema 3 on main has submissions, with no API connection table.
     sqlx::raw_sql("DROP TABLE preview_connections;
         DROP VIEW artifact_effective_grants, board_artifact_grants, board_account_grants;
@@ -581,7 +584,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 8);
+    assert_eq!(version, 9);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())
@@ -636,6 +639,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
     let f = Fixture::new().await;
     // Reopen a published review from the preceding PostgreSQL schema.
     if matches!(&f.database, Database::Postgres(_)) {
+        membership::downgrade(&f.database, &f.store).await;
         sqlx::raw_sql(
             "DROP TABLE submission_grants, submission_instance, submissions, preview_connections;
              DROP TABLE hosted_admission_invites, hosted_admission_policy;
@@ -652,7 +656,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            8
+            9
         );
     }
     let user = Uuid::new_v4().to_string();

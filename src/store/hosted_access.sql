@@ -1,7 +1,3 @@
-CREATE TABLE IF NOT EXISTS hosted_memberships (
- org_id TEXT NOT NULL REFERENCES hosted_organizations(id), user_id TEXT NOT NULL REFERENCES hosted_users(id),
- role TEXT NOT NULL CHECK(role IN ('member','admin','owner')), PRIMARY KEY(org_id,user_id)
-);
 CREATE TABLE IF NOT EXISTS artifact_access (
  review TEXT PRIMARY KEY REFERENCES registrations(review), org_id TEXT NOT NULL REFERENCES hosted_organizations(id),
  org_role TEXT CHECK(org_role IN ('viewer','commenter'))

@@ -129,7 +129,16 @@ pub(crate) fn router(app: App) -> Router {
             post(revoke_automation),
         )
         .route("/api/organizations", get(organizations).post(create_org))
-        .route("/api/organizations/{org}/members", get(roster))
+        .route(
+            "/api/organizations/{org}/members",
+            get(roster).post(add_members),
+        )
+        .route("/api/organizations/{org}/lookup", post(lookup_account))
+        .route("/api/organizations/{org}/workspace", post(set_workspace))
+        .route(
+            "/api/organizations/{org}/workspace/removals",
+            post(remove_automatic_members),
+        )
         .route(
             "/api/organizations/{org}/members/{person}",
             post(change_member),
@@ -862,7 +871,83 @@ async fn roster(
     Path(org): Path<String>,
 ) -> AccessResult<Json<Value>> {
     let mut tx = human(&app, &p).await?;
-    Ok(Json(db::roster(&mut tx, &p, &org).await?))
+    let mut roster = db::roster(&mut tx, &p, &org).await?;
+    roster["google_workspace"] = json!(app.google_workspace());
+    Ok(Json(roster))
+}
+
+#[derive(Deserialize)]
+struct Lookup {
+    email: String,
+}
+
+async fn lookup_account(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(org): Path<String>,
+    Json(input): Json<Lookup>,
+) -> AccessResult<Json<Value>> {
+    let mut tx = human(&app, &p).await?;
+    Ok(Json(
+        db::memberships::lookup_account(&mut tx, &p, &org, &input.email).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct Members {
+    user_ids: Vec<String>,
+}
+
+async fn add_members(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(org): Path<String>,
+    Json(input): Json<Members>,
+) -> AccessResult<StatusCode> {
+    let mut tx = human(&app, &p).await?;
+    db::memberships::add_members(&mut tx, &p, &org, &input.user_ids).await?;
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Workspace {
+    #[serde(deserialize_with = "Option::deserialize")]
+    domain: Option<String>,
+}
+
+async fn set_workspace(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(org): Path<String>,
+    Json(input): Json<Workspace>,
+) -> AccessResult<StatusCode> {
+    let mut tx = human(&app, &p).await?;
+    if input.domain.is_some() && !app.google_workspace() {
+        return Err(StoreError::Invalid);
+    }
+    db::memberships::set_workspace(&mut tx, &p, &org, input.domain.as_deref()).await?;
+    done(tx).await
+}
+
+#[derive(Deserialize)]
+struct Removals {
+    members: Vec<db::memberships::AutomaticMember>,
+}
+
+async fn remove_automatic_members(
+    State(app): State<App>,
+    Signed(p): Signed,
+    Path(org): Path<String>,
+    Json(input): Json<Removals>,
+) -> AccessResult<StatusCode> {
+    let mut tx = human(&app, &p).await?;
+    db::memberships::remove_automatic_members(&mut tx, &p, &org, &input.members).await?;
+    let status = done(tx).await?;
+    app.board_presence.notify_access();
+    Ok(status)
 }
 #[derive(Deserialize)]
 struct Membership {
