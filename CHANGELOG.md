@@ -1,10 +1,36 @@
 # Changelog
 
-## Unreleased
+## v0.17.0
 
-Instance administrators can see which organizations each account belongs to. Organization owners and administrators can [add existing accounts in bulk](https://scena.hypolabs.co/docs/authenticated-hosting/#manage-organization-membership). If you also administer the instance, you can include an organization in a sign-in invitation. Owners can opt in to automatic membership on the next Google Workspace sign-in.
+Open a review or canvas and choose **Start tour** to leave your first comment. You can format comments and replies with Markdown. Open **Notifications** to jump back to a reply. For desktop alerts, open local Home and turn on **System notifications** in **Notification settings**.
 
-Before upgrading from v0.16.1, follow the [self-hosting upgrade guide](https://scena.hypolabs.co/docs/operations/#upgrade-to-organization-membership). Back up the database and any external artifact bytes. Migration 010 runs at startup and preserves existing access. Keep your Google configuration. Before adding a second membership, pass `--organization ID` in scripts that publish new reviews.
+<video controls playsinline preload="none" poster="/assets/releases/v0.17.0.webp" aria-label="Send feedback, arrange a canvas, transfer a review and manage organization access">
+  <source src="/assets/releases/v0.17.0.webm" type="video/webm">
+  <source src="/assets/releases/v0.17.0.mp4" type="video/mp4">
+</video>
+
+[Watch the v0.17.0 demo](https://scena.hypolabs.co/assets/releases/v0.17.0.mp4).
+
+You can [transfer a local review](https://scena.hypolabs.co/docs/publishing/#transfer-a-local-review-with-its-history) to a server with its comments and saved revisions. The local copy becomes read-only. Keep editing the same source file and use **Publish revision** to update the hosted review.
+
+On phones, you can keep a draft and select another element without losing access to the toolbar. The tour leaves the first conversation visible and you can exit while choosing delivery in landscape.
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.17.0-touch.webp" aria-label="Review a proposal on Android tablet, iPad and iPhone">
+  <source src="/assets/releases/v0.17.0-touch.webm" type="video/webm">
+  <source src="/assets/releases/v0.17.0-touch.mp4" type="video/mp4">
+</video>
+
+[Watch the touchscreen demo](https://scena.hypolabs.co/assets/releases/v0.17.0-touch.mp4).
+
+On a canvas, connected shapes snap into alignment as you drag. Hold Ctrl or Command to move freely. Drag the midpoint of an arrow to bend it.
+
+Run `scena update` and restart your agent to load the updated skill. If you use a skill manager, update Scena there too. The [CLI](https://scena.hypolabs.co/docs/cli/) groups commands by task. Commands that list `--agent` return JSON without prompts or a browser launch.
+
+Use `scena default set --local` or `scena default set --remote URL` to save a destination across profiles. This replaces `SCENA_REMOTE`. [Preferences](https://scena.hypolabs.co/docs/configuration/) live in `config.json`. If you tried an unreleased TOML build, set your destination and notification preferences again.
+
+Filter the catalog by organization. Instance administrators can see each account's organizations and include an organization in a sign-in invitation. Organization owners and administrators can [add existing accounts in bulk](https://scena.hypolabs.co/docs/authenticated-hosting/#manage-organization-membership). Owners can enable automatic membership at the next Google Workspace sign-in.
+
+**Self-hosting.** Before upgrading to `ghcr.io/hypo-labs/scena:v0.17.0`, [back up the database and external artifact bytes](https://scena.hypolabs.co/docs/operations/#upgrade-to-organization-membership). Migration 010 runs at startup and preserves existing access. Keep your Google configuration. Before adding a second membership, pass `--organization ID` in scripts that publish new reviews.
 
 ## v0.16.1
 
