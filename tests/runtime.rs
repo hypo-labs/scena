@@ -4431,6 +4431,28 @@ fn notification_feed_persists_across_restart_and_preserves_owner_scopes() {
     };
     let settings = json!({"web_toasts":true,"agent_replies":true,"system":false});
     assert_eq!(feed(&list, 200)["settings"], settings);
+    let enable_system = feed(
+        &json!({"action":"settings","settings":{"system":true}}),
+        200,
+    );
+    assert_eq!(enable_system["settings"]["system"], true);
+    let web_off = feed(
+        &json!({"action":"settings","settings":{"web_toasts":false}}),
+        200,
+    );
+    assert_eq!(
+        web_off["settings"],
+        json!({"web_toasts":false,"agent_replies":true,"system":true})
+    );
+    let system_off = feed(
+        &json!({"action":"settings","settings":{"system":false}}),
+        200,
+    );
+    assert_eq!(
+        system_off["settings"],
+        json!({"web_toasts":false,"agent_replies":true,"system":false})
+    );
+
     post_json(
         &host,
         "/api/notifications",

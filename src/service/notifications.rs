@@ -1,7 +1,7 @@
 //! Notification feeds use committed review messages. System alerts belong to the local owner.
 use super::*;
 use crate::{
-    notification_config::{self, Settings},
+    notification_config::{self, Patch, Settings},
     store::{Reply, notification_preferences as db},
 };
 #[cfg(target_os = "macos")]
@@ -105,10 +105,21 @@ pub(super) struct FeedRequest {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
 enum FeedAction {
-    List,
-    Read { ids: Vec<String>, read: bool },
-    Mute { review: Uuid, muted: bool },
-    Settings { settings: Settings },
+    List {
+        #[serde(default)]
+        quiet: Vec<db::Quiet>,
+    },
+    Read {
+        ids: Vec<String>,
+        read: bool,
+    },
+    Mute {
+        review: Uuid,
+        muted: bool,
+    },
+    Settings {
+        settings: Patch,
+    },
 }
 
 #[derive(Serialize)]
@@ -143,7 +154,11 @@ pub(super) async fn local_feed(
         ensure_review(&mut tx, review).await?;
     }
     match input.action {
-        FeedAction::List => (),
+        FeedAction::List { quiet } => {
+            if !quiet.is_empty() {
+                return Err(StoreError::Invalid);
+            }
+        }
         FeedAction::Read { ids, read } => {
             db::set_read(&mut tx, scope.as_deref(), &ids, read).await?
         }
@@ -159,7 +174,7 @@ pub(super) async fn local_feed(
             if scope.is_some() {
                 return Err(StoreError::Forbidden);
             }
-            notification_config::save(settings).map_err(|error| {
+            notification_config::apply(settings).map_err(|error| {
                 StoreError::Storage(sqlx::Error::Protocol(format!(
                     "notification settings: {error}"
                 )))
@@ -189,11 +204,14 @@ pub(super) async fn hosted_feed(
     principal: &crate::store::hosted_auth::Principal,
     input: FeedRequest,
 ) -> Result<Json<Feed>, StoreError> {
-    if !matches!(input.action, FeedAction::List) || input.scope_review.is_some() {
+    let FeedAction::List { quiet } = input.action else {
+        return Err(StoreError::Forbidden);
+    };
+    if input.scope_review.is_some() {
         return Err(StoreError::Forbidden);
     }
     let mut tx = app.store.pool().begin().await?;
-    let items = db::hosted_items(&mut tx, principal).await?;
+    let items = db::hosted_items(&mut tx, principal, &quiet).await?;
     tx.commit().await?;
     Ok(Json(Feed {
         items,

@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS notification_state (
     suppressed INTEGER NOT NULL DEFAULT 0 CHECK(suppressed IN (0, 1)),
     PRIMARY KEY(review,thread,message,is_reply),
     FOREIGN KEY(review,thread) REFERENCES threads(review,thread) ON DELETE CASCADE
-);";
+);
+CREATE INDEX IF NOT EXISTS notification_comments_time ON threads(created_at);
+CREATE INDEX IF NOT EXISTS notification_replies_time ON replies(created_at);";
 
 // Both local and hosted feeds read the actual discussion. Deleted content and
 // removed reviews disappear automatically, and titles/targets stay current.
@@ -65,6 +67,16 @@ impl Item {
         let (actor, agent) = actor.notification_actor().ok_or(StoreError::Invalid)?;
         let target: Target = serde_json::from_str(row.try_get("current_target")?)?;
         let body: String = row.try_get("body")?;
+        let mut excerpt = body
+            .lines()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("")
+            .trim()
+            .chars();
+        let mut body: String = excerpt.by_ref().take(240).collect();
+        if excerpt.next().is_some() {
+            body.push('…');
+        }
         Ok(Self {
             id,
             review,
@@ -74,12 +86,7 @@ impl Item {
             actor: actor.to_owned(),
             agent,
             reply,
-            body: body
-                .lines()
-                .find(|line| !line.trim().is_empty())
-                .unwrap_or("")
-                .trim()
-                .to_owned(),
+            body,
             at: row.try_get("created_at")?,
             read: row.try_get::<i64, _>("is_read")? != 0,
         })
@@ -90,11 +97,16 @@ pub(crate) async fn local_items(
     conn: &mut AnyConnection,
     scope: Option<&str>,
 ) -> Result<Vec<Item>> {
+    let scope_filter = if scope.is_some() {
+        "m.review=$1"
+    } else {
+        "CAST($1 AS TEXT) IS NULL"
+    };
     let query = format!(
         "{MESSAGES}{SELECT}, COALESCE(s.is_read,0) AS is_read{MESSAGE_JOINS}
          LEFT JOIN notification_state s ON s.review=m.review AND s.thread=m.thread
            AND s.message=m.message AND s.is_reply=m.is_reply
-         WHERE (CAST($1 AS TEXT) IS NULL OR m.review=$1)
+         WHERE {scope_filter}
            AND json_extract(m.actor,'$.role') IN ('reviewer','agent')
            AND COALESCE(s.suppressed,0)=0{ORDER}"
     );
@@ -105,10 +117,40 @@ pub(crate) async fn local_items(
     rows.iter().map(Item::from_row).collect()
 }
 
-pub(crate) async fn hosted_items(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<Item>> {
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Quiet {
+    pub review: Option<Uuid>,
+    pub from: i64,
+    pub until: Option<i64>,
+}
+
+pub(crate) async fn hosted_items(
+    conn: &mut AnyConnection,
+    p: &Principal,
+    quiet: &[Quiet],
+) -> Result<Vec<Item>> {
     if hosted_access::live(conn, p).await? != "browser" {
         return Err(StoreError::Forbidden);
     }
+    // Dates are Unix milliseconds, because preferences belong to the browser.
+    // Bound the amount of work a caller can request before executing the query.
+    const MAX_DATE: i64 = 253402300799999;
+    if quiet.len() > 256
+        || quiet.iter().any(|q| {
+            !(0..=MAX_DATE).contains(&q.from)
+                || q.until
+                    .is_some_and(|until| !(q.from..=MAX_DATE).contains(&until))
+        })
+    {
+        return Err(StoreError::Invalid);
+    }
+    let at_ms = match conn.backend_name() {
+        "PostgreSQL" => {
+            "CAST(EXTRACT(EPOCH FROM CAST(m.created_at AS TIMESTAMPTZ))*1000 AS BIGINT)"
+        }
+        _ => "CAST(ROUND(unixepoch(m.created_at,'subsec')*1000) AS BIGINT)",
+    };
     // Apply effective access before the limit. Actors of automation messages
     // have a credential ID in place of the user's account ID.
     let query = format!(
@@ -122,11 +164,17 @@ pub(crate) async fn hosted_items(conn: &mut AnyConnection, p: &Principal) -> Res
            AND json_extract(m.actor,'$.principal_id')<>$1
            AND NOT EXISTS (SELECT 1 FROM hosted_credentials c WHERE c.user_id=$1
              AND c.id=json_extract(m.actor,'$.principal_id') AND c.kind='automation')
+           AND NOT EXISTS (SELECT 1 FROM json_each($3) q
+             WHERE (json_extract(q.value,'$.review')=m.review OR
+                (json_extract(q.value,'$.review') IS NULL AND json_extract(m.actor,'$.role')='agent'))
+               AND {at_ms} >= CAST(json_extract(q.value,'$.from') AS BIGINT)
+               AND (json_extract(q.value,'$.until') IS NULL OR {at_ms}<CAST(json_extract(q.value,'$.until') AS BIGINT)))
          {ORDER}"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(query))
         .bind(&p.user_id)
         .bind(&p.credential_id)
+        .bind(serde_json::to_string(quiet)?)
         .fetch_all(conn)
         .await?;
     rows.iter().map(Item::from_row).collect()
