@@ -342,23 +342,32 @@ try {
   ));
   assert(await page.locator("#cover").isVisible());
   assert.equal(await page.locator("#canvas .link").getAttribute("href"), "/docs/canvas/");
+  const quick = page.locator("#quickstart");
+  assert(await quick.evaluate((v: HTMLVideoElement) => v.paused && v.playsInline && v.preload === "none"));
   await page.locator("#watch").press("Enter");
+  assert(await quick.evaluate(el => el === document.activeElement));
+  if (await quick.evaluate((v: HTMLVideoElement) => v.canPlayType("video/mp4"))) {
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#quickstart")!.currentTime > 0);
+    const duration = await quick.evaluate((v: HTMLVideoElement) => Math.round(v.duration));
+    assert.equal(await page.locator("#watch span").textContent(), Math.floor(duration / 60) + ":" + String(duration % 60).padStart(2, "0"));
+  }
+  await page.locator("#cover").press("Enter");
   assert(await page.locator("#cover").isHidden());
   assert(await film.evaluate((el: HTMLVideoElement) => el.controls && el === document.activeElement));
   // Some bundled Chromium builds lack an H.264 decoder.
   if (await film.evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
-    await page.waitForFunction(() => document.querySelector("video")!.currentTime > 0);
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.currentTime > 0);
     await film.evaluate((el: HTMLVideoElement) => {
       el.pause();
       el.textTracks[0].mode = "showing";
     });
-    await page.waitForFunction(() => document.querySelector("video")!.textTracks[0].cues?.length);
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.textTracks[0].cues?.length);
     const { seconds, captionEnd } = await film.evaluate((el: HTMLVideoElement) => {
       const cues = el.textTracks[0].cues!;
       return { seconds: Math.round(el.duration), captionEnd: cues[cues.length - 1].endTime };
     });
     const runtime = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-    assert.equal(await page.locator("#watch span").textContent(), runtime);
+    assert(await quick.evaluate((v: HTMLVideoElement) => v.paused));
     assert.equal(await page.locator("#cover span").textContent(), runtime);
     assert.equal(Math.round(captionEnd), seconds);
   }

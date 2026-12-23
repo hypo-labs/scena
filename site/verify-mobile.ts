@@ -20,9 +20,9 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     assert(await page.locator("#film").evaluate((el: HTMLVideoElement) => el.controls));
     const video = page.locator("#film");
     if (await video.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
-      await page.waitForFunction(() => document.querySelector("video")!.currentTime > 0);
+      await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.currentTime > 0);
       await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 90; });
-      await page.waitForFunction(() => document.querySelector("video")!.currentTime > 90);
+      await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.currentTime > 90);
       await video.evaluate((v: HTMLVideoElement) => v.pause());
     }
     await page.tap("#menu");
@@ -145,9 +145,9 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     });
     await page.route("**/*.m3u8", route => route.abort());
     await page.goto("/");
-    await page.waitForFunction(() => document.querySelector("video")!.src.endsWith(".m3u8"));
-    await page.tap("#watch");
-    await page.waitForFunction(() => document.querySelector("video")!.src.includes(".mp4?v="));
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.src.endsWith(".m3u8"));
+    await page.tap("#cover");
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.src.includes(".mp4?v="));
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

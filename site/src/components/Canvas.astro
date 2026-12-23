@@ -7,8 +7,7 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
     <h2 id="canvas-title">Side by side on <em>Canvas.<svg aria-hidden="true" viewBox="0 0 244 22" fill="none">
       <path d="M3 16Q88 -2 239 7Q143 6 51 19" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
     </svg></em></h2>
-    <p>Plain text and Markdown aren’t enough to review an interaction.
-      Your agents can see the canvas, follow your marks, and work with you.</p>
+    <p>Compare live previews, draw on the same board and ask your agents to make changes where you point.</p>
     <div class="screen">
       <video id="film" width="1920" height="1080" controls playsinline preload="none"
         poster="/assets/scena-film.webp" src={video} data-playlist={import.meta.env.PROD ? film.playlist : undefined}
@@ -27,19 +26,16 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
     </p>
     <div class="features">
       <div>
-        <h3>Try both views</h3>
-        <p>Open the footbridge tab on desktop and the reed garden on mobile.
-          Both previews update when your agent saves the file.</p>
+        <h3>Compare layouts</h3>
+        <p>Place desktop and mobile previews side by side. Open either one to try an interaction or comment on a specific element.</p>
       </div>
       <div>
-        <h3>Draw together</h3>
-        <p>Follow a teammate’s cursor to the phone layout. Circle the bridge
-          and add a sticky note to keep it in view at both sizes.</p>
+        <h3>Sketch together</h3>
+        <p>Draw arrows, add sticky notes and follow a teammate’s cursor. Import and export drawings in Excalidraw format.</p>
       </div>
       <div>
-        <h3>Show your agent</h3>
-        <p>Underline a sentence in a draft. Ask Claude to check it against
-          the field notes and Codex to revise it in the same review.</p>
+        <h3>Give agents a turn</h3>
+        <p>Circle an area and send the request to a connected agent. Follow its cursor and check the change on the same board.</p>
       </div>
     </div>
     <a class="link" href="/docs/canvas/">Create your first canvas <i data-i="arrow"></i></a>
