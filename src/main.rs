@@ -1,7 +1,9 @@
 mod board_cli;
 mod browser_link;
+mod config;
 mod connect;
 mod desktop;
+mod destination;
 mod dispatch;
 mod first_review;
 mod home_cli;
@@ -62,6 +64,9 @@ enum Operation {
     Shortcut,
     /// Start a first review locally, on a private network, or on a hosted instance.
     Start(start::Start),
+    /// Manage the default destination for new reviews across profiles.
+    #[command(subcommand)]
+    Default(destination::Command),
     /// Open a local artifact or reopen an existing review.
     Open {
         #[arg(required_unless_present = "review", conflicts_with = "review")]
@@ -444,6 +449,9 @@ async fn main() -> ExitCode {
 async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     let remote_arg = cli.remote;
     let command = cli.command.unwrap_or(Operation::Home(Default::default()));
+    if let Operation::Default(args) = command {
+        return args.run(remote_arg);
+    }
     if let Operation::Serve {
         listen,
         data_dir,
@@ -645,6 +653,7 @@ async fn run(cli: Cli, terminal: Terminal) -> Result<()> {
     };
     match command {
         Operation::Start(_)
+        | Operation::Default(_)
         | Operation::Serve { .. }
         | Operation::Hosted { .. }
         | Operation::Connect { .. }

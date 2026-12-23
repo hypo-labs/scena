@@ -1,6 +1,44 @@
 # Configuration
 
-Scena reads flags and environment variables. Use a local profile for desktop reviews, a remote URL for hosted client commands, and SQLite storage or a PostgreSQL database for a hosted server.
+Use a local profile for desktop reviews, a remote URL for hosted client commands, and SQLite storage or a PostgreSQL database for a hosted server.
+
+## Default destination for new reviews
+
+Run `scena default set --local` once to open new reviews on this computer.
+The next time you run `scena start checkout.html`, Scena skips the destination
+picker. The setting applies across projects and local profiles for your OS account.
+
+```sh
+scena default show
+scena default show --json
+scena default set --local
+scena default set --tailscale
+scena default set --remote https://reviews.example.org
+scena default set --remote https://reviews.example.org --organization <UUID>
+scena default clear
+```
+
+Each `set` replaces the previous choice. Use the app origin, without credentials,
+paths, queries, or fragments. A private IPv4 server can use HTTP. An organization
+UUID requires HTTPS. Scena keeps sign-in credentials in the selected profile.
+
+For a single review, pass `--local`, `--ip ADDRESS`, `--tailscale`, or `--remote URL`
+to `scena start`. An explicit destination wins over `SCENA_REMOTE`, which wins over
+the saved choice. An override leaves the saved choice intact. The saved organization
+applies only when Scena uses the saved server.
+
+Scena asks before sharing over Tailscale or publishing to a saved server.
+Without a terminal, or with `--headless` or `--json`, only a saved local choice
+can run on its own. Pass `--tailscale` or supply a server with `--remote URL` or
+`SCENA_REMOTE` to authorize network access. Existing reviews, `scena open`,
+`scena publish`, and canvas commands keep their own destinations.
+
+`scena default show --json` reports the saved `destination` as `local`, `tailscale`,
+`remote`, or `null`. A remote choice includes `remote` and, when set, `organization`.
+Scena stores these fields under `[start]` in the same file as notification settings.
+Set `SCENA_CONFIG` to override the file path. Otherwise Scena uses
+`$XDG_CONFIG_HOME/scena/config.toml` when that directory is absolute, or
+`$HOME/.config/scena/config.toml`.
 
 ## Local reviews
 

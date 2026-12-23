@@ -143,6 +143,7 @@ fn start_requires_explicit_scope_without_a_terminal() {
         vec!["--local", "--remote", "http://127.0.0.1"],
     ] {
         let result = cli()
+            .env("SCENA_CONFIG", dir.path().join("config.toml"))
             .args(["start", "--headless"])
             .args(&args)
             .env("SCENA_PROFILE", dir.path().join("profile"))

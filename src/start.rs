@@ -1,5 +1,7 @@
 use crate::{
-    Operation, hosted_cli,
+    Operation,
+    destination::{self, Destination},
+    hosted_cli,
     hosted_setup::{
         self,
         wizard::{choose, text},
@@ -38,7 +40,7 @@ pub struct Start {
     /// Do not open the desktop browser.
     #[arg(long)]
     no_browser: bool,
-    /// Require a destination flag and never prompt.
+    /// Never prompt. Only a saved local destination can run unattended.
     #[arg(long)]
     headless: bool,
     /// Approve an exact declared HTTPS origin for this revision. Repeat as needed.
@@ -67,6 +69,11 @@ impl Start {
         let interactive =
             !self.headless && !self.json && io::stdin().is_terminal() && io::stderr().is_terminal();
         let sharing = self.ip.is_some() || self.tailscale;
+        // A global --remote before the subcommand bypasses clap's local conflicts.
+        ensure!(
+            remote.is_none() || (!self.local && !sharing),
+            "--remote conflicts with --local, --ip and --tailscale"
+        );
         ensure!(
             !self.write || sharing,
             "--write requires --ip or --tailscale"
@@ -76,13 +83,37 @@ impl Start {
                 .ok()
                 .filter(|url| !url.trim().is_empty());
         }
+        if !self.local && !sharing && remote.is_none() {
+            match destination::load()? {
+                Some(Destination::Local) => self.local = true,
+                Some(Destination::Tailscale) => {
+                    ensure!(
+                        interactive,
+                        "confirm sharing with --tailscale or choose --local"
+                    );
+                    self.tailscale = true;
+                }
+                Some(Destination::Remote {
+                    origin,
+                    organization,
+                }) => {
+                    ensure!(
+                        interactive,
+                        "confirm publication with --remote URL or choose --local"
+                    );
+                    remote = Some(origin);
+                    self.organization = self.organization.or(organization);
+                }
+                None => {}
+            }
+        }
         ensure!(
             self.organization.is_none() || remote.is_some(),
             "--organization requires a remote instance"
         );
         let mut selected_node = None;
         let mut authenticated_deploy = false;
-        if !self.local && !sharing && remote.is_none() {
+        if !self.local && !sharing && !self.tailscale && remote.is_none() {
             ensure!(
                 interactive,
                 "choose --local, --ip ADDRESS, --tailscale or --remote URL"
@@ -182,45 +213,31 @@ impl Start {
                     }
                 }
             }
-            if !self.local && remote.is_none() {
-                let node = tailnet::resolve(self.ip).await?;
-                let Some(choice) = choose(
-                    &format!("Share one review on {} over HTTP?", node.ip),
-                    &[
-                        (
-                            "Read only",
-                            "Anyone who can connect can read it. Run scena stop to disconnect.",
-                        ),
-                        (
-                            "Author link",
-                            "Keep the link private. Its holder can comment as the author.",
-                        ),
-                    ],
-                )?
-                else {
-                    return Ok(None);
-                };
-                self.write = choice == 1;
-                selected_node = Some(node);
-            }
+        }
+        // Both the wizard and a saved Tailscale destination need consent.
+        if !sharing && (self.tailscale || self.ip.is_some()) {
+            let node = tailnet::resolve(self.ip).await?;
+            let Some(choice) = choose(
+                &format!("Share one review on {} over HTTP?", node.ip),
+                &[
+                    (
+                        "Read only",
+                        "Anyone who can connect can read it. Run scena stop to disconnect.",
+                    ),
+                    (
+                        "Author link",
+                        "Keep the link private. Its holder can comment as the author.",
+                    ),
+                ],
+            )?
+            else {
+                return Ok(None);
+            };
+            self.write = choice == 1;
+            selected_node = Some(node);
         }
         if let Some(url) = &remote {
-            let parsed = url::Url::parse(url)?;
-            ensure!(
-                parsed.path() == "/"
-                    && parsed.query().is_none()
-                    && parsed.fragment().is_none()
-                    && parsed.username().is_empty()
-                    && parsed.password().is_none(),
-                "use the app origin without a path or credentials"
-            );
-            let secure = parsed.scheme() == "https";
-            ensure!(
-                secure
-                    || (parsed.scheme() == "http"
-                        && matches!(parsed.host(), Some(url::Host::Ipv4(ip)) if tailnet::private_address(ip))),
-                "use HTTPS or a private HTTP IPv4 address"
-            );
+            let secure = destination::validate_origin(url)?.scheme() == "https";
             if interactive {
                 let mut choices = vec![
                     (
@@ -237,7 +254,11 @@ impl Start {
                     choices.push(("Existing private HTTPS server without sign-in",
                         "Only for a trusted legacy server. Everyone who can connect has full access."));
                 }
-                let login = match choose(&format!("Publish to {url}?"), &choices)? {
+                let prompt = match self.organization {
+                    Some(id) => format!("Publish to {url} in organization {id}?"),
+                    None => format!("Publish to {url}?"),
+                };
+                let login = match choose(&prompt, &choices)? {
                     Some(0) => secure,
                     Some(2) => {
                         ensure!(
