@@ -5,6 +5,12 @@ use sqlx::{Any, Transaction};
 pub(crate) mod memberships;
 
 pub(crate) const SCHEMA: &str = include_str!("hosted_access.sql");
+pub(super) const CATALOG_INDEXES: &str = "
+CREATE INDEX IF NOT EXISTS catalog_publications ON access_audit(resource,id)
+    WHERE event IN ('publish_revision','transfer_review');
+CREATE INDEX IF NOT EXISTS catalog_canvas_creators ON access_audit(actor,resource)
+    WHERE event='board_create';";
+
 pub(crate) type AccessResult<T> = std::result::Result<T, StoreError>;
 pub(crate) type Tx = Transaction<'static, Any>;
 
@@ -200,6 +206,7 @@ impl Store {
     pub(crate) async fn init_access(&self) -> Result<()> {
         let mut tx = self.access_tx().await?;
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(CATALOG_INDEXES).execute(&mut *tx).await?;
         thread_deletion::initialize(&mut tx).await?;
         sqlx::raw_sql(super::submissions::SCHEMA)
             .execute(&mut *tx)
@@ -966,11 +973,9 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
     // reviews predate accounts, so a later editor cannot claim them.
     let rows = sqlx::query(review_summary_query!(
         ", o.id AS organization_id, o.name AS organization_name,
-         CASE WHEN r.review IN (
-             SELECT resource FROM access_audit WHERE actor=$1 AND id IN (
-                 SELECT MIN(id) FROM access_audit WHERE event IN ('publish_revision','transfer_review') GROUP BY resource
-             )
-         ) AND NOT EXISTS (SELECT 1 FROM hosted_migrated_artifacts m WHERE m.artifact=r.artifact)
+         CASE WHEN (SELECT actor FROM access_audit
+                    WHERE resource=r.review AND event IN ('publish_revision','transfer_review')
+                    ORDER BY id LIMIT 1)=$1 AND NOT EXISTS (SELECT 1 FROM hosted_migrated_artifacts m WHERE m.artifact=r.artifact)
          THEN 1 ELSE 0 END AS created_by_me",
         "JOIN artifact_access a USING(review) JOIN hosted_organizations o ON o.id=a.org_id
          WHERE EXISTS(SELECT 1 FROM artifact_effective_grants g WHERE g.review=r.review AND g.user_id=$1)

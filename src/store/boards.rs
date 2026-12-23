@@ -31,7 +31,8 @@ pub(crate) struct Summary {
     #[sqlx(skip)]
     pub(crate) can_delete: bool,
     #[sqlx(skip)]
-    pub(crate) created_by_me: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) created_by_me: Option<bool>,
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) organization: Option<CatalogOrganization>,
@@ -753,7 +754,7 @@ pub(crate) async fn list(
             .map(|row| {
                 let mut summary = Summary::from_row(row)?;
                 summary.can_delete = managed.contains(&summary.id);
-                summary.created_by_me = row.try_get::<i32, _>("created_by_me")? != 0;
+                summary.created_by_me = Some(row.try_get::<i32, _>("created_by_me")? != 0);
                 if let Some(id) = row.try_get("organization_id")? {
                     summary.organization = Some(CatalogOrganization {
                         id,

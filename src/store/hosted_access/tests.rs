@@ -5005,7 +5005,7 @@ async fn catalog_organizations_follow_resource_grants() {
             .await
             .unwrap()
             .iter()
-            .any(|item| item.id == board.id && item.created_by_me)
+            .any(|item| item.id == board.id && item.created_by_me == Some(true))
     );
     grant(&mut tx, &direct, "outsider", ArtifactRole::Viewer, false)
         .await
@@ -5053,7 +5053,7 @@ async fn catalog_organizations_follow_resource_grants() {
     }
     let canvases = boards::list(&mut tx, Some(&f.outsider)).await.unwrap();
     assert_eq!(canvases.len(), 1);
-    assert!(!canvases[0].created_by_me);
+    assert_eq!(canvases[0].created_by_me, Some(false));
     assert_eq!(canvases[0].id, board.id);
     assert_ne!(canvases[0].id, hidden.id);
     assert_eq!(
