@@ -1910,15 +1910,15 @@
   }
   // A label is evidence even when the structure is unique. Keep the same
   // automatic visibility and font checks as surrounding text on a selection.
-  function verifiedLabel(el, projection) {
+  function verifiedLabel(el, projection, shared) {
     const index = explicitPassageIndex(el, { remaining: 512 })
     const label = index?.text.trimEnd()
     if (!label || label.length > 256) return ''
     const range = indexedRange(index, 0, label.length)
-    if (!range || range.startContainer !== range.endContainer) return ''
-    const scene = explicitSelectionScene()
+    if (!range) return ''
+    const scene = shared ?? explicitSelectionScene()
     if (!scene?.selectionStyles) return ''
-    return verifyExplicitRange(range, label, { ...scene, projection }, false, true) ? label : ''
+    return verifyExplicitRange(range, label, projection ? { ...scene, projection } : scene, false, true) ? label : ''
   }
   function uniqueLabel(el, target) {
     const quote = target.quote.replace(/\s/gu, '')
@@ -1927,8 +1927,17 @@
     // Hidden and wrapped duplicates count. An ancestor includes this same
     // occurrence, so only search other subtrees for potential matches.
     const scan = { nodes: 16384, chars: 1048576 }
+    const expected = normalizeQuote(target.quote)
+    let scene, plausible = 0
     for (const peer of peers) {
-      if (!peer.contains(el) && canContainQuote(peer, quote, scan)) return false
+      if (peer.contains(el) || !canContainQuote(peer, quote, scan)) continue
+      // A subsequence only rules out mismatches. Verify the complete label
+      // before distinguishing a prefix such as Save from Save as.
+      if (++plausible > 128) return false
+      scene ??= explicitSelectionScene()
+      if (!scene) return false
+      const label = verifiedLabel(peer, undefined, scene)
+      if (!label || label === expected) return false
     }
     return true
   }

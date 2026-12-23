@@ -1149,7 +1149,7 @@ for (const style of ['', `${embeddedFont} :root { --accent: blue } div { font-fa
       const frame = page.frameLocator('iframe')
       const target = frame.locator('.action').first()
       await target.evaluate(() => document.fonts.ready.then(() => {}))
-      await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+      await page.locator('[data-tour="pick"]').click()
       await target.click()
       await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check shipment.')
       await page.getByRole('button', { name: 'Post comment', exact: true }).click()
@@ -1209,6 +1209,16 @@ for (const style of ['', `${embeddedFont} :root { --accent: blue } div { font-fa
 for (const { name, style, content, selector, label, approximate } of [
   { name: 'a unique structure', style: ':root { --accent: teal }', selector: '.action', label: 'Submit',
     content: '<div class="action">Submit</div>' },
+  { name: 'an inline span', style: ':root { --accent: teal }', selector: '.action', label: 'Submit order',
+    content: '<button class="action">Submit <span>order</span></button>' },
+  { name: 'a DOM comment', style: ':root { --accent: teal }', selector: '.action', label: 'Submit order',
+    content: '<button class="action">Submit<!-- --> order</button>' },
+  { name: 'a subsequence of another label', style: ':root { --accent: teal }', selector: '.action', label: 'Go',
+    content: '<button class="action">Go</button><button class="action">Get order</button>' },
+  { name: 'a prefix of another label', style: ':root { --accent: teal }', selector: '.action', label: 'Save',
+    content: '<button class="action">Save</button><button class="action">Save <span>as</span></button>' },
+  { name: 'an unverifiable hidden prefix match', style: ':root { --accent: teal }', selector: '.action', label: 'Save',
+    content: '<button class="action">Save</button><button class="action" hidden>Save as</button>', approximate: true },
   { name: 'a wrapped duplicate', style: ':root { --accent: teal }', selector: '.action', label: 'Pack order',
     content: '<div class="action">Pack order</div><div class="action"><span>Pack order</span></div>', approximate: true },
   { name: 'identical complete captures', style: '', selector: '.action', label: 'Pack order',
@@ -1223,16 +1233,19 @@ for (const { name, style, content, selector, label, approximate } of [
       await page.goto(review.launcher)
       await prepareControls(page)
       const target = page.frameLocator('iframe').locator(selector).first()
-      await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+      await page.locator('[data-tour="pick"]').click()
       await target.click()
       await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check this action.')
       await page.getByRole('button', { name: 'Post comment', exact: true }).click()
       const pin = page.locator('[data-thread-pin]')
       await expect(pin).toBeVisible()
       await expect(pin).toHaveAccessibleName(`Thread 1: ${label}${approximate ? ', approximate location' : ''}`)
-      await target.evaluate(node => node.textContent = 'Cancel')
+      const original = await target.evaluate(node => node.firstChild!.nodeValue!)
+      const changeLabel = () => target.evaluate((node, text) => node.firstChild!.nodeValue = text,
+        original.replace(/^\S+/, 'Cancel'))
+      await changeLabel()
       await expect(pin).toHaveCount(0)
-      await target.evaluate((node, text) => node.textContent = text, label)
+      await target.evaluate((node, text) => node.firstChild!.nodeValue = text, original)
       await expect(pin).toBeVisible()
       if (approximate) {
         await target.evaluate(node => node.replaceWith(node.cloneNode(true)))
@@ -1248,7 +1261,7 @@ for (const { name, style, content, selector, label, approximate } of [
       } else {
         await expect(outline).toBeInViewport()
         await expect(pin).toBeVisible()
-        await target.evaluate(node => node.textContent = 'Cancel')
+        await changeLabel()
         await expect(pin).toHaveCount(0)
         await expect(outline).toHaveCount(0)
       }
@@ -1266,7 +1279,7 @@ test('verifies a unique plain label in repeated controls with CSS variables', as
     await page.goto(review.launcher)
     await prepareControls(page)
     const items = page.frameLocator('iframe').locator('.item')
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.locator('[data-tour="pick"]').click()
     await items.nth(1).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check shipping.')
     await page.getByRole('button', { name: 'Post comment', exact: true }).click()
@@ -1297,7 +1310,7 @@ test('does not export masked text to distinguish repeated elements', async ({ pa
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.locator('[data-tour="pick"]').click()
     await page.frameLocator('iframe').locator('.item').first().click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check masking.')
     await page.getByRole('button', { name: 'Post comment', exact: true }).click()
