@@ -45,6 +45,7 @@ const PREVIEW_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src
 pub(crate) struct HostedAuth {
     pub(crate) store: Store,
     pub(crate) shutdown: tokio::sync::watch::Sender<bool>,
+    pub(super) delivery_updates: tokio::sync::broadcast::Sender<String>,
     pub(super) submission_updates: tokio::sync::broadcast::Sender<String>,
     pub(crate) app_origin: String,
     pub(crate) preview_origin: String,
@@ -93,6 +94,7 @@ impl HostedAuth {
         Ok(Self {
             store,
             shutdown: tokio::sync::watch::channel(false).0,
+            delivery_updates: tokio::sync::broadcast::channel(64).0,
             submission_updates: tokio::sync::broadcast::channel(64).0,
             providers,
             shell_csp,
