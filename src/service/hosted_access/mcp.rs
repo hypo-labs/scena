@@ -394,3 +394,6 @@ impl Tools {
         })))
     }
 }
+
+#[cfg(test)]
+mod tests;
