@@ -1,3 +1,5 @@
+pub(crate) mod mcp;
+
 use super::{
     AgentComment, AgentReply, DeleteThreadContent, LifecycleInput, LifecycleResult, Observation,
     ThreadDeletion, hosted_auth::HostedAuth, insert_bridge,
@@ -172,6 +174,10 @@ async fn publish(
     Signed(p): Signed,
     Json(input): Json<Publish>,
 ) -> AccessResult<Json<Value>> {
+    publish_revision(&app, &p, input).await.map(Json)
+}
+
+async fn publish_revision(app: &App, p: &Principal, input: Publish) -> AccessResult<Value> {
     let doc = portable::validate_html(input.html.into_bytes(), PathBuf::from("published.html"))
         .map_err(|_| StoreError::Invalid)?;
     let allowed = crate::connect::approved(&doc.connect_origins, &input.allow_connect)
@@ -181,7 +187,7 @@ async fn publish(
     // publish() repeats authorization under the final write lock.
     if app.store.artifacts().is_external() {
         let mut tx = app.store.pool().begin().await?;
-        db::authorize_publish(&mut tx, &p, id.as_deref(), input.organization_id.as_deref()).await?;
+        db::authorize_publish(&mut tx, p, id.as_deref(), input.organization_id.as_deref()).await?;
         tx.commit().await?;
     }
     let doc = app
@@ -192,7 +198,7 @@ async fn publish(
     let (review, revision, mut version, title, _) = db::publish(
         &app.store,
         &mut tx,
-        &p,
+        p,
         doc,
         id.as_deref(),
         input.title.as_deref(),
@@ -202,7 +208,7 @@ async fn publish(
     if store::connect::set(&mut tx, &review, &revision, &allowed).await? {
         db::audit(
             &mut tx,
-            &p,
+            p,
             &review,
             "connect_approval",
             &json!({
@@ -218,14 +224,18 @@ async fn publish(
     if !allowed.is_empty() {
         result["connect_allowed"] = json!(allowed);
     }
-    Ok(Json(result))
+    Ok(result)
 }
 async fn list(
     State(app): State<App>,
     Signed(p): Signed,
 ) -> AccessResult<Json<Vec<store::ReviewSummary>>> {
+    list_reviews(&app, &p).await.map(Json)
+}
+
+async fn list_reviews(app: &App, p: &Principal) -> AccessResult<Vec<store::ReviewSummary>> {
     let mut tx = app.store.pool().begin().await?;
-    Ok(Json(db::list(&mut tx, &p).await?))
+    db::list(&mut tx, p).await
 }
 async fn notifications(
     State(app): State<App>,
@@ -250,20 +260,7 @@ async fn snapshot(
     Path(id): Path<String>,
     Query(query): Query<SnapshotQuery>,
 ) -> AccessResult<Response> {
-    let (mut tx, c) = if query.defer_preview {
-        guarded_read(&app, &p, &id, Action::View).await?
-    } else {
-        guarded(&app, &p, &id, Action::View).await?
-    };
-    let result = db::snapshot(
-        &mut tx,
-        &p,
-        &id,
-        &c,
-        &app.preview_origin,
-        query.defer_preview,
-    )
-    .await?;
+    let (mut tx, result) = review_state(&app, &p, &id, query.defer_preview).await?;
     let mut response = Json(result).into_response();
     if !query.defer_preview {
         use crate::store::submissions::Caller;
@@ -280,6 +277,22 @@ async fn snapshot(
     tx.commit().await?;
     Ok(response)
 }
+
+async fn review_state(
+    app: &App,
+    p: &Principal,
+    id: &str,
+    defer_preview: bool,
+) -> AccessResult<(Tx, Value)> {
+    let (mut tx, c) = if defer_preview {
+        guarded_read(app, p, id, Action::View).await?
+    } else {
+        guarded(app, p, id, Action::View).await?
+    };
+    let result = db::snapshot(&mut tx, p, id, &c, &app.preview_origin, defer_preview).await?;
+    Ok((tx, result))
+}
+
 async fn thumbnail(
     State(app): State<App>,
     Signed(p): Signed,
@@ -363,10 +376,7 @@ async fn export(
     Path(id): Path<String>,
     Query(input): Query<Export>,
 ) -> AccessResult<Response> {
-    let (mut tx, _) = guarded_read(&app, &p, &id, Action::View).await?;
-    let (title, html, digest, size) = db::export(&mut tx, &id, input.revision.as_deref()).await?;
-    tx.commit().await?;
-    let html = store::decode_html(app.store.artifacts().resolve(&digest, html, size).await?)?;
+    let (title, html, _) = export_revision(&app, &p, &id, input.revision.as_deref()).await?;
     let filename = super::hosted::sanitize_filename(&title);
     Ok((
         [
@@ -380,6 +390,20 @@ async fn export(
     )
         .into_response())
 }
+
+async fn export_revision(
+    app: &App,
+    p: &Principal,
+    id: &str,
+    revision: Option<&str>,
+) -> AccessResult<(String, String, String)> {
+    let (mut tx, _) = guarded_read(app, p, id, Action::View).await?;
+    let (title, html, digest, size) = db::export(&mut tx, id, revision).await?;
+    tx.commit().await?;
+    let html = store::decode_html(app.store.artifacts().resolve(&digest, html, size).await?)?;
+    Ok((title, html, digest))
+}
+
 async fn create_thread(
     State(app): State<App>,
     Signed(p): Signed,
@@ -397,10 +421,19 @@ async fn agent_comment(
     Path(id): Path<String>,
     Json(input): Json<AgentComment>,
 ) -> AccessResult<Json<store::Thread>> {
-    let (mut tx, _) = guarded(&app, &p, &id, Action::Comment).await?;
-    let t = db::agent_comment(&mut tx, &p, &id, &input.attempt, input.anchor, &input.body).await?;
+    post_comment(&app, &p, &id, input).await.map(Json)
+}
+
+async fn post_comment(
+    app: &App,
+    p: &Principal,
+    id: &str,
+    input: AgentComment,
+) -> AccessResult<store::Thread> {
+    let (mut tx, _) = guarded(app, p, id, Action::Comment).await?;
+    let t = db::agent_comment(&mut tx, p, id, &input.attempt, input.anchor, &input.body).await?;
     tx.commit().await?;
-    Ok(Json(t))
+    Ok(t)
 }
 async fn attach(
     State(app): State<App>,
@@ -419,7 +452,9 @@ async fn reply(
     Path((id, thread)): Path<(String, String)>,
     Json(input): Json<ReplyAttempt>,
 ) -> AccessResult<Json<store::Reply>> {
-    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body, false).await
+    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body, false)
+        .await
+        .map(Json)
 }
 async fn agent_reply(
     State(app): State<App>,
@@ -430,7 +465,9 @@ async fn agent_reply(
     if input.acknowledge {
         return Err(StoreError::Invalid);
     }
-    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body, true).await
+    save_reply(&app, &p, &id, &thread, &input.attempt, &input.body, true)
+        .await
+        .map(Json)
 }
 async fn save_reply(
     app: &App,
@@ -440,12 +477,12 @@ async fn save_reply(
     attempt: &str,
     body: &str,
     agent_write: bool,
-) -> AccessResult<Json<store::Reply>> {
+) -> AccessResult<store::Reply> {
     let (mut tx, _) = guarded(app, p, id, Action::Comment).await?;
     let actor = db::actor(&mut tx, p, agent_write).await?;
     let (r, _) = Store::reply_in(&mut tx, id, thread, attempt, body, actor, false).await?;
     tx.commit().await?;
-    Ok(Json(r))
+    Ok(r)
 }
 async fn delete_thread_content(
     State(app): State<App>,
@@ -856,8 +893,12 @@ async fn revoke_automation(
     done(tx).await
 }
 async fn organizations(State(app): State<App>, Signed(p): Signed) -> AccessResult<Json<Value>> {
-    let mut tx = human(&app, &p).await?;
-    Ok(Json(db::organizations(&mut tx, &p).await?))
+    list_organizations(&app, &p).await.map(Json)
+}
+
+async fn list_organizations(app: &App, p: &Principal) -> AccessResult<Value> {
+    let mut tx = human(app, p).await?;
+    db::organizations(&mut tx, p).await
 }
 #[derive(Deserialize)]
 struct Organization {
