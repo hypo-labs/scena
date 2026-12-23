@@ -185,6 +185,7 @@ pub struct ReviewSummary {
     pub organization: Option<CatalogOrganization>,
 }
 
+// TEXT affinity lets SQLite index the grouped placements for the join to registrations.
 macro_rules! review_summary_query {
     ($($organization_columns:literal, $board_filter:literal, $access_filter:literal)?) => {
         concat!(
@@ -200,7 +201,7 @@ macro_rules! review_summary_query {
             $($organization_columns,)?
             " FROM registrations r
               LEFT JOIN (
-                  SELECT json_extract(object,'$.review') AS placed_review, MIN(board_id) AS canvas_id
+                  SELECT CAST(json_extract(object,'$.review') AS TEXT) AS placed_review, MIN(board_id) AS canvas_id
                   FROM board_objects WHERE json_extract(object,'$.kind')='artifact' ",
             $($board_filter,)?
             "     GROUP BY placed_review HAVING COUNT(DISTINCT board_id)=1
