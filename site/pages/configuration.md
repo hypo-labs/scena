@@ -77,6 +77,18 @@ The file and both objects are optional. With an empty object (`{}`), Scena uses
 the notification defaults and has no saved destination. A local or Tailscale
 choice needs only the `destination` field. Use valid JSON with unique, double-quoted keys.
 
+### Moving from a development build
+
+Scena v0.16.1 and earlier releases have no global settings to convert. If you
+tried a development build with `config.toml`, Scena leaves that file in place
+and does not import it. If `SCENA_CONFIG` points to the TOML file, unset it
+or point it to a separate JSON file first.
+
+Run `scena default set` with your preferred destination and check it with
+`scena default show --json`. To keep your notification preferences, copy
+the boolean values from `[notifications]` into the `notifications` object
+shown above. Keep the existing `default` object when editing the file.
+
 ## Local reviews
 
 | Variable | Effect |

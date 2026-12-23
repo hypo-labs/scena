@@ -904,7 +904,7 @@ pub(super) async fn select_organization(
         Some(_) => Err(StoreError::Forbidden),
         None if memberships.len() == 1 => Ok(memberships.into_iter().next().unwrap()),
         None if memberships.is_empty() => Err(StoreError::Forbidden),
-        None => Err(StoreError::Invalid),
+        None => Err(StoreError::OrganizationRequired),
     }
 }
 

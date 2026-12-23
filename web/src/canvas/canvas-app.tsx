@@ -358,6 +358,10 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
 
   function inspectComment(objectId: string) {
     setPicker(false)
+    if (reviewSnapshots[objectId]?.transfer_read_only) {
+      sync.setNotice('This artifact review is read-only during or after transfer.')
+      return
+    }
     if (local && !(reviewSnapshots[objectId]?.local_write ?? localAuthor)) {
       sync.setNotice(authorNotice)
       return
@@ -1747,7 +1751,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         <CanvasTour key={openReview?.artifact} tour={tour} canComment={canComment} canSend={localAuthor}
           hasArtifact={artifacts.some(item => {
             const snapshot = reviewSnapshots[item.id]
-            return snapshot && (!session || snapshot.capabilities?.comment) && (!local || (snapshot.local_write ?? localAuthor))
+            return snapshot && !snapshot.transfer_read_only && (!session || snapshot.capabilities?.comment) && (!local || (snapshot.local_write ?? localAuthor))
           })}
           picking={!!areaPicker} composing={!!threadTarget} thread={!!openThread} review={!!openReview} small={smallHeader} />}
       {board && !capture && <CanvasDock dock={dock} tool={activeTool} controls={controls} remembered={remembered} zoom={view.zoom} inboxButton={inboxButton} onReady={onDockReady} />}

@@ -64,7 +64,8 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                                 onTour, onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const inspecting = bridge.mode !== 'browse'
   const labelClass = embedded ? 'review-embedded-label' : connections ? 'hidden min-[650px]:inline' : selectionAction ? 'hidden min-[550px]:inline' :
-    hosted ? 'hidden min-[450px]:inline' : 'hidden min-[360px]:inline'
+    hosted ? (inspecting || hasDraft ? 'hidden min-[510px]:inline' : 'hidden min-[450px]:inline') :
+      inspecting || hasDraft ? 'hidden min-[460px]:inline' : 'hidden min-[360px]:inline'
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
   return <footer aria-label="Review controls" data-ui data-review-occluder data-reveal-boundary
     data-selection-placement={selectionAction ? 'dock' : undefined}

@@ -39,16 +39,17 @@ export type TourStep = {
 type TourState = ReturnType<typeof useTour>
 
 // Measure actual controls. A canvas may have several artifact labels, including offscreen ones.
-function findControl(selector: string | undefined) {
+function findControl(selector: string | undefined, scrollable = false) {
   if (!selector) return
   return Array.from(document.querySelectorAll<HTMLElement>(selector)).find(node => {
     const box = node.getBoundingClientRect()
-    return box.width && box.height && box.right > 0 && box.bottom > 0 && box.left < innerWidth &&
-      box.top < innerHeight && getComputedStyle(node).visibility === 'visible'
+    return box.width && box.height && getComputedStyle(node).visibility === 'visible' &&
+      (box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight ||
+        scrollable && node.closest('dialog[open]'))
   })
 }
 
-function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | undefined, lower: boolean) {
+function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | undefined, movable: boolean, moved: boolean) {
   const viewport = window.visualViewport
   const left = (viewport?.offsetLeft ?? 0) + 10
   const top = (viewport?.offsetTop ?? 0) + 10
@@ -58,19 +59,42 @@ function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | und
   const gap = 16
   tip.style.width = Math.min(310, right - left) + 'px'
   const width = tip.offsetWidth
-  let x = (left + right - width) / 2
-  let y = lower ? bottom - tip.scrollHeight - 94 : top
-  // An embedded preview has its own dock above the bottom of the canvas.
-  if (lower) {
+  const center = (left + right - width) / 2
+  let x = center
+  let y = top
+  let available = bottom - top
+  if (movable) {
+    const height = Math.min(available, tip.scrollHeight + tip.offsetHeight - tip.clientHeight)
+    let lowerBottom = bottom - 94
+    y = lowerBottom - tip.scrollHeight
+    // An embedded preview has its own dock above the bottom of the canvas.
     const dock = findControl('.review-embedded [data-tour="pick"][aria-pressed="true"]')
       ?.closest('.review-toolbar')?.getBoundingClientRect()
     if (dock && dock.bottom > y && dock.top < y + tip.scrollHeight + gap) {
       if (right - dock.right >= width + gap) x = right - width
       else if (dock.left - left >= width + gap) x = left
-      else y = dock.top - gap - tip.scrollHeight
+      else {
+        lowerBottom = dock.top - gap
+        y = lowerBottom - tip.scrollHeight
+      }
+    }
+    // Moving the tip must uncover its previous position, even in landscape.
+    const overlaps = Math.max(top, y) < top + height + gap && Math.abs(x - center) < width + gap
+    if (overlaps && right - left >= 2 * width + gap) {
+      const lowerRight = x >= center
+      x = moved === lowerRight ? left : right - width
+      if (moved) y = top
+    } else if (overlaps) {
+      // On a short, narrow viewport, split the vertical space and scroll the card.
+      const minHeight = Math.min(height, 64)
+      const end = lowerBottom - top >= 2 * minHeight + gap ? lowerBottom : bottom
+      available = Math.floor((end - top - gap) / 2)
+      y = moved ? top : end - Math.min(height, available)
+    } else if (moved) {
+      x = center
+      y = top
     }
   }
-  let available = bottom - top
   ring.hidden = !box
   if (box) {
     Object.assign(ring.style, { left: box.left - 3 + 'px', top: box.top - 3 + 'px',
@@ -110,12 +134,17 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
   useLayoutEffect(() => {
     const card = tip.current!
     const highlight = ring.current!
+    let revealed = false
     function layout() {
-      const control = findControl(step.target)
-      const root = control?.closest('dialog:modal') ?? document.body
+      const control = findControl(step.target) ?? findControl(step.target, true)
+      const root = control?.closest('dialog:modal') ?? document.querySelector('dialog:modal') ?? document.body
       if (root !== container) { setContainer(root); return }
+      if (!revealed && control?.closest('dialog[open]')) {
+        revealed = true
+        control.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
       anchor.current = control
-      position(card, highlight, control, !!step.movable && !moved)
+      position(card, highlight, findControl(step.target), !!step.movable, moved)
     }
     layout()
     // A manual popover escapes clipping and transforms on the phone drawer.

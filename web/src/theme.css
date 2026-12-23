@@ -211,8 +211,10 @@
   .review-dock[data-expanded="true"] .review-toolbar {
     --toolbar-duration: var(--motion-reveal);
     --toolbar-ease: var(--ease-reveal);
+    max-width: calc(100% - 12px);
     padding: 3px;
   }
+  .review-dock[data-expanded="true"] .review-toolbar-tools > div { flex-wrap: wrap; justify-content: center; }
   .review-dock[data-expanded="true"] .review-toolbar::before { opacity: 1; }
   .review-dock[data-connections][data-expanded] { bottom: max(12px, env(safe-area-inset-bottom)); }
   .review-dock[data-connections] .review-toolbar {
@@ -248,6 +250,7 @@
   .review-toolbar[data-selection-placement="dock"] .review-toolbar-tools[aria-hidden="true"] { display: none; }
   .review-toolbar[data-selection-placement="dock"] .review-toolbar-tools > div { flex-wrap: wrap; }
   .review-toolbar .review-toolbar-toggle {
+    flex-shrink: 0;
     background-color: transparent;
     border-color: transparent;
     border-inline-start-color: var(--margin-border);
