@@ -32,6 +32,9 @@ pub(crate) struct Summary {
     pub(crate) can_delete: bool,
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) created_by_me: Option<bool>,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) organization: Option<CatalogOrganization>,
 }
 
@@ -731,7 +734,9 @@ pub(crate) async fn list(
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
         let rows = sqlx::query(
-            "SELECT b.id,title,version,created_at,updated_at,o.id AS organization_id,o.name AS organization_name
+            "SELECT b.id,title,version,created_at,updated_at,o.id AS organization_id,o.name AS organization_name,
+                    CASE WHEN b.id IN (SELECT resource FROM access_audit WHERE event='board_create' AND actor=$1)
+                         THEN 1 ELSE 0 END AS created_by_me
              FROM boards b LEFT JOIN hosted_organizations o ON o.id=b.org_id
              WHERE EXISTS(SELECT 1 FROM board_account_grants g WHERE g.board_id=b.id AND g.user_id=$1) ORDER BY updated_at DESC, b.id",
         )
@@ -749,6 +754,7 @@ pub(crate) async fn list(
             .map(|row| {
                 let mut summary = Summary::from_row(row)?;
                 summary.can_delete = managed.contains(&summary.id);
+                summary.created_by_me = Some(row.try_get::<i32, _>("created_by_me")? != 0);
                 if let Some(id) = row.try_get("organization_id")? {
                     summary.organization = Some(CatalogOrganization {
                         id,

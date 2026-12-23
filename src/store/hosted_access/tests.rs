@@ -4976,6 +4976,37 @@ async fn catalog_organizations_follow_resource_grants() {
             .unwrap()
             .is_empty()
     );
+    grant(&mut tx, &direct, "outsider", ArtifactRole::Editor, true)
+        .await
+        .unwrap();
+    publish(
+        &f.store,
+        &mut tx,
+        &f.outsider,
+        f.store
+            .prepare_revision(doc("updated"), None, None)
+            .await
+            .unwrap(),
+        Some(&direct),
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(
+        list(&mut tx, &f.owner)
+            .await
+            .unwrap()
+            .iter()
+            .any(|item| item.review == direct && item.created_by_me)
+    );
+    assert!(
+        boards::list(&mut tx, Some(&f.owner))
+            .await
+            .unwrap()
+            .iter()
+            .any(|item| item.id == board.id && item.created_by_me == Some(true))
+    );
     grant(&mut tx, &direct, "outsider", ArtifactRole::Viewer, false)
         .await
         .unwrap();
@@ -5015,12 +5046,14 @@ async fn catalog_organizations_follow_resource_grants() {
     assert!(reviews.iter().any(|item| item.review == direct));
     assert!(reviews.iter().any(|item| item.review == f.id));
     for item in reviews {
+        assert!(!item.created_by_me);
         let org = item.organization.unwrap();
         assert_eq!(org.id, f.migrated_org);
         assert_eq!(org.name, "Imported");
     }
     let canvases = boards::list(&mut tx, Some(&f.outsider)).await.unwrap();
     assert_eq!(canvases.len(), 1);
+    assert_eq!(canvases[0].created_by_me, Some(false));
     assert_eq!(canvases[0].id, board.id);
     assert_ne!(canvases[0].id, hidden.id);
     assert_eq!(
