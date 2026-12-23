@@ -219,6 +219,9 @@ impl Store {
             .execute(&mut *tx)
             .await?;
         super::payload::migrate_sqlite(&mut tx).await?;
+        sqlx::raw_sql(super::transfer::SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1116,6 +1119,14 @@ pub(crate) async fn snapshot(
 ) -> Result<Value> {
     let mut review = snapshot_in(conn, id).await?;
     review.connect = super::connect::grant(conn, &review.artifact, &review.revision).await?;
+    review.history = super::transfer::hosted_revision_ids(conn, id)
+        .await?
+        .into_iter()
+        .map(|revision| HistoricalRevision {
+            preview: format!("{origin}/preview/{}/{revision}", review.artifact),
+            revision,
+        })
+        .collect();
     if p.kind != super::hosted_auth::CredentialKind::Automation {
         thread_deletion::ThreadDeletion::account(&p.user_id, c.comment, c.manage_access)
             .annotate(&mut review);

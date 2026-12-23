@@ -1265,6 +1265,7 @@ mod deletion_tests {
         let (sources, _) = Sources::new(updates.clone());
         let (review, _) = sources.register(&store, source.clone()).await.unwrap();
         let owner = Arc::new(super::super::Service {
+            transfer_lock: Default::default(),
             directory,
             owner: Owner {
                 port: 12345,

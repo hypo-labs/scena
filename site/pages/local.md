@@ -32,7 +32,7 @@ before working with local threads.
 
 ## Invite someone
 
-[Share a temporary link](/docs/sharing/) while the review is running, or [publish the HTML](/docs/publishing/) to an instance you run. Publishing starts a hosted conversation. Local comments stay in your profile.
+[Share a temporary link](/docs/sharing/) while the review is running, or [publish the HTML](/docs/publishing/) to an instance you run. Publishing starts a new hosted conversation. To move an existing conversation and its revisions, [transfer the local review](/docs/publishing/#transfer-a-local-review-with-its-history).
 
 ## Run without a desktop
 

@@ -11,6 +11,7 @@ mod payload;
 pub(crate) mod submissions;
 use payload::PreparedRevision;
 pub(crate) mod thread_deletion;
+pub(crate) mod transfer;
 
 use crate::portable::Document;
 use anyhow::ensure;
@@ -79,6 +80,9 @@ impl From<sqlx::Error> for StoreError {
     fn from(err: sqlx::Error) -> Self {
         match err {
             sqlx::Error::RowNotFound => Self::NotFound,
+            sqlx::Error::Database(ref db) if db.message() == "review transfer is read-only" => {
+                Self::Forbidden
+            }
             err => Self::Storage(err),
         }
     }
@@ -117,6 +121,14 @@ type Result<T> = std::result::Result<T, StoreError>;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Review {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<HistoricalRevision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_published_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transfer_read_only: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transfer_available: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub artifact: String,
@@ -130,6 +142,12 @@ pub struct Review {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect: Option<crate::connect::Grant>,
     pub threads: Vec<SnapshotThread>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct HistoricalRevision {
+    pub revision: String,
+    pub preview: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -770,6 +788,10 @@ impl Store {
             }
         }
         thread_deletion::initialize(&mut tx).await?;
+        sqlx::raw_sql(transfer::SCHEMA).execute(&mut *tx).await?;
+        if !hosted {
+            transfer::initialize_local(&mut tx).await?;
+        }
         tx.commit().await?;
         Ok(())
     }
@@ -805,7 +827,13 @@ impl Store {
     ) -> Result<(String, bool)> {
         let revision = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
         let path = doc.source.as_os_str().as_bytes();
-        let mut tx = self.0.begin().await?;
+        let mut tx = self.access_tx().await?;
+        let frozen: Option<String> = sqlx::query_scalar("SELECT r.review FROM registrations r JOIN local_review_transfers t USING(review) WHERE r.path=$1 AND ($2 IS NULL OR r.review=$2)")
+            .bind(path).bind(expected).fetch_optional(&mut *tx).await?;
+        if let Some(review) = frozen {
+            tx.commit().await?;
+            return Ok((review, false));
+        }
         let title = crate::portable::extract_title(&doc.html);
         let changed = if let Some(review) = expected {
             sqlx::query("UPDATE registrations SET revision=$1,source_status='available',title=CASE WHEN manual_title=1 THEN title ELSE $2 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE review=$3 AND path=$4 AND (revision!=$1 OR source_status!='available')")
@@ -860,7 +888,7 @@ impl Store {
     }
 
     pub async fn status(&self, review: &str, status: &str) -> Result<bool> {
-        let changed = sqlx::query("UPDATE registrations SET source_status=$1,version=version+1 WHERE review=$2 AND source_status!=$3")
+        let changed = sqlx::query("UPDATE registrations SET source_status=$1,version=version+1 WHERE review=$2 AND source_status!=$3 AND NOT EXISTS(SELECT 1 FROM local_review_transfers WHERE review=$2)")
             .bind(status).bind(review).bind(status).execute(&self.0).await?;
         Ok(changed.rows_affected() != 0)
     }
@@ -981,6 +1009,7 @@ impl Store {
             .bind(&revision)
             .execute(&mut *tx)
             .await?;
+        transfer::append_revision(tx, &review, &revision).await?;
         Ok((review, revision, version, resolved_title, changed))
     }
 
@@ -1494,7 +1523,7 @@ async fn snapshot_in(conn: &mut AnyConnection, id: &str) -> Result<Review> {
         "SELECT thread,id,body,created_at,actor,deleted FROM replies WHERE review=$1 ORDER BY thread,sequence",
     )
     .bind(id)
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
     let mut replies = HashMap::<String, Vec<Reply>>::new();
     for row in &reply_rows {
@@ -1514,7 +1543,18 @@ async fn snapshot_in(conn: &mut AnyConnection, id: &str) -> Result<Review> {
             })
         })
         .collect::<Result<_>>()?;
+    let transfer_read_only = sqlx::query_scalar::<_, crate::store::backend::Flag>(
+        "SELECT EXISTS(SELECT 1 FROM local_review_transfers WHERE review=$1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?
+    .0;
     Ok(Review {
+        history: Vec::new(),
+        latest_published_revision: None,
+        transfer_read_only,
+        transfer_available: false,
         title: row.try_get("title")?,
         preview: format!("/preview/{artifact}/{revision}"),
         connect: None,

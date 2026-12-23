@@ -33,6 +33,7 @@ type ReviewToolbarProps = {
   role?: Role
   canManageAccess: boolean
   onAccess: () => void
+  transfer?: { readOnly: boolean, open: () => void }
   onExpand: () => void
   onThreads: () => void
   onIdentity: () => void
@@ -56,7 +57,7 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
   }
 }
 
-export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton,
+export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton, transfer,
                                 threadsButton, optionsButton, connections, drawer, composing, openCount, canWrite, canSubmit, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
                                 onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
@@ -97,6 +98,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                   <strong>{account.session.user.name || account.session.user.email}</strong>
                   {role && <span>{roleLabels[role]}</span>}
                 </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : 'Read-only access'}</div>}
+                {transfer && <Menu.Item className={menuItem} onClick={transfer.open}>{transfer.readOnly ? 'Transfer status' : 'Transfer review'}</Menu.Item>}
                 {canManageAccess && <Menu.Item className={menuItem} onClick={onAccess}>Manage access</Menu.Item>}
                 <ThemeOptions />
                 <Menu.Separator className="my-1 h-px bg-border" />

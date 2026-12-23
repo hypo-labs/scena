@@ -10,6 +10,7 @@ pub(crate) mod hosted_auth;
 mod hosted_publication;
 mod rate_limit;
 mod submissions;
+mod transfer;
 
 pub use hosted::serve_hosted;
 
@@ -75,6 +76,7 @@ struct Observation {
 
 struct Service {
     directory: PathBuf,
+    transfer_lock: Mutex<()>,
     owner: Owner,
     store: Store,
     sources: Sources,
@@ -672,6 +674,38 @@ async fn review(
             {
                 return error.into_response();
             }
+            if shared.is_none() && query.board.is_none() && peer.is_none() {
+                review.transfer_available =
+                    can_write(&app, &id, &headers) && app.store.transfer_source(&id).await.is_ok();
+                let transfer = match app.store.transfer_state(&id).await {
+                    Ok(transfer) => transfer,
+                    Err(error) => return error.into_response(),
+                };
+                let mut ids = match app.store.local_revision_ids(&id).await {
+                    Ok(ids) => ids,
+                    Err(error) => return error.into_response(),
+                };
+                if let Some(transfer) = transfer {
+                    if review.transfer_available {
+                        review.latest_published_revision = transfer.published_revision;
+                    } else {
+                        ids.truncate(transfer.revision_count as usize);
+                    }
+                }
+                review.history = ids
+                    .into_iter()
+                    .map(|revision| {
+                        let proof = app.owner.preview_proof(&review.artifact, &revision);
+                        crate::store::HistoricalRevision {
+                            preview: format!(
+                                "/preview/{}/{revision}?reload={proof}",
+                                review.artifact
+                            ),
+                            revision,
+                        }
+                    })
+                    .collect();
+            }
             let access = if let Some(Extension(role)) = shared {
                 board_reviews::shared_deletion(role, &headers, &id)
             } else {
@@ -699,9 +733,12 @@ async fn review(
                     ThreadDeletion::default()
                 }
             };
-            access.annotate(&mut review);
+            if !review.transfer_read_only {
+                access.annotate(&mut review);
+            }
+            let transfer_read_only = review.transfer_read_only;
             let mut response = Json(review).into_response();
-            if shared.is_none() && query.board.is_none() {
+            if shared.is_none() && query.board.is_none() && !transfer_read_only {
                 use crate::store::submissions::{Caller, GrantKind};
                 let caller = if peer.is_some() {
                     submissions::token(&headers).map(|token| Caller::Token(GrantKind::Peer, token))
@@ -1294,6 +1331,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         )
         .await;
     let app = Arc::new(Service {
+        transfer_lock: Mutex::new(()),
         owner,
         store,
         sources,
@@ -1319,6 +1357,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             "/boards/{id}",
             get(async || hosted::shell_html("local", "")),
         )
+        .route("/api/reviews/{id}/transfer", post(transfer::local))
         .route("/api/home", post(home::validate))
         .route("/api/home/{kind}/{id}", post(home::access))
         .route(

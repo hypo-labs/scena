@@ -19,6 +19,7 @@ import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { Icon, ReviewButton } from '../ui/review-controls'
 import { usePageTitle } from '../use-page-title'
 import { ReviewToolbar, statusText } from './review-toolbar'
+import { TransferPanel } from './transfer-panel'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
 import { ConnectionsDialog, useConnections } from './connections'
 import { DisplayNameDialog, useReviewIdentity } from './review-identity'
@@ -90,14 +91,31 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   state: ReturnType<typeof useReview>, account?: HostedAccount, onObserve: RefObject<((data: unknown) => void) | null>,
   embedded?: EmbeddedReview,
 }) {
-  const { review, connection, refresh, reportUnavailable, write, writeSubmission } = state
+  const { review: currentReview, connection, refresh, reportUnavailable, write, writeSubmission } = state
+  const [historyRevision, setHistoryRevision] = useState<string>()
+  const [transferOpen, setTransferOpen] = useState(false)
+  const selectedRevision = historyRevision ?? currentReview?.latest_published_revision
+  const historical = !embedded && selectedRevision !== currentReview?.revision
+    ? currentReview?.history?.find(entry => entry.revision === selectedRevision)
+    : undefined
+  const review = useMemo(() => historical && currentReview ? {
+    ...currentReview, revision: historical.revision, preview: historical.preview, connect: undefined,
+    threads: currentReview.threads.filter(thread => thread.original_revision === historical.revision || thread.current_revision === historical.revision)
+      .map(thread => ({
+        ...thread, can_delete: false, can_delete_thread: false,
+        ...(thread.original_revision === historical.revision ? {
+          current_revision: thread.original_revision, current_target: thread.original_target,
+        } : {}),
+      })),
+  } : currentReview, [currentReview, historical])
+  const reviewReadOnly = Boolean(historical || review?.transfer_read_only)
   const session = account?.session ?? embedded?.session
   const enabled = !embedded || embedded.active || embedded.panelOpen
-  const canWrite = embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite && review?.local_write !== false
+  const canWrite = !reviewReadOnly && (embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite && review?.local_write !== false)
   const canEditIdentity = !session && !guest && (localReview || hosted || canWrite || !!embedded && !readOnly) && !embedded?.shared
   const identity = useReviewIdentity(!embedded && canEditIdentity)
   const name = session ? undefined : identity.name
-  const canManageThreads = embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && (localReview || hosted || canWrite)
+  const canManageThreads = !reviewReadOnly && (embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && (localReview || hosted || canWrite))
   const canManageAccess = !embedded && review?.capabilities?.manage_access === true
   // Browser Back may already have changed the URL while this canvas is saving.
   const scope = embedded ? '/boards/' + embedded.boardId + '/' + embedded.id : location.pathname
@@ -192,7 +210,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   else if (!authenticated && !guest) {
     connectionReader = hosted ? 'trusted-network-browser' : legacyLocalRetry && review?.submissionScope ? 'local-owner' : readOnly ? 'tailnet-reader' : 'local-reader'
   }
-  const connections = useConnections(embedded ? undefined : review, connectionReader, setNotice)
+  const connections = useConnections(embedded || reviewReadOnly ? undefined : review, connectionReader, setNotice)
   const { grant: connect, online } = connections
   const previousConnections = useRef({ scope: connections.scope, open: connections.open })
   useLayoutEffect(() => {
@@ -201,7 +219,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     }
     previousConnections.current = { scope: connections.scope, open: connections.open }
   }, [connections.scope, connections.open])
-  const submissionScope = !embedded && review?.submissionSession === account?.session.csrf_token
+  const submissionScope = !reviewReadOnly && !embedded && review?.submissionSession === account?.session.csrf_token
     ? review?.submissionScope : undefined
   const submission = useFormSubmission(review, submissionScope, !connection && !state.access &&
     !connections.open && !(canEditIdentity && identity.editing && view.page === 'closed'), writeSubmission)
@@ -273,7 +291,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const controlsOpen = showToolbar && expanded && (view.page !== 'list' || !!review)
   const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
-  const accessNotice = !embedded && !account && !guest && review && !canWrite && !review.submissionScope
+  const publishedCopy = historical && historical.revision === currentReview?.latest_published_revision
+  const accessNotice = reviewReadOnly ? (publishedCopy ? 'Published local copy · Read-only' : historical ? 'Original snapshot · Read-only' : 'Review transfer · Read-only') : !embedded && !account && !guest && review && !canWrite && !review.submissionScope
     ? localReview ? `Read-only comments. You can resolve existing threads. To post, run scena open --review ${review.review} and open the private launcher.`
       : 'Read-only access. Ask the owner for a private comment link.' : undefined
   const recoverPreview = !connection && review?.source_status === 'available' &&
@@ -808,6 +827,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         readonly: !canWrite }}
       role={review?.role}
       canManageAccess={canManageAccess}
+      transfer={!embedded && currentReview?.transfer_available ? {
+        readOnly: !!review?.transfer_read_only,
+        open: () => { closeDrawer(); identity.setEditing(false); setTransferOpen(true) },
+      } : undefined}
       onAccess={() => {
         if (view.page !== 'closed' || inspecting) closeDrawer()
         setManagingAccess(true)
@@ -839,10 +862,22 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       }} />
   </div>
   return <div ref={shell} className={'review-shell' + (embedded ? ' review-embedded' : '')}>
-    <Stage ref={element => { stage.current = element }} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onKeyDown}>
+    <Stage ref={element => { stage.current = element }} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onKeyDown}
+      style={transferOpen ? phone ? { gridTemplateRows: 'auto minmax(0,1fr)' } : { gridTemplateColumns: 'minmax(0,1fr) minmax(340px,400px)' } : undefined}>
       {connect && toolbar}
       <section aria-label="Artifact canvas"
-        className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field">
+        className="review-canvas flex min-h-0 min-w-0 flex-col overflow-hidden bg-field"
+        style={transferOpen && phone ? { gridArea: '2 / 1' } : undefined}>
+        {!embedded && (currentReview?.history?.length ?? 0) > 1 && <div data-ui className="flex shrink-0 flex-wrap items-center gap-2 border-0 border-b border-solid border-border bg-panel px-3 py-2 text-xs text-muted">
+          <select aria-label="Preview revision" className="review-field min-h-9 rounded-control px-2 text-sm text-ink"
+            value={historical?.revision ?? currentReview?.revision} onChange={event => {
+              closeDrawer()
+              setHistoryRevision(event.target.value)
+            }}>
+            {currentReview?.history?.map((entry, index) => <option key={entry.revision} value={entry.revision}>Revision {index + 1}{entry.revision === currentReview.latest_published_revision ? ' · Published copy' : entry.revision === currentReview.revision ? currentReview.transfer_read_only ? ' · Transferred' : ' · Current' : ''}</option>)}
+          </select>
+          <span>{publishedCopy ? 'Published from this computer' : historical ? 'Original snapshot' : currentReview?.transfer_read_only ? 'Transferred snapshot' : 'Current revision'}</span>
+        </div>}
         <div ref={previewRegion} className="relative min-h-0 flex-1">
           <ArtifactPreview src={previewSrc} title={embedded?.title} inactive={!!embedded && !embedded.active && !inspecting}
             bridge={preview} threads={numbered} activeThread={selected} attachmentOutline={preview.attachmentOutline}
@@ -852,7 +887,9 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             onOpenThread={openThread} onPinLost={() => focusToolbar(true)} />
         </div>
       </section>
-      {enabled && <div data-ui data-review-occluder={status !== 'Ready' || !!accessNotice || undefined}
+      {transferOpen && currentReview?.transfer_available &&
+        <TransferPanel phone={phone} onClose={() => setTransferOpen(false)} onChanged={() => refresh()} />}
+      {enabled && !transferOpen && <div data-ui data-review-occluder={status !== 'Ready' || !!accessNotice || undefined}
         className={status === 'Ready' && !accessNotice ? 'sr-only' :
           'absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-x-2 rounded-surface border border-solid border-border bg-panel px-3 text-xs text-muted shadow-lift [overflow-wrap:anywhere]'}>
         <span role="status" className="py-2">{status}</span>

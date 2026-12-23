@@ -10,7 +10,7 @@ Your editor or agent saves the file. Scena watches for changes, refreshes the pr
 
 ## Published reviews
 
-[Publishing](/docs/publishing/) sends a copy to the server. Publish again with the same review ID to keep the URL and conversation. Local threads stay on your machine.
+[Publishing](/docs/publishing/) sends a copy to the server. Publish again with the same review ID to keep the URL and conversation. Local threads stay on your machine unless you [transfer the review](/docs/publishing/#transfer-a-local-review-with-its-history).
 
 <!-- hosted -->
 
