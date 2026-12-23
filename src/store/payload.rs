@@ -185,8 +185,8 @@ impl crate::hosted_storage::HostedStorage {
                 .fetch_one(&mut *tx)
                 .await?;
             ensure!(
-                matches!(version, 2..=8),
-                "expected PostgreSQL schema version 2 through 8"
+                matches!(version, 2..=9),
+                "expected PostgreSQL schema version 2 through 9"
             );
         }
         let pinned: Option<String> = sqlx::query_scalar(
@@ -200,11 +200,30 @@ impl crate::hosted_storage::HostedStorage {
             pinned.as_ref().is_none_or(|original| original == &location) || adopt,
             "storage location changed. Use --adopt-location to verify and adopt a restored copy"
         );
-        let mut rows = sqlx::query_as::<_, (String, i64)>(
-            "SELECT digest, external_size FROM revisions WHERE external_size IS NOT NULL
+        let transfer_schema = match self {
+            Self::Postgres(_) => {
+                "SELECT to_regclass('public.incoming_transfer_revisions') IS NOT NULL"
+            }
+            Self::Sqlite(_) => {
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='incoming_transfer_revisions')"
+            }
+        };
+        let staged = sqlx::query_scalar::<_, super::backend::Flag>(transfer_schema)
+            .fetch_one(&mut *tx)
+            .await?
+            .0;
+        const REVISIONS: &str = "SELECT digest, external_size FROM revisions WHERE external_size IS NOT NULL
              UNION SELECT digest, external_size FROM board_images WHERE external_size IS NOT NULL
-             UNION SELECT external_digest, external_size FROM board_context WHERE external_size IS NOT NULL"
-        ).fetch(&mut *tx);
+             UNION SELECT external_digest, external_size FROM board_context WHERE external_size IS NOT NULL";
+        let query = if staged {
+            format!(
+                "{REVISIONS} UNION SELECT digest, external_size FROM incoming_transfer_revisions WHERE external_size IS NOT NULL"
+            )
+        } else {
+            REVISIONS.to_owned()
+        };
+        let mut rows =
+            sqlx::query_as::<_, (String, i64)>(sqlx::AssertSqlSafe(query)).fetch(&mut *tx);
         let mut count = 0;
         while let Some((digest, size)) = rows.try_next().await? {
             ensure!(pinned.is_some(), "missing location for external artifacts");

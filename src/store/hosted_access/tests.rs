@@ -229,6 +229,277 @@ async fn org_selection_separate_management_recovery_and_atomic_multi_grants() {
 }
 
 #[tokio::test]
+async fn transfer_receipts_are_private_scoped_and_atomic() {
+    use crate::store::transfer::{Incoming, Operation, Receipt};
+    let f = Fixture::new().await;
+    let local_dir = tempfile::tempdir().unwrap();
+    let local = Store::open_directory(&local_dir.path().join("profile"))
+        .await
+        .unwrap();
+    let source = local_dir.path().join("proposal.html");
+    let make =
+        |html: &str| portable::validate_html(html.as_bytes().to_vec(), source.clone()).unwrap();
+    let (local_id, _) = local.register(make("<p>Original</p>")).await.unwrap();
+    let thread = local
+        .comment(
+            &local_id,
+            &Uuid::new_v4().to_string(),
+            "proposal".into(),
+            "Original comment",
+        )
+        .await
+        .unwrap();
+    local
+        .refresh_source(make("<p>Second revision</p>"), &local_id)
+        .await
+        .unwrap();
+    local
+        .reply(
+            &local_id,
+            &thread.thread,
+            &Uuid::new_v4().to_string(),
+            "Follow-up",
+            Actor::agent(),
+            false,
+        )
+        .await
+        .unwrap();
+    // Force multiple manifest chunks with non-ASCII text near a boundary.
+    for _ in 0..35 {
+        local
+            .reply(
+                &local_id,
+                &thread.thread,
+                &Uuid::new_v4().to_string(),
+                &"🦀".repeat(8192),
+                Actor::agent(),
+                false,
+            )
+            .await
+            .unwrap();
+    }
+    local
+        .begin_transfer(
+            &local_id,
+            "https://example.org",
+            Some(&f.migrated_org),
+            &f.owner.user_id,
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(
+        local
+            .comment(
+                &local_id,
+                &Uuid::new_v4().to_string(),
+                "proposal".into(),
+                "Too late"
+            )
+            .await
+            .is_err()
+    );
+    let frozen = local.transfer_state(&local_id).await.unwrap().unwrap();
+    let mut manifest = Vec::new();
+    let commit = loop {
+        let operation = local
+            .manifest_operation(&frozen.id, manifest.len() as i64)
+            .await
+            .unwrap();
+        if matches!(operation, Operation::Commit { .. }) {
+            break operation;
+        }
+        manifest.push(operation);
+    };
+    assert!(manifest.len() > 1);
+    let transfer = Uuid::new_v4();
+    let wrap = |operation| Incoming {
+        organization: Some(f.migrated_org.clone()),
+        publisher: f.owner.user_id.clone(),
+        operation,
+    };
+    let (artifact, _) = local.preview_revision(&local_id).await.unwrap();
+    let digests = local.local_revision_ids(&local_id).await.unwrap();
+    for digest in &digests {
+        let (html, _) = local.preview(&artifact, digest).await.unwrap();
+        assert!(matches!(
+            f.store
+                .receive_transfer(
+                    transfer,
+                    Some(&f.owner),
+                    wrap(Operation::Stage {
+                        html: html.clone(),
+                        digest: digest.clone()
+                    })
+                )
+                .await
+                .unwrap(),
+            Receipt::Pending
+        ));
+        // Replaying the upload cannot create another staged revision.
+        assert!(matches!(
+            f.store
+                .receive_transfer(
+                    transfer,
+                    Some(&f.owner),
+                    wrap(Operation::Stage {
+                        html,
+                        digest: digest.clone()
+                    })
+                )
+                .await
+                .unwrap(),
+            Receipt::Pending
+        ));
+    }
+    assert!(
+        f.store
+            .receive_transfer(transfer, Some(&f.member), wrap(Operation::Cancel))
+            .await
+            .is_err()
+    );
+    for chunk in manifest {
+        for _ in 0..2 {
+            assert!(matches!(
+                f.store
+                    .receive_transfer(transfer, Some(&f.owner), wrap(chunk.clone()))
+                    .await
+                    .unwrap(),
+                Receipt::Pending
+            ));
+        }
+    }
+    let (first, second) = tokio::join!(
+        f.store
+            .receive_transfer(transfer, Some(&f.owner), wrap(commit.clone())),
+        f.store
+            .receive_transfer(transfer, Some(&f.owner), wrap(commit.clone())),
+    );
+    let Receipt::Committed { review } = first.unwrap() else {
+        panic!("expected receipt");
+    };
+    assert!(
+        matches!(second.unwrap(), Receipt::Committed { review: recovered } if recovered == review)
+    );
+    assert!(
+        matches!(f.store.receive_transfer(transfer, Some(&f.owner), wrap(Operation::Cancel)).await.unwrap(), Receipt::Committed { review: recovered } if recovered == review)
+    );
+    let review = review.to_string();
+    let hosted = f.store.snapshot(&review).await.unwrap();
+    assert_eq!(hosted.threads[0].thread.thread, thread.thread);
+    assert_eq!(hosted.threads[0].thread.original_revision, digests[0]);
+    assert_eq!(hosted.threads[0].replies[0].body, "Follow-up");
+    assert_eq!(hosted.threads[0].replies.len(), 36);
+    assert_eq!(hosted.threads[0].replies[35].body, "🦀".repeat(8192));
+    assert_eq!(
+        f.store
+            .preview(&hosted.artifact, &digests[0])
+            .await
+            .unwrap()
+            .0,
+        "<p>Original</p>"
+    );
+    let mut tx = f.store.access_tx().await.unwrap();
+    assert!(
+        authorize(&mut tx, &f.owner, &review, Action::Manage)
+            .await
+            .is_ok()
+    );
+    assert!(
+        authorize(&mut tx, &f.member, &review, Action::View)
+            .await
+            .is_err()
+    );
+    assert!(
+        authorize(&mut tx, &f.outsider, &review, Action::View)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        crate::store::transfer::hosted_revision_ids(&mut tx, &review)
+            .await
+            .unwrap(),
+        digests
+    );
+    tx.commit().await.unwrap();
+    let prepared = f
+        .store
+        .prepare_revision(doc("Third"), Some(&review), None)
+        .await
+        .unwrap();
+    let mut tx = f.store.access_tx().await.unwrap();
+    let (_, third, _, _, _) = publish(
+        &f.store,
+        &mut tx,
+        &f.owner,
+        prepared,
+        Some(&review),
+        None,
+        Some(&f.migrated_org),
+    )
+    .await
+    .unwrap();
+    let mut history = digests.clone();
+    history.push(third);
+    assert_eq!(
+        crate::store::transfer::hosted_revision_ids(&mut tx, &review)
+            .await
+            .unwrap(),
+        history
+    );
+    tx.commit().await.unwrap();
+
+    let canceled = Uuid::new_v4();
+    // The publisher can still cancel an interrupted transfer or recover an
+    // accepted receipt after losing permission to create reviews in the org.
+    let (html, _) = local.preview(&artifact, &digests[0]).await.unwrap();
+    let stage = Operation::Stage {
+        html,
+        digest: digests[0].clone(),
+    };
+    assert!(matches!(
+        f.store
+            .receive_transfer(canceled, Some(&f.owner), wrap(stage.clone()))
+            .await
+            .unwrap(),
+        Receipt::Pending
+    ));
+    sqlx::query("DELETE FROM hosted_memberships WHERE user_id=$1 AND org_id=$2")
+        .bind(&f.owner.user_id)
+        .bind(&f.migrated_org)
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    assert!(
+        f.store
+            .receive_transfer(canceled, Some(&f.owner), wrap(stage))
+            .await
+            .is_err()
+    );
+    assert!(matches!(
+        f.store
+            .receive_transfer(transfer, Some(&f.owner), wrap(commit.clone()))
+            .await
+            .unwrap(),
+        Receipt::Committed { .. }
+    ));
+    assert!(matches!(
+        f.store
+            .receive_transfer(canceled, Some(&f.owner), wrap(Operation::Cancel))
+            .await
+            .unwrap(),
+        Receipt::Canceled
+    ));
+    assert!(matches!(
+        f.store
+            .receive_transfer(canceled, Some(&f.owner), wrap(commit))
+            .await
+            .unwrap(),
+        Receipt::Canceled
+    ));
+}
+
+#[tokio::test]
 async fn request_status_reports_direct_access_without_a_request() {
     let f = Fixture::new().await;
     let mut tx = f.store.access_tx().await.unwrap();
@@ -581,7 +852,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 8);
+    assert_eq!(version, 9);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())

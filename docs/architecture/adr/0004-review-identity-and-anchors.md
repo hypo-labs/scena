@@ -13,3 +13,44 @@ Capture and retain the original target evidence with each thread. Authored ancho
 Capture evidence when the reviewer confirms a selection. Some stylesheets and embedded fonts prevent collecting complete anchor evidence. If the bridge can verify the selected text is visible, retain its bounded quote and any verified surrounding text as incomplete evidence. Within the same revision, a unique quote at the containing element can recover its location after rechecking visibility. Across revisions, require verified surrounding text. An ambiguous match keeps the original quote and asks the reviewer to replace the attachment.
 
 A comment from an outdated preview retains its draft and requires selection in the current revision. Replies belong to the existing thread. Writes use stable attempt identities so retries recover the accepted result without duplicating feedback.
+
+## Transfer an existing review
+
+The author can transfer a file-backed local review to a hosted instance. Scena
+keeps the source path in the local profile and creates one hosted review with
+the accepted conversation and all retained HTML revisions. The transfer keeps
+the message order, timestamps, display authors, lifecycle, original targets,
+and current attachments. Local access credentials, invitations, agent delivery
+state, and source paths stay local. Connection approvals must be granted again
+on the destination.
+
+Before sending any data, the local profile records the transfer ID, destination,
+and selected organization in a transaction, along with the exact manifest chunks. Local conversation and revision
+writes pause at that point, including writes from peer links and agents. Saves
+to the source file can continue. The frozen history stays available for reading.
+The transfer record survives restarts.
+
+The destination stages validated immutable revisions and bounded manifest chunks
+under the transfer ID. The final transaction verifies the manifest digest and
+chunk sequence against the staged revisions,
+creates the review, and records its receipt. Retries use the same ID and
+recover the same receipt. Authenticated hosting scopes the transfer to the
+account and organization and grants initial access only to the publisher.
+Trusted-network hosting requires explicit consent to its network-wide access.
+The destination does not receive local filesystem paths or credentials.
+
+Cancel asks the destination to record a cancellation before reopening local
+writes. If the commit has already won, the destination returns its receipt
+and the local profile completes the handoff. If the destination cannot be
+reached, the frozen local history remains available and the author can retry.
+The original publisher can cancel or retrieve a committed receipt after losing
+organization membership. Canceled IDs cannot commit. A committed receipt cannot create a second review,
+even if the hosted review is later deleted.
+
+After the local profile records the receipt, the hosted instance owns the
+review. The local review becomes a read-only record and provides a link to the
+hosted review. Publishing reads the current local source and updates the same
+hosted review using the publisher's current destination credentials. Scena keeps
+a local preview copy of the acknowledged hosted revision without changing the
+frozen conversation or its accepted revision. Subsequent
+local file saves remain drafts until the author publishes them.
