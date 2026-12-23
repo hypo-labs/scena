@@ -1,3 +1,4 @@
+import { Opening } from '../ui/opening'
 import { labelOrganizations, managesOrganization, type LabeledOrganization } from '../access/organizations'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDownWideNarrow, Building2, ChevronDown, FileText, Filter, LayoutGrid, MessageCircle, Monitor, PanelsTopLeft, Plus, Rows3, Search, Server, UsersRound } from 'lucide-react'
@@ -212,6 +213,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const reviews = 'items' in reviewList ? reviewList.items ?? [] : []
   const boards = 'items' in boardList ? boardList.items ?? [] : []
   const loading = reviewList.status === 'loading' || !conversations && boardList.status === 'loading'
+  if (account && loading) return <Opening />
   const complete = reviewList.status === 'ready' && (conversations || boardList.status === 'ready')
   const failed = reviewList.status === 'failed' || boardList.status === 'failed'
   const stale = (reviewList.status === 'failed' && reviews.length > 0) ||

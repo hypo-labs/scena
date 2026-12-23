@@ -4,6 +4,7 @@ import { authenticated } from './access/hosted-api'
 import { createRoot } from 'react-dom/client'
 import { CatalogApp } from './catalog/catalog-app'
 import { ReviewApp } from './review/review-app'
+import { OpeningScreen } from './ui/opening'
 import { ReviewTheme } from './ui/review-theme'
 
 const isReview = location.pathname.startsWith('/reviews/')
@@ -13,7 +14,9 @@ const board = location.pathname.match(/^\/boards\/([a-f0-9-]+)$/)?.[1]
 const capture = board && new URLSearchParams(location.search).get('capture') === '1'
 createRoot(document.getElementById('root')!).render(
   <ReviewTheme>
-    {authenticated && !capture ? <HostedApp review={isReview} board={board} /> :
-      board ? <CanvasApp id={board} /> : isReview ? <ReviewApp /> : <CatalogApp />}
+    <OpeningScreen label={board ? 'Opening canvas…' : isReview ? 'Opening review…' : 'Opening Scena…'}>
+      {authenticated && !capture ? <HostedApp review={isReview} board={board} /> :
+        board ? <CanvasApp id={board} /> : isReview ? <ReviewApp /> : <CatalogApp />}
+    </OpeningScreen>
   </ReviewTheme>,
 )

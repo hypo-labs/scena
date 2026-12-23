@@ -1,9 +1,8 @@
 import { lazy, Suspense, useState } from 'react'
 import type { ComponentProps } from 'react'
-import { BrandLockup } from '../ui/review-theme'
+import { Opening } from '../ui/opening'
 import { readVisit } from './canvas-history'
 import type { CanvasView } from './canvas-history'
-import './opening.css'
 
 const Editor = lazy(async () => ({ default: (await import('./canvas-app')).CanvasApp }))
 type VisitProps = Omit<ComponentProps<typeof Editor>, 'onOpeningChange'>
@@ -15,12 +14,7 @@ function CanvasVisit(props: VisitProps) {
     <Suspense fallback={null}>
       <Editor {...props} onOpeningChange={setOpening} />
     </Suspense>
-    <div className="canvas-opening" role="status" aria-hidden={!opening}>
-      <div>
-        <BrandLockup />
-        <span className="sr-only">Opening canvas…</span>
-      </div>
-    </div>
+    {opening && <Opening />}
   </>
 }
 

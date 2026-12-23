@@ -338,6 +338,44 @@ test('picks and drops one HTML file with feedback before publishing', async ({ p
   })
 })
 
+test('keeps the same canvas loader while checking the hosted session and reading the board', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const url = origin + '/boards/' + board.id
+    const api = origin + '/api/boards/' + board.id
+    await page.route(url, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace('content="hosted"', 'content="authenticated"') })
+    })
+    let signIn!: () => void
+    let loadBoard!: () => void
+    const session = new Promise<void>(resolve => { signIn = resolve })
+    const snapshot = new Promise<void>(resolve => { loadBoard = resolve })
+    await page.route('**/api/auth/session', async route => {
+      await session
+      await route.fulfill({ json: {
+        providers: [{ id: 'google', label: 'Google', login_url: '/login' }],
+        authenticated: true,
+        user: { id: 'owner', name: 'Owner', email: null },
+        csrf_token: 'test-token',
+      } })
+    })
+    await page.route(api, async route => { await snapshot; await route.continue() })
+    await page.goto(url)
+    const status = page.getByRole('status').filter({ hasText: 'Opening canvas' })
+    await expect(page.getByRole('heading', { name: 'Checking sign-in' })).toHaveCount(0)
+    await expect(status).toBeVisible()
+    await expect(status).toHaveCSS('transition-duration', '0s')
+    const logo = await status.getByRole('img', { name: 'Scena' }).elementHandle()
+    const reading = page.waitForRequest(api)
+    signIn()
+    await reading
+    expect(await logo.isVisible()).toBe(true)
+    loadBoard()
+    await expect(status).toBeHidden()
+    await expect(page.getByRole('main', { name: 'Canvas workspace' })).toBeVisible()
+  })
+})
+
 test('keeps one loading screen through the editor download and first canvas read', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     let loadEditor!: () => void
