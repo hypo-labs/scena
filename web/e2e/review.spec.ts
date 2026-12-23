@@ -1225,6 +1225,34 @@ test('uses an image label in the conversation and the comment in the Inbox', asy
   }
 })
 
+test('keeps the notification button inset and the toolbar bounds stable while opening', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const bell = page.getByRole('button', { name: /^Notifications,/ })
+    await expect(bell).toBeVisible()
+    const box = await bell.boundingBox()
+    expect(box!.y).toBeGreaterThanOrEqual(20)
+    expect(390 - box!.x - box!.width).toBeGreaterThanOrEqual(20)
+
+    await page.getByRole('button', { name: 'Collapse review controls' }).click()
+    await page.evaluate(() => document.documentElement.style.setProperty('--motion-reveal', '10s'))
+    await page.getByRole('button', { name: 'Expand review controls' }).click()
+    const bounds = await page.locator('.review-toolbar').evaluate(bar => {
+      const animations = bar.getAnimations({ subtree: true })
+      return [0, 500, 1500, 10000].map(time => {
+        for (const animation of animations) animation.currentTime = time
+        return bar.getBoundingClientRect().toJSON()
+      })
+    })
+    for (const box of bounds) expect(box).toEqual(bounds[0])
+  } finally {
+    review.dispose()
+  }
+})
+
 test('keeps the desktop artifact full size and live through theme changes and Inbox toggles', async ({ page }) => {
   const review = openReview(fixture.replace('</body>', '<div style="height:1200px"></div></body>'))
   try {
