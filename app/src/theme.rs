@@ -189,6 +189,15 @@ pub struct Margin {
 impl Global for Margin {}
 
 impl Margin {
+    /// The green of something alive: an agent that is present, a link that holds. Quiet on
+    /// either paper.
+    pub fn alive(&self) -> Hsla {
+        match self.dark {
+            true => gpui::hsla(140. / 360., 0.36, 0.58, 1.),
+            false => gpui::hsla(140. / 360., 0.42, 0.36, 1.),
+        }
+    }
+
     /// With `contrast`, lines are as dark as those of fields and quiet text is ink.
     pub fn of(dark: bool, contrast: bool) -> Self {
         let m = Self::plain(dark);
