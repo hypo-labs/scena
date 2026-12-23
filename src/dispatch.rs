@@ -268,12 +268,9 @@ impl Dispatch {
                 timeout(Duration::from_secs(900), wait).await
                     .with_context(|| format!("{reference} is still pending. Check the target session before restarting the dispatcher."))??;
             } else {
-                let context = queue.show(self.review, thread).await?;
-                // Lookup can wait for a preview observation. Recheck delivery and
-                // access after that wait, before passing the comment to a command.
-                if !queue.pending(reference).await? {
+                let Some(context) = queue.pending_context(self.review, thread).await? else {
                     continue;
-                }
+                };
                 let reply = self
                     .answer(reference, &context)
                     .await

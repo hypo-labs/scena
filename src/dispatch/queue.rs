@@ -79,19 +79,33 @@ impl Queue {
         Ok(serde_json::from_str(&pending)?)
     }
 
-    pub(super) async fn show(&self, review: Uuid, thread: Uuid) -> Result<Value> {
+    pub(super) async fn pending_context(
+        &self,
+        review: Uuid,
+        thread: Uuid,
+    ) -> Result<Option<Value>> {
         let response = self.post(&format!("threads/{review}/{thread}")).await?;
         let context: Value = serde_json::from_str(&response)?;
         ensure!(
             context["schema_version"] == 1
                 && context["review"] == review.to_string()
-                && context["thread"] == thread.to_string()
-                && context["quoted_content"]["body"]
-                    .as_str()
-                    .is_some_and(valid_body),
+                && context["thread"] == thread.to_string(),
             "invalid thread context for {review}/{thread}"
         );
-        Ok(context)
+        // Lookup may wait for a preview observation. Deleting the comment in
+        // that interval clears its body and acknowledges the delivery.
+        if !self.pending(&format!("{review}/{thread}")).await? {
+            return Ok(None);
+        }
+        let content = &context["quoted_content"];
+        ensure!(
+            content
+                .get("deleted")
+                .is_none_or(|deleted| deleted == false)
+                && content["body"].as_str().is_some_and(valid_body),
+            "invalid comment for {review}/{thread}"
+        );
+        Ok(Some(context))
     }
 
     pub(crate) async fn acknowledge(&self, review: Uuid, thread: Uuid) -> Result<()> {

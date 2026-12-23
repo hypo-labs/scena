@@ -252,7 +252,7 @@ async fn expect_no_dispatch(
     ];
     if let Some((code, body)) = recheck {
         script.push((pending, code, body.to_owned()));
-        if code == 200 {
+        if (code, body) == (200, "false") {
             // The request was already handled. The worker should ask for the next one.
             script.push((watch, 410, String::new()));
         }
@@ -319,6 +319,17 @@ async fn dispatch_rechecks_pending_after_lookup() {
 }
 
 #[tokio::test]
+async fn dispatch_watches_again_when_comment_is_deleted_during_lookup() {
+    let p = Profile::new();
+    let (review, thread) = (Uuid::new_v4(), Uuid::new_v4());
+    let context = json!({
+        "schema_version": 1, "review": review, "thread": thread,
+        "quoted_content": {"body": "", "deleted": true}
+    });
+    expect_no_dispatch(&p, review, thread, context, Some((200, "false"))).await;
+}
+
+#[tokio::test]
 async fn dispatch_rejects_malformed_and_mismatched_lookups() {
     let p = Profile::new();
     let (review, thread) = (Uuid::new_v4(), Uuid::new_v4());
@@ -327,12 +338,20 @@ async fn dispatch_rejects_malformed_and_mismatched_lookups() {
         ("thread", json!(Uuid::new_v4())),
         ("review", json!(Uuid::new_v4())),
         ("schema_version", json!(2)),
-        ("quoted_content", json!({})),
-        ("quoted_content", json!({"body":42})),
-        ("quoted_content", json!({"body":"  "})),
     ] {
         let mut invalid = context.clone();
         invalid[field] = value;
         expect_no_dispatch(&p, review, thread, invalid, None).await;
+    }
+    for content in [
+        json!({}),
+        json!({"body":42}),
+        json!({"body":"  "}),
+        json!({"body":"","deleted":true}),
+        json!({"body":"stale","deleted":true}),
+    ] {
+        let mut invalid = context.clone();
+        invalid["quoted_content"] = content;
+        expect_no_dispatch(&p, review, thread, invalid, Some((200, "true"))).await;
     }
 }
