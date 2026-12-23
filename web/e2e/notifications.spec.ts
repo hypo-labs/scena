@@ -99,9 +99,10 @@ test('Home and review share notification history, banners, settings and mute sta
       default: { destination: 'local' },
       notifications: { web_toasts: false, agent_replies: true, system: false },
     })
-    await center().getByText('Local configuration', { exact: true }).click()
-    await expect(center().getByText('~/.config/scena/config.json', { exact: true })).toBeVisible()
-    const snippet = center().locator('pre code')
+    const settings = page.getByRole('dialog', { name: 'Notification settings' })
+    await settings.getByText('Local configuration', { exact: true }).click()
+    await expect(settings.getByText('~/.config/scena/config.json', { exact: true })).toBeVisible()
+    const snippet = settings.locator('pre code')
     expect(JSON.parse((await snippet.textContent())!)).toEqual({
       notifications: { web_toasts: false, agent_replies: true, system: false },
     })
