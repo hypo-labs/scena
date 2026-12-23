@@ -940,8 +940,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         <TransferPanel phone={phone} onClose={() => setTransferOpen(false)} onChanged={() => refresh()} />}
       {enabled && !transferOpen && <div data-ui data-review-occluder={status !== 'Ready' || !!accessNotice || undefined}
         className={status === 'Ready' && !accessNotice ? 'sr-only' :
-          'absolute top-[max(.5rem,env(safe-area-inset-top))] z-[4] flex flex-wrap items-center gap-x-2 rounded-surface border border-solid border-border bg-panel px-3 text-xs text-muted shadow-lift [overflow-wrap:anywhere] ' +
-          (notifications.feed ? 'right-[max(3.75rem,calc(env(safe-area-inset-right)+3rem))] max-w-[calc(100%-72px)]' : 'right-[max(.75rem,env(safe-area-inset-right))] max-w-[calc(100%-24px)]')}>
+          'absolute top-[calc(env(safe-area-inset-top)+20px)] z-[4] flex flex-wrap items-center gap-x-2 rounded-surface border border-solid border-border bg-panel px-3 text-xs text-muted shadow-lift [overflow-wrap:anywhere] ' +
+          (notifications.feed ? 'right-[calc(env(safe-area-inset-right)+70px)] max-w-[calc(100%-90px-env(safe-area-inset-right))]' : 'right-[calc(env(safe-area-inset-right)+20px)] max-w-[calc(100%-40px-env(safe-area-inset-right))]')}>
         <span role="status" className="py-2">{status}</span>
         {accessNotice && <span className="py-2">{accessNotice}</span>}
         {recoverPreview && <ReviewButton className="text-sm" onClick={() => {
@@ -950,7 +950,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
       </div>}
       {!embedded && notifications.feed && !drawer && <div data-ui data-review-occluder
-        className="absolute top-[max(.5rem,env(safe-area-inset-top))] right-[max(.75rem,env(safe-area-inset-right))] z-[7] rounded-surface border border-solid border-border bg-panel shadow-lift" style={inspecting ? { visibility: "hidden" } : undefined}>
+        className="absolute top-[calc(env(safe-area-inset-top)+20px)] right-[calc(env(safe-area-inset-right)+20px)] z-[7] rounded-surface border border-solid border-border bg-panel shadow-lift" style={inspecting ? { visibility: "hidden" } : undefined}>
         {notificationCenter}
       </div>}
       {submissionScope && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
