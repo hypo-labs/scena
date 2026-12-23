@@ -146,6 +146,12 @@ async fn metadata(State(g): State<Shared>) -> Json<Value> {
         "token_endpoint_auth_methods_supported":METHODS,"revocation_endpoint_auth_methods_supported":METHODS}))
 }
 
+fn authorization<'a>(headers: &'a HeaderMap, scheme: &str) -> Option<&'a str> {
+    let (kind, value) = header_value(headers, "authorization")?.split_once(' ')?;
+    kind.eq_ignore_ascii_case(scheme)
+        .then_some(value.trim_start_matches(' '))
+}
+
 async fn authenticate(
     State(g): State<Shared>,
     mut req: Request,
@@ -160,19 +166,16 @@ async fn authenticate(
             "{}/.well-known/oauth-protected-resource/mcp",
             g.app.app_origin
         );
-        let value = format!(
-            r#"Bearer resource_metadata="{metadata}", scope="{}"{reason}"#,
-            SCOPES.join(" ")
-        );
+        // Advertise available scopes in discovery. A challenge cannot know the
+        // client's registered scope ceiling or the user's consent decision.
+        let value = format!(r#"Bearer resource_metadata="{metadata}"{reason}"#);
         (
             StatusCode::UNAUTHORIZED,
             [(header::WWW_AUTHENTICATE, value)],
         )
             .into_response()
     };
-    let Some(token) =
-        header_value(headers, "authorization").and_then(|v| v.strip_prefix("Bearer "))
-    else {
+    let Some(token) = authorization(headers, "Bearer") else {
         return Ok(challenge(""));
     };
     if !g.requests.allow() {

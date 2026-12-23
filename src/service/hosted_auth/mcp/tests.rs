@@ -211,7 +211,7 @@ impl Fixture {
 
     fn tools(&self, token: &str, method: &str, params: Value) -> RequestBuilder {
         self.request(Method::POST, "/mcp")
-            .bearer_auth(token)
+            .header(header::AUTHORIZATION, format!("bearer {token}"))
             .header(header::ACCEPT, "application/json, text/event-stream")
             .header("mcp-protocol-version", "2025-11-25")
             .json(&json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params}))
@@ -507,17 +507,21 @@ async fn confidential_clients_must_use_registered_authentication_and_valid_pkce(
                 .redeem(code, VERIFIER, RESOURCE, &[])
                 .basic_auth(id, Some(secret))
         };
-        error_is(
-            request.send().await.unwrap(),
-            StatusCode::UNAUTHORIZED,
-            "invalid_client",
-        )
-        .await;
+        let rejected = request.send().await.unwrap();
+        assert_eq!(
+            rejected.headers()[header::WWW_AUTHENTICATE],
+            r#"Basic realm="Scena OAuth""#
+        );
+        error_is(rejected, StatusCode::UNAUTHORIZED, "invalid_client").await;
         let exchange = |code: &str, verifier: &str, resource: &str, secret: &str| {
             if method == "client_secret_basic" {
-                fixture
-                    .redeem(code, verifier, resource, &[])
-                    .basic_auth(id, Some(secret))
+                fixture.redeem(code, verifier, resource, &[]).header(
+                    header::AUTHORIZATION,
+                    format!(
+                        "basic {}",
+                        base64::engine::general_purpose::STANDARD.encode(format!("{id}:{secret}"))
+                    ),
+                )
             } else {
                 fixture.redeem(
                     code,
@@ -665,7 +669,7 @@ async fn read_only_consent_limits_tools_and_owner_disconnect_revokes_the_grant()
     // MCP credentials do not authenticate general hosted API requests.
     let session: Value = fixture
         .request(Method::GET, "/api/auth/session")
-        .bearer_auth(token)
+        .header(header::AUTHORIZATION, format!("bearer {token}"))
         .send()
         .await
         .unwrap()

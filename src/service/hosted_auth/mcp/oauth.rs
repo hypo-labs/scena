@@ -47,12 +47,10 @@ pub(super) async fn register(
     let scope = scopes(input.scope.as_deref().unwrap_or(&default))
         .ok_or_else(|| invalid("invalid_client_metadata"))?;
     if !METHODS.contains(&method)
-        || {
-            let v = &grants;
-            !v.iter().any(|s| s == "authorization_code")
-                || v.iter()
-                    .any(|s| !matches!(s.as_str(), "authorization_code" | "refresh_token"))
-        }
+        || !grants.iter().any(|s| s == "authorization_code")
+        || grants
+            .iter()
+            .any(|s| !matches!(s.as_str(), "authorization_code" | "refresh_token"))
         || input.response_types.is_some_and(|v| v != ["code"])
         || (!offline && scope.contains("offline_access"))
     {
@@ -86,7 +84,7 @@ pub(super) struct Exchange {
 }
 
 fn basic(headers: &HeaderMap) -> Option<(String, String)> {
-    let encoded = header_value(headers, "authorization")?.strip_prefix("Basic ")?;
+    let encoded = authorization(headers, "Basic")?;
     let decoded = String::from_utf8(STANDARD.decode(encoded).ok()?).ok()?;
     // Scena issues URL-safe IDs and secrets only.
     let (id, secret) = decoded.split_once(':')?;
@@ -97,7 +95,14 @@ async fn client(g: &Gateway, headers: &HeaderMap, input: &Exchange) -> Result<St
     if !g.exchanges.allow() {
         return Err(busy());
     }
-    let denied = || error(StatusCode::UNAUTHORIZED, "invalid_client");
+    let denied = || {
+        let mut response = error(StatusCode::UNAUTHORIZED, "invalid_client");
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            axum::http::HeaderValue::from_static(r#"Basic realm="Scena OAuth""#),
+        );
+        response
+    };
     let (id, secret, method) = if headers.contains_key(header::AUTHORIZATION) {
         let (id, secret) = basic(headers).ok_or_else(denied)?;
         if input.client_secret.is_some() || input.client_id.as_ref().is_some_and(|s| s != &id) {

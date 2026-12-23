@@ -287,7 +287,7 @@ struct PublishHtml {
 struct Comment {
     #[schemars(with = "String")]
     review_id: Uuid,
-    /// ID of an HTML element marked data-scena-anchor, without the leading #.
+    /// Use the data-scena-anchor value, or the element ID if the attribute is empty. Omit #.
     anchor: String,
     body: String,
     /// New UUID. Reuse it only when retrying the same comment.

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import tls from 'node:tls';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -160,6 +161,55 @@ async function postForm(origin, path, fields, expected = 200, headers = {}) {
     }), expected);
 }
 
+async function consent(origin, account, url, state) {
+    const approval = await fetch(url, { redirect: 'manual' });
+    assert.ok([302, 303, 307].includes(approval.status));
+    const consentUrl = new URL(approval.headers.get('Location'), origin);
+    assert.equal(consentUrl.origin, origin);
+    assert.ok(consentUrl.pathname.startsWith('/auth/mcp/'));
+    const cookie = `__Host-scena-session=${account.browser}`;
+    const page = await checked(await fetch(consentUrl, { headers: { Cookie: cookie } }));
+    const html = await page.text();
+    const csrf = html.match(/name="csrf"[^>]*value="([a-f0-9]+)"/)?.[1];
+    assert.ok(csrf, 'consent page contains a CSRF token');
+    const approved = await postForm(origin, consentUrl.pathname, { csrf, decision: 'allow' }, 200,
+        { Cookie: cookie, Origin: origin });
+    const callback = new URL(approved.headers.get('Refresh').replace(/^0;\s*url=/i, ''));
+    assert.equal(callback.origin + callback.pathname, redirectUri);
+    assert.equal(callback.searchParams.get('state'), state);
+    assert.equal(callback.searchParams.get('iss'), origin);
+    return callback;
+}
+
+// Exercise SDK discovery, dynamic registration and the SDK's PKCE implementation.
+async function sdkReadOnly(origin, account) {
+    let client, tokens, verifier, url;
+    const state = secret();
+    const provider = {
+        redirectUrl: redirectUri,
+        clientMetadata: {
+            redirect_uris: [redirectUri], token_endpoint_auth_method: 'none',
+            grant_types: ['authorization_code'], response_types: ['code'],
+        },
+        clientInformation: () => client,
+        saveClientInformation: value => { client = value; },
+        tokens: () => tokens,
+        saveTokens: value => { tokens = value; },
+        codeVerifier: () => verifier,
+        saveCodeVerifier: value => { verifier = value; },
+        state: () => state,
+        redirectToAuthorization: target => { url = target; },
+    };
+    const options = { serverUrl: new URL('/mcp', origin), scope: 'scena:read' };
+    assert.equal(await auth(provider, options), 'REDIRECT');
+    assert.equal(client.scope, 'scena:read');
+    const callback = await consent(origin, account, url, state);
+    const authorizationCode = callback.searchParams.get('code');
+    assert.equal(await auth(provider, { ...options, authorizationCode }), 'AUTHORIZED');
+    assert.equal(tokens.scope, 'scena:read');
+    return tokens;
+}
+
 async function authorize(origin, account, scopes, rejectVerifier = false) {
     const registration = await checked(await fetch(`${origin}/oauth/register`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
@@ -177,22 +227,7 @@ async function authorize(origin, account, scopes, rejectVerifier = false) {
         response_type: 'code', client_id, redirect_uri: redirectUri, resource, scope: scopes, state,
         code_challenge: hash(verifier, 'base64url'), code_challenge_method: 'S256',
     });
-    const approval = await fetch(`${origin}/oauth/authorize?${params}`, { redirect: 'manual' });
-    assert.ok([302, 303, 307].includes(approval.status));
-    const consentUrl = new URL(approval.headers.get('Location'), origin);
-    assert.equal(consentUrl.origin, origin);
-    assert.ok(consentUrl.pathname.startsWith('/auth/mcp/'));
-    const cookie = `__Host-scena-session=${account.browser}`;
-    const page = await checked(await fetch(consentUrl, { headers: { Cookie: cookie } }));
-    const html = await page.text();
-    const csrf = html.match(/name="csrf"[^>]*value="([a-f0-9]+)"/)?.[1];
-    assert.ok(csrf, 'consent page contains a CSRF token');
-    const approved = await postForm(origin, consentUrl.pathname, { csrf, decision: 'allow' }, 200,
-        { Cookie: cookie, Origin: origin });
-    const callback = new URL(approved.headers.get('Refresh').replace(/^0;\s*url=/i, ''));
-    assert.equal(callback.origin + callback.pathname, redirectUri);
-    assert.equal(callback.searchParams.get('state'), state);
-    assert.equal(callback.searchParams.get('iss'), origin);
+    const callback = await consent(origin, account, `${origin}/oauth/authorize?${params}`, state);
     const exchange = { grant_type: 'authorization_code', client_id, redirect_uri: redirectUri,
         resource, code: callback.searchParams.get('code'), code_verifier: verifier };
     assert.ok(exchange.code);
@@ -273,7 +308,7 @@ async function verify() {
     await checked(await fetch(`${origin}/mcp`, { headers: { Cookie: `__Host-scena-session=${alice.browser}` } }), 403);
     await checked(await fetch(`${origin}/api/reviews`, { headers: { Authorization: `Bearer ${tokenA.access_token}` } }), 401);
     const tokenB = await authorize(origin, bob, scope);
-    const readToken = await authorize(origin, alice, 'scena:read');
+    const readToken = await sdkReadOnly(origin, alice);
     assert.ok(tokenA.refresh_token);
     assert.ok(!readToken.refresh_token);
     console.log('Resource discovery, PKCE, consent, code replay and credential isolation passed');

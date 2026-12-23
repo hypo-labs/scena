@@ -44,6 +44,8 @@ Scena accepts these callbacks by default.
 
 Set `SCENA_MCP_REDIRECT_URIS` to a comma-separated list of exact HTTPS callbacks to replace both defaults. Include each default you still need. For a client-specific ChatGPT callback, copy the [URI shown in the app configuration](https://developers.openai.com/plugins/build/auth). Reject untrusted clients. Scena accepts no wildcard, query string or fragment.
 
+Removing a callback revokes existing connections for that URL on the next MCP startup. Scena can discard unused registrations after 24 hours. If you wait a day before the first sign-in and see an invalid client error, remove the connector and add it again.
+
 Keep the app and preview origins separate. Forward `Host`, `Authorization` and `WWW-Authenticate` through the reverse proxy. Disable caching, browser challenges and request body logging on MCP and OAuth routes. Keep the login and consent pages behind HTTPS. Browser cookies cannot authenticate tool calls.
 
 ```sh
