@@ -696,16 +696,6 @@ async fn review(
                 }
                 review.local_write = Some(local_write);
                 if local_write {
-                    if query.board.is_none()
-                        && headers
-                            .get(header::HOST)
-                            .is_some_and(|host| host == app.owner.host().as_str())
-                    {
-                        match app.store.notification_preferences(&id).await {
-                            Ok(preferences) => review.notification_preferences = Some(preferences),
-                            Err(error) => return error.into_response(),
-                        }
-                    }
                     ThreadDeletion::local_author()
                 } else {
                     ThreadDeletion::default()
@@ -1352,10 +1342,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             post(home::import).layer(DefaultBodyLimit::max(6 * 1024 * 1024)),
         )
         .route("/api/reviews", get(list_reviews))
-        .route(
-            "/api/reviews/{id}/notifications",
-            post(notifications::set_preferences),
-        )
+        .route("/api/notifications", post(notifications::local_feed))
         .route("/api/reviews/{id}/thumbnail", get(thumbnail))
         .route("/api/reviews/{id}/export", get(export_review))
         .route(

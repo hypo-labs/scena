@@ -4438,3 +4438,118 @@ async fn catalog_rename_requires_management_and_preserves_the_revision() {
     assert_eq!(serde_json::to_value(&entry[0]).unwrap()["title"], "Renamed");
     tx.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn hosted_notifications_follow_effective_access_and_ignore_own_messages() {
+    use crate::store::notification_preferences::hosted_items;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    set_audience(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        Audience {
+            audience: "organization".into(),
+            organization_role: ArtifactRole::Commenter,
+        },
+    )
+    .await
+    .unwrap();
+    let comment = agent_comment(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        &Uuid::new_v4().to_string(),
+        "Target".into(),
+        "Owner feedback\nMore detail",
+    )
+    .await
+    .unwrap();
+    let actor = actor(&mut tx, &f.member, false).await.unwrap();
+    let (reply, _) = Store::reply_in(
+        &mut tx,
+        &f.id,
+        &comment.thread,
+        &Uuid::new_v4().to_string(),
+        "Member reply",
+        actor,
+        false,
+    )
+    .await
+    .unwrap();
+    let automation = issue_automation(&mut tx, &f.owner, &f.id, ArtifactRole::Commenter, 600)
+        .await
+        .unwrap();
+    let agent = credential(&mut tx, automation["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    agent_comment(
+        &mut tx,
+        &agent,
+        &f.id,
+        &Uuid::new_v4().to_string(),
+        "Other target".into(),
+        "Owner automation",
+    )
+    .await
+    .unwrap();
+    let notices = |items| serde_json::to_value(items).unwrap();
+    let owner = notices(hosted_items(&mut tx, &f.owner).await.unwrap());
+    assert_eq!(owner.as_array().unwrap().len(), 1);
+    assert_eq!(owner[0]["body"], "Member reply");
+    assert_eq!(owner[0]["reply"], true);
+    assert!(owner[0]["id"].as_str().unwrap().ends_with(&reply.id));
+    let member = notices(hosted_items(&mut tx, &f.member).await.unwrap());
+    assert_eq!(member.as_array().unwrap().len(), 2);
+    assert!(
+        member
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["body"] == "Owner feedback" && item["agent"] == false)
+    );
+    assert!(
+        member
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["body"] == "Owner automation" && item["agent"] == true)
+    );
+    assert!(hosted_items(&mut tx, &f.outsider).await.unwrap().is_empty());
+    assert!(matches!(
+        hosted_items(&mut tx, &agent).await,
+        Err(StoreError::Forbidden)
+    ));
+    set_audience(
+        &mut tx,
+        &f.owner,
+        &f.id,
+        Audience {
+            audience: "specific".into(),
+            organization_role: ArtifactRole::Viewer,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(hosted_items(&mut tx, &f.member).await.unwrap().is_empty());
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    assert_eq!(hosted_items(&mut tx, &f.member).await.unwrap().len(), 2);
+    sqlx::query("UPDATE threads SET deleted=1 WHERE review=$1 AND thread=$2")
+        .bind(&f.id)
+        .bind(&comment.thread)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(hosted_items(&mut tx, &f.member).await.unwrap().len(), 1);
+    sqlx::query("UPDATE hosted_credentials SET revoked_at=unixepoch() WHERE id=$1")
+        .bind(&f.member.credential_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(matches!(
+        hosted_items(&mut tx, &f.member).await,
+        Err(StoreError::Unauthorized)
+    ));
+}

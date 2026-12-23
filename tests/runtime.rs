@@ -41,6 +41,7 @@ impl Profile {
         let mut cmd = Command::new(&self.binary);
         cmd.current_dir(self.dir.path())
             .env("SCENA_PROFILE", self.dir.path().join("private"))
+            .env("SCENA_CONFIG", self.dir.path().join("config.toml"))
             .env("SCENA_NO_BROWSER", "1");
         cmd
     }
@@ -2131,6 +2132,11 @@ fn invalid_xdg_state_home_uses_home_directory() {
 #[test]
 fn guest_tunnel_is_scoped_and_credentials_expire_or_revoke() {
     let p = Profile::new();
+    fs::write(
+        p.dir.path().join("config.toml"),
+        "[notifications]\nsystem = true\nagent_replies = false\n",
+    )
+    .unwrap();
     let fake = p.dir.path().join("cloudflared");
     let record = p.dir.path().join("tunnel");
     let notification_log = p.dir.path().join("notifications");
@@ -2380,34 +2386,21 @@ exec sleep 120
 
     let snapshot: Value = serde_json::from_str(&check(get(&api, &headers), 200)).unwrap();
     assert!(snapshot.get("notification_preferences").is_none());
-    let prefs = json!({"desktop_alerts": true, "agent_replies": false});
     let local_headers = format!(
         "Origin: http://{owner}\r\nAuthorization: Bearer {authority}\r\nContent-Type: application/json\r\n"
     );
-    assert!(
-        request_body(
-            &owner,
-            "POST",
-            &format!("{api}/notifications"),
-            &owner,
-            &format!("Origin: http://{owner}\r\nContent-Type: application/json\r\n"),
-            &prefs.to_string()
-        )
-        .0
-        .contains("403 Forbidden")
+    let list = json!({"action":"list","scope_review":id});
+    check(post("/api/notifications", &headers, list.clone()), 404);
+    post_json(
+        &owner,
+        "/api/notifications",
+        "Content-Type: application/json\r\n",
+        &list,
+        403,
     );
-    assert!(
-        request_body(
-            &owner,
-            "POST",
-            &format!("{api}/notifications"),
-            &owner,
-            &local_headers,
-            &prefs.to_string()
-        )
-        .0
-        .contains("200 OK")
-    );
+    let feed = post_json(&owner, "/api/notifications", &local_headers, &list, 200);
+    assert_eq!(feed["scope"], "review");
+    assert!(feed["items"].as_array().unwrap().is_empty());
     let preview = snapshot["preview"].as_str().unwrap();
     assert!(!preview.contains('?'));
     let frame = "Sec-Fetch-Dest: iframe\r\nSec-Fetch-Site: same-origin\r\n";
@@ -2497,6 +2490,15 @@ exec sleep 120
             thread::sleep(Duration::from_millis(50));
         }
     }
+    let feed = post_json(&owner, "/api/notifications", &local_headers, &list, 200);
+    assert_eq!(feed["items"].as_array().unwrap().len(), 2);
+    let messages: Vec<_> = feed["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["body"].as_str().unwrap())
+        .collect();
+    assert!(messages.contains(&"Guest feedback") && messages.contains(&"Guest reply"));
     let delete = format!("{api}/threads/{thread}/delete");
     let same_name = share("External reviewer", false, 7 * 86400);
     check(
@@ -2509,6 +2511,9 @@ exec sleep 120
     );
     check(post(&delete, &headers, json!({"kind":"comment"})), 204);
     let after: Value = serde_json::from_str(&check(get(&api, &headers), 200)).unwrap();
+    let remaining = post_json(&owner, "/api/notifications", &local_headers, &list, 200);
+    assert_eq!(remaining["items"].as_array().unwrap().len(), 1);
+    assert_eq!(remaining["items"][0]["body"], "Guest reply");
     let conversation = &after["threads"][0];
     assert_eq!(conversation["deleted"], true);
     assert_eq!(conversation["body"], "");
@@ -2525,6 +2530,10 @@ exec sleep 120
     let after: Value = serde_json::from_str(&check(get(&api, &headers), 200)).unwrap();
     assert_eq!(after["threads"], json!([]));
 
+    assert_eq!(
+        post_json(&owner, "/api/notifications", &local_headers, &list, 200)["items"],
+        json!([])
+    );
     let usage = cli(&["share", "list", id]);
     assert!(!String::from_utf8_lossy(&usage).contains(&credential));
     assert!(String::from_utf8_lossy(&usage).contains("External reviewer"));
@@ -4358,4 +4367,168 @@ fn slide_capability_uses_only_its_local_board_listener() {
             .starts_with("HTTP/1.1 204")
     );
     assert!(read(&peer, &path).starts_with("HTTP/1.1 404"));
+}
+
+#[test]
+fn notification_feed_persists_across_restart_and_preserves_owner_scopes() {
+    let p = Profile::new();
+    let source = p.fixture();
+    let other = p.dir.path().join("other.html");
+    fs::copy(&source, &other).unwrap();
+    let (host, path) = url(p.open(&source));
+    let (_, other_path) = url(p.open(&other));
+    let review = path.trim_start_matches("/reviews/");
+    let other_review = other_path.trim_start_matches("/reviews/");
+    let key = |host: &str| {
+        assert!(
+            p.cmd()
+                .args(["home", "--no-browser"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        let launcher = fs::read_to_string(p.dir.path().join("private/home.html")).unwrap();
+        launcher
+            .split_once(&format!("location.replace(\"http://{host}/#"))
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let headers = |host: &str, key: &str| {
+        format!(
+            "Authorization: Bearer {key}\r\nOrigin: http://{host}\r\nContent-Type: application/json\r\n"
+        )
+    };
+    let home = headers(&host, &key(&host));
+    let (head, scoped) = request(&host, "POST", &format!("/api/home{path}"), &host, &home);
+    assert!(head.contains("200 OK"));
+    let review_headers = headers(&host, &scoped);
+    let list = json!({"action":"list"});
+    let scoped_list = json!({"action":"list","scope_review":review});
+    let feed =
+        |body: &Value, status: u16| post_json(&host, "/api/notifications", &home, body, status);
+    let scoped_feed = |body: &Value, status: u16| {
+        post_json(&host, "/api/notifications", &review_headers, body, status)
+    };
+    let comment = |review: &str, body: &str| {
+        let output = p
+            .cmd()
+            .args([
+                "threads", "comment", review, "--anchor", "cutover", "--body", body,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let settings = json!({"web_toasts":true,"agent_replies":true,"system":false});
+    assert_eq!(feed(&list, 200)["settings"], settings);
+    post_json(
+        &host,
+        "/api/notifications",
+        "Content-Type: application/json\r\n",
+        &list,
+        403,
+    );
+    scoped_feed(&list, 403);
+    scoped_feed(&json!({"action":"list","scope_review":other_review}), 403);
+    scoped_feed(
+        &json!({"action":"settings","scope_review":review,"settings":settings}),
+        403,
+    );
+    let first = comment(review, "First line\nSecond line");
+    comment(other_review, "Other review");
+    let local_snapshot = snapshot(&host, &path);
+    post_json(
+        &host,
+        &format!("/api{path}/threads"),
+        &review_headers,
+        &json!({
+            "attempt":uuid::Uuid::new_v4().to_string(), "revision":local_snapshot["revision"], "body":"Own message",
+            "target":first["current_target"]
+        }),
+        200,
+    );
+    let items = feed(&list, 200)["items"].clone();
+    assert_eq!(items.as_array().unwrap().len(), 2);
+    let first_notice = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["review"] == review)
+        .unwrap();
+    assert_eq!(first_notice["body"], "First line");
+    assert_eq!(first_notice["thread"], first["thread"]);
+    assert_eq!(first_notice["agent"], true);
+    assert_eq!(first_notice["read"], false);
+    let other_notice = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["review"] == other_review)
+        .unwrap();
+    let read =
+        json!({"action":"read","scope_review":review,"ids":[first_notice["id"]],"read":true});
+    assert_eq!(scoped_feed(&read, 200)["items"][0]["read"], true);
+    assert_eq!(
+        scoped_feed(&scoped_list, 200)["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    scoped_feed(
+        &json!({"action":"read","scope_review":review,"ids":[other_notice["id"]],"read":true}),
+        403,
+    );
+    scoped_feed(
+        &json!({"action":"mute","scope_review":review,"review":other_review,"muted":true}),
+        403,
+    );
+    let mute = |muted| json!({"action":"mute","scope_review":review,"review":review,"muted":muted});
+    assert_eq!(scoped_feed(&mute(true), 200)["muted"], json!([review]));
+    comment(review, "Suppressed by mute");
+    scoped_feed(&mute(false), 200);
+    feed(
+        &json!({"action":"settings","settings":{"web_toasts":false,"agent_replies":false,"system":false}}),
+        200,
+    );
+    comment(other_review, "Suppressed by agent setting");
+    feed(&json!({"action":"settings","settings":settings}), 200);
+    assert_eq!(feed(&list, 200)["items"].as_array().unwrap().len(), 2);
+    let third = comment(review, "After unmute");
+    scoped_feed(&mute(true), 200);
+    assert!(p.cmd().arg("stop").output().unwrap().status.success());
+    let (host, _) = url(p.open(&source));
+    let home = headers(&host, &key(&host));
+    let restored = post_json(&host, "/api/notifications", &home, &list, 200);
+    assert_eq!(restored["items"].as_array().unwrap().len(), 3);
+    assert_eq!(restored["muted"], json!([review]));
+    assert!(
+        restored["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == first_notice["id"] && item["read"] == true)
+    );
+    assert!(
+        restored["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["thread"] == third["thread"])
+    );
+    post_json(&host, &format!("/api{path}/delete"), &home, &json!({}), 204);
+    let remaining = post_json(&host, "/api/notifications", &home, &list, 200);
+    assert_eq!(remaining["muted"], json!([]));
+    assert_eq!(remaining["items"].as_array().unwrap().len(), 1);
+    assert_eq!(remaining["items"][0]["review"], other_review);
 }

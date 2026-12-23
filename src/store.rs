@@ -131,8 +131,6 @@ pub struct Review {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connect: Option<crate::connect::Grant>,
     pub threads: Vec<SnapshotThread>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notification_preferences: Option<notification_preferences::Preferences>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1246,6 +1244,8 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         let thread = thread_from(&row)?;
+        notification_preferences::suppress_if_disabled(tx, review, &thread.thread, None, &actor)
+            .await?;
         bump_version(tx, review).await?;
         Ok((thread, true))
     }
@@ -1330,8 +1330,11 @@ impl Store {
         .fetch_optional(&mut *tx)
         .await?;
         let (reply, added) = if let Some(row) = inserted {
+            let reply = reply_from(&row)?;
+            notification_preferences::suppress_if_disabled(tx, review, id, Some(&reply.id), &actor)
+                .await?;
             bump_version(tx, review).await?;
-            (reply_from(&row)?, true)
+            (reply, true)
         } else {
             let row = sqlx::query(
                 "SELECT id,body,created_at,actor,deleted FROM replies WHERE review=$1 AND thread=$2 AND attempt=$3",
@@ -1582,7 +1585,6 @@ async fn snapshot_in(conn: &mut AnyConnection, id: &str) -> Result<Review> {
         source_status: row.try_get("source_status")?,
         version: row.try_get("version")?,
         threads,
-        notification_preferences: None,
     })
 }
 

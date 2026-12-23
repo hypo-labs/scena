@@ -1,6 +1,9 @@
-//! Desktop alerts belong to the local owner and follow committed review writes.
+//! Notification feeds use committed review messages. System alerts belong to the local owner.
 use super::*;
-use crate::store::{Reply, notification_preferences::Preferences};
+use crate::{
+    notification_config::{self, Settings},
+    store::{Reply, notification_preferences as db},
+};
 #[cfg(target_os = "macos")]
 use std::process::Stdio;
 use std::{future::Future, path::Path as FsPath};
@@ -65,10 +68,16 @@ impl Notifications {
         let Some((_, agent)) = actor.and_then(Actor::notification_actor) else {
             return;
         };
-        let Ok(preferences) = store.notification_preferences(review).await else {
+        let Ok(settings) = notification_config::load() else {
             return;
         };
-        if preferences.desktop_alerts && (!agent || preferences.agent_replies) {
+        if settings.system
+            && (!agent || settings.agent_replies)
+            && store
+                .notification_allowed(review, thread, reply.as_deref())
+                .await
+                .unwrap_or(false)
+        {
             if self
                 .0
                 .try_send(Message {
@@ -86,26 +95,112 @@ impl Notifications {
     }
 }
 
-pub(super) async fn set_preferences(
+#[derive(Deserialize)]
+pub(super) struct FeedRequest {
+    scope_review: Option<Uuid>,
+    #[serde(flatten)]
+    action: FeedAction,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+enum FeedAction {
+    List,
+    Read { ids: Vec<String>, read: bool },
+    Mute { review: Uuid, muted: bool },
+    Settings { settings: Settings },
+}
+
+#[derive(Serialize)]
+pub(super) struct Feed {
+    items: Vec<db::Item>,
+    muted: Vec<String>,
+    settings: Settings,
+    scope: &'static str,
+}
+
+pub(super) async fn local_feed(
     State(app): State<App>,
-    Path(id): Path<String>,
     headers: HeaderMap,
-    Json(preferences): Json<Preferences>,
-) -> Result<Json<Preferences>, StoreError> {
-    // The route exists on the owner listener only. Require the exact local
-    // origin and review capability to change settings on the author's machine.
-    if !can_write(&app, &id, &headers)
-        || headers
-            .get(header::ORIGIN)
-            .is_none_or(|origin| origin != app.owner.origin().as_str())
+    Json(input): Json<FeedRequest>,
+) -> Result<Json<Feed>, StoreError> {
+    if !home::same_origin(&app, &headers)
+        || headers.get_all(header::AUTHORIZATION).iter().count() != 1
     {
         return Err(StoreError::Forbidden);
     }
-    app.store
-        .set_notification_preferences(&id, preferences)
+    let scope = if can_write(&app, "home", &headers) {
+        None
+    } else {
+        let review = input.scope_review.ok_or(StoreError::Forbidden)?.to_string();
+        if !can_write(&app, &review, &headers) {
+            return Err(StoreError::Forbidden);
+        }
+        Some(review)
+    };
+    let mut tx = app.store.pool().begin().await?;
+    if let Some(review) = &scope {
+        ensure_review(&mut tx, review).await?;
+    }
+    match input.action {
+        FeedAction::List => (),
+        FeedAction::Read { ids, read } => {
+            db::set_read(&mut tx, scope.as_deref(), &ids, read).await?
+        }
+        FeedAction::Mute { review, muted } => {
+            let review = review.to_string();
+            if scope.as_deref().is_some_and(|scope| scope != review) {
+                return Err(StoreError::Forbidden);
+            }
+            ensure_review(&mut tx, &review).await?;
+            db::set_muted(&mut tx, &review, muted).await?;
+        }
+        FeedAction::Settings { settings } => {
+            if scope.is_some() {
+                return Err(StoreError::Forbidden);
+            }
+            notification_config::save(settings).map_err(|error| {
+                StoreError::Storage(sqlx::Error::Protocol(format!(
+                    "notification settings: {error}"
+                )))
+            })?;
+        }
+    }
+    let response = Feed {
+        items: db::local_items(&mut tx, scope.as_deref()).await?,
+        muted: db::muted_reviews(&mut tx, scope.as_deref()).await?,
+        settings: notification_config::load().unwrap_or_default(),
+        scope: if scope.is_some() { "review" } else { "home" },
+    };
+    tx.commit().await?;
+    Ok(Json(response))
+}
+
+async fn ensure_review(conn: &mut sqlx::AnyConnection, review: &str) -> Result<(), StoreError> {
+    sqlx::query_scalar::<_, String>("SELECT review FROM registrations WHERE review=$1")
+        .bind(review)
+        .fetch_one(conn)
         .await?;
-    let _ = app.updates.send(id);
-    Ok(Json(preferences))
+    Ok(())
+}
+
+pub(super) async fn hosted_feed(
+    app: &hosted_auth::HostedAuth,
+    principal: &crate::store::hosted_auth::Principal,
+    input: FeedRequest,
+) -> Result<Json<Feed>, StoreError> {
+    if !matches!(input.action, FeedAction::List) || input.scope_review.is_some() {
+        return Err(StoreError::Forbidden);
+    }
+    let mut tx = app.store.pool().begin().await?;
+    let items = db::hosted_items(&mut tx, principal).await?;
+    tx.commit().await?;
+    Ok(Json(Feed {
+        items,
+        muted: vec![],
+        settings: Settings::default(),
+        scope: "hosted",
+    }))
 }
 
 pub(super) async fn run(app: App, mut rx: mpsc::Receiver<Message>) {
@@ -194,14 +289,10 @@ async fn deliver(
     conversation: Conversation,
     messages: Vec<Option<String>>,
 ) {
-    let Ok(preferences) = app
-        .store
-        .notification_preferences(&conversation.review)
-        .await
-    else {
+    let Ok(settings) = notification_config::load() else {
         return;
     };
-    if !preferences.desktop_alerts {
+    if !settings.system {
         return;
     }
     let Ok((review_title, thread, replies)) = app
@@ -213,6 +304,18 @@ async fn deliver(
     };
     let mut lines = Vec::new();
     for message in messages {
+        if !app
+            .store
+            .notification_allowed(
+                &conversation.review,
+                &conversation.thread,
+                message.as_deref(),
+            )
+            .await
+            .unwrap_or(false)
+        {
+            continue;
+        }
         let (actor, body, deleted) = match message {
             None => (thread.actor.as_ref(), &thread.body, thread.deleted),
             Some(id) => match replies.iter().find(|reply| reply.id == id) {
@@ -226,7 +329,7 @@ async fn deliver(
         let Some((name, agent)) = actor.and_then(Actor::notification_actor) else {
             continue;
         };
-        if agent && !preferences.agent_replies {
+        if agent && !settings.agent_replies {
             continue;
         }
         lines.push(format!(
