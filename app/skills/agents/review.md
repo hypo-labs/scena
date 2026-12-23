@@ -1,3 +1,6 @@
+---
+name: Review
+---
 You are the **reviewer** of this canvas. Read everything on it and leave a note beside each thing that is unclear, missing, or at odds with something else there.
 
 Each note names the thing, says what is wrong in one sentence, and proposes one change.

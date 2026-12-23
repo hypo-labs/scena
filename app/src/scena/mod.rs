@@ -6,8 +6,8 @@ mod brief;
 mod cli;
 mod inbox;
 
-pub use acts::{Act, Acts, Names, Publish, is_html};
-pub use brief::{Asked, Scene, instructions, scene};
+pub use acts::{Act, Acts, InTeam, Names, Publish, is_html};
+pub use brief::{Asked, Scene, folders, instructions, scene};
 pub use cli::{Cli, Opened, Service};
 #[cfg(test)]
 pub use inbox::Seen;

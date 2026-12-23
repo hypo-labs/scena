@@ -1,8 +1,10 @@
 //! The conversations: kept in a folder, any number at work at once, each beside the canvases
 //! and artifacts it is about.
 
+pub(crate) mod room;
 pub(crate) mod rows;
 
+pub use room::Said;
 pub use rows::{Row, said};
 
 use std::collections::{HashMap, VecDeque};
@@ -18,13 +20,15 @@ use serde::{Deserialize, Serialize};
 use tori::CancelToken;
 use yokai::chat::diagnose::{Diagnosis, Remedy};
 use yokai::chat::store::{Kept, Store, Titled};
+use yokai::chat::team::{self, Tasks, Team};
 use yokai::chat::{Chat, Choice, Entry, Picture, Role};
 
 use crate::agent::{self, Ahead, Catalog, Done, End, Heard, Order};
 use crate::library::{Library, work};
 use crate::page::{Eye, Selected};
 use crate::scena::{
-    self, Act, Asked, Comment, Echo, Kind, Listener, Names, Place, Publish, Seat, Signal, Subject,
+    self, Act, Asked, Comment, Echo, InTeam, Kind, Listener, Names, Place, Publish, Seat, Signal,
+    Subject,
 };
 use crate::settings::{Feedback, Persona, Settings, write_private};
 
@@ -52,6 +56,9 @@ pub struct Part {
     /// Which of the person's agents it is.
     #[serde(default)]
     pub agent: Option<String>,
+    /// It starts the other agents of its canvas.
+    #[serde(default)]
+    pub leads: bool,
 }
 
 impl From<&Persona> for Part {
@@ -60,6 +67,7 @@ impl From<&Persona> for Part {
             name: persona.name.clone(),
             does: persona.does.clone(),
             agent: Some(persona.id.clone()),
+            leads: persona.leads,
         }
     }
 }
@@ -69,27 +77,12 @@ impl Part {
         self.name.trim().is_empty() && self.does.trim().is_empty()
     }
 
-    /// What the agent is told: who it is, and which other agents the person has on the
-    /// same canvas. Of the others only the first line, which says what each one makes.
-    fn told(&self, others: &[&Part]) -> String {
-        use std::fmt::Write as _;
-        let mut told = format!("# You are {}\n\n{}\n", self.name.trim(), self.does.trim());
-        if others.is_empty() {
-            return told;
-        }
-        told.push_str(
-            "\n## The other agents on this canvas\n\nThe same person works here with other \
-             agents, each in a conversation of its own:\n",
-        );
-        for other in others {
-            let makes = other.does.trim().lines().next().unwrap_or_default();
-            let _ = writeln!(told, "- {}: {}", other.name.trim(), makes.replace("**", ""));
-        }
-        told.push_str(
-            "When a request is one of theirs, say which agent it is for, and do the part of \
-             it that is yours.\n",
-        );
-        told
+    /// What the agent is told: who it is, and which other agents the person has, in the
+    /// words Yokai gives a member of `team`. `beside` are the agents on the same canvas. A
+    /// part that is none of the person's agents is told only its own words.
+    pub(crate) fn told(&self, team: &Team, beside: &[&str]) -> String {
+        let known = self.agent.as_deref().and_then(|me| team.told(me, beside));
+        known.unwrap_or_else(|| format!("# You are {}\n\n{}\n", self.name.trim(), self.does.trim()))
     }
 }
 
@@ -99,6 +92,8 @@ pub struct Message {
     pub words: String,
     pub pictures: Vec<Picture>,
     pub comment: Option<Comment>,
+    /// The task this is, when another agent gave it.
+    pub job: Option<u64>,
 }
 
 struct Turn {
@@ -109,6 +104,7 @@ struct Turn {
     first: usize,
     base: usize,
     comment: Option<Comment>,
+    job: Option<u64>,
     began: Instant,
     /// The person has more to say: the next message goes as soon as this one stops.
     hurry: bool,
@@ -234,6 +230,7 @@ pub struct Shelf {
     titles: Vec<Titled>,
     about: HashMap<u64, About>,
     pictures: PathBuf,
+    rooms: room::Rooms,
 }
 
 impl Shelf {
@@ -251,6 +248,7 @@ impl Shelf {
             titles,
             about,
             pictures: folder.join("pictures"),
+            rooms: room::Rooms::open(&folder.join("rooms.json")),
         })
     }
 }
@@ -297,6 +295,13 @@ pub struct Talks {
     pub echo_waiting: Option<Echo>,
     /// Files the agent wants on a canvas of an instance, until the person decides.
     pub publishing: Vec<Publish>,
+    /// What the agents of each canvas told each other.
+    rooms: room::Rooms,
+    /// The tasks agents gave each other that are not reported back yet, and how many
+    /// rounds of reports each conversation was woken by, as Yokai counts them.
+    tasks: Tasks,
+    /// A trial of the window starts no agent: what a turn would say is all that is kept.
+    dry: bool,
     pub problem: Option<SharedString>,
     /// What is selected on the canvas that is open.
     pub selected: Vec<Selected>,
@@ -381,6 +386,7 @@ impl Talks {
             titles,
             about,
             pictures,
+            rooms,
         } = shelf;
         let (save, mut saves) = futures::channel::mpsc::unbounded::<Kept>();
         let kept_in = store.clone();
@@ -428,6 +434,9 @@ impl Talks {
             echoed: 0,
             echo_waiting: None,
             publishing: vec![],
+            rooms,
+            tasks: Tasks::default(),
+            dry: false,
             problem: None,
             selected: vec![],
             page: [900., 700.],
@@ -454,6 +463,7 @@ impl Talks {
             words: words.into(),
             pictures: vec![],
             comment: None,
+            job: None,
         };
         let id = self.make(&message, cx).unwrap();
         let talk = self.talks.get_mut(&id).unwrap();
@@ -467,6 +477,7 @@ impl Talks {
             first,
             base: settled,
             comment: None,
+            job: None,
             // Long enough ago for the time to show in a picture of it.
             began: Instant::now() - Duration::from_secs(12),
             hurry: false,
@@ -474,6 +485,37 @@ impl Talks {
         talk.redraw(cx);
         self.turned(cx);
         self.link = Link::Live { seen: true };
+    }
+
+    /// From here on a turn starts no agent. A trial then says itself what the agent would.
+    #[cfg(test)]
+    pub fn rehearse(&mut self) {
+        self.dry = true;
+    }
+
+    /// The agent of `id` writes `act` in its answer.
+    #[cfg(test)]
+    pub fn acts(&mut self, id: u64, act: Act, cx: &mut Context<Self>) {
+        self.hear(id, vec![Heard::Act(act)], cx);
+    }
+
+    /// The turn of `id` ends with an answer.
+    #[cfg(test)]
+    pub fn ends(&mut self, id: u64, cx: &mut Context<Self>) {
+        let chat = self.talks[&id].kept.chat.clone();
+        let done = Done {
+            chat,
+            names: Names::default(),
+            faults: None,
+            end: End::Answered,
+        };
+        self.over(id, done, cx);
+    }
+
+    /// What `id` was last sent, as it is drawn.
+    #[cfg(test)]
+    pub fn last_row(&self, id: u64) -> Option<&Row> {
+        self.talks.get(&id)?.rows.last()
     }
 
     #[cfg(test)]
@@ -667,6 +709,7 @@ impl Talks {
         // The person spoke: echoes are counted anew.
         if !rows::is_echo(&message.words) {
             self.echoed = 0;
+            self.tasks.heard(id);
         }
         if let Some(talk) = self.talks.get_mut(&id) {
             // Whatever they say answers what was asked.
@@ -681,15 +724,31 @@ impl Talks {
         let choice = self
             .choice(cx)
             .context("No coding agent was found on this Mac")?;
-        let folder = self.settings.read(cx).workspace();
-        std::fs::create_dir_all(&folder)
-            .with_context(|| format!("{} could not be made", folder.display()))?;
-        let chat = new_chat(folder, choice);
-        let mut kept = self.store.add(chat)?;
         let words = message
             .comment
             .as_ref()
             .map_or(&message.words, |comment| &comment.text);
+        let id = self.add(choice, words, cx)?;
+        // The new conversation was seen on the canvas already: it stays the same agent.
+        if let Some(seat) = self.seats.remove(&None) {
+            self.seats.insert(Some(id), seat);
+        }
+        if let Some(part) = self.new_part.take() {
+            self.about.entry(id).or_default().part = Some(part);
+        }
+        self.front = Some(id);
+        if let Some(subject) = self.beside.clone() {
+            self.connect(id, subject);
+        }
+        Ok(id)
+    }
+
+    /// A conversation that `choice` answers, named after its first `words`.
+    fn add(&mut self, choice: Choice, words: &str, cx: &mut Context<Self>) -> Result<u64> {
+        let folder = self.settings.read(cx).workspace();
+        std::fs::create_dir_all(&folder)
+            .with_context(|| format!("{} could not be made", folder.display()))?;
+        let mut kept = self.store.add(new_chat(folder, choice))?;
         kept.title = title(words);
         let id = kept.id;
         self.titles.insert(
@@ -703,17 +762,6 @@ impl Talks {
             },
         );
         self.talks.insert(id, Talk::new(kept, cx));
-        // The new conversation was seen on the canvas already: it stays the same agent.
-        if let Some(seat) = self.seats.remove(&None) {
-            self.seats.insert(Some(id), seat);
-        }
-        if let Some(part) = self.new_part.take() {
-            self.about.entry(id).or_default().part = Some(part);
-        }
-        self.front = Some(id);
-        if let Some(subject) = self.beside.clone() {
-            self.connect(id, subject);
-        }
         Ok(id)
     }
 
@@ -729,7 +777,8 @@ impl Talks {
             Some(comment) => rows::words(comment),
             None => message.words,
         };
-        self.turn(id, Some((words, message.pictures)), message.comment, cx);
+        let (comment, job) = (message.comment, message.job);
+        self.turn(id, Some((words, message.pictures)), comment, job, cx);
     }
 
     fn turn(
@@ -737,6 +786,7 @@ impl Talks {
         id: u64,
         words: Option<(String, Vec<Picture>)>,
         comment: Option<Comment>,
+        job: Option<u64>,
         cx: &mut Context<Self>,
     ) {
         self.seat_all(Some(id), cx);
@@ -768,7 +818,11 @@ impl Talks {
             (*of == Some(id) || of.is_none() && begun) && Some(&choice.agent) == agent.as_ref()
         });
         let ahead = ahead.map(|(.., ahead)| ahead);
-        let part = self.part_told(id);
+        let part = self.part_told(id, cx);
+        let in_team = self.in_team(id, job.is_some(), cx);
+        let room = (about.part.as_ref().zip(subject.as_ref()))
+            .filter(|(_, canvas)| canvas.kind == Kind::Canvas)
+            .map(|(_, canvas)| self.rooms.told(canvas));
         let Some(talk) = self.talks.get_mut(&id) else {
             return;
         };
@@ -792,6 +846,8 @@ impl Talks {
             cli,
             asked: Asked {
                 part,
+                room,
+                team: in_team,
                 skill: subject
                     .as_ref()
                     .and_then(|canvas| settings.echoing(canvas))
@@ -819,7 +875,11 @@ impl Talks {
             pictures: self.pictures.clone(),
         };
         let cancel = CancelToken::new();
-        let mut told = match agent::run(order, cancel.clone()) {
+        let told = match self.dry {
+            true => Ok(futures::channel::mpsc::unbounded().1),
+            false => agent::run(order, cancel.clone()),
+        };
+        let mut told = match told {
             Ok(told) => told,
             Err(error) => {
                 self.problem = Some(format!("{error:#}").into());
@@ -840,6 +900,7 @@ impl Talks {
             first,
             base,
             comment,
+            job,
             began: Instant::now(),
             hurry: false,
         });
@@ -901,6 +962,14 @@ impl Talks {
                         self.publishing.push(publish);
                     }
                 }
+                Heard::Act(Act::Start { agent, task }) => {
+                    talk.done += 1;
+                    self.start(id, &agent, &task, cx);
+                }
+                Heard::Act(Act::Post(words)) => {
+                    talk.done += 1;
+                    self.post(id, &words, cx);
+                }
                 Heard::Act(Act::Failed { .. }) => {}
                 Heard::Over(done) => over = Some(done),
             }
@@ -935,6 +1004,7 @@ impl Talks {
             .faults
             .as_ref()
             .map_or(0, |faults| faults.lines().count());
+        let job = turn.as_ref().and_then(|turn| turn.job);
         let comment = turn.and_then(|turn| turn.comment);
         talk.redraw(cx);
         let _ = self.save.unbounded_send(talk.kept.clone());
@@ -942,6 +1012,13 @@ impl Talks {
         let answered = matches!(done.end, End::Answered);
         let answer = said(&talk.kept.chat.thread().last_answer());
 
+        // What the agent that started this one is told came of it.
+        let report = match &done.end {
+            End::Answered if answer.is_empty() => "Done, with nothing to report.".to_string(),
+            End::Answered => answer.clone(),
+            End::Stopped => "The person stopped it before it was done.".into(),
+            End::Failed(diagnosis) => format!("It did not finish: {}.", diagnosis.title),
+        };
         if let End::Failed(diagnosis) = done.end {
             talk.trouble = Some(diagnosis);
         }
@@ -977,8 +1054,11 @@ impl Talks {
         // Scena answered the agent too: what it refused goes back, and the agent corrects it
         // before the person has to ask.
         if answered && not_done > 0 && !own && !hurry {
-            self.turn(id, Some((rows::not_done(not_done), vec![])), None, cx);
+            self.turn(id, Some((rows::not_done(not_done), vec![])), None, job, cx);
             return;
+        }
+        if let Some(job) = job {
+            self.reported(job, id, &report, cx);
         }
         if answered && not_done > 0 {
             let says = match not_done {
@@ -1065,7 +1145,7 @@ impl Talks {
                 }
                 cx.notify();
             }
-            _ => self.turn(id, None, None, cx),
+            _ => self.turn(id, None, None, None, cx),
         }
     }
 
@@ -1319,8 +1399,12 @@ impl Talks {
                 .agent
                 .as_ref()
                 .and_then(|id| personas.iter().find(|p| p.id == *id));
-            if let Some(now) = now.filter(|now| now.name != part.name || now.does != part.does) {
+            let differs = |now: &&Persona| {
+                (&now.name, &now.does, now.leads) != (&part.name, &part.does, part.leads)
+            };
+            if let Some(now) = now.filter(differs) {
                 (part.name, part.does) = (now.name.clone(), now.does.clone());
+                part.leads = now.leads;
                 changed = true;
             }
         }
@@ -1344,16 +1428,206 @@ impl Talks {
         cx.notify();
     }
 
-    /// What a conversation is told of its part, and of those of the others on its canvas.
-    fn part_told(&self, id: u64) -> Option<String> {
+    /// What a conversation is told of its part. One that leads is told every agent it can
+    /// start. Another is told those the person has on the same canvas.
+    fn part_told(&self, id: u64, cx: &App) -> Option<String> {
         let about = self.about.get(&id)?;
-        let (canvas, part) = (about.subjects.first()?, about.part.as_ref()?);
-        let others: Vec<&Part> = (self.about.iter())
-            .filter(|(other, about)| **other != id && about.subjects.first() == Some(canvas))
+        let part = about.part.as_ref()?;
+        let canvas = about.subjects.first();
+        let beside: Vec<&str> = (self.about.iter())
+            .filter(|(other, about)| **other != id && about.subjects.first() == canvas)
+            .filter(|_| canvas.is_some())
             .filter(|(other, _)| self.titles.iter().any(|t| t.id == **other && !t.archived))
-            .filter_map(|(_, about)| about.part.as_ref())
+            .filter_map(|(_, about)| about.part.as_ref()?.agent.as_deref())
             .collect();
-        Some(part.told(&others))
+        Some(part.told(&self.settings.read(cx).team(), &beside))
+    }
+
+    // ---- Agents that work together: one starts others, and all share a room ---------------
+
+    /// Where a conversation stands among the person's agents, for Yokai to check what it
+    /// asks of them. `on_task` is whether another agent started it for what it does now.
+    fn in_team(&self, id: u64, on_task: bool, cx: &App) -> InTeam {
+        let me = self.part(Some(id)).and_then(|part| part.agent.clone());
+        InTeam {
+            team: self.settings.read(cx).team(),
+            me: me.unwrap_or_default(),
+            standing: self.tasks.standing(id, on_task),
+        }
+    }
+
+    /// What a conversation is called among the agents: its part, else who answers in it.
+    fn name_of(&self, id: u64) -> String {
+        let part = self.part(Some(id)).map(|part| part.name.trim().to_string());
+        let agent = || {
+            let talk = self.talks.get(&id);
+            talk.map_or("An agent".into(), |talk| agent::name(&talk.choice().agent))
+        };
+        part.filter(|name| !name.is_empty()).unwrap_or_else(agent)
+    }
+
+    /// The canvas a conversation works on.
+    fn canvas_of(&self, id: u64) -> Option<Subject> {
+        let canvas = self.about.get(&id)?.subjects.first()?;
+        (canvas.kind == Kind::Canvas).then(|| canvas.clone())
+    }
+
+    /// The conversation `lead` asked for a task: `agent` gets it, in its conversation on the
+    /// same canvas, or in a new one. What comes of it goes back to `lead`.
+    fn start(&mut self, lead: u64, agent: &str, task: &str, cx: &mut Context<Self>) {
+        let (Some(canvas), Some(persona)) =
+            (self.canvas_of(lead), self.settings.read(cx).persona(agent))
+        else {
+            return;
+        };
+        let asks = self.name_of(lead);
+        let said = Said::now(&asks, Some(&persona.name), task, room::Kind::Task);
+        self.rooms.add(&canvas, said);
+        let job = self.tasks.give(lead, &persona.member());
+        match self.enlist(&persona, &canvas, lead, task, cx) {
+            Ok(worker) => {
+                let message = Message {
+                    words: team::task(&asks, task),
+                    pictures: vec![],
+                    comment: None,
+                    job: Some(job),
+                };
+                if let Some(talk) = self.talks.get_mut(&worker) {
+                    talk.queue.push_back(message);
+                }
+                self.next(worker, cx);
+            }
+            // The one that asked is told, as it is told of work that failed.
+            Err(error) => {
+                let report = format!("It could not be started: {error:#}.");
+                self.reported(job, lead, &report, cx);
+            }
+        }
+    }
+
+    /// The conversation that is `persona` on `canvas`, besides `lead`: the one there is, or
+    /// a new one, answered by the coding agent the persona names.
+    fn enlist(
+        &mut self,
+        persona: &Persona,
+        canvas: &Subject,
+        lead: u64,
+        task: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<u64> {
+        let is_it = |id: &u64| {
+            let about = self.about.get(id);
+            let part = about.and_then(|about| about.part.as_ref());
+            *id != lead
+                && about.and_then(|about| about.subjects.first()) == Some(canvas)
+                && part.and_then(|part| part.agent.as_ref()) == Some(&persona.id)
+        };
+        let mut known: Vec<&Titled> = self.titles.iter().filter(|t| !t.archived).collect();
+        known.sort_by_key(|t| std::cmp::Reverse(t.used));
+        if let Some(id) = known.iter().map(|t| t.id).find(is_it) {
+            self.load(id, cx)?;
+            return Ok(id);
+        }
+        let settings = self.settings.read(cx);
+        let catalog = self.catalog.read(cx);
+        let installed = catalog.agents.clone().unwrap_or_default();
+        let engine = persona.engine.clone().filter(|e| installed.contains(e));
+        let engine = engine
+            .or_else(|| catalog.usual(settings))
+            .context("no coding agent was found on this Mac")?;
+        let choice = settings.choice(&engine);
+        let id = self.add(choice, task, cx)?;
+        self.about.entry(id).or_default().part = Some(Part::from(persona));
+        self.connect(id, canvas.clone());
+        Ok(id)
+    }
+
+    /// A task is over. Once every agent `lead` started has reported, it is woken with all
+    /// their reports at once.
+    fn reported(&mut self, job: u64, worker: u64, report: &str, cx: &mut Context<Self>) {
+        let Some(given) = self.tasks.report(job, report) else {
+            return;
+        };
+        let (lead, name) = (given.from, given.member);
+        if let Some(canvas) = self.canvas_of(worker).or_else(|| self.canvas_of(lead)) {
+            let to = self.name_of(lead);
+            let said = Said::now(&name, Some(&to), report, room::Kind::Report);
+            self.rooms.add(&canvas, said);
+        }
+        self.report_back(lead, cx);
+    }
+
+    fn report_back(&mut self, lead: u64, cx: &mut Context<Self>) {
+        let Some(round) = self.tasks.ready(lead) else {
+            return cx.notify();
+        };
+        if self.load(lead, cx).is_err() {
+            return;
+        }
+        let message = Message {
+            words: team::reports(&round),
+            pictures: vec![],
+            comment: None,
+            job: None,
+        };
+        if let Some(talk) = self.talks.get_mut(&lead) {
+            talk.queue.push_back(message);
+        }
+        self.next(lead, cx);
+    }
+
+    /// A line an agent leaves in the room of its canvas.
+    fn post(&mut self, id: u64, words: &str, cx: &mut Context<Self>) {
+        if let Some(canvas) = self.canvas_of(id) {
+            let said = Said::now(&self.name_of(id), None, words, room::Kind::Post);
+            self.rooms.add(&canvas, said);
+            cx.notify();
+        }
+    }
+
+    /// What the agents of the canvas that is open told each other.
+    pub fn room(&self) -> &[Said] {
+        let open = self
+            .beside
+            .as_ref()
+            .filter(|open| open.kind == Kind::Canvas);
+        open.map_or(&[], |canvas| self.rooms.of(canvas))
+    }
+
+    /// The person leaves a line in the room: every agent of the canvas reads it when it
+    /// next works.
+    pub fn tell_room(&mut self, words: &str, cx: &mut Context<Self>) {
+        if let Some(canvas) = self.beside.clone().filter(|open| open.kind == Kind::Canvas) {
+            let said = Said::now("The person", None, words, room::Kind::Post);
+            self.rooms.add(&canvas, said);
+            cx.notify();
+        }
+    }
+
+    pub fn clear_room(&mut self, cx: &mut Context<Self>) {
+        if let Some(canvas) = self.beside.clone() {
+            self.rooms.clear(&canvas);
+            cx.notify();
+        }
+    }
+
+    /// The agents the conversation in front started that have not reported back yet.
+    pub fn awaited(&self) -> Vec<SharedString> {
+        let awaited = self.front.map(|lead| self.tasks.awaited(lead));
+        let awaited = awaited.unwrap_or_default().into_iter();
+        awaited.map(|name| name.to_string().into()).collect()
+    }
+
+    /// Lets go of the tasks a conversation that is gone gave or had.
+    fn forget_jobs(&mut self, id: u64, cx: &mut Context<Self>) {
+        // What it was given is reported first, so that the one that gave it does not wait.
+        let had: Vec<u64> = (self.talks.get(&id).into_iter())
+            .flat_map(|talk| talk.queue.iter().filter_map(|message| message.job))
+            .collect();
+        for job in had {
+            self.reported(job, id, "Its conversation was closed before it began.", cx);
+        }
+        self.tasks.forget(id);
     }
 
     /// The conversation that answers the echoes of the canvas that is listened to: the one
@@ -1450,6 +1724,7 @@ impl Talks {
             words: rows::echo(&echo.title(), &echo.told(), &rule),
             pictures: vec![],
             comment: None,
+            job: None,
         };
         // One conversation answers, so that two do not act on the same change.
         match self.echo_answerer(cx).filter(|id| Some(*id) != self.front) {
@@ -1631,6 +1906,7 @@ impl Talks {
             words: String::new(),
             pictures: vec![],
             comment: Some(comment.clone()),
+            job: None,
         };
         // To the conversation it was sent to, when that one is still here.
         let sent = (self.sent_to.iter()).find(|(source, _)| *source == comment.source);
@@ -1669,6 +1945,7 @@ impl Talks {
         }
         match self.store.archive(id, away) {
             Ok(_) => {
+                self.forget_jobs(id, cx);
                 if let Some(titled) = self.titles.iter_mut().find(|t| t.id == id) {
                     titled.archived = away;
                 }
@@ -1690,6 +1967,7 @@ impl Talks {
         }
         match self.store.delete(id) {
             Ok(_) => {
+                self.forget_jobs(id, cx);
                 self.titles.retain(|titled| titled.id != id);
                 self.talks.remove(&id);
                 self.about.remove(&id);
@@ -1784,22 +2062,43 @@ mod tests {
 
     #[test]
     fn each_conversation_keeps_to_its_part() {
-        let bases = crate::settings::bases();
-        let (architecture, prototype) = (Part::from(&bases[0]), Part::from(&bases[1]));
+        let settings = Settings::default();
+        let team = settings.team();
+        let base = |id: &str| Part::from(&settings.persona(id).unwrap());
+        let (architecture, prototype) = (base("architecture"), base("prototype"));
         assert_eq!(architecture.agent.as_deref(), Some("architecture"));
         // Alone on the canvas, it is told who it is and nothing of others.
-        let alone = architecture.told(&[]);
+        let alone = architecture.told(&team, &[]);
         assert!(alone.starts_with("# You are Architecture\n\nYou are the **architect**"));
         assert!(!alone.contains("other agents"));
         // Beside another, it is told what the other makes, in a line, and whose a request is.
-        let beside = architecture.told(&[&prototype]);
+        let beside = architecture.told(&team, &["prototype"]);
         assert!(beside.contains("- Prototype: You are the prototyper of this canvas. Make HTML"));
         assert!(
-            !beside.contains("A prototype is done when"),
-            "only its first line"
+            !beside.contains("A prototype is done when") && !beside.contains("- Review"),
+            "only its first line, and only who is beside it"
         );
-        assert!(beside.contains("say which agent it is for"));
+        assert!(beside.contains("say which agent it is for") && !beside.contains("\"start\""));
         assert!(Part::default().is_empty() && !architecture.is_empty());
+        // The one that leads is told every agent it can start, how, and when it hears back.
+        let (lead, research) = (base("orchestrator"), base("research"));
+        assert!(lead.leads && !research.leads);
+        let leading = lead.told(&team, &[]);
+        assert!(leading.contains("## The agents you can start\n\n- Research: You are the"));
+        assert!(leading.contains("- Writing: ") && !leading.contains("- Orchestrator: "));
+        assert!(leading.contains("{\"start\":\"Its name\",\"task\":"));
+        assert!(leading.contains("reach you in one message") && !leading.contains("is yours"));
+        // A part that is none of the person's agents is told its own words.
+        let own = Part {
+            name: "Palette".into(),
+            does: "Choose the colors.".into(),
+            ..Part::default()
+        };
+        assert_eq!(
+            own.told(&team, &["prototype"]),
+            "# You are Palette\n\nChoose the colors.\n"
+        );
+        let _ = prototype;
     }
 
     #[test]

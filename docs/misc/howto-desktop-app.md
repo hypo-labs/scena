@@ -137,6 +137,20 @@ A link printed by `scena canvas share --tailnet` is a place of its own, `Place::
 
 The sidebar lists the person's agents. A click starts a conversation with one on what is open, or brings the one already there in front. **Settings**, then **Agents**, changes them and makes new ones. Those that come with the app are the files in `app/skills/agents/`, one prompt each, compiled in. A prompt names who the agent is, says when its work is done in a way that can be checked, and says what it leaves to the other agents. `agents_are_the_apps_and_the_persons_own` holds each base to that shape. One the person changed is kept in the settings under the same id, and **Restore as it came** drops that copy.
 
+### Agents that start agents
+
+The agents, the tasks they give each other and the room they share are `yokai::chat::team` ([Koi ADR-0089](https://github.com/getkoi/koi/blob/main/crates/yokai/docs/adr/0089-conversations-that-work-together.md)). An agent here is a *member* there, and the files in `app/skills/agents/` are members as Yokai reads them: a name and `leads: true` between `---` marks, then the prompt. `Settings::team` gives the person's agents as a `Team`. One that has no prompt yet, or a name another has, stays out of it until the person finishes it.
+
+An agent with **Starts your other agents** on, such as the Orchestrator, is told the others and the line that starts one: `{"start":"Research","task":"…"}`. `{"post":"…"}` leaves a line in the room of the canvas. Yokai checks both (`Team::request`) and counts who waits for whom (`Tasks`). The app does what is its own: `Talks::start` finds that agent's conversation on the canvas or makes one and queues the task there, `Talks::reported` hands the answer back as the report, and `talk/room.rs` keeps one room for each canvas in `rooms.json` beside the conversations.
+
+`one_agent_starts_others_and_hears_their_reports_together` goes through all of it without an agent. `a_real_team_starts_research_and_brings_back_sources` asks real ones: the Orchestrator starts the Researcher, which reads a folder the person opened, cites the file, and with `WEB=1` also looks something up on the web.
+
+```sh
+AGENT=claude WEB=1 cargo test a_real_team -- --ignored --nocapture
+```
+
+The Researcher reads what the sandbox lets it: the folders under **Settings**, **Defaults**, and what it clones into its own folder. Agents are told those folders under "Folders you work in". The network is open to them, so searching the web is the coding agent's own tool.
+
 ## The collaborate skill
 
 `app/skills/collaborate/SKILL.md` says how the agent answers echoes as a co-author. It is compiled into the app and added to the agent's instructions only on a turn that answers an echo of a canvas set to **Collaborate**. **Edit the skill** in the echoes sheet copies it to `skills/collaborate/SKILL.md` in the app's folder and opens it; from then on that copy is read at each echo. Delete the copy to return to the shipped one. Write changes to it by the same rules as any document for an agent: steps that end on a criterion that can be checked, and the behavior wanted stated rather than the one to avoid.

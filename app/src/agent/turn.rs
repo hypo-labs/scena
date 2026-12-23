@@ -113,7 +113,9 @@ async fn turn(order: Order, cancel: CancelToken, say: &(dyn Fn(Heard) + Send + S
     if let (Some((_, sent)), Some(sight)) = (&mut words, sight.filter(|_| scene.worth_seeing)) {
         sent.extend(seen(&sight, &pictures, &chat));
     }
-    let more: Vec<&str> = [asked.part.as_deref(), asked.skill.as_deref()]
+    let open = scena::folders(&asked);
+    let more: Vec<&str> = [&asked.part, &asked.room, &open, &asked.skill]
+        .map(Option::as_deref)
         .into_iter()
         .flatten()
         .collect();
@@ -125,12 +127,14 @@ async fn turn(order: Order, cancel: CancelToken, say: &(dyn Fn(Heard) + Send + S
         folders,
         place,
         publish,
+        team,
         ..
     } = asked;
     let mut acts = cli.map(|cli| {
         Acts::new(cli, workspace.clone(), &folders, names.clone())
             .at(place.clone())
             .publishing(publish)
+            .in_team(team)
     });
     let (line, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
     let carrying_out = async {
@@ -368,6 +372,8 @@ mod tests {
                     publish: std::env::var_os("SCENA_TRIAL_PUBLISH").is_some(),
                     skill: (turn == 2).then(crate::settings::collaborate),
                     part: None,
+                    room: None,
+                    team: Default::default(),
                     workspace: work.path().into(),
                     folders: vec![],
                 },
@@ -423,6 +429,192 @@ mod tests {
             }
             (chat, names) = (done.chat, done.names);
         }
+        println!("canvas {}", canvas.id);
+    }
+
+    /// One turn of a trial: what the agent did, how many things it drew, and how it ended.
+    async fn one_turn(order: Order) -> (Done, Vec<Act>, usize) {
+        let mut told = run(order, CancelToken::new()).unwrap();
+        let (mut acts, mut count) = (vec![], 0);
+        let done = loop {
+            match told.next().await.unwrap() {
+                Heard::Act(Act::Drew { count: more, .. }) => count += more,
+                Heard::Act(act) => acts.push(act),
+                Heard::Over(done) => break done,
+                _ => {}
+            }
+        };
+        if let End::Failed(why) = &done.end {
+            panic!("{} {} {:?}", why.title, why.summary, why.detail);
+        }
+        (*done, acts, count)
+    }
+
+    /// SCENA_APP_CLI=… SCENA_PROFILE=… AGENT=claude cargo test a_real_team -- --ignored --nocapture
+    ///
+    /// The orchestrator is asked for something that takes a look at code, and starts the
+    /// researcher. The researcher reads the folder the person opened, notes what it found
+    /// with its source, and reports; with `WEB=1` it is also asked for what only the web has.
+    /// The orchestrator then tells the person, from the report.
+    #[tokio::test]
+    #[ignore = "asks real agents"]
+    async fn a_real_team_starts_research_and_brings_back_sources() {
+        use crate::scena::InTeam;
+        use crate::talk::room;
+        use yokai::chat::team::{self, Report, Round, Standing};
+        let agent = std::env::var("AGENT").unwrap_or("claude".into());
+        let (cli, work) = scena().await;
+        let canvas = cli.new_canvas(&trial_place(), "Team trial").await.unwrap();
+        // A repository of the person's with one fact to find, outside the folder every
+        // agent may use.
+        let repo = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        std::fs::create_dir_all(repo.path().join("server")).unwrap();
+        let code = "//! Uploads.\n\n/// The largest file a person may send.\n\
+                    pub const MAX_UPLOAD_BYTES: usize = 7 * 1024 * 1024;\n";
+        std::fs::write(repo.path().join("server/upload.rs"), code).unwrap();
+
+        // The person's agents as they come with the app.
+        let agents = crate::settings::Settings::default().team();
+        let standing = |me: &str, standing| InTeam {
+            team: agents.clone(),
+            me: me.into(),
+            standing,
+        };
+        let (lead, research) = ("orchestrator", "research");
+        let choice = Choice {
+            agent,
+            model: std::env::var("MODEL").ok(),
+            effort: Some(std::env::var("EFFORT").unwrap_or("low".into())),
+        };
+        let chat = || Chat::new(work.path(), Role::Write, choice.clone()).with_artifacts(false);
+        let mut rooms = room::Rooms::open(&work.path().join("rooms.json"));
+        let order = |chat: Chat, words: String, part: String, team, room: String, names| Order {
+            chat,
+            words: Some((words, vec![])),
+            cli: Some(cli.clone()),
+            asked: Asked {
+                subject: Some(canvas.clone()),
+                page: [900., 700.],
+                place: trial_place(),
+                part: Some(part),
+                room: Some(room),
+                team,
+                workspace: work.path().into(),
+                folders: vec![repo.path().into()],
+                ..Asked::default()
+            },
+            names,
+            faults: None,
+            others: Menu::default(),
+            ahead: None,
+            sight: None,
+            pictures: work.path().join("pictures"),
+        };
+
+        // The person asks the one that leads.
+        let asks = format!(
+            "How large a file can a person upload, going by the code in {}? I want it on \
+             this canvas.",
+            repo.path().display()
+        );
+        let told = (agents.told(lead, &[]).unwrap(), rooms.told(&canvas));
+        let free = standing(lead, Standing::Free);
+        let leading = order(chat(), asks, told.0, free, told.1, Names::default());
+        let (led, acts, _) = one_turn(leading).await;
+        println!(
+            "lead: {acts:?}\n  {}",
+            crate::talk::said(&led.chat.thread().last_answer())
+        );
+        let task = acts.iter().find_map(|act| match act {
+            Act::Start { agent, task } if agent == "research" => Some(task.clone()),
+            _ => None,
+        });
+        let task = task.expect("it started the researcher");
+        rooms.add(
+            &canvas,
+            room::Said::now("Orchestrator", Some("Research"), &task, room::Kind::Task),
+        );
+
+        // The researcher works in a conversation of its own, and its answer is its report.
+        let mut tasks = vec![task];
+        if std::env::var_os("WEB").is_some() {
+            tasks.push(
+                "Find on the web which HTTP status a server answers when an upload is too \
+                 large, and note it on the canvas with its source."
+                    .into(),
+            );
+        }
+        let (mut talk, mut names, mut reports) = (chat(), Names::default(), vec![]);
+        for task in tasks {
+            let told = (agents.told(research, &[lead]).unwrap(), rooms.told(&canvas));
+            let words = team::task("Orchestrator", &task);
+            // Started by another, it starts none itself.
+            let on_task = standing(research, Standing::OnTask);
+            let (done, acts, count) =
+                one_turn(order(talk, words, told.0, on_task, told.1, names)).await;
+            let report = crate::talk::said(&done.chat.thread().last_answer());
+            println!(
+                "research: {count} drawn, {acts:?}, faults {:?}\n  {report}",
+                done.faults
+            );
+            assert!(count > 0, "what it found is on the canvas");
+            assert!(!acts.iter().any(|act| matches!(act, Act::Start { .. })));
+            rooms.add(
+                &canvas,
+                room::Said::now(
+                    "Research",
+                    Some("Orchestrator"),
+                    &report,
+                    room::Kind::Report,
+                ),
+            );
+            reports.push(report);
+            (talk, names) = (done.chat, done.names);
+        }
+        let board = cli.read_board(&canvas).await.unwrap();
+        let notes: Vec<&str> = (board["objects"].as_array().unwrap().iter())
+            .filter_map(|object| object["text"].as_str())
+            .collect();
+        println!("on the canvas: {notes:?}");
+        assert!(
+            notes.iter().any(|note| note.contains("upload.rs")),
+            "with its source"
+        );
+        assert!(reports[0].contains('7'), "{}", reports[0]);
+        if let Some(web) = reports.get(1) {
+            assert!(web.contains("413"), "{web}");
+            assert!(
+                notes
+                    .iter()
+                    .any(|note| note.contains("413") && note.contains("http"))
+            );
+        }
+
+        // Told what came of it, the one that leads answers the person.
+        let reports = (reports.into_iter())
+            .map(|text| Report {
+                member: "Research".into(),
+                text,
+            })
+            .collect();
+        let round = Round {
+            reports,
+            last: false,
+        };
+        let told = (agents.told(lead, &[]).unwrap(), rooms.told(&canvas));
+        let free = standing(lead, Standing::Free);
+        let (done, acts, _) = one_turn(order(
+            led.chat,
+            team::reports(&round),
+            told.0,
+            free,
+            told.1,
+            led.names,
+        ))
+        .await;
+        let said = crate::talk::said(&done.chat.thread().last_answer());
+        println!("lead, told: {acts:?}\n  {said}");
+        assert!(said.contains('7'), "{said}");
         println!("canvas {}", canvas.id);
     }
 

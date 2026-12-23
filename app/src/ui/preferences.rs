@@ -147,6 +147,7 @@ impl Preferences {
                 name: "New agent".into(),
                 does: String::new(),
                 engine: None,
+                leads: false,
             };
             let id = persona.id.clone();
             self.change(cx, |settings| settings.keep_persona(persona));
@@ -265,7 +266,7 @@ impl Preferences {
                         .map(|agent| (Some(agent.clone()), agent::name(agent).into())),
                 )
                 .collect();
-        let (id, own) = (persona.id.clone(), persona.clone());
+        let (id, own, leading) = (persona.id.clone(), persona.clone(), persona.clone());
         let answered = chips(
             "agent-engine",
             engines,
@@ -303,6 +304,25 @@ impl Preferences {
             stacked("Answered by", Some("The coding agent that works as it."), m)
                 .child(answered)
                 .into_any_element(),
+            line(
+                "Starts your other agents",
+                Some(
+                    "It can give tasks to the others on its canvas. Each works in a \
+                     conversation of its own, and their reports come back to this one.",
+                ),
+                m,
+            )
+            .child(
+                Switch::new("agent-leads")
+                    .checked(persona.leads)
+                    .accessibility_label("Starts your other agents")
+                    .on_change(cx.listener(move |this, on: &bool, _, cx| {
+                        let mut persona = leading.clone();
+                        persona.leads = *on;
+                        this.change(cx, |settings| settings.keep_persona(persona));
+                    })),
+            )
+            .into_any_element(),
             div()
                 .px(px(6.))
                 .py(px(6.))

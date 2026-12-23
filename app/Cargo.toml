@@ -26,9 +26,9 @@ gpui-component-assets = { package = "gpui-kit-assets", version = "=1.0.0" }
 # starts, so a build does not need Xcode's separate Metal Toolchain.
 gpui_platform = { version = "=0.3.0", features = ["font-kit", "runtime_shaders"] }
 # The conversation with a coding agent, and its connector.
-koi-shared = { git = "https://github.com/getkoi/koi", tag = "v1.0.0-alpha.19" }
-tori = { git = "https://github.com/getkoi/koi", tag = "v1.0.0-alpha.19" }
-yokai = { git = "https://github.com/getkoi/koi", tag = "v1.0.0-alpha.19" }
+koi-shared = { git = "https://github.com/getkoi/koi", tag = "v1.0.0-alpha.20" }
+tori = { git = "https://github.com/getkoi/koi", tag = "v1.0.0-alpha.20" }
+yokai = { git = "https://github.com/getkoi/koi", tag = "v1.0.0-alpha.20" }
 # The version GPUI hands its window over with is below; reqwest reads the local catalog over loopback. The version Tori already builds.
 raw-window-handle = "0.6"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }

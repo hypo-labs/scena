@@ -30,7 +30,7 @@ use crate::agent::{self, Catalog, effort_name};
 use crate::motion::ARRIVE;
 use crate::scena::{Comment, Echo, Kind, Place, Publish, Subject};
 use crate::settings::{Settings, check_grant, home};
-use crate::talk::{Beside, Link, Message, Row, TalkEvent, Talks};
+use crate::talk::{Beside, Link, Message, Row, Said, TalkEvent, Talks};
 use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, margin, px, weight};
 
 /// The longest line of conversation, wherever it sits.
@@ -78,6 +78,10 @@ pub struct Chat {
     rule_of: Option<Subject>,
     /// The sheet of echoes is open from the start, for a picture of it.
     pub echoes_open: bool,
+    /// What the person leaves in the room of the canvas, as it is typed.
+    room_line: Entity<InputState>,
+    /// The room is open from the start, for a picture of it.
+    pub room_open: bool,
     /// Counts the seconds of a turn, also when nothing else is drawn.
     ticking: Option<Task<()>>,
     /// How many rows of each conversation were drawn, and the first of those that are new.
@@ -144,6 +148,19 @@ impl Chat {
             _ => {}
         })
         .detach();
+        let room_line =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Leave a line for all of them"));
+        cx.subscribe_in(&room_line, window, |this, field, event, window, cx| {
+            if let InputEvent::PressEnter { .. } = event {
+                let words = field.read(cx).value().trim().to_string();
+                if !words.is_empty() {
+                    this.talks
+                        .update(cx, |talks, cx| talks.tell_room(&words, cx));
+                    field.update(cx, |field, cx| field.set_value("", window, cx));
+                }
+            }
+        })
+        .detach();
         Self {
             talks,
             settings,
@@ -164,6 +181,8 @@ impl Chat {
             rule,
             rule_of: None,
             echoes_open: false,
+            room_line,
+            room_open: false,
             ticking: None,
             drawn: HashMap::new(),
             born: None,
@@ -351,6 +370,7 @@ impl Chat {
             words,
             pictures: self.pictures.clone(),
             comment: None,
+            job: None,
         };
         if self.talks.update(cx, |talks, cx| talks.say(message, cx)) {
             self.pictures.clear();
@@ -789,6 +809,7 @@ impl Chat {
                         words: words.clone(),
                         pictures: vec![],
                         comment: None,
+                        job: None,
                     };
                     this.talks.update(cx, |talks, cx| talks.say(message, cx));
                 }),
@@ -903,10 +924,25 @@ impl Chat {
     }
 
     fn queued(&self, at: usize, message: &Message, m: Margin, cx: &mut Context<Self>) -> Div {
+        // What the app sent itself, for another agent or about the canvas, waits under its
+        // name and is not the person's to take back.
+        let own = crate::talk::rows::label(&message.words).filter(|_| message.comment.is_none());
         let says = message
             .comment
             .as_ref()
             .map_or(&message.words, |comment| &comment.text);
+        if let Some(says) = own {
+            return div()
+                .h(px(32.))
+                .flex()
+                .items_center()
+                .px(px(12.))
+                .rounded(px(R_CONTROL))
+                .bg(m.panel)
+                .text_size(px(13.))
+                .text_color(m.muted)
+                .child(div().flex_1().min_w_0().truncate().child(says));
+        }
         div()
             .flex()
             .items_center()
@@ -1800,6 +1836,7 @@ impl Chat {
         let echo = talks.echo_waiting.clone();
         let publishing = talks.publishing.clone();
         let beside = talks.at_work_beside();
+        let awaited = talks.awaited();
         let talk = talks.talk();
         let trouble =
             talk.and_then(|talk| talk.trouble.clone().zip(Some(talk.choice().agent.clone())));
@@ -1858,6 +1895,18 @@ impl Chat {
                     .text_color(m.rust)
                     .child(problem)
             }))
+            .children((!awaited.is_empty()).then(|| {
+                // The agent in front started others, and is told once they are all done.
+                div()
+                    .px(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(12.5))
+                    .text_color(m.muted)
+                    .child(breath(m, cx))
+                    .child(format!("Waiting for {} to report", listed(&awaited)))
+            }))
             .children(
                 beside
                     .iter()
@@ -1883,6 +1932,7 @@ impl Chat {
             .items_center()
             .gap(px(2.))
             .child(div().flex_1().min_w_0().child(self.threads(title, cx)))
+            .children(self.room(margin(cx), cx))
             .child(self.agent(margin(cx), cx))
             .child(icon_button(
                 "new-here",
@@ -1899,7 +1949,198 @@ impl Chat {
     }
 }
 
+/// "Research", "Research and Prototype", "Research, Prototype and Review".
+fn listed(names: &[SharedString]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// How long ago, in a word or two.
+fn ago(at: u64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(at, |now| now.as_secs());
+    match now.saturating_sub(at) {
+        0..60 => "now".into(),
+        minutes @ 60..3_600 => format!("{} min", minutes / 60),
+        hours @ 3_600..86_400 => format!("{} h", hours / 3_600),
+        days => format!("{} d", days / 86_400),
+    }
+}
+
 impl Chat {
+    /// The room of the canvas that is open, in the head: how much the person's agents there
+    /// told each other. It opens what they said, the latest first, and a field to leave them
+    /// a line. It shows once the canvas has agents: one in front, or something said.
+    fn room(&self, m: Margin, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let talks = self.talks.read(cx);
+        let canvas = talks
+            .beside
+            .as_ref()
+            .filter(|open| open.kind == Kind::Canvas);
+        let count = talks.room().len();
+        let has_part = talks.part(talks.front).is_some();
+        canvas.filter(|_| count > 0 || has_part)?;
+        let trigger = Button::new("room")
+            .ghost()
+            .small()
+            .h(px(28.))
+            .px(px(6.))
+            .tooltip("Team room: what your agents on this canvas tell each other")
+            .accessibility_label("Team room")
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .text_size(px(12.5))
+                    .text_color(m.muted)
+                    .child(icon(IconName::MessageSquare, 14., m.muted))
+                    .when(count > 0, |pill| pill.child(count.to_string())),
+            );
+        let me = cx.entity();
+        Some(
+            Popover::new(if self.room_open {
+                "room-sheet-open"
+            } else {
+                "room-sheet"
+            })
+            .anchor(gpui::Anchor::TopRight)
+            .default_open(self.room_open)
+            .p_0()
+            .trigger(trigger)
+            .content(move |_, _, cx| me.update(cx, |this, cx| this.room_sheet(margin(cx), cx)))
+            .into_any_element(),
+        )
+    }
+
+    fn room_sheet(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
+        /// How many of the latest lines are drawn.
+        const SHOWN: usize = 40;
+        let said: Vec<Said> = self.talks.read(cx).room().to_vec();
+        let lines = said.iter().rev().take(SHOWN).enumerate().map(|(at, said)| {
+            let color = match said.kind {
+                crate::talk::room::Kind::Task => m.rust,
+                _ => m.ink,
+            };
+            div()
+                .px(px(14.))
+                .py(px(9.))
+                .when(at > 0, |line| line.border_t_1().border_color(m.border))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(12.5))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(weight(FontWeight::MEDIUM))
+                                .text_color(color)
+                                // The agents are told of "the person". The person reads "You".
+                                .child(said.head().replace("The person", "You")),
+                        )
+                        .child(div().flex_none().child(small(ago(said.at), m))),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(18.5))
+                        .line_clamp(8)
+                        .child(said.words.clone()),
+                )
+        });
+        let lines: Vec<_> = lines.collect();
+        let empty = lines.is_empty();
+        div()
+            .w(px(380.))
+            .text_size(px(13.5))
+            .text_color(m.ink)
+            .child(
+                div()
+                    .p(px(14.))
+                    .flex()
+                    .items_start()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .font_family(heading_font(false))
+                                    .font_weight(weight(FontWeight::SEMIBOLD))
+                                    .text_size(px(16.))
+                                    .text_color(m.heading)
+                                    .child("Team room"),
+                            )
+                            .child(small(
+                                "What your agents on this canvas tell each other: the tasks \
+                                 one gives, the reports that come back, and what they found. \
+                                 Each reads it before it works.",
+                                m,
+                            )),
+                    )
+                    .when(!empty, |head| {
+                        head.child(
+                            Button::new("clear-room")
+                                .ghost()
+                                .xsmall()
+                                .label("Clear")
+                                .tooltip("Empty the room. The canvas stays as it is")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.talks.update(cx, |talks, cx| talks.clear_room(cx));
+                                })),
+                        )
+                    }),
+            )
+            .child(match empty {
+                true => div()
+                    .px(px(14.))
+                    .pb(px(12.))
+                    .child(small(
+                        "Nothing was said yet. Ask the Orchestrator for something, and it starts \
+                     the agents the work needs.",
+                        m,
+                    ))
+                    .into_any_element(),
+                false => div()
+                    .id("room-lines")
+                    .max_h(px(340.))
+                    .overflow_y_scroll()
+                    .border_t_1()
+                    .border_color(m.border)
+                    .children(lines)
+                    .into_any_element(),
+            })
+            .child(
+                div()
+                    .px(px(14.))
+                    .py(px(10.))
+                    .border_t_1()
+                    .border_color(m.border)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(Input::new(&self.room_line))
+                    .child(small(
+                        "Return leaves it in the room. It starts no work: the agents read it \
+                         when they next do.",
+                        m,
+                    )),
+            )
+            .into_any_element()
+    }
+
     /// Which of the person's agents the conversation in front is, in the head. It opens the
     /// list of them: one click makes this conversation another agent, or none.
     fn agent(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {

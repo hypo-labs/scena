@@ -19,9 +19,9 @@ use super::preferences::Tab;
 use super::{Assets, Shell, bind};
 use crate::library::State;
 use crate::page::Selected;
-use crate::scena::{Comment, Item, Kind, Place, Source, Subject};
+use crate::scena::{Act, Comment, Item, Kind, Place, Source, Subject};
 use crate::settings::Shared;
-use crate::talk::{Message, Shelf};
+use crate::talk::{Message, Row, Shelf};
 use crate::theme::{self, Appearance, Typeface};
 
 /// The size of text is one for the whole app, so windows are drawn one test at a time.
@@ -240,6 +240,101 @@ fn conversations_stay_on_their_canvas_when_another_comes_in_front() {
     .unwrap();
 }
 
+/// An agent that leads starts others on its canvas, each in a conversation of its own, and
+/// is told what came of them once, when the last one is done.
+#[test]
+fn one_agent_starts_others_and_hears_their_reports_together() {
+    let _alone = alone();
+    let kept = tempfile::tempdir().unwrap();
+    let (mut cx, window, shell) = open(kept.path());
+    cx.update_window(window, |_, _, cx| {
+        let talks = shell.read(cx).talks.clone();
+        let orchestrator = shell.read(cx).settings.read(cx).persona("orchestrator");
+        let canvas = subject(Kind::Canvas, 1);
+        let lead = talks.update(cx, |talks, cx| {
+            talks.rehearse();
+            talks.begin(Some(canvas.clone()), cx);
+            talks.stage("Plan the upload flow", conversation(), None, cx);
+            talks.become_agent(orchestrator.as_ref(), cx);
+            talks.front.unwrap()
+        });
+        let start = |agent: &str, task: &str| Act::Start {
+            agent: agent.into(),
+            task: task.into(),
+        };
+        let count = |cx: &mut gpui::App| talks.read(cx).beside_it().len();
+        assert_eq!(count(cx), 1);
+        talks.update(cx, |talks, cx| {
+            talks.acts(lead, start("research", "Find the upload limit"), cx);
+            talks.acts(lead, start("prototype", "Make the upload page"), cx);
+            talks.acts(lead, Act::Post("Uploads are the first screen.".into()), cx);
+        });
+
+        // Each has a conversation of its own on the canvas, at work on what it was asked.
+        assert_eq!(count(cx), 3);
+        let (research, prototype) = talks.read_with(cx, |talks, _| {
+            let found = (talks.talk_as("research"), talks.talk_as("prototype"));
+            (found.0.unwrap(), found.1.unwrap())
+        });
+        talks.read_with(cx, |talks, _| {
+            assert!(talks.is_at_work(research) && talks.is_at_work(prototype));
+            assert!(!talks.is_at_work(lead));
+            assert_eq!(
+                talks.last_row(research),
+                Some(&Row::Person {
+                    text: "Find the upload limit".into(),
+                    comment: Some("Orchestrator asks".into()),
+                    pictures: 0
+                })
+            );
+            let part = talks.part(Some(research)).unwrap();
+            assert_eq!((part.name.as_str(), part.leads), ("Research", false));
+            // The room has what was asked and what was left for all, and the one in front
+            // waits for both.
+            let heads: Vec<String> = talks.room().iter().map(|said| said.head()).collect();
+            let asked = ["Orchestrator asks Research", "Orchestrator asks Prototype"];
+            assert_eq!(heads, [asked[0], asked[1], "Orchestrator"]);
+            assert_eq!(talks.awaited(), ["Research", "Prototype"]);
+        });
+
+        // One reports: it is in the room, and the one that asked still waits for the other.
+        talks.update(cx, |talks, cx| talks.ends(research, cx));
+        talks.read_with(cx, |talks, _| {
+            let last = talks.room().last().unwrap();
+            assert_eq!(last.head(), "Research to Orchestrator");
+            assert_eq!(talks.awaited(), ["Prototype"]);
+            assert!(!talks.is_at_work(lead), "it is woken once, by all of them");
+        });
+        talks.update(cx, |talks, cx| talks.ends(prototype, cx));
+        talks.read_with(cx, |talks, _| {
+            assert!(talks.is_at_work(lead) && talks.awaited().is_empty());
+            let told = Row::Notice("Reports from Research, Prototype".into());
+            assert_eq!(talks.last_row(lead), Some(&told));
+        });
+
+        // Asked again, the same agent works on in the conversation it has.
+        talks.update(cx, |talks, cx| {
+            talks.ends(lead, cx);
+            talks.acts(lead, start("research", "And the limit on phones"), cx);
+        });
+        assert_eq!(count(cx), 3);
+        talks.read_with(cx, |talks, _| {
+            assert!(talks.is_at_work(research));
+            assert_eq!(talks.awaited(), ["Research"]);
+        });
+
+        // The conversation that asked is deleted: nobody is left to tell.
+        talks.update(cx, |talks, cx| {
+            talks.delete(lead, cx);
+            talks.ends(research, cx);
+        });
+        talks.read_with(cx, |talks, _| {
+            assert!(talks.talk_as("orchestrator").is_none() && !talks.is_at_work(research));
+        });
+    })
+    .unwrap();
+}
+
 /// Once nothing happens nothing is drawn: a window that asks for frame after frame makes the
 /// page in it flicker, and empties the battery.
 #[test]
@@ -393,7 +488,50 @@ fn paint_the_window() {
                 .talks
                 .update(cx, |talks, cx| talks.become_agent(Some(&agent), cx));
         });
+        // The agent that leads started two others, which work beside it and share a room.
+        step("2-team", &|shell, _, cx| {
+            let orchestrator = shell.settings.read(cx).persona("orchestrator");
+            shell.talks.update(cx, |talks, cx| {
+                talks.rehearse();
+                talks.begin(Some(subject(Kind::Canvas, 1)), cx);
+                talks.stage("Plan the upload flow", vec![], None, cx);
+                talks.become_agent(orchestrator.as_ref(), cx);
+                let lead = talks.front.unwrap();
+                let start = |agent: &str, task: &str| crate::scena::Act::Start {
+                    agent: agent.into(),
+                    task: task.into(),
+                };
+                let find = "Find how large an upload the server takes, and note it by the box";
+                talks.acts(lead, start("research", find), cx);
+                talks.acts(lead, start("prototype", "Make the upload page"), cx);
+            });
+        });
+        step("2-room", &|shell, _, cx| {
+            shell.talks.update(cx, |talks, cx| {
+                let research = talks.talk_as("research").unwrap();
+                let found = "Uploads stop at 5 MB, in server/upload.rs line 12.";
+                talks.acts(research, crate::scena::Act::Post(found.into()), cx);
+                talks.ends(research, cx);
+                talks.tell_room("Keep every page in Portuguese.", cx);
+            });
+            shell.chat.update(cx, |chat, _| chat.room_open = true);
+        });
         step("2-door", &|shell, _, cx| {
+            // The team leaves, and the conversation that was in front returns.
+            shell.chat.update(cx, |chat, _| chat.room_open = false);
+            shell.talks.update(cx, |talks, cx| {
+                let team = ["prototype", "orchestrator", "research"];
+                let team = team.map(|agent| talks.talk_as(agent).unwrap());
+                for id in team {
+                    if talks.is_at_work(id) {
+                        talks.ends(id, cx);
+                    }
+                }
+                team.into_iter().for_each(|id| talks.delete(id, cx));
+                talks.clear_room(cx);
+                let back = talks.talk_as("architecture").unwrap();
+                talks.show(back, cx);
+            });
             shell.stage_door(url::Url::parse("https://reviews.example.org/").unwrap());
             cx.notify();
         });
@@ -459,6 +597,7 @@ fn paint_the_window() {
                     words: "Then make a dark version of both, and check the contrast".into(),
                     pictures: vec![],
                     comment: None,
+                    job: None,
                 });
                 cx.notify();
             });
@@ -1026,6 +1165,7 @@ fn film_real_turns() {
                 words: words.clone(),
                 pictures: vec![],
                 comment: None,
+                job: None,
             };
             assert!(shell.talks.update(cx, |talks, cx| talks.say(message, cx)));
         });

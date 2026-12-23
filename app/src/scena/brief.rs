@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use yokai::chat::commands::Commands;
 
-use super::acts::{COLORS, NAMED};
+use super::acts::{COLORS, InTeam, NAMED};
 use super::{BLOCK, Cli, Kind, Names, Place, Subject};
 
 /// The longest text quoted from one object, and the most a whole scene takes.
@@ -30,6 +30,10 @@ pub struct Asked {
     pub skill: Option<String>,
     /// The part this conversation plays among those of the same canvas, as the agent is told.
     pub part: Option<String>,
+    /// What the agents of this canvas told each other, as this one is told.
+    pub room: Option<String>,
+    /// Where this conversation stands among the person's agents.
+    pub team: InTeam,
     /// What the person has selected on the canvas, by Scena's ids.
     pub selected: Vec<String>,
     /// The size of the page in the window, to tell what is in view.
@@ -63,6 +67,22 @@ enum Guide {
     Start,
     Canvas,
     Artifact,
+}
+
+/// The folders the person opened to the agent besides its own, as it is told. A path in a
+/// task or a note means little to an agent that does not know which ones it may read.
+pub fn folders(asked: &Asked) -> Option<String> {
+    if asked.folders.is_empty() {
+        return None;
+    }
+    let mut told = String::from(
+        "# Folders you work in\n\nBesides your own folder, the person opened these to you, \
+         to read and to change:\n",
+    );
+    for folder in &asked.folders {
+        let _ = writeln!(told, "- `{}`", folder.display());
+    }
+    Some(told)
 }
 
 /// `more` are further parts of the instructions, each beginning with its own `# heading`.
@@ -490,6 +510,14 @@ mod tests {
             &["# Collaborate\n\nBe a co-author."],
         );
         assert!(skilled.contains("\n## Collaborate\n\nBe a co-author."));
+        let mut asked = Asked::default();
+        assert_eq!(folders(&asked), None);
+        asked.folders = vec!["/code/shop".into()];
+        assert!(
+            folders(&asked)
+                .unwrap()
+                .ends_with("to change:\n- `/code/shop`\n")
+        );
     }
 
     #[test]
