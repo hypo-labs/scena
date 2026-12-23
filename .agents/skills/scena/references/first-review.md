@@ -74,7 +74,13 @@ For the author's own device, use `scena start --tailscale --write --headless --j
 for the sample. Add the HTML path for an existing file.
 For a trusted LAN, replace `--tailscale` with `--ip 192.168.1.2` using the actual
 private IP assigned to the Scena host. Omit `--write` for a read-only guest link.
-Anyone with that link can act as the author. Use a named invite for guests. The Scena process and source stay on the author's machine.
+Anyone with the `--write` link can act as the author. Use a named invite for guest feedback.
+The Scena process and source stay on the author's machine.
+
+For a shared sample, keep the returned `review_id` as `REVIEW_ID`. If the share
+response omits `source_path`, run `scena open --review "$REVIEW_ID" --no-browser --json`
+in the same local profile. Use its `source_path` for edits. Give the tablet user
+the original private network link.
 
 With an older CLI, open the source or the starter copy as above, then run
 `scena tailnet <review-id> --write` for the author's Tailscale device. Check `scena tailnet --help` for
@@ -172,7 +178,8 @@ Scena uses the account's only organization by default. If there are several,
 list them with `scena --remote "$APP_URL" org list` and pass `--organization`.
 
 Before publishing, name the file or sample, app URL, organization if applicable,
-and intended readers. Get confirmation. Then run
+and intended readers. Ask for confirmation if the user requested it or has
+not yet authorized this upload. Then run
 `scena start --remote "$APP_URL" --headless --json` for the sample. Add the
 HTML path to publish an artifact and `--organization "$ORG_ID"` for the selected
 organization. If the CLI predates `start`, use `scena publish "$FILE" --remote "$APP_URL" --json`
