@@ -93,25 +93,12 @@ To check portability, copy `proposal.html` to a different directory. Run `scena 
 same profile and disable browser network access. Open the copied file directly and try its controls. Check that the page still responds
 without Scena or a network connection.
 
-## Desktop alerts
+## Notifications
 
-Scena sends desktop alerts for new reviewer and agent comments and replies while
-the local service runs. You can close the browser tab and keep working. Select
-an alert to open its conversation with author access. Messages in the same
-thread that arrive within a second share an alert.
-
-Open **Preview options** in the author review to change its alert settings.
-Turn off **Agent replies** to receive reviewer alerts only, or turn off
-**Desktop alerts** to mute the review. Both settings start enabled and persist
-in the local profile. Your own author messages stay silent.
-
-Desktop alerts use your operating system's notification service. On Linux, use a desktop notification service that supports
-freedesktop D-Bus notification actions. On macOS, install [terminal-notifier](https://github.com/julienXX/terminal-notifier)
-(`brew install terminal-notifier`) and allow its notifications in System Settings.
-The owner service needs access to the logged-in desktop session. Restart it
-with `scena stop` and reopen a review if you install terminal-notifier while it runs.
-Alert delivery depends on the desktop session and OS notification settings.
-Comments and replies remain saved even if the system cannot display an alert.
+Run `scena home` and open the bell to see comments and replies across local
+reviews. A private launcher for one review limits the bell to that review.
+See [notification settings](https://scena.hypolabs.co/docs/local/#notifications)
+for the configuration file and optional desktop notifications.
 
 ## Read all comments in a review
 

@@ -22,6 +22,21 @@ Select a preview or title to open the artifact. Select the thread count to open 
 
 During a temporary outage, the catalog keeps the last list it loaded. Select **Try again** to refresh it without clearing your search. Scena removes the affected list when the server denies access.
 
+## Follow notifications
+
+Open the bell in Home or a review. **Unread** shows conversations that still
+need your attention. Select a notification to open its thread, or choose
+**Mark all as read** to clear the count. Reading a notification leaves the
+thread open. Only resolving the thread changes its status.
+
+Notifications show the first line of each new message. Scena groups replies
+that arrive close together in the same thread and skips your own messages.
+Signed-in users see activity across reviews they can access. The browser
+stores read status and preferences separately for each account.
+
+See [local notifications](/docs/local/#notifications) to change the defaults
+on your computer or enable desktop notifications.
+
 ## Open the review controls
 
 The artifact fills the viewport. Select the small chevron at the bottom to show **Pick element**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly.
