@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+web() {
+  npm --prefix web run lint
+  npm --prefix web run typecheck
+  npm --prefix web test
+}
+
+rust() {
+  cargo fmt --all -- --check
+  npm --prefix web run build
+  cargo test --locked --target-dir target -- --test-threads=3
+}
+
+case "${1:-fast}" in
+  fast)
+    python3 -B .github/test_ci.py
+    cargo fmt --all -- --check
+    web
+    ;;
+  web) web ;;
+  rust) rust ;;
+  all)
+    python3 -B .github/test_ci.py
+    web
+    rust
+    npm --prefix web run test:e2e -- --workers=2
+    ;;
+  *) echo "Usage: scripts/check [fast|web|rust|all]" >&2; exit 2 ;;
+esac

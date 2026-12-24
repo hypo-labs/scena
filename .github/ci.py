@@ -25,12 +25,18 @@ RELEASE = {
 }
 
 
+def frontend_only(path):
+    return path.startswith("web/tests/") or path in {
+        "web/biome.json", "web/biome.jsonc", "web/vitest.config.ts",
+    }
+
+
 def requires_build(path):
     if path in RELEASE:  # Includes CHANGELOG.md, which controls publication.
         return True
     if path in HOSTING or path.lower().endswith(".md"):
         return False
-    if path.startswith("web/e2e/") or path == "web/playwright.config.ts":
+    if frontend_only(path) or path.startswith("web/e2e/") or path == "web/playwright.config.ts":
         return False
     return path.startswith(("src/", "web/", "packaging/", ".cargo/", "deploy/"))
 
@@ -46,10 +52,15 @@ def checks(paths):
             selected.add("hosting")
         if path in CLI or path.startswith((".agents/skills/scena/", ".agents/skills/scena-self-host/")):
             selected.add("cli")
-        if path.startswith(("tests/", "web/e2e/")) or path == "web/playwright.config.ts":
+        if frontend_only(path):
+            selected.add("frontend")
+        if path == "scripts/check" or path.startswith(("tests/", "web/e2e/")) or path == "web/playwright.config.ts":
             selected.add("product")
         if requires_build(path):
             selected.update(("build", "cli", "hosting", "product"))
+    # The product job already runs the frontend suite.
+    if "product" in selected:
+        selected.discard("frontend")
     return selected
 
 
@@ -62,5 +73,5 @@ if __name__ == "__main__":
             raise SystemExit("Unexpected merge base")
     diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"])
     selected = checks(os.fsdecode(diff).split("\0"))
-    for name in ("build", "hosting", "cli", "site", "product"):
+    for name in ("build", "hosting", "cli", "site", "product", "frontend"):
         print(f"{name}={'true' if name in selected else 'false'}")

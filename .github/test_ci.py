@@ -28,6 +28,13 @@ class Selection(unittest.TestCase):
                  "site/guides.ts"]
         self.assertEqual(checks(paths), {"hosting", "site", "product"})
 
+    def test_frontend_only(self):
+        for path in ("web/tests/editor.test.tsx", "web/biome.json", "web/vitest.config.ts"):
+            self.assertEqual(checks([path]), {"frontend"}, path)
+            self.assertEqual(checks([path, "tests/runtime.rs"]), {"product"})
+            self.assertEqual(checks([path, "web/src/App.tsx"]), checks(["web/src/App.tsx"]))
+        self.assertEqual(checks(["scripts/check"]), {"product"})
+
     def test_product_only(self):
         for path in ("tests/runtime/transfer.rs", "tests/bridge.mjs", "web/e2e/catalog.spec.ts",
                      "web/playwright.config.ts"):
