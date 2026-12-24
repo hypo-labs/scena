@@ -18,12 +18,25 @@ export function anchors(html: string): string[] {
   return [...found.keys()].filter(key => found.get(key) === 1)
 }
 
+const referrer = '<meta name="referrer" content="no-referrer">'
 const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
 
-function projection(html: string) {
+function projection(html: string, targets?: string[]) {
+  // Read raw values before sanitization strips data attributes and trims IDs.
+  // Keep the mapping outside the document. No authored value enters our CSS.
+  const purifier = DOMPurify(window)
+  const markers = new Map<Element, number>()
+  if (targets) {
+    const numbers = new Map(targets.map((name, index) => [name, index]))
+    purifier.addHook('beforeSanitizeAttributes', node => {
+      if (node.nodeType !== 1 || !node.hasAttribute('data-scena-anchor')) return
+      const index = numbers.get(node.getAttribute('data-scena-anchor') || node.id)
+      if (index !== undefined) markers.set(node, index)
+    })
+  }
   // Keep document language, direction, body classes and styles. The view CSP
   // also blocks remote loads during parsing, before the opaque frame exists.
-  const root = DOMPurify.sanitize(html, {
+  const root = purifier.sanitize(html, {
     WHOLE_DOCUMENT: true,
     RETURN_DOM: true,
     USE_PROFILES: { html: true, svg: true },
@@ -50,7 +63,7 @@ function projection(html: string) {
   }
   const head = root.querySelector('head')
   if (!head) return '<!doctype html><p>Open Scena to preview this document.</p>'
-  head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>body{overflow-wrap:anywhere}img{max-width:100%}</style>`)
+  head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}">${referrer}<style>body{overflow-wrap:anywhere}img{max-width:100%}</style>`)
   // Scroll-reveal scripts cannot run in this sandbox. Show their content
   // without disabling CSS-only animations or exposing explicitly hidden nodes.
   if (html.includes('IntersectionObserver') && root.querySelector('.reveal')) {
@@ -58,11 +71,28 @@ function projection(html: string) {
     fallback.textContent = '.reveal:not([hidden],[aria-hidden="true"]){opacity:1!important;transform:none!important}'
     head.append(fallback)
   }
+  for (const [node, index] of markers) node.setAttribute('data-feedback-index', String(index))
   return '<!doctype html>' + root.outerHTML
 }
 
-export function Preview({ html }: { html: string }) {
-  const source = useMemo(() => projection(html), [html])
+// Snap once on layout, then let the reader scroll away to inspect context.
+// Only a trusted numeric index is interpolated, never an anchor name.
+function highlight(source: string, index: number) {
+  return source.replace(referrer, `${referrer}<style>
+    html{scroll-snap-type:y mandatory;animation:scena-release .2s step-end forwards}
+    @keyframes scena-release{to{scroll-snap-type:none}}
+    [data-feedback-index="${index}"]{
+      scroll-snap-align:center!important;
+      outline:3px solid #ae421e!important;outline-offset:2px!important;
+      box-shadow:0 0 0 6px #fffaf4!important
+    }
+  </style>`)
+}
+
+export function Preview({ html, targets, selected }: { html: string, targets?: string[], selected?: string }) {
+  const projected = useMemo(() => projection(html, targets), [html, targets])
+  const index = targets && selected ? targets.indexOf(selected) : -1
+  const source = useMemo(() => index < 0 ? projected : highlight(projected, index), [projected, index])
   const ref = useRef<HTMLIFrameElement>(null)
   useLayoutEffect(() => {
     const frame = ref.current
@@ -79,6 +109,6 @@ export function Preview({ html }: { html: string }) {
     observer.observe(stage)
     return () => observer.disconnect()
   }, [])
-  return <iframe ref={ref} title="Static artifact preview" sandbox="" referrerPolicy="no-referrer"
+  return <iframe ref={ref} title={targets ? 'Comment target preview' : 'Static artifact preview'} sandbox="" referrerPolicy="no-referrer"
     srcDoc={source} />
 }

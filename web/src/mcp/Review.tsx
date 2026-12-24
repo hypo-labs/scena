@@ -1,21 +1,23 @@
-import { Eye, MessageSquare, RefreshCw, Reply, Send } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Eye, MessageSquare, RefreshCw, Reply, Send } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { commentLimit } from '../threads/draft-storage'
 import { anchors, Preview } from './Preview'
+import './feedback.css'
 import { call, failure, isRecord, nextOffset, readHtml, rows, str, type Data } from './tools'
 
 type ComposerProps = {
   review: string
   onSent: () => void
 } & (
-  | { thread: string, anchors?: never, revision?: never }
-  | { thread?: never, anchors: string[], revision: string }
+  | { thread: string, anchors?: never, revision?: never, html?: never }
+  | { thread?: never, anchors: string[], revision: string, html: string }
 )
 
-function Composer({ review, thread, anchors, revision, onSent }: ComposerProps) {
+function Composer({ review, thread, anchors, revision, html, onSent }: ComposerProps) {
   const [body, setBody] = useState('')
   const [anchor, setAnchor] = useState(anchors?.[0] ?? '')
+  const index = anchors?.indexOf(anchor) ?? -1
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const attempt = useRef<{ body: string, anchor: string, id: string }>(undefined)
@@ -42,14 +44,34 @@ function Composer({ review, thread, anchors, revision, onSent }: ComposerProps) 
   }
 
   return <div className="composer">
-    {anchors && <label className="flex items-center gap-2">Anchor
-      <select className="min-w-0 flex-1" value={anchor} disabled={sending} onChange={e => setAnchor(e.target.value)}>
-        {anchors.map(value => <option key={value} value={value}>{value}</option>)}
-      </select>
-    </label>}
+    {anchors && <div className="target-picker">
+      <div className="preview-stage">
+        <Preview html={html} targets={anchors} selected={anchor} />
+      </div>
+      <div className="target-controls">
+        <label>Anchor
+          <select value={anchor} disabled={sending} onChange={event => setAnchor(event.target.value)}>
+            {anchors.map((value, i) => <option key={value} value={value}>{i + 1}. {value}</option>)}
+          </select>
+        </label>
+        {anchors.length > 1 && <>
+          <button aria-label="Previous anchor" disabled={sending || index <= 0}
+            onClick={() => setAnchor(anchors[index - 1]!)}><ChevronLeft /></button>
+          <small aria-live="polite">{index + 1} / {anchors.length}</small>
+          <button aria-label="Next anchor" disabled={sending || index >= anchors.length - 1}
+            onClick={() => setAnchor(anchors[index + 1]!)}><ChevronRight /></button>
+        </>}
+      </div>
+    </div>}
     <textarea rows={2} value={body} disabled={sending} aria-label={thread ? 'Reply' : 'Comment'}
       placeholder={thread ? 'Write a reply…' : 'Add a comment…'} maxLength={commentLimit}
-      onChange={event => setBody(event.target.value)} />
+      onChange={event => setBody(event.target.value)}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+          event.preventDefault()
+          void send()
+        }
+      }} />
     {error && <p role="alert">{error}</p>}
     <div className="flex items-center justify-between gap-2">
       <small>Posts as your agent</small>
@@ -166,19 +188,19 @@ export function Review({ data, thread, tools }: { data: Data, thread?: string, t
       {html ? <Preview html={html} /> : previewError ? retryPreview :
         <p className="notice" role="status">{tools ? 'Loading preview…' : 'Open Scena to view this review.'}</p>}
     </div>
-    <section className="discussion" aria-label="Feedback" hidden={!feedback}>
+    <section className="discussion feedback-panel" aria-label="Feedback" hidden={!feedback}>
       {sent && <p role="status">Message sent.</p>}
       {error && <p role="alert">{error}</p>}
-      {discussion && !threads.size && <p className="notice">No feedback yet.</p>}
-      {Array.from(threads, ([id, messages]) => <Thread key={id} review={review_id} messages={messages}
-        writable={writable} sent={onSent} />)}
-      {tools && next !== null && <button className="mx-auto my-2" disabled={busy} onClick={() => load(next)}>Load more</button>}
-      {busy && <p role="status" className="notice">Loading feedback…</p>}
-      {writable && !thread && (names.length ? <Composer review={review_id} revision={revision} anchors={names} onSent={onSent} /> :
+      {discussion && !threads.size && !names.length && <p className="notice">No feedback yet.</p>}
+      {writable && !thread && (names.length ? <Composer review={review_id} revision={revision} html={html} anchors={names} onSent={onSent} /> :
         previewError ? retryPreview : html ? <p className="notice">No anchors. Open Scena to select a target.</p> :
           <button className="mt-2" disabled={requested} onClick={() => setRequested(true)}>
             {requested ? 'Loading anchors…' : 'New comment'}
           </button>)}
+      {Array.from(threads, ([id, messages]) => <Thread key={id} review={review_id} messages={messages}
+        writable={writable} sent={onSent} />)}
+      {tools && next !== null && <button className="mx-auto my-2" disabled={busy} onClick={() => load(next)}>Load more</button>}
+      {busy && <p role="status" className="notice">Loading feedback…</p>}
     </section>
   </>
 }
