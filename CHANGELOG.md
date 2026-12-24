@@ -1,5 +1,49 @@
 # Changelog
 
+## v0.19.0
+
+Send feedback from a hosted HTML review to a coding agent. Select **Send to agent** and choose **Post and send**. The local CLI delivers the comment to a watching agent with access to the review. In a canvas, you can reopen a saved HTML thread and resume an interrupted send from the same browser tab. [Set up agent delivery](https://scena.hypolabs.co/docs/agents/).
+
+- Open **Home** and choose **With comments** to find items with a thread, including canvases. On team servers, use **My items** to see what you created. The [glossary](https://scena.hypolabs.co/docs/glossary/) describes each view.
+- On a review, open **Share** beside **Threads**. Comment actions are visible on each message, and Scena asks before deleting one.
+- Select text across formatted phrases and line breaks. Existing comment pins return when Scena can verify the same selection after a reload.
+- Find HTML used only by one visible canvas inside that canvas. Other artifacts appear in the catalog with their original publisher when Scena has that information. Canvas thumbnails can reuse a previous load while access remains the same.
+- If a creation or import loses its response, choose **Retry canvas** or **Retry import** in the same dialog to recover the result without creating a duplicate. Scena also warns before reloading a canvas with unsaved text.
+- Resolve pending local feedback before transferring its review. If publishing a canvas stops partway through, the CLI reports the IDs of objects the server already confirmed.
+- Reviews, canvases, and administration share button sizes, keyboard focus, and form feedback. Comment and reply fields use the same Markdown hint and character limit message. The canvas keeps the **Add artifact** action legible when the picker is open.
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.19.0-desktop.webp" aria-label="Send feedback, share a review, and retry an interrupted request on desktop">
+  <source src="/assets/releases/v0.19.0-desktop.webm" type="video/webm">
+  <source src="/assets/releases/v0.19.0-desktop.mp4" type="video/mp4">
+</video>
+
+[Watch the desktop demo](https://scena.hypolabs.co/assets/releases/v0.19.0-desktop.mp4).
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.19.0-android.webp" style="aspect-ratio: 27 / 40; max-width: 32rem; margin-inline: auto" aria-label="Send feedback, share a review, and retry an interrupted request on Android tablet">
+  <source src="/assets/releases/v0.19.0-android.webm" type="video/webm">
+  <source src="/assets/releases/v0.19.0-android.mp4" type="video/mp4">
+</video>
+
+[Watch the Android tablet demo](https://scena.hypolabs.co/assets/releases/v0.19.0-android.mp4).
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.19.0-ipad.webp" style="aspect-ratio: 3 / 4; max-width: 32rem; margin-inline: auto" aria-label="Send feedback, share a review, and retry an interrupted request on iPad">
+  <source src="/assets/releases/v0.19.0-ipad.webm" type="video/webm">
+  <source src="/assets/releases/v0.19.0-ipad.mp4" type="video/mp4">
+</video>
+
+[Watch the iPad demo](https://scena.hypolabs.co/assets/releases/v0.19.0-ipad.mp4).
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.19.0-iphone.webp" style="aspect-ratio: 9 / 16; max-width: 32rem; margin-inline: auto" aria-label="Send feedback, share a review, and retry an interrupted request on iPhone">
+  <source src="/assets/releases/v0.19.0-iphone.webm" type="video/webm">
+  <source src="/assets/releases/v0.19.0-iphone.mp4" type="video/mp4">
+</video>
+
+[Watch the iPhone demo](https://scena.hypolabs.co/assets/releases/v0.19.0-iphone.mp4).
+
+Run `scena update` to update the CLI. If you installed the agent skill through a skill manager, update it there and restart your agent.
+
+**Self-hosting.** [Back up the database and external artifact files](https://scena.hypolabs.co/docs/operations/#back-up-before-an-upgrade) before upgrading to `ghcr.io/hypo-labs/scena:v0.19.0`. Keep your deployment settings. PostgreSQL upgrades its schema to 11 at startup and stores receipts for canvas creation and HTML imports. Before converting trusted SQLite hosting to authenticated hosting, [check for unfinished transfers](https://scena.hypolabs.co/docs/operations/).
+
 ## v0.18.0
 
 On a team server, open **My artifacts** to find the HTML files you published and the canvases you created. **All artifacts** shows everything you can access. Switch between the two tabs without losing your search or filters. Use **Reviews** to return to a conversation.
