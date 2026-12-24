@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowRight, FileCode2, Image, Maximize, MessageCircle, Minus, PanelsTopLeft, Pencil,
-  Plus, RefreshCw, StickyNote, X, Globe,
+  Plus, RefreshCw, StickyNote, X, Globe, Type, Square, Circle, Diamond, Copy, Trash2, PenLine, MoveDiagonal2, Hand,
 } from 'lucide-react'
 import {
   clippedBounds, clippingFrame, fitCamera, formatZoom, frameClipPath, labelBounds,
@@ -15,6 +15,7 @@ import {
 } from '../canvas/model'
 import { requestId } from '../request-id'
 import { failure, nextOffset, rows, str, type Call, type Data } from './tools'
+import { useCanvasGestures, type Drawing } from './canvas-gestures'
 import './canvas.css'
 
 type Props = {
@@ -51,6 +52,7 @@ async function readSnapshot(data: Data, call: Call, signal: AbortSignal): Promis
   for (;;) {
     signal.throwIfAborted()
     if (page.canvas_id !== canvas_id || page.version !== version ||
+      page.role !== first.role || page.can_write !== first.can_write || page.can_comment !== first.can_comment ||
       (snapshot && page.snapshot !== snapshot) || (page.offset ?? offset) !== offset) {
       throw new Error('The canvas changed while loading.')
     }
@@ -81,7 +83,7 @@ async function readSnapshot(data: Data, call: Call, signal: AbortSignal): Promis
     }
     const next = nextOffset(page.next_offset, offset)
     if (next === null) break
-    if (next !== offset + batch.length || next > MAX_BOARD_OBJECTS * 2) throw new Error('Incomplete canvas page.')
+    if (!snapshot || next !== offset + batch.length || next > MAX_BOARD_OBJECTS * 2) throw new Error('Incomplete canvas page.')
     offset = next
     page = await read(offset, snapshot)
   }
@@ -95,36 +97,46 @@ async function readSnapshot(data: Data, call: Call, signal: AbortSignal): Promis
   }
 }
 
+type View = { camera?: Camera, selection: string }
+
 export function Canvas(props: Props) {
   const { data, call, replaceCanvas, tools } = props
   const lifetime = useRef<AbortController>(undefined)
   const [refreshing, setRefreshing] = useState(false)
-  const [board, setBoard] = useState<Snapshot>()
+  const [loaded, setLoaded] = useState<{ source: Data, board: Snapshot, controller: AbortController }>()
+  const [view, setView] = useState<View>({ selection: str(data.thread_id) })
   const [error, setError] = useState('')
   useEffect(() => {
     const controller = new AbortController()
     lifetime.current = controller
+    setError('')
+    setRefreshing(false)
     const unavailable = async () => { throw new Error('Open this canvas in Scena to load the full view.') }
     readSnapshot(data, tools ? call : unavailable, controller.signal).then(result => {
-      if (!controller.signal.aborted) setBoard(result)
+      if (!controller.signal.aborted) setLoaded({ source: data, board: result, controller })
     }).catch(reason => {
       if (!controller.signal.aborted) setError(failure(reason))
     })
     return () => controller.abort()
   }, [data, call, tools])
 
-  function saved(result: Data) {
-    if (lifetime.current && !lifetime.current.signal.aborted) replaceCanvas(result)
+  function saved(result: Data, next?: View) {
+    if (!lifetime.current || lifetime.current.signal.aborted || (next && lifetime.current !== loaded?.controller)) return
+    setView(next ?? { selection: str(result.thread_id) })
+    replaceCanvas(result)
   }
 
   async function reload() {
+    const current = lifetime.current
     setRefreshing(true)
     setError('')
     try {
       const result = await call('read_canvas', { canvas_id: data.canvas_id })
+      if (lifetime.current !== current) return
       if (result.canvas_id !== data.canvas_id) throw new Error('Unexpected canvas response.')
       saved(result)
     } catch (reason) {
+      if (lifetime.current !== current || current?.signal.aborted) return
       setError(failure(reason))
       setRefreshing(false)
     }
@@ -133,8 +145,8 @@ export function Canvas(props: Props) {
     <span role="alert">{error}</span>
     {tools && <button onClick={reload}><RefreshCw /> Reload canvas</button>}
   </div>
-  if (!board || refreshing) return <div className="mc-status" role="status">Loading canvas…</div>
-  return <Workspace {...props} board={board} replaceCanvas={saved} reload={reload} />
+  if (loaded?.source !== data || refreshing) return <div className="mc-status" role="status">Loading canvas…</div>
+  return <Workspace {...props} board={loaded.board} view={view} saved={saved} reload={reload} />
 }
 
 function label(object: CanvasObject) {
@@ -175,7 +187,7 @@ const Contents = memo(function Contents({ objects, byId, selection, select }: {
         backgroundColor: card ? style?.background ?? (kind === 'note' && color ? 'color-mix(in srgb, ' + color + ' 45%, #fff9e9)' : undefined) : undefined,
         fontSize: object.font_size, fontFamily: style?.font && markFonts[style.font], textAlign: style?.align,
       }
-      return <button key={id} className="mc-object" data-kind={kind} data-media={Icon ? true : undefined}
+      return <button key={id} data-id={id} className="mc-object" data-kind={kind} data-media={Icon ? true : undefined}
         style={placement} onClick={() => select(id)} aria-label={title} title={title} aria-pressed={id === selection}>
         {thread ? <><MessageCircle />{++pin}</> : Icon ? <><Icon /><span>{title}</span></> :
           <span dir="auto">{object.text}</span>}
@@ -184,27 +196,68 @@ const Contents = memo(function Contents({ objects, byId, selection, select }: {
   </LayerProvider>
 })
 
-function Workspace({ data, board, tools, call, openReview, openCanvas, replaceCanvas, reload }: Props & {
-  board: Snapshot, reload: () => void
+const drawingTools = [
+  ['rect', 'Rectangle', Square], ['ellipse', 'Ellipse', Circle], ['diamond', 'Diamond', Diamond], ['draw', 'Freehand', PenLine],
+] as const
+const palette = [
+  ['Amber', '#ffe69e', '#925d09'], ['Mint', '#beebd3', '#197449'], ['Blue', '#c1defb', '#245ead'],
+  ['Rose', '#ffcdd2', '#b32f4c'], ['Lilac', '#e2d3ff', '#7448ac'],
+] as const
+type Mode = 'note' | 'text' | 'edit' | 'comment' | 'delete'
+const canChange = (object: CanvasObject) => !object.locked && !object.group &&
+  ['note', 'text', 'rect', 'ellipse', 'diamond', 'draw'].includes(object.kind)
+
+function Workspace({ data, board, tools, call, openReview, openCanvas, saved, reload, view }: Props & {
+  board: Snapshot, reload: () => void, saved: (result: Data, view: View) => void, view: View
 }) {
   const stage = useRef<HTMLDivElement>(null)
-  const pan = useRef<{ id: number, start: Point, camera: Camera, moved: boolean }>(undefined)
   const [size, setSize] = useState({ w: 480, h: 320 })
-  const [manual, setManual] = useState<Camera>()
-  const [selection, select] = useState(str(data.thread_id))
-  const [mode, compose] = useState<'note' | 'edit' | 'comment'>()
-  const { objects } = board
+  const [manual, setManual] = useState(view.camera)
+  const [selection, select] = useState(view.selection)
+  const [mode, compose] = useState<Mode>()
+  const [drawing, draw] = useState<Drawing>()
+  const [hand, setHand] = useState(false)
+  const [draft, preview] = useState<CanvasObject>()
+  const [body, setBody] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [attempt, setAttempt] = useState(requestId)
+  const [position, place] = useState<Point>()
+  const writing = useRef(false)
+  const objects = useMemo(() => {
+    if (!draft) return board.objects
+    return board.objects.some(o => o.id === draft.id) ? board.objects.map(o => o.id === draft.id ? draft : o) :
+      [...board.objects, draft]
+  }, [board, draft])
   const byId = useMemo(() => new Map(objects.map(object => [object.id, object])), [objects])
-  const bounds = useMemo(() => objects.flatMap(item => clippedBounds(item, byId) ?? []), [byId, objects])
-  const camera = manual ?? fitCamera(bounds, size.w, size.h, { x: 56, y: 52 })
+  // Keep the fitted camera stable while a drag changes the preview bounds.
+  const camera = useMemo(() => {
+    if (manual) return manual
+    const map = new Map(board.objects.map(object => [object.id, object]))
+    const bounds = board.objects.flatMap(item => clippedBounds(item, map) ?? [])
+    return fitCamera(bounds, size.w, size.h, { x: 56, y: 52 })
+  }, [manual, board, size])
   const point = { x: size.w / 2, y: size.h / 2 }
   const selected = byId.get(selection)
   const box = selected && worldBounds(selected, byId)
   const canvas_id = str(data.canvas_id)
+  const edit = tools && board.edit
+  const editable = edit && selected && canChange(selected)
+  const resize = editable && !selected.angle && selected.kind !== 'draw' && !selected.frame && !selected.anchor
+  const removable = editable && !board.objects.some(o => [o.anchor, o.frame, o.from, o.to].includes(selection))
+  const placement = position ?? worldPoint(point, camera)
+  const comment = mode === 'comment'
+  const creating = mode === 'text' || mode === 'note'
+  const limit = comment ? 4096 : 16384
+  const oversize = new TextEncoder().encode(body.trim()).length > limit
+  const title = comment ? selected?.kind === 'thread' ? 'Reply as agent' : 'Comment as agent' :
+    mode === 'edit' ? 'Edit ' + selected?.kind : 'Add ' + mode
+  const idle = !mode && !drawing && !busy
+  const canPlace = creating || comment && !selected
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setSize({ w: entry.contentRect.width, h: entry.contentRect.height - 56 })
+      if (entry) setSize({ w: entry.contentRect.width, h: entry.contentRect.height - 60 })
     })
     observer.observe(stage.current!)
     return () => observer.disconnect()
@@ -216,124 +269,189 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, replaceCa
     setManual(item ? fitCamera([clippedBounds(item, byId) ?? worldBounds(item, byId)], size.w, size.h) : undefined)
   }
 
-  return <section className="mc-board" aria-label="Canvas">
-    <div className="mc-view">
-      <div ref={stage} className="mc-stage" tabIndex={0} aria-label="Drag or use arrow keys to pan"
+  function begin(next?: Mode) {
+    gestures.cancel()
+    draw(undefined)
+    setHand(false)
+    setError('')
+    compose(next)
+    setAttempt(requestId())
+    setBody(next === 'edit' ? selected?.text ?? '' : '')
+    place(undefined)
+    if (next === 'note' || next === 'text') select('')
+  }
+
+  async function write(name: 'edit_canvas' | 'comment_canvas', args: Data, id: string) {
+    const allowed = name === 'edit_canvas' ? edit : tools && board.comment
+    if (writing.current || !allowed) return
+    writing.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const result = await call(name, { canvas_id, version: board.version, ...args })
+      if (result.canvas_id !== canvas_id || typeof result.version !== 'number' ||
+        !Number.isSafeInteger(result.version) || result.version < board.version) throw new Error('Unexpected canvas response.')
+      saved(result, { camera, selection: str(result.thread_id) || id })
+    } catch (reason) {
+      writing.current = false
+      preview(undefined)
+      setBusy(false)
+      setError(failure(reason))
+    }
+  }
+
+  function put(object: CanvasObject) {
+    if (writing.current || !edit || !canChange(object)) return
+    draw(undefined)
+    preview(object)
+    void write('edit_canvas', { put: [object] }, object.id)
+  }
+
+  function submit() {
+    const text = body.trim()
+    if (!text || oversize) return
+    if (comment) {
+      const target = !selected ? placement : selected.kind === 'thread' ? { thread_id: selected.id } :
+        { anchor: selected.id, x: selected.w / 2, y: selected.h / 2 }
+      void write('comment_canvas', { ...target, body: text, attempt }, attempt)
+    } else if (mode === 'edit' && editable) put({ ...selected, text })
+    else if (creating) {
+      const h = mode === 'text' ? 80 : 160
+      put({ kind: mode, id: attempt, text, x: Math.round(placement.x - 100), y: Math.round(placement.y - h / 2), w: 200, h })
+    }
+  }
+
+  const gestures = useCanvasGestures({
+    camera, pan: setManual, drawing, preview, commit: put,
+    target: id => {
+      const item = byId.get(id)
+      return idle && edit && !hand && item && canChange(item) ? item : undefined
+    },
+    place: canPlace ? p => { place(p); setAttempt(requestId()) } : undefined,
+  })
+
+  return <section className="mc-board" aria-label="Canvas" aria-busy={busy}
+    onKeyDown={e => {
+      if (e.key === 'Escape' && !busy) {
+        if (!mode && !drawing && !draft) select('')
+        begin()
+      }
+    }}>
+    <div className="mc-view" data-edit={edit || undefined}>
+      <div ref={stage} className="mc-stage" tabIndex={0} aria-label={edit ? 'Arrow keys pan. Shift and arrow keys move a selected object.' : 'Drag or use arrow keys to pan'}
+        data-draw={drawing || canPlace || undefined} data-hand={hand || undefined}
         style={{ backgroundColor: board.background, backgroundPosition: `${-camera.x * camera.zoom}px ${-camera.y * camera.zoom}px` }}
         onKeyDown={e => {
-          if (e.key === 'Escape' && !mode) select('')
+          if (!idle) return
+          if (e.key === 'Delete' && removable && !draft) begin('delete')
           if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return
           e.preventDefault()
+          if (editable && e.shiftKey && !hand && !draft) {
+            put({ ...selected, x: selected.x + (e.key === 'ArrowLeft' ? -10 : e.key === 'ArrowRight' ? 10 : 0),
+              y: selected.y + (e.key === 'ArrowUp' ? -10 : e.key === 'ArrowDown' ? 10 : 0) })
+            return
+          }
           const step = 40 / camera.zoom
           setManual({ ...camera, x: camera.x + (e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0),
             y: camera.y + (e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0) })
         }}
-        onPointerDown={e => {
-          if (!e.isPrimary || e.button !== 0) return
-          pan.current = { id: e.pointerId, start: { x: e.clientX, y: e.clientY }, camera, moved: false }
-          const target = e.target instanceof Element && e.target.closest('button') || e.currentTarget
-          target.setPointerCapture(e.pointerId)
-        }}
-        onPointerMove={e => {
-          const drag = pan.current
-          if (!drag || drag.id !== e.pointerId || !e.buttons) return
-          const dx = e.clientX - drag.start.x, dy = e.clientY - drag.start.y
-          if (!drag.moved && Math.hypot(dx, dy) < 4) return
-          drag.moved = true
-          const { x, y, zoom } = drag.camera
-          setManual({ x: x - dx / zoom, y: y - dy / zoom, zoom })
-        }}
+        {...gestures.handlers}
         onClickCapture={e => {
-          if (mode || (e.detail && pan.current?.moved)) e.stopPropagation()
+          if (!idle || (e.detail && gestures.suppress.current)) e.stopPropagation()
           else if (e.target === e.currentTarget) select('')
+        }}
+        onDoubleClick={e => {
+          if (idle && !hand && editable && selected.kind !== 'draw' && e.target instanceof Element &&
+            e.target.closest('button')?.dataset.id === selection) begin('edit')
         }}>
-        {!objects.length && <div className="mc-status"><PanelsTopLeft />This canvas is empty.</div>}
+        {!objects.length && !drawing && !mode && <div className="mc-status"><PanelsTopLeft />This canvas is empty.</div>}
         <div className="mc-world" style={{
           transform: `scale(${camera.zoom}) translate(${-camera.x}px, ${-camera.y}px)`,
           '--inverse': 1 / camera.zoom,
         } as CSSProperties}>
           <Contents objects={objects} byId={byId} selection={selection} select={select} />
+          {resize && idle && box && !hand && <button className="mc-resize" data-resize data-id={selection}
+            aria-label="Resize object" title="Drag or use arrow keys to resize" style={{ left: box.x + box.w, top: box.y + box.h }}
+            onKeyDown={e => {
+              if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
+              e.stopPropagation()
+              e.preventDefault()
+              put({ ...selected, w: Math.max(40, selected.w + (e.key === 'ArrowRight' ? 10 : e.key === 'ArrowLeft' ? -10 : 0)),
+                h: Math.max(40, selected.h + (e.key === 'ArrowDown' ? 10 : e.key === 'ArrowUp' ? -10 : 0)) })
+            }}><MoveDiagonal2 /></button>}
+          {comment && !selected && <MessageCircle className="mc-pin" style={{ left: placement.x, top: placement.y }} />}
+          {creating && <div className="mc-placement" data-kind={mode}
+            style={{ left: placement.x, top: placement.y }}>
+            {body || title}</div>}
         </div>
       </div>
-      <div className="mc-dock">
+      {edit && !mode && !busy && <div className="mc-dock mc-tools" role="group" aria-label="Canvas tools">
+        <button aria-label="Pan" title="Pan" aria-pressed={hand} onClick={() => { begin(); setHand(!hand) }}><Hand /></button>
+        <button aria-label="Add note" title="Add note" onClick={() => begin('note')}><StickyNote /></button>
+        <button aria-label="Add text" title="Add text" onClick={() => begin('text')}><Type /></button>
+        {drawingTools.map(([kind, name, Icon]) => <button key={kind} aria-label={name} title={name}
+          aria-pressed={drawing === kind} onClick={() => { begin(); select(''); if (drawing !== kind) draw(kind) }}><Icon /></button>)}
+      </div>}
+      <div className="mc-dock mc-zoom">
         <button aria-label="Zoom out" title="Zoom out" onClick={() => setManual(zoomAt(camera, .8, point))}><Minus /></button>
         <button aria-label="Actual size" title="Actual size" onClick={() => setManual(zoomAt(camera, 1 / camera.zoom, point))}>{formatZoom(camera.zoom)}</button>
         <button aria-label="Zoom in" title="Zoom in" onClick={() => setManual(zoomAt(camera, 1.25, point))}><Plus /></button>
         <button aria-label="Fit canvas" title="Fit canvas" onClick={() => setManual(undefined)}><Maximize /></button>
       </div>
     </div>
-    <div className="mc-controls">
-      <select aria-label="Canvas objects" value={selection} disabled={!!mode} onChange={e => focus(e.target.value)}>
-        <option value="">{objects.length} {objects.length === 1 ? 'object' : 'objects'}</option>
-        {objects.map(item => <option key={item.id} value={item.id}>{label(item).slice(0, 80)}</option>)}
-      </select>
-      {tools && !mode && selected?.kind === 'artifact' && selected.review &&
-        <button className="primary" onClick={() => openReview(selected.review!)}>Open review <ArrowRight /></button>}
-      {tools && !mode && selected?.kind === 'canvas' && selected.board &&
-        <button className="primary" onClick={() => openCanvas(selected.board!)}>Open canvas <ArrowRight /></button>}
-      {tools && !mode && <>
-        {board.comment && <button aria-label={selected?.kind === 'thread' ? 'Reply' : 'Comment'} title="Comment"
-          onClick={() => compose('comment')}><MessageCircle /></button>}
-        {board.edit && selected?.kind === 'note' && !selected.locked &&
-          <button aria-label="Edit note" title="Edit note" onClick={() => compose('edit')}><Pencil /></button>}
-        {board.edit && <button aria-label="Add note" title="Add note" onClick={() => compose('note')}><StickyNote /></button>}
-        <button aria-label="Reload canvas" title="Reload canvas" onClick={reload}><RefreshCw /></button>
-      </>}
-    </div>
-    {selected && box && !mode && <div className="mc-detail">
+    {busy ? <div className="mc-controls" role="status">Saving…</div> : drawing ?
+      <div className="mc-controls"><span role="status">{drawing === 'draw' ? 'Drag to draw.' : 'Tap to place or drag to size.'}</span>
+        <button onClick={() => begin()}>Cancel</button></div> :
+      mode === 'delete' ? <div className="mc-controls">
+        Delete this {selected?.kind}?
+        <button className="primary" disabled={!removable} onClick={() => write('edit_canvas', { remove: [selection] }, '')}>Delete</button>
+        <button onClick={() => begin()}>Cancel</button>
+      </div> : mode ? <div className="mc-compose">
+        <textarea autoFocus rows={2} maxLength={limit} aria-label={title} placeholder={title}
+          value={body} onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') submit() }}
+          onChange={e => { setBody(e.target.value); if (error) { setAttempt(requestId()); setError('') } }} />
+        <button type="button" className="primary" onClick={submit} disabled={!body.trim() || oversize}>
+          {comment ? 'Post as agent' : 'Save'}</button>
+        <button type="button" aria-label="Cancel" onClick={() => begin()}><X /></button>
+        {oversize ? <span role="alert">Shorten the text to {limit} bytes.</span> :
+          canPlace && <small>Tap the canvas to position your {mode}.</small>}
+      </div> : <div className="mc-controls">
+        <select aria-label="Canvas objects" value={selection} onChange={e => focus(e.target.value)}>
+          <option value="">{objects.length} {objects.length === 1 ? 'object' : 'objects'}</option>
+          {objects.map(item => <option key={item.id} value={item.id}>{label(item).slice(0, 80)}</option>)}
+        </select>
+        {tools && selected?.kind === 'artifact' && selected.review &&
+          <button className="primary" onClick={() => openReview(selected.review!)}>Open review <ArrowRight /></button>}
+        {tools && selected?.kind === 'canvas' && selected.board &&
+          <button className="primary" onClick={() => openCanvas(selected.board!)}>Open canvas <ArrowRight /></button>}
+        {tools && board.comment && <button aria-label={selected?.kind === 'thread' ? 'Reply' : 'Comment'} title="Comment"
+          onClick={() => begin('comment')}><MessageCircle /></button>}
+        {editable && <>
+          {selected.kind !== 'draw' && <button aria-label={'Edit ' + selected.kind} title="Edit text"
+            onClick={() => begin('edit')}><Pencil /></button>}
+          {!selected.frame && !selected.anchor && <button aria-label="Duplicate" title="Duplicate"
+            onClick={() => put({ ...selected, id: requestId(), x: selected.x + 24, y: selected.y + 24 })}><Copy /></button>}
+          {removable && <button aria-label="Delete object" title="Delete object" onClick={() => begin('delete')}><Trash2 /></button>}
+        </>}
+        {tools && <button aria-label="Reload canvas" title="Reload canvas" onClick={reload}><RefreshCw /></button>}
+      </div>}
+    {error && <p role="alert">{error}</p>}
+    {selected && box && idle && <div className="mc-detail">
+      {editable && <div className="mc-palette" role="group" aria-label="Object color">
+        {palette.map(([name, light, dark]) => {
+          const note = selected.kind === 'note'
+          return <button key={name} title={name} aria-label={name} style={{ '--swatch': note ? light : dark } as CSSProperties}
+            onClick={() => put(note ? { ...selected, style: { ...selected.style, background: light } } :
+              selected.kind === 'text' ? { ...selected, style: { ...selected.style, text_color: dark } } :
+              { ...selected, color: dark })} />
+        })}
+      </div>}
       <small>{selected.kind} · {Math.round(box.w)} × {Math.round(box.h)} · x {Math.round(box.x)}, y {Math.round(box.y)}
-        {selected.resolved && ' · Resolved'}{selected.revision && ' · ' + selected.revision.slice(0, 10)}</small>
+        {selected.locked && ' · Locked'}{selected.resolved && ' · Resolved'}{selected.revision && ' · ' + selected.revision.slice(0, 10)}</small>
       {selected.text && <div dir="auto">{selected.text}</div>}
       {selected.messages?.map((message, i) => <div key={i}>
         <strong>{message.name}</strong> {message.deleted ? 'Deleted comment' : message.text}
       </div>)}
     </div>}
-    {tools && mode && <Composer mode={mode} selected={selected} position={worldPoint(point, camera)} call={call}
-      canvas_id={canvas_id} version={board.version} saved={replaceCanvas} cancel={() => compose(undefined)} />}
   </section>
-}
-
-function Composer({ mode, selected, position, call, canvas_id, version, saved, cancel }: {
-  mode: 'note' | 'edit' | 'comment', selected?: CanvasObject, position: Point, call: Call,
-  canvas_id: string, version: number, saved: (result: Data) => void, cancel: () => void
-}) {
-  const [body, setBody] = useState(mode === 'edit' ? selected?.text ?? '' : '')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [attempt, setAttempt] = useState(requestId)
-  const comment = mode === 'comment'
-  const limit = comment ? 4096 : 16384
-  const oversize = new TextEncoder().encode(body.trim()).length > limit
-  const title = comment ? selected?.kind === 'thread' ? 'Reply as agent' : 'Comment as agent' :
-    mode === 'edit' ? 'Edit note' : 'Add note at view center'
-  async function submit() {
-    if (busy || !body.trim() || oversize) return
-    setBusy(true)
-    setError('')
-    try {
-      const base = { canvas_id, version }
-      const target = !selected ? position : selected.kind === 'thread' ? { thread_id: selected.id } :
-        { anchor: selected.id, x: selected.w / 2, y: selected.h / 2 }
-      const note = mode === 'edit' ? selected : {
-        kind: 'note', id: attempt, x: Math.round(position.x - 100), y: Math.round(position.y - 80), w: 200, h: 160,
-      }
-      const result = comment
-        ? await call('comment_canvas', { ...base, ...target, body: body.trim(), attempt })
-        : await call('edit_canvas', { ...base, put: [{ ...note, text: body.trim() }] })
-      if (result.canvas_id !== canvas_id || !Number.isSafeInteger(result.version)) throw new Error('Unexpected canvas response.')
-      saved(result)
-    } catch (reason) {
-      setError(failure(reason))
-      setBusy(false)
-    }
-  }
-  return <div className="mc-compose">
-    <textarea autoFocus rows={2} maxLength={limit} aria-label={title} placeholder={title}
-      value={body} disabled={busy} onChange={e => { setBody(e.target.value); if (error) { setAttempt(requestId()); setError('') } }} />
-    <button type="button" className="primary" onClick={submit} disabled={busy || !body.trim() || oversize}>
-      {comment ? 'Post as agent' : 'Save'}</button>
-    <button type="button" disabled={busy} aria-label="Cancel" onClick={cancel}><X /></button>
-    {oversize && <span role="alert">Shorten the text to {limit} bytes.</span>}
-    {error && <span role="alert">{error}</span>}
-  </div>
 }
