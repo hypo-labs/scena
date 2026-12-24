@@ -15,7 +15,6 @@
 
 .agent-request form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .agent-request p { margin: 0; overflow-wrap: anywhere; }
-.agent-request [role=alert] { color: var(--margin-danger); }
 .agent-request small { color: var(--margin-muted); font-size: var(--text-xs); }
 .agent-region-guide > svg, .agent-notice svg { flex: none; width: 18px; height: 18px; stroke-width: 1.7; }
 .agent-request .review-button, .agent-region .review-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

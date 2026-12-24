@@ -400,6 +400,8 @@ test.describe('connections on a small touch display', () => {
       await expect(page.locator('[data-thread-pin]')).toBeVisible()
       await connectionButton(page).tap()
       const dialog = connectionDialog(page)
+      await expect(dialog).toHaveCSS('padding', '20px')
+      expect(await dialog.evaluate(element => element.scrollWidth === element.clientWidth)).toBe(true)
       const approved = dialog.getByRole('list', { name: 'Approved destinations' })
       await expect(approved.getByRole('listitem')).toHaveText([...origins].sort())
       expect(await approved.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
@@ -3090,6 +3092,10 @@ test('form submission retries the approved attempt after a lost receipt and a ne
     await frame.getByRole('button').click()
     await dialog.getByRole('button', { name: 'Send to agent' }).click()
     await expect(dialog.getByRole('alert')).toContainText('could not confirm')
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await expect(dialog.getByRole('alert')).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(255, 171, 150)' : 'rgb(157, 49, 34)')
+    }
     const list = () => JSON.parse(review.cli('submissions', 'list', id, '--json')).submissions
     const queued = list()
     expect(queued).toHaveLength(1)

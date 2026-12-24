@@ -52,7 +52,7 @@
   .frame-print-page:last-child { break-after: auto; }
 }
 .frame-export-stage { position: absolute; inset: 0; display: grid; place-items: center; background: var(--margin-frame); z-index: 100; }
-.frame-export-error { color: var(--margin-danger); position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 8px; background: var(--margin-panel); color: var(--margin-text); border: 1px solid var(--margin-border); border-radius: var(--radius-control); padding: 8px 12px; z-index: 30; }
+.frame-export-error { color: var(--margin-danger); position: absolute; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 24px); display: flex; align-items: center; gap: 8px; background: var(--margin-panel); border: 1px solid var(--margin-border); border-radius: var(--radius-control); padding: 8px 12px; z-index: 30; }
 .presentation-remote { position: fixed; inset: 0; z-index: 1100; background: var(--margin-frame); color: var(--margin-text); display: grid; grid-template-rows: auto 1fr; padding: 16px; }
 .presentation-remote header { display: flex; justify-content: space-between; align-items: center; }
 .presentation-remote-main { align-self: center; text-align: center; justify-self: center; max-width: 30rem; width: 100%; }

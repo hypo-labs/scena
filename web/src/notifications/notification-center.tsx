@@ -118,7 +118,7 @@ export function NotificationCenter({ notifications, review, onThread, container 
         </ReviewButton>}
         <ReviewButton className={iconClass} aria-label="Close notifications" onClick={close}><X {...iconProps} /></ReviewButton>
       </header>
-      {error && <p role="alert" className="mx-5 my-1 text-sm text-danger">{error}</p>}
+      {error && <p role="alert" className="mx-5 my-1 text-sm">{error}</p>}
       {view === 'settings' ? <Preferences notifications={notifications} review={review} /> : <>
         <div className="flex items-center gap-3 border-0 border-b border-solid border-border px-5" role="group" aria-label="Notification filter">
           <ReviewButton className="inbox-filter px-1" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</ReviewButton>

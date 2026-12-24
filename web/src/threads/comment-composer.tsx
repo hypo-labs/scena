@@ -156,7 +156,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
     </div>
     <form className="grid gap-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4 phone:flex phone:flex-1 phone:flex-col"
       onSubmit={event => { event.preventDefault(); void submit() }}>
-      {notice && <p role="alert" className="my-1 text-xs text-danger">{notice}</p>}
+      {notice && <p role="alert" className="my-1 text-xs">{notice}</p>}
       <label htmlFor={fieldId} className="text-sm font-semibold">Comment</label>
       <textarea data-tour="comment" id={fieldId} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId} aria-invalid={excess > 0}
         className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}

@@ -73,7 +73,7 @@ export function ArtifactPicker({ board, authenticated, contained, onAttach, onCl
     </div>
     <div className={drawerScroll + ' text-muted'}>
       {error ? <>
-        <p role="alert" className="text-danger">Could not load {label}.</p>
+        <p role="alert">Could not load {label}.</p>
         <ReviewButton onClick={() => {
           search.current?.focus()
           setError(false)

@@ -68,7 +68,7 @@ export function DeleteResourceDialog({ resource, session, onCancel, onDeleted, o
             <strong className="text-ink [overflow-wrap:anywhere]">{resource.title}</strong> will be permanently removed from Scena and every canvas where it appears.
             {resource.kind === 'artifact' ? ' This deletes its review, comments, revision history and saved requests. Original HTML files on disk are kept.' : ' This deletes its layout, annotations, discussions and saved requests. Artifacts and child canvases are kept.'}
           </Dialog.Description>
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+          {error && <p role="alert" className="text-sm">{error}</p>}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <ReviewButton ref={cancel} onClick={onCancel} disabled={pending}>Cancel</ReviewButton>
             <ReviewButton primary onClick={confirm} disabled={pending}>{pending ? 'Deleting…' : 'Delete ' + resource.kind}</ReviewButton>

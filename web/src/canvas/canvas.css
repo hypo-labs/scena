@@ -641,7 +641,7 @@
   padding: 16px;
 }
 .canvas-recovery h2 { margin: 0; font: var(--type-panel); letter-spacing: var(--title-tracking); }
-.canvas-recovery p { margin: 0; color: var(--margin-muted); font-size: var(--text-sm); }
+.canvas-recovery p { margin: 0; font-size: var(--text-sm); }
 .canvas-recovery textarea {
   min-height: 72px;
   padding: 8px 10px;
@@ -666,6 +666,7 @@
   pointer-events: none;
 }
 .canvas-empty h2 { margin: 0 0 8px; font: var(--type-dialog); letter-spacing: var(--title-tracking); color: var(--margin-heading); }
+.canvas-empty[role=alert] h2 { color: var(--margin-danger); }
 .canvas-empty a { color: var(--margin-action); pointer-events: auto; }
 .canvas-empty p { margin: 0; font-size: var(--text-conversation); }
 .canvas-connect-hint, .canvas-status, .canvas-app .canvas-follow {

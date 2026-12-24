@@ -347,7 +347,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
           organizations && <p role="status">Join an organization to create or import artifacts.</p>)}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
-        {publishError && <p role="alert" className="text-sm text-danger">{publishError}</p>}
+        {publishError && <p role="alert" className="text-sm">{publishError}</p>}
         {(failed || reviewList.status === 'denied' || boardList.status === 'denied') &&
           <div className="catalog-failure">
             <div role="status">

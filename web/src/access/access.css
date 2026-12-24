@@ -227,6 +227,7 @@
     overflow: auto;
   }
   .access-panel-foot span { color: var(--margin-muted); font-size: var(--text-detail); overflow-wrap: anywhere; flex: 1 1 114px; }
+  .access-panel-foot [role="alert"] { color: var(--margin-danger); }
   .access-panel-foot span:empty { display: none; }
   .access-panel-foot .access-actions { margin: 0 0 0 auto; }
 
