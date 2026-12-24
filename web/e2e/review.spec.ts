@@ -918,6 +918,42 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
   }
 })
 
+test('keeps a transfer local until the agent acknowledges the pending thread', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const review = openReview(fixture)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      await page.getByRole('button', { name: 'Select element', exact: true }).click()
+      await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
+      await page.getByRole('textbox', { name: 'Comment' }).fill('Check the rollback plan.')
+      await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+      await page.getByRole('button', { name: 'Post and send', exact: true }).click()
+      await expect(page.getByText('Comment posted and queued for an agent.')).toBeVisible()
+      const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+      const reference = snapshot.review + '/' + snapshot.threads[0].thread
+
+      await page.getByRole('button', { name: 'Preview options' }).click()
+      await page.getByRole('menuitem', { name: 'Transfer review' }).click()
+      const panel = page.getByRole('complementary', { name: 'Transfer review' })
+      await panel.getByLabel('Hosted instance').fill(origin)
+      await panel.getByRole('button', { name: 'Connect to instance' }).click()
+      await panel.getByRole('checkbox').check()
+      const transfer = panel.getByRole('button', { name: /^Transfer .*→$/ })
+      await transfer.click()
+      await expect(panel.getByRole('alert')).toContainText('scena threads ack ' + reference + ' --local')
+      expect(review.cli('threads', 'ack', reference, '--local')).toBe('')
+      await transfer.click()
+      const link = panel.getByRole('link', { name: 'Open hosted review' })
+      await expect(link).toBeVisible()
+      const hosted = new URL((await link.getAttribute('href'))!)
+      expect(hosted.origin).toBe(origin)
+      const copy = await (await request.get(origin + '/api' + hosted.pathname)).json()
+      expect(copy.threads).toMatchObject([{ body: 'Check the rollback plan.' }])
+    } finally { review.dispose() }
+  })
+})
+
 test('queues a standalone hosted comment for the remote CLI after explicit opt-in', async ({ page, request }) => {
   await withBoard(request, async origin => {
     const published = await request.post(origin + '/api/publish', { data: { title: 'Delivery', html: fixture } })
