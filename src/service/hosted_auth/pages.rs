@@ -5,8 +5,6 @@ use axum::{
 };
 use std::fmt::Write;
 
-const LEFT_RIBBON: &str = include_str!("../../../web/src/access/gate-ribbon-left.svg");
-const RIGHT_RIBBON: &str = include_str!("../../../web/src/access/gate-ribbon-right.svg");
 const LIGHT_LOGO: &str = include_str!("../../../web/src/assets/scena-lockup-light.svg");
 const DARK_LOGO: &str = include_str!("../../../web/src/assets/scena-lockup-dark.svg");
 const ARROW: &str = r#"<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>"#;
@@ -32,8 +30,10 @@ fn render(
     description: &str,
     content: &str,
 ) -> Html<String> {
-    // The light and dark masters share a gradient ID.
-    let dark_logo = DARK_LOGO.replace("dobra", "scena-dark-fold");
+    // Both signatures are inline, so their gradients and clip paths share one ID space.
+    let dark_logo = DARK_LOGO
+        .replace("id=\"", "id=\"dark-")
+        .replace("url(#", "url(#dark-");
     Html(format!(
         r#"<!doctype html>
 <html lang="en">
@@ -46,7 +46,6 @@ fn render(
 <body>
 <div class="access-gate-scroll">
 <main class="access-gate">
-<div class="access-ribbons" aria-hidden="true">{LEFT_RIBBON}{RIGHT_RIBBON}</div>
 <section class="access-gate-content" aria-labelledby="access-heading">
 <span class="brand-lockup" role="img" aria-label="Scena"><span class="access-logo-light" aria-hidden="true">{LIGHT_LOGO}</span><span class="access-logo-dark" aria-hidden="true">{dark_logo}</span></span>
 <h1 id="access-heading">{heading} <em>{emphasis}</em></h1>
@@ -124,4 +123,25 @@ pub(crate) fn terminal_page() -> Response {
         ],
         render(&css, "Return to your", "terminal", "Finish signing in there. You can close this tab.", ""),
     ).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_inline_signature_resolves_its_own_folds_and_outline() {
+        let Html(page) = render("", "Sign in to", "Scena", "", "");
+        assert!(!page.contains("access-ribbon"));
+        assert_eq!(page.matches("<svg ").count(), 2);
+        for svg in page.split("<svg ").skip(1) {
+            let svg = svg.split_once("</svg>").unwrap().0;
+            for reference in svg.split("url(#").skip(1) {
+                let id = reference.split_once(')').unwrap().0;
+                let definition = format!("id=\"{id}\"");
+                assert!(svg.contains(&definition));
+                assert_eq!(page.matches(&definition).count(), 1);
+            }
+        }
+    }
 }

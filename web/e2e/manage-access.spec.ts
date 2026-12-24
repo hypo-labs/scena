@@ -6,7 +6,7 @@ const owner = { id: 'owner', name: 'Morgan Smith', email: 'morgan@example.org', 
 const peer = { id: 'alex', name: 'Alex Brown', email: 'alex@example.org' }
 const guest = { id: 'lee', name: 'Lee Stewart', email: 'lee@example.org' }
 
-async function openAccess(page: Page, request: APIRequestContext, origin: string, overview: AccessOverview) {
+async function openAccess(page: Page, request: APIRequestContext, origin: string, overview: AccessOverview, comment = false) {
   await page.context().grantPermissions(['local-network-access'], { origin })
   const published = await request.post(origin + '/api/publish', {
     data: { title: 'Checkout redesign', html: '<!doctype html><title>Checkout</title><p>Hello</p>' },
@@ -26,15 +26,16 @@ async function openAccess(page: Page, request: APIRequestContext, origin: string
     providers: [{ id: 'oidc', label: 'Example', login_url: '/login' }],
   } }))
   await page.route(api, route => route.fulfill({ json: {
-    ...snapshot, preview: preview.href, role: 'viewer', capabilities: { comment: false, edit: false, manage_access: true },
+    ...snapshot, preview: preview.href, role: 'viewer', capabilities: { comment, edit: false, manage_access: true },
   } }))
   await page.route(api + '/preview-ticket', route => route.fulfill({ json: { url: preview.href } }))
   await page.route(api + '/access', route => route.fulfill({ json: overview }))
   await page.goto(url)
   await page.getByRole('button', { name: 'Expand review controls' }).click()
-  await page.getByRole('button', { name: 'Preview options' }).click()
-  await page.getByRole('menuitem', { name: 'Manage access' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Manage access' })
+  const share = page.getByRole('button', { name: 'Share', exact: true })
+  await expect(share).toBeInViewport({ ratio: 1 })
+  await share.click()
+  const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
   await expect(dialog.getByRole('heading', { name: 'Direct access' })).toBeVisible()
   return { dialog, api, review_id }
 }
@@ -62,7 +63,7 @@ test('a manager edits direct access, preserves independent permissions and confi
       Object.assign(overview.people[1]!, data)
       return route.fulfill({ status: 204 })
     })
-    const heading = dialog.getByRole('heading', { name: 'Manage access' })
+    const heading = dialog.getByRole('heading', { name: 'Share', exact: true })
     await expect(heading).toHaveCSS('font-family', /Fraunces/)
     await expect(heading).toHaveCSS('font-size', '26.4px')
     await expect(heading).toHaveCSS('font-weight', '550')
@@ -304,6 +305,51 @@ test.describe('touch controls', () => {
       await expect(role).toHaveCSS('min-height', '44px')
       await role.tap()
       await expect(dialog.getByRole('menuitemradio', { name: 'Editor' })).toHaveCSS('min-height', '44px')
+    })
+  })
+})
+
+test('Share returns focus to its toolbar button and disappears without permission', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const { dialog, api } = await openAccess(page, request, origin, access())
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    const share = page.getByRole('button', { name: 'Share', exact: true })
+    await expect(share).toBeFocused()
+    await share.press('Enter')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close access panel' }).click()
+    await expect(share).toBeFocused()
+    const snapshot = await (await request.get(api)).json()
+    await page.route(api, route => route.fulfill({ json: {
+      ...snapshot, role: 'viewer', capabilities: { comment: false, edit: false, manage_access: false },
+    } }))
+    await page.reload()
+    await page.getByRole('button', { name: 'Expand review controls' }).click()
+    await expect(page.getByRole('button', { name: 'Preview options' })).toBeVisible()
+    await expect(share).toHaveCount(0)
+  })
+})
+
+test.describe('narrow review toolbar', () => {
+  test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
+
+  test('a manager can cancel target selection above a wrapped toolbar', async ({ page, request }) => {
+    await withBoard(request, async origin => {
+      const { dialog } = await openAccess(page, request, origin, access(), true)
+      await dialog.getByRole('button', { name: 'Close access panel' }).tap()
+      await page.getByRole('button', { name: 'Select element', exact: true }).tap()
+      await page.frameLocator('iframe').locator('p').tap()
+      const change = page.getByRole('button', { name: 'Change target' })
+      await change.tap()
+      const cancel = page.getByRole('button', { name: 'Cancel change' })
+      await expect(cancel).toBeVisible()
+      await expect.poll(() => cancel.evaluate(button => {
+        const box = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      })).toBe(true)
+      await cancel.tap()
+      await expect(change).toBeVisible()
     })
   })
 })

@@ -120,12 +120,13 @@ See [Canvas](/docs/canvas/) to compare two previews, inspect a marked area, or s
 | `scena threads show REVIEW_ID/THREAD_ID [--json]` | Read a conversation and its target evidence. |
 | `scena threads comment REVIEW_ID --anchor ID --body TEXT` | Start a thread on an authored anchor. |
 | `scena threads reply REVIEW_ID/THREAD_ID --body TEXT` | Reply in an existing thread. |
-| `scena threads watch REVIEW_ID [--follow]` | Wait for queued feedback on a local review. |
-| `scena threads ack REVIEW_ID/THREAD_ID` | Acknowledge delivery on a local review. |
-| `scena threads dispatch REVIEW_ID --agent codex` | Run an agent to handle queued feedback on a local review. |
+| `scena threads watch REVIEW_ID [--follow]` | Wait for the next comment sent to an agent. |
+| `scena threads ack REVIEW_ID/THREAD_ID` | Acknowledge delivery and advance the queue. |
+| `scena threads dispatch REVIEW_ID --agent codex` | Run a local agent to handle queued feedback. |
 
-List, show, comment, and reply also accept a hosted destination. Pass
-`--local` for a local review when you have a saved server. See [agent delivery](/docs/delivery/#run-an-unattended-dispatcher) for dispatcher options.
+Use `--remote URL` or the saved server for any thread command. On authenticated
+servers, sign in through the CLI with Editor access to watch, acknowledge, or
+dispatch requests. Use `--local` to override a saved server for a local review. See [agent delivery](/docs/delivery/#run-an-unattended-dispatcher) for dispatcher options.
 
 ## Form submission commands
 

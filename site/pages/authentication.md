@@ -59,6 +59,6 @@ the rule to apply. Run `scena org list` to check your roles.
 
 ### Grant access
 
-In **Manage access**, assign Viewer, Commenter, or Editor. Permission to manage access is separate. Invitations and access requests let the owner check a reviewer's identity before granting access. An administrator who manages a review can include sign-in access in the same invitation.
+In **Share**, assign Viewer, Commenter, or Editor. Permission to manage access is separate. Invitations and access requests let the owner check a reviewer's identity before granting access. An administrator who manages a review can include sign-in access in the same invitation.
 
 A public link points to the selected HTML revision. Publishing a new internal revision leaves that link pinned to the original version.

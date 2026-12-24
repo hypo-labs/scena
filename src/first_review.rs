@@ -87,7 +87,7 @@ impl FirstReview {
             );
         } else {
             println!(
-                "Organization {organization}\nReview URL {url}\nBrowser access depends on the server and browser account.\nOpen the review and choose Manage access to invite a commenter."
+                "Organization {organization}\nReview URL {url}\nBrowser access depends on the server and browser account.\nOpen the review and choose Share to invite a commenter."
             );
         }
         Ok(())

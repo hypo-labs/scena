@@ -72,6 +72,11 @@ for (const change of [{ document: 'previous' }, { box: [0, 0, -1, 2] }, { box: [
 const { anchor, ...context } = target
 const element = { ...context, kind: 'element', tag: 'button', path: [1, 2, 1] }
 const range = { ...element, kind: 'range', tag: 'p', quote: '🍋'.repeat(2000) }
+const structured = { ...element, incomplete: true, structure: '0123456789abcdef' }
+assert.deepEqual(receive({ ...pick, target: structured })?.target, structured)
+for (const fields of [{ kind: 'range' }, { structure: null }, { structure: '0123456789abcdeg' }, { structure: 'abc' }])
+  assert.equal(receive({ ...pick, target: { ...structured, ...fields } }), null)
+assert.equal(receive({ ...pick, target: { ...element, structure: structured.structure } }), null)
 for (const candidate of [element, range]) {
   const message = { ...pick, target: candidate }
   assert.deepEqual(receive(message), message)

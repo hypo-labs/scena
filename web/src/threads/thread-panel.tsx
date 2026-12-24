@@ -256,11 +256,8 @@ function Conversation({ thread, replies, canWrite, canReplace, attachment, showR
       <ThreadAttachment thread={thread} originalTitle={originalTitle} titleClipped={titleClipped} />
       {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
-      <div role="status">
-        {attachment?.status === 'ambiguous' && <div className="mb-2 rounded-control border border-solid border-border bg-field px-2.5 py-2">
-          <UnconfirmedLocation approximate={!!attachment.box} canReplace={!guest && canWrite && canReplace} />
-        </div>}
-      </div>
+      {attachment?.status === 'ambiguous' && attachment.box &&
+        <p role="status" className="my-1 text-xs text-muted">Approximate location</p>}
       {showReplace && <ReviewButton className="mb-2 text-muted" disabled={!canReplace || pending} onClick={onReplace}>
         Replace attachment
       </ReviewButton>}
@@ -312,18 +309,6 @@ function ThreadAttachment({ thread, originalTitle, titleClipped }: { thread: Thr
 function AttachmentText({ target, text }: { target: Target, text: string }) {
   const Text = 'kind' in target && target.kind === 'range' ? 'blockquote' : 'p'
   return <Text className="m-0 text-sm whitespace-pre-wrap">{text}</Text>
-}
-
-export function UnconfirmedLocation({ approximate = false, canReplace = false }: { approximate?: boolean, canReplace?: boolean }) {
-  return <span className="flex items-start gap-2 text-xs">
-    <span className="text-[var(--margin-rust)]"><Icon name="locationUnconfirmed" /></span>
-    <span>
-      <strong className="block font-semibold text-ink">{approximate ? 'Approximate location' : targetStates.ambiguous}</strong>
-      <span className="text-muted">{approximate ? 'The pin shows an estimated location. Your comment is saved.' :
-        "Your comment is saved. Scena couldn't match the attachment to one location in the preview."}
-        {canReplace && ' Choose Replace attachment to select the location again.'}</span>
-    </span>
-  </span>
 }
 
 export function ResolutionStatus({ resolved, actor }: { resolved: boolean, actor?: Actor }) {

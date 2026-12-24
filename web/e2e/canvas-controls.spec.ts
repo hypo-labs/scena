@@ -65,7 +65,7 @@ test.describe('canvas controls on a phone', () => {
 
       await leftActions.tap()
       await menu.getByRole('menuitem', { name: 'Comment on artifact' }).tap()
-      await expect(left.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(left.getByRole('button', { name: 'Select element', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await leftActions.tap()
       await menu.getByRole('menuitem', { name: 'Exit preview' }).tap()
       await expect(left.locator('iframe')).toHaveAttribute('inert', '')

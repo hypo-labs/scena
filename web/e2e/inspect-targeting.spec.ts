@@ -79,7 +79,7 @@ test('picks nested content and keeps actions available in Browse', async ({ page
     await page.getByRole('dialog', { name: 'Your display name' }).getByRole('button', { name: 'Skip' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Ready$/ })).toBeAttached()
     await page.getByRole('button', { name: 'Expand review controls' }).click()
-    const inspect = page.getByRole('button', { name: 'Pick element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
     await inspect.click()
     await expect(inspect).toHaveAttribute('aria-busy', 'false')
 

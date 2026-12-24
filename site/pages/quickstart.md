@@ -33,7 +33,7 @@ If your CLI supports `scena default`, ask the agent to remember this computer, T
 
 ## Make one change
 
-1. In **Our first review**, choose **Pick element** and select the proposal.
+1. In **Our first review**, choose **Select element** and click or tap the proposal.
 2. Type “Start with a launch checklist.” Choose **Post comment**.
 3. Ask your agent to find the launch checklist comment in this review and make the edit.
 4. Check the updated preview. Open **Threads** and resolve the comment if the change looks right.
@@ -46,7 +46,7 @@ Ask your agent to [publish the HTML](/docs/publishing/) to your team's Scena app
 
 The server creates a new link. Local threads stay on the original review. Publish updates to the same server review ID to keep the conversation.
 
-For a canvas, ask the agent to publish a copy with its artifacts. Open **Manage access** and choose who can comment. Grant **Editor** to each teammate who needs to change the board. Copy the new link and share it with them. The local and hosted copies are independent.
+For a canvas, ask the agent to publish a copy with its artifacts. Open **Share** and choose who can comment. Grant **Editor** to each teammate who needs to change the board. Copy the new link and share it with them. The local and hosted copies are independent.
 
 ## Start without an agent
 

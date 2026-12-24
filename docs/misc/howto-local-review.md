@@ -123,7 +123,22 @@ is offline.
 
 ### Watch from the same conversation
 
-Use `--local` and the same Scena profile to open, watch, read, and acknowledge a review.
+For a hosted review, use the server URL and review ID from the published link.
+If the server requires sign-in, anyone with comment access can send a request.
+To receive it, sign in through the CLI with an account that has Editor access.
+On a trusted network, anyone who can reach the server can send and acknowledge requests.
+
+```sh
+scena --remote "$server" threads watch "$review_id" --follow
+```
+
+For each reference, run `scena --remote "$server" threads show "$ref" --json`.
+After you handle it, run `scena --remote "$server" threads ack "$ref"`.
+All thread commands also use the saved server if you omit the destination.
+Keep one consumer per review. When you send a comment from inside a canvas,
+the canvas queue receives it.
+
+For a local review, use `--local` and the same Scena profile for all commands.
 The host owns the link between the review and the session that opened it.
 The example uses `jq` to read the ID.
 
@@ -183,8 +198,15 @@ request queued and retrieve it with `watch` when you are ready.
 
 ### Run an unattended dispatcher
 
-Run a background dispatcher on the machine that owns the review. Select
-`codex`, `cursor`, `claude`, or `opencode`, using a CLI that is signed in:
+Run the dispatcher where you use the agent CLI. Choose a signed-in
+`codex`, `cursor`, `claude`, or `opencode` session. For a hosted review,
+the server stores feedback and your machine runs the agent.
+
+```sh
+scena --remote "$server" threads dispatch "$review_id" --agent codex --background
+```
+
+For a local review, use the profile that owns the review.
 
 ```sh
 scena threads dispatch "$review_id" --agent codex --background --local
