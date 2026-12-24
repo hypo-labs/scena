@@ -1,7 +1,7 @@
 import { getStroke } from 'perfect-freehand'
 import rough from 'roughjs'
 import { MessageCircle } from 'lucide-react'
-import { memo, useId, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { boundsOfPoints, clippedBounds, clippingFrame, intersects, layerOrder, line, lineRoute, worldBounds } from './geometry'
 import type { Arrowhead, Bounds, CanvasObject, Point, Presence } from './model'
 import { zoomStyle } from './zoom-style'
@@ -293,6 +293,8 @@ function TextEditor({ label, initial, fit, caret, sticky, onSave, onCancel, onHe
 }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const done = useRef(false)
+  const startingText = useRef('')
+  const [dirty, setDirty] = useState(false)
   function measure() {
     const element = field.current
     if (!element) return
@@ -312,7 +314,16 @@ function TextEditor({ label, initial, fit, caret, sticky, onSave, onCancel, onHe
     if (fit) element.style.height = height + 'px'
     onHeight?.(height)
   }
-  useLayoutEffect(measure, [])
+  useLayoutEffect(() => {
+    startingText.current = field.current?.value ?? ''
+    measure()
+  }, [])
+  useLayoutEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => { if (!done.current) event.preventDefault() }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
   function save(element: HTMLTextAreaElement) {
     if (done.current) return
     if (new TextEncoder().encode(element.value).length > 16_384) { element.setCustomValidity('Text exceeds the 16 KB limit. Shorten it to save.'); element.reportValidity(); return }
@@ -320,7 +331,11 @@ function TextEditor({ label, initial, fit, caret, sticky, onSave, onCancel, onHe
     onSave(element.value)
   }
   return <textarea ref={field} dir="auto" data-ui aria-label={label} autoFocus maxLength={16_384} spellCheck={false}
-    defaultValue={initial} onInput={event => { event.currentTarget.setCustomValidity(''); measure() }}
+    defaultValue={initial} onInput={event => {
+      event.currentTarget.setCustomValidity('')
+      setDirty(event.currentTarget.value !== startingText.current)
+      measure()
+    }}
     onFocus={event => {
       const end = Math.min(caret ?? event.currentTarget.value.length, event.currentTarget.value.length)
       event.currentTarget.setSelectionRange(end, end)
