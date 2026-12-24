@@ -512,6 +512,12 @@ async fn trusted_upgrade_preserves_revision_bytes_and_discussion() {
             .await
             .unwrap();
     let expected_thread = store.lookup(&review, &thread.thread).await.unwrap();
+    sqlx::query("UPDATE threads SET send_to_agent=1 WHERE review=$1 AND thread=$2")
+        .bind(&review)
+        .bind(&thread.thread)
+        .execute(store.pool())
+        .await
+        .unwrap();
     // Fill a trusted queue that no signed-in recipient can claim.
     sqlx::query("INSERT INTO boards(id,title) VALUES('legacy','Legacy')")
         .execute(store.pool())
@@ -548,6 +554,15 @@ async fn trusted_upgrade_preserves_revision_bytes_and_discussion() {
             .unwrap(),
         0
     );
+    assert!(
+        !Store::agent_request_pending(
+            &mut upgraded.pool().acquire().await.unwrap(),
+            &review,
+            &thread.thread
+        )
+        .await
+        .unwrap()
+    );
     assert_eq!(
         upgraded.lookup(&review, &thread.thread).await.unwrap(),
         expected_thread
@@ -578,6 +593,15 @@ async fn trusted_upgrade_preserves_revision_bytes_and_discussion() {
             .await
             .unwrap(),
         64
+    );
+    assert!(
+        Store::agent_request_pending(
+            &mut restored.pool().acquire().await.unwrap(),
+            &review,
+            &thread.thread
+        )
+        .await
+        .unwrap()
     );
     assert_eq!(
         restored.lookup(&review, &thread.thread).await.unwrap(),

@@ -357,7 +357,7 @@ fn valid_revision(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn valid_body(value: &str) -> bool {
+pub(crate) fn valid_body(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains('\0') && value.chars().count() <= 8192
 }
 
@@ -1123,19 +1123,19 @@ impl Store {
         &self,
         review: &str,
         input: Attempt,
-        guest: Option<Actor>,
+        identity: Option<Actor>,
     ) -> Result<Thread> {
-        Ok(self.create_with_receipt(review, input, guest).await?.0)
+        Ok(self.create_with_receipt(review, input, identity).await?.0)
     }
 
     pub async fn create_with_receipt(
         &self,
         review: &str,
         input: Attempt,
-        guest: Option<Actor>,
+        identity: Option<Actor>,
     ) -> Result<(Thread, bool)> {
         let mut tx = self.0.begin().await?;
-        let result = Self::create_in(&mut tx, review, input, guest).await?;
+        let result = Self::create_in(&mut tx, review, input, identity).await?;
         tx.commit().await?;
         Ok(result)
     }
@@ -1144,11 +1144,13 @@ impl Store {
         tx: &mut AnyConnection,
         review: &str,
         mut input: Attempt,
-        guest: Option<Actor>,
+        identity: Option<Actor>,
     ) -> Result<(Thread, bool)> {
-        let actor = match guest {
+        let actor = match identity {
             Some(actor) => {
-                input.send_to_agent = false;
+                // A trusted hosted author has a browser identity just like a guest.
+                // Only the author can enqueue a standalone review comment.
+                input.send_to_agent &= actor.role == Role::Author;
                 actor
             }
             None => Actor::author(input.name)?,
@@ -1299,7 +1301,10 @@ impl Store {
         Ok((thread, true))
     }
 
-    pub async fn next_agent_request(&self, review: &str) -> Result<Option<String>> {
+    pub async fn next_agent_request(
+        tx: &mut AnyConnection,
+        review: &str,
+    ) -> Result<Option<String>> {
         let thread = sqlx::query_scalar(
             "SELECT (SELECT thread FROM threads
              WHERE threads.review=registrations.review AND send_to_agent=1 AND agent_acknowledged=0
@@ -1307,29 +1312,37 @@ impl Store {
              FROM registrations WHERE review=$1",
         )
         .bind(review)
-        .fetch_one(&self.0)
+        .fetch_one(tx)
         .await?;
         Ok(thread)
     }
 
-    pub async fn agent_request_pending(&self, review: &str, thread: &str) -> Result<bool> {
+    pub async fn agent_request_pending(
+        tx: &mut AnyConnection,
+        review: &str,
+        thread: &str,
+    ) -> Result<bool> {
         Ok(sqlx::query_scalar::<_,backend::Flag>(
             "SELECT send_to_agent=1 AND agent_acknowledged=0 FROM threads WHERE review=$1 AND thread=$2",
         )
         .bind(review)
         .bind(thread)
-        .fetch_one(&self.0)
+        .fetch_one(tx)
         .await?.0)
     }
 
-    pub async fn acknowledge_agent_request(&self, review: &str, thread: &str) -> Result<()> {
+    pub async fn acknowledge_agent_request(
+        tx: &mut AnyConnection,
+        review: &str,
+        thread: &str,
+    ) -> Result<()> {
         // Keep send_to_agent as part of the original attempt after acknowledgement.
         let result = sqlx::query(
             "UPDATE threads SET agent_acknowledged=1 WHERE review=$1 AND thread=$2 AND send_to_agent=1",
         )
         .bind(review)
         .bind(thread)
-        .execute(&self.0)
+        .execute(tx)
         .await?;
         if result.rows_affected() == 0 {
             return Err(StoreError::NotFound);
@@ -1836,7 +1849,12 @@ mod tests {
             target
         );
         assert_eq!(store.snapshot("r").await.unwrap().version, 1);
-        assert_eq!(store.next_agent_request("r").await.unwrap(), None);
+        assert_eq!(
+            Store::next_agent_request(&mut store.0.acquire().await.unwrap(), "r")
+                .await
+                .unwrap(),
+            None
+        );
         let (old_reply, added) = store
             .reply(
                 "r",

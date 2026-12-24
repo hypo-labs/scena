@@ -915,6 +915,38 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
   }
 })
 
+test('queues a standalone hosted comment for the remote CLI after explicit opt-in', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const published = await request.post(origin + '/api/publish', { data: { title: 'Delivery', html: fixture } })
+    const { review_id: review } = await published.json()
+    await page.goto(origin + '/reviews/' + review)
+    await prepareControls(page)
+    await page.locator('[data-tour="pick"]').click()
+    await page.frameLocator('iframe').locator('#cutover').click()
+    const delivery = page.getByRole('checkbox', { name: 'Send to agent' })
+    await expect(delivery).not.toBeChecked()
+    await page.getByRole('textbox', { name: 'Comment' }).fill(comment)
+    await delivery.check()
+    await page.getByRole('button', { name: 'Post and send', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Comment posted and queued for an agent.' })).toBeVisible()
+    await page.reload()
+    await openOnlyThread(page)
+    await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
+    const snapshot = await (await request.get(origin + '/api/reviews/' + review)).json()
+    const reference = review + '/' + snapshot.threads[0].thread
+    const profile = mkdtempSync(join(tmpdir(), 'scena-watcher-'))
+    const cli = (...args: string[]) => execFileSync(binary, ['--remote', origin, 'threads', ...args], {
+      encoding: 'utf8', timeout: 10_000, env: { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(profile, 'config.json') },
+    })
+    try {
+      expect(JSON.parse(cli('watch', review))).toEqual({ schema_version: 1, thread: reference })
+      expect(cli('ack', reference)).toBe('')
+      expect(await (await request.post(origin + '/api/threads/' + reference + '/pending')).json()).toBe(false)
+      expect(existsSync(join(profile, 'owner.json'))).toBe(false)
+    } finally { rmSync(profile, { recursive: true, force: true }) }
+  })
+})
+
 test('opens a Tailscale review with author or read-only access', async ({ page, browser }) => {
   test.skip(process.env.SCENA_TEST_TAILNET !== '1', 'requires an active Tailscale connection')
   const review = openReview(fixture)

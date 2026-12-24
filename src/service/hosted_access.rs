@@ -155,7 +155,10 @@ pub(crate) fn router(app: App) -> Router {
                 .route("/api/transfers/{id}", post(transfer_receive))
                 .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
         );
-    review.merge(upload).with_state(app)
+    review
+        .merge(upload)
+        .merge(super::delivery::Queue::Authenticated(app.clone()).routes())
+        .with_state(app)
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -387,8 +390,12 @@ async fn create_thread(
     Json(input): Json<Attempt>,
 ) -> AccessResult<Json<store::Thread>> {
     let (mut tx, _) = guarded(&app, &p, &id, Action::Comment).await?;
+    let queued = input.send_to_agent;
     let t = db::create_thread(&mut tx, &p, &id, input).await?;
     tx.commit().await?;
+    if queued {
+        let _ = app.delivery_updates.send(id);
+    }
     Ok(Json(t))
 }
 async fn agent_comment(
@@ -428,7 +435,22 @@ async fn agent_reply(
     Json(input): Json<AgentReply>,
 ) -> AccessResult<Json<store::Reply>> {
     if input.acknowledge {
-        return Err(StoreError::Invalid);
+        super::delivery::require_cli(&p)?;
+        let (mut tx, _) = guarded(&app, &p, &id, Action::Edit).await?;
+        let actor = db::actor(&mut tx, &p, true).await?;
+        let (reply, _) = Store::reply_in(
+            &mut tx,
+            &id,
+            &thread,
+            &input.attempt,
+            &input.body,
+            actor,
+            true,
+        )
+        .await?;
+        tx.commit().await?;
+        let _ = app.delivery_updates.send(id);
+        return Ok(Json(reply));
     }
     save_reply(&app, &p, &id, &thread, &input.attempt, &input.body, true).await
 }

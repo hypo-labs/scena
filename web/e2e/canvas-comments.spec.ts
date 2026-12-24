@@ -120,6 +120,8 @@ test('posts to the artifact review from a canvas card and restores the thread af
     const posted = latest.threads.find(item => item.body === 'Ask the agent to check the migration.')
     expect(queued.message).toBeNull()
     expect(queued.review_thread).toEqual({ review, thread: posted?.thread })
+    const pending = await request.post(origin + '/api/threads/' + review + '/' + posted?.thread + '/pending')
+    expect(await pending.json()).toBe(false)
     const current = await (await request.get(origin + '/api/boards/' + board.id)).json()
     const forged = await request.post(origin + queuePath, { data: {
       attempt: randomUUID(), version: current.version, selection: [placement.id],

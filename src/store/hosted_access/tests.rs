@@ -1,6 +1,7 @@
 mod admission;
 mod board_batches;
 mod database;
+mod delivery;
 mod membership;
 
 use super::*;

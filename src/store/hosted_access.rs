@@ -1044,6 +1044,9 @@ pub(crate) async fn create_thread(
     id: &str,
     input: Attempt,
 ) -> Result<Thread> {
+    if input.send_to_agent {
+        human(conn, p).await?;
+    }
     let actor = actor(conn, p, false).await?;
     Store::create_thread_in(
         conn,
@@ -1054,7 +1057,7 @@ pub(crate) async fn create_thread(
             target: input.target,
             body: &input.body,
             actor,
-            send_to_agent: false,
+            send_to_agent: input.send_to_agent,
         },
     )
     .await
