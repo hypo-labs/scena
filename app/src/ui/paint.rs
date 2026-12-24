@@ -1594,6 +1594,99 @@ fn film_the_window() {
         (shell.zen, shell.whisper) = (false, false)
     });
     shoot(&mut cx, 45);
+
+    // ---- Screens.
+    begin("screens");
+    type InWindow<'a> = &'a dyn Fn(&mut Shell, &mut Window, &mut Context<Shell>);
+    let within = |cx: &mut HeadlessAppContext, act: InWindow| {
+        cx.update_window(window, |_, window, cx| {
+            shell.update(cx, |shell, cx| {
+                act(shell, window, cx);
+                cx.notify();
+            });
+        })
+        .unwrap();
+    };
+    mark("Agents are one row of the sidebar, and a screen of their own over what is open");
+    shoot(&mut cx, 12);
+    within(&mut cx, &|shell, window, cx| {
+        shell.open_agents(None, window, cx)
+    });
+    shoot(&mut cx, 55);
+    within(&mut cx, &|shell, window, cx| {
+        shell.open_agents(Some("research".into()), window, cx);
+    });
+    shoot(&mut cx, 45);
+    mark("Settings are a screen too, with their panes at the left");
+    within(&mut cx, &|shell, window, cx| {
+        shell.open_settings(Some(Tab::Agent), window, cx);
+    });
+    shoot(&mut cx, 45);
+    within(&mut cx, &|shell, window, cx| {
+        shell.open_settings(Some(Tab::Connections), window, cx);
+    });
+    shoot(&mut cx, 40);
+    within(&mut cx, &|shell, window, cx| {
+        shell.open_settings(Some(Tab::General), window, cx);
+    });
+    shoot(&mut cx, 40);
+    mark("Done goes back to the work, which is as it was");
+    act(&mut cx, &|shell, cx| shell.close_over(cx));
+    shoot(&mut cx, 45);
+    mark("The sidebar leaves and comes back");
+    let turn_sidebar = |cx: &mut HeadlessAppContext| {
+        act(cx, &|shell, cx| {
+            shell.settings.update(cx, |settings, cx| {
+                settings.sidebar ^= true;
+                cx.notify();
+            });
+        });
+    };
+    turn_sidebar(&mut cx);
+    shoot(&mut cx, 40);
+    turn_sidebar(&mut cx);
+    shoot(&mut cx, 45);
+
+    // ---- The steps of a turn.
+    begin("steps");
+    mark(
+        "While the agent works: the step that runs under a passing light, and how far the plan is",
+    );
+    act(&mut cx, &|shell, cx| {
+        shell.talks.update(cx, |talks, cx| {
+            talks.stage("Make the pay button larger", steps(), Some(9), cx);
+        });
+        shell.chat.update(cx, |chat, cx| {
+            chat.stage_offers(cx);
+            chat.who_open = false;
+        });
+    });
+    shoot(&mut cx, 90);
+    mark("A run of steps unfolds into each step, with the lines it added and took away");
+    let unfold = |cx: &mut HeadlessAppContext, entry: Option<usize>| {
+        act(cx, &|shell, cx| {
+            let talks = shell.talks.read(cx);
+            let (id, list) = (talks.front.unwrap(), talks.talk().unwrap().scroller.clone());
+            shell.chat.update(cx, |chat, _| match entry {
+                Some(entry) => drop(chat.opened.insert((id, entry))),
+                None => drop(chat.unfolded.insert((id, 2))),
+            });
+            list.update(cx, |list, cx| {
+                list.remeasure(cx);
+                list.scroll_to_item(1, cx);
+            });
+        });
+    };
+    unfold(&mut cx, None);
+    shoot(&mut cx, 55);
+    mark("An edit shows what it changed");
+    unfold(&mut cx, Some(5));
+    shoot(&mut cx, 60);
+    mark("A command shows what it printed, and a thought what led to the step");
+    unfold(&mut cx, Some(6));
+    shoot(&mut cx, 50);
+    unfold(&mut cx, Some(4));
+    shoot(&mut cx, 60);
     std::fs::write(folder.join("marks.tsv"), marks.borrow().join("\n")).unwrap();
 }
 
