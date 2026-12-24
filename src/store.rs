@@ -180,11 +180,14 @@ pub struct ReviewSummary {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<CatalogOrganization>,
 }
 
+// TEXT affinity lets SQLite index the grouped placements for the join to registrations.
 macro_rules! review_summary_query {
-    ($($organization_columns:literal, $access_filter:literal)?) => {
+    ($($organization_columns:literal, $board_filter:literal, $access_filter:literal)?) => {
         concat!(
             "SELECT r.review, COALESCE(r.title, 'Untitled artifact') AS title, r.revision, r.version,
                     COALESCE(r.created_at, '') AS created_at, COALESCE(r.updated_at, '') AS updated_at,
@@ -194,9 +197,15 @@ macro_rules! review_summary_query {
                          SELECT body, created_at, 0 AS is_reply, rowid AS message_order FROM threads WHERE review = r.review AND deleted=0
                          UNION ALL
                          SELECT body, created_at, 1 AS is_reply, sequence AS message_order FROM replies WHERE review = r.review AND deleted=0
-                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message",
+                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message, placements.canvas_id",
             $($organization_columns,)?
-            " FROM registrations r ",
+            " FROM registrations r
+              LEFT JOIN (
+                  SELECT CAST(json_extract(object,'$.review') AS TEXT) AS placed_review, MIN(board_id) AS canvas_id
+                  FROM board_objects WHERE json_extract(object,'$.kind')='artifact' ",
+            $($board_filter,)?
+            "     GROUP BY placed_review HAVING COUNT(DISTINCT board_id)=1
+              ) placements ON placements.placed_review=r.review ",
             $($access_filter,)?
             " ORDER BY COALESCE(r.updated_at, '') DESC, r.rowid DESC",
         )
@@ -219,6 +228,7 @@ impl ReviewSummary {
             can_delete: true,
             created_by_me: false,
             owner_name: None,
+            canvas_id: row.try_get("canvas_id")?,
             organization: None,
             latest_message: latest_message.map(|mut body| {
                 if let Some((end, _)) = body.char_indices().nth(180) {

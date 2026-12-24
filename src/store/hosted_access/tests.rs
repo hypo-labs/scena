@@ -4173,6 +4173,184 @@ async fn slide_publication_requires_management_of_included_reviews() {
 }
 
 #[tokio::test]
+async fn catalog_counts_only_distinct_canvases_visible_to_the_caller() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let placement = |id| json!({"id":id,"kind":"artifact","x":0,"y":0,"w":80,"h":50,"review":f.id});
+    let input = || {
+        serde_json::from_value(json!({
+            "title":"Canvas", "objects":[placement("first"),placement("second")]
+        }))
+        .unwrap()
+    };
+    let a = boards::create(&mut tx, Some(&f.owner), input())
+        .await
+        .unwrap();
+    assert_eq!(
+        list(&mut tx, &f.owner).await.unwrap()[0].canvas_id.as_ref(),
+        Some(&a.id)
+    );
+    assert!(list(&mut tx, &f.member).await.unwrap().is_empty());
+
+    let service = issue_automation(&mut tx, &f.owner, &f.id, ArtifactRole::Viewer, 600)
+        .await
+        .unwrap();
+    let principal = credential(&mut tx, service["id"].as_str().unwrap())
+        .await
+        .unwrap();
+    assert!(
+        json!(list(&mut tx, &principal).await.unwrap()[0])
+            .get("canvas_id")
+            .is_none()
+    );
+
+    let b = boards::create(&mut tx, Some(&f.owner), input())
+        .await
+        .unwrap();
+    assert!(
+        list(&mut tx, &f.owner).await.unwrap()[0]
+            .canvas_id
+            .is_none()
+    );
+    let access = |role: Option<&str>| {
+        serde_json::from_value(json!({"user_id":"member","role":role})).unwrap()
+    };
+    boards::update_grant(&mut tx, &f.owner, &a.id, access(Some("viewer")))
+        .await
+        .unwrap();
+    assert_eq!(
+        list(&mut tx, &f.member).await.unwrap()[0]
+            .canvas_id
+            .as_ref(),
+        Some(&a.id)
+    );
+    boards::update_grant(&mut tx, &f.owner, &b.id, access(Some("viewer")))
+        .await
+        .unwrap();
+    assert!(
+        list(&mut tx, &f.member).await.unwrap()[0]
+            .canvas_id
+            .is_none()
+    );
+    boards::update_grant(&mut tx, &f.owner, &a.id, access(None))
+        .await
+        .unwrap();
+    assert_eq!(
+        list(&mut tx, &f.member).await.unwrap()[0]
+            .canvas_id
+            .as_ref(),
+        Some(&b.id)
+    );
+
+    // A direct artifact grant survives revocation of the last canvas grant.
+    grant(&mut tx, &f.id, "member", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    boards::update_grant(&mut tx, &f.owner, &b.id, access(None))
+        .await
+        .unwrap();
+    assert!(
+        json!(list(&mut tx, &f.member).await.unwrap()[0])
+            .get("canvas_id")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn catalog_ignores_hidden_legacy_placements_before_counting_canvases() {
+    use crate::store::boards;
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    let (review, ..) = publish(
+        &f.store,
+        &mut tx,
+        &f.owner,
+        f.store
+            .prepare_revision(doc("readable"), None, None)
+            .await
+            .unwrap(),
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let placement =
+        json!({"id":"visible","kind":"artifact","review":review,"x":0,"y":0,"w":80,"h":50});
+    let create =
+        |title, objects| serde_json::from_value(json!({"title":title,"objects":objects})).unwrap();
+    let legacy = boards::create(&mut tx, Some(&f.owner), create("Legacy", json!([
+        {"id":"private","kind":"artifact","review":f.id,"x":0,"y":0,"w":80,"h":50},
+        {"id":"first","kind":"artifact","review":review,"anchor":"private","x":0,"y":0,"w":80,"h":50},
+        {"id":"second","kind":"artifact","review":review,"anchor":"first","x":0,"y":0,"w":80,"h":50}
+    ]))).await.unwrap();
+    // A legacy canvas grant doesn't confer access to every placed review.
+    sqlx::query("DELETE FROM board_review_shares WHERE board_id=$1 AND review=$2")
+        .bind(&legacy.id)
+        .bind(&f.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    boards::grant(
+        &mut tx,
+        &legacy.id,
+        "member",
+        Some(ArtifactRole::Viewer),
+        false,
+    )
+    .await
+    .unwrap();
+    let snapshot = boards::snapshot(&mut tx, Some(&f.member), &legacy.id)
+        .await
+        .unwrap();
+    assert!(snapshot.objects.is_empty());
+    let summaries = list(&mut tx, &f.member).await.unwrap();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].review, review);
+    assert!(summaries[0].canvas_id.is_none());
+
+    let other = boards::create(&mut tx, Some(&f.owner), create("Other", json!([placement])))
+        .await
+        .unwrap();
+    boards::grant(
+        &mut tx,
+        &other.id,
+        "member",
+        Some(ArtifactRole::Viewer),
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        list(&mut tx, &f.member).await.unwrap()[0]
+            .canvas_id
+            .as_ref(),
+        Some(&other.id)
+    );
+
+    // The same legacy canvas can also have an independent, visible placement.
+    boards::mutate(
+        &mut tx,
+        Some(&f.owner),
+        &legacy.id,
+        serde_json::from_value(json!({"version":legacy.version, "put":[placement]})).unwrap(),
+        None,
+    )
+    .await
+    .unwrap();
+    let snapshot = boards::snapshot(&mut tx, Some(&f.member), &legacy.id)
+        .await
+        .unwrap();
+    assert_eq!(snapshot.objects.len(), 1);
+    assert!(
+        list(&mut tx, &f.member).await.unwrap()[0]
+            .canvas_id
+            .is_none()
+    );
+}
+
+#[tokio::test]
 async fn canvas_sources_revoke_independently_and_legacy_sharing_requires_consent() {
     use crate::store::boards;
     let f = Fixture::new().await;
