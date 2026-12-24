@@ -325,13 +325,20 @@ test('keeps an uploaded image selectable above an overlapping HTML preview', asy
     const preview = page.locator('[data-object="background"]')
     await expect(preview).toBeVisible()
     const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 96, height: 48 } })
+    let releaseWrite!: () => void
+    const heldWrite = new Promise<void>(resolve => { releaseWrite = resolve })
     await page.route(api, async route => {
-      if (route.request().method() === 'POST') await new Promise(resolve => setTimeout(resolve, 1000))
+      if (route.request().method() === 'POST') await heldWrite
       await route.continue()
     })
-    await page.getByLabel('Choose images').setInputFiles({ name: 'overlay.png', mimeType: 'image/png', buffer })
-    await expect.poll(async () => (await (await request.get(api)).json()).objects).toHaveLength(2)
+    const write = page.waitForRequest(req => req.url() === api && req.method() === 'POST')
     const image = page.getByRole('img', { name: 'Canvas image' })
+    try {
+      await page.getByLabel('Choose images').setInputFiles({ name: 'overlay.png', mimeType: 'image/png', buffer })
+      await write
+      await expect(image).toBeVisible()
+    } finally { releaseWrite() }
+    await expect.poll(async () => (await (await request.get(api)).json()).objects).toHaveLength(2)
     await expect(image).toHaveJSProperty('width', 96)
     const bounds = (await image.boundingBox())!
     await expect(preview.evaluate((node, point) => {

@@ -852,7 +852,7 @@ test('distinguishes authors and agents and lets a named reader resolve', async (
   }
 })
 
-test('retries an opted-in comment after reload and hands it to a CLI watcher once', async ({ page }) => {
+test('retries an opted-in comment after reload and rate limiting, then hands it to a CLI watcher once', async ({ page }) => {
   const review = openReview(fixture)
   try {
     await page.goto(review.launcher)
@@ -902,9 +902,24 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
 
     await page.route('**/threads', async route => {
       expect(route.request().postDataJSON()).toEqual(accepted)
+      await route.fulfill({ status: 429 })
+    }, { times: 1 })
+    const retry = page.getByRole('button', { name: 'Retry comment', exact: true })
+    await retry.click()
+    await expect(page.getByRole('alert')).toHaveText('Submission unconfirmed. Retry this comment.')
+    await expect(retry).toBeEnabled()
+    await page.reload()
+    await prepareControls(page)
+    await page.getByRole('button', { name: 'Resume comment' }).click()
+    await expect(textarea).toHaveValue(comment)
+    await expect(send).toBeChecked()
+    await expect(send).toBeDisabled()
+
+    await page.route('**/threads', async route => {
+      expect(route.request().postDataJSON()).toEqual(accepted)
       await route.continue()
     }, { times: 1 })
-    await page.getByRole('button', { name: 'Retry comment' }).click()
+    await retry.click()
     await expect(page.getByRole('status').filter({ hasText: 'Comment posted and queued for an agent.' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
     await openOnlyThread(page)
@@ -2598,6 +2613,7 @@ test(`comments on partial selections and changes the target without losing the d
 test('captures the exact selection when the browser collapses it while moving focus to Comment', async ({ page }) => {
   const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Check the relatório before posting.</p>'))
   try {
+    await page.clock.install()
     await page.goto(review.launcher)
     await prepareControls(page)
     const frame = page.locator('iframe[title="Artifact preview"]')
@@ -2623,7 +2639,7 @@ test('captures the exact selection when the browser collapses it while moving fo
     // Model the browser collapsing the native range as focus leaves the iframe.
     await passage.evaluate(() => window.getSelection()?.removeAllRanges())
     // The existing focus-transfer grace period alone is not enough when a reader pauses.
-    await page.waitForTimeout(600)
+    await page.clock.runFor(600)
     await expect(action).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page.getByText('Selected text', { exact: true })).toBeVisible()
@@ -4009,6 +4025,7 @@ test('form submission blocks the write when the tab cannot save the pending atte
 test('form submission restores keyboard focus after Escape and confirmation', async ({ page }) => {
   const review = openReview(priorities)
   try {
+    await page.clock.install()
     await page.goto(review.launcher)
     await prepareControls(page)
     const frame = page.frameLocator('iframe')
@@ -4045,11 +4062,12 @@ test('form submission restores keyboard focus after Escape and confirmation', as
         await expect(frame.getByRole('status')).toContainText('Response saved')
         const done = dialog.getByRole('button', { name: 'Done' })
         await expect(done).toBeFocused()
-        await frame.locator('body').evaluate(async () => {
+        const second = await frame.locator('body').evaluate(async () => {
           const bridge = (window as unknown as { scena: { submit: (form: unknown) => Promise<{ status: string }> } }).scena
-          await bridge.submit({ formId: 'second', values: { note: 'still busy' } })
+          return bridge.submit({ formId: 'second', values: { note: 'still busy' } })
         })
-        await page.waitForTimeout(550)
+        expect(second).toEqual({ status: 'busy' })
+        await page.clock.runFor(550)
         await page.keyboard.press('Enter')
       }
       await expect(submit).toBeFocused()
