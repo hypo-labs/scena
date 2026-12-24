@@ -1,5 +1,6 @@
 import { Check, FileText, MousePointerClick, PanelsTopLeft, Paperclip, Send, TextSelect } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { BlankCanvas, type BlankProps } from './BlankCanvas'
 import { app } from './tools'
 import './create.css'
 
@@ -43,7 +44,8 @@ function draft(format: Format, taste: string | undefined, brief: string, pt: boo
     : `Use Scena’s get_guide to read ${guides}. Draft a standalone ${interactive ? 'interactive HTML page' : 'HTML document'}.${taste ? styling : ''}${interactive ? inline : ''}\n\n${subject}\n\nCheck it with ${check}. Show me the draft and wait for my approval before publishing or sharing.`
 }
 
-export function Create({ canCreateCanvas, pt }: { canCreateCanvas: boolean, pt: boolean }) {
+export function Create({ canCreateCanvas, pt, ...blank }: BlankProps & { canCreateCanvas: boolean }) {
+  const [direct, setDirect] = useState(false)
   const [choice, setChoice] = useState<Format>('document')
   const [taste, setTaste] = useState<typeof tastes[number] | null>(null)
   const [brief, setBrief] = useState('')
@@ -77,14 +79,7 @@ export function Create({ canCreateCanvas, pt }: { canCreateCanvas: boolean, pt: 
     }
   }
 
-  return <div className="create mx-auto grid max-w-2xl gap-3" lang={pt ? 'pt-BR' : 'en'}>
-    <div className="formats flex gap-1" role="group" aria-label={pt ? 'Formato' : 'Format'}>
-      {options.map(({ id, name, pt: translated, icon: Icon }) =>
-        <button key={id} disabled={sending} aria-pressed={format.id === id}
-          onClick={() => { if (id !== format.id) { setChoice(id); setDelivery('ready') } }}>
-          <Icon />{pt ? translated : name}
-        </button>)}
-    </div>
+  const planner = <>
     <label className="grid gap-1">
       <strong>{pt ? 'Descrição' : 'Brief'}</strong>
       <textarea rows={2} value={brief} disabled={sending} placeholder={pt ? format.examplePt : format.example}
@@ -141,5 +136,23 @@ export function Create({ canCreateCanvas, pt }: { canCreateCanvas: boolean, pt: 
         </button>
       </>}
     </div>
+  </>
+
+  return <div className="create mx-auto grid max-w-2xl gap-3" lang={pt ? 'pt-BR' : 'en'}>
+    <div className="formats flex gap-1" role="group" aria-label={pt ? 'Formato' : 'Format'}>
+      {options.map(({ id, name, pt: translated, icon: Icon }) =>
+        <button key={id} disabled={sending || blank.busy} aria-pressed={format.id === id}
+          onClick={() => { if (id !== format.id) { setChoice(id); setDelivery('ready') } }}>
+          <Icon />{pt ? translated : name}
+        </button>)}
+    </div>
+    {format.id === 'canvas' && blank.createCanvas && <div className="flex justify-end">
+      <button disabled={sending || blank.busy} onClick={() => setDirect(!direct)}>
+        {direct ? (pt ? 'Planejar no chat' : 'Plan in chat') : (pt ? 'Canvas em branco' : 'Blank canvas')}
+      </button>
+    </div>}
+    {format.id === 'canvas' && direct && blank.createCanvas
+      ? <BlankCanvas pt={pt} {...blank} />
+      : planner}
   </div>
 }

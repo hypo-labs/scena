@@ -73,6 +73,7 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
   const [history, setHistory] = useState<Page[]>([])
   const [page, setPage] = useState(initial)
   const [showCreate, setShowCreate] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const creating = page.kind === 'create' || showCreate
   const pt = /^pt(-|$)/i.test(host.locale ?? '')
   const [busy, setBusy] = useState(false)
@@ -117,6 +118,21 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
       }
       setPage(result)
       setShowCreate(false)
+    })
+  }
+
+  function createCanvas(title: string, organization_id: string) {
+    if (unconfirmed || !tools || !('canCreateCanvas' in page && page.canCreateCanvas)) return
+    void run(async () => {
+      // Creation is non-idempotent. Never replay an ambiguous write.
+      try {
+        const data = await call('create_canvas', { title, organization_id })
+        if (!str(data.canvas_id) || !Number.isSafeInteger(data.version)) throw new Error()
+        setShowCreate(false)
+        push({ kind: 'canvas', data })
+      } catch {
+        setUnconfirmed(true)
+      }
     })
   }
 
@@ -205,7 +221,8 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
         replaceCanvas={replaceCanvas} openReview={openReview} openCanvas={openCanvas} />
     </div>}
     {!detail && <section className="catalog" hidden={!creating} aria-label={pt ? 'Criar' : 'Create'}>
-      <Create pt={pt} canCreateCanvas={page.canCreateCanvas} />
+      <Create pt={pt} canCreateCanvas={page.canCreateCanvas} busy={busy}
+        createCanvas={tools ? createCanvas : undefined} unconfirmed={unconfirmed} />
     </section>}
     {!detail && page.kind !== 'create' && <section className="catalog" hidden={creating} aria-label={page.kind}>
       <CatalogRows page={page} open={openItem} />

@@ -81,6 +81,8 @@ pub(super) fn describe(mut tool: Tool) -> Tool {
             | "read_canvas"
             | "edit_canvas"
             | "comment_canvas"
+            | "list_organizations"
+            | "create_canvas"
     );
     let meta = tool.meta.get_or_insert_with(MetaObject::new);
     let mut ui = json!({"visibility":["model"]});
