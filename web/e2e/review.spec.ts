@@ -620,7 +620,8 @@ test('selects a control, searches and reveals its thread, and retries a durable 
           created_at: expect.any(String),
         })
         await route.abort('failed')
-      } else await route.continue()
+      } else if (attempts.length === 2) await route.fulfill({ status: 429 })
+      else await route.continue()
     })
     await reply.fill(replyContract.request.body)
     await page.getByRole('button', { name: 'Post reply' }).click()
@@ -632,11 +633,13 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await expect(pin).toBeVisible()
     await pin.click()
     await expect(reply).toHaveValue(replyContract.request.body)
-    await page.getByRole('button', { name: 'Retry reply' }).click()
+    const retryReply = page.getByRole('button', { name: 'Retry reply' })
+    await retryReply.click()
+    await expect(page.getByText('Reply unconfirmed. Retry to check whether it was posted.')).toBeVisible()
+    await retryReply.click()
     await expect(reply).toHaveValue('')
-    expect(attempts).toHaveLength(2)
     expect(attempts[0]).toEqual({ attempt: expect.stringMatching(/^[a-f0-9-]{36}$/), body: replyContract.request.body })
-    expect(attempts[1]).toEqual(attempts[0])
+    expect(attempts).toEqual([attempts[0], attempts[0], attempts[0]])
     await expect(thread.getByText(replyContract.request.body, { exact: true })).toHaveCount(1)
 
     await page.getByRole('button', { name: 'Back to inbox' }).click()
@@ -1042,6 +1045,32 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
     expect(await post('/owner/stop', { Origin: origin, Authorization: authorization })).toBe(404)
   } finally {
     await reader.close()
+    review.dispose()
+  }
+})
+
+test('a timed-out comment stays retryable until the server rejects its stale target', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
+    const draft = page.getByRole('textbox', { name: 'Comment', exact: true })
+    await draft.fill(comment)
+    const attempts: string[] = []
+    await page.route('**/threads', route => {
+      attempts.push(route.request().postDataJSON().attempt)
+      return route.fulfill({ status: attempts.length === 1 ? 408 : 409 })
+    })
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    await page.getByRole('button', { name: 'Retry comment' }).click()
+    await expect(page.getByRole('button', { name: 'Pick a target', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Post comment' })).toBeDisabled()
+    await expect(draft).toHaveValue(comment)
+    await expect(draft).toBeEditable()
+    expect(attempts).toEqual([expect.any(String), attempts[0]])
+  } finally {
     review.dispose()
   }
 })

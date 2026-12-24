@@ -5,6 +5,7 @@ import { authorHeaders } from '../author-key'
 import { requestId } from '../request-id'
 import type { Session } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
+import { unconfirmedWrite } from '../threads/draft-storage'
 import { composerField } from '../threads/comment-composer'
 import { markdownHint } from '../threads/message-markdown'
 import { IconButton, ReviewButton } from '../ui/review-controls'
@@ -543,6 +544,17 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         onSent('expired')
         return
       }
+      // A rejected retry may never reach the receipt lookup. Keep the exact
+      // attempt even if the original request already changed the canvas.
+      if (unconfirmedWrite(response.status, retry)) {
+        const feedback: Feedback = [401, 403, 404].includes(response.status)
+          ? { kind: 'retry', text: 'Restore access before retrying this request.' }
+          : response.status === 429
+            ? { kind: 'retry', text: 'Too many requests. Wait before retrying this request.' }
+            : unconfirmed
+        update({ ...draft, attempt: payload, feedback })
+        return
+      }
       let problem: Feedback
       if (response.status === 409) {
         const ended = (await response.text()).includes('agent session is no longer available')
@@ -554,13 +566,8 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       else if (response.status === 413 || response.status === 400) problem = { kind: 'error', text: 'Choose fewer objects or a smaller area.' }
       else if ([401, 403, 404].includes(response.status)) problem = { kind: 'error', text: 'You or the agent can no longer access this context.' }
       else throw Error()
-      // Access checks can fail before the server looks up the original receipt.
-      if (retry && reviewSource && [401, 403, 404].includes(response.status)) {
-        update({ ...draft, feedback: { kind: 'retry', text: 'Restore access before retrying this request.' } })
-        return
-      }
-      // A stale context or a full queue rejects the request before delivery.
-      if (key && (response.status === 409 || response.status === 429)) {
+      // A first rejection leaves the saved HTML comment waiting for an explicit send.
+      if (key && [401, 403, 404, 409, 429].includes(response.status)) {
         try { sessionStorage.setItem(key, pendingHandoff) } catch {}
       } else clearAttempt()
       update({ ...draft, attempt: undefined, feedback: problem,
