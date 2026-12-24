@@ -1,0 +1,4 @@
+{
+  "web/**/*.{ts,tsx}": "npm --prefix web run lint --",
+  "*.rs": "rustfmt --edition 2024 --check --config skip_children=true"
+}

@@ -1397,3 +1397,57 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     std::fs::remove_file(profile.join("owner.json"))?;
     Ok(result?)
 }
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::{StatusCode, broadcast, wait_for_reference, watch};
+    use futures_util::poll;
+    use serde_json::json;
+    use std::{future::ready, pin::pin};
+
+    #[tokio::test]
+    async fn a_lagged_watcher_rechecks_storage_even_if_the_latest_update_is_unrelated() {
+        let (shutdown, _) = watch::channel(false);
+        let (updates, receiver) = broadcast::channel(1);
+        let pending = std::cell::Cell::new(false);
+        let event = json!({"thread": "review/comment"});
+        let mut request = pin!(wait_for_reference(&shutdown, "review", receiver, || {
+            ready(Ok(pending.get().then(|| event.clone())))
+        }));
+        assert!(poll!(&mut request).is_pending());
+
+        pending.set(true);
+        updates.send("review".into()).unwrap();
+        updates.send("other".into()).unwrap();
+        // The queue lost the matching notification. Recovery must not need the periodic poll.
+        let std::task::Poll::Ready(response) = poll!(&mut request) else {
+            panic!("watcher missed the pending reference after lagging");
+        };
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            event
+        );
+    }
+
+    #[tokio::test]
+    async fn shutdown_interrupts_active_watches_and_rejects_new_ones_before_lookup() {
+        let (shutdown, _) = watch::channel(false);
+        let (updates, receiver) = broadcast::channel(1);
+        let mut request = pin!(wait_for_reference(&shutdown, "review", receiver, || ready(
+            Ok(None)
+        )));
+        assert!(poll!(&mut request).is_pending());
+        shutdown.send_replace(true);
+        assert_eq!(request.await.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        let response = wait_for_reference(&shutdown, "review", updates.subscribe(), || async {
+            panic!("looked up a reference during shutdown")
+        })
+        .await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+}

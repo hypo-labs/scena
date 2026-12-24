@@ -65,7 +65,7 @@ test('keeps only the current editor and restores the exact view through browser 
 
 test('restores immediate view changes across distinct visits to the same canvas', async ({ page, request }) => {
   await withBoard(request, async (origin, parent) => {
-    const { child } = await hierarchy(request, origin, parent.id)
+    await hierarchy(request, origin, parent.id)
     const parentTitle = page.getByRole('heading', { name: 'Canvas QA' })
     const childTitle = page.getByRole('heading', { name: 'Mobile layouts' })
     const card = page.locator('article[data-kind="canvas"]')

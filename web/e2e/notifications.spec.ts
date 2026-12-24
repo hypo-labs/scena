@@ -1,3 +1,4 @@
+import { scenaEnv } from './environment'
 import { expect, test, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -19,7 +20,7 @@ test('Home and review share notification history, banners, settings and mute sta
   test.setTimeout(90_000)
   const run = mkdtempSync(join(tmpdir(), 'scena-notifications-'))
   const profile = join(run, 'profile')
-  const env = { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.json'), SCENA_NO_BROWSER: '1' }
+  const env = { ...scenaEnv, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.json'), SCENA_NO_BROWSER: '1' }
   const cli = (...args: string[]) => execFileSync(binary, args, { env, encoding: 'utf8', timeout: 20_000 })
   const launch = (...args: string[]) => cli(...args).split('\n').find(line => line.startsWith('file://'))!
   const bell = () => page.getByRole('button', { name: /^Notifications, / })

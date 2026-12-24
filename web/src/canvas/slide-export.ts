@@ -67,7 +67,7 @@ export async function openSlideCapture() {
   devices.setCaptureHandleConfig({ handle, exposeOrigin: true, permittedOrigins: [location.origin] })
   let stream: MediaStream | undefined
   const close = () => {
-    stream?.getTracks().forEach(track => track.stop())
+    for (const track of stream?.getTracks() ?? []) track.stop()
     devices.setCaptureHandleConfig?.({ handle: '', exposeOrigin: false, permittedOrigins: [] })
   }
   try {

@@ -588,19 +588,9 @@ fn trusted_hosted_submission_queue_requires_separate_grants() {
     let host = address.to_string();
     let origin = format!("http://{host}");
     let preview = format!("http://localhost:{}", address.port());
-    let cli = |args: &[&str]| {
-        p.cmd()
-            .env_remove("SCENA_DATABASE_URL")
-            .env_remove("SCENA_DATABASE_URL_FILE")
-            .args(args)
-            .output()
-            .unwrap()
-    };
+    let cli = |args: &[&str]| p.cmd().args(args).output().unwrap();
     let serve = |enabled: bool| {
         let mut command = p.cmd();
-        command
-            .env_remove("SCENA_DATABASE_URL")
-            .env_remove("SCENA_DATABASE_URL_FILE");
         command.env(
             "SCENA_ALLOW_INSECURE_SUBMISSIONS",
             if enabled { "1" } else { "0" },

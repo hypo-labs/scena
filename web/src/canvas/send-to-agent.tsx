@@ -141,9 +141,9 @@ const requestUnavailable = (board?: Board) => local && (!board || !(board.local_
 const agentName = (agent: Presence) => (agent.name ? personName(agent) : 'Agent') + ' · ' + agent.session.slice(0, 6)
 
 export function RequestProgress({ receipt }: { receipt: Receipt }) {
-  const [label, Symbol] = progress[receipt.status]
+  const [label, StatusIcon] = progress[receipt.status]
   return <span className="agent-progress" data-status={receipt.status}>
-    <Symbol aria-hidden="true" /><span>{label}</span>
+    <StatusIcon aria-hidden="true" /><span>{label}</span>
   </span>
 }
 

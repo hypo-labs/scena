@@ -62,14 +62,14 @@ export function NotificationCenter({ notifications, review, onThread, container 
   useEffect(() => {
     if (!expanded) return
     // A completed action can disable its focused button and move focus to body.
-    const escape = (event: KeyboardEvent) => {
+    const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
       if (view === 'settings') setView('feed')
       else close()
     }
-    document.addEventListener('keydown', escape, true)
+    document.addEventListener('keydown', handleEscape, true)
     const outside = (event: PointerEvent) => {
       if (!(event.target instanceof Node) || trigger.current?.contains(event.target) || panel.current?.contains(event.target)) return
       setView(undefined)
@@ -79,7 +79,7 @@ export function NotificationCenter({ notifications, review, onThread, container 
     window.addEventListener('blur', blur)
     window.addEventListener('resize', positionPanel)
     return () => {
-      document.removeEventListener('keydown', escape, true)
+      document.removeEventListener('keydown', handleEscape, true)
       document.removeEventListener('pointerdown', outside)
       window.removeEventListener('blur', blur)
       window.removeEventListener('resize', positionPanel)

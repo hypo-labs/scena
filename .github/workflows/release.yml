@@ -38,6 +38,7 @@ jobs:
       build: ${{ steps.changes.outputs.build }}
       hosting: ${{ steps.changes.outputs.hosting }}
       product: ${{ steps.changes.outputs.product }}
+      frontend: ${{ steps.changes.outputs.frontend }}
       version: ${{ steps.metadata.outputs.version }}
       tag: ${{ steps.metadata.outputs.tag }}
       rust-version: ${{ steps.metadata.outputs.rust-version }}
@@ -64,8 +65,73 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
         run: ./packaging/release-metadata.sh
 
+  commits:
+    name: Check commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Check all commits introduced by the PR
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TIP: ${{ github.event.pull_request.head.sha }}
+        run: npm run commitlint -- --from "$BASE" --to "$TIP" --verbose
+
+      - name: Exercise Git hooks when tooling changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet --no-renames "$BASE" HEAD -- .githooks .github/test-hooks.sh \
+            .lintstagedrc.json commitlint.config.mjs package.json package-lock.json \
+            web/biome.json web/package.json web/package-lock.json; then
+            exit 0
+          fi
+          npm --prefix web ci --ignore-scripts
+          .github/test-hooks.sh
+
+  frontend:
+    name: Check frontend tests
+    needs: prepare
+    if: needs.prepare.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: scripts/check web
+
   product:
     name: Test the review app and CLI
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 15
     needs: prepare
     if: needs.prepare.outputs.product == 'true' || needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
@@ -87,25 +153,63 @@ jobs:
         env:
           RUST_VERSION: ${{ needs.prepare.outputs.rust-version }}
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt
           rustup override set "$RUST_VERSION"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: product
           cache-bin: false
-      - name: Check and build the web app
+      - run: npm --prefix web ci
+      - run: scripts/check web
+      - name: Enable desktop notification assertions in the Rust suite
         run: |
-          npm --prefix web ci
-          npm --prefix web run typecheck
-          npm --prefix web run build
+          sudo apt-get update
+          sudo apt-get install -y dbus-daemon python3-dbus python3-gi
+          python3 -c 'import dbus, gi'
+      - name: Test the service, CLI and preview bridge
+        run: scripts/check rust
+      - name: Repeat hosted access contracts on PostgreSQL
+        env:
+          SCENA_TEST_POSTGRES_URL: postgres://postgres:test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres
+        run: cargo test --locked --target-dir target --bin scena store::hosted_access::tests -- --test-threads=3
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: browser-binary
+          path: target/debug/scena
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  browser:
+    name: Chromium (${{ matrix.shard }}/2)
+    needs: product
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: browser-binary
+          path: target/debug
       - name: Install browser and desktop alert dependencies
         run: |
+          chmod +x target/debug/scena
+          npm --prefix web ci
           npm --prefix web exec -- playwright install --with-deps chromium
           sudo apt-get install -y dbus-daemon python3-dbus python3-gi
-      - name: Test the service, CLI and preview bridge
-        run: cargo test --locked --target-dir target -- --test-threads=3
-      - name: Exercise the compiled app in Chromium
-        run: npm --prefix web run test:e2e -- --workers=2
+          python3 -c 'import dbus, gi'
+      - run: npm --prefix web run test:e2e -- --workers=2 --shard=${{ matrix.shard }}/2
 
   build:
     name: Build and test (${{ matrix.platform }})
@@ -232,13 +336,17 @@ jobs:
   release-check:
     name: Release checks
     if: always() && github.event_name == 'pull_request'
-    needs: [prepare, build, container, hosting, product]
+    needs: [prepare, commits, frontend, build, container, hosting, product, browser]
     runs-on: ubuntu-22.04
     steps:
       - name: Require every selected job to succeed
         env:
           PREPARE: ${{ needs.prepare.result }}
           BUILD: ${{ needs.build.result }}
+          COMMITS: ${{ needs.commits.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          EXPECT_FRONTEND: ${{ needs.prepare.outputs.frontend }}
+          BROWSER: ${{ needs.browser.result }}
           PRODUCT: ${{ needs.product.result }}
           EXPECT_PRODUCT: ${{ needs.prepare.outputs.product }}
           CONTAINER: ${{ needs.container.result }}
@@ -253,7 +361,10 @@ jobs:
               *) echo "Unexpected job result for $3 ($1:$2)" >&2; exit 1 ;;
             esac
           }
+          check_job true "$COMMITS" commits
+          check_job "$EXPECT_FRONTEND" "$FRONTEND" frontend
           check_job "$EXPECT_PRODUCT" "$PRODUCT" product
+          check_job "$EXPECT_PRODUCT" "$BROWSER" browser
           check_job "$EXPECT_BUILD" "$BUILD" build
           check_job "$EXPECT_BUILD" "$CONTAINER" container
           check_job "$EXPECT_HOSTING" "$HOSTING" hosting
@@ -261,7 +372,7 @@ jobs:
   image:
     name: Build and attest image (${{ matrix.arch }})
     if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
-    needs: [prepare, build, hosting, product]
+    needs: [prepare, build, hosting, product, browser]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:

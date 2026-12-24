@@ -1,36 +1,12 @@
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { withBoard } from './canvas-fixture'
+import { withHosted } from './hosted-fixture'
 
-const binary = fileURLToPath(new URL('../../target/debug/scena', import.meta.url))
 const html = readFileSync(new URL('../../tests/fixtures/proposal.html', import.meta.url), 'utf8')
 
-async function availablePort() {
-  const socket = createServer().listen(0, '127.0.0.1')
-  await once(socket, 'listening')
-  const address = socket.address()
-  socket.close()
-  await once(socket, 'close')
-  if (!address || typeof address === 'string') throw Error('Missing test port')
-  return address.port
-}
-
 test('opens the HTML gallery and returns to the conversation from Reviews', async ({ page, request }) => {
-  const port = await availablePort()
-  const origin = 'http://127.0.0.1:' + port
-  const preview = 'http://localhost:' + port
-  const data = mkdtempSync(join(tmpdir(), 'scena-catalog-'))
-  const server = spawn(binary, ['serve', '--listen', '127.0.0.1:' + port, '--data-dir', data,
-    '--public-url', origin, '--preview-origin', preview])
-  const exited = once(server, 'exit')
-  try {
-    await expect.poll(async () => request.get(origin + '/healthz').then(r => r.ok(), () => false)).toBe(true)
+  await withHosted(request, async (origin, preview) => {
     for (const title of ['Cutover plan', 'Service migration']) {
       const result = await request.post(origin + '/api/publish', { data: { title, html } })
       expect(result.ok()).toBe(true)
@@ -91,11 +67,7 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     await page.getByRole('checkbox', { name: 'Open only' }).click()
     await page.getByRole('link', { name: 'Service migration', exact: true }).click()
     await expect(page.locator('[data-thread-row]')).toContainText('Can we roll back?')
-  } finally {
-    server.kill()
-    await exited
-    rmSync(data, { recursive: true, force: true })
-  }
+  })
 })
 
 test('returns to open and resolved canvas discussions from Reviews', async ({ page, request }) => {

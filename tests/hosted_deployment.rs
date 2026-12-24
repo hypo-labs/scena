@@ -1,8 +1,10 @@
+mod support;
+
 use std::process::Command;
 use std::{fs, os::unix::fs::PermissionsExt};
 
 fn hosted() -> Command {
-    let mut cli = Command::new(env!("CARGO_BIN_EXE_scena"));
+    let mut cli = support::command(env!("CARGO_BIN_EXE_scena"));
     cli.arg("hosted");
     cli
 }

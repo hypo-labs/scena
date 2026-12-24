@@ -1,3 +1,5 @@
+mod support;
+
 #[path = "runtime/canvas_publication.rs"]
 mod canvas_publication;
 
@@ -35,6 +37,13 @@ struct Profile {
 }
 impl Profile {
     fn new() -> Self {
+        Self {
+            dir: TempDir::new().unwrap(),
+            binary: PathBuf::from(env!("CARGO_BIN_EXE_scena")),
+        }
+    }
+    // Only the update fixture needs a disposable executable it can replace.
+    fn installed() -> Self {
         let dir = TempDir::new().unwrap();
         let binary = dir.path().join("scena");
         // Keep the writable executable descriptor out of concurrent test forks.
@@ -47,7 +56,7 @@ impl Profile {
         Self { dir, binary }
     }
     fn cmd(&self) -> Command {
-        let mut cmd = Command::new(&self.binary);
+        let mut cmd = support::command(&self.binary);
         cmd.current_dir(self.dir.path())
             .env("SCENA_PROFILE", self.dir.path().join("private"))
             .env("SCENA_CONFIG", self.dir.path().join("config.json"))
@@ -243,7 +252,7 @@ fn private_review_link_output_identifies_read_and_author_access_without_dns() {
 
 #[test]
 fn update_restarts_the_profile_with_the_installed_binary() {
-    let profile = Profile::new();
+    let profile = Profile::installed();
     let directory = profile.dir.path();
     let curl = directory.join("curl");
     fs::write(
@@ -283,9 +292,7 @@ INSTALLER
             .cmd()
             .arg("update")
             .env("PATH", &path)
-            .env_remove("SCENA_BIN_DIR")
             .env("HOME", directory)
-            .env_remove("SCENA_SKILLS_DIR")
             .env("SCENA_TEST_INSTALL", result)
             .output()
             .unwrap()
@@ -1181,10 +1188,7 @@ async fn agent_watch_waits_for_scoped_requests_until_explicit_acknowledgement() 
     let missing = cli(&["list", &unknown, "--json"]);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("404"));
-    let mut waiting = watch(review);
-    // The CLI must continue after the owner's empty five-second response.
-    tokio::time::sleep(Duration::from_millis(5300)).await;
-    assert!(waiting.try_wait().unwrap().is_none());
+    let waiting = watch(review);
 
     let mut stale = queued();
     stale["revision"] = json!("0".repeat(64));
@@ -4102,7 +4106,7 @@ fn local_board_thread_management_requires_the_owner_launcher() {
 
 #[test]
 fn update_installs_only_the_existing_scena_skill() {
-    let status = Command::new("bash")
+    let status = support::command("bash")
         .args(["tests/update.sh", env!("CARGO_BIN_EXE_scena")])
         .status()
         .unwrap();

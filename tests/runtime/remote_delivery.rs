@@ -227,6 +227,122 @@ async fn remote_delivery_survives_restart_and_waits_for_a_local_consumer() {
 
 // Script the response to each request, including changes while "show" waits
 // for a browser observation. Unexpected requests fail instead of looping.
+async fn scripted_threads(
+    p: &Profile,
+    args: &[&str],
+    script: Vec<(String, u16, String)>,
+) -> Output {
+    use axum::{
+        Router,
+        http::{StatusCode, Uri},
+    };
+    use std::sync::{Arc, Mutex};
+
+    let expected: Vec<_> = script
+        .iter()
+        .map(|(path, _, _)| format!("POST {path}"))
+        .collect();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let captured = requests.clone();
+    let router = Router::new().fallback(move |method: axum::http::Method, uri: Uri| {
+        let mut paths = captured.lock().unwrap();
+        let step = script.get(paths.len()).cloned();
+        paths.push(format!("{method} {uri}"));
+        async move {
+            match step {
+                Some((_, code, body)) => (StatusCode::from_u16(code).unwrap(), body),
+                None => (StatusCode::BAD_REQUEST, String::new()),
+            }
+        }
+    });
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", socket.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(socket, router).await.unwrap() });
+    let output = timeout(
+        Duration::from_secs(5),
+        tokio::process::Command::from(p.cmd())
+            .args(["--remote", &origin, "threads"])
+            .args(args)
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    server.abort();
+    assert_eq!(
+        *requests.lock().unwrap(),
+        expected,
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+#[tokio::test]
+async fn watch_retries_empty_polls_and_preserves_the_ack_cursor() {
+    let p = Profile::new();
+    let (review, thread) = (Uuid::new_v4(), Uuid::new_v4());
+    let watch = format!("/api/reviews/{review}/threads/watch");
+    let waiting = format!("{watch}?waiting_for_ack={thread}");
+    let event = json!({"schema_version":1,"thread":format!("{review}/{thread}")});
+    let output = scripted_threads(
+        &p,
+        &["watch", &review.to_string(), "--follow"],
+        vec![
+            (watch.clone(), 204, String::new()),
+            (watch, 200, event.to_string()),
+            (waiting.clone(), 204, String::new()),
+            // A server that ignores the cursor must not cause duplicate deliveries.
+            (waiting, 200, event.to_string()),
+        ],
+    )
+    .await;
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("does not support --follow"),
+        "{output:?}"
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        event
+    );
+}
+
+#[tokio::test]
+async fn watch_rejects_malformed_foreign_and_unsupported_deliveries_without_output() {
+    let p = Profile::new();
+    let (review, thread) = (Uuid::new_v4(), Uuid::new_v4());
+    let watch = format!("/api/reviews/{review}/threads/watch");
+    for (delivery, message) in [
+        (
+            json!({"schema_version": 1,"thread":thread}),
+            "expected <review>/<thread>",
+        ),
+        (
+            json!({"schema_version": 1,"thread":format!("{}/{thread}", Uuid::new_v4())}),
+            "unexpected review delivery",
+        ),
+        (
+            json!({"schema_version": 2,"thread":format!("{review}/{thread}")}),
+            "unexpected review delivery",
+        ),
+    ] {
+        let output = scripted_threads(
+            &p,
+            &["watch", &review.to_string()],
+            vec![(watch.clone(), 200, delivery.to_string())],
+        )
+        .await;
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{output:?}"
+        );
+        assert!(output.stdout.is_empty(), "{delivery}");
+    }
+}
+
 async fn expect_no_dispatch(
     p: &Profile,
     review: Uuid,
@@ -234,12 +350,6 @@ async fn expect_no_dispatch(
     context: Value,
     recheck: Option<(u16, &'static str)>,
 ) {
-    use axum::{
-        Router,
-        http::{StatusCode, Uri},
-    };
-    use std::sync::{Arc, Mutex};
-
     let watch = format!("/api/reviews/{review}/threads/watch");
     let show = format!("/api/threads/{review}/{thread}");
     let pending = format!("{show}/pending");
@@ -257,53 +367,22 @@ async fn expect_no_dispatch(
             script.push((watch, 410, String::new()));
         }
     }
-    let expected: Vec<_> = script.iter().map(|(path, _, _)| path.clone()).collect();
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let captured = requests.clone();
-    let router = Router::new().fallback(move |uri: Uri| {
-        let mut paths = captured.lock().unwrap();
-        let step = script.get(paths.len()).cloned();
-        paths.push(uri.to_string());
-        async move {
-            match step {
-                Some((_, code, body)) => (StatusCode::from_u16(code).unwrap(), body),
-                None => (StatusCode::BAD_REQUEST, String::new()),
-            }
-        }
-    });
-    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", socket.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(socket, router).await.unwrap() });
-    let output = timeout(
-        Duration::from_secs(5),
-        tokio::process::Command::from(p.cmd())
-            .args([
-                "--remote",
-                &origin,
-                "threads",
-                "dispatch",
-                &review.to_string(),
-                "--",
-                "sh",
-                "-c",
-                "echo ran > agent-called; printf SCENA_NO_REPLY",
-            ])
-            .kill_on_drop(true)
-            .output(),
+    let output = scripted_threads(
+        p,
+        &[
+            "dispatch",
+            &review.to_string(),
+            "--",
+            "sh",
+            "-c",
+            "echo ran > agent-called; printf SCENA_NO_REPLY",
+        ],
+        script,
     )
-    .await
-    .unwrap()
-    .unwrap();
-    server.abort();
+    .await;
     assert!(
         !p.dir.path().join("agent-called").exists(),
         "agent ran after lookup"
-    );
-    assert_eq!(
-        *requests.lock().unwrap(),
-        expected,
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
     );
     assert!(!output.status.success());
 }
