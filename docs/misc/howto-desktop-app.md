@@ -75,7 +75,7 @@ AGENT=claude cargo test a_real_agent -- --ignored --nocapture
 | `src/ui/` | The window, the sidebar, the chat and settings |
 | `src/page.rs` | The web view, and the app's only unsafe code |
 | `src/page.js` | What the page tells the app: when it is ready, and what is selected |
-| `src/theme.rs` | The values of `web/src/theme.css`, the bundled fonts, and how text is set: its size, typeface, weight and contrast |
+| `src/theme.rs` | The values of `web/src/theme.css` and `web/src/palette.css`, the bundled fonts, and how text is set: its size, typeface, weight and contrast |
 | `src/motion.rs` | The springs of the window, the resistance of a panel's edge, and how new things arrive |
 | `assets/fonts/build.py` | Cuts the bundled fonts from the variable fonts in `web/src/assets/` |
 
@@ -94,7 +94,7 @@ The app changes nothing in Scena, and depends on it from outside in four places.
 | What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
 | The paths of a canvas and an artifact, `/boards/<id>` and `/reviews/<id>`, which say what a page shows | `a_page_says_what_it_shows_by_where_it_is`, `a_link_names_its_subject` |
 | Marks in the pages that `src/page.js` and `src/page.rs` read | `the_web_app_still_has_what_the_app_copies_and_reads` |
-| The colors of `web/src/theme.css` and the fonts in `web/src/assets/` | The same test |
+| The colors of `web/src/theme.css` and `web/src/palette.css`, and the fonts in `web/src/assets/` | The same test |
 
 The first two tests need a Scena of their own, so they are ignored by default:
 
