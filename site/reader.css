@@ -105,7 +105,7 @@ summary,
   width: min(26vw, 340px);
   font-size: 0.9rem;
   font-weight: 450;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   color: var(--muted);
   border: 1px solid var(--line);
   background: var(--surface);
@@ -166,7 +166,7 @@ details h2 {
   margin-top: 24px;
 }
 .chapters a {
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 .chapters a:hover {
   background: var(--surface);
@@ -298,7 +298,7 @@ article video {
   height: auto;
   aspect-ratio: 16 / 9;
   background: #181818;
-  border-radius: 8px;
+  border-radius: var(--radius-surface);
 }
 .guide-map {
   margin: 1.8em 0;
@@ -328,7 +328,7 @@ code {
 .example {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-surface);
 }
 .example > div {
   justify-content: space-between;
@@ -379,7 +379,7 @@ blockquote {
   margin-inline: 0;
   padding: 18px;
   background: var(--surface);
-  border-radius: 10px;
+  border-radius: var(--radius-surface);
 }
 hr {
   border: 0;
@@ -435,7 +435,7 @@ dialog {
   background: var(--paper);
   color: inherit;
   padding: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-surface);
   box-shadow: 0 16px 80px #1d140f45;
 }
 dialog[open] {
@@ -473,7 +473,7 @@ dialog nav {
 dialog nav a {
   display: block;
   padding: 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-weight: 650;
 }
 dialog nav a:hover,
@@ -657,7 +657,7 @@ dialog nav span {
   background: var(--paper);
   padding: 10px;
   width: 100%;
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   display: block;
   margin-top: 6px;
 }
@@ -696,7 +696,7 @@ pre .language-text {
   padding: 0 0.8rem;
   margin-bottom: 0.4rem;
   border: 1px solid var(--line);
-  border-radius: 2rem;
+  border-radius: var(--radius-control);
   cursor: pointer;
   font-size: 0.95rem;
 }
