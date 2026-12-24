@@ -581,7 +581,8 @@ export function useCanvasGestures(options: GestureOptions) {
     const snap = snapSettings.snap || snapSettings.align || snapSettings.midpoints || snapSettings.equalGaps
       ? snapMovement(active, world, objects, snapSettings, camera.zoom) : { point: world, guides: {} as Partial<Point> }
     if (active.kind !== 'move' || active.duplicate || !snapSettings.docking) return { ...snap, docks: [] }
-    const ties = active.ties ??= connectionTies(active.objects, objects)
+    active.ties ??= connectionTies(active.objects, objects)
+    const ties = active.ties
     const raw = { x: world.x - active.start.x, y: world.y - active.start.y }
     const held = event.shiftKey ? Math.abs(raw.x) >= Math.abs(raw.y) ? 'y' : 'x' : undefined
     const dock = dockMovement(ties, active.docked ?? {}, raw, camera.zoom, held)
@@ -897,7 +898,7 @@ export function useCanvasGestures(options: GestureOptions) {
       case 'erase':
         eraseThrough(active, { x: event.clientX, y: event.clientY }, event.altKey)
         break
-      case 'ink':
+      case 'ink': {
         if (freehand(active.tool) && active.points.length < 2048) {
           const points = event.nativeEvent.getCoalescedEvents?.() ?? []
           const bounds = event.currentTarget.getBoundingClientRect()
@@ -919,6 +920,7 @@ export function useCanvasGestures(options: GestureOptions) {
           ? snapPoint(world, snapSettings.snapSize) : world
         const draft = mark(active, constrain(active, end, event.shiftKey), active.to, false, event.altKey)
         setMarkDraft(active.tool === 'auto-shape' ? recognizeShape(draft, camera.zoom) : draft)
+      }
     }
   }
 

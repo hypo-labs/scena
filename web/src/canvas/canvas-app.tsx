@@ -1660,7 +1660,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         })()}
         {!capture && canEdit && !space && activeTool === 'select' && selected.length === 1 && (() => {
           const object = byId.get(selected[0]!)
-          if (!object || object.kind !== 'ellipse' || !object.pie || object.locked) return
+          if (object?.kind !== 'ellipse' || !object.pie || object.locked) return
           const bounds = worldBounds(object, byId)
           return (['start', 'end'] as const).map(end => {
             const angle = object.pie![end]

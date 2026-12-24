@@ -181,7 +181,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
   }
 
   useLayoutEffect(() => {
-    function escape(event: KeyboardEvent) {
+    function handleEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.isComposing) return
       if (!invite) { event.preventDefault(); event.stopPropagation() }
       exit()
@@ -189,10 +189,10 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
     function outside(event: PointerEvent) {
       if (invite && !tip.current?.contains(event.target as Node)) tour.exit()
     }
-    window.addEventListener('keydown', escape, true)
+    window.addEventListener('keydown', handleEscape, true)
     window.addEventListener('pointerdown', outside, true)
     return () => {
-      window.removeEventListener('keydown', escape, true)
+      window.removeEventListener('keydown', handleEscape, true)
       window.removeEventListener('pointerdown', outside, true)
     }
   })

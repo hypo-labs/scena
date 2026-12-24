@@ -20,7 +20,7 @@ export function fitWorkspace(bounds: Bounds[], stage: HTMLElement | null, width:
   const top = viewport?.offsetTop ?? 0
   const right = Math.min((viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth), (safeArea?.right ?? window.innerWidth - 8) + 8)
   const bottom = top + (viewport?.height ?? window.innerHeight)
-  let room = intersection({ x: 0, y: 0, w: width, h: height }, { x: left - stageBox.left, y: top - stageBox.top, w: right - left, h: bottom - top })
+  const room = intersection({ x: 0, y: 0, w: width, h: height }, { x: left - stageBox.left, y: top - stageBox.top, w: right - left, h: bottom - top })
   const local = (element: Element): Bounds | undefined => {
     if (getComputedStyle(element).visibility === 'hidden' || !element.getClientRects().length) return
     const box = element.getBoundingClientRect()

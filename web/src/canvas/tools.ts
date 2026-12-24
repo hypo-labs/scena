@@ -2,7 +2,7 @@ import {
   Circle, Diamond, Eraser, Frame, Hand, MessageCircle, Minus, MousePointer2, MoveUpRight, Pencil,
   Square, StickyNote, Type, Workflow, Copy, FilePlus2, ImagePlus, Redo2, Trash2, Undo2, Group, Ungroup,
   Maximize, Plus, Scan, MessagesSquare, MessageSquarePlus, Lock, Pointer, Search, PaintBucket, Layers, FileUp, Download, Library, ChartNoAxesColumn, Globe, Link, ExternalLink, Link2, WandSparkles, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, FileCode2, Bot, ClipboardCopy, ClipboardPaste, BoxSelect, Unlink, FlipHorizontal2, FlipVertical2, LockOpen, AlignHorizontalJustifyStart, AlignHorizontalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalJustifyEnd, MoveHorizontal, MoveVertical, ArrowUpToLine, ArrowDownToLine, Crop,
-  Lasso, Map, Grid2X2, Magnet, Settings2, ScanEye, Eye, EyeOff, Keyboard, List,
+  Lasso, Map as MapIcon, Grid2X2, Magnet, Settings2, ScanEye, Eye, EyeOff, Keyboard, List,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -107,7 +107,7 @@ export const commands = {
   shortcuts: { label: 'Keyboard shortcuts', icon: Keyboard, shortcuts: ['?', 'Shift+Slash', 'Shift+/'], permission: 'view' },
   search: { label: 'Search canvas', icon: Search, shortcuts: ['Mod+F'], permission: 'view' },
   objects: { label: 'Canvas objects', icon: List, permission: 'view' },
-  minimap: { label: 'Minimap', icon: Map, shortcuts: ['Alt+M'], permission: 'view' },
+  minimap: { label: 'Minimap', icon: MapIcon, shortcuts: ['Alt+M'], permission: 'view' },
   grid: { label: 'Show grid', icon: Grid2X2, shortcuts: ["Mod+'"], permission: 'view' },
   snap: { label: 'Snap to grid', icon: Magnet, shortcuts: ['Alt+S'], permission: 'view' },
   preferences: { label: 'Canvas preferences', icon: Settings2, permission: 'view' },

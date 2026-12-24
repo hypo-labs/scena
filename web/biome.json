@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "e2e/**/*.{ts,tsx}", "*.config.ts"]
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "suspicious": { "noFocusedTests": "error" }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/**", "e2e/**"],
+      "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } }
+    },
+    {
+      "includes": ["src/**"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "noAutofocus": "off",
+            "noInteractiveElementToNoninteractiveRole": "off",
+            "noLabelWithoutControl": "off",
+            "noNoninteractiveTabindex": "off",
+            "noRedundantAlt": "off",
+            "noStaticElementInteractions": "off",
+            "noSvgWithoutTitle": "off",
+            "useAriaPropsForRole": "off",
+            "useAriaPropsSupportedByRole": "off",
+            "useButtonType": "off",
+            "useKeyWithClickEvents": "off",
+            "useSemanticElements": "off"
+          },
+          "correctness": { "useExhaustiveDependencies": "off" },
+          "suspicious": { "noArrayIndexKey": "off", "noControlCharactersInRegex": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["tests/**"],
+      "linter": { "rules": { "suspicious": { "noSkippedTests": "error" } } }
+    }
+  ]
+}

@@ -116,7 +116,9 @@ export function chartObjects(data: ChartData, type: ChartType, at: Point): Canva
       const p = vertex(i, 1.2)
       label(category, p.x - 45, p.y - 14, 90)
     })
-    data.series.forEach((series, i) => drawLine(series.values.map((value, index) => vertex(index, (value - min) / span)), colors[i % colors.length]!, 2.5, true))
+    data.series.forEach((series, i) => {
+      drawLine(series.values.map((value, index) => vertex(index, (value - min) / span)), colors[i % colors.length]!, 2.5, true)
+    })
     return output
   }
   const screenY = (value: number) => y + h - h * (value - min) / span
@@ -129,7 +131,7 @@ export function chartObjects(data: ChartData, type: ChartType, at: Point): Canva
   drawLine([{ x, y: zero }, { x: x + w, y: zero }], '#593628')
   drawLine([{ x, y }, { x, y: y + h }], '#593628')
   const cell = w / data.labels.length
-  data.labels.forEach((name, i) => label(name, x + i * cell + 4, y + h + 12, cell - 8))
+  data.labels.forEach((name, i) => { label(name, x + i * cell + 4, y + h + 12, cell - 8) })
   data.series.forEach((series, i) => {
     const color = colors[i % colors.length]!
     if (type === 'bar') {

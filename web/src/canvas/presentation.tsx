@@ -135,7 +135,7 @@ export function Presentation({ board, initial, reads, snapshots, session, onExit
   const history = playback.history.filter(id => outgoing.has(id))
   const current = history.at(-1) ?? first
   const destinations = current ? outgoing.get(current) : undefined
-  const nextScreens = screens.filter(screen => destinations && destinations.has(screen.id))
+  const nextScreens = screens.filter(screen => destinations?.has(screen.id))
   const linear = first ? linearPath(first, outgoing) : undefined
   const position = linear && history.every((id, index) => linear[index] === id) ? linear.indexOf(current ?? '') + 1 : 0
   const currentScreen = screens.find(screen => screen.id === current)
