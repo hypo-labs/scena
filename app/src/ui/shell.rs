@@ -16,9 +16,9 @@ use url::Url;
 
 use super::agents::{Agents, AgentsEvent};
 use super::chat::{Chat, ChatEvent};
-use super::preferences::Preferences;
+use super::preferences::{Closed, Connected, Preferences, Tab};
 use super::sidebar::{Sidebar, SidebarEvent};
-use super::{Margin, card, heading, icon_button, small, symbol, word_button};
+use super::{Margin, Over, card, heading, icon_button, small, symbol, word_button};
 use crate::agent::Catalog;
 use crate::library::{Library, State, html_of, work};
 use crate::motion::{Motion, held};
@@ -26,6 +26,7 @@ use crate::page::{Page, PageEvent, show_window_buttons, wants_contrast};
 use crate::scena::{Kind, Opened, Place, Subject, subject_of};
 use crate::settings::Settings;
 use crate::talk::{Row, Shelf, TalkEvent, Talks};
+use crate::theme::{BODY, PANEL, TITLE};
 use crate::theme::{R_SURFACE, fixed, lift, margin, px, step, wear, weight};
 
 actions!(
@@ -39,6 +40,7 @@ actions!(
         Zen,
         StopAgent,
         OpenSettings,
+        OpenAgents,
         Reload,
         OpenInBrowser,
         CloseSubject,
@@ -63,6 +65,8 @@ const SAID: Duration = Duration::from_secs(6);
 const SAID_BRIEFLY: Duration = Duration::from_millis(1400);
 /// The least room for Scena beside the chat.
 const STAGE: f32 = 360.;
+/// How far a screen rises as it comes over what is open.
+const RISE: f32 = 10.;
 
 pub fn bind(cx: &mut App) {
     cx.bind_keys([
@@ -74,6 +78,7 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("cmd-shift-f", Zen, None),
         KeyBinding::new("cmd-.", StopAgent, None),
         KeyBinding::new("cmd-,", OpenSettings, None),
+        KeyBinding::new("cmd-shift-a", OpenAgents, None),
         KeyBinding::new("cmd-r", Reload, None),
         KeyBinding::new("cmd-w", CloseSubject, None),
         KeyBinding::new("cmd-=", LargerText, None),
@@ -109,6 +114,8 @@ pub fn menus(quit: MenuItem) -> Vec<Menu> {
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
         ]),
         Menu::new("View").items([
+            MenuItem::action("Agents", OpenAgents),
+            MenuItem::separator(),
             MenuItem::action("Show or Hide Sidebar", ToggleSidebar),
             MenuItem::action("Show or Hide Chat", ToggleChat),
             MenuItem::action("Zen Mode", Zen),
@@ -237,8 +244,10 @@ pub struct Shell {
     /// The person's agents, as a place of their own.
     pub(super) agents: Entity<Agents>,
     /// That place is open, over what is in the middle and the conversation.
-    pub(super) agents_open: bool,
-    preferring: bool,
+    /// The screen that lies over what is open: the person's agents, or the settings.
+    pub(super) over: Option<Over>,
+    /// The one that is drawn, also while it leaves.
+    over_drawn: Over,
     middle: Option<Middle>,
     /// A file to open once Scena is found.
     waiting: Option<PathBuf>,
@@ -293,15 +302,8 @@ impl Shell {
                 cx,
             )
         });
-        let sidebar = cx.new(|cx| {
-            Sidebar::new(
-                settings.clone(),
-                library.clone(),
-                talks.clone(),
-                preferences.clone(),
-                cx,
-            )
-        });
+        let sidebar =
+            cx.new(|cx| Sidebar::new(settings.clone(), library.clone(), talks.clone(), cx));
         let chat = cx.new(|cx| {
             let pictures = folder.join("pictures");
             Chat::new(
@@ -317,7 +319,7 @@ impl Shell {
         let agents =
             cx.new(|cx| Agents::new(settings.clone(), talks.clone(), catalog.clone(), window, cx));
         cx.subscribe_in(&agents, window, |this, _, event, window, cx| {
-            this.close_agents(cx);
+            this.close_over(cx);
             match event {
                 AgentsEvent::Close => this.focus_chat(window, cx),
                 AgentsEvent::Talk(agent) => this.talk_to(agent, window, cx),
@@ -368,14 +370,6 @@ impl Shell {
             cx.notify();
         })
         .detach();
-        cx.observe(&sidebar, |this, sidebar, cx| {
-            if sidebar.read(cx).preferring && !this.preferring {
-                this.preferences
-                    .update(cx, |preferences, cx| preferences.opened(cx));
-            }
-            this.preferring = sidebar.read(cx).preferring;
-        })
-        .detach();
         cx.subscribe_in(&talks, window, |this, _, event, window, cx| match event {
             TalkEvent::Show(subject) => this.open(subject.clone(), window, cx),
             // In zen the last words show over the page.
@@ -388,13 +382,16 @@ impl Shell {
         })
         .detach();
         cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| {
-            // What the sidebar opens takes the place of the agents.
+            // What the sidebar opens takes the place of the screen that lay over it.
             let stays = matches!(
                 event,
-                SidebarEvent::Agent(_) | SidebarEvent::Hide | SidebarEvent::Zen
+                SidebarEvent::Agents
+                    | SidebarEvent::Settings(_)
+                    | SidebarEvent::Hide
+                    | SidebarEvent::Zen
             );
             if !stays {
-                this.close_agents(cx);
+                this.close_over(cx);
             }
             match event {
                 SidebarEvent::Open(subject) => {
@@ -409,11 +406,17 @@ impl Shell {
                 SidebarEvent::Home => this.home(window, cx),
                 SidebarEvent::Hide => this.toggle_sidebar(cx),
                 SidebarEvent::Zen => this.toggle_zen(window, cx),
-                SidebarEvent::Agent(id) => this.open_agents(id.clone(), window, cx),
-                SidebarEvent::TalkWith(id) => {
-                    this.close_agents(cx);
-                    this.talk_to(id, window, cx);
+                // A second click on what is open goes back to the work.
+                SidebarEvent::Agents if this.over == Some(Over::Agents) => {
+                    this.close_over(cx);
+                    this.focus_chat(window, cx);
                 }
+                SidebarEvent::Agents => this.open_agents(None, window, cx),
+                SidebarEvent::Settings(None) if this.over == Some(Over::Settings) => {
+                    this.close_over(cx);
+                    this.focus_chat(window, cx);
+                }
+                SidebarEvent::Settings(pane) => this.open_settings(*pane, window, cx),
                 SidebarEvent::SignIn(origin) => {
                     this.shut(origin.clone(), cx);
                     this.sign_in_here(window, cx);
@@ -434,13 +437,19 @@ impl Shell {
             }
         })
         .detach();
-        cx.subscribe_in(&preferences, window, |this, _, connected, window, cx| {
-            // What was just connected is what the person wants to see.
-            this.sidebar.update(cx, |sidebar, cx| {
-                sidebar.preferring = false;
-                cx.notify();
-            });
-            this.follow(connected.0.clone(), window, cx);
+        cx.subscribe_in(
+            &preferences,
+            window,
+            |this, _, connected: &Connected, window, cx| {
+                // What was just connected is what the person wants to see.
+                this.close_over(cx);
+                this.follow(connected.0.clone(), window, cx);
+            },
+        )
+        .detach();
+        cx.subscribe_in(&preferences, window, |this, _, _: &Closed, window, cx| {
+            this.close_over(cx);
+            this.focus_chat(window, cx);
         })
         .detach();
         cx.subscribe_in(&chat, window, |this, _, event, window, cx| match event {
@@ -473,8 +482,8 @@ impl Shell {
             chat,
             preferences,
             agents,
-            agents_open: false,
-            preferring: false,
+            over: None,
+            over_drawn: Over::Agents,
             middle: None,
             waiting: None,
             pages: vec![],
@@ -666,33 +675,80 @@ impl Shell {
         cx.notify();
     }
 
-    /// Opens the person's agents on one of them, or where a new one is described. They
-    /// lie over what is open, which stays as it is behind them.
+    /// Opens the person's agents on one of them, or where the person left them. They lie
+    /// over what is open, which stays as it is behind them.
     pub(super) fn open_agents(
         &mut self,
         agent: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.agents
-            .update(cx, |agents, cx| agents.open(agent.clone(), window, cx));
-        self.agents_open = true;
-        self.sidebar.update(cx, |sidebar, cx| {
-            sidebar.preferring = false;
-            sidebar.agents = Some(agent);
+        self.agents.update(cx, |agents, cx| match agent {
+            Some(agent) => agents.open(Some(agent), window, cx),
+            None => agents.resume(window, cx),
+        });
+        self.lay_over(Over::Agents, window, cx);
+        window.focus(&self.agents.focus_handle(cx), cx);
+    }
+
+    /// Opens the settings on a pane, or on the one last looked at.
+    pub(super) fn open_settings(
+        &mut self,
+        pane: Option<Tab>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let opening = self.over != Some(Over::Settings);
+        self.preferences.update(cx, |preferences, cx| {
+            if let Some(pane) = pane {
+                preferences.tab = pane;
+            }
+            if opening {
+                preferences.opened(cx);
+            }
             cx.notify();
         });
-        window.focus(&self.agents.focus_handle(cx), cx);
+        self.lay_over(Over::Settings, window, cx);
+        window.focus(&self.focus, cx);
+    }
+
+    /// Lays a screen over what is open. Zen has no room for one, so it ends.
+    fn lay_over(&mut self, over: Over, window: &mut Window, cx: &mut Context<Self>) {
+        if self.zen {
+            (self.zen, self.whisper) = (false, false);
+            show_window_buttons(true, window);
+        }
+        // One screen after another changes at once: only the first comes in.
+        if self.over.is_some() && self.over != Some(over) {
+            self.motion.jump("over", 1.);
+        }
+        (self.over, self.over_drawn) = (Some(over), over);
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.over = Some(over);
+            cx.notify();
+        });
         cx.notify();
     }
 
-    pub(super) fn close_agents(&mut self, cx: &mut Context<Self>) {
-        if !self.agents_open {
+    /// Lays a screen over what is open, or takes it away, as a picture needs it.
+    #[cfg(test)]
+    pub(super) fn stage_over(&mut self, over: Option<Over>, cx: &mut Context<Self>) {
+        self.over = over;
+        self.over_drawn = over.unwrap_or(self.over_drawn);
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.over = over;
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Back to what is open.
+    pub(super) fn close_over(&mut self, cx: &mut Context<Self>) {
+        if self.over.take().is_none() {
             return;
         }
-        self.agents_open = false;
         self.sidebar.update(cx, |sidebar, cx| {
-            sidebar.agents = None;
+            sidebar.over = None;
             cx.notify();
         });
         cx.notify();
@@ -1425,8 +1481,8 @@ impl Shell {
     }
 
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.agents_open {
-            self.close_agents(cx);
+        if self.over.is_some() {
+            self.close_over(cx);
             self.focus_chat(window, cx);
         } else if self.zen && self.whisper {
             self.toggle_chat(window, cx);
@@ -1627,7 +1683,7 @@ impl Shell {
                     .flex()
                     .items_baseline()
                     .gap(px(8.))
-                    .child(heading(title, 17.6, m).truncate())
+                    .child(heading(title, PANEL, m).truncate())
                     .children(place.map(|place| small(place, m).flex_none())),
             )
             .when(middle.is_some(), |head| {
@@ -1704,7 +1760,7 @@ impl Shell {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(13.))
+                                    .text_size(px(BODY))
                                     .text_color(m.muted)
                                     .child(format!(
                                         "Signing in to {host}. What you type goes to it, \
@@ -1741,7 +1797,7 @@ impl Shell {
                 }
             };
             return center()
-                .child(heading(format!("Sign in to {host}"), 24., m))
+                .child(heading(format!("Sign in to {host}"), TITLE, m))
                 .child(small(says, m).max_w(px(420.)).text_center())
                 .children(door.why.clone().map(|why| {
                     small(why, m)
@@ -1784,7 +1840,7 @@ impl Shell {
         }
         if let Some(problem) = problem.filter(|problem| !problem.is_empty()) {
             return center()
-                .child(heading("This could not be opened", 24., m))
+                .child(heading("This could not be opened", TITLE, m))
                 .child(small(problem, m).max_w(px(420.)).text_center())
                 .child(word_button(
                     "try-again",
@@ -1901,7 +1957,7 @@ impl Shell {
         };
         Some(
             at.id("whisper")
-                .h(px(34.))
+                .h(px(32.))
                 .max_w(px(320.))
                 .px(px(12.))
                 .occlude()
@@ -1913,7 +1969,7 @@ impl Shell {
                 .border_color(m.border)
                 .bg(m.panel)
                 .shadow(lift(m))
-                .text_size(px(13.))
+                .text_size(px(BODY))
                 .cursor_pointer()
                 .hover(|line| line.bg(m.hover))
                 .child(div().size(px(7.)).flex_none().rounded_full().bg(m.rust))
@@ -1972,6 +2028,7 @@ impl Render for Shell {
         let dragging = self.dragging.is_some();
         // What the hand holds follows it at once.
         self.motion.reduce = cx.reduce_motion() || dragging;
+        crate::motion::keep_still(cx.reduce_motion());
         self.motion.tick(window);
         let head = f32::from(px(HEAD));
 
@@ -2014,6 +2071,8 @@ impl Render for Shell {
         let chat = (wide - left) * share;
         let fading = |edge| 1. - 0.6 * self.leaving(edge, window, cx);
         let (side_fade, chat_fade) = (fading(Edge::Sidebar), fading(Edge::Chat));
+        // The sidebar shows as it slides in, and is gone a little before it is out.
+        let side_fade = side_fade * (side.clamp(0., 1.) * 1.25 - 0.25).max(0.);
         let noticed = self.motion.at("notice", one(self.said), window);
         let noticed = noticed.clamp(0., 1.);
         let waits = self.waits();
@@ -2118,19 +2177,32 @@ impl Render for Shell {
                     })
                 })
         });
-        // The person's agents lie over the middle and the conversation, beside the sidebar.
+        // A screen lies over the middle and the conversation, beside the sidebar. It comes
+        // up into place as it fades in, and leaves the way it came, a little faster to the
+        // eye because what is behind it is already there.
         self.agents
             .update(cx, |agents, _| agents.inset = !has_sidebar);
-        let agents = self.agents_open.then(|| {
+        self.preferences
+            .update(cx, |preferences, _| preferences.inset = !has_sidebar);
+        let at_home = (self.middle.as_ref()).is_some_and(|middle| middle.stage == Stage::Home);
+        self.sidebar.update(cx, |sidebar, _| sidebar.home = at_home);
+        let lies = self.motion.at("over", one(self.over.is_some()), window);
+        let lies = lies.clamp(0., 1.);
+        let over_screen = (lies > 0.004).then(|| {
+            let screen = match self.over_drawn {
+                Over::Agents => self.agents.clone().into_any_element(),
+                Over::Settings => self.preferences.clone().into_any_element(),
+            };
             div()
                 .absolute()
-                .top_0()
+                .top(px(RISE * (1. - lies)))
                 .bottom_0()
                 .right_0()
                 .left(fixed(left))
-                .occlude()
+                .opacity(lies)
+                .when(self.over.is_some(), |screen| screen.occlude())
                 .bg(m.paper)
-                .child(self.agents.clone())
+                .child(screen)
         });
         let over = (self.zen && zen > 0.9).then(|| self.over(m, cx)).flatten();
         // It comes as the rest has left.
@@ -2197,7 +2269,7 @@ impl Render for Shell {
             .overflow_hidden()
             .bg(m.paper)
             .text_color(m.ink)
-            .text_size(px(14.))
+            .text_size(px(BODY))
             .font_weight(weight(FontWeight::NORMAL))
             .on_action(cx.listener(|this, _: &LargerText, _, cx| this.resize_text(Some(true), cx)))
             .on_action(
@@ -2227,16 +2299,22 @@ impl Render for Shell {
                 });
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
-                if this.zen {
-                    this.toggle_zen(window, cx);
+                match this.over == Some(Over::Settings) {
+                    true => {
+                        this.close_over(cx);
+                        this.focus_chat(window, cx);
+                    }
+                    false => this.open_settings(None, window, cx),
                 }
-                if !this.settings.read(cx).sidebar {
-                    this.toggle_sidebar(cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenAgents, window, cx| {
+                match this.over == Some(Over::Agents) {
+                    true => {
+                        this.close_over(cx);
+                        this.focus_chat(window, cx);
+                    }
+                    false => this.open_agents(None, window, cx),
                 }
-                this.sidebar.update(cx, |sidebar, cx| {
-                    sidebar.preferring ^= true;
-                    cx.notify();
-                });
             }))
             .on_drop(cx.listener(|this, files: &ExternalPaths, _, cx| {
                 this.chat
@@ -2245,7 +2323,7 @@ impl Render for Shell {
             .children(middle)
             .children(bar)
             .children(conversation)
-            .children(agents)
+            .children(over_screen)
             .when(side > 0.002, |shell| {
                 shell.child(
                     div()
@@ -2278,7 +2356,7 @@ impl Render for Shell {
             .when(has_sidebar, |shell| {
                 shell.child(self.edge(Edge::Sidebar, left, m, cx))
             })
-            .when(beside && shown && !self.agents_open, |shell| {
+            .when(beside && shown && self.over.is_none(), |shell| {
                 shell.child(self.edge(Edge::Chat, wide - chat, m, cx))
             })
             .children(over)

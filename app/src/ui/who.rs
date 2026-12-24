@@ -10,6 +10,7 @@ use yokai::chat::Choice;
 use super::{chips, icon, small};
 use crate::agent::{self, Catalog, effort_name};
 use crate::settings::Settings;
+use crate::theme::{BODY, CAPTION, CONTROL};
 use crate::theme::{Margin, R_CONTROL, px, weight};
 
 /// The choice as an agent can take it: a model or an effort it does not offer is left to
@@ -61,7 +62,7 @@ pub fn button(
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .text_size(px(13.))
+                .text_size(px(BODY))
                 .children(before.map(|agent| div().text_color(m.muted).child(agent)))
                 .child(div().text_color(m.ink).child(name))
                 .children(effort.map(|effort| {
@@ -69,7 +70,7 @@ pub fn button(
                         .px(px(6.))
                         .rounded(px(5.))
                         .bg(m.active)
-                        .text_size(px(11.5))
+                        .text_size(px(CAPTION))
                         .text_color(m.muted)
                         .child(effort)
                 }))
@@ -102,7 +103,7 @@ pub fn sheet(
     let asking = known.asking.contains(&choice.agent);
     let caption = |says: &'static str| {
         div()
-            .text_size(px(11.5))
+            .text_size(px(CAPTION))
             .font_weight(weight(FontWeight::SEMIBOLD))
             .text_color(m.muted)
             .child(says)
@@ -137,7 +138,7 @@ pub fn sheet(
             let id = model.id.clone();
             div()
                 .id(("who-model", at))
-                .h(px(32.))
+                .h(px(CONTROL))
                 .px(px(10.))
                 .flex()
                 .items_center()
@@ -208,7 +209,7 @@ pub fn sheet(
         .w(px(312.))
         .flex()
         .flex_col()
-        .text_size(px(14.))
+        .text_size(px(BODY))
         .text_color(m.ink)
         .child(part().child(caption("Agent")).child(who))
         .when(asking && models.is_none(), |sheet| {

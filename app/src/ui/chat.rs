@@ -19,18 +19,19 @@ use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::message_scroller::MessageScroller;
 use gpui_component::popover::Popover;
 use gpui_component::switch::Switch;
-use gpui_component::text::TextView;
 use gpui_component_assets::IconName;
 use yokai::chat::diagnose::{Cause, Diagnosis};
-use yokai::chat::thread::PlanState;
 use yokai::chat::{Choice, Picture};
 
-use super::{arrive, breath, card, chips, heading, icon, icon_button, small, who, word_button};
+use super::{
+    appear, arrive, breath, card, chips, heading, icon, icon_button, small, who, word_button,
+};
 use crate::agent::{self, Catalog};
 use crate::motion::ARRIVE;
 use crate::scena::{Comment, Echo, Kind, Place, Publish, Subject};
 use crate::settings::{Settings, check_grant, home};
 use crate::talk::{Beside, Link, Message, Row, Said, TalkEvent, Talks};
+use crate::theme::{BODY, CAPTION, CONTROL, DETAIL, OPENING, READING, TITLE};
 use crate::theme::{Margin, R_CONTROL, R_SURFACE, heading_font, margin, px, weight};
 
 /// The longest line of conversation, wherever it sits.
@@ -49,16 +50,21 @@ pub enum ChatEvent {
 }
 
 pub struct Chat {
-    talks: Entity<Talks>,
+    pub(super) talks: Entity<Talks>,
     settings: Entity<Settings>,
-    catalog: Entity<Catalog>,
+    pub(super) catalog: Entity<Catalog>,
     field: Entity<TextareaState>,
     /// What was typed and not said, by conversation.
     drafts: HashMap<Option<u64>, (String, Vec<Picture>)>,
     shown: Option<u64>,
     pictures: Vec<Picture>,
     pictures_dir: PathBuf,
-    unfolded: HashSet<(u64, usize)>,
+    /// The runs of steps that are unfolded, by conversation and row.
+    pub(super) unfolded: HashSet<(u64, usize)>,
+    /// The steps that show what is behind them, by conversation and entry.
+    pub(super) opened: HashSet<(u64, usize)>,
+    /// What was just copied, by conversation and row, and when.
+    pub(super) copied: Option<((u64, usize), Instant)>,
     /// The file of the open artifact, when it is outside the folders the agent may edit.
     pub outside: Option<PathBuf>,
     /// What is open: the chat is about it.
@@ -171,6 +177,8 @@ impl Chat {
             pictures: vec![],
             pictures_dir,
             unfolded: HashSet::new(),
+            opened: HashSet::new(),
+            copied: None,
             outside: None,
             about: None,
             alone: true,
@@ -381,7 +389,7 @@ impl Chat {
         cx.notify();
     }
 
-    fn write(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn write(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.field.update(cx, |field, cx| {
             field.set_value("", window, cx);
             field.insert(words.to_string(), window, cx);
@@ -482,14 +490,14 @@ impl Chat {
                 div()
                     .font_family(heading_font(true))
                     .font_weight(weight(FontWeight::MEDIUM))
-                    .text_size(px(38.))
-                    .line_height(px(43.))
+                    .text_size(px(OPENING))
+                    .line_height(px(44.))
                     .text_color(m.heading)
                     .child(StyledText::new(words).with_highlights([(at, mark)]))
                     .into_any_element()
             }
-            Some(Kind::Artifact) => heading("About this artifact", 24., m).into_any_element(),
-            Some(Kind::Canvas) => heading("On this canvas", 24., m).into_any_element(),
+            Some(Kind::Artifact) => heading("About this artifact", TITLE, m).into_any_element(),
+            Some(Kind::Canvas) => heading("On this canvas", TITLE, m).into_any_element(),
         };
         let ideas = ideas.into_iter().enumerate().map(|(at, words)| {
             let says = words.trim_end().trim_end_matches([':', ' ']);
@@ -505,7 +513,7 @@ impl Chat {
                 .rounded(px(R_CONTROL))
                 .border_1()
                 .border_color(m.border)
-                .text_size(px(14.))
+                .text_size(px(BODY))
                 .text_color(m.muted)
                 .cursor_pointer()
                 .hover(|idea| idea.bg(m.hover).text_color(m.ink))
@@ -549,190 +557,28 @@ impl Chat {
             .born
             .is_some_and(|(of, from, when)| of == id && at >= from && when.elapsed() < ARRIVE * 2);
         let column = div().w_full().max_w(px(COLUMN)).mx_auto().px(px(20.));
+        let key = (id, at);
         let row = match row {
             Row::Person {
                 text,
                 comment,
                 pictures,
-            } => div().flex().justify_end().child(
-                div()
-                    .max_w(gpui::relative(0.86))
-                    .px(px(14.))
-                    .py(px(9.))
-                    .rounded(px(R_SURFACE))
-                    .bg(m.active)
-                    .text_size(px(15.))
-                    .line_height(px(21.6))
-                    .children(comment.map(|from| {
-                        div()
-                            .pb(px(2.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(12.))
-                            .text_color(m.rust)
-                            .child(icon(IconName::CornerDownRight, 13., m.rust))
-                            .child(from)
-                    }))
-                    .child(text)
-                    .when(pictures > 0, |bubble| {
-                        let says = match pictures {
-                            1 => "1 picture".to_string(),
-                            n => format!("{n} pictures"),
-                        };
-                        bubble.child(small(says, m))
-                    }),
-            ),
+            } => self.person(key, text, comment, pictures, m, cx),
             Row::Agent {
                 text,
                 thinking,
                 changes,
                 live,
-            } => {
-                let copy = text.clone();
-                div()
-                    .group("answer")
-                    .relative()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .text_size(px(15.))
-                    .line_height(px(21.6))
-                    .children(thinking.map(|thought| {
-                        div()
-                            .italic()
-                            .text_size(px(13.))
-                            .text_color(m.muted)
-                            .child(thought)
-                    }))
-                    .when(!text.is_empty(), |answer| {
-                        answer.child(
-                            TextView::markdown(
-                                SharedString::from(format!("answer-{id}-{at}")),
-                                text,
-                            )
-                            .selectable(true)
-                            .stream_fade(live),
-                        )
-                    })
-                    .when(changes > 0, |answer| {
-                        let says = match (live, changes) {
-                            (true, _) if done > 0 => format!("Working in Scena, {done} done"),
-                            (true, _) => "Working in Scena".into(),
-                            (_, 1) => "1 change in Scena".into(),
-                            (_, n) => format!("{n} changes in Scena"),
-                        };
-                        answer.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .text_size(px(13.))
-                                .text_color(m.muted)
-                                .child(icon(IconName::Shapes, 14., m.rust))
-                                .child(says),
-                        )
-                    })
-                    .when(!live && !copy.is_empty(), |answer| {
-                        answer.child(
-                            div()
-                                .absolute()
-                                .top(px(-6.))
-                                .right(px(-8.))
-                                .rounded(px(R_CONTROL))
-                                .bg(m.paper)
-                                .invisible()
-                                .group_hover("answer", |button| button.visible())
-                                .child(icon_button(
-                                    ("copy", at),
-                                    IconName::Copy,
-                                    "Copy",
-                                    move |_, _, cx| {
-                                        let text = ClipboardItem::new_string(copy.to_string());
-                                        cx.write_to_clipboard(text);
-                                    },
-                                )),
-                        )
-                    })
-            }
-            Row::Work { title, steps, live } => {
-                let key = (id, at);
-                let open = self.unfolded.contains(&key);
-                let failed = steps.iter().any(|step| step.failed);
-                let mark = if failed {
-                    IconName::TriangleAlert
-                } else {
-                    IconName::Wrench
-                };
-                div()
-                    .child(
-                        div()
-                            .id(("work", at))
-                            .flex()
-                            .items_center()
-                            .gap(px(7.))
-                            .text_size(px(13.))
-                            .text_color(m.muted)
-                            .cursor_pointer()
-                            .hover(|row| row.text_color(m.ink))
-                            .child(icon(mark, 14., if live { m.rust } else { m.muted }))
-                            .child(div().min_w_0().truncate().child(title))
-                            .when(steps.len() > 1, |row| {
-                                let name = if open {
-                                    IconName::ChevronUp
-                                } else {
-                                    IconName::ChevronDown
-                                };
-                                row.child(icon(name, 13., m.muted))
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.unfolded.remove(&key) {
-                                    this.unfolded.insert(key);
-                                }
-                                this.remeasure(at, cx);
-                                cx.notify();
-                            })),
-                    )
-                    .when(open && steps.len() > 1, |work| {
-                        work.child(
-                            div()
-                                .mt(px(6.))
-                                .ml(px(6.))
-                                .pl(px(14.))
-                                .border_l_1()
-                                .border_color(m.border)
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .children(steps.into_iter().map(|step| {
-                                    let color = if step.failed { m.rust } else { m.muted };
-                                    small(step.title, m).truncate().text_color(color)
-                                })),
-                        )
-                    })
-            }
-            Row::Plan(items) => {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .children(items.into_iter().map(|(text, state)| {
-                        let (name, color) = match state {
-                            PlanState::Done => (IconName::CircleCheck, m.muted),
-                            PlanState::Running => (IconName::ArrowRight, m.rust),
-                            _ => (IconName::Dash, m.muted),
-                        };
-                        div()
-                            .flex()
-                            .items_start()
-                            .gap(px(8.))
-                            .text_size(px(13.))
-                            .child(icon(name, 14., color).mt(px(3.)))
-                            .child(div().flex_1().child(text))
-                    }))
-            }
-            Row::Notice(notice) => small(notice, m),
-            Row::End(end) => small(end, m).text_size(px(11.)),
+            } => self.answer(key, text, thinking, (changes, done), live, m),
+            Row::Work { title, steps, live } => self.work(key, title, steps, live, m, cx),
+            Row::Plan(items) => self.planned(items, m),
+            Row::Notice(notice) => self.notice(notice, m),
+            Row::End {
+                agent,
+                model,
+                time,
+                tokens,
+            } => self.ended(key, (agent, model, time, tokens), m, cx),
         };
         match new {
             true => column
@@ -742,7 +588,7 @@ impl Chat {
         }
     }
 
-    fn remeasure(&self, at: usize, cx: &mut Context<Self>) {
+    pub(super) fn remeasure(&self, at: usize, cx: &mut Context<Self>) {
         if let Some(talk) = self.talks.read(cx).talk() {
             let list = talk.scroller.clone();
             list.update(cx, |list, cx| list.remeasure_items(at..at + 1, cx));
@@ -837,7 +683,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(px(DETAIL))
                     .text_color(m.muted)
                     .child(icon(IconName::CornerDownRight, 13., m.rust))
                     .child(
@@ -933,13 +779,13 @@ impl Chat {
             .map_or(&message.words, |comment| &comment.text);
         if let Some(says) = own {
             return div()
-                .h(px(32.))
+                .h(px(CONTROL))
                 .flex()
                 .items_center()
                 .px(px(12.))
                 .rounded(px(R_CONTROL))
                 .bg(m.panel)
-                .text_size(px(13.))
+                .text_size(px(BODY))
                 .text_color(m.muted)
                 .child(div().flex_1().min_w_0().truncate().child(says));
         }
@@ -950,7 +796,7 @@ impl Chat {
             .pl(px(12.))
             .rounded(px(R_CONTROL))
             .bg(m.panel)
-            .text_size(px(13.))
+            .text_size(px(BODY))
             .text_color(m.muted)
             .child(div().flex_1().min_w_0().truncate().child(says.clone()))
             .child(icon_button(
@@ -1037,7 +883,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(px(DETAIL))
                     .line_height(px(18.))
                     .text_color(m.muted)
                     .child(icon(IconName::Server, 13., m.muted))
@@ -1077,7 +923,7 @@ impl Chat {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .text_size(px(12.))
+                .text_size(px(DETAIL))
                 .line_height(px(18.))
                 .text_color(m.muted)
                 .child(icon(name, 13., if chosen { m.rust } else { m.muted }))
@@ -1194,7 +1040,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(px(DETAIL))
                     .text_color(color)
                     .when(listens, |pill| {
                         pill.child(icon(IconName::AudioLines, 13., color))
@@ -1287,7 +1133,7 @@ impl Chat {
         };
         div()
             .w(px(340.))
-            .text_size(px(13.5))
+            .text_size(px(BODY))
             .text_color(m.ink)
             .child(
                 div()
@@ -1308,7 +1154,7 @@ impl Chat {
                                         div()
                                             .font_family(heading_font(false))
                                             .font_weight(weight(FontWeight::SEMIBOLD))
-                                            .text_size(px(16.))
+                                            .text_size(px(READING))
                                             .text_color(m.heading)
                                             .child("Listen to echoes and act"),
                                     )
@@ -1426,7 +1272,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .text_size(px(12.5))
+                    .text_size(px(DETAIL))
                     .child(breath(m, cx))
                     .child(
                         div()
@@ -1446,7 +1292,7 @@ impl Chat {
             .children(beside.glimpse.clone().map(|said| {
                 div()
                     .pl(px(15.))
-                    .text_size(px(12.5))
+                    .text_size(px(DETAIL))
                     .text_color(m.muted)
                     .line_clamp(2)
                     .child(said)
@@ -1468,7 +1314,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(px(DETAIL))
                     .text_color(m.muted)
                     .child(icon(IconName::Server, 13., m.rust))
                     .child(div().truncate().child(format!("Publish to {host}"))),
@@ -1522,7 +1368,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.))
+                    .text_size(px(DETAIL))
                     .text_color(m.muted)
                     .child(icon(IconName::AudioLines, 13., m.rust))
                     .child("Echo from the canvas"),
@@ -1558,10 +1404,13 @@ impl Chat {
         let focused = self.field.focus_handle(cx).is_focused(window);
         let empty = self.field.read(cx).value().trim().is_empty();
         let me = cx.entity();
+        let context = talks.talk().and_then(|talk| talk.context());
+        let round = gpui_component::button::ButtonRounded::Size(px(16.));
         let act = if at_work && empty {
             Button::new("stop")
-                .outline()
-                .icon(icon(IconName::Square, 13., m.ink))
+                .primary()
+                .rounded(round)
+                .icon(icon(IconName::Square, 12., m.on_action))
                 .size(px(32.))
                 .tooltip("Stop (⌘.)")
                 .accessibility_label("Stop")
@@ -1578,13 +1427,37 @@ impl Chat {
             };
             Button::new("send")
                 .primary()
+                .rounded(round)
                 .icon(icon(IconName::ArrowUp, 16., m.on_action))
                 .size(px(32.))
                 .tooltip(says)
                 .accessibility_label("Send")
-                .when(empty, |button| button.opacity(0.45))
+                .when(empty, |button| button.opacity(0.4))
                 .on_click(cx.listener(|this, _, window, cx| this.send(window, cx)))
         };
+        // The button comes into its own as there is something to send, or to stop.
+        let act = appear(
+            div().flex_none().child(act),
+            match (at_work && empty, empty) {
+                (true, _) => "act-stop",
+                (false, true) => "act-wait",
+                (false, false) => "act-send",
+            },
+            cx,
+        );
+        // A soft ring shows around the field as it takes the keys.
+        let halo = focused.then(|| {
+            let ring = div()
+                .absolute()
+                .top(px(-3.))
+                .bottom(px(-3.))
+                .left(px(-3.))
+                .right(px(-3.))
+                .rounded(px(R_SURFACE + 6.))
+                .border_2()
+                .border_color(m.focus.opacity(0.22));
+            appear(ring, "halo", cx)
+        });
         let pictures = self.pictures.iter().enumerate().map(|(at, picture)| {
             let name = picture
                 .path
@@ -1620,22 +1493,24 @@ impl Chat {
         });
         let pictures: Vec<_> = pictures.collect();
         div()
-            .rounded(px(R_SURFACE))
+            .relative()
+            .rounded(px(R_SURFACE + 3.))
             .border_1()
             .border_color(if focused { m.focus } else { m.field_border })
             .bg(m.field)
             .px(px(8.))
             .pt(px(8.))
-            .pb(px(6.))
+            .pb(px(7.))
             .flex()
             .flex_col()
             .gap(px(4.))
+            .children(halo)
             .children(self.tie(m, cx))
             .when(!pictures.is_empty(), |field| {
                 field.child(div().flex().flex_wrap().gap(px(6.)).children(pictures))
             })
             .child(
-                div().text_size(px(15.)).child(
+                div().text_size(px(READING)).child(
                     Textarea::new(&self.field)
                         .appearance(false)
                         .bordered(false)
@@ -1654,15 +1529,24 @@ impl Chat {
                         div()
                             .flex()
                             .items_center()
+                            .gap(px(2.))
                             .child(icon_button(
                                 "attach",
-                                IconName::Paperclip,
+                                IconName::Plus,
                                 "Add a picture or an HTML file",
                                 cx.listener(|this, _, _, cx| this.choose(cx)),
                             ))
                             .children(self.who(m, cx)),
                     )
-                    .child(act),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(4.))
+                            .children(context.map(|(used, size)| self.meter(used, size, m)))
+                            .child(act),
+                    ),
             )
     }
 
@@ -1677,6 +1561,7 @@ impl Chat {
         let trouble =
             talk.and_then(|talk| talk.trouble.clone().zip(Some(talk.choice().agent.clone())));
         let asking = talk.and_then(|talk| talk.asking.clone());
+        let plan = talk.and_then(|talk| talk.plan());
         let queue: Vec<Message> = talk
             .map(|talk| talk.queue.iter().cloned().collect())
             .unwrap_or_default();
@@ -1727,7 +1612,7 @@ impl Chat {
             .children(problem.map(|problem| {
                 div()
                     .px(px(4.))
-                    .text_size(px(13.))
+                    .text_size(px(BODY))
                     .text_color(m.rust)
                     .child(problem)
             }))
@@ -1738,7 +1623,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .text_size(px(12.5))
+                    .text_size(px(DETAIL))
                     .text_color(m.muted)
                     .child(breath(m, cx))
                     .child(format!("Waiting for {} to report", listed(&awaited)))
@@ -1749,6 +1634,7 @@ impl Chat {
                     .map(|one| self.beside_card(one, m, cx))
                     .collect::<Vec<_>>(),
             )
+            .children(plan.map(|plan| arrive(self.plan_strip(plan, m, cx), "plan-in", 0, cx)))
             .child(self.composer(window, m, cx))
     }
 
@@ -1832,7 +1718,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(5.))
-                    .text_size(px(12.5))
+                    .text_size(px(DETAIL))
                     .text_color(m.muted)
                     .child(icon(IconName::MessageSquare, 14., m.muted))
                     .when(count > 0, |pill| pill.child(count.to_string())),
@@ -1874,7 +1760,7 @@ impl Chat {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .text_size(px(12.5))
+                        .text_size(px(DETAIL))
                         .child(
                             div()
                                 .flex_1()
@@ -1889,8 +1775,8 @@ impl Chat {
                 )
                 .child(
                     div()
-                        .text_size(px(13.))
-                        .line_height(px(18.5))
+                        .text_size(px(BODY))
+                        .line_height(px(18.))
                         .line_clamp(8)
                         .child(said.words.clone()),
                 )
@@ -1899,7 +1785,7 @@ impl Chat {
         let empty = lines.is_empty();
         div()
             .w(px(380.))
-            .text_size(px(13.5))
+            .text_size(px(BODY))
             .text_color(m.ink)
             .child(
                 div()
@@ -1915,7 +1801,7 @@ impl Chat {
                                 div()
                                     .font_family(heading_font(false))
                                     .font_weight(weight(FontWeight::SEMIBOLD))
-                                    .text_size(px(16.))
+                                    .text_size(px(READING))
                                     .text_color(m.heading)
                                     .child("Team room"),
                             )
@@ -2001,7 +1887,7 @@ impl Chat {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.5))
+                    .text_size(px(DETAIL))
                     .child(icon(IconName::Bot, 14., if has { m.rust } else { m.muted }))
                     .child(
                         div()
@@ -2073,7 +1959,7 @@ impl Chat {
         let name = div()
             .min_w_0()
             .truncate()
-            .text_size(px(15.))
+            .text_size(px(READING))
             .font_weight(weight(FontWeight::SEMIBOLD))
             .child(title);
         // One conversation, or the new one alone, needs no list.
@@ -2101,7 +1987,7 @@ impl Chat {
                             .flex_none()
                             .px(px(6.))
                             .rounded(px(5.))
-                            .text_size(px(11.5))
+                            .text_size(px(CAPTION))
                             .child(count.to_string()),
                     ),
             )
@@ -2168,9 +2054,10 @@ impl Render for Chat {
         self.note_new(cx);
         let m = margin(cx);
         let talks = self.talks.read(cx);
-        let (scroller, waiting) = match talks.talk() {
-            Some(talk) => (Some(talk.scroller.clone()), talk.status()),
-            None => (None, None),
+        let front = talks.front.unwrap_or_default();
+        let (scroller, waiting, doing) = match talks.talk() {
+            Some(talk) => (Some(talk.scroller.clone()), talk.status(), talk.doing()),
+            None => (None, None, None),
         };
         let panel = div()
             .size_full()
@@ -2179,7 +2066,7 @@ impl Render for Chat {
             // Over the page it lies on a rounded sheet, which has the color.
             .when(!self.floating, |panel| panel.bg(m.paper))
             .text_color(m.ink)
-            .text_size(px(14.))
+            .text_size(px(BODY))
             .when(!self.alone && !self.floating, |panel| {
                 panel.child(self.head(m, cx))
             });
@@ -2212,42 +2099,31 @@ impl Render for Chat {
             };
         };
         let me = cx.entity();
-        panel
+        // Another conversation shows in the place of the last one, while the field stays.
+        let thread = div()
+            .flex_1()
+            .min_h_0()
+            .when(self.alone, |list| list.pt(px(40.)))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .when(self.alone, |list| list.pt(px(40.)))
-                    .child(
-                        MessageScroller::new("messages", scroller, move |at, _, cx| {
-                            me.update(cx, |this, cx| this.row(at, margin(cx), cx))
-                        })
-                        .size_full()
-                        .with_row_style(gpui::StyleRefinement::default().pb(px(14.)))
-                        .with_bottom_fade(m.paper),
-                    ),
-            )
+                MessageScroller::new("messages", scroller, move |at, _, cx| {
+                    me.update(cx, |this, cx| this.row(at, margin(cx), cx))
+                })
+                .size_full()
+                .with_row_style(gpui::StyleRefinement::default().pb(px(14.)))
+                .with_bottom_fade(m.paper),
+            );
+        panel
+            .child(appear(thread, ("thread", front), cx))
             .children(waiting.map(|(says, long)| {
-                // The time shows once a turn is long enough to wonder about.
-                let long = match long.as_secs() {
-                    0..=3 => None,
-                    short @ 4..=59 => Some(format!("{short} s")),
-                    long => Some(format!("{} min {} s", long / 60, long % 60)),
-                };
+                // The step that runs says more than that the agent works.
+                let says = doing.unwrap_or(says);
                 div()
                     .w_full()
                     .max_w(px(COLUMN))
                     .mx_auto()
                     .px(px(20.))
                     .pb(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(13.))
-                    .text_color(m.muted)
-                    .child(breath(m, cx))
-                    .child(div().text_color(m.ink).child(says))
-                    .children(long)
+                    .child(self.status(says, long, m, cx))
             }))
             .child(self.foot(window, m, cx))
     }

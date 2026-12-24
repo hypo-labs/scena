@@ -129,13 +129,13 @@ When a change to Scena fails one of them, change the app in the same pull reques
 
 The plain address of a canvas or an artifact on an instance, such as `reviews.example.org/boards/<id>`, opens as that instance's own. When `scena auth status` names nobody, the app shows a sign-in in place of the page. **Sign in** runs `scena auth login --no-browser`, reads the address it prints and shows that page in the web view, where links may lead to the provider's sites. The command receives the code on its loopback address and ends. The instance is then listed and the page opens. The page asks for its own session once, and the provider already knows the person. **Use my browser** runs `scena auth login` in the default browser, for a provider that refuses to sign people in inside another app. The agent then works, and the page in the app still asks.
 
-The sign-in also stands where the front page would be as soon as a listed instance names nobody. Once signed in, the sidebar shows the account under the instance, read from `scena auth status` with each listing. **Sign out** there runs `scena auth logout` and deletes the cookies that host set in the web view, which all pages of the app share. The provider's own cookies stay.
+The sign-in also stands where the front page would be as soon as a listed instance names nobody. The top of the sidebar says where the person works: this Mac or an instance, and under an instance's name who they are there, read from `scena auth status` with each listing. Its menu changes to another, signs in or out, and opens **Connections**. **Sign out** there runs `scena auth logout` and deletes the cookies that host set in the web view, which all pages of the app share. The provider's own cookies stay.
 
 A link printed by `scena canvas share --tailnet` is a place of its own, `Place::Shared`. The app passes it to the command in `SCENA_BOARD_LINK` and never in an argument. The agent joins that canvas under its name and draws with the link's role. It cannot place files there or read the owner's queue.
 
 ## Agents
 
-Agents are a place of their own, not a setting. A click on an agent in the sidebar opens it over what is open (`ui/agents.rs`): the list of agents, and for the one chosen its name and prompt, how the prompt reads, how it works with the others, which coding agent answers as it, the words it is told as it is told them, and its conversations. **Talk with it** starts a conversation with it on what is open, as does the button that shows on an agent's row in the sidebar.
+Agents are a place of their own, not a setting. **Agents** in the sidebar, or ⇧⌘A, opens them over what is open (`ui/agents.rs`), on the agent last shown: the list of agents, and for the one chosen its name and prompt, how the prompt reads, how it works with the others, which coding agent answers as it, the words it is told as it is told them, and its conversations. **Talk with it** starts a conversation with it on what is open.
 
 A conversation is the agent it began as. A new conversation chooses its agent in the chat's head. Once something was said in it the agent stays, and the name there opens the agent's page (`Talks::can_choose_agent`).
 
@@ -171,13 +171,37 @@ The Researcher reads what the sandbox lets it: the folders under **Settings**, *
 
 `app/skills/collaborate/SKILL.md` says how the agent answers echoes as a co-author. It is compiled into the app and added to the agent's instructions only on a turn that answers an echo of a canvas set to **Collaborate**. **Edit the skill** in the echoes sheet copies it to `skills/collaborate/SKILL.md` in the app's folder and opens it; from then on that copy is read at each echo. Delete the copy to return to the shipped one. Write changes to it by the same rules as any document for an agent: steps that end on a criterion that can be checked, and the behavior wanted stated rather than the one to avoid.
 
+## Screens
+
+The sidebar goes from top to bottom as the person does: where they work, what they can make, where they can go, and what that Scena holds. **Agents** and **Settings** are screens that lie over what is open, beside the sidebar (`ui::Over`, `Shell::open_agents`, `Shell::open_settings`). One shows at a time, **Done** or esc goes back, and what was open is as it was. Settings open with ⌘, on the pane last looked at (`ui/preferences.rs`); each pane is a column of grouped rows, a name at the left and its control at the right.
+
+Every command is also in the menu bar. Add a new one there and in **Settings**, then **Shortcuts**.
+
+## The conversation
+
+A conversation is drawn from rows that `talk/rows.rs` makes when something happens, never while drawing. `ui/thread.rs` draws them, and `ui/chat.rs` the field and what stands above it.
+
+| Row | What it shows |
+| --- | --- |
+| What the person said | At the right, with the pictures sent with it. Beside it, when the mouse is on it: copy it, or put it back in the field |
+| A run of steps | One line that says what the steps came to, with the lines added and taken away. It unfolds into the steps, each with a sign for what it was: read, edit, command, search, page, thought |
+| A step | Behind an edit, the change to each file (`talk/diff.rs`). Behind a command, what it printed. Behind a thought, the thought. They are read from the conversation's entries when unfolded, not before |
+| The plan | Each item with how far it is |
+| The end of a turn | Who answered, with which model, how long it took and the tokens it used, and the button that copies what the turn said |
+
+While the agent works, the line above the field names the step that runs, with a light that passes over the words (`ui::shimmer`), the time the turn has taken and the key that stops it. When the turn has a plan, a strip under that line says which item is being done and marks each one. Beside the button that sends, a small bar says how full the agent's context is.
+
+Yokai gives the app each tool call with its kind, its files, its output and its diffs, and each turn's end with the model and the tokens. A new kind of row starts there: add it to `Row`, make it in `rows_from`, and draw it in `ui/thread.rs`.
+
 ## Type and motion
+
+Set text in a size of the scale in `theme.rs`, which follows the text styles of macOS: `CAPTION` 11, `DETAIL` 12, `BODY` 13, `READING` 15, `PANEL` 17, `TITLE` 22 and `SCREEN` 28. Rows and controls with words are `CONTROL` tall, 28 points. `text_is_set_in_the_sizes_of_the_scale` fails on a size written by hand.
 
 Write every length in a view with `theme::px`, which grows with the text size the person chose (⌘+, ⌘−, ⌘0, or **Settings**, then **General**). Use `theme::fixed` only for the geometry of the window itself: where a panel or the page is. Set weights with `theme::weight`, so that **Bolder text** applies. Scena's Home and artifacts in the web view are zoomed by the same share. A canvas is not: it has its own zoom, and Scena shortens the words of a shape to "…" when the page is zoomed.
 
 GPUI cannot set the axes of a variable font, so each weight is a file. After the fonts in `web/src/assets/` change, run `python3 app/assets/fonts/build.py` with `fonttools` and `brotli` installed.
 
-What a key or a button moves uses a spring that does not overshoot. A panel edge let go by the hand uses one that does, once. New rows and cards fade in and rise with `ui::arrive`. Everything is still at once when macOS is set to reduce motion. `the_window_comes_to_rest` fails if anything keeps asking for frames.
+What a key or a button moves uses a spring that does not overshoot. A panel edge let go by the hand uses one that does, once. New rows and cards fade in and rise with `ui::arrive`, a screen rises a little as it comes over what is open, and a conversation shows in the place of the last one with `ui::appear`. The row that is chosen lights up as it is taken. In the conversation, what unfolds arrives, the button that sends and the ring around the field show as they are needed, and each mark of the plan shows anew when its item goes on. Everything is still at once when macOS is set to reduce motion. `the_window_comes_to_rest` fails if anything keeps asking for frames.
 
 GPUI, `gpui_platform` and `gpui-component` move together, pinned to versions that accept each other. Keep `yokai`, `tori` and `koi-shared` on one tag.
 

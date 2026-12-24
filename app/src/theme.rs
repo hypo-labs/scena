@@ -110,6 +110,32 @@ pub struct Reading {
     pub contrast: bool,
 }
 
+/// The sizes text is set in at 100%, after the text styles of macOS: Subheadline, Callout,
+/// Body, Title 3, Title 2, Title 1 and Large Title. Every text in the app is one of these, so
+/// that each step reads as a step and none sits between two.
+///
+/// What labels something, such as a badge, a key or a count.
+pub const CAPTION: f32 = 11.;
+/// What explains: a word under a setting, a section's name, when something happened.
+pub const DETAIL: f32 = 12.;
+/// Rows, controls, menus and settings. The size of the window's own text.
+pub const BODY: f32 = 13.;
+/// What is read at length: the conversation, and the name of a part of a page.
+pub const READING: f32 = 15.;
+/// The name of what is open, above it.
+pub const PANEL: f32 = 17.;
+/// The heading of a page or of a dialog.
+pub const TITLE: f32 = 22.;
+/// The heading of a screen.
+pub const SCREEN: f32 = 28.;
+/// The question the app opens with.
+pub const OPENING: f32 = 38.;
+/// How tall a row or a control with words is: the default size of a control on a Mac.
+pub const CONTROL: f32 = 28.;
+
+/// The face of code, of what a command printed and of a change: one that every Mac has.
+pub const MONO: &str = "Menlo";
+
 /// Corners of a control and of a surface.
 pub const R_CONTROL: f32 = 9.;
 pub const R_SURFACE: f32 = 13.;
@@ -192,6 +218,11 @@ impl Global for Margin {}
 impl Margin {
     /// The green of something alive: an agent that is present, a link that holds. Quiet on
     /// either paper.
+    /// What was taken away, in a change: the danger red of the web app.
+    pub fn gone(&self) -> Hsla {
+        Hsla::from(rgb(if self.dark { 0xffab96 } else { 0x9d3122 }))
+    }
+
     pub fn alive(&self) -> Hsla {
         match self.dark {
             true => gpui::hsla(140. / 360., 0.36, 0.58, 1.),
@@ -289,7 +320,7 @@ pub fn dress(dark: bool, contrast: bool, again: bool, cx: &mut App) {
     );
     Theme::update(cx, |theme| {
         theme.font_family = SharedString::from(ui_font());
-        theme.font_size = px(14.);
+        theme.font_size = px(BODY);
         theme.radius = px(R_CONTROL);
         theme.radius_lg = px(R_SURFACE);
         let c = &mut theme.colors;
