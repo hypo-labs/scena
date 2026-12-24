@@ -46,8 +46,10 @@ def checks(paths):
             selected.add("hosting")
         if path in CLI or path.startswith((".agents/skills/scena/", ".agents/skills/scena-self-host/")):
             selected.add("cli")
+        if path.startswith(("tests/", "web/e2e/")) or path == "web/playwright.config.ts":
+            selected.add("product")
         if requires_build(path):
-            selected.update(("build", "cli", "hosting"))
+            selected.update(("build", "cli", "hosting", "product"))
     return selected
 
 
@@ -60,5 +62,5 @@ if __name__ == "__main__":
             raise SystemExit("Unexpected merge base")
     diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"])
     selected = checks(os.fsdecode(diff).split("\0"))
-    for name in ("build", "hosting", "cli", "site"):
+    for name in ("build", "hosting", "cli", "site", "product"):
         print(f"{name}={'true' if name in selected else 'false'}")

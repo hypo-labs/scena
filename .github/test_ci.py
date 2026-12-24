@@ -8,7 +8,7 @@ class Selection(unittest.TestCase):
         for path in ("docs/misc/howto-release.md", "docs/readme.md", "web/README.md",
                      "deploy/private/README.md", "src/notes.md"):
             self.assertEqual(checks([path]), set(), path)
-        self.assertEqual(checks(["CHANGELOG.md"]), {"site", "build", "cli", "hosting"})
+        self.assertEqual(checks(["CHANGELOG.md"]), {"site", "build", "cli", "hosting", "product"})
 
     def test_archives(self):
         self.assertEqual(checks(["README.md"]), {"cli"})
@@ -26,15 +26,21 @@ class Selection(unittest.TestCase):
                  "docs/architecture/adr/0003-isolated-preview.md", "docs/misc/howto-start.md",
                  "web/AGENTS.md", "web/e2e/review.spec.ts", "tests/fixtures/the-river-returns.html",
                  "site/guides.ts"]
-        self.assertEqual(checks(paths), {"hosting", "site"})
+        self.assertEqual(checks(paths), {"hosting", "site", "product"})
+
+    def test_product_only(self):
+        for path in ("tests/runtime/transfer.rs", "tests/bridge.mjs", "web/e2e/catalog.spec.ts",
+                     "web/playwright.config.ts"):
+            self.assertEqual(checks([path]), {"product"}, path)
+        self.assertEqual(checks(["tests/fixtures/proposal.html"]), {"cli", "product"})
 
     def test_runtime_and_release(self):
         for path in ("src/main.rs", "web/src/App.tsx", "Cargo.lock", "install.sh", "package.sh",
                      "deploy/private/compose.yaml", "Dockerfile", "packaging/publish-release.sh",
                      ".github/workflows/release.yml", "scripts/qa-postgres"):
-            self.assertEqual(checks([path]), {"build", "cli", "hosting"}, path)
+            self.assertEqual(checks([path]), {"build", "cli", "hosting", "product"}, path)
         self.assertEqual(checks(["site/pages/install.md", "src/main.rs"]),
-                         {"site", "build", "cli", "hosting"})
+                         {"site", "build", "cli", "hosting", "product"})
 
 
 if __name__ == "__main__":
