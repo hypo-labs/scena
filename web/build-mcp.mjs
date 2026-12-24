@@ -23,6 +23,7 @@ const license = outputs.find(item => item.type === 'asset' && item.fileName.ends
 if (!script || !style || !license || outputs.length !== 3) throw new Error('Expected MCP script, stylesheet and license notices')
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scena</title><style>${String(style.source).replace(/<\/style/gi, '<\\/style')}</style></head>
 <body><div id="root"></div><script>${script.code.replace(/<\/script/gi, '<\\/script')}</script>

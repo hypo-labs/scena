@@ -14,8 +14,8 @@ async fn read_scope_omits_write_routes_and_publish_rejects_network_grants() {
     };
     let read_routes = router(&reader);
     let write_routes = router(&writer);
-    assert_eq!(read_routes.list_all().len(), 7);
-    assert_eq!(write_routes.list_all().len(), 10);
+    assert_eq!(read_routes.list_all().len(), 8);
+    assert_eq!(write_routes.list_all().len(), 11);
     for tool in write_routes.list_all() {
         let read = tool.annotations.unwrap().read_only_hint.unwrap();
         assert_eq!(read, read_routes.has_route(&tool.name));

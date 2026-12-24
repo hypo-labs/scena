@@ -57,7 +57,8 @@ pub(super) fn read(uri: &str) -> Result<ReadResourceResponse, ErrorData> {
 pub(super) fn describe(mut tool: Tool) -> Tool {
     let display = matches!(
         tool.name.as_ref(),
-        "list_reviews"
+        "open_scena"
+            | "list_reviews"
             | "publish"
             | "show_review"
             | "read_feedback"
@@ -90,7 +91,7 @@ pub(super) fn describe(mut tool: Tool) -> Tool {
         ui["resourceUri"] = json!(URI.as_str());
         meta.insert("openai/outputTemplate".into(), json!(URI.as_str()));
     }
-    if tool.name == "list_reviews" {
+    if tool.name == "open_scena" {
         ui["entrypoints"] = json!([{"type":"global"}, {"type":"thread"}]);
     }
     meta.insert("ui".into(), ui);

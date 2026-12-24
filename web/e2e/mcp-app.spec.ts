@@ -46,6 +46,7 @@ async function openApp(
   structuredContent: Record<string, unknown>,
   responses: ToolResponse[] = [],
   meta?: Record<string, unknown>,
+  messagesEnabled = false,
 ) {
   const blockedRequests: string[] = []
   const appHtml = await readFile(new URL('../dist/mcp-app.html', import.meta.url), 'utf8')
@@ -64,7 +65,7 @@ async function openApp(
     }
   })
   await page.goto(hostUrl)
-  await page.evaluate(({ appUrl, tool, structuredContent, responses, meta }) => {
+  await page.evaluate(({ appUrl, tool, structuredContent, responses, meta, messagesEnabled }) => {
     const messages: RpcMessage[] = []
     Object.assign(window, { mcpMessages: messages })
     const frame = document.createElement('iframe')
@@ -88,7 +89,7 @@ async function openApp(
         send({ id, result: {
           protocolVersion: '2026-01-26',
           hostInfo: { name: 'Scena QA host', version: '1.0.0' },
-          hostCapabilities: { serverTools: {}, openLinks: {} },
+          hostCapabilities: { serverTools: {}, openLinks: {}, ...messagesEnabled && { message: { text: {} } } },
           hostContext: {
             toolInfo: { tool: { name: tool, inputSchema: { type: 'object' } } },
             theme: 'light',
@@ -120,7 +121,7 @@ async function openApp(
     })
     frame.src = appUrl
     document.body.append(frame)
-  }, { appUrl, tool, structuredContent, responses, meta })
+  }, { appUrl, tool, structuredContent, responses, meta, messagesEnabled })
   await expect.poll(async () => (await hostMessages(page)).map((message) => message.method))
     .toContain('ui/notifications/initialized')
   expect((await hostMessages(page)).find((message) => message.method === 'ui/initialize')?.params)
@@ -194,8 +195,8 @@ test('pins a paged review revision and isolates all artifact content from the ho
   const attack = `top.postMessage({type:'preview-escape'}, '*'); fetch('${attackOrigin}/script');
     parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/tool-result',
     params:{content:[],structuredContent:{reviews:[],next_offset:null}}}, '*')`
-  const prefix = `<!doctype html><html><head><style>h1{background:url('${attackOrigin}/css')}</style>
-    <script>${attack}</script></head><body><h1>Review content</h1><!--`
+  const prefix = `<!doctype html><html lang="pt-BR" dir="rtl"><head><style>h1{background:url('${attackOrigin}/css')}</style>
+    <script>${attack}</script></head><body class="paper"><h1>Review content</h1><!--`
   // The server counts Unicode characters rather than UTF-16 code units.
   const firstPage = prefix + '😀' + 'x'.repeat(32000 - Array.from(prefix).length - 1)
   const secondPage = `--><p>Last page of revision</p>
@@ -217,6 +218,9 @@ test('pins a paged review revision and isolates all artifact content from the ho
   const preview = app.frameLocator('iframe[title="Static artifact preview"]')
   await expect(preview.getByRole('heading', { name: 'Review content' })).toBeVisible()
   await expect(preview.getByText('Last page of revision')).toBeVisible()
+  await expect(preview.locator('html')).toHaveAttribute('lang', 'pt-BR')
+  await expect(preview.locator('body')).toHaveClass('paper')
+  await expect(preview.locator('body')).toHaveCSS('direction', 'rtl')
   const requests = await toolCalls(page)
   expect(requests).toEqual([0, 32000].map((offset) => ({
     name: 'read_html', arguments: { review_id: review.review_id, revision: review.revision, offset, limit: 32000 },
@@ -313,7 +317,7 @@ test('posts an anchored comment and replies through the host while rendering ret
   await app.getByRole('button', { name: 'Reply', exact: true }).click()
   await app.getByLabel('Reply', { exact: true }).fill(reply.body)
   await app.getByRole('button', { name: 'Send reply' }).click()
-  await expect(app.getByRole('article').getByText(reply.body, { exact: true })).toBeVisible()
+  await expect(app.locator('article .message').getByText(reply.body, { exact: true })).toBeVisible()
   const calls = await toolCalls(page)
   expect(calls.map((call) => call?.name)).toEqual([
     'read_feedback', 'comment', 'read_feedback', 'reply', 'read_feedback',
@@ -373,4 +377,43 @@ test('opens a canvas from the catalog and follows its linked review', async ({ p
     { name: 'read_html', arguments: { review_id: review.review_id, revision: review.revision, offset: 0, limit: 32000 } },
   ])
   expect(blockedRequests).toEqual([])
+})
+
+test('opens Create and sends only the reviewed prompt on request', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 600 })
+  const { app, blockedRequests } = await openApp(page, 'open_scena', {
+    start: 'create', can_read_canvases: true, can_create_canvas: true, can_write: true,
+  }, [], undefined, true)
+  const button = (name: string) => app.getByRole('button', { name, exact: true })
+  await expect(button('Create')).toHaveAttribute('aria-pressed', 'true')
+  await button('Interactive').click()
+  await button('Signal').click()
+  await app.getByRole('textbox', { name: 'Brief' }).fill('Compare two delivery routes')
+  const prompt = await app.getByRole('textbox', { name: 'Prompt' }).inputValue()
+  for (const phrase of ['Compare two delivery routes', 'starter-interactive', 'taste-signal', 'inspect_html']) {
+    expect(prompt).toContain(phrase)
+  }
+  const sent = async () => (await hostMessages(page)).filter(message => message.method === 'ui/message')
+  expect(await sent()).toHaveLength(0)
+  await button('Send to chat').click()
+  await expect.poll(sent).toHaveLength(1)
+  expect((await sent())[0]?.params).toEqual(expect.objectContaining({
+    role: 'user', content: [{ type: 'text', text: prompt }],
+  }))
+  await button('Canvas').click()
+  await expect(button('Signal')).toHaveCount(0)
+  expect(await toolCalls(page)).toEqual([])
+  expect(blockedRequests).toEqual([])
+})
+
+test('offers a selectable brief without chat messaging or canvas access', async ({ page }) => {
+  const { app } = await openApp(page, 'open_scena', {
+    start: 'create', can_read_canvases: false, can_create_canvas: false, can_write: false,
+  })
+  await expect(app.getByRole('button', { name: 'Canvas', exact: true })).toHaveCount(0)
+  await expect(app.getByRole('button', { name: 'Send to chat' })).toHaveCount(0)
+  await app.getByRole('textbox', { name: 'Brief' }).fill('Quarterly plan')
+  await app.getByRole('button', { name: 'Select prompt' }).click()
+  await expect(app.getByRole('textbox', { name: 'Prompt' })).toHaveValue(/taste-paper/)
+  expect(await toolCalls(page)).toEqual([])
 })

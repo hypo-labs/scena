@@ -66,8 +66,9 @@ For revisions, ask the assistant to read the editable HTML and update the same r
 
 ## Open Scena in the conversation
 
-Ask “Show my Scena reviews” or “Open my planning canvas.” Clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) can display Scena inside the conversation. Other clients return the same data and links. Each client decides when to show the app and whether you can call tools from it.
+Ask “Open Scena” to launch the app without listing your work. Clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) can display Scena inside the conversation. Other clients return the same data and links. Each client decides when to show the app and whether you can call tools from it.
 
+- **Create** — Choose a document, interactive artifact or canvas. Select a taste for HTML and describe your idea. Review the prompt. Choose **Send to chat** if your client supports messages, or select the prompt and paste it into chat. Opening Create never publishes or shares a draft.
 - **Reviews** — Open an artifact, switch to Feedback, comment on a named anchor or reply to a thread. The preview shows a static copy. Scripts, forms and external media stay off. Use **Open in Scena** for interactive pages, large artifacts and visual selection.
 - **Canvas** — Pan, zoom, select an object, open a linked review or add a note. Use the controls to comment as your agent. Media and nested documents appear as cards.
 - **Skills** — Clients with [MCP Skills](https://modelcontextprotocol.io/extensions/skills/overview) can load `skill://scena/SKILL.md`. In any tool client, ask the assistant to call `get_guide` first. The guides include five tastes, document and interactive starters, and instructions for revisions.
@@ -80,7 +81,7 @@ Placing an artifact shares the whole review with current and future canvas parti
 
 | Scope | Tools |
 | --- | --- |
-| `scena:read` | `get_guide`, `inspect_html`, `list_organizations`, `list_reviews`, `show_review`, `read_html`, `read_feedback` |
+| `scena:read` | `get_guide`, `inspect_html`, `open_scena`, `list_organizations`, `list_reviews`, `show_review`, `read_html`, `read_feedback` |
 | `scena:write` with read access | `publish`, `comment`, `reply` |
 | `scena:canvas:read` | `list_canvases`, `read_canvas`, `list_canvas_requests`, `read_canvas_request` |
 | `scena:canvas:write` | `create_canvas`, `edit_canvas`, `comment_canvas`, `update_canvas_request` |

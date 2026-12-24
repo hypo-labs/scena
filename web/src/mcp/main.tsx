@@ -3,24 +3,33 @@ import { ArrowLeft, ArrowUpRight, ChevronRight, FileText, Maximize2, MessagesSqu
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Canvas } from './Canvas'
+import { Create } from './Create'
 import { Review } from './Review'
 import { app, call, failure, isRecord, nextOffset, resultData, rows, str, type Data } from './tools'
 import './theme.css'
 import './widget.css'
 
 type Collection = 'reviews' | 'canvases'
-type Catalog = { kind: Collection, items: Data[], canvases: boolean, next: number | null }
+type Access = { canvases: boolean, canCreateCanvas: boolean }
+type Catalog = Access & { kind: Collection, items: Data[], next: number | null }
 type Detail = { kind: 'review', data: Data, thread?: string } | { kind: 'canvas', data: Data }
-type Page = Catalog | Detail
+type Page = Catalog | Detail | (Access & { kind: 'create' })
 
 function pageOf(data: Data, input: Data = {}): Page {
+  if (data.start === 'create') {
+    return { kind: 'create', canvases: data.can_read_canvases === true, canCreateCanvas: data.can_create_canvas === true }
+  }
   for (const kind of ['reviews', 'canvases'] as const) {
     if (!(kind in data)) continue
     const items = rows(data[kind])
     if (items.some(item => kind === 'reviews' ? !str(item.review_id) || !str(item.revision) : !str(item.canvas_id))) {
       throw new Error('Invalid Scena catalog entry.')
     }
-    return { kind, items, canvases: data.can_read_canvases !== false, next: nextOffset(data.next_offset) }
+    return {
+      kind, items, next: nextOffset(data.next_offset),
+      canvases: kind === 'canvases' || data.can_read_canvases === true,
+      canCreateCanvas: (kind === 'canvases' ? data.can_write : data.can_create_canvas) === true,
+    }
   }
   if (str(data.canvas_id)) return { kind: 'canvas', data }
   if (str(data.review_id) && str(data.revision)) {
@@ -62,10 +71,14 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
   const [canvasKey, setCanvasKey] = useState(0)
   const [history, setHistory] = useState<Page[]>([])
   const [page, setPage] = useState(initial)
+  const [showCreate, setShowCreate] = useState(false)
+  const creating = page.kind === 'create' || showCreate
+  const pt = /^pt(-|$)/i.test(host.locale ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const previous = history.at(-1)
   const tools = !!app.getHostCapabilities()?.serverTools
+  const canOpen = (kind: Collection) => tools || (creating && page.kind === kind)
   const links = !!app.getHostCapabilities()?.openLinks
   const fullscreen = host.displayMode === 'fullscreen'
   const mode = fullscreen ? 'inline' : 'fullscreen'
@@ -86,6 +99,11 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
   }
 
   function catalog(kind: Collection, offset?: number) {
+    if (creating && page.kind === kind) {
+      setShowCreate(false)
+      setError('')
+      return
+    }
     void run(async () => {
       const result = pageOf(await call('list_' + kind, offset ? { offset } : {}))
       if (result.kind !== kind) throw new Error('Unexpected catalog.')
@@ -97,6 +115,7 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
         result.items = [...items.values()]
       }
       setPage(result)
+      setShowCreate(false)
     })
   }
 
@@ -158,10 +177,12 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
       </> : <>
         <span className="brand" role="img" aria-label="Scena" />
         <nav className="flex flex-1 gap-0.5" aria-label="Catalog">
-          <button disabled={busy || !tools} aria-pressed={page.kind === 'reviews'}
-            onClick={() => catalog('reviews')}>Reviews</button>
-          {page.canvases && <button disabled={busy || !tools} aria-pressed={page.kind === 'canvases'}
+          <button disabled={busy || !canOpen('reviews')} aria-pressed={!creating && page.kind === 'reviews'}
+            onClick={() => catalog('reviews')}>{pt ? 'Revisões' : 'Reviews'}</button>
+          {page.canvases && <button disabled={busy || !canOpen('canvases')} aria-pressed={!creating && page.kind === 'canvases'}
             onClick={() => catalog('canvases')}>Canvases</button>}
+          <button disabled={busy} aria-pressed={creating}
+            onClick={() => { setShowCreate(true); setError('') }}>{pt ? 'Criar' : 'Create'}</button>
         </nav>
       </>}
       {host.availableDisplayModes?.includes(mode) && <button className="icon" disabled={busy}
@@ -178,7 +199,10 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
       <Canvas tools={tools} key={str(page.data.canvas_id) + canvasKey} data={page.data} call={call}
         replaceCanvas={replaceCanvas} openReview={openReview} openCanvas={openCanvas} />
     </div>}
-    {!detail && <section className="catalog" aria-label={page.kind}>
+    {!detail && <section className="catalog" hidden={!creating} aria-label={pt ? 'Criar' : 'Create'}>
+      <Create pt={pt} canCreateCanvas={page.canCreateCanvas} />
+    </section>}
+    {!detail && page.kind !== 'create' && <section className="catalog" hidden={creating} aria-label={page.kind}>
       <CatalogRows page={page} open={openItem} />
       {tools && page.next !== null && <button className="mx-auto my-2" disabled={busy}
         onClick={() => catalog(page.kind, page.next!)}>Load more</button>}

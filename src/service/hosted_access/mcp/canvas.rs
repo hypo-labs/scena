@@ -122,7 +122,7 @@ impl Tools {
         }
         tx.commit().await?;
         Ok(CallToolResult::structured(
-            json!({"canvases":canvases,"offset":page.offset,"next_offset":next_offset}),
+            json!({"canvases":canvases,"can_write":c.canvas_write,"offset":page.offset,"next_offset":next_offset}),
         ))
     }
 

@@ -653,6 +653,7 @@ async fn read_only_consent_limits_tools_and_owner_disconnect_revokes_the_grant()
             "inspect_html",
             "list_organizations",
             "list_reviews",
+            "open_scena",
             "read_feedback",
             "read_html",
             "show_review"

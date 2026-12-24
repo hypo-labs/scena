@@ -42,6 +42,10 @@ export async function verifyApp(client, review_id, canvas_id) {
     async function proof(name) {
       if (process.env.SCENA_MCP_PROOF) await page.screenshot({ path: join(process.env.SCENA_MCP_PROOF, name + '.png') })
     }
+    const home = await display('open_scena', {})
+    await home.getByRole('textbox', { name: 'Brief' }).fill('Outline the release plan for our team.')
+    await expect(home.getByRole('textbox', { name: 'Prompt' })).toHaveValue(/taste-paper/)
+    await proof('create')
     const view = await display('show_review', { review_id })
     const heading = view.frameLocator('iframe').getByRole('heading')
     await expect(heading).toHaveText('Release plan')

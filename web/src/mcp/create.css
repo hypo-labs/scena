@@ -1,0 +1,93 @@
+.create {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px clamp(10px, 3vw, 20px);
+}
+.create .formats {
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--margin-panel);
+  border: 1px solid var(--margin-border);
+}
+.formats button { flex: 1 1 auto; padding-inline: 5px; }
+.create textarea { min-width: 0; width: 100%; line-height: 1.35; }
+.create textarea::placeholder { color: var(--margin-muted); opacity: 1; }
+.create .prompt {
+  field-sizing: content;
+  max-height: 14rem;
+  min-height: 3.75rem;
+  background: var(--margin-panel);
+  border-color: var(--margin-border);
+  font-size: .8125rem;
+}
+.create .taste {
+  flex-direction: column;
+  padding: 3px;
+  gap: 2px;
+  font-size: .8125rem;
+  border: 1px solid var(--margin-border);
+}
+.create .taste[aria-pressed="true"] {
+  border-color: var(--margin-action);
+  box-shadow: inset 0 0 0 1px var(--margin-action);
+}
+.create .taste:focus-visible { outline-offset: 1px; }
+.taste .sample {
+  position: relative;
+  width: 100%;
+  border-radius: 5px;
+  background: var(--page);
+  color: var(--ink);
+  padding-block: 4px 9px;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  letter-spacing: -.05em;
+  overflow: hidden;
+}
+.sample::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  background: linear-gradient(to right, var(--ink) 33%, var(--key) 33% 67%, var(--wash) 67%);
+}
+.taste .sample .lucide {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+[data-taste="Paper"] .sample {
+  --page: #f7efe2; --ink: #2d2118; --key: #833e2a; --wash: #cdbba7;
+  font-family: Georgia, serif;
+}
+[data-taste="Folio"] .sample {
+  --page: #e8e5f5; --ink: #201d39; --key: #52409b; --wash: #c8c6df;
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  color: var(--key);
+}
+[data-taste="Index"] .sample {
+  --page: #fafaf8; --ink: #151514; --key: #d8200e; --wash: #bebebb;
+  font-weight: 700;
+}
+[data-taste="Index"] .sample::first-letter { color: var(--key); }
+[data-taste="Signal"] .sample {
+  --page: #090f17; --ink: #94ffcf; --key: #60dfff; --wash: #ffbd78;
+  font-family: monospace;
+}
+[data-taste="Punch"] .sample {
+  --page: #ecff38; --ink: #17141b; --key: #5926d8; --wash: #ff98ca;
+  color: var(--key);
+  text-transform: uppercase;
+  font-weight: 700;
+}
+@media (max-width: 420px) {
+  .masthead nav button, .formats button { padding-inline: 6px; font-size: .8125rem; }
+  .masthead .brand { margin-inline: 2px; }
+  .formats .lucide { display: none; }
+  .taste .sample { font-size: 1.25rem; padding-block: 9px; }
+  .taste .sample .lucide { width: 10px; height: 10px; }
+}

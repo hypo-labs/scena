@@ -21,23 +21,31 @@ export function anchors(html: string): string[] {
 const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"
 
 function projection(html: string) {
-  const content = template(html).content
-  for (const image of Array.from(content.querySelectorAll('[src]'))) {
-    if (image.localName !== 'img' || !/^data:image\/(?:png|gif|jpeg|webp|avif);base64,/i.test(image.getAttribute('src') ?? '')) {
-      image.removeAttribute('src')
-    }
-  }
-  // Keep authored layout. Remove all navigation, active media and submission
-  // mechanisms. CSP confines CSS and embedded images inside the opaque frame.
-  const cleaned = DOMPurify.sanitize(content, {
+  // Keep document language, direction, body classes and styles. The view CSP
+  // also blocks remote loads during parsing, before the opaque frame exists.
+  const root = DOMPurify.sanitize(html, {
+    WHOLE_DOCUMENT: true,
+    RETURN_DOM: true,
     USE_PROFILES: { html: true, svg: true },
-    FORBID_TAGS: ['audio', 'video', 'source', 'track', 'form', 'input', 'textarea',
-      'button', 'select', 'option', 'image', 'use', 'animate', 'set', 'foreignObject'],
+    FORBID_TAGS: ['audio', 'video', 'source', 'track', 'form', 'meta', 'link', 'base',
+      'image', 'use', 'animate', 'set', 'foreignObject'],
     FORBID_ATTR: ['href', 'xlink:href', 'srcset', 'ping', 'action', 'formaction', 'target',
       'download', 'contenteditable', 'autofocus', 'popover', 'tabindex', 'background'],
     ALLOW_DATA_ATTR: false,
   })
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>body{overflow-wrap:anywhere}img{max-width:100%}</style>${cleaned}`
+  if (!root) return '<!doctype html><p>Open Scena to preview this document.</p>'
+  for (const image of Array.from(root.querySelectorAll('[src]'))) {
+    if (image.localName !== 'img' || !/^data:image\/(?:png|gif|jpeg|webp|avif);base64,/i.test(image.getAttribute('src') ?? '')) {
+      image.removeAttribute('src')
+    }
+  }
+  for (const control of Array.from(root.querySelectorAll('button, input, select, textarea'))) {
+    control.setAttribute('disabled', '')
+  }
+  const head = root.querySelector('head')
+  if (!head) return '<!doctype html><p>Open Scena to preview this document.</p>'
+  head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>body{overflow-wrap:anywhere}img{max-width:100%}</style>`)
+  return '<!doctype html>' + root.outerHTML
 }
 
 export function Preview({ html }: { html: string }) {
