@@ -71,7 +71,7 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
     width: min(90%, 940px);
     margin: 44px auto;
     position: relative;
-    border-radius: 16px;
+    border-radius: var(--radius-surface);
     background: #180e09;
     box-shadow: 0 0 0 1px #ffdec73d, 0 18px 60px #12050088;
   }
@@ -101,7 +101,7 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
     font-size: clamp(20px, 3vw, 32px);
     width: 2.75em;
     aspect-ratio: 1;
-    border-radius: 50%;
+    border-radius: var(--radius-control);
     background: var(--action);
     color: var(--on-action);
     box-shadow: 0 0 0 1px #ffffffba, 0 0 0 8px #ffefdb55, 0 8px 24px #39150055;
@@ -173,7 +173,7 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
     margin: 12px 0 0;
   }
   @media (max-width: 780px) {
-    .screen { width: 100%; margin: 32px auto; border-radius: 10px; }
+    .screen { width: 100%; margin: 32px auto; border-radius: var(--radius-surface); }
     .guest { display: none; }
     .features { grid-template-columns: 1fr; gap: 24px; margin: 32px auto; max-width: 510px; }
     .features p { margin-top: 6px; }
