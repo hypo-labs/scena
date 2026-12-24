@@ -46,7 +46,7 @@ function labelPlacement(visible: Bounds, viewport: Bounds, scale: number, x: num
 const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable' | 'deferred', revision?: string, displayedRevision?: string }
 
-export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, capture, active, selected, boardId, boardRole, scale, session, clipped, frame, neighbors, reads,
+export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, capture, viewOnly, active, selected, boardId, boardRole, scale, session, clipped, frame, neighbors, reads,
   commentRequest, reviewPanel, showTinyActions, onActivate, onFocus, onExitFocus, onFallbackFocus, onComment, onPhase, onSnapshot,
   onSendReview, agentRequest, reviewRequestStatus, onDelete, children }: {
   actionSlot: HTMLDivElement | null
@@ -56,6 +56,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   focusMode: boolean
   reads: BoardReviewSync<Snapshot>
   capture: boolean
+  viewOnly: boolean
   active: boolean
   selected: boolean
   boardId: string
@@ -122,8 +123,8 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   useEffect(() => { reportPhase() }, [phase, status.revision])
   const title = review?.title || object.text || 'HTML preview'
   const allowed = hosted && session ? review?.capabilities?.comment === true : boardRole === 'editor' || boardRole === 'commenter'
-  const canComment = !capture && allowed && !!review && !review.transfer_read_only && authorized
-  const canManageThreads = hosted && session ? review?.capabilities?.edit === true : authorized && boardRole === 'editor'
+  const canComment = !capture && !viewOnly && allowed && !!review && !review.transfer_read_only && authorized
+  const canManageThreads = !viewOnly && (hosted && session ? review?.capabilities?.edit === true : authorized && boardRole === 'editor')
   const left = (clipped?.x ?? bounds.x) - bounds.x
   const top = (clipped?.y ?? bounds.y) - bounds.y
   const spaceAtLeft = (bounds.x - viewport.x) * scale
@@ -137,7 +138,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const labelWidth = (labelRight - labelLeft) * scale
   const tiny = labelWidth < actionSize
   const label = inView && labelWidth > 0 && (scale >= .01 || selected || active || labelWidth >= 48) ? labelPlacement(visible, viewport, scale, labelLeft, labelWidth, neighbors, frame) : undefined
-  const canDelete = !shared && !!review && !!onDelete && (!session || review.capabilities?.manage_access === true)
+  const canDelete = !viewOnly && !shared && !!review && !!onDelete && (!session || review.capabilities?.manage_access === true)
   const compact = labelWidth < 248
   const previewLabel = active ? 'Exit preview' : 'Interact with preview'
   const reviewHref = object.review && !shared ? '/reviews/' + encodeURIComponent(object.review) : undefined

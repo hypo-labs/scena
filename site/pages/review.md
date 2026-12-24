@@ -96,9 +96,9 @@ Choose **Show on artifact** in the conversation header to set the conversation a
 
 Scena can find a unique authored anchor even when a stylesheet or embedded font prevents text capture. For an unmarked element, Scena can restore the pin after a reload if its structure or visible label identifies it at the original location. A dashed pin marks an approximate location in the current preview.
 
-For selected text, Scena checks the quote at its original location. After a source edit, Scena also checks the surrounding text. If two locations match, the thread stays in the Inbox without a pin. Reviewers with permission can choose **Replace attachment** to select a new location. The thread keeps the original reference.
+For selected text, Scena checks the quote at its original location. After a source edit, Scena also checks the surrounding text. If two locations match, the thread stays in the Inbox without a pin. Reviewers with permission can choose **Replace attachment** above the messages to select a new location. The thread keeps the original reference.
 
-Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. The thread menu includes **Copy reference** for sharing the conversation with your agent. Scena preserves draft text when you leave a thread and return.
+Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. Scena preserves draft text when you leave a thread and return.
 
 Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the local owner CLI **Agent**. Authenticated reviews display the account name for agents. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
@@ -106,11 +106,11 @@ On desktop, the Inbox and comment draft open over the lower-right corner of the 
 
 ## Delete a message or thread
 
-Open the menu beside your comment or reply and choose **Delete message**.
+Choose the trash icon beside your comment or reply and confirm **Delete message**.
 Scena replaces its text with **Message deleted** and keeps the replies in place.
 The same controls are available when you open the review inside a canvas.
 
-Choose **Delete thread** in the thread menu to remove the conversation.
+Choose **Delete thread** below the messages to remove the conversation.
 The confirmation shows how many messages the action removes. On a phone, it
 opens in a compact drawer. The person who started the thread can delete it
 until someone else replies. A review manager can delete it at any time.

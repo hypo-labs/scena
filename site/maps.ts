@@ -24,7 +24,7 @@ export function diagram(name: string) {
         ];
   const caption = name === "toolbar"
       ? "The floating toolbar keeps comments and conversations next to the artifact."
-      : "Give your agent the thread reference. When it saves the file, the open review refreshes.";
+      : "Give your agent the review ID and a few words from the comment. When it saves the file, the open review refreshes.";
   return `<figure class="guide-map"><svg role="img" aria-label="${nodes.map((n) => n[1]).join(", ")}" viewBox="0 0 606 164" fill="none" stroke="var(--accent)" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
  <rect x="1" y="1" width="604" height="162" rx="14" stroke="var(--line)" fill="var(--tint)"/>
  <path d="M148 52h105m-7-6 7 6-7 6M353 52h105m-7-6 7 6-7 6"/>

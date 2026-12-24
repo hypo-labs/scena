@@ -14,7 +14,7 @@ For visual direction, see [tastes](/docs/tastes/). For authoring requirements, s
 
 ## Bring one thread into a conversation
 
-Copy the thread reference from the browser and paste it into the conversation with your request. The agent can use `scena threads show` to read the original comment, replies, and target evidence.
+Give the agent the review ID and a few words from the comment. Ask it to find the comment with `scena threads list`. The agent can use `scena threads show` to read the original comment, replies, and target evidence.
 
 When the agent edits the source file, the local preview refreshes. Ask it to verify the changed passage or control before handing the review back. See [review threads](/docs/threads/).
 

@@ -35,7 +35,7 @@ test('keeps comment and focus controls clickable on a clipped artifact card', as
   })
 })
 
-test('posts to the artifact review from a canvas card and restores the thread after reload', async ({ page, context, request }) => {
+test('posts to the artifact review from a canvas card and restores the thread after reload', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const published = await request.post(origin + '/api/publish', { data: {
       title: 'Canvas HTML',
@@ -47,7 +47,6 @@ test('posts to the artifact review from a canvas card and restores the thread af
     expect((await request.post(origin + '/api/boards/' + board.id, {
       data: { version: board.version, put: [placement] },
     })).ok()).toBeTruthy()
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(origin + '/boards/' + board.id)
 
@@ -91,9 +90,8 @@ test('posts to the artifact review from a canvas card and restores the thread af
     await expect(preview).toHaveAttribute('inert', '')
     await expect(page.locator('.canvas-app')).not.toHaveAttribute('data-focus', 'true')
     await expect(dialog.getByRole('article', { name: 'Conversation' })).toContainText('Check the rollback plan.')
-    await dialog.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Copy reference' }).click()
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(review + '/' + thread?.thread)
+    await expect(dialog.getByRole('button', { name: /Thread actions|Comment actions|Copy reference/ })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Delete comment' })).toBeVisible()
 
     let enqueued = 0
     page.on('request', operation => {
@@ -147,8 +145,7 @@ test('posts to the artifact review from a canvas card and restores the thread af
     await expect(search).toHaveValue('migration')
     await expect(row).toBeVisible()
     await row.click()
-    await dialog.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Delete thread' }).click()
+    await dialog.getByRole('button', { name: 'Delete thread' }).click()
     await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
     await expect(dialog).toHaveAttribute('data-page', 'list')
     await dialog.getByRole('button', { name: 'Close inbox' }).click()
@@ -345,7 +342,7 @@ test('keeps a canvas conversation in place when resolving and reopening', async 
     await expect(conversation.getByText('Reviewer', { exact: true })).toHaveCount(1)
     const messageBefore = await conversation.boundingBox()
     expect(messageBefore).not.toBeNull()
-    await expect(discussion.getByRole('button', { name: 'Thread actions' })).toHaveCSS('min-height', '44px')
+    await expect(discussion.getByRole('button', { name: 'Send conversation to agent' })).toHaveCSS('min-height', '44px')
     await expect(discussion.getByRole('button', { name: 'Send to agent' })).toHaveCount(0)
 
     await discussion.getByRole('button', { name: 'Resolve', exact: true }).click()

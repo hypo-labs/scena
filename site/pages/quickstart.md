@@ -35,7 +35,7 @@ If your CLI supports `scena default`, ask the agent to remember this computer, T
 
 1. In **Our first review**, choose **Select element** and click or tap the proposal.
 2. Type “Start with a launch checklist.” Choose **Post comment**.
-3. In the thread menu, choose **Copy reference**. Paste it into your agent and ask it to make the edit.
+3. Ask your agent to find the launch checklist comment in this review and make the edit.
 4. Check the updated preview. Open **Threads** and resolve the comment if the change looks right.
 
 If your agent [listens for feedback](/docs/delivery/), select **Send to agent** and choose **Post and send** instead. The comment stays queued until an agent picks it up and acknowledges it.
