@@ -55,7 +55,7 @@ import { useCanvasTransfer } from './canvas-transfer'
 import { PublishedSlidesAccess } from './slide-publication'
 import { WebEmbed, safeWebAddress } from './web-embed'
 import { portableLink } from './portable-link'
-import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
+import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, restoreHandoff, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
 import { fitWorkspace } from './canvas-fit'
@@ -283,8 +283,10 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     const saved = requestDrafts.current.get(key)
     setPicker(false)
     setAgentStatus(undefined)
-    updateRequest(key, saved ?? newRequestDraft(selection))
-    setRequest({ key, source, opener, automatic: automatic && !saved })
+    const draft = saved ?? newRequestDraft(selection)
+    const next = !saved && source.type === 'review-thread' ? restoreHandoff(id, session?.user.id, source, draft) : draft
+    updateRequest(key, next)
+    setRequest({ key, source, opener, automatic: automatic && !saved && !next.attempt })
   }
 
   function newRequestDraft(selection: string[], region?: Bounds, message = ''): AgentDraft {
