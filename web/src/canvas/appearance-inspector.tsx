@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, FlipHorizontal2, FlipVertical2, Lock, LockOpen, MoveHorizontal, MoveVertical, RotateCcw, Pipette, Star } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import { convertShape, isGeometric } from './shape-actions'
 import type { GeometricKind } from './shape-actions'
 import { worldBounds } from './geometry'

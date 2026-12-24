@@ -1,11 +1,10 @@
-import { markdownHint } from './message-markdown'
-import { useId, useRef, useState } from 'react'
+import { composerActions, ComposerField } from './composer-field'
+import { useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { validReply } from '../review/use-review'
 import type { ReviewWriter, WriteProgress } from '../review/use-review'
-import { ReviewButton } from '../ui/review-controls'
+import { Button } from '../ui/controls'
 import { isRecord } from '../preview/preview-protocol'
-import { composerActions, composerField } from './comment-composer'
 import { commentLimit, unconfirmedWrite, useDraft } from './draft-storage'
 
 type Attempt = { attempt: string, body: string, name?: string }
@@ -92,9 +91,6 @@ export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, 
 
 export function ReplyComposer({ thread, composer }:
   { thread: string, composer: ReturnType<typeof useReplyComposer> }) {
-  const fieldId = useId()
-  const limitId = fieldId + '-limit'
-  const hintId = fieldId + '-markdown'
   const draft = composer.drafts[thread] ?? emptyDraft
   const excess = Array.from(draft.body).length - commentLimit
   const pending = composer.posting.has(thread)
@@ -104,21 +100,14 @@ export function ReplyComposer({ thread, composer }:
   return <form className="shrink-0 space-y-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4"
     onSubmit={event => { event.preventDefault(); void composer.submit(thread) }}>
     <div aria-live="polite" role="status" className={error ? 'text-xs text-danger' : 'sr-only'}>{message}</div>
-    <label htmlFor={fieldId} className="block text-sm font-semibold">Reply</label>
-    <textarea id={fieldId} className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:resize-none'}
-      aria-invalid={excess > 0} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId}
-      placeholder="Add a reply…" value={draft.body} rows={2}
+    <ComposerField kind="reply" excess={excess} value={draft.body}
       onChange={event => composer.setBody(thread, event.target.value)} />
-    <small id={hintId} className="block text-xs text-muted">{markdownHint}</small>
-    {excess > 0 && <small id={limitId} className="block text-xs text-danger">
-      Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
-    </small>}
     <div className={composerActions}>
-      <ReviewButton className="px-4 text-sm"
-        type="submit" primary
+      <Button className="px-4 text-sm"
+        type="submit" variant="primary"
         disabled={pending || excess > 0 || !draft.body.trim()}>
         {pending ? 'Posting reply…' : retry ? 'Retry reply' : 'Post reply'}
-      </ReviewButton>
+      </Button>
     </div>
   </form>
 }

@@ -1,24 +1,21 @@
-import { ArrowLeft, Bell, Bot, CheckCheck, Settings2, X } from 'lucide-react'
+import { Bell, CheckCheck, Settings2 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { formatTime } from '../catalog/artifact-item'
-import { ReviewButton } from '../ui/review-controls'
+import { Button, Icon, IconButton } from '../ui/controls'
 import { groupNotifications } from './feed'
 import type { NotificationGroup, NotificationItem, NotificationSettings } from './feed'
 import type { Notifications } from './use-notifications'
 import './notifications.css'
 
-const iconProps = { size: 16, className: 'touch:size-[18px]', strokeWidth: 1.7, 'aria-hidden': true } as const
-const iconClass = 'inline-flex shrink-0 items-center justify-center px-0'
-
 export function ReviewMuteButton({ notifications, review }: { notifications: Notifications, review: string }) {
   if (!notifications.feed) return null
   const muted = notifications.feed.muted.includes(review)
   const label = muted ? 'Unmute this review' : 'Mute this review'
-  return <ReviewButton aria-label={label} title={label} aria-pressed={muted} disabled={notifications.pending}
+  return <Button aria-label={label} title={label} aria-pressed={muted} disabled={notifications.pending}
     className="shrink-0 px-2 text-xs text-muted" onClick={() => void notifications.send({ action: 'mute', review, muted: !muted })}>
     {muted ? 'Unmute' : 'Mute'}
-  </ReviewButton>
+  </Button>
 }
 
 export function NotificationCenter({ notifications, review, onThread, container }: {
@@ -96,37 +93,32 @@ export function NotificationCenter({ notifications, review, onThread, container 
   }
 
   return <>
-    <ReviewButton ref={trigger} className={iconClass + ' notification-trigger relative size-10'}
-      aria-label={`Notifications, ${count} unread`} aria-expanded={expanded} aria-haspopup="dialog"
+    <IconButton icon={Bell} ref={trigger} className="shrink-0 notification-trigger relative size-10"
+      label={`Notifications, ${count} unread`} aria-expanded={expanded} aria-haspopup="dialog"
       aria-controls={expanded ? id : undefined} title="Notifications" onClick={() => {
         dismiss()
         if (expanded) setView(undefined)
         else setView('feed')
       }}>
-      <Bell {...iconProps} />
       {count > 0 && <span aria-hidden="true" className="notification-count">{count}</span>}
-    </ReviewButton>
+    </IconButton>
     {expanded && createPortal(<aside id={id} ref={panel} data-ui data-review-occluder role="dialog" aria-labelledby={id + '-heading'}
       className="notification-center" style={container ? undefined : { ...position, maxHeight: `calc(100dvh - ${position.top + 8}px - env(safe-area-inset-bottom))` }}>
       <header className="notification-header">
-        {view === 'settings' && <ReviewButton className={iconClass} aria-label="Back to notifications" onClick={() => setView('feed')}>
-          <ArrowLeft {...iconProps} />
-        </ReviewButton>}
+        {view === 'settings' && <IconButton icon="left" className="shrink-0" label="Back to notifications" onClick={() => setView('feed')} />}
         <h2 className="inbox-heading m-0 flex-1 outline-none" ref={heading} tabIndex={-1} id={id + '-heading'}>{view === 'settings' ? 'Notification settings' : 'Notifications'}</h2>
-        {view === 'feed' && <ReviewButton className={iconClass} aria-label="Notification settings" title="Notification settings" onClick={() => setView('settings')}>
-          <Settings2 {...iconProps} />
-        </ReviewButton>}
-        <ReviewButton className={iconClass} aria-label="Close notifications" onClick={close}><X {...iconProps} /></ReviewButton>
+        {view === 'feed' && <IconButton icon={Settings2} className="shrink-0" label="Notification settings" title="Notification settings" onClick={() => setView('settings')} />}
+        <IconButton icon="close" className="shrink-0" label="Close notifications" onClick={close} />
       </header>
       {error && <p role="alert" className="mx-5 my-1 text-sm">{error}</p>}
       {view === 'settings' ? <Preferences notifications={notifications} review={review} /> : <>
         <div className="flex items-center gap-3 border-0 border-b border-solid border-border px-5" role="group" aria-label="Notification filter">
-          <ReviewButton className="inbox-filter px-1" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</ReviewButton>
-          <ReviewButton className="inbox-filter px-1" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread{count ? ` (${count})` : ''}</ReviewButton>
-          <ReviewButton className="ml-auto text-sm text-muted" disabled={!count || pending}
+          <Button className="inbox-filter px-1" aria-pressed={!unreadOnly} onClick={() => setUnreadOnly(false)}>All</Button>
+          <Button className="inbox-filter px-1" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(true)}>Unread{count ? ` (${count})` : ''}</Button>
+          <Button className="ml-auto text-sm text-muted" disabled={!count || pending}
             onClick={() => void send({ action: 'read', ids: feed.items.filter(item => !item.read).map(item => item.id), read: true })}>
             Mark all as read
-          </ReviewButton>
+          </Button>
         </div>
         <div className="notification-feed" aria-label="Notification history">
           {visible.length ? visible.map((group, index) => {
@@ -138,7 +130,7 @@ export function NotificationCenter({ notifications, review, onThread, container 
                 onMark={() => void send({ action: 'read', ids: group.ids, read: group.unread })} />
             </div>
           }) : <div className="notification-empty">
-            <CheckCheck {...iconProps} />
+            <Icon name={CheckCheck} />
             <h3>All caught up</h3>
             <p>{unreadOnly ? 'You have no unread notifications.' : 'New comments and replies will appear here.'}</p>
           </div>}
@@ -155,8 +147,8 @@ export function NotificationCenter({ notifications, review, onThread, container 
       }}>
       {banners.map(group => <div className="notification-banner" key={group.latest.id} role="status">
         <NotificationRow group={group} pending={pending} onOpen={() => void visit(group)} />
-        <ReviewButton className={iconClass + ' notification-dismiss'} aria-label="Dismiss notification"
-          onClick={() => dismiss(group.ids)}><X {...iconProps} /></ReviewButton>
+        <IconButton icon="close" className="shrink-0 notification-dismiss" label="Dismiss notification"
+          onClick={() => dismiss(group.ids)} />
       </div>)}
     </div>, container?.() ?? document.body)}
   </>
@@ -179,7 +171,7 @@ function NotificationRow({ group, pending, onOpen, onMark }: {
   const initials = latest.actor.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()
   return <div className="notification-row" data-unread={unread}>
     <span className="notification-avatar" data-agent={latest.agent} aria-hidden="true">
-      {latest.agent ? <Bot {...iconProps} /> : initials || '?'}
+      {latest.agent ? <Icon name="agent" /> : initials || '?'}
     </span>
     <button type="button" className="notification-item" disabled={pending} onClick={onOpen}>
       <span className="notification-by">
@@ -189,10 +181,10 @@ function NotificationRow({ group, pending, onOpen, onMark }: {
       <span className="notification-excerpt">{grouped ? latest.actor + ': ' : ''}{latest.body}</span>
       <span className="notification-place">{latest.title}{latest.target ? ' · ' + latest.target : ''}</span>
     </button>
-    {onMark && <ReviewButton className="notification-mark inline-flex items-center justify-center" disabled={pending}
+    {onMark && <Button className="notification-mark inline-flex items-center justify-center" disabled={pending}
       aria-label={unread ? 'Mark as read' : 'Mark as unread'} title={unread ? 'Mark as read' : 'Mark as unread'} onClick={onMark}>
       <span className="notification-dot" aria-hidden="true" />
-    </ReviewButton>}
+    </Button>}
   </div>
 }
 

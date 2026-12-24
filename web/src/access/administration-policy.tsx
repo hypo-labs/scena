@@ -1,6 +1,6 @@
 import { ArrowRight } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { ReviewButton } from '../ui/review-controls'
+import { Button, TextField } from '../ui/controls'
 import type { AdmissionOverview, AdmissionPolicy } from './hosted-api'
 import { Actions, DrawerTitle, Note, Pair, plural, validDomain, type Controls } from './administration-controls'
 import { Profile } from './administration-directory'
@@ -58,7 +58,7 @@ export function PolicyForm({ data, draft, update, review, busy }: {
         </label>
         {mode === 'domain' && draft.mode === mode && <div className="admin-domain">
           <label className="admin-label">Workspace domain
-            <input ref={input} className="admin-field" placeholder="example.org" autoComplete="off" autoCapitalize="off"
+            <TextField ref={input} placeholder="example.org" autoComplete="off" autoCapitalize="off"
               disabled={noGoogle} spellCheck={false} value={draft.domain ?? ''} aria-invalid={invalid}
               aria-describedby={invalid ? 'admin-invalid' : undefined}
               onChange={event => { setInvalid(false); update({ mode, domain: event.target.value }) }} />
@@ -71,8 +71,8 @@ export function PolicyForm({ data, draft, update, review, busy }: {
     {count > 0 ? <Note warning><strong>{consequence(count)}.</strong> Review the affected accounts before saving.</Note>
       : changed && draft.mode === 'open' && <Note warning>New accounts will no longer need an invitation.</Note>}
     <div className="admin-policy-actions">
-      {changed && <ReviewButton type="button" onClick={() => { setInvalid(false); update() }}>Discard</ReviewButton>}
-      <ReviewButton primary type="submit" disabled={!changed || busy}>Review changes <ArrowRight size={18} aria-hidden /></ReviewButton>
+      {changed && <Button size="form" type="button" onClick={() => { setInvalid(false); update() }}>Discard</Button>}
+      <Button size="form" variant="primary" type="submit" disabled={!changed || busy}>Review changes <ArrowRight size={18} aria-hidden /></Button>
     </div>
   </form>
 }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
-import { ReviewButton } from './review-controls'
+import { Button } from './controls'
 import { useReviewTheme } from './review-theme'
 
 type Surface = 'review' | 'canvas'
@@ -203,14 +203,14 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
       <div className="flex items-center gap-2">
         <img alt="" width={20} height={17} src={theme === 'dark' ? darkSymbol : lightSymbol} />
         <strong className="flex-1">{title}</strong>
-        {step.movable && <ReviewButton onClick={() => setMoved(value => !value)}>Move tip</ReviewButton>}
+        {step.movable && <Button onClick={() => setMoved(value => !value)}>Move tip</Button>}
         {invite ? <>
-          <ReviewButton onClick={exit}>Skip tour</ReviewButton>
-          <ReviewButton primary onClick={() => {
+          <Button onClick={exit}>Skip tour</Button>
+          <Button variant="primary" onClick={() => {
             tour.start()
             anchor.current?.focus({ preventScroll: true })
-          }}>Start tour</ReviewButton>
-        </> : <ReviewButton onClick={exit}>Exit tour</ReviewButton>}
+          }}>Start tour</Button>
+        </> : <Button onClick={exit}>Exit tour</Button>}
       </div>
       {!invite && <div className="pb-1" aria-live="polite" aria-atomic="true">
         <span className="sr-only">Step {step.index} of {total}.</span>
@@ -221,7 +221,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
             className={'h-1 flex-1 rounded-control ' + (index < step.index ? 'bg-action' : 'bg-active')} />)}
         </div>
         {(step.next || step.finish) && <div className="mt-2 flex justify-end">
-          <ReviewButton primary onClick={step.next?.run ?? exit}>{step.next?.label ?? 'Finish tour'}</ReviewButton>
+          <Button variant="primary" onClick={step.next?.run ?? exit}>{step.next?.label ?? 'Finish tour'}</Button>
         </div>}
       </div>}
     </div>

@@ -2,7 +2,7 @@ import { requestId } from '../request-id'
 import { Opening } from '../ui/opening'
 import { labelOrganizations, managesOrganization, type LabeledOrganization } from '../access/organizations'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDownWideNarrow, Building2, ChevronDown, FileText, Filter, LayoutGrid, MessageCircle, Monitor, PanelsTopLeft, Plus, Rows3, Search, Server, UsersRound } from 'lucide-react'
+import { ArrowDownWideNarrow, Building2, ChevronDown, Filter, MessageCircle, Monitor, PanelsTopLeft, Plus, Rows3, Search, Server, UsersRound } from 'lucide-react'
 import type { HostedAccount } from '../access/hosted-app'
 import { isRecord } from '../preview/preview-protocol'
 import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
@@ -10,7 +10,7 @@ import { HostedError, hostedWrite, loadOrganizations } from '../access/hosted-ap
 import { homeHeaders, resourceHeaders } from '../local-access'
 import { ArtifactItem, formatTime } from './artifact-item'
 import { CatalogMenu, catalogKey } from './catalog-menu'
-import { PanelSearch, ReviewButton } from '../ui/review-controls'
+import { Button, Icon, IconButton, PanelSearch } from '../ui/controls'
 import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
 import { useNotifications } from '../notifications/use-notifications'
 import { NotificationCenter } from '../notifications/notification-center'
@@ -299,35 +299,35 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           <PanelSearch form className="catalog-search" label="Search by title" placeholder="Search by title"
             value={query} onChange={setQuery} />
           <div className="catalog-hero-actions">
-            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" disabled={!canCreate || blocked} onClick={() => setImporting({ name: local ? undefined : destinationName, id: destination?.id })}>
-              <FileText size={18} strokeWidth={1.65} aria-hidden />Import HTML
-            </ReviewButton>
-            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" primary
+            <Button variant="surface" size="form" className="catalog-btn max-[360px]:px-2" disabled={!canCreate || blocked} onClick={() => setImporting({ name: local ? undefined : destinationName, id: destination?.id })}>
+              <Icon name="file" />Import HTML
+            </Button>
+            <Button variant="primary" size="form" className="catalog-btn max-[360px]:px-2"
               disabled={!canCreate || blocked || creation?.status === 'unconfirmed'}
               onClick={event => { if (event.detail < 2) void createBoard() }}>
-              <Plus size={18} strokeWidth={1.65} aria-hidden />New canvas
-            </ReviewButton>
+              <Icon name={Plus} />New canvas
+            </Button>
           </div>
         </header>
         <div className="catalog-nav">
           <div role="group" aria-label="Catalog view" className="catalog-tabs">
-            <ReviewButton className="catalog-tab min-h-12" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>
+            <Button className="catalog-tab min-h-12" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>
               {account ? 'All artifacts' : 'Artifacts'} <small>{loading ? '–' : artifacts.filter(matchesOrganization).length}</small>
-            </ReviewButton>
-            {account && <ReviewButton className="catalog-tab min-h-12" aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>
+            </Button>
+            {account && <Button className="catalog-tab min-h-12" aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>
               My artifacts <small>{loading ? '–' : mine.filter(matchesOrganization).length}</small>
-            </ReviewButton>}
-            <ReviewButton className="catalog-tab min-h-12" aria-pressed={conversations} onClick={() => setTab('reviews')}>
+            </Button>}
+            <Button className="catalog-tab min-h-12" aria-pressed={conversations} onClick={() => setTab('reviews')}>
               Reviews <small>{loading ? '–' : discussions.filter(matchesOrganization).length}</small>
-            </ReviewButton>
+            </Button>
           </div>
         </div>
         <div className="catalog-tools">
           <div className="catalog-tool-group catalog-filter-group">
             {account && <label className="catalog-picker catalog-organization-filter" data-active={!!organizationFilter} title={filterLabel}>
-              <Building2 aria-hidden size={18} strokeWidth={1.6} />
+              <Icon name={Building2} />
               <span>{filterLabel}</span>
-              <ChevronDown aria-hidden size={15} />
+              <Icon name="down" />
               <select aria-label="Filter by organization" value={organizationFilter} onChange={event => setOrganizationFilter(event.target.value)}>
                 <option value="">All organizations ({tabResources.length})</option>
                 {organizationOptions.map(([id, name]) => <option key={id} value={id}>{organizationLabel(id, name)} ({organizationCounts.get(id) ?? 0})</option>)}
@@ -338,7 +338,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             {conversations ? <label className="catalog-check">
               <input type="checkbox" checked={openOnly} onChange={event => setOpenOnly(event.target.checked)} />Open only
             </label> : <label className="catalog-picker" data-active={kind !== 'All types'}>
-              <Filter aria-hidden size={18} strokeWidth={1.6} />{kind}<ChevronDown aria-hidden size={15} />
+              <Icon name={Filter} />{kind}<Icon name="down" />
               <select aria-label="Artifact type" value={kind} onChange={event => setKind(event.target.value)}>
                 <option>All types</option><option>Canvas</option><option>HTML artifact</option>
               </select>
@@ -346,18 +346,14 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </div>
           <div className="catalog-tool-group">
             <label className="catalog-picker" data-active={sort !== 'Recent'}>
-              <ArrowDownWideNarrow size={18} strokeWidth={1.6} aria-hidden />{sort}<ChevronDown aria-hidden size={15} />
+              <Icon name={ArrowDownWideNarrow} />{sort}<Icon name="down" />
               <select aria-label="Sort by" value={sort} onChange={event => setSort(event.target.value)}>
                 <option>Recent</option><option>Oldest</option><option>Title</option>
               </select>
             </label>
             {!conversations && <div role="group" aria-label="Layout" className="catalog-layout">
-              <ReviewButton className="catalog-toggle" aria-pressed={!compact} aria-label="Gallery view" title="Gallery view" onClick={() => setCompact(false)}>
-                <LayoutGrid size={18} strokeWidth={1.6} />
-              </ReviewButton>
-              <ReviewButton className="catalog-toggle" aria-pressed={compact} aria-label="List view" title="List view" onClick={() => setCompact(true)}>
-                <Rows3 size={18} strokeWidth={1.6} />
-              </ReviewButton>
+              <IconButton icon="gallery" className="catalog-toggle" aria-pressed={!compact} label="Gallery view" title="Gallery view" onClick={() => setCompact(false)} />
+              <IconButton icon={Rows3} className="catalog-toggle" aria-pressed={compact} label="List view" title="List view" onClick={() => setCompact(true)} />
             </div>}
           </div>
         </div>
@@ -369,8 +365,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         {creation?.status === 'unconfirmed' && <div className="catalog-failure">
           <p role="alert" className="[overflow-wrap:anywhere]">Canvas creation unconfirmed in {creation.destination}. Retry to open the canvas without creating a duplicate.</p>
           <div className="flex flex-wrap gap-2">
-            <ReviewButton onClick={() => setCreation(undefined)}>Dismiss</ReviewButton>
-            <ReviewButton primary disabled={!canCreate || blocked} onClick={() => void createBoard()}>Retry canvas</ReviewButton>
+            <Button onClick={() => setCreation(undefined)}>Dismiss</Button>
+            <Button variant="primary" disabled={!canCreate || blocked} onClick={() => void createBoard()}>Retry canvas</Button>
           </div>
         </div>}
         {(failed || reviewList.status === 'denied' || boardList.status === 'denied') &&
@@ -382,10 +378,10 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
               {boardList.status === 'failed' && <p>Could not load canvases.</p>}
               {stale && <p className="text-muted">Some results may be out of date.</p>}
             </div>
-            {failed && <ReviewButton disabled={retrying} onClick={() => {
+            {failed && <Button disabled={retrying} onClick={() => {
               setRetrying(true)
               void load().finally(() => setRetrying(false))
-            }}>{retrying ? 'Retrying…' : 'Try again'}</ReviewButton>}
+            }}>{retrying ? 'Retrying…' : 'Try again'}</Button>}
           </div>}
         {loading && <>
           <p role="status" className="text-muted">{conversations ? 'Loading reviews…' : 'Loading artifacts…'}</p>
@@ -405,7 +401,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             <Search aria-hidden size={24} strokeWidth={1.5} />
             <h2>No matching {conversations ? 'reviews' : 'artifacts'}.</h2>
             <p>Try another title or clear the filters.</p>
-            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" onClick={() => { setQuery(''); setOpenOnly(false); setKind('All types'); setOrganizationFilter('') }}>Clear filters</ReviewButton>
+            <Button variant="surface" size="form" className="catalog-btn max-[360px]:px-2" onClick={() => { setQuery(''); setOpenOnly(false); setKind('All types'); setOrganizationFilter('') }}>Clear filters</Button>
           </> : conversations ? <>
             <MessageCircle aria-hidden size={24} strokeWidth={1.5} />
             <h2>No reviews yet</h2>

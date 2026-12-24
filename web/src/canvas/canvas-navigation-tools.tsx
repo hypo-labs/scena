@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
-import { ChevronDown, ChevronUp, Maximize, X } from 'lucide-react'
 import { setCanvasLanguage, useCanvasLanguage } from './canvas-language'
 import type { CanvasLanguage } from './canvas-language'
-import { buttonClass, PanelSearch } from '../ui/review-controls'
+import { Button, IconButton, PanelSearch } from '../ui/controls'
 import { clippedBounds, zoomAt } from './geometry'
 import type { Bounds, Camera, CanvasObject, Point } from './model'
 
@@ -77,8 +76,8 @@ export function ViewPanel({ label, close, children }: { label: string, close: ()
   return <section ref={panel} className="canvas-panel canvas-view-panel" dir={dir} aria-label={t(label)} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() }
   }}>
-    <header><h2 className="inbox-heading">{t(label)}</h2><button type="button" className={buttonClass} aria-label={'Close ' + label.toLowerCase()}
-      onClick={close}><X aria-hidden="true" /></button></header>
+    <header><h2 className="inbox-heading">{t(label)}</h2><IconButton icon="close" label={'Close ' + label.toLowerCase()}
+      onClick={close} /></header>
     <div className="canvas-view-content">{children}</div>
   </section>
 }
@@ -110,7 +109,7 @@ export function ViewSettings({ settings, update, count, dimensions, background, 
         <input type="color" aria-label={t("Canvas background")} value={background || '#faf9f6'} disabled={!setBackground}
           onChange={event => setBackground?.(event.target.value)} />
       </label>
-      <button type="button" className={buttonClass} disabled={!setBackground || !background} onClick={() => setBackground?.('')}>{t("Use theme background")}</button>
+      <Button disabled={!setBackground || !background} onClick={() => setBackground?.('')}>{t("Use theme background")}</Button>
       <label className="canvas-view-field"><span>{t("Marquee selection")}</span>
         <select value={settings.selection} aria-label={t("Marquee selection")} onChange={event => update({ selection: event.target.value as ViewPreferences['selection'] })}>
           <option value="overlap">{t("Overlap")}</option><option value="contain">{t("Contain")}</option>
@@ -171,10 +170,10 @@ export function ObjectSearch({ objects, selection, reveal, initialSearch }: {
     }}><PanelSearch label="Search canvas" value={query} onChange={value => { setQuery(value); setIndex(0) }} autoFocus={initialSearch} /></div>
     <div className="canvas-search-results">
       <span aria-live="polite">{matches.length ? query ? `${current + 1} of ${matches.length} matches` : `${matches.length} objects` : 'No matches'}</span>
-      <button type="button" className={buttonClass} aria-label="Previous match" disabled={!matches.length}
-        onClick={() => navigate(-1)}><ChevronUp /></button>
-      <button type="button" className={buttonClass} aria-label="Next match" disabled={!matches.length}
-        onClick={() => navigate(1)}><ChevronDown /></button>
+      <IconButton icon="up" label="Previous match" disabled={!matches.length}
+        onClick={() => navigate(-1)} />
+      <IconButton icon="down" label="Next match" disabled={!matches.length}
+        onClick={() => navigate(1)} />
     </div>
     <div ref={list} className="canvas-object-list" role="group" aria-label="Canvas objects"
       onKeyDown={event => {
@@ -187,12 +186,12 @@ export function ObjectSearch({ objects, selection, reveal, initialSearch }: {
           rows[next]?.focus()
         }
       }}>
-      {matches.map((object, i) => <button key={object.id} className="review-button canvas-object-row"
+      {matches.map((object, i) => <Button key={object.id} className="canvas-object-row"
         type="button" data-current={i === current || undefined} aria-pressed={selection.includes(object.id)}
         onClick={() => { setIndex(i); reveal(object.id) }}>
         <span>{objectLabel(object) || kindLabel(object)}</span>
         <small>{kindLabel(object)}{'locked' in object && object.locked ? ' · Locked' : ''}</small>
-      </button>)}
+      </Button>)}
     </div>
   </>
 }
@@ -268,8 +267,8 @@ export function Minimap({ objects, camera, size, onCamera, fit, close }: {
     onCamera({ ...camera, x: camera.x + x, y: camera.y + y })
   }
   return <section className="canvas-panel canvas-minimap" aria-label="Minimap">
-    <header><h2 className="inbox-heading">Minimap</h2><button type="button" className={buttonClass} aria-label="Fit canvas from minimap" onClick={fit}><Maximize /></button>
-      <button type="button" className={buttonClass} aria-label="Close minimap" onClick={close}><X /></button></header>
+    <header><h2 className="inbox-heading">Minimap</h2><IconButton icon="maximize" label="Fit canvas from minimap" onClick={fit} />
+      <IconButton icon="close" label="Close minimap" onClick={close} /></header>
     <svg ref={svg} role="application" aria-label="Minimap viewport" tabIndex={0} viewBox={`${map.x} ${map.y} ${map.w} ${map.h}`}
       onPointerDown={event => {
         if (event.button !== 0) return

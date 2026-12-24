@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import { requestId } from '../request-id'
 import type { Board, Presence, SlideCommand } from './model'
 import { slideTitle } from './slide-model'

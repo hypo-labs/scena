@@ -16,7 +16,7 @@ import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
 import { ThreadPanel } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
-import { Icon, ReviewButton, ReviewSelect } from '../ui/review-controls'
+import { Icon, Button, Select } from '../ui/controls'
 import { usePageTitle } from '../use-page-title'
 import { ReviewTour, useReviewTour } from './review-tour'
 import { ReviewToolbar, statusText } from './review-toolbar'
@@ -307,15 +307,15 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }, [selectionFocused])
   const activateSelection = selection ? () => preview.captureSelection(selection.id) : undefined
   const replacingSelection = view.page === 'pick-replacement'
-  const selectionButton = selection && <ReviewButton
+  const selectionButton = selection && <Button
     aria-label={replacingSelection ? 'Use selected text' : 'Comment on selected text'}
-    aria-keyshortcuts="Control+Alt+M Meta+Alt+M" primary
+    aria-keyshortcuts="Control+Alt+M Meta+Alt+M" variant="primary"
     className={'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-2 ' + (selectionBox ? 'shadow-lift' : '')}
     onFocus={() => setFocusedSelection({ id: selection.id, session: preview.sessionId, box: selectionBox })}
     onBlur={() => setFocusedSelection(undefined)}
     onMouseDown={event => event.preventDefault()} onClick={activateSelection}>
     <Icon name="comment" />{replacingSelection ? 'Use selection' : 'Comment'}
-  </ReviewButton>
+  </Button>
   const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
   const canUndo = canManageThreads && undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
@@ -851,7 +851,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       (phone && drawer ? 'shrink-0 border-x-0 ' + (view.page === 'conversation' ? 'border-b-0' : 'border-t-0') :
         'absolute top-2 left-1/2 z-[6] w-max max-w-[calc(100%-16px)] -translate-x-1/2 rounded-surface shadow-lift')}>
     <span role="status" className="py-2 [overflow-wrap:anywhere]">{account?.signOutError ? 'Could not sign out. Try again.' : notice || (undo?.current === 'resolved' ? 'Thread resolved.' : 'Thread reopened.')}</span>
-    {canUndo && <ReviewButton disabled={pending} onClick={() => void lifecycle(undoThread, undo.previous, undo.version)}>Undo</ReviewButton>}
+    {canUndo && <Button disabled={pending} onClick={() => void lifecycle(undoThread, undo.previous, undo.version)}>Undo</Button>}
   </div>
 
   function panel(node: ReactNode) {
@@ -882,13 +882,13 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
           {preview.mode === 'element' ? 'Select an element' : 'Select new text'}
         </span>}
-        <ReviewButton ref={returnButton} onClick={() => {
+        <Button ref={returnButton} onClick={() => {
           if (view.page === 'reveal' || view.page === 'pick-replacement') {
             if (view.page === 'reveal') embedded?.onReveal(phone)
             preview.changeMode('browse', false)
             setView({ page: 'conversation', thread: view.thread })
           } else if (view.page === 'pick-draft') finishInspect()
-        }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</ReviewButton>
+        }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</Button>
       </div>)
   const toolbar = showToolbar && <div key="review-tools" className="review-dock" data-expanded={controlsOpen} data-connections={!!connect || undefined}>
     {!embedded && returnAction}
@@ -947,13 +947,13 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         style={transferOpen && phone ? { gridArea: '2 / 1' } : undefined}>
         {!embedded && (transferOpen || hosted || currentReview?.transfer_read_only || historical) &&
           (currentReview?.history?.length ?? 0) > 1 && <div data-ui className="flex shrink-0 flex-wrap items-center gap-2 border-0 border-b border-solid border-border bg-panel px-3 py-2 text-xs text-muted">
-          <ReviewSelect aria-label="Preview revision"
+          <Select aria-label="Preview revision"
             value={historical?.revision ?? currentReview?.revision} onChange={event => {
               closeDrawer()
               setHistoryRevision(event.target.value === defaultRevision ? undefined : event.target.value)
             }}>
             {currentReview?.history?.map((entry, index) => <option key={entry.revision} value={entry.revision}>Revision {index + 1}{entry.revision === currentReview.latest_published_revision ? ' · Published copy' : entry.revision === currentReview.revision ? currentReview.transfer_read_only ? ' · Transferred' : ' · Current' : ''}</option>)}
-          </ReviewSelect>
+          </Select>
           <span>{publishedCopy ? 'Published from this computer' : historical ? 'Original snapshot' : currentReview?.transfer_read_only ? 'Transferred snapshot' : 'Current revision'}</span>
         </div>}
         <div ref={previewRegion} className="relative min-h-0 flex-1">
@@ -973,10 +973,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           (notifications.feed ? 'right-[calc(env(safe-area-inset-right)+70px)] max-w-[calc(100%-90px-env(safe-area-inset-right))]' : 'right-[calc(env(safe-area-inset-right)+20px)] max-w-[calc(100%-40px-env(safe-area-inset-right))]')}>
         <span role="status" className="py-2">{status}</span>
         {accessNotice && <span className="py-2">{accessNotice}</span>}
-        {recoverPreview && <ReviewButton className="text-sm" onClick={() => {
+        {recoverPreview && <Button className="text-sm" onClick={() => {
           preview.reload()
           focusToolbar(true)
-        }}>{preview.closed ? 'Open preview' : 'Retry preview'}</ReviewButton>}
+        }}>{preview.closed ? 'Open preview' : 'Retry preview'}</Button>}
       </div>}
       {!embedded && notifications.feed && !drawer && <div data-ui data-review-occluder
         className="absolute top-[calc(env(safe-area-inset-top)+20px)] right-[calc(env(safe-area-inset-right)+20px)] z-[7] rounded-surface border border-solid border-border bg-panel shadow-lift" style={inspecting ? { visibility: "hidden" } : undefined}>

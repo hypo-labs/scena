@@ -1,6 +1,6 @@
 import { ChevronRight, PanelsTopLeft } from 'lucide-react'
 import { ResourceMenu, type DeleteResource } from '../ui/delete-resource'
-import { buttonClass } from '../ui/review-controls'
+import { Button, buttonClass } from '../ui/controls'
 import { CanvasCover, useCanvasCover } from './canvas-cover'
 import { ResizeHandle } from './marks'
 import type { Bounds, CanvasObject } from './model'
@@ -34,11 +34,11 @@ export function CanvasCard({ object, bounds, clipPath, scale, selected, canEdit,
           resource={{ kind: 'canvas', id: object.board, title: cover.title }} onDelete={onDelete}
           triggerClass={buttonClass + ' absolute top-0 grid h-11 min-w-11 origin-top-right place-items-center bg-panel px-0'}
           style={{ right: (label ? 84 : 44) * controlScale, transform: `scale(${controlScale})` }} />}
-        <button data-ui type="button" onClick={onOpen} aria-label="Open canvas" title="Open canvas"
-          className="review-button absolute right-0 top-0 flex h-11 min-w-11 origin-top-right items-center justify-center gap-1 rounded-control bg-panel px-2 text-sm font-semibold text-action"
+        <Button data-ui onClick={onOpen} aria-label="Open canvas" title="Open canvas"
+          className="absolute right-0 top-0 flex h-11 min-w-11 origin-top-right items-center justify-center gap-1 bg-panel px-2 font-semibold text-action"
           style={{ transform: `scale(${controlScale})` }}>
           {label && 'Open'}<ChevronRight aria-hidden="true" size={18} />
-        </button>
+        </Button>
       </>}
     {selected && canEdit && !object.locked && <ResizeHandle />}
   </article>

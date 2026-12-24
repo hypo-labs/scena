@@ -3,7 +3,7 @@ import { FileCheck2, Upload } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { HostedError } from '../access/hosted-api'
 import { requestId } from '../request-id'
-import { ReviewButton } from '../ui/review-controls'
+import { Button, TextField } from '../ui/controls'
 import type { DeleteResource } from '../ui/delete-resource'
 
 function CatalogDialog({ title, pending, onCancel, children }: {
@@ -38,13 +38,13 @@ export function RenameDialog({ resource, onRename, onCancel }: {
       finally { setPending(false) }
     }}>
       <label className="block text-sm text-muted">Title
-        <input autoFocus onFocus={event => event.target.select()} className="review-field mt-1 block w-full rounded-control p-2 text-base"
+        <TextField autoFocus onFocus={event => event.target.select()} className="mt-1"
           value={title} required maxLength={100} disabled={pending} onChange={event => setTitle(event.target.value)} />
       </label>
       {error && <p role="alert" className="text-sm">{error}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <ReviewButton className="min-h-11 px-4" type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
-        <ReviewButton className="min-h-11 px-4" type="submit" primary disabled={!title.trim() || pending}>{pending ? 'Saving…' : 'Save'}</ReviewButton>
+        <Button size="form" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button size="form" type="submit" variant="primary" disabled={!title.trim() || pending}>{pending ? 'Saving…' : 'Save'}</Button>
       </div>
     </form>
   </CatalogDialog>
@@ -146,8 +146,8 @@ export function ImportDialog({ destination, organizationId, onImport, onCancel }
       <span className="sr-only" role="status">{pending ? 'Importing…' : file && 'Selected ' + file.name}</span>
       {error && <p role="alert" className="text-sm">{error}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <ReviewButton className="min-h-11 px-4" type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
-        <ReviewButton className="min-h-11 px-4" type="submit" primary disabled={!file || pending}>{pending ? 'Importing…' : retry ? 'Retry import' : 'Import'}</ReviewButton>
+        <Button size="form" type="button" disabled={pending} onClick={onCancel}>Cancel</Button>
+        <Button size="form" type="submit" variant="primary" disabled={!file || pending}>{pending ? 'Importing…' : retry ? 'Retry import' : 'Import'}</Button>
       </div>
     </form>
   </CatalogDialog>

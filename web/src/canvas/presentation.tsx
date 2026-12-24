@@ -9,8 +9,8 @@ import { useGuestPreview } from '../review/guest-access'
 import type { BoardReviewSync } from '../review/board-review-sync'
 import { useReview } from '../review/use-review'
 import type { Snapshot } from '../review/use-review'
-import { buttonClass, Icon } from '../ui/review-controls'
-import { menuItem, menuPopup } from '../ui/menu'
+import { buttonClass, Icon } from '../ui/controls'
+import { menuItem, MenuItem, MenuPopup } from '../ui/menu'
 import { worldBounds } from './geometry'
 import type { Board, CanvasObject } from './model'
 import { boardReviewHeaders, shared } from './share'
@@ -106,7 +106,7 @@ function PresentationPopup({ container, children, finalFocus }: {
 }) {
   return <Menu.Portal container={container}>
     <Menu.Positioner side="top" sideOffset={8} align="center" className="presentation-menu-positioner">
-      <Menu.Popup className={menuPopup + ' presentation-menu'} finalFocus={finalFocus}>{children}</Menu.Popup>
+      <MenuPopup className="presentation-menu" finalFocus={finalFocus}>{children}</MenuPopup>
     </Menu.Positioner>
   </Menu.Portal>
 }
@@ -344,9 +344,9 @@ export function Presentation({ board, initial, reads, snapshots, session, onExit
           </Menu.Trigger>
           <PresentationPopup container={dialog} finalFocus={() => nextButton.current?.disabled ? screensButton.current : nextButton.current ?? screensButton.current}>
             <div className="presentation-menu-label">Choose next screen</div>
-            {nextScreens.map(screen => <Menu.Item key={screen.id} className={menuItem + ' presentation-menu-screen'}
+            {nextScreens.map(screen => <MenuItem key={screen.id} className="presentation-menu-screen"
               onClick={() => visit(screen.id, current)}><span><strong>{title(screen)}</strong>
-                {placement(screen) && <small>{placement(screen)}</small>}</span></Menu.Item>)}
+                {placement(screen) && <small>{placement(screen)}</small>}</span></MenuItem>)}
           </PresentationPopup>
         </Menu.Root> : <button ref={nextButton} type="button" className={buttonClass} disabled={end} onClick={next}
           aria-label="Next" title="Next (Right arrow or Page Down)"><ChevronRight aria-hidden="true" /></button>}
@@ -358,15 +358,15 @@ export function Presentation({ board, initial, reads, snapshots, session, onExit
             <Ellipsis aria-hidden="true" />
           </Menu.Trigger>
           <PresentationPopup container={dialog} finalFocus={() => controlsHidden ? revealButton.current : moreButton.current}>
-            <Menu.Item className={menuItem + ' presentation-menu-action'} onClick={restart}>
+            <MenuItem className="presentation-menu-action" onClick={restart}>
               <RotateCcw aria-hidden="true" />Restart presentation
-            </Menu.Item>
-            {!wide && document.fullscreenEnabled && <Menu.Item className={menuItem + ' presentation-menu-action'} onClick={() => void toggleFullscreen()}>
+            </MenuItem>
+            {!wide && document.fullscreenEnabled && <MenuItem className="presentation-menu-action" onClick={() => void toggleFullscreen()}>
               <FullscreenIcon aria-hidden="true" />{fullscreenLabel}
-            </Menu.Item>}
-            <Menu.Item className={menuItem + ' presentation-menu-action'} onClick={() => toggleControls(true)}>
+            </MenuItem>}
+            <MenuItem className="presentation-menu-action" onClick={() => toggleControls(true)}>
               <ChevronDown aria-hidden="true" />Hide controls<span className="presentation-shortcut">H</span>
-            </Menu.Item>
+            </MenuItem>
           </PresentationPopup>
         </Menu.Root>
       </nav>

@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronUp, ClipboardList
 import type { Session } from '../access/hosted-api'
 import type { BoardReviewSync } from '../review/board-review-sync'
 import type { Snapshot } from '../review/use-review'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import { requestId } from '../request-id'
 import type { Board, CanvasObject, Laser, Point, Presence, SlidePlayback } from './model'
 import { FrameSlide } from './frame-slide'

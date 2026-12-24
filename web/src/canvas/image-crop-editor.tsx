@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { RotateCcw, X } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { RotateCcw } from 'lucide-react'
+import { Button, IconButton } from '../ui/controls'
 import type { Bounds, CanvasObject, Point } from './model'
 import { cropImagePlacement, fullCrop, readDrawingAsset } from './image-assets'
 import './image-crop-editor.css'
@@ -34,7 +34,7 @@ export function ImageCropEditor({ board, object, save, close }: { board: string,
     close()
   }
   return <dialog ref={dialog} className="canvas-transfer canvas-image-crop" aria-label="Crop image" onCancel={event => { event.preventDefault(); close() }}>
-    <header><h2 className="review-heading m-0">Crop image</h2><button className={buttonClass} aria-label="Close crop editor" onClick={close}><X/></button></header>
+    <header><h2 className="review-heading m-0">Crop image</h2><IconButton icon="close" label="Close crop editor" onClick={close} /></header>
     <div className="canvas-transfer-body">
       <p>Drag the crop area or its handles. The original image stays available.</p>
       {src && <div className="canvas-crop-surface" ref={surface} style={{ aspectRatio: ratio, maxWidth: `calc(48dvh * ${ratio})` }} onPointerDown={event => {
@@ -61,7 +61,7 @@ export function ImageCropEditor({ board, object, save, close }: { board: string,
         </div>
       </div>}
       {!src && !error && <p role="status">Loading image…</p>}{error && <p role="alert">{error}</p>}
-      <div className="canvas-transfer-row"><button className="review-button review-button-surface canvas-transfer-action" onClick={() => setCrop(fullCrop)}><RotateCcw/> Reset crop</button><button className="review-button review-button-primary canvas-transfer-action" disabled={!src} onClick={apply}>Apply crop</button></div>
+      <div className="canvas-transfer-row"><Button variant="surface" size="form" onClick={() => setCrop(fullCrop)}><RotateCcw/> Reset crop</Button><Button variant="primary" size="form" disabled={!src} onClick={apply}>Apply crop</Button></div>
     </div>
   </dialog>
 }

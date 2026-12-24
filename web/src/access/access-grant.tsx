@@ -1,8 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
 import { MailPlus, UserMinus } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
-import { menuItem } from '../ui/menu'
-import { Icon, ReviewButton } from '../ui/review-controls'
+import { menuItem, MenuItem } from '../ui/menu'
+import { Icon, Button } from '../ui/controls'
 import { RoleMenu, type MenuControls } from './access-controls'
 import { Person, personName } from './access-person'
 import { roleLabels, type Member, type Role } from './hosted-api'
@@ -53,19 +53,19 @@ export function AccessGrant({ person, identify, self, organization, resource, co
     <RoleMenu controls={controls} role={person.role} name={name}
       onRole={role => onUpdate(person, role, person.manage_access, 'Role updated.')}>
       {(person.role || email) && <Menu.Separator className="mx-1.5 my-1 h-px bg-border" />}
-      {person.role && <Menu.CheckboxItem className={menuItem + ' gap-2'} checked={person.manage_access} closeOnClick
+      {person.role && <Menu.CheckboxItem className={menuItem} checked={person.manage_access} closeOnClick
         onCheckedChange={checked => onUpdate(person, person.role, checked, 'Access updated.')}>
         Manage access
         <Menu.CheckboxItemIndicator className="ml-auto"><Icon name="check" /></Menu.CheckboxItemIndicator>
       </Menu.CheckboxItem>}
-      {email && <Menu.Item className={menuItem + ' gap-2'} onClick={() => onInvite(email, person)}>
+      {email && <MenuItem onClick={() => onInvite(email, person)}>
         <MailPlus aria-hidden size={16} />Create invitation
-      </Menu.Item>}
+      </MenuItem>}
       {person.role && <>
         <Menu.Separator className="mx-1.5 my-1 h-px bg-border" />
-        <Menu.Item className={menuItem + ' gap-2 access-danger'} onClick={() => onRemove(person.id)}>
+        <MenuItem className="access-danger" onClick={() => onRemove(person.id)}>
           <UserMinus aria-hidden size={16} />{action}
-        </Menu.Item>
+        </MenuItem>
       </>}
     </RoleMenu>
     {(self || details) && <p className="access-grant-details">{[self && 'You', details].filter(Boolean).join(' · ')}</p>}
@@ -73,14 +73,14 @@ export function AccessGrant({ person, identify, self, organization, resource, co
       <p>{action} for {name}? {remaining ? `They’ll keep ${remaining}.` : `They’ll lose access to this ${resource}.`}
         {person.manage_access && ' They’ll also lose permission to manage access.'}</p>
       <div className="access-actions">
-        <ReviewButton ref={cancel} disabled={controls.busy} onClick={() => {
+        <Button ref={cancel} disabled={controls.busy} onClick={() => {
           onRemove()
           row.current?.querySelector('button')?.focus()
-        }}>Cancel</ReviewButton>
-        <ReviewButton primary disabled={controls.busy}
+        }}>Cancel</Button>
+        <Button variant="primary" disabled={controls.busy}
           onClick={() => onUpdate(person, null, false, remaining ? `${name} keeps ${remaining}.` : 'Access removed.')}>
           {action}
-        </ReviewButton>
+        </Button>
       </div>
     </div>}
   </li>

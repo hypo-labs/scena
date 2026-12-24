@@ -1,18 +1,17 @@
 import { useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Menu } from '@base-ui/react/menu'
-import { Ellipsis, Trash2 } from 'lucide-react'
 import { hostedWrite, type Session } from '../access/hosted-api'
 import { resourceHeaders } from '../local-access'
-import { menuItem, menuPopup } from './menu'
-import { buttonClass, ReviewButton } from './review-controls'
+import { MenuItem, MenuPopup } from './menu'
+import { Button, buttonClass, Icon } from './controls'
 
 export type DeleteResource = { kind: 'artifact' | 'canvas', id: string, title: string }
 
 export function DeleteResourceItem({ kind, onClick }: { kind: DeleteResource['kind'], onClick: () => void }) {
-  return <Menu.Item className={menuItem + ' gap-2 text-danger'} onClick={onClick}>
-    <Trash2 aria-hidden="true" size={16} />Delete {kind}
-  </Menu.Item>
+  return <MenuItem className="text-danger" onClick={onClick}>
+    <Icon name="trash" />Delete {kind}
+  </MenuItem>
 }
 
 export function ResourceMenu({ resource, onDelete, triggerClass, style, label, children }: {
@@ -21,13 +20,13 @@ export function ResourceMenu({ resource, onDelete, triggerClass, style, label, c
 }) {
   return <Menu.Root>
     <Menu.Trigger data-ui aria-label={label ?? 'Options for ' + resource.title} className={triggerClass ?? buttonClass + ' relative grid place-items-center px-0'} style={style}>
-      <Ellipsis aria-hidden="true" size={20} />
+      <Icon name="more" />
     </Menu.Trigger>
     <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
-      <Menu.Popup className={menuPopup}>
+      <MenuPopup>
         {children}
         <DeleteResourceItem kind={resource.kind} onClick={() => onDelete(resource)} />
-      </Menu.Popup>
+      </MenuPopup>
     </Menu.Positioner></Menu.Portal>
   </Menu.Root>
 }
@@ -70,8 +69,8 @@ export function DeleteResourceDialog({ resource, session, onCancel, onDeleted, o
           </Dialog.Description>
           {error && <p role="alert" className="text-sm">{error}</p>}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <ReviewButton ref={cancel} onClick={onCancel} disabled={pending}>Cancel</ReviewButton>
-            <ReviewButton primary onClick={confirm} disabled={pending}>{pending ? 'Deleting…' : 'Delete ' + resource.kind}</ReviewButton>
+            <Button ref={cancel} onClick={onCancel} disabled={pending}>Cancel</Button>
+            <Button variant="primary" onClick={confirm} disabled={pending}>{pending ? 'Deleting…' : 'Delete ' + resource.kind}</Button>
           </div>
         </Dialog.Popup>
       </Dialog.Viewport>

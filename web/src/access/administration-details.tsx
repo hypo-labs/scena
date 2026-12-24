@@ -1,6 +1,6 @@
 import { Ban, Check, Copy, MailCheck, RotateCcw, ShieldCheck } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { ReviewButton, ReviewSelect } from '../ui/review-controls'
+import { Button, Select, TextField } from '../ui/controls'
 import type { AdmissionInvitation, AdmissionMember } from './hosted-api'
 import { managesOrganization, membershipRoles, membershipSource, type AdministrationData } from './organizations'
 import { ActionRow, Actions, DrawerTitle, Note, Pair, validDomain, type Controls } from './administration-controls'
@@ -94,21 +94,21 @@ export function CreateInvitation({ data, initial, busy, error, close, save }: Co
     }}>
       <div className="admin-stack admin-block">
         <label className="admin-label">Email address
-          <input className="admin-field" name="email" type="email" required maxLength={254} placeholder="name@example.com"
+          <TextField name="email" type="email" required maxLength={254} placeholder="name@example.com"
             autoCapitalize="none" autoComplete="off" spellCheck={false} disabled={busy} aria-invalid={invalid}
             aria-describedby={invalid ? 'admin-invalid' : undefined} onChange={() => setInvalid(false)} />
         </label>
         {invalid && <span className="admin-error" role="alert" id="admin-invalid">Enter a full email address, such as name@example.com.</span>}
         <label className="admin-label">Sign-in provider
-          <ReviewSelect name="provider" required disabled={busy}>
+          <Select name="provider" required disabled={busy}>
             {data.providers.map(provider => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
-          </ReviewSelect>
+          </Select>
         </label>
         <label className="admin-label">Organization
-          <ReviewSelect value={organization} disabled={busy} onChange={event => setOrganization(event.target.value)}>
+          <Select value={organization} disabled={busy} onChange={event => setOrganization(event.target.value)}>
             <option value="">Instance only</option>
             {organizations.map(org => <option key={org.id} value={org.id}>{org.label}</option>)}
-          </ReviewSelect>
+          </Select>
         </label>
         <p>{selected ? <>The recipient joins <strong>{selected.label}</strong> as a member and can publish and open organization-shared reviews and canvases.</>
           : 'This invitation grants sign-in only. Automatic membership rules still apply.'}</p>
@@ -142,16 +142,16 @@ export function InvitationReady({ email, provider, scope, link, close, busy, err
     </div>
     <div className="admin-block">
       <label className="admin-label">One-time link
-        <input ref={field} className="admin-field" readOnly value={link} onFocus={event => event.target.select()} />
+        <TextField ref={field} readOnly value={link} onFocus={event => event.target.select()} />
       </label>
       {copy === 'manual' && <p role="status">Link selected. Use Copy in the selection menu or press Ctrl+C or ⌘C.</p>}
     </div>
     <Note>Copy the link before you close this panel. You can revoke it later in Invitations.</Note>
     <div className="admin-actions">
       {error && <Note warning>{error}</Note>}
-      <ReviewButton primary onClick={copyLink}>{copy === 'copied'
-        ? <><Check size={18} aria-hidden /> Copied</> : <><Copy size={18} aria-hidden /> Copy link</>}</ReviewButton>
-      <ReviewButton disabled={busy} onClick={close}>Done</ReviewButton>
+      <Button size="form" variant="primary" onClick={copyLink}>{copy === 'copied'
+        ? <><Check size={18} aria-hidden /> Copied</> : <><Copy size={18} aria-hidden /> Copy link</>}</Button>
+      <Button size="form" disabled={busy} onClick={close}>Done</Button>
     </div>
   </>
 }

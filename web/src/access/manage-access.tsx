@@ -1,6 +1,6 @@
 import { Link2, UserRoundPlus } from 'lucide-react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { fieldClass, IconButton, ReviewButton, ReviewSelect } from '../ui/review-controls'
+import { IconButton, Button, Select, TextField } from '../ui/controls'
 import { duplicateIdentities, Person, personName } from './access-person'
 import { AudienceMenu, RoleMenu, RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { AccessGrant } from './access-grant'
@@ -261,14 +261,14 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
     <div ref={body} className="access-panel-body">
       {!overview && <p role="status">{error || 'Loading access…'}</p>}
       {subpage && !invitedPerson && <label className="access-method">Grant access through
-        <ReviewSelect disabled={busy} value={subpage} onChange={event => {
+        <Select disabled={busy} value={subpage} onChange={event => {
           const value = event.target.value
           if (value === 'add' || value === 'invite' || value === 'both') openAdd(value, inviting)
         }}>
           <option value="add">Existing account</option>
           <option value="invite">Email invitation</option>
           {!!providers.length && <option value="both">Sign-in and review invitation</option>}
-        </ReviewSelect>
+        </Select>
       </label>}
       {subpage === 'add' && <AddPeople resourceAccess={resourceAccess} canvas={canvas} phone={phone} known={known}
         unavailable={unavailable} selected={selected} setSelected={setSelection}
@@ -291,13 +291,13 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
       }}>
         {invitedPerson ? <Person person={invitedPerson} identify={duplicates.has(invitedPerson.id)} /> : <label htmlFor="invite-email">
           Email
-          <input id="invite-email" className={fieldClass} type="email" required autoComplete="email" value={inviting}
+          <TextField id="invite-email" type="email" required autoComplete="email" value={inviting}
             onChange={event => setInviting(event.target.value)} />
         </label>}
         {subpage === 'both' && <label>Sign-in provider
-          <ReviewSelect disabled={busy} value={admissionProvider} onChange={event => setAdmissionProvider(event.target.value)}>
+          <Select disabled={busy} value={admissionProvider} onChange={event => setAdmissionProvider(event.target.value)}>
             {providers.map(provider => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
-          </ReviewSelect>
+          </Select>
         </label>}
         <p className="access-role-detail">{subpage === 'both'
           ? 'This invitation grants sign-in and review access. It grants no organization membership. Google Workspace rules can still add the recipient to an organization.'
@@ -313,9 +313,9 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
         {canvas && <p className="access-role-detail">People with canvas access can open its current and future artifacts. Commenters and editors can also comment on them.</p>}
         {overview.needs_artifact_approval && <div className="access-sharing">
           <p className="access-role-detail">Some older placements need approval before people with canvas access can open them.</p>
-          <ReviewButton disabled={busy} onClick={() => void mutate(
+          <Button disabled={busy} onClick={() => void mutate(
             () => changeAccess('/artifacts', session), 'Artifact sharing enabled.',
-          )}>Enable artifact sharing</ReviewButton>
+          )}>Enable artifact sharing</Button>
         </div>}
         <AudienceMenu overview={overview} resource={resource} controls={controls}
           onSave={(audience, organization_role) => void mutate(
@@ -323,9 +323,9 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
           )} />
         <div className="flex items-center justify-between gap-2">
           <h3>Direct access</h3>
-          <ReviewButton ref={addButton} className="access-add-button" focusableWhenDisabled disabled={busy} onClick={() => openAdd('add')}>
+          <Button ref={addButton} className="access-add-button" focusableWhenDisabled disabled={busy} onClick={() => openAdd('add')}>
             <UserRoundPlus aria-hidden size={16} />Add people
-          </ReviewButton>
+          </Button>
         </div>
         <ul className="access-people">{direct.map(grant)}</ul>
         <h3 className="access-request-heading">Access requests <span>{requests.length}</span></h3>
@@ -343,10 +343,10 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
                 }} />
               {request.message && <p className="access-note">{request.message}</p>}
               <div className="access-actions col-span-full">
-                <ReviewButton disabled={busy} aria-label={`Decline request from ${name}`}
-                  onClick={() => decide(request.id, 'decline', role)}>Decline</ReviewButton>
-                <ReviewButton primary disabled={busy} aria-label={`Approve request from ${name}`}
-                  onClick={() => decide(request.id, 'approve', role)}>Approve</ReviewButton>
+                <Button disabled={busy} aria-label={`Decline request from ${name}`}
+                  onClick={() => decide(request.id, 'decline', role)}>Decline</Button>
+                <Button variant="primary" disabled={busy} aria-label={`Approve request from ${name}`}
+                  onClick={() => decide(request.id, 'approve', role)}>Approve</Button>
               </div>
             </li>
           })}
@@ -360,10 +360,10 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
           <ul className="access-people">
             {overview.invitations.map(invitation => <li key={invitation.id} className="access-grant">
               <div className="access-person-text"><strong>{invitation.email}</strong><span>{roleLabels[invitation.role]}</span></div>
-              <ReviewButton disabled={busy} onClick={() => void mutate(
+              <Button disabled={busy} onClick={() => void mutate(
                 () => changeAccess('/invitations/' + encodeURIComponent(invitation.id), session, { action: 'revoke' }),
                 'Invitation revoked.',
-              )}>Revoke</ReviewButton>
+              )}>Revoke</Button>
             </li>)}
           </ul>
         </section>}
@@ -378,20 +378,20 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
               <p className="break-words"><strong>{confirmPublication.title}</strong> · Revision {confirmPublication.revision}</p>
             </> : <p>The public link will stop opening this revision.</p>}
             <div className="access-actions">
-              <ReviewButton onClick={() => setConfirmPublication(undefined)}>Cancel</ReviewButton>
-              <ReviewButton primary disabled={busy} onClick={() => publish(confirmPublication)}>
+              <Button onClick={() => setConfirmPublication(undefined)}>Cancel</Button>
+              <Button variant="primary" disabled={busy} onClick={() => publish(confirmPublication)}>
                 {confirmPublication.action === 'publish' ? 'Publish revision' : 'Withdraw public link'}
-              </ReviewButton>
+              </Button>
             </div>
           </> : <div className="access-actions">
-            {overview.publication && <ReviewButton onClick={() => {
+            {overview.publication && <Button onClick={() => {
               if (overview.publication) void copyLink(overview.publication.url, 'Public link')
-            }}>Copy public link</ReviewButton>}
+            }}>Copy public link</Button>}
             {(overview.publication?.revision !== revision || overview.publication?.title !== title) &&
-              <ReviewButton onClick={() => setConfirmPublication({ action: 'publish', revision, title })}>
+              <Button onClick={() => setConfirmPublication({ action: 'publish', revision, title })}>
                 Publish current revision
-              </ReviewButton>}
-            {overview.publication && <ReviewButton onClick={() => setConfirmPublication({ action: 'withdraw' })}>Withdraw</ReviewButton>}
+              </Button>}
+            {overview.publication && <Button onClick={() => setConfirmPublication({ action: 'withdraw' })}>Withdraw</Button>}
           </div>}
         </section>}
       </>}
@@ -400,18 +400,18 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
       <span role={error ? 'alert' : 'status'}>{error || notice || (subpage === 'add' ? `${selected.length} selected`
         : subpage || !overview ? '' : requests.length ? 'Only approval grants access.' : 'Changes apply immediately.')}</span>
       {subpage ? <div className="access-actions">
-        <ReviewButton onClick={closeSubpage}>Cancel</ReviewButton>
-        <ReviewButton primary type="submit" form={subpage === 'add' ? 'access-add-form' : 'access-invite-form'}
+        <Button onClick={closeSubpage}>Cancel</Button>
+        <Button variant="primary" type="submit" form={subpage === 'add' ? 'access-add-form' : 'access-invite-form'}
           disabled={busy || (subpage === 'add' ? !selected.length : !invitedPerson && !inviting.trim())}>
           {subpage === 'add' ? 'Grant access' : 'Create invitation'}
-        </ReviewButton>
+        </Button>
       </div> : <div className="access-actions">
-        <ReviewButton className="access-copy" onClick={() => void copyLink(
+        <Button className="access-copy" onClick={() => void copyLink(
           new URL(resourcePath, location.origin).href, canvas ? 'Canvas link' : 'Review link',
-        )}><Link2 aria-hidden size={16} />Copy link</ReviewButton>
-        <ReviewButton primary={!requests.length} onClick={onClose}>Done</ReviewButton>
+        )}><Link2 aria-hidden size={16} />Copy link</Button>
+        <Button variant={requests.length ? 'ghost' : 'primary'} onClick={onClose}>Done</Button>
       </div>}
-      {copying && !subpage && <input ref={copyField} className={fieldClass} aria-label={copying.label}
+      {copying && !subpage && <TextField ref={copyField} aria-label={copying.label}
         readOnly value={copying.url} onFocus={event => event.currentTarget.select()} />}
     </footer>
   </dialog>

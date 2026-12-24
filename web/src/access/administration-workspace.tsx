@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ReviewSelect } from '../ui/review-controls'
+import { Select, TextField } from '../ui/controls'
 import { organizationPath, type LabeledOrganization, type Roster } from './organizations'
 import { Actions, DrawerTitle, Note, plural, validDomain, type Controls } from './administration-controls'
 import { duplicateIdentities, Profile } from './administration-directory'
@@ -31,15 +31,15 @@ export function AutomaticRule({ org, roster, busy, error, close, save }: Workspa
     }}>
       <div className="admin-stack admin-block">
         <label className="admin-label">Google Workspace rule
-          <ReviewSelect value={enabled ? 'on' : 'off'} disabled={busy}
+          <Select value={enabled ? 'on' : 'off'} disabled={busy}
             onChange={event => { setEnabled(event.target.value === 'on'); setInvalid(false) }}>
             <option value="off">Off</option>
             <option value="on" disabled={!roster.google_workspace}>On</option>
-          </ReviewSelect>
+          </Select>
         </label>
         {enabled && <>
           <label className="admin-label">Verified Workspace domain
-            <input className="admin-field" value={domain} required disabled={busy || !roster.google_workspace} maxLength={253}
+            <TextField value={domain} required disabled={busy || !roster.google_workspace} maxLength={253}
               autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="example.org" aria-invalid={invalid}
               onChange={event => { setDomain(event.target.value); setInvalid(false) }} />
           </label>

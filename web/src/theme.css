@@ -323,10 +323,14 @@
   }
 
   .review-button {
+    --button-hover: var(--margin-hover);
+    --button-selected: var(--margin-active);
+    --button-pressed: var(--margin-pressed);
     font-size: var(--text-sm);
     line-height: var(--text-sm--line-height);
     min-width: var(--control-target);
     min-height: var(--control-target);
+    padding: .25rem .375rem;
     border-radius: var(--radius-control);
     cursor: pointer;
     background-color: transparent;
@@ -337,27 +341,31 @@
       color var(--motion-control) var(--ease-control);
   }
 
+  .review-button-form {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    min-height: 2.75rem;
+    padding-inline: 1rem;
+    font-weight: 600;
+  }
+
   .review-button-surface {
     border-color: var(--margin-border);
     background-color: var(--margin-panel);
   }
 
-  @media (hover: hover) {
-    .review-button:not(:disabled, [data-disabled]):hover { background-color: var(--margin-hover); }
-    .review-button-primary:not(:disabled, [data-disabled]):hover { background-color: var(--margin-primary-hover); }
-    .review-button:enabled:hover:is([aria-pressed="true"], [aria-expanded="true"], [data-popup-open]) {
-      background-color: var(--margin-pressed);
-    }
-  }
-
-  .review-button[aria-pressed="true"],
-  .review-button[aria-expanded="true"],
-  .review-button[data-popup-open] {
+  .review-button:is([aria-pressed="true"], [aria-expanded="true"], [data-popup-open]) {
+    --button-hover: var(--button-pressed);
     border-color: transparent;
-    background-color: var(--margin-active);
+    background-color: var(--button-selected);
   }
-  .review-button:not(:disabled, [data-disabled]):active {
-    background-color: var(--margin-pressed);
+  @media (hover: hover) {
+    .review-button:not(:disabled, [data-disabled], [aria-disabled="true"]):hover { background-color: var(--button-hover); }
+  }
+  .review-button:not(:disabled, [data-disabled], [aria-disabled="true"]):active {
+    background-color: var(--button-pressed);
     transition-duration: 70ms;
   }
   .review-button.inbox-filter {
@@ -377,21 +385,23 @@
     background: var(--margin-focus);
   }
 
-  .review-button[aria-busy="true"] { cursor: progress; }
-  .review-button:is(:disabled, [data-disabled]) {
+  .review-button:is(:disabled, [data-disabled], [aria-disabled="true"]) {
     cursor: not-allowed;
     color: var(--margin-disabled);
   }
+  .review-button[aria-busy="true"] { cursor: progress; }
 
   .review-button-primary {
+    --button-hover: var(--margin-primary-hover);
+    --button-selected: var(--margin-primary-pressed);
+    --button-pressed: var(--margin-primary-pressed);
     font-weight: 600;
     border-color: var(--margin-action);
     background-color: var(--margin-action);
     color: var(--margin-on-action);
   }
-  .review-button-primary:focus-visible { outline-color: var(--margin-on-action); }
-  .review-button-primary:not(:disabled, [data-disabled]):active { background-color: var(--margin-primary-pressed); }
-  .review-button-primary:is(:disabled, [data-disabled]) {
+  .review-button-primary:focus-visible { outline-color: currentColor; }
+  .review-button-primary:is(:disabled, [data-disabled], [aria-disabled="true"]) {
     border-color: var(--margin-disabled-action);
     background-color: var(--margin-disabled-action);
     color: var(--margin-on-disabled-action);
@@ -425,7 +435,7 @@
     outline: 2px solid var(--margin-focus);
     outline-offset: -2px;
   }
-  .review-menu-item:active { background-color: var(--margin-pressed); }
+  .review-menu-item:not([data-disabled]):active { background-color: var(--margin-pressed); }
 
   .artifact-frame { color-scheme: light dark; }
 
@@ -549,7 +559,7 @@
       --motion-inspect: 0ms;
     }
     .inbox-drawer, .inbox-drawer:modal, .inbox-content { animation: none; }
-    .review-button:not(:disabled, [data-disabled]):active { transition-duration: 0ms; }
+    .review-button:not(:disabled, [data-disabled], [aria-disabled="true"]):active { transition-duration: 0ms; }
     .review-toolbar [data-tip]::after { translate: -50% 0; }
   }
 }

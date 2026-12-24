@@ -8,7 +8,7 @@ import type { Command, CommandControls } from './tools'
 import { AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, PaintBucket,
   ChevronDown, SquareDashed, Star, BookOpenText } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import { movingObjects } from './structure'
 import { alignObjects, arrangementCount } from './arrangement'
 import type { CanvasObject } from './model'

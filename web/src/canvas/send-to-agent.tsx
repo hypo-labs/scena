@@ -6,9 +6,9 @@ import { requestId } from '../request-id'
 import type { Session } from '../access/hosted-api'
 import { isRecord } from '../preview/preview-protocol'
 import { unconfirmedWrite } from '../threads/draft-storage'
-import { composerField } from '../threads/comment-composer'
+import { composerField } from '../threads/composer-field'
 import { markdownHint } from '../threads/message-markdown'
-import { IconButton, ReviewButton } from '../ui/review-controls'
+import { Button, IconButton, TextField } from '../ui/controls'
 import { rectFrom, worldPoint } from './geometry'
 import { personName } from './marks'
 import type { Board, Bounds, Camera, CanvasObject, Point, Presence } from './model'
@@ -79,7 +79,7 @@ export function ResumeHandoff({ storageKey, onResume }: { storageKey: string, on
   if (!pending) return null
   return <div className="my-2 grid justify-items-start gap-1 text-sm">
     <span>Comment posted. Agent request not sent.</span>
-    <ReviewButton onClick={onResume}>Resume request</ReviewButton>
+    <Button onClick={onResume}>Resume request</Button>
   </div>
 }
 
@@ -166,10 +166,10 @@ function RequestRow({ board, item, showTarget }: { board: string, item: Receipt,
       {showTarget && <small>{item.region ? 'Area' : item.selection.length + (item.selection.length === 1 ? ' object' : ' objects')}
         {' · '}{item.id.slice(0, 8)}</small>}
     </div>
-    <ReviewButton aria-label="Copy request reference" title="Copy request reference" onClick={() => void copyReference()}>
+    <Button aria-label="Copy request reference" title="Copy request reference" onClick={() => void copyReference()}>
       {copy === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />} {copy === 'copied' ? 'Copied' : 'Copy reference'}
-    </ReviewButton>
-    {copy === 'manual' && <input className="review-field col-span-full min-h-11 rounded-control px-2" aria-label="Request reference"
+    </Button>
+    {copy === 'manual' && <TextField className="col-span-full" aria-label="Request reference"
       autoFocus readOnly value={reference} onFocus={event => event.currentTarget.select()} />}
     {copy === 'copied' && <span className="sr-only" role="status">Reference copied</span>}
   </li>
@@ -386,9 +386,9 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const defaultHint = session ? 'Waits for one of your agents.' : shared ? 'Goes to the board owner’s agents.' :
     agents.length > 0 ? 'Any available agent on this board can pick it up.' : 'No agent connected. The request will wait on this board.'
   const canChoose = delivery && !needsLauncher && (agents.length > 0 || !!target)
-  const chooser = canChoose && <ReviewButton ref={chooseAgent} type="button" className="agent-choose"
+  const chooser = canChoose && <Button ref={chooseAgent} type="button" className="agent-choose"
     aria-expanded={choosing} aria-controls={choosing ? choicesId : undefined} disabled={working || retry}
-    onClick={() => setChoosing(current => !current)}>{target ? 'Change agent' : 'Choose agent'}</ReviewButton>
+    onClick={() => setChoosing(current => !current)}>{target ? 'Change agent' : 'Choose agent'}</Button>
 
   function setDelivery(checked: boolean) {
     setChoosing(false)
@@ -596,10 +596,10 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       onChange={event => setDelivery(event.target.checked)} />
     Send to agent
   </label>
-  const submitButton = <ReviewButton primary type="submit" disabled={!canSubmit} aria-describedby={delivery && !needsLauncher ? targetInfo : undefined}>
+  const submitButton = <Button variant="primary" type="submit" disabled={!canSubmit} aria-describedby={delivery && !needsLauncher ? targetInfo : undefined}>
     {delivery && <Send aria-hidden="true" />}
     {working ? 'Sending…' : retry ? 'Retry request' : delivery ? post ? 'Post and send' : 'Send request' : postLabel}
-  </ReviewButton>
+  </Button>
   return <section ref={section} tabIndex={-1} data-agent-panel className="agent-request" data-reply={reply || undefined} data-expanded={reply && expanded || undefined}
     data-forward={forward || undefined}
     aria-labelledby={post ? undefined : title}
@@ -662,14 +662,14 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         {feedback && feedback.kind !== 'ended' && !working && <p role="alert">{feedback.text}</p>}
         {!retry && stale && !missing && <div className="agent-stale">
           {feedback?.kind !== 'stale' && <p role="status">The canvas changed. Review this context before sending.</p>}
-          <ReviewButton type="button" disabled={pending || working}
+          <Button type="button" disabled={pending || working}
             onClick={() => update({ ...draft, context: observeRequest(board, selection, previews, pending, region),
-              observed: undefined, feedback: undefined })}>Use current canvas</ReviewButton>
+              observed: undefined, feedback: undefined })}>Use current canvas</Button>
         </div>}
         {!retry && !stale && !missing && <>
           {checking && <p role="status">Checking context…</p>}
           {observed && !previewReady && <p role="status">{previewUnavailable ? 'A preview is unavailable.' : 'Waiting for previews…'}</p>}
-          {feedback?.kind === 'check' && <ReviewButton type="button" onClick={() => update({ ...draft, feedback: undefined })}>Check again</ReviewButton>}
+          {feedback?.kind === 'check' && <Button type="button" onClick={() => update({ ...draft, feedback: undefined })}>Check again</Button>}
         </>}
       </>}
       {!retry && missing && <p role="alert">Part of this selection was removed.</p>}
@@ -679,18 +679,18 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
           'Only ' + agentName(receiver) + (receiver.listening ? ' · Listening' : ' · Not listening') : defaultHint}</small>
         {unavailable && !retry && <p role="alert">Session ended. Choose another agent or use the default.</p>}
         {canChoose && choosing && <div className="agent-choices" id={choicesId} role="group" aria-label="Agent choices">
-          <ReviewButton type="button" aria-pressed={!target} disabled={working || retry} onClick={() => selectAgent('')}>
+          <Button type="button" aria-pressed={!target} disabled={working || retry} onClick={() => selectAgent('')}>
             <span>Any available agent</span><small>{defaultHint}</small>
-          </ReviewButton>
-          {agents.map(agent => <ReviewButton key={agent.session} type="button" aria-pressed={agent.session === target}
+          </Button>
+          {agents.map(agent => <Button key={agent.session} type="button" aria-pressed={agent.session === target}
             disabled={working || retry} onClick={() => selectAgent(agent.session)}>
             <span>{agentName(agent)}</span>
             <small>Only this session · {agent.listening ? 'Listening' : 'Not listening'}</small>
-          </ReviewButton>)}
+          </Button>)}
         </div>}
       </div>}
       {!reply && <footer>
-        {forward && <ReviewButton type="button" disabled={working} onClick={close}>Cancel</ReviewButton>}
+        {forward && <Button type="button" disabled={working} onClick={close}>Cancel</Button>}
         {submitButton}
       </footer>}
       {delivery && pending && !retry && <small role="status">Saving changes…</small>}

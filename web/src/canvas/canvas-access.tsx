@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ManageAccess } from '../access/manage-access'
 import type { Session } from '../access/hosted-api'
-import { IconButton } from '../ui/review-controls'
+import { IconButton } from '../ui/controls'
 import { phoneReviewLayout } from '../review/review-app'
 import { useMedia } from './canvas-dock'
 

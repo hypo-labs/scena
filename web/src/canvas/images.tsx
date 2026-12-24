@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { X } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import type { Session } from '../access/hosted-api'
 import { requestId } from '../request-id'
 import { shareHeaders } from './share'

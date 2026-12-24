@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Menu } from '@base-ui/react/menu'
 import { Unlink } from 'lucide-react'
 import type { Session } from '../access/hosted-api'
 import type { Board } from './model'
 import { boardReviewHeaders, local, shared } from './share'
-import { menuItem } from '../ui/menu'
+import { MenuItem } from '../ui/menu'
 
 type Publication = { id: string, expires_at: number, allow_download: boolean }
 export type IssuedPublication = Publication & { token: string, origin: string }
@@ -45,7 +44,7 @@ export function usePublishedSlides(board: Board, session?: Session) {
 export function PublishedSlidesAccess({ board, session }: { board: Board, session?: Session }) {
   const { allowed, publication, revoke } = usePublishedSlides(board, session)
   if (!allowed || !publication) return null
-  return <Menu.Item className={menuItem + ' gap-2'} onClick={() => {
+  return <MenuItem onClick={() => {
     void revoke().catch(() => window.alert('Could not revoke the published presentation. Try again.'))
-  }}><Unlink size={16} />Revoke slide link</Menu.Item>
+  }}><Unlink size={16} />Revoke slide link</MenuItem>
 }
