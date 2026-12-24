@@ -25,7 +25,7 @@ fn metadata() -> MetaObject {
     }));
     meta.insert(
         "openai/widgetDescription".into(),
-        json!("Browse Scena, preview static artifacts, review feedback and explore canvases."),
+        json!("Browse Scena, preview drafts and artifacts, review feedback and explore canvases."),
     );
     meta
 }
@@ -58,6 +58,7 @@ pub(super) fn describe(mut tool: Tool) -> Tool {
     let display = matches!(
         tool.name.as_ref(),
         "open_scena"
+            | "inspect_html"
             | "list_reviews"
             | "publish"
             | "show_review"

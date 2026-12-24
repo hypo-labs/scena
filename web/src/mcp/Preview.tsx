@@ -40,6 +40,12 @@ function projection(html: string) {
     }
   }
   for (const control of Array.from(root.querySelectorAll('button, input, select, textarea'))) {
+    // Native choices and CSS :checked work without script or submission.
+    // Never enable fields that can collect typed, uploaded or autofilled data.
+    if (control.matches('input[type="checkbox" i], input[type="radio" i]')) {
+      control.setAttribute('autocomplete', 'off')
+      continue
+    }
     control.setAttribute('disabled', '')
   }
   const head = root.querySelector('head')

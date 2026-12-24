@@ -112,7 +112,7 @@ impl Tools {
         Ok(CallToolResult::structured(result))
     }
 
-    /// Validate a draft before publishing. Returns the final revision digest, byte count and requested
+    /// Validate and preview an unpublished draft. Returns the final revision digest, byte count and requested
     /// HTTPS origins. Does not save, execute the HTML, contact any origin or grant network access.
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     async fn inspect_html(
@@ -121,10 +121,13 @@ impl Tools {
     ) -> AccessResult<CallToolResult> {
         let html = prepare(input.html, input.taste)?;
         match portable::validate_html(html.into_bytes(), "published.html".into()) {
-            Ok(doc) => Ok(CallToolResult::structured(json!({
-                "schema_version": 1, "revision": connect::revision(&doc.html),
-                "connect_requested": doc.connect_origins, "bytes": doc.html.len(), "taste": input.taste
-            }))),
+            Ok(doc) => Ok(widget::preview(
+                json!({
+                    "schema_version": 1, "draft": true, "revision": connect::revision(&doc.html),
+                    "connect_requested": doc.connect_origins, "bytes": doc.html.len(), "taste": input.taste
+                }),
+                Some(doc.html),
+            )),
             Err(error) => Ok(CallToolResult::structured_error(json!({
                 "error": error.to_string().chars().take(512).collect::<String>()
             }))),

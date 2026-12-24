@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Canvas } from './Canvas'
 import { Create } from './Create'
+import { Draft } from './Draft'
 import { Review } from './Review'
 import { app, call, failure, isRecord, nextOffset, resultData, rows, str, type Data } from './tools'
 import './theme.css'
@@ -12,10 +13,11 @@ import './widget.css'
 type Collection = 'reviews' | 'canvases'
 type Access = { canvases: boolean, canCreateCanvas: boolean }
 type Catalog = Access & { kind: Collection, items: Data[], next: number | null }
-type Detail = { kind: 'review', data: Data, thread?: string } | { kind: 'canvas', data: Data }
+type Detail = { kind: 'draft', data: Data } | { kind: 'review', data: Data, thread?: string } | { kind: 'canvas', data: Data }
 type Page = Catalog | Detail | (Access & { kind: 'create' })
 
 function pageOf(data: Data, input: Data = {}): Page {
+  if (data.draft === true && str(data.revision)) return { kind: 'draft', data }
   if (data.start === 'create') {
     return { kind: 'create', canvases: data.can_read_canvases === true, canCreateCanvas: data.can_create_canvas === true }
   }
@@ -68,7 +70,6 @@ function CatalogRows({ page, open }: { page: Catalog, open: (row: Data) => void 
 }
 
 function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext }) {
-  const [canvasKey, setCanvasKey] = useState(0)
   const [history, setHistory] = useState<Page[]>([])
   const [page, setPage] = useState(initial)
   const [showCreate, setShowCreate] = useState(false)
@@ -137,7 +138,6 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
 
   function replaceCanvas(data: Data) {
     setPage({ kind: 'canvas', data })
-    setCanvasKey(key => key + 1)
   }
 
   function openItem(data: Data) {
@@ -151,7 +151,7 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
 
   const detail = 'data' in page
   const list = page.kind === 'review' ? 'reviews' : 'canvases'
-  const url = detail ? str(page.kind === 'review' ? page.data.review_url : page.data.canvas_url) : ''
+  const url = detail && page.kind !== 'draft' ? str(page.kind === 'review' ? page.data.review_url : page.data.canvas_url) : ''
   function back() {
     if (!previous) return catalog(list)
     setHistory(history.slice(0, -1))
@@ -161,7 +161,11 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
 
   return <main className="workspace" data-detail={detail || undefined} aria-busy={busy}>
     <header className="masthead">
-      {detail ? <>
+      {page.kind === 'draft' ? <>
+        <span className="brand" role="img" aria-label="Scena" />
+        <h1 className="flex-1 truncate">{pt ? 'Rascunho' : 'Draft'}</h1>
+        <small>{pt ? 'Sem publicar' : 'Unpublished'}</small>
+      </> : detail ? <>
         {(tools || previous) && <button className="icon" disabled={busy} aria-label={'Back to ' + (previous?.kind ?? list)} onClick={back}>
           <ArrowLeft />
         </button>}
@@ -194,9 +198,10 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
     </header>
     {error && <p role="alert">{error}</p>}
     {!links && url.startsWith('https://') && <small className="px-3 py-1 break-all">{url}</small>}
+    {page.kind === 'draft' && <Draft data={page.data} pt={pt} />}
     {page.kind === 'review' && <Review tools={tools} data={page.data} thread={page.thread} />}
     {page.kind === 'canvas' && <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-      <Canvas tools={tools} key={str(page.data.canvas_id) + canvasKey} data={page.data} call={call}
+      <Canvas tools={tools} key={str(page.data.canvas_id)} data={page.data} call={call}
         replaceCanvas={replaceCanvas} openReview={openReview} openCanvas={openCanvas} />
     </div>}
     {!detail && <section className="catalog" hidden={!creating} aria-label={pt ? 'Criar' : 'Create'}>

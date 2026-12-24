@@ -328,6 +328,7 @@ async function verify() {
     const uri = descriptors.find(t => t.name === 'show_review')._meta.ui.resourceUri;
     assert.match(uri, /^ui:\/\/scena\/workspace-[a-f0-9]{64}\.html$/);
     assert.equal(descriptors.find(t => t.name === 'publish')._meta.ui.resourceUri, uri);
+    assert.equal(descriptors.find(t => t.name === 'inspect_html')._meta.ui.resourceUri, uri);
     assert.deepEqual(descriptors.find(t => t.name === 'read_html')._meta.ui.visibility, ['model', 'app']);
     assert.deepEqual(descriptors.find(t => t.name === 'publish')._meta.ui.visibility, ['model']);
     const launch = descriptors.find(t => t.name === 'open_scena');
@@ -400,7 +401,13 @@ async function verify() {
         <p><b>01 · Draft</b> Check the artifact and its anchors.</p>
         <p><b>02 · Review</b> Collect feedback on the canvas.</p>
         <p><b>03 · Publish</b> Keep the review link.</p></body></html>`, taste: 'paper' };
-    const styled = await tool(read, 'inspect_html', draft);
+    const inspected = await read.client.callTool({ name: 'inspect_html', arguments: draft });
+    const styled = inspected.structuredContent;
+    assert.equal(styled.draft, true);
+    assert.match(inspected._meta.scenaPreview, /@font-face/);
+    assert.equal(Buffer.byteLength(inspected._meta.scenaPreview), styled.bytes);
+    assert.ok(!JSON.stringify(inspected.content).includes('Release plan'));
+    assert.equal(styled.review_id, undefined);
     const saved = await tool(a, 'publish', { ...draft, organization_id: alice.organization });
     assert.equal(saved.revision, styled.revision);
     const editable = await tool(read, 'read_html', { review_id: saved.review_id, editable: true });
