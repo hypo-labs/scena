@@ -1,3 +1,4 @@
+import { scenaEnv } from './environment'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,7 +55,7 @@ test('picks nested content and keeps actions available in Browse', async ({ page
   const source = join(run, 'inspect-targets.html')
   const cliOptions = {
     encoding: 'utf8' as const,
-    env: { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.json') },
+    env: { ...scenaEnv, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.json') },
     timeout: 20_000,
   }
   try {

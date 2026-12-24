@@ -1,3 +1,4 @@
+import { scenaEnv } from './environment'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -22,9 +23,8 @@ export async function withHosted(request: APIRequestContext, run: (origin: strin
   const origin = 'http://' + listen
   const preview = 'http://localhost:' + address.port
   const data = mkdtempSync(join(tmpdir(), 'scena-hosted-e2e-'))
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('SCENA_')))
   const server = spawn(binary, ['serve', '--listen', listen, '--data-dir', data,
-    '--public-url', origin, '--preview-origin', preview], { env, stdio: ['ignore', 'ignore', 'pipe'] })
+    '--public-url', origin, '--preview-origin', preview], { env: scenaEnv, stdio: ['ignore', 'ignore', 'pipe'] })
   let spawnError: Error | undefined
   let stderr = ''
   server.once('error', error => { spawnError = error })

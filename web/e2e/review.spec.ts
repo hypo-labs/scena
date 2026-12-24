@@ -1,3 +1,4 @@
+import { scenaEnv } from './environment'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -26,7 +27,7 @@ function openReview(html: string) {
   const source = join(run, 'proposal.html')
   const cliOptions = {
     encoding: 'utf8' as const,
-    env: { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.json') },
+    env: { ...scenaEnv, SCENA_PROFILE: profile, SCENA_CONFIG: join(run, 'config.json') },
     timeout: 20_000,
   }
   const dispose = () => {
@@ -993,7 +994,7 @@ test('queues a standalone hosted comment for the remote CLI after explicit opt-i
     const reference = review + '/' + snapshot.threads[0].thread
     const profile = mkdtempSync(join(tmpdir(), 'scena-watcher-'))
     const cli = (...args: string[]) => execFileSync(binary, ['--remote', origin, 'threads', ...args], {
-      encoding: 'utf8', timeout: 10_000, env: { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(profile, 'config.json') },
+      encoding: 'utf8', timeout: 10_000, env: { ...scenaEnv, SCENA_PROFILE: profile, SCENA_CONFIG: join(profile, 'config.json') },
     })
     try {
       expect(JSON.parse(cli('watch', review))).toEqual({ schema_version: 1, thread: reference })
@@ -3687,7 +3688,7 @@ test('peer board open returns usable viewer, commenter and editor links', async 
       expect(shared.browser_url === (shared.dns_url ?? shared.ip_url)).toBe(true)
       expect(shared.browser_access.role).toBe(role)
       const opened = JSON.parse(execFileSync(binary, ['board', 'open', id, '--no-browser'], {
-        encoding: 'utf8', env: { ...process.env, SCENA_PROFILE: review.profile, SCENA_CONFIG: join(review.profile, '..', 'config.json'), SCENA_BOARD_LINK: shared.ip_url },
+        encoding: 'utf8', env: { ...scenaEnv, SCENA_PROFILE: review.profile, SCENA_CONFIG: join(review.profile, '..', 'config.json'), SCENA_BOARD_LINK: shared.ip_url },
       }))
       expect(opened.browser_url === shared.ip_url).toBe(true)
       expect(opened.board_url === opened.browser_url).toBe(true)
