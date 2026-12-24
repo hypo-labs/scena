@@ -80,13 +80,27 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
       - run: npm ci --ignore-scripts
       - name: Check all commits introduced by the PR
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           TIP: ${{ github.event.pull_request.head.sha }}
         run: npm run commitlint -- --from "$BASE" --to "$TIP" --verbose
+
+      - name: Exercise Git hooks when tooling changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet --no-renames "$BASE" HEAD -- .githooks .github/test-hooks.sh \
+            .lintstagedrc.json commitlint.config.mjs package.json package-lock.json \
+            web/biome.json web/package.json web/package-lock.json; then
+            exit 0
+          fi
+          npm --prefix web ci --ignore-scripts
+          .github/test-hooks.sh
 
   frontend:
     name: Check frontend tests
@@ -147,6 +161,11 @@ jobs:
           cache-bin: false
       - run: npm --prefix web ci
       - run: scripts/check web
+      - name: Enable desktop notification assertions in the Rust suite
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-daemon python3-dbus python3-gi
+          python3 -c 'import dbus, gi'
       - name: Test the service, CLI and preview bridge
         run: scripts/check rust
       - name: Repeat hosted access contracts on PostgreSQL
@@ -158,7 +177,7 @@ jobs:
           name: browser-binary
           path: target/debug/scena
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30
           overwrite: true
 
   browser:
