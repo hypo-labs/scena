@@ -10,7 +10,7 @@ use super::{
 };
 use sqlx::FromRow;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fmt::Write,
 };
 
@@ -42,6 +42,20 @@ pub(crate) struct Summary {
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) organization: Option<CatalogOrganization>,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context_key: Option<String>,
+}
+
+impl Summary {
+    // A grant change can hide a review without changing the board version.
+    fn context_key(&self, reviews: &BTreeSet<&str>) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        Ok(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&(&self.id, self.version, reviews))?)
+        ))
+    }
 }
 
 #[derive(Serialize)]
@@ -737,16 +751,17 @@ pub(crate) async fn authorize(
 
 // SQLite projects JSON booleans as integers and PostgreSQL as text.
 macro_rules! board_summary_query {
-    ($($organization_columns:literal, $board_filter:expr, $access_filter:literal)?) => {
+    ($($organization_columns:literal, $placements:literal, $board_filter:expr, $access_filter:literal)?) => {
         concat!(
             "SELECT b.id,b.title,b.version,b.created_at,b.updated_at,
                     COALESCE(t.total_threads,0) AS total_threads, COALESCE(t.open_threads,0) AS open_threads",
             $($organization_columns,)?
             " FROM boards b LEFT JOIN (
-                  SELECT board_id, COUNT(*) AS total_threads,
+                  SELECT board_id, COUNT(*) FILTER (WHERE json_extract(object,'$.kind')='thread') AS total_threads,
                          COUNT(CASE WHEN CAST(json_extract(object,'$.resolved') AS TEXT) IN ('1','true')
-                                    THEN NULL ELSE 1 END) AS open_threads
-                  FROM board_objects WHERE json_extract(object,'$.kind')='thread' ",
+                                    THEN NULL ELSE 1 END) FILTER (WHERE json_extract(object,'$.kind')='thread') AS open_threads",
+            $($placements,)?
+            " FROM board_objects WHERE json_extract(object,'$.kind') IN ('thread','artifact') ",
             $($board_filter,)?
             " GROUP BY board_id) t ON t.board_id=b.id ",
             $($access_filter,)?
@@ -762,9 +777,10 @@ pub(crate) async fn list(
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
         let rows = sqlx::query(board_summary_query!(
-            ", o.id AS organization_id,o.name AS organization_name,
+            ", t.placements,o.id AS organization_id,o.name AS organization_name,
                CASE WHEN b.id IN (SELECT resource FROM access_audit WHERE event='board_create' AND actor=$1)
                     THEN 1 ELSE 0 END AS created_by_me",
+            ", string_agg(json_extract(object,'$.review'), ',') AS placements",
             include_str!("catalog-visible-objects.sql"),
             "LEFT JOIN hosted_organizations o ON o.id=b.org_id
              WHERE EXISTS(SELECT 1 FROM board_account_grants g WHERE g.board_id=b.id AND g.user_id=$1)"
@@ -782,6 +798,14 @@ pub(crate) async fn list(
         rows.iter()
             .map(|row| {
                 let mut summary = Summary::from_row(row)?;
+                // Only artifact UUIDs enter this aggregate. Match snapshot ordering and deduplication.
+                let placements: Option<String> = row.try_get("placements")?;
+                let visible = placements
+                    .as_deref()
+                    .unwrap_or_default()
+                    .split_terminator(',')
+                    .collect();
+                summary.context_key = Some(summary.context_key(&visible)?);
                 summary.can_delete = managed.contains(&summary.id);
                 summary.created_by_me = Some(row.try_get::<i32, _>("created_by_me")? != 0);
                 if let Some(id) = row.try_get("organization_id")? {
@@ -1210,14 +1234,8 @@ pub(crate) async fn snapshot(
         .into_iter()
         .filter(|object| visible.contains(&object.id))
         .collect();
-    let reviews: std::collections::BTreeSet<_> =
-        objects.iter().filter_map(|o| o.review.as_deref()).collect();
-    // A grant change can hide a review without changing the board version.
-    use sha2::{Digest, Sha256};
-    let context_key = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&(id, summary.version, &reviews))?)
-    );
+    let reviews: BTreeSet<_> = objects.iter().filter_map(|o| o.review.as_deref()).collect();
+    let context_key = summary.context_key(&reviews)?;
     let mut screenshots = Vec::new();
     for (object, source) in sqlx::query_as::<_, (String, String)>(
         "SELECT object_id,reviews FROM board_context WHERE board_id=$1",

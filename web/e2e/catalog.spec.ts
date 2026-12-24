@@ -689,15 +689,58 @@ test('refreshes nested grants even when the parent canvas version stays unchange
       csrf_token: 'test-token',
     } }))
     await page.route('**/api/organizations', route => route.fulfill({ json: { organizations: [] } }))
-    let granted = true
-    await page.route(origin + '/api/boards/' + board.id, route => route.fulfill({ json: {
-      ...board, objects: granted ? [{ id: 'dependent', kind: 'note', x: 0, y: 0, w: 160, h: 100, text: 'Private' }] : [],
-    } }))
+    await page.clock.install()
+    let key: string | undefined = 'granted'
+    let title = board.title
+    await page.route(origin + '/api/boards', route => route.fulfill({ json: [{ ...board, title, context_key: key }] }))
+    const url = origin + '/api/boards/' + board.id
+    let reads = 0
+    let outcome: 'granted' | 'revoked' | 'failed' = 'granted'
+    await page.route(url, route => {
+      reads++
+      if (outcome === 'failed') return route.fulfill({ status: 503 })
+      return route.fulfill({ json: {
+        ...board, context_key: outcome, objects: outcome === 'granted'
+          ? [{ id: 'dependent', kind: 'note', x: 0, y: 0, w: 160, h: 100, text: 'Private' }] : [],
+      } })
+    })
+    const poll = async () => {
+      const response = page.waitForResponse(url)
+      await page.clock.fastForward(5000)
+      await response
+    }
     await page.goto(origin)
     const label = page.locator('.canvas-map text')
     await expect(label).toHaveText('Private')
-    granted = false
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    title = 'Updated title'
+    await page.clock.fastForward(5000)
+    await expect(page.locator('.catalog-title')).toHaveText(title)
+
+    key = 'revoked'
+    outcome = 'failed'
+    await poll()
+    await expect(label).toHaveCount(0)
+    expect(reads).toBe(2)
+
+    // Access changed between the list and snapshot. A mismatched snapshot
+    // must not restore the private label or suppress the next retry.
+    outcome = 'granted'
+    await poll()
+    await expect(label).toHaveCount(0)
+    outcome = 'revoked'
+    await poll()
+    await expect(label).toHaveCount(0)
+
+    key = 'granted'
+    outcome = 'granted'
+    await poll()
+    await expect(label).toHaveText('Private')
+
+    // Older hosts omit the key, so every poll must recheck access.
+    key = undefined
+    await poll()
+    outcome = 'revoked'
+    await poll()
     await expect(label).toHaveCount(0)
   })
 })

@@ -11,12 +11,13 @@ import { Mark, markProps } from '../canvas/marks'
 export type BoardSummary = {
   id: string, title: string, version: number, updated_at: string,
   created_by_me?: boolean, can_delete?: boolean, organization?: CatalogOrganization,
-  open_threads?: number, total_threads?: number,
+  open_threads?: number, total_threads?: number, context_key?: string,
 }
 
 export function validBoard(value: unknown): value is BoardSummary {
   return isRecord(value) && validCatalogOrganization(value.organization) && typeof value.id === 'string' && typeof value.title === 'string' &&
     (value.created_by_me === undefined || typeof value.created_by_me === 'boolean') &&
+    (value.context_key === undefined || typeof value.context_key === 'string') &&
     (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     (value.open_threads === undefined && value.total_threads === undefined ||
       typeof value.open_threads === 'number' && typeof value.total_threads === 'number' &&
@@ -78,10 +79,13 @@ function PreviewObject({ object, byId, board }: {
 
 function CanvasMap({ board }: { board: BoardSummary }) {
   const ref = useRef<HTMLDivElement>(null)
-  const [snapshot, setSnapshot] = useState<Board>()
-  // Access to a nested resource can change without a new board version.
-  const accessRefresh = authenticated ? board : undefined
+  const [loaded, setSnapshot] = useState<Board>()
+  // Grants can change between the list and snapshot requests. Only reuse
+  // the actual snapshot key. Retry missing or mismatched results next poll.
+  const snapshot = !board.context_key || loaded?.context_key === board.context_key ? loaded : undefined
+  const accessRefresh = authenticated && (!board.context_key || !snapshot) ? board : undefined
   useEffect(() => {
+    if (authenticated && !accessRefresh) return
     const controller = new AbortController()
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry?.isIntersecting) return
@@ -131,7 +135,7 @@ export const CanvasItem = memo(function CanvasItem({ board, time, reviews }: {
   const discussion = href + '?threads=' + (open ? 'open' : 'resolved')
   return <li className="catalog-work">
     <div className="catalog-open">
-      <CanvasMap board={board} />
+      <CanvasMap key={board.context_key ? 'keyed' : 'legacy'} board={board} />
       <a className="catalog-title" href={reviews ? discussion : href}>{board.title}</a>
     </div>
     <div className="catalog-foot">

@@ -4311,9 +4311,35 @@ async fn catalog_ignores_hidden_legacy_placements_before_counting_canvases() {
     let member = json!(boards::list(&mut tx, Some(&f.member)).await.unwrap());
     assert_eq!(member[0]["total_threads"], 0);
     assert_eq!(member[0]["open_threads"], 0);
+    assert_eq!(member[0]["context_key"], snapshot.context_key);
     let owner = json!(boards::list(&mut tx, Some(&f.owner)).await.unwrap());
     assert_eq!(owner[0]["total_threads"], 1);
     assert_eq!(owner[0]["open_threads"], 1);
+    assert_ne!(member[0]["context_key"], owner[0]["context_key"]);
+
+    // A direct grant reveals the entire chain without a board mutation.
+    for role in [Some(ArtifactRole::Viewer), None] {
+        update_grant(
+            &mut tx,
+            &f.owner,
+            &f.id,
+            "member",
+            GrantUpdate {
+                role,
+                manage_access: false,
+            },
+        )
+        .await
+        .unwrap();
+        let snapshot = boards::snapshot(&mut tx, Some(&f.member), &legacy.id)
+            .await
+            .unwrap();
+        let catalog = json!(boards::list(&mut tx, Some(&f.member)).await.unwrap());
+        assert_eq!(snapshot.summary.version, legacy.version);
+        assert_eq!(catalog[0]["context_key"], snapshot.context_key);
+        let expected = if role.is_some() { &owner } else { &member };
+        assert_eq!(catalog[0]["context_key"], expected[0]["context_key"]);
+    }
     let summaries = list(&mut tx, &f.member).await.unwrap();
     assert_eq!(summaries.len(), 1);
     assert_eq!(summaries[0].review, review);
