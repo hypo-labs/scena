@@ -1,11 +1,12 @@
 //! The conversations: kept in a folder, any number at work at once, each beside the canvases
 //! and artifacts it is about.
 
+pub(crate) mod diff;
 pub(crate) mod room;
 pub(crate) mod rows;
 
 pub use room::Said;
-pub use rows::{Row, said};
+pub use rows::{Did, Row, Step, said};
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -145,6 +146,37 @@ impl Talk {
         self.turn.is_some()
     }
 
+    /// One of the conversation's entries, for the rest of a step that a row only names.
+    pub fn entry(&self, at: usize) -> Option<&Entry> {
+        self.entries.get(at)
+    }
+
+    /// The plan of the turn that is running, as the agent last sent it.
+    pub fn plan(&self) -> Option<Vec<(SharedString, yokai::chat::thread::PlanState)>> {
+        let turn = self.turn.as_ref()?;
+        let rows = self.rows.get(turn.base..)?;
+        rows.iter().rev().find_map(|row| match row {
+            Row::Plan(items) => Some(items.clone()),
+            _ => None,
+        })
+    }
+
+    /// What the agent is doing this moment, when it has a name: the step that is running.
+    pub fn doing(&self) -> Option<SharedString> {
+        let turn = self.turn.as_ref()?;
+        match self.rows.get(turn.base..).and_then(<[Row]>::last) {
+            Some(Row::Work {
+                live: true, title, ..
+            }) => Some(title.clone()),
+            _ => None,
+        }
+    }
+
+    /// How full the agent's context is, as it last said: tokens used, and how many fit.
+    pub fn context(&self) -> Option<(u64, u64)> {
+        (self.kept.chat.thread().context()).filter(|(_, size)| *size > 0)
+    }
+
     /// What the agent is doing now, and for how long this turn has run. There is always
     /// something to say while it works: silence reads as a turn that hangs.
     pub fn status(&self) -> Option<(SharedString, Duration)> {
@@ -195,7 +227,7 @@ impl Talk {
             Some(turn) => (turn.first.min(self.entries.len()), turn.base, 0),
             None => (0, 0, usize::MAX),
         };
-        let next = rows::rows(&self.entries[from..], live);
+        let next = rows::rows_from(&self.entries[from..], live, from);
         let same = self.rows[base..]
             .iter()
             .zip(&next)
@@ -525,6 +557,11 @@ impl Talks {
 
     pub fn talk(&self) -> Option<&Talk> {
         self.talks.get(&self.front?)
+    }
+
+    /// A conversation that is loaded, whichever is in front.
+    pub fn talk_of(&self, id: u64) -> Option<&Talk> {
+        self.talks.get(&id)
     }
 
     pub fn title(&self) -> Option<&str> {

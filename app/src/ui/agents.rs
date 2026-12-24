@@ -5,7 +5,7 @@
 use futures::StreamExt as _;
 use gpui::{
     AnyElement, App, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle, Focusable,
-    FontWeight, IntoElement, MouseButton, Render, SharedString, Task, Window, div, prelude::*,
+    FontWeight, IntoElement, Render, SharedString, Task, Window, div, prelude::*,
 };
 use gpui_component::Disableable as _;
 use gpui_component::Sizable as _;
@@ -18,12 +18,13 @@ use tori::CancelToken;
 use yokai::chat::Choice;
 use yokai::chat::team::Member;
 
-use super::{arrive, breath, chips, heading, icon, small, who, word_button};
+use super::{arrive, breath, chips, heading, icon, screen_head, small, who, word_button};
 use crate::agent::author::{self, Drafted};
 use crate::agent::{self, Catalog};
 use crate::settings::{Persona, Settings, agent_creator, is_base};
 use crate::talk::Talks;
-use crate::theme::{Margin, R_CONTROL, R_SURFACE, fixed, margin, px, weight};
+use crate::theme::{BODY, CAPTION, CONTROL, DETAIL, READING, TITLE};
+use crate::theme::{Margin, R_CONTROL, R_SURFACE, margin, px, weight};
 
 /// The widest the page of one agent reads well.
 const PAGE: f32 = 760.;
@@ -278,6 +279,20 @@ impl Agents {
         match persona {
             Some(persona) => self.show(&persona, window, cx),
             None => self.at = None,
+        }
+        cx.notify();
+    }
+
+    /// Comes back to where the person left: the agent that was shown, or the first of them
+    /// the first time. A new agent that is being described stays.
+    pub fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let describing = !self.wish.read(cx).value().trim().is_empty()
+            || (self.writing.as_ref()).is_some_and(|writing| writing.of.is_none());
+        let settings = self.settings.read(cx);
+        let shown = self.at.clone().and_then(|id| settings.persona(&id));
+        let first = settings.personas().into_iter().next();
+        if let (None, false, Some(first)) = (shown, describing, first) {
+            self.show(&first, window, cx);
         }
         cx.notify();
     }
@@ -555,7 +570,7 @@ fn pill(says: impl Into<SharedString>, strong: bool, m: Margin) -> Div {
         .flex_none()
         .items_center()
         .rounded(px(6.))
-        .text_size(px(11.5))
+        .text_size(px(CAPTION))
         .when(strong, |pill| {
             pill.bg(m.action)
                 .text_color(m.on_action)
@@ -573,7 +588,7 @@ fn part(says: &'static str, about: impl Into<SharedString>, m: Margin) -> Div {
         .gap(px(2.))
         .child(
             div()
-                .text_size(px(15.))
+                .text_size(px(READING))
                 .font_weight(weight(FontWeight::SEMIBOLD))
                 .text_color(m.heading)
                 .child(says),
@@ -613,49 +628,16 @@ fn seat(side: f32, chosen: bool, m: Margin) -> Div {
 
 impl Agents {
     fn head(&self, m: Margin, cx: &mut Context<Self>) -> Div {
-        div()
-            .flex_none()
-            .pt(px(22.))
-            .pb(px(18.))
-            .pr(px(20.))
-            .pl(fixed(if self.inset { 96. } else { 28. }))
-            .flex()
-            .items_end()
-            .gap(px(16.))
-            .border_b_1()
-            .border_color(m.border)
-            // The top of the window moves it, as everywhere else.
-            .on_mouse_down(MouseButton::Left, |event, window, _| {
-                match event.click_count {
-                    2 => window.titlebar_double_click(),
-                    _ => window.start_window_move(),
-                }
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.))
-                    .child(heading("Agents", 30., m))
-                    .child(small(
-                        "Who you work with on a canvas. Each is a name people see there and \
-                         the words a coding agent is told, so that it does one kind of work \
-                         and leaves the rest to the others.",
-                        m,
-                    )),
-            )
-            .child(word_button(
-                "agents-done",
-                "Done",
-                false,
-                cx.listener(|_, _, _, cx| cx.emit(AgentsEvent::Close)),
-            ))
+        screen_head(
+            "Agents",
+            "Who you work with on a canvas. Each does one kind of work and leaves the rest to \
+             the others.",
+            self.inset,
+            m,
+            cx.listener(|_, _, _, cx| cx.emit(AgentsEvent::Close)),
+        )
     }
 
-    /// Every agent, the ones that come with the app first: a card each, with what it makes
-    /// and whether it is at work on what is open.
     fn list(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
         let personas = self.settings.read(cx).personas();
         let changed = self.settings.read(cx).agents.clone();
@@ -699,7 +681,7 @@ impl Agents {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(14.5))
+                                .text_size(px(BODY))
                                 .font_weight(weight(FontWeight::MEDIUM))
                                 .child(persona.name.clone()),
                         )
@@ -721,7 +703,7 @@ impl Agents {
             div()
                 .pt(px(8.))
                 .px(px(4.))
-                .text_size(px(12.))
+                .text_size(px(DETAIL))
                 .font_weight(weight(FontWeight::SEMIBOLD))
                 .text_color(m.muted)
                 .child(says)
@@ -811,7 +793,7 @@ impl Agents {
         Some(
             div()
                 .px(px(4.))
-                .text_size(px(13.))
+                .text_size(px(BODY))
                 .text_color(m.rust)
                 .child(problem),
         )
@@ -859,7 +841,7 @@ impl Agents {
                             .flex()
                             .flex_col()
                             .gap(px(2.))
-                            .child(heading("A new agent", 24., m))
+                            .child(heading("A new agent", TITLE, m))
                             .child(small("Say what you need. It is written for you.", m)),
                     ),
             )
@@ -877,7 +859,7 @@ impl Agents {
                                 Button::new("write-agent")
                                     .primary()
                                     .small()
-                                    .h(px(34.))
+                                    .h(px(32.))
                                     .px(px(14.))
                                     .label("Write it")
                                     .disabled(!has_wish || writer.is_none() || writing.is_some())
@@ -923,7 +905,7 @@ impl Agents {
                 .border_1()
                 .border_color(if strong { m.action } else { m.border })
                 .when(strong, |name| name.font_weight(weight(FontWeight::MEDIUM)))
-                .text_size(px(13.))
+                .text_size(px(BODY))
                 .child(icon(
                     IconName::Bot,
                     13.,
@@ -937,7 +919,7 @@ impl Agents {
                 .flex_none()
                 .items_center()
                 .gap(px(6.))
-                .text_size(px(12.))
+                .text_size(px(DETAIL))
                 .text_color(m.muted)
                 .child(div().w(px(18.)).h(px(1.)).bg(m.field_border))
                 .child(says)
@@ -1070,7 +1052,7 @@ impl Agents {
                     .flex()
                     .flex_col()
                     .gap(px(3.))
-                    .child(heading(persona.name.clone(), 24., m).truncate())
+                    .child(heading(persona.name.clone(), TITLE, m).truncate())
                     .child(
                         div()
                             .flex()
@@ -1100,7 +1082,7 @@ impl Agents {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .text_size(px(12.5))
+                    .text_size(px(DETAIL))
                     .text_color(if holds { m.ink } else { m.muted })
                     .child(icon(mark, 14., color))
                     .child(says)
@@ -1118,7 +1100,7 @@ impl Agents {
                 Button::new("rewrite-agent")
                     .outline()
                     .small()
-                    .h(px(32.))
+                    .h(px(CONTROL))
                     .px(px(12.))
                     .label("Rewrite")
                     .tooltip(match &writer {
@@ -1139,7 +1121,7 @@ impl Agents {
                 .rounded(px(R_CONTROL))
                 .bg(m.panel)
                 .child(icon(IconName::Bot, 14., m.rust).mt(px(2.)))
-                .child(div().flex_1().min_w_0().text_size(px(13.)).child(said))
+                .child(div().flex_1().min_w_0().text_size(px(BODY)).child(said))
                 .when(self.before.is_some(), |said| {
                     said.child(
                         Button::new("undo-agent")
@@ -1235,8 +1217,8 @@ impl Agents {
                         .p(px(12.))
                         .rounded(px(R_CONTROL))
                         .bg(m.panel)
-                        .text_size(px(12.5))
-                        .line_height(px(18.5))
+                        .text_size(px(DETAIL))
+                        .line_height(px(18.))
                         .child(told.unwrap_or_else(|| {
                             "Nothing yet: an agent is told its words once it has a name of \
                              its own and says what it does."
@@ -1250,7 +1232,7 @@ impl Agents {
             let rows = theirs.into_iter().take(8).map(|(id, title, at_work)| {
                 div()
                     .id(("agent-talk-row", id))
-                    .h(px(34.))
+                    .h(px(32.))
                     .px(px(10.))
                     .flex()
                     .items_center()
@@ -1367,7 +1349,7 @@ impl Render for Agents {
             .flex_col()
             .bg(m.paper)
             .text_color(m.ink)
-            .text_size(px(14.))
+            .text_size(px(BODY))
             .child(self.head(m, cx))
             .child(
                 div()

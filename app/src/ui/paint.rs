@@ -16,7 +16,7 @@ use yokai::chat::thread::{Outcome, PlanItem, PlanState, TurnEnd};
 use yokai::chat::{Entry, Tool, ToolState};
 
 use super::preferences::Tab;
-use super::{Assets, Shell, bind};
+use super::{Assets, Over, Shell, bind};
 use crate::library::State;
 use crate::page::Selected;
 use crate::scena::{Act, Comment, Item, Kind, Place, Source, Subject};
@@ -101,8 +101,8 @@ fn conversation() -> Vec<Entry> {
         Entry::End(TurnEnd {
             outcome: Outcome::Answered,
             agent: "claude".into(),
-            model: None,
-            tokens: None,
+            model: Some("opus".into()),
+            tokens: Some(12_430),
             cost_usd: None,
             seconds: 74.,
             error: None,
@@ -110,6 +110,92 @@ fn conversation() -> Vec<Entry> {
         }),
         person("[From Scena] Lin on Pay button\nThis is easy to miss on a phone"),
         tool("Edit checkout-one-page.html", ToolState::Running),
+    ]
+}
+
+fn did(title: &str, kind: &str, state: ToolState) -> Tool {
+    Tool {
+        id: title.into(),
+        title: title.into(),
+        kind: kind.into(),
+        state,
+        files: vec![],
+        output: String::new(),
+        diffs: vec![],
+    }
+}
+
+fn plan(items: &[(&str, PlanState)]) -> Entry {
+    let items = items.iter().map(|(text, state)| PlanItem {
+        text: text.to_string(),
+        state: *state,
+    });
+    Entry::Plan(items.collect())
+}
+
+/// A turn with every kind of step, and a second one that runs: what was read and searched,
+/// the thought that led to an edit, the edit with what it changed, and a command with what
+/// it printed.
+fn steps() -> Vec<Entry> {
+    let old = "<button class=\"pay\">Pay</button>\n<p class=\"total\">Total</p>\n";
+    let new = "<button class=\"pay wide\">Pay now</button>\n<p class=\"total\">Total</p>\n\
+               <p class=\"note\">Free shipping over 50</p>\n";
+    let edit = Tool {
+        diffs: vec![yokai::chat::thread::Diff {
+            path: "/Users/ada/Scena/checkout-one-page.html".into(),
+            old: Some(old.into()),
+            new: new.into(),
+            old_lines: 2,
+            new_lines: 3,
+            truncated: false,
+        }],
+        ..did("Edit checkout-one-page.html", "edit", ToolState::Done)
+    };
+    let test = Tool {
+        output: "> checkout@1.0.0 test\n> vitest run\n\n ✓ pay button is 44 px tall\n ✓ total \
+                 stays in view\n\n Test Files  1 passed (1)\n      Tests  2 passed (2)\n"
+            .into(),
+        ..did("npm test", "execute", ToolState::Done)
+    };
+    vec![
+        person("Make the pay button easier to hit on a phone"),
+        plan(&[
+            ("Read the page", PlanState::Done),
+            ("Make the button larger", PlanState::Done),
+            ("Check it still passes", PlanState::Done),
+        ]),
+        Entry::Tool(did("Read checkout-one-page.html", "read", ToolState::Done)),
+        Entry::Tool(did("Search for .pay", "search", ToolState::Done)),
+        Entry::Agent {
+            text: String::new(),
+            thought: "The button is 32 px tall. On a phone 44 is the least that is easy to \
+                      hit.\nMake it as wide as the column under 480 px."
+                .into(),
+        },
+        Entry::Tool(edit),
+        Entry::Tool(test),
+        agent(
+            "The button is now **44 px** tall and as wide as the column on a phone. I also \
+             said what shipping costs under the total.",
+        ),
+        Entry::End(TurnEnd {
+            outcome: Outcome::Answered,
+            agent: "claude".into(),
+            model: Some("opus".into()),
+            tokens: Some(48_210),
+            cost_usd: None,
+            seconds: 38.,
+            error: None,
+            artifacts: vec![],
+        }),
+        person("Now the same for the one in three steps"),
+        plan(&[
+            ("Read the three pages", PlanState::Done),
+            ("Make each button larger", PlanState::Running),
+            ("Check they still pass", PlanState::Pending),
+        ]),
+        Entry::Tool(did("Read checkout-steps.html", "read", ToolState::Done)),
+        Entry::Tool(did("Edit checkout-steps.html", "edit", ToolState::Running)),
     ]
 }
 
@@ -292,7 +378,7 @@ fn one_agent_starts_others_and_hears_their_reports_together() {
                 Some(&Row::Person {
                     text: "Find the upload limit".into(),
                     comment: Some("Orchestrator asks".into()),
-                    pictures: 0
+                    pictures: vec![]
                 })
             );
             let part = talks.part(Some(research)).unwrap();
@@ -382,9 +468,9 @@ fn the_agents_have_a_place_of_their_own() {
             });
             shell.open_agents(Some("orchestrator".into()), window, cx);
             shell.agents.update(cx, |agents, _| agents.told_open = true);
-            assert!(shell.agents_open);
-            let marked = shell.sidebar.read(cx).agents.clone();
-            assert_eq!(marked, Some(Some("orchestrator".to_string())));
+            assert_eq!(shell.over, Some(Over::Agents));
+            assert_eq!(shell.sidebar.read(cx).over, Some(Over::Agents));
+            assert_eq!(shell.agents.read(cx).at(), Some("orchestrator"));
         });
     })
     .unwrap();
@@ -501,7 +587,7 @@ fn the_agents_have_a_place_of_their_own() {
     cx.run_until_parked();
     cx.update_window(window, |_, _, cx| {
         let shell = shell.read(cx);
-        assert!(!shell.agents_open && shell.sidebar.read(cx).agents.is_none());
+        assert!(shell.over.is_none() && shell.sidebar.read(cx).over.is_none());
         let talks = shell.talks.read(cx);
         assert_eq!(talks.front, None, "a new conversation");
         assert_eq!(talks.part(None).unwrap().name, "Prototype");
@@ -548,6 +634,9 @@ fn a_real_agent_writes_an_agent_from_the_page() {
                 cx.notify();
             });
             shell.open_agents(None, window, cx);
+            shell
+                .agents
+                .update(cx, |agents, cx| agents.open(None, window, cx));
             shell.agents.update(cx, |agents, cx| {
                 let wish = "Um agente que mantém um glossário dos termos usados no canvas";
                 agents.wishes(wish, window, cx);
@@ -585,6 +674,105 @@ fn a_real_agent_writes_an_agent_from_the_page() {
             "on the team"
         );
     });
+}
+
+/// The person's agents and the settings are screens of their own, one at a time, over what is
+/// open. The sidebar marks the one that is shown, and what was open comes back as it was.
+#[test]
+fn a_screen_lies_over_what_is_open_and_leaves_it_as_it_was() {
+    let _alone = alone();
+    let kept = tempfile::tempdir().unwrap();
+    let (mut cx, window, shell) = open(kept.path());
+    cx.update_window(window, |_, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.pretend(Some(subject(Kind::Canvas, 1)), None, cx);
+            let open = shell.sidebar.read(cx).open.clone();
+            // The agents open on the first of them, and come back to the one last shown.
+            shell.open_agents(None, window, cx);
+            assert_eq!(shell.over, Some(Over::Agents));
+            assert_eq!(shell.agents.read(cx).at(), Some("orchestrator"));
+            shell.open_agents(Some("review".into()), window, cx);
+            shell.close_over(cx);
+            assert_eq!((shell.over, shell.sidebar.read(cx).over), (None, None));
+            shell.open_agents(None, window, cx);
+            assert_eq!(shell.agents.read(cx).at(), Some("review"));
+            // The settings take their place, on the pane that was asked for, and keep it.
+            shell.open_settings(Some(Tab::Connections), window, cx);
+            assert_eq!(shell.over, Some(Over::Settings));
+            assert_eq!(shell.sidebar.read(cx).over, Some(Over::Settings));
+            shell.close_over(cx);
+            shell.open_settings(None, window, cx);
+            assert_eq!(shell.preferences.read(cx).tab, Tab::Connections);
+            // Zen has no room for a screen: it ends when one is asked for.
+            shell.close_over(cx);
+            shell.zen = true;
+            shell.open_settings(None, window, cx);
+            assert!(!shell.zen);
+            shell.close_over(cx);
+            assert_eq!(
+                shell.sidebar.read(cx).open,
+                open,
+                "what was open stays open"
+            );
+        });
+    })
+    .unwrap();
+    // It leaves in a few frames, and then nothing of it is drawn.
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    }
+}
+
+/// While an agent works a light passes over what it does and its steps unfold: all of it is
+/// drawn frame after frame, also without "Reduce motion".
+#[test]
+fn a_conversation_at_work_is_drawn_as_it_moves() {
+    let _alone = alone();
+    let kept = tempfile::tempdir().unwrap();
+    let (mut cx, window, shell) = open(kept.path());
+    cx.update_window(window, |_, _, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.pretend(Some(subject(Kind::Canvas, 1)), None, cx);
+            shell.talks.update(cx, |talks, cx| {
+                talks.beside = Some(subject(Kind::Canvas, 1));
+                talks.stage("Make the pay button larger", steps(), Some(9), cx);
+                let talk = talks.talk().unwrap();
+                assert_eq!(talk.doing().as_deref(), Some("Edit checkout-steps.html"));
+                assert_eq!(talk.plan().unwrap().len(), 3);
+            });
+            let id = shell.talks.read(cx).front.unwrap();
+            shell.chat.update(cx, |chat, _| {
+                chat.unfolded.insert((id, 2));
+                chat.opened.extend([(id, 4), (id, 5), (id, 6)]);
+            });
+            cx.notify();
+        });
+    })
+    .unwrap();
+    for _ in 0..4 {
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    assert!(cx.capture_screenshot(window).unwrap().width() > 0);
+}
+
+/// Every text is set in a size of the scale, so that no two sizes sit a half point apart.
+#[test]
+fn text_is_set_in_the_sizes_of_the_scale() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+    for file in std::fs::read_dir(folder).unwrap() {
+        let file = file.unwrap().path();
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (at, line) in text.lines().enumerate() {
+            let sized = line.split("text_size(px(").nth(1);
+            let by_hand = sized.is_some_and(|size| size.starts_with(|c: char| c.is_ascii_digit()));
+            assert!(!by_hand, "{}:{}: {}", file.display(), at + 1, line.trim());
+        }
+    }
 }
 
 /// Once nothing happens nothing is drawn: a window that asks for frame after frame makes the
@@ -703,7 +891,48 @@ fn paint_the_window() {
                 talks.stage("Compare a one-page checkout", conversation(), Some(6), cx);
             });
         });
+        // The steps of a turn, unfolded to what one of them changed, and the plan of the
+        // turn that runs above the field.
+        step("2-steps", &|shell, _, cx| {
+            shell.talks.update(cx, |talks, cx| {
+                talks.stage("Make the pay button larger", steps(), Some(9), cx);
+            });
+            let id = shell.talks.read(cx).front.unwrap();
+            shell.chat.update(cx, |chat, cx| {
+                chat.stage_offers(cx);
+                chat.who_open = false;
+                // The run of steps is the third row, and the edit the sixth entry.
+                chat.unfolded.insert((id, 2));
+                chat.opened.insert((id, 5));
+                cx.notify();
+            });
+        });
+        step("2-steps-printed", &|shell, _, cx| {
+            let id = shell.talks.read(cx).front.unwrap();
+            shell.chat.update(cx, |chat, cx| {
+                chat.opened.remove(&(id, 5));
+                chat.opened.extend([(id, 4), (id, 6)]);
+                cx.notify();
+            });
+            // From its beginning, where the steps are.
+            let talks = shell.talks.read(cx);
+            let list = talks.talk().unwrap().scroller.clone();
+            list.update(cx, |list, cx| {
+                list.remeasure(cx);
+                list.scroll_to_item(0, cx);
+            });
+        });
         step("2-with-a-selection", &|shell, _, cx| {
+            // Back to the conversation the pictures after this one are of.
+            shell.talks.update(cx, |talks, cx| {
+                let first = talks
+                    .titles
+                    .iter()
+                    .find(|one| one.title.starts_with("Compare"));
+                let first = first.map(|one| one.id).unwrap();
+                talks.show(first, cx);
+            });
+
             shell.talks.update(cx, |talks, cx| {
                 let label = "How the money moves between the buyer, the shop and the bank".into();
                 talks.select(
@@ -890,6 +1119,9 @@ fn paint_the_window() {
         });
         step("4-agents-new", &|shell, window, cx| {
             shell.open_agents(None, window, cx);
+            shell
+                .agents
+                .update(cx, |agents, cx| agents.open(None, window, cx));
             shell.agents.update(cx, |agents, cx| {
                 let wish = "Um agente que confere a acessibilidade de cada protótipo e deixa \
                             uma nota ao lado de cada problema";
@@ -898,6 +1130,9 @@ fn paint_the_window() {
         });
         step("4-agents-writer", &|shell, window, cx| {
             shell.open_agents(None, window, cx);
+            shell
+                .agents
+                .update(cx, |agents, cx| agents.open(None, window, cx));
             shell.chat.update(cx, |chat, cx| {
                 chat.stage_offers(cx);
                 chat.who_open = false;
@@ -924,7 +1159,6 @@ fn paint_the_window() {
             ("7-about", Tab::About),
         ] {
             step(name, &|shell, _, cx| {
-                shell.close_agents(cx);
                 shell.agents.update(cx, |agents, _| agents.who_open = false);
                 shell.settings.update(cx, |settings, _| {
                     settings.hosts = vec![url::Url::parse("https://reviews.example.org/").unwrap()];
@@ -942,10 +1176,7 @@ fn paint_the_window() {
                         url::Url::parse("https://team.example.org/").unwrap(),
                     );
                 });
-                shell.sidebar.update(cx, |sidebar, cx| {
-                    sidebar.preferring = true;
-                    cx.notify();
-                });
+                shell.stage_over(Some(Over::Settings), cx);
             });
         }
         step("7-large-text", &|shell, _, cx| {
@@ -956,10 +1187,7 @@ fn paint_the_window() {
             });
         });
         step("7-large-text-chat", &|shell, _, cx| {
-            shell.sidebar.update(cx, |sidebar, cx| {
-                sidebar.preferring = false;
-                cx.notify();
-            });
+            shell.stage_over(None, cx)
         });
         step("7-system-face", &|shell, _, cx| {
             shell.settings.update(cx, |settings, cx| {
@@ -979,9 +1207,7 @@ fn paint_the_window() {
                 settings.text_size = 1.;
                 cx.notify();
             });
-            shell
-                .sidebar
-                .update(cx, |sidebar, _| sidebar.preferring = false);
+            shell.stage_over(None, cx);
             shell
                 .talks
                 .update(cx, |talks, _| talks.front_mut().trouble = None);
@@ -1264,10 +1490,7 @@ fn film_the_window() {
         shell
             .preferences
             .update(cx, |preferences, _| preferences.tab = Tab::General);
-        shell.sidebar.update(cx, |sidebar, cx| {
-            sidebar.preferring = true;
-            cx.notify();
-        });
+        shell.stage_over(Some(Over::Settings), cx);
     });
     shoot(&mut cx, 45);
     mark("Cmd + makes all text larger, with the room around it");
@@ -1293,10 +1516,7 @@ fn film_the_window() {
     shoot(&mut cx, 40);
     mark("The conversation at 150%, bolder and with more contrast");
     act(&mut cx, &|shell, cx| {
-        shell.sidebar.update(cx, |sidebar, cx| {
-            sidebar.preferring = false;
-            cx.notify();
-        });
+        shell.stage_over(None, cx);
     });
     shoot(&mut cx, 50);
     mark("Cmd 0 is the designed size. The system typeface, for those who read it more easily");

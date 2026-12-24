@@ -166,7 +166,7 @@ Use blue for the target outline, label and translucent fill over the artifact. U
 | [Canvas](web/src/canvas/canvas.css) | Set the canvas title in Fraunces at 1.1rem, or 1rem on narrow screens. Use Instrument Sans for controls. |
 | [Home](web/src/catalog/catalog-app.tsx) and Administration | Scale the page title from 2.625rem to 3.5rem in Fraunces. On narrow screens, allow a smaller Administration title to keep **Invite** beside it. |
 | [Sign-in](web/src/access/gate.css) | Set the heading in Fraunces at 2.75rem, or 2.25rem on narrow screens. Use rust italics for emphasis. |
-| [Desktop app](app/src/theme.rs) | Use Fraunces for the opening question, the title of what is open and Settings. Use Instrument Sans for the sidebar, controls and conversation. |
+| [Desktop app](app/src/theme.rs) | Use Fraunces for the opening question, the title of what is open and the headings of screens. Use Instrument Sans for the sidebar, controls and conversation. Set text in the sizes of macOS: 11, 12 and 13 pt for controls and rows, 15 pt for the conversation, and 17, 22 and 28 pt for titles. |
 | [Public site](site/fonts.css) | Use Fraunces for display headings and DM Sans for body text and controls. |
 
 Use the [app type scale](web/src/theme.css) for menus, controls and conversations. At the default browser size, metadata uses 12 px and supporting details use 13 px. Set labels, menu items and quotes at 14 px. Use 15 px for messages and 16 px for body text. Let labels wrap and action rows grow when people increase text size.

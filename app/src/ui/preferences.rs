@@ -1,4 +1,5 @@
-//! Settings, in a popover: who answers, what the agent may touch, which Scenas there are.
+//! Settings, as a screen of their own: who answers, what the agent may touch, which Scenas
+//! there are. The panes are listed at the left, and the one last looked at comes back.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -18,18 +19,20 @@ use gpui_component_assets::IconName;
 use url::Url;
 
 use super::{
-    chips, group, heading, icon, icon_button, keys, many, row, small, symbol, word_button,
+    arrive, chips, group, heading, icon, icon_button, keys, many, row, screen_head, small, symbol,
+    word_button,
 };
 use crate::agent::{self, Catalog, effort_name};
 use crate::library::{Library, work};
 use crate::scena::{Address, Place, Service, address, subject_of};
 use crate::settings::{Feedback, Liking, Settings, Shared, check_grant, home};
-use crate::theme::{Appearance, Margin, SIZES, Typeface, fixed, margin, px, weight};
+use crate::theme::{Appearance, Margin, SIZES, Typeface, margin, px, weight};
+use crate::theme::{BODY, CONTROL, DETAIL, TITLE};
 
-const WIDE: f32 = 664.;
-const TALL: f32 = 548.;
-/// The list of pages at the left.
-const RAIL: f32 = 176.;
+/// The list of panes at the left.
+const RAIL: f32 = 216.;
+/// The widest a pane reads well: its lines stay short enough to follow to their control.
+const PANE: f32 = 680.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -68,7 +71,14 @@ pub struct Preferences {
     /// The Scena that answers on this Mac, once it was asked.
     service: Option<Result<Service, SharedString>>,
     problem: Option<SharedString>,
+    /// The window's own buttons are over the top left corner: the heading keeps clear.
+    pub inset: bool,
 }
+
+/// The person is done with the settings.
+pub struct Closed;
+
+impl gpui::EventEmitter<Closed> for Preferences {}
 
 /// A link the person connected: it is opened at once.
 pub struct Connected(pub Url);
@@ -105,6 +115,7 @@ impl Preferences {
             saved: None,
             service: None,
             problem: None,
+            inset: false,
         }
     }
 
@@ -116,7 +127,7 @@ impl Preferences {
         self.saved = Some(saved);
     }
 
-    /// Asks what is not known yet, when the popover opens.
+    /// Asks what is not known yet, when the settings open.
     pub fn opened(&mut self, cx: &mut Context<Self>) {
         self.problem = None;
         let hosts = self.settings.read(cx).hosts.clone();
@@ -931,11 +942,15 @@ impl Preferences {
             ("Smaller text", &["⌘", "−"]),
             ("Text as designed", &["⌘", "0"]),
         ];
-        const AGENT: [(&str, &[&str]); 4] = [
+        const AGENT: [(&str, &[&str]); 3] = [
             ("Send", &["↵"]),
             ("Say what waits now", &["⌘", "↵"]),
             ("Stop the agent", &["⌘", "."]),
+        ];
+        const SCREENS: [(&str, &[&str]); 3] = [
+            ("Agents", &["⇧", "⌘", "A"]),
             ("Settings", &["⌘", ","]),
+            ("Back to what is open", &["esc"]),
         ];
         let rows = |all: &[(&'static str, &'static [&'static str])]| -> Vec<AnyElement> {
             all.iter()
@@ -948,6 +963,8 @@ impl Preferences {
             .child(group(rows(&VIEW), m))
             .child(part("Conversation", m))
             .child(group(rows(&AGENT), m))
+            .child(part("Screens", m))
+            .child(group(rows(&SCREENS), m))
             .into_any_element()
     }
 
@@ -1009,7 +1026,7 @@ impl Preferences {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(heading("Scena for macOS", 20., m))
+                            .child(heading("Scena for macOS", TITLE, m))
                             .child(small(app, m)),
                     )
                     .child(word_button(
@@ -1075,7 +1092,7 @@ fn part(says: &'static str, m: Margin) -> gpui::Div {
     div()
         .pt(px(10.))
         .px(px(4.))
-        .text_size(px(12.))
+        .text_size(px(DETAIL))
         .font_weight(weight(FontWeight::SEMIBOLD))
         .text_color(m.muted)
         .child(says)
@@ -1085,7 +1102,7 @@ fn picker(id: &'static str, says: String) -> Button {
     Button::new(id)
         .outline()
         .small()
-        .h(px(32.))
+        .h(px(CONTROL))
         .px(px(10.))
         .label(says)
         .dropdown_caret(true)
@@ -1100,7 +1117,7 @@ fn shorter(path: &std::path::Path) -> String {
 }
 
 impl Render for Preferences {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = margin(cx);
         let (title, about, page) = match self.tab {
             Tab::Agent => (
@@ -1130,7 +1147,7 @@ impl Render for Preferences {
                 self.about(m, cx),
             ),
         };
-        let pages = [
+        let panes = [
             ("Defaults", IconName::Wrench, Tab::Agent),
             ("Connections", IconName::Cable, Tab::Connections),
             ("Appearance", IconName::Palette, Tab::General),
@@ -1140,68 +1157,84 @@ impl Render for Preferences {
         .map(|(says, name, to)| {
             let chosen = self.tab == to;
             row(says, chosen, m)
-                .child(icon(name, 15., if chosen { m.ink } else { m.muted }))
+                .child(icon(name, 15., if chosen { m.rust } else { m.muted }))
                 .child(says)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     (this.tab, this.problem) = (to, None);
                     cx.notify();
                 }))
         });
-        let room = f32::from(window.viewport_size().height) - 80.;
-        div()
-            .w(px(WIDE))
-            .h(px(TALL).min(fixed(room)))
+        let problem = self.problem.clone().map(|problem| {
+            div()
+                .pt(px(12.))
+                .text_color(m.rust)
+                .text_size(px(BODY))
+                .child(problem)
+        });
+        // Each pane comes in as it is chosen.
+        let pane = div()
             .flex()
-            .text_size(px(14.))
-            .text_color(m.ink)
+            .flex_col()
             .child(
                 div()
-                    .w(px(RAIL))
-                    .h_full()
-                    .flex_none()
-                    .p(px(10.))
+                    .pb(px(18.))
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
-                    .border_r_1()
-                    .border_color(m.border)
-                    .bg(m.frame)
+                    .gap(px(4.))
+                    .child(heading(title, TITLE, m))
+                    .child(small(about, m)),
+            )
+            .child(page)
+            .children(problem);
+        let pane = arrive(pane, SharedString::from(format!("pane-{title}")), 0, cx);
+        let done = cx.listener(|_, _, _, cx| cx.emit(Closed));
+        div()
+            .id("settings")
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(m.paper)
+            .text_size(px(BODY))
+            .text_color(m.ink)
+            .child(screen_head(
+                "Settings",
+                "How Scena works on this Mac. What you change is kept as you change it.",
+                self.inset,
+                m,
+                done,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
                     .child(
                         div()
-                            .px(px(8.))
-                            .pt(px(8.))
-                            .pb(px(12.))
-                            .child(heading("Settings", 20., m)),
+                            .w(px(RAIL))
+                            .h_full()
+                            .flex_none()
+                            .p(px(12.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(1.))
+                            .border_r_1()
+                            .border_color(m.border)
+                            .bg(m.panel)
+                            .children(panes),
                     )
-                    .children(pages),
-            )
-            .child(
-                div().flex_1().min_w_0().h_full().child(
-                    div()
-                        .id("page")
-                        .size_full()
-                        .p(px(20.))
-                        .overflow_y_scrollbar()
-                        .child(
-                            div()
-                                .pb(px(14.))
-                                .child(
-                                    div()
-                                        .text_size(px(16.))
-                                        .font_weight(weight(FontWeight::SEMIBOLD))
-                                        .child(title),
-                                )
-                                .child(small(about, m)),
-                        )
-                        .child(page)
-                        .children(self.problem.clone().map(|problem| {
-                            div()
-                                .pt(px(12.))
-                                .text_color(m.rust)
-                                .text_size(px(13.))
-                                .child(problem)
-                        })),
-                ),
+                    .child(
+                        div().flex_1().min_w_0().h_full().child(
+                            div().id("pane").size_full().overflow_y_scrollbar().child(
+                                div()
+                                    .w_full()
+                                    .max_w(px(PANE))
+                                    .px(px(32.))
+                                    .pt(px(26.))
+                                    .pb(px(40.))
+                                    .child(pane),
+                            ),
+                        ),
+                    ),
             )
     }
 }

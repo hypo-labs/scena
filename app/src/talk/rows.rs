@@ -1,6 +1,8 @@
 //! A conversation as it is drawn. Rows are made when something happens, never while drawing,
 //! and tool calls in a run become one line that says what was done.
 
+use std::path::PathBuf;
+
 use gpui::SharedString;
 use yokai::chat::commands::Commands;
 use yokai::chat::team::Sent;
@@ -21,7 +23,8 @@ pub enum Row {
     Person {
         text: SharedString,
         comment: Option<SharedString>,
-        pictures: usize,
+        /// The pictures the person sent with it.
+        pictures: Vec<PathBuf>,
     },
     Agent {
         text: SharedString,
@@ -36,13 +39,54 @@ pub enum Row {
     },
     Plan(Vec<(SharedString, PlanState)>),
     Notice(SharedString),
-    End(SharedString),
+    /// A turn ended: who answered, with which model, how long it took and what it used.
+    End {
+        agent: SharedString,
+        model: Option<SharedString>,
+        time: SharedString,
+        tokens: Option<u64>,
+    },
+}
+
+/// What kind of thing the agent did in a step, which says how it is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Did {
+    Read,
+    Edit,
+    Run,
+    Search,
+    Fetch,
+    Think,
+    Other,
+}
+
+impl Did {
+    /// From the kind of a tool call, as the Agent Client Protocol names it.
+    fn of(kind: &str) -> Self {
+        match kind {
+            "read" => Self::Read,
+            "edit" | "delete" | "move" => Self::Edit,
+            "execute" => Self::Run,
+            "search" => Self::Search,
+            "fetch" => Self::Fetch,
+            "think" => Self::Think,
+            _ => Self::Other,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     pub title: SharedString,
+    pub did: Did,
     pub failed: bool,
+    /// Lines the step added to files and took from them, as the agent reported them.
+    pub added: usize,
+    pub removed: usize,
+    /// Where it is among the conversation's entries, to read the rest of it from.
+    pub entry: usize,
+    /// There is more to show: what was changed, what a command printed, or the thought.
+    pub more: bool,
 }
 
 /// What the agent is sent for a comment. [`rows`] reads the first line back.
@@ -90,7 +134,7 @@ pub fn echo(title: &str, told: &str, rule: &str) -> String {
 /// What a message the app itself sent is called where it waits its turn. None for what the
 /// person wrote: only that can be taken back and changed.
 pub fn label(words: &str) -> Option<String> {
-    match person(words, 0) {
+    match person(words, vec![]) {
         Row::Notice(says) => Some(says.to_string()),
         Row::Person {
             comment: Some(from),
@@ -112,16 +156,24 @@ pub fn is_not_done(words: &str) -> bool {
 
 /// The rows of `entries`. Those from `live` on belong to the turn at work.
 pub fn rows(entries: &[Entry], live: usize) -> Vec<Row> {
+    rows_from(entries, live, 0)
+}
+
+/// The rows of `entries`, which begin at `first` among all those of the conversation.
+pub fn rows_from(entries: &[Entry], live: usize, first: usize) -> Vec<Row> {
     let commands = Commands::new(BLOCK);
     let last = entries.len().saturating_sub(1);
     let mut rows: Vec<Row> = vec![];
+    // A thought that led to a step is kept with it. One that led to words is not shown.
+    let mut thought_before: Option<Step> = None;
     for (at, entry) in entries.iter().enumerate() {
         let now = at >= live;
+        let thought = thought_before.take();
         match entry {
-            Entry::Person { text, pictures } => rows.push(person(
-                text,
-                pictures.iter().filter(|file| !agent::is_seen(file)).count(),
-            )),
+            Entry::Person { text, pictures } => {
+                let shown = pictures.iter().filter(|file| !agent::is_seen(file));
+                rows.push(person(text, shown.cloned().collect()));
+            }
             Entry::Agent { text, thought } => {
                 let parted = commands.part(text, !now);
                 let said = parted.said.trim();
@@ -130,6 +182,17 @@ pub fn rows(entries: &[Entry], live: usize) -> Vec<Row> {
                     // Agents head their thoughts in Markdown, which is not drawn here.
                     .then(|| yokai::chat::last_words(&thought.replace("**", ""), 140).into());
                 if quiet && thinking.is_none() {
+                    let words = thought.replace("**", "");
+                    let words = words.trim();
+                    thought_before = (!words.is_empty()).then(|| Step {
+                        title: yokai::chat::last_words(words, 140).into(),
+                        did: Did::Think,
+                        failed: false,
+                        added: 0,
+                        removed: 0,
+                        entry: first + at,
+                        more: words.len() > 140 || words.contains('\n'),
+                    });
                     continue;
                 }
                 rows.push(Row::Agent {
@@ -143,17 +206,23 @@ pub fn rows(entries: &[Entry], live: usize) -> Vec<Row> {
                 let title = tool.title.lines().next().unwrap_or_default().trim();
                 let step = Step {
                     title: title.to_string().into(),
+                    did: Did::of(&tool.kind),
                     failed: tool.state == ToolState::Failed,
+                    added: tool.diffs.iter().map(|diff| diff.new_lines).sum(),
+                    removed: tool.diffs.iter().map(|diff| diff.old_lines).sum(),
+                    entry: first + at,
+                    more: !tool.diffs.is_empty() || !tool.output.trim().is_empty(),
                 };
                 let at_work = now && !tool.state.finished();
+                let new = thought.into_iter().chain([step]);
                 match rows.last_mut() {
                     Some(Row::Work { steps, live, .. }) => {
-                        steps.push(step);
+                        steps.extend(new);
                         *live |= at_work;
                     }
                     _ => rows.push(Row::Work {
                         title: SharedString::default(),
-                        steps: vec![step],
+                        steps: new.collect(),
                         live: at_work,
                     }),
                 }
@@ -173,9 +242,12 @@ pub fn rows(entries: &[Entry], live: usize) -> Vec<Row> {
                     long @ 60.. => format!("{} min {} s", long / 60, long % 60),
                     short => format!("{short} s"),
                 };
-                rows.push(Row::End(
-                    format!("{}, {time}", agent::name(&end.agent)).into(),
-                ));
+                rows.push(Row::End {
+                    agent: agent::name(&end.agent).into(),
+                    model: end.model.clone().map(SharedString::from),
+                    time: time.into(),
+                    tokens: end.tokens,
+                });
             }
             Entry::End(_) => {}
         }
@@ -191,15 +263,46 @@ pub fn rows(entries: &[Entry], live: usize) -> Vec<Row> {
     rows
 }
 
-/// "Worked in 4 steps", or the one step there was.
+/// What a run of steps came to: "Read 3 files, made 2 edits", or the one step there was.
+/// More than two kinds of step do not fit a line, and are counted instead. Thoughts are
+/// not counted: they are how it got there.
 fn done(steps: &[Step]) -> SharedString {
-    match steps {
-        [one] => one.title.clone(),
-        many => format!("Worked in {} steps", many.len()).into(),
+    let did: Vec<&Step> = steps.iter().filter(|step| step.did != Did::Think).collect();
+    if let [one] = did[..] {
+        return one.title.clone();
+    }
+    let count = |what: Did| did.iter().filter(|step| step.did == what).count();
+    let many = |n: usize, one: &str, more: &str| match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {more}"),
+    };
+    let named = [
+        (Did::Read, "read", "file", "files"),
+        (Did::Search, "searched", "time", "times"),
+        (Did::Fetch, "fetched", "page", "pages"),
+        (Did::Edit, "made", "edit", "edits"),
+        (Did::Run, "ran", "command", "commands"),
+    ];
+    let mut parts: Vec<String> = (named.into_iter())
+        .filter(|(what, ..)| count(*what) > 0)
+        .map(|(what, verb, one, more)| format!("{verb} {}", many(count(what), one, more)))
+        .collect();
+    match count(Did::Other) {
+        0 => {}
+        other => parts.push(format!("took {}", many(other, "other step", "other steps"))),
+    }
+    if parts.len() != 2 && !(parts.len() == 1 && count(Did::Other) == 0) {
+        return format!("Worked in {}", many(did.len(), "step", "steps")).into();
+    }
+    let said = parts.join(", ");
+    let mut letters = said.chars();
+    match letters.next() {
+        Some(first) => format!("{}{}", first.to_uppercase(), letters.as_str()).into(),
+        None => said.into(),
     }
 }
 
-fn person(text: &str, pictures: usize) -> Row {
+fn person(text: &str, pictures: Vec<PathBuf>) -> Row {
     if is_not_done(text) {
         return Row::Notice("Scena could not do all of that. The agent is correcting it.".into());
     }
@@ -260,10 +363,14 @@ mod tests {
     }
 
     fn tool(title: &str, state: ToolState) -> Entry {
+        did(title, "other", state)
+    }
+
+    fn did(title: &str, kind: &str, state: ToolState) -> Entry {
         Entry::Tool(Tool {
             id: title.into(),
             title: title.into(),
-            kind: "edit".into(),
+            kind: kind.into(),
             state,
             files: vec![],
             output: String::new(),
@@ -307,6 +414,55 @@ mod tests {
     }
 
     #[test]
+    fn a_run_says_what_it_came_to_and_keeps_the_thought_that_led_to_it() {
+        let diff = yokai::chat::thread::Diff {
+            path: "a.html".into(),
+            old: Some("<p>Pay</p>\n".into()),
+            new: "<p>Pay now</p>\n<p>Free shipping</p>\n".into(),
+            old_lines: 1,
+            new_lines: 2,
+            truncated: false,
+        };
+        let mut edit = did("Edit a.html", "edit", ToolState::Done);
+        if let Entry::Tool(tool) = &mut edit {
+            tool.diffs = vec![diff];
+        }
+        let entries = [
+            did("Read a.html", "read", ToolState::Done),
+            did("Read b.html", "read", ToolState::Done),
+            agent("", "The button is too small.\nMake it larger."),
+            edit,
+            did("npm test", "execute", ToolState::Done),
+        ];
+        // They begin at the tenth entry of the conversation.
+        let Row::Work { title, steps, .. } = &rows_from(&entries, usize::MAX, 10)[0] else {
+            panic!()
+        };
+        assert_eq!(title.as_ref(), "Worked in 4 steps");
+        // Two kinds of step fit a line, and say more than their number.
+        let Row::Work { title, .. } = &rows(&entries[..4], usize::MAX)[0] else {
+            panic!()
+        };
+        assert_eq!(title.as_ref(), "Read 2 files, made 1 edit");
+        let Row::Work { title, .. } = &rows(&entries[..2], usize::MAX)[0] else {
+            panic!()
+        };
+        assert_eq!(title.as_ref(), "Read 2 files");
+        let kinds: Vec<Did> = steps.iter().map(|step| step.did).collect();
+        let [read, _, think, edit, run] = kinds[..] else {
+            panic!("{kinds:?}")
+        };
+        assert_eq!(
+            [read, think, edit, run],
+            [Did::Read, Did::Think, Did::Edit, Did::Run]
+        );
+        let (thought, edited) = (&steps[2], &steps[3]);
+        assert!(thought.more && thought.entry == 12);
+        assert_eq!((edited.added, edited.removed, edited.more), (2, 1, true));
+        assert!(!steps[0].more);
+    }
+
+    #[test]
     fn thinking_shows_only_until_there_are_words() {
         let made = rows(&[agent("", "Weighing two layouts")], 0);
         assert!(matches!(
@@ -330,7 +486,7 @@ mod tests {
     fn what_scena_did_not_do_is_a_quiet_line() {
         let sent = not_done(2);
         assert!(is_not_done(&sent) && sent.contains("2 lines"));
-        assert!(matches!(person(&sent, 0), Row::Notice(_)));
+        assert!(matches!(person(&sent, vec![]), Row::Notice(_)));
         assert!(!is_not_done("Make it red"));
         let sent = echo(
             "2 added",
@@ -338,7 +494,7 @@ mod tests {
             "Answer each new note",
         );
         assert!(is_echo(&sent) && sent.contains("Answer each new note"));
-        let Row::Notice(shown) = person(&sent, 0) else {
+        let Row::Notice(shown) = person(&sent, vec![]) else {
             panic!("an echo is a notice")
         };
         assert_eq!(shown.as_ref(), "Echo from the canvas: 2 added");
@@ -350,11 +506,11 @@ mod tests {
         let asked = "Find how uploads are limited.\nNote it by the box.";
         let sent = team::task("Orchestrator", asked);
         assert_eq!(
-            person(&sent, 0),
+            person(&sent, vec![]),
             Row::Person {
                 text: asked.into(),
                 comment: Some("Orchestrator asks".into()),
-                pictures: 0
+                pictures: vec![]
             }
         );
         assert_eq!(
@@ -378,7 +534,7 @@ mod tests {
             label(&sent).as_deref(),
             Some("Reports from Research, Prototype")
         );
-        let Row::Notice(shown) = person(&sent, 0) else {
+        let Row::Notice(shown) = person(&sent, vec![]) else {
             panic!("reports are a notice")
         };
         assert_eq!(shown.as_ref(), "Reports from Research, Prototype");
@@ -397,11 +553,11 @@ mod tests {
         let sent = words(&comment);
         assert!(sent.contains("Pay now"));
         assert_eq!(
-            person(&sent, 0),
+            person(&sent, vec![]),
             Row::Person {
                 text: "Larger, please".into(),
                 comment: Some("Lin on Pay".into()),
-                pictures: 0
+                pictures: vec![]
             }
         );
     }

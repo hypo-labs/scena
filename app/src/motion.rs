@@ -20,6 +20,22 @@ const GIVE: f32 = 84.;
 /// How long something takes to arrive, and how much later each one after the first begins.
 pub const ARRIVE: Duration = Duration::from_millis(260);
 pub const STAGGER: Duration = Duration::from_millis(45);
+/// How long what takes the place of something else takes to show, where it is.
+pub const APPEAR: Duration = Duration::from_millis(200);
+/// How long a row takes to light up when it is chosen: brief, as it happens often.
+pub const CHOSEN: Duration = Duration::from_millis(160);
+
+/// "Reduce motion" is on: what would move is simply there.
+static STILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tells what is drawn without the app at hand whether it may move.
+pub fn keep_still(still: bool) {
+    STILL.store(still, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn still() -> bool {
+    STILL.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 /// How far something follows a pull of `past` beyond its limit: less the further it is pulled,
 /// and never more than [`GIVE`]. This is the resistance of an edge that is at its end.
