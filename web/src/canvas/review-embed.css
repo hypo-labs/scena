@@ -89,7 +89,7 @@
 .canvas-thread-header { display: flex; align-items: center; gap: 0; padding: 2px 4px 2px var(--drawer-gutter); min-height: 48px; }
 .canvas-thread-header .review-button { min-height: 44px; }
 .canvas-thread-header .review-button:has(svg) { min-width: 44px; flex: none; }
-.canvas-thread-heading { font-size: 1rem; font-weight: 650; line-height: 1.25; }
+.canvas-thread-heading { font: var(--type-section); letter-spacing: var(--title-tracking); }
 .canvas-thread-content { padding-bottom: 0; }
 /* Use the content height as the flex basis in the auto-height drawer. */
 .canvas-discussion > .inbox-content { flex-basis: auto; }

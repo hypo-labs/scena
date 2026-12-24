@@ -77,7 +77,7 @@ export function ViewPanel({ label, close, children }: { label: string, close: ()
   return <section ref={panel} className="canvas-panel canvas-view-panel" dir={dir} aria-label={t(label)} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() }
   }}>
-    <header><h2>{t(label)}</h2><button type="button" className={buttonClass} aria-label={'Close ' + label.toLowerCase()}
+    <header><h2 className="inbox-heading">{t(label)}</h2><button type="button" className={buttonClass} aria-label={'Close ' + label.toLowerCase()}
       onClick={close}><X aria-hidden="true" /></button></header>
     <div className="canvas-view-content">{children}</div>
   </section>
@@ -268,7 +268,7 @@ export function Minimap({ objects, camera, size, onCamera, fit, close }: {
     onCamera({ ...camera, x: camera.x + x, y: camera.y + y })
   }
   return <section className="canvas-panel canvas-minimap" aria-label="Minimap">
-    <header><h2>Minimap</h2><button type="button" className={buttonClass} aria-label="Fit canvas from minimap" onClick={fit}><Maximize /></button>
+    <header><h2 className="inbox-heading">Minimap</h2><button type="button" className={buttonClass} aria-label="Fit canvas from minimap" onClick={fit}><Maximize /></button>
       <button type="button" className={buttonClass} aria-label="Close minimap" onClick={close}><X /></button></header>
     <svg ref={svg} role="application" aria-label="Minimap viewport" tabIndex={0} viewBox={`${map.x} ${map.y} ${map.w} ${map.h}`}
       onPointerDown={event => {

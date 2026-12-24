@@ -135,7 +135,7 @@ export function CommandChooser({ label, ids, controls, side = 'top', children, g
         if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dismiss()
       }}>
       <header>
-        <h2>{t(label)}</h2>
+        <h2 className="inbox-heading">{t(label)}</h2>
         <button type="button" className={buttonClass} aria-label={t(expanded ? 'Collapse tools' : 'Expand tools')}
           aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? <ChevronDown /> : <ChevronUp />}</button>
         <button type="button" className={buttonClass} aria-label={t("Close tools")} autoFocus onClick={dismiss}><X /></button>
@@ -149,7 +149,7 @@ export function CommandChooser({ label, ids, controls, side = 'top', children, g
     <Popover.Portal>
       <Popover.Positioner side={side} sideOffset={10} className="canvas-command-positioner">
         <Popover.Popup className={'canvas-command-popup' + (grid ? ' canvas-tool-grid' : '')} dir={dir} aria-label={t(label)}>
-          <h2>{t(label)}</h2>
+          <h2 className="inbox-heading">{t(label)}</h2>
           <CommandList ids={ids} groups={groups} controls={controls} choose={choose} />
         </Popover.Popup>
       </Popover.Positioner>

@@ -19,7 +19,7 @@ export type DrawerSize = 'medium' | 'expanded'
 export const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
   'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[var(--drawer-gutter)] pt-2 pb-3 [scrollbar-width:thin] phone:pt-3'
 export const drawerClass = 'inbox-drawer pointer-events-auto flex min-h-0 flex-col ' +
-  'bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]'
+  'bg-panel text-sm [overflow-wrap:anywhere]'
 
 type Pane =
   | {
@@ -192,7 +192,7 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
             className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
             <span className="min-w-0">
               {row.source && <span className="block truncate text-xs text-muted">{row.source}</span>}
-              <span className="line-clamp-2 whitespace-pre-wrap text-[.9375rem] leading-[1.35]"><MessageMarkdown body={row.body} summary /></span>
+              <span className="line-clamp-2 whitespace-pre-wrap text-conversation"><MessageMarkdown body={row.body} summary /></span>
               {row.detail}
             </span>
             <span className="text-muted"><Icon name="right" /></span>
@@ -217,14 +217,14 @@ export function DeleteMessageButton({ reply, replyId, pending, onDelete }: {
 }) {
   const label = reply ? 'Delete reply' : 'Delete comment'
   return <IconButton icon="trash" data-delete-target={reply ? replyId : 'comment'} label={label} title={label} disabled={pending}
-    className="text-muted hover:text-[var(--margin-rust)]" onClick={event => onDelete(event.currentTarget)} />
+    className="text-muted hover:text-danger" onClick={event => onDelete(event.currentTarget)} />
 }
 
 export function DeleteThreadButton({ pending, onDelete }: {
   pending?: boolean, onDelete: (opener: HTMLButtonElement) => void,
 }) {
   return <div className="flex justify-end border-0 border-t border-solid border-border py-1">
-    <ReviewButton data-delete-target="thread" disabled={pending} className="text-[var(--margin-rust)]" onClick={event => onDelete(event.currentTarget)}>
+    <ReviewButton data-delete-target="thread" disabled={pending} className="text-danger" onClick={event => onDelete(event.currentTarget)}>
       Delete thread
     </ReviewButton>
   </div>
@@ -233,7 +233,7 @@ export function DeleteThreadButton({ pending, onDelete }: {
 export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extract<Pane, { page: 'delete' }>) {
   return <>
     <div className={drawerScroll}>
-      <p className="my-1 text-[.9375rem]">{count === undefined
+      <p className="my-1 text-conversation">{count === undefined
         ? 'Only this message will be removed. Other messages stay in the conversation.'
         : `This permanently deletes ${count} ${count === 1 ? 'message' : 'messages'}.`}</p>
     </div>
@@ -333,21 +333,21 @@ export function ConversationMessage({ body, date, actor, reply = false, deleted 
   const agent = actor?.role === 'agent'
   return <div className={'grid items-start gap-2.5 ' +
     (actions ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[auto_minmax(0,1fr)]')}>
-    <span aria-hidden="true" className={'grid size-[26px] place-items-center phone:size-8 rounded-full text-[.6875rem] font-bold text-action ' +
+    <span aria-hidden="true" className={'grid size-[26px] place-items-center phone:size-8 rounded-full text-xs font-[650] text-action ' +
       (reply ? 'bg-avatar-alt' : 'bg-avatar')}>
       {agent ? <Icon name="agent" /> : name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()}
     </span>
     <div className="min-w-0">
       <header className="flex flex-wrap items-baseline justify-between gap-x-2 py-0.5">
         <div className="flex flex-wrap items-baseline gap-x-1.5">
-          <strong className="text-[.875rem]">{name}</strong>
+          <strong className="text-sm font-[650]">{name}</strong>
           {actor?.name && !agent && !(hideReviewerRole && role === 'Reviewer') && <span className="text-xs text-muted">{role}</span>}
         </div>
         {timestamp && Number.isFinite(timestamp.valueOf()) && <time dateTime={date} className="text-xs whitespace-nowrap text-muted">
           {displayDate.format(timestamp)}
         </time>}
       </header>
-      <div className={'mt-0.5 mb-0 text-[.9375rem] leading-[1.44] whitespace-pre-wrap' + (deleted ? ' text-muted italic' : '')}>
+      <div className={'mt-0.5 mb-0 text-conversation whitespace-pre-wrap' + (deleted ? ' text-muted italic' : '')}>
         {deleted ? deletedMessage : <MessageMarkdown body={body} />}
       </div>
     </div>
@@ -359,7 +359,7 @@ function ReplacementDraft({ thread, pick, pending, canPick, onPick, onConfirm }:
   return <>
     <div className={drawerScroll}>
       <blockquote className="m-0 whitespace-pre-wrap">{thread.deleted ? deletedMessage : <MessageMarkdown body={thread.body} />}</blockquote>
-      <p className="my-2 rounded-control bg-field px-2.5 py-2 text-[.8rem]">
+      <p className="my-2 rounded-control bg-field px-2.5 py-2 text-detail">
         {pick ? pick.target.quote || targetName(pick.target) : pickPrompt}
       </p>
       {pick?.target.incomplete && <p className="my-1 text-xs">Target evidence incomplete</p>}

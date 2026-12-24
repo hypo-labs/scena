@@ -1780,7 +1780,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
         <Dialog.Portal>
           <Dialog.Backdrop data-ui className="identity-backdrop fixed inset-0 z-40" />
           <Dialog.Viewport data-ui className="fixed inset-0 z-40 grid place-items-center overflow-auto p-4">
-            <Dialog.Popup className="identity-popup w-full max-w-[420px] rounded-surface border border-solid border-border bg-panel p-4 outline-none">
+            <Dialog.Popup className="identity-popup w-full max-w-[420px] rounded-surface border border-solid border-border bg-panel outline-none">
               <Dialog.Title className="review-heading m-0">Clear drawing?</Dialog.Title>
               <Dialog.Description className="my-3 text-sm leading-relaxed text-muted">Remove unlocked drawing elements. Keep previews, canvas links, locked elements and conversations. You can undo this edit.</Dialog.Description>
               <div className="mt-4 flex justify-end gap-2">

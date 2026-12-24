@@ -113,6 +113,7 @@ pub(crate) fn terminal_page() -> Response {
             .collect();
         write!(css, "@font-face{{font-family:'{family}';font-style:{style};font-weight:{weight};src:url('data:font/woff2,{font}') format('woff2');font-display:swap}}").unwrap();
     }
+    css.push_str(include_str!("../../../web/src/palette.css"));
     css.push_str(include_str!("../../../web/src/access/gate.css"));
     css.push_str("</style>");
     (

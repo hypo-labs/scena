@@ -400,6 +400,8 @@ test.describe('connections on a small touch display', () => {
       await expect(page.locator('[data-thread-pin]')).toBeVisible()
       await connectionButton(page).tap()
       const dialog = connectionDialog(page)
+      await expect(dialog).toHaveCSS('padding', '20px')
+      expect(await dialog.evaluate(element => element.scrollWidth === element.clientWidth)).toBe(true)
       const approved = dialog.getByRole('list', { name: 'Approved destinations' })
       await expect(approved.getByRole('listitem')).toHaveText([...origins].sort())
       expect(await approved.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
@@ -443,6 +445,8 @@ test('traps focus in the display name dialog and returns it to the opening contr
     await page.emulateMedia({ colorScheme: 'light' })
     await page.goto(review.launcher)
     await expect(displayName).toBeFocused()
+    await expect(dialog).toHaveCSS('padding', '20px')
+    await expect(save).toHaveCSS('font-size', '14px')
     await expect(displayName).toHaveCSS('outline-color', 'rgb(141, 74, 39)')
     await expect(save).toBeDisabled()
     await expect(save).toHaveCSS('cursor', 'not-allowed')
@@ -546,6 +550,8 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     const thread = page.getByRole('article', { name: 'Conversation' })
     await expect(thread).toContainText(comment)
     await expect(thread).toContainText('Check the rollback step.')
+    await expect(thread.getByText('Check the rollback step.', { exact: false })).toHaveCSS('font-size', '15px')
+    await expect(page.locator('#inbox-drawer label').filter({ hasText: /^Reply$/ })).toHaveCSS('font-size', '14px')
     const reply = page.getByRole('textbox', { name: 'Reply' })
     await expect(reply).not.toBeFocused()
     await expect(page.getByRole('button', { name: 'Post reply' })).toBeDisabled()
@@ -3335,6 +3341,10 @@ test('form submission retries the approved attempt after a lost receipt and a ne
     await frame.getByRole('button').click()
     await dialog.getByRole('button', { name: 'Send to agent' }).click()
     await expect(dialog.getByRole('alert')).toContainText('could not confirm')
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await expect(dialog.getByRole('alert')).toHaveCSS('color', colorScheme === 'dark' ? 'rgb(255, 171, 150)' : 'rgb(157, 49, 34)')
+    }
     const list = () => JSON.parse(review.cli('submissions', 'list', id, '--json')).submissions
     const queued = list()
     expect(queued).toHaveLength(1)

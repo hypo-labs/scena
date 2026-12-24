@@ -95,7 +95,7 @@ function AccountMenu({ account, manager }: { account: HostedAccount, manager?: b
   const initials = label.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()
   return <Menu.Root>
     <Menu.Trigger className={buttonClass + ' grid place-items-center px-0 py-0'} aria-label={'Account · ' + label}>
-      <span aria-hidden="true" className="grid size-[33px] place-items-center rounded-control bg-avatar text-[11px] font-[650] text-action">
+      <span aria-hidden="true" className="grid size-[33px] place-items-center rounded-control bg-avatar text-xs font-[650] text-action">
         {initials}
       </span>
     </Menu.Trigger>

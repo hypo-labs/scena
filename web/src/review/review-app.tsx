@@ -845,7 +845,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }
 
   const feedback = (notice || canUndo || account?.signOutError) && <div data-ui data-review-occluder={!phone || !drawer || undefined}
-    className={'review-feedback flex max-w-full items-center gap-1 border border-solid border-border bg-panel px-2.5 text-[.8125rem] ' +
+    className={'review-feedback flex max-w-full items-center gap-1 border border-solid border-border bg-panel px-2.5 text-detail ' +
       (phone && drawer ? 'shrink-0 border-x-0 ' + (view.page === 'conversation' ? 'border-b-0' : 'border-t-0') :
         'absolute top-2 left-1/2 z-[6] w-max max-w-[calc(100%-16px)] -translate-x-1/2 rounded-surface shadow-lift')}>
     <span role="status" className="py-2 [overflow-wrap:anywhere]">{account?.signOutError ? 'Could not sign out. Try again.' : notice || (undo?.current === 'resolved' ? 'Thread resolved.' : 'Thread reopened.')}</span>
@@ -872,7 +872,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const Stage = embedded ? 'div' : 'main'
   const returnAction = (!embedded || embedded.panelOpen) && (view.page === 'reveal' || view.page === 'pick-replacement' || view.page === 'pick-draft') && panel(<div ref={returnPanel}
         data-ui data-review-occluder data-reveal-boundary
-        style={panelStyle} className={'pointer-events-auto absolute right-[max(22px,env(safe-area-inset-right))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 ' +
+        style={panelStyle} className={'pointer-events-auto absolute right-[max(22px,env(safe-area-inset-right))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-detail shadow-lift phone:right-3 ' +
           (embedded ? 'bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] phone:bottom-16' : 'bottom-full mb-2')}>
         {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
           {preview.attachment}

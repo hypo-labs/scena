@@ -71,7 +71,7 @@ export function ArtifactPicker({ board, authenticated, contained, onAttach, onCl
     </div>
     <div className={drawerScroll + ' text-muted'}>
       {error ? <>
-        <p role="alert" className="text-[var(--margin-rust)]">Could not load {label}.</p>
+        <p role="alert">Could not load {label}.</p>
         <ReviewButton onClick={() => {
           search.current?.focus()
           setError(false)
@@ -242,7 +242,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
         <span className="text-muted"><Icon name="file" /></span><span>{target.label}</span>
       </div>}
       {staleRevision && <p className="my-1 text-xs text-muted">Started on an earlier artifact revision.</p>}
-      {!!thread?.messages?.length && <article aria-label="Conversation" className="mb-2 grid gap-3">
+      {!!thread?.messages?.length && <article aria-label="Conversation" className="mb-2 grid gap-3 phone:gap-5">
         {thread.messages.map((message, index) => <ConversationMessage key={message.id ?? index}
           body={message.text} deleted={message.deleted} reply={index > 0} hideReviewerRole
           actor={{ role: message.agent ? 'agent' : 'reviewer', name: message.agent && message.name === 'Agent' ? undefined : message.name }}
@@ -258,7 +258,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
         <h2 ref={confirmationHeading} tabIndex={-1} className="inbox-heading m-0">{deleteLabel}?</h2>
       </header>
       <div className={drawerScroll}>
-        <p className="my-1 text-[.9375rem]">{deleting.index === null ? `This permanently deletes ${thread?.messages?.length ?? 0} ${thread?.messages?.length === 1 ? 'message' : 'messages'}. Sent requests stay in the history.` :
+        <p className="my-1 text-conversation">{deleting.index === null ? `This permanently deletes ${thread?.messages?.length ?? 0} ${thread?.messages?.length === 1 ? 'message' : 'messages'}. Sent requests stay in the history.` :
           'Only this message will be removed. Replies and sent requests stay.'}</p>
       </div>
       <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">

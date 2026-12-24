@@ -30,8 +30,7 @@ export function providerName(providers: Provider[], id: string) {
 
 export function Avatar({ person }: { person: Person }) {
   const initials = personName(person).trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()
-  const tint = Array.from(person.id).reduce((sum, char) => sum + char.charCodeAt(0), 0) % 8
-  return <span className="admin-avatar" data-tint={tint} aria-hidden>{initials}</span>
+  return <span className="admin-avatar" aria-hidden>{initials}</span>
 }
 
 export function Profile({ person, self, identify }: { person: Person, self?: boolean, identify?: boolean }) {

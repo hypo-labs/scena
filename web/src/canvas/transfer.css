@@ -2,38 +2,38 @@
   width: min(440px, calc(100vw - 24px)); max-height: min(84dvh, 680px);
   border: 1px solid var(--margin-border); border-radius: var(--radius-surface);
   background: var(--margin-panel); color: var(--margin-text); padding: 0;
-  box-shadow: var(--margin-shadow); font-size: .875rem; overflow: auto;
+  box-shadow: var(--margin-shadow); font-size: var(--text-sm); overflow: auto;
 }
 .canvas-transfer::backdrop { background: var(--margin-scrim); }
-.canvas-transfer > header { position: sticky; top: 0; z-index: 1; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; background: var(--margin-panel); border-bottom: 1px solid var(--margin-border); }
-.canvas-transfer-body { padding: 16px; display: grid; gap: 14px; }
+.canvas-transfer > header { position: sticky; top: 0; z-index: 1; padding: 12px var(--dialog-gutter); display: flex; align-items: center; justify-content: space-between; background: var(--margin-panel); border-bottom: 1px solid var(--margin-border); }
+.canvas-transfer-body { padding: var(--dialog-gutter); display: grid; gap: 16px; }
 .canvas-transfer-body > p { margin: 0; line-height: 1.5; }
-.canvas-transfer label { display: grid; gap: 5px; min-width: 0; flex: 1; }
-.canvas-transfer textarea { width: 100%; resize: vertical; min-height: 116px; border: 1px solid var(--margin-field-border); border-radius: var(--radius-control); padding: 9px 11px; background: var(--margin-field); color: var(--margin-text); font-size: 1rem; }
-.canvas-transfer .canvas-source { font-family: ui-monospace, monospace; font-size: .875rem; min-height: 154px; }
+.canvas-transfer label { display: grid; gap: 8px; min-width: 0; flex: 1; }
+.canvas-transfer textarea { width: 100%; resize: vertical; min-height: 116px; border: 1px solid var(--margin-field-border); border-radius: var(--radius-control); padding: 8px 12px; background: var(--margin-field); color: var(--margin-text); font-size: var(--text-base); }
+.canvas-transfer .canvas-source { font-family: ui-monospace, monospace; font-size: var(--text-sm); min-height: 154px; }
 .canvas-transfer-row { display: flex; gap: 8px; align-items: end; }
-.canvas-transfer-action { min-height: 44px; padding: 9px 12px; display: inline-flex; align-items: center; gap: 8px; justify-content: center; font-weight: 550; }
+.canvas-transfer-action { min-height: 44px; padding: 8px 12px; display: inline-flex; align-items: center; gap: 8px; justify-content: center; font-weight: 600; }
 .canvas-transfer-summary svg { width: 18px; height: 18px; flex: none; }
 .canvas-transfer label.canvas-transfer-check { display: flex; align-items: center; flex-direction: row; padding: 8px 0; min-height: var(--control-target); }
 .canvas-transfer-check input { width: 18px; height: 18px; accent-color: var(--margin-action); }
 .canvas-transfer-summary { background: var(--margin-active); border-radius: var(--radius-control); padding: 10px 12px; display: flex; gap: 8px; }
-.canvas-transfer-error { color: var(--margin-text); border: 1px solid var(--margin-rust); padding: 10px; border-radius: var(--radius-control); }
+.canvas-transfer-error { color: var(--margin-danger); border: 1px solid var(--margin-danger); padding: 10px; border-radius: var(--radius-control); }
 .canvas-library-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 230px; overflow: auto; }
 .canvas-library-list li { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border: 1px solid var(--margin-border); border-radius: var(--radius-control); }
 .canvas-library-item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px; min-height: 44px; }
-.canvas-library-list li span { font-size: .75rem; color: var(--margin-muted); }
+.canvas-library-list li span { font-size: var(--text-xs); color: var(--margin-muted); }
 .canvas-transfer-preview { width: 100%; max-height: 240px; overflow: auto; background: white; border-radius: var(--radius-control); border: 1px solid var(--margin-border); }
 .canvas-transfer-preview svg { width: 100%; height: auto; display: block; }
 .canvas-transfer a { color: var(--margin-action); text-decoration: underline; }
 @media (max-width: 599px), (max-height: 479px) { .canvas-transfer { width: 100%; max-height: min(82dvh, 650px); margin: auto 0 0; border-radius: var(--drawer-corners); padding-bottom: env(safe-area-inset-bottom); } }
-.canvas-library-panel { position: fixed; margin: 0; inset: auto max(22px, var(--canvas-rail-right, 0px)) calc(var(--canvas-bottom, 20px) + var(--canvas-dock-clearance, 72px)) auto; width: min(352px, calc(100vw - 24px)); max-height: min(84dvh, 680px, calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - var(--canvas-dock-clearance, 72px) - 12px)); z-index: 30; }
+.canvas-library-panel { --dialog-gutter: var(--drawer-gutter); position: fixed; margin: 0; inset: auto max(22px, var(--canvas-rail-right, 0px)) calc(var(--canvas-bottom, 20px) + var(--canvas-dock-clearance, 72px)) auto; width: min(352px, calc(100vw - 24px)); max-height: min(84dvh, 680px, calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - var(--canvas-dock-clearance, 72px) - 12px)); z-index: 30; }
 .canvas-library-item > span:last-child { display: grid; gap: 3px; }
-.canvas-library-list li small { color: var(--margin-muted); font-size: .75rem; }
+.canvas-library-list li small { color: var(--margin-muted); font-size: var(--text-xs); }
 .canvas-library-thumb { width: 52px; height: 44px; display: grid; place-items: center; flex: none; border: 1px solid var(--margin-border); border-radius: var(--radius-control); background: var(--margin-field); overflow: hidden; }
 .canvas-library-thumb img { width: 100%; height: 100%; object-fit: contain; }
 @media (max-width: 599px), (max-height: 479px) { .canvas-library-panel { inset: auto 0 0; width: 100%; }
   .canvas-library-panel:not(:modal) { bottom: calc(var(--canvas-bottom) + var(--canvas-dock-clearance, 72px)); max-height: calc(100% - var(--canvas-bar-height) - var(--canvas-bottom) - var(--canvas-dock-clearance, 72px) - 12px); } }
 
 .canvas-transfer-export-job { position: absolute; z-index: 30; top: calc(var(--canvas-bar-height) + 56px); left: max(12px, var(--canvas-rail-left, 0px)); display: grid; gap: 8px; width: min(300px, calc(100% - 24px)); padding: 12px; background: var(--margin-panel); color: var(--margin-text); border: 1px solid var(--margin-border); border-radius: var(--radius-surface); box-shadow: var(--margin-shadow); }
-.canvas-transfer-export-job p { margin: 0; font-size: .875rem; }
+.canvas-transfer-export-job p { margin: 0; font-size: var(--text-sm); }
 .canvas-transfer-export-job progress { width: 100%; }

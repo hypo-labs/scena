@@ -1,0 +1,15 @@
+/* The launcher, embed broker and CLI sign-in page also inline these colors.
+   Keep this file independent of the app bundle and external resources. */
+:root {
+  color-scheme: light dark;
+  --margin-paper: light-dark(#faf9f6, #211e1b);
+  --margin-heading: light-dark(#382820, #f5ebe2);
+  --margin-muted: light-dark(#705e52, #cdbfb2);
+  --margin-rust: light-dark(#ae421e, #f1b18d);
+  --margin-action: light-dark(#593628, #f1b18d);
+  --margin-on-action: light-dark(#fffaf4, #321d13);
+  --margin-primary-hover: light-dark(#48291d, #f6c5a8);
+  --margin-primary-pressed: light-dark(#3d2116, #f9d4be);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
