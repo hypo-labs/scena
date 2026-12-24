@@ -296,8 +296,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
         json: { people: [{ id: 'new', name: 'New Person', email: null }] },
       }))
       await page.goto(url)
-      await page.getByRole('button', { name: 'Manage access' }).click()
-      const dialog = page.getByRole('dialog', { name: 'Manage access' })
+      await page.getByRole('button', { name: 'Share', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Share', exact: true })
       await expect(dialog).toBeVisible()
       await expect(dialog).toContainText('Design Lab')
       await expect(dialog).toContainText('Restricted')

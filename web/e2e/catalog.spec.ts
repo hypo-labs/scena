@@ -78,7 +78,7 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     expect(await page.locator('iframe').boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 })
     const home = page.getByRole('link', { name: 'All artifacts' })
     await expect(home).toHaveAttribute('href', '/')
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.frameLocator('iframe').getByText('2. Cut over').click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Can we roll back?')
     await page.getByRole('button', { name: 'Post comment' }).click()
@@ -134,6 +134,45 @@ test('keeps distant catalog entries keyboard accessible and checks open menus ag
     await expect(page.getByRole('menu')).toHaveCount(0)
     await page.getByRole('button', { name: 'Options for Canvas 298' }).click()
     await expect(rename).toBeVisible()
+  })
+})
+
+test('shows the owner without a version and refreshes names independently of revisions', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const item = {
+      review: 'example', revision: 'fixed', version: 27, title: 'Proposal', updated_at: '2026-01-01T00:00:00Z',
+      open_threads: 1, total_threads: 1, owner_name: 'Ana Silva' as string | undefined,
+    }
+    await page.route('**/api/reviews', route => route.fulfill({ json: [item] }))
+    await page.goto(origin)
+    const card = page.locator('.catalog-work').filter({ hasText: 'Proposal' })
+    const owner = card.locator('.catalog-owner')
+    await expect(owner).toContainText('Ana Silva')
+    await expect(card).not.toContainText('v27')
+    item.owner_name = 'LongName'.repeat(24)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(owner).toHaveAttribute('title', item.owner_name)
+    await page.setViewportSize({ width: 360, height: 800 })
+    for (const view of ['Gallery view', 'List view']) {
+      await page.getByRole('button', { name: view }).click()
+      await expect(owner).toBeVisible()
+      await expect(card.locator('time')).toBeVisible()
+      await expect(card.getByRole('link', { name: /1 open threads/ })).toHaveAttribute('href', '/reviews/example?threads=open')
+      await expect(card).not.toContainText('v27')
+      const catalog = page.locator('.catalog')
+      expect(await catalog.evaluate(el => [el.scrollWidth, el.clientWidth])).toEqual([360, 360])
+      const bounds = await card.boundingBox()
+      const time = await card.locator('time').boundingBox()
+      if (!bounds || !time) throw Error('Missing card or timestamp')
+      expect(bounds.x).toBeGreaterThanOrEqual(0)
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(360)
+      expect(time.x).toBeGreaterThanOrEqual(bounds.x)
+      expect(time.x + time.width).toBeLessThanOrEqual(bounds.x + bounds.width)
+    }
+    item.owner_name = undefined
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(owner).toHaveCount(0)
+    await expect(card.locator('time')).toBeVisible()
   })
 })
 

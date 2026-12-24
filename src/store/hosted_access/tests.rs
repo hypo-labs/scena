@@ -1,6 +1,7 @@
 mod admission;
 mod board_batches;
 mod database;
+mod delivery;
 mod membership;
 
 use super::*;
@@ -248,6 +249,11 @@ async fn transfer_receipts_are_private_scoped_and_atomic() {
     let make =
         |html: &str| portable::validate_html(html.as_bytes().to_vec(), source.clone()).unwrap();
     let (local_id, _) = local.register(make("<p>Original</p>")).await.unwrap();
+    assert!(
+        json!(local.list_reviews().await.unwrap())[0]
+            .get("owner_name")
+            .is_none()
+    );
     let thread = local
         .comment(
             &local_id,
@@ -408,6 +414,15 @@ async fn transfer_receipts_are_private_scoped_and_atomic() {
         "<p>Original</p>"
     );
     let mut tx = f.store.access_tx().await.unwrap();
+    assert!(
+        list(&mut tx, &f.owner)
+            .await
+            .unwrap()
+            .iter()
+            .any(|item| item.review == review
+                && item.created_by_me
+                && item.owner_name.as_deref() == Some("owner"))
+    );
     assert!(
         authorize(&mut tx, &f.owner, &review, Action::Manage)
             .await
@@ -4937,6 +4952,48 @@ async fn catalog_rename_requires_management_and_preserves_the_revision() {
 }
 
 #[tokio::test]
+async fn catalog_omits_unknown_owners_and_identity_fallbacks() {
+    let f = Fixture::new().await;
+    let mut tx = f.store.access_tx().await.unwrap();
+    grant(&mut tx, &f.id, "outsider", ArtifactRole::Viewer, false)
+        .await
+        .unwrap();
+    for name in [
+        "owner@example.org",
+        "  Owner@EXAMPLE.org  ",
+        "other@example.net",
+        "Ana <other@example.net>",
+        "Scena user",
+        "  ",
+    ] {
+        sqlx::query("UPDATE hosted_users SET display_name=$1 WHERE id='owner'")
+            .bind(name)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let reviews = list(&mut tx, &f.owner).await.unwrap();
+        assert!(reviews[0].created_by_me);
+        assert!(json!(reviews)[0].get("owner_name").is_none());
+        let shared = list(&mut tx, &f.outsider).await.unwrap();
+        assert_eq!(shared[0].review, f.id);
+        assert!(json!(shared)[0].get("owner_name").is_none());
+    }
+    sqlx::query("UPDATE hosted_users SET display_name='Ana Silva' WHERE id='owner'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO hosted_migrated_artifacts(artifact,organization_id) VALUES ($1,$2)")
+        .bind(&f.artifact)
+        .bind(&f.migrated_org)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let reviews = list(&mut tx, &f.owner).await.unwrap();
+    assert!(!reviews[0].created_by_me);
+    assert!(reviews[0].owner_name.is_none());
+}
+
+#[tokio::test]
 async fn catalog_organizations_follow_resource_grants() {
     use crate::store::boards;
     let f = Fixture::new().await;
@@ -5041,11 +5098,16 @@ async fn catalog_organizations_follow_resource_grants() {
     )
     .await
     .unwrap();
+    sqlx::query("UPDATE hosted_users SET display_name='Ana Silva' WHERE id='owner'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let reviews = list(&mut tx, &f.outsider).await.unwrap();
     assert_eq!(reviews.len(), 2);
     assert!(reviews.iter().any(|item| item.review == direct));
     assert!(reviews.iter().any(|item| item.review == f.id));
     for item in reviews {
+        assert_eq!(item.owner_name.as_deref(), Some("Ana Silva"));
         assert!(!item.created_by_me);
         let org = item.organization.unwrap();
         assert_eq!(org.id, f.migrated_org);

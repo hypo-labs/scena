@@ -177,6 +177,7 @@
   .catalog-foot, .catalog-badges, .catalog-action { display: flex; align-items: center; gap: 8px; }
   .catalog-foot { min-height: 36px; padding-right: 42px; flex-wrap: wrap; }
   .catalog-badges { min-width: 0; max-width: 100%; gap: 6px; color: var(--margin-muted); font-size: var(--text-xs); }
+  .catalog-owner { position: relative; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .catalog-badges svg { flex: none; }
   .catalog-action {
     position: relative;

@@ -1,3 +1,6 @@
+#[path = "runtime/remote_delivery.rs"]
+mod remote_delivery;
+
 #[path = "runtime/home.rs"]
 mod home;
 

@@ -4,12 +4,15 @@ A thread keeps a comment, its replies, and evidence of the original target. Use 
 
 ## Find and read a thread
 
-In the [review interface](/docs/review/), open **Threads**, select a conversation, and choose **Copy reference** in its menu. The reference contains both IDs in `<review-id>/<thread-id>` form.
-
-Set `review_id` to the ID printed by `scena open`, and set `thread_ref` to the copied reference. Run local commands with `--local` and the same [profile](/docs/profiles/) as the review.
+Set `review_id` to the ID printed by `scena open`. Use the same [profile](/docs/profiles/) as the review.
 
 ```sh
 scena threads list "$review_id" --json --local
+```
+
+Find the comment by its text in `body`. Set `thread_ref` to the review ID, a slash, and the matching `thread` ID.
+
+```sh
 scena threads show "$thread_ref" --json --local
 ```
 
@@ -34,4 +37,4 @@ A comment sent to an agent stays queued until the consumer handles and acknowled
 scena threads ack "$thread_ref" --local
 ```
 
-Acknowledging advances delivery. The browser's **Resolve** control manages the thread lifecycle. See [agent delivery](/docs/delivery/) for monitoring and dispatch. For hosted threads, pass `--remote URL` or use the saved server when you read or post.
+Acknowledging advances delivery. The browser's **Resolve** control manages the thread lifecycle. See [agent delivery](/docs/delivery/) for monitoring and dispatch. For hosted threads, pass `--remote URL` or use the saved server for all thread commands. Authenticated servers require CLI sign-in and Editor access to receive or acknowledge requests.

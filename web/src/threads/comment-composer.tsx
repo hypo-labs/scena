@@ -1,11 +1,9 @@
 import { markdownHint } from './message-markdown'
-import { guest } from '../review/guest-access'
 import { useId, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
 import { Icon, ReviewButton } from '../ui/review-controls'
-import { hosted } from '../review/use-review'
 import type { ReviewWriter, WriteProgress } from '../review/use-review'
 import { commentLimit, useDraft } from './draft-storage'
 
@@ -62,12 +60,12 @@ type ComposerOptions = {
   onWrite?: WriteProgress
   persist: boolean
   scope: string
-  canSendToAgent?: boolean
+  canSendToAgent: boolean
   onHandoff?: (thread: string) => void
 }
 
 export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, onWrite, persist,
-  scope, onHandoff, canSendToAgent = !guest && !hosted }: ComposerOptions) {
+  scope, onHandoff, canSendToAgent }: ComposerOptions) {
   const [{ body, sendToAgent, attempt }, update] = useDraft(scope + '/comment', parseDraft, emptyDraft, persist)
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)

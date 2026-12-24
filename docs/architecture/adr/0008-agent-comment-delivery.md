@@ -8,4 +8,6 @@ Watchers deliver pending references in order. A reference remains pending until 
 
 Scena provides delivery and lookup independently of agent hosts. The owner can connect a native session monitor or run a local dispatcher. A dispatcher locks the target locally and leaves uncertain or failed deliveries recoverable. For fresh review turns, saving a reply and acknowledging its delivery is atomic. Canvas receivers claim requests and record their outcome. A delivery acknowledgment or heartbeat does not establish that the work succeeded.
 
+Each standalone review has one queue at its current authority. A hosted review accepts explicit requests from people with comment access. On authenticated hosts, consuming a request requires an active CLI credential and Editor access to the review. Check both on each poll and in the transaction that acknowledges the request. Browser sessions and scoped automation credentials cannot consume requests. Trusted hosts use the same network boundary as the review. Upgrading a trusted instance to authenticated hosting closes pending anonymous requests and retains their comments. A review embedded in a canvas uses the canvas queue for handoff.
+
 Only an authorized, explicit submission enters the queue. The preview and browser shell cannot start an agent process. Recheck access to the saved context when a consumer retrieves it.

@@ -1001,55 +1001,29 @@ async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
                     }
                 }
                 ThreadCommand::Watch { review, follow } => {
-                    anyhow::ensure!(
-                        remote.is_none(),
-                        "remote agent watch is not supported yet; use local mode"
-                    );
-                    let owner = owner::start(&profile).await?;
-                    let watch = format!("reviews/{review}/threads/watch");
-                    let mut operation = watch.clone();
+                    let queue = dispatch::Queue::connect(&profile, remote).await?;
+                    let mut waiting = None;
                     loop {
-                        let result = owner.operation(&operation, b"").await?;
-                        if result.is_empty() {
-                            continue;
-                        }
+                        let thread = queue.watch(review, waiting).await?;
+                        let result =
+                            json!({"schema_version":1, "thread":format!("{review}/{thread}")});
                         if !follow {
-                            break result;
+                            break result.to_string();
                         }
-                        #[derive(serde::Deserialize)]
-                        struct Delivery {
-                            thread: String,
-                        }
-                        let delivery: Delivery = serde_json::from_str(&result)?;
-                        let (_, thread) = thread_reference(&delivery.thread)?;
-                        let next = format!("{watch}?waiting_for_ack={thread}");
-                        anyhow::ensure!(
-                            next != operation,
-                            "owner does not support --follow; run scena stop and retry"
-                        );
                         writeln!(std::io::stdout(), "{result}")?;
                         std::io::stdout().flush()?;
-                        operation = next;
+                        waiting = Some(thread);
                     }
                 }
                 ThreadCommand::Dispatch(dispatch) => {
-                    anyhow::ensure!(
-                        remote.is_none(),
-                        "remote agent dispatch is not supported yet; use local mode"
-                    );
-                    return dispatch.run(&profile).await;
+                    return dispatch.run(&profile, remote).await;
                 }
                 ThreadCommand::Ack { reference } => {
-                    anyhow::ensure!(
-                        remote.is_none(),
-                        "remote agent ack is not supported yet; use local mode"
-                    );
                     let (review, thread) = thread_reference(&reference)?;
-                    owner::start(&profile)
+                    return dispatch::Queue::connect(&profile, remote)
                         .await?
-                        .operation(&format!("threads/{review}/{thread}/ack"), b"")
-                        .await?;
-                    return Ok(());
+                        .acknowledge(review, thread)
+                        .await;
                 }
                 ThreadCommand::Comment {
                     review,

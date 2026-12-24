@@ -35,7 +35,7 @@ const PREVIEW_BASE_POLICY: &str = "sandbox allow-scripts; default-src 'none'; sc
 
 pub(super) struct HostedService {
     pub(super) store: Store,
-    updates: broadcast::Sender<String>,
+    pub(super) updates: broadcast::Sender<String>,
     pub(super) submission_updates: broadcast::Sender<String>,
     pub(super) submissions_enabled: bool,
     observe: broadcast::Sender<ObservationRequest>,
@@ -327,6 +327,7 @@ fn hosted_router(app: HostedApp) -> Router {
         .layer(DefaultBodyLimit::max(128 * 1024))
         .with_state(app.clone())
         .merge(publish_route)
+        .merge(super::delivery::Queue::Trusted(app.clone()).routes())
         .merge(super::submissions::private(app.clone()))
         .merge(super::boards::trusted(app.clone()))
         .layer(middleware::from_fn_with_state(app, hosted_admission))
@@ -611,7 +612,6 @@ async fn create(
         Ok(Json(input)) => input,
         Err(e) => return e.into_response(),
     };
-    input.send_to_agent = false;
     let actor = match Actor::author(input.name.take()) {
         Ok(actor) => actor.with_browser_key(browser_author_key(&headers), &id),
         Err(e) => return e.into_response(),
@@ -779,7 +779,7 @@ async fn reply_as_agent(
             &input.attempt,
             &input.body,
             Actor::agent(),
-            false,
+            input.acknowledge,
         )
         .await
     {

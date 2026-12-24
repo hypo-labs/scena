@@ -131,7 +131,7 @@ for (const stage of ['comment', 'context', 'rejected context']) {
         { id: 'html', kind: 'artifact', review, x: 0, y: 0, w: 540, h: 380 })
       const card = page.locator('[data-object="html"]')
       await card.getByRole('button', { name: 'Comment on artifact' }).click()
-      await expect(card.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-busy', 'false')
+      await expect(card.getByRole('button', { name: 'Select element', exact: true })).toHaveAttribute('aria-busy', 'false')
       const save = card.locator('iframe').contentFrame().getByRole('button', { name: 'Save' })
       await save.focus()
       await save.press('Enter')

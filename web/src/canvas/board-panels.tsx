@@ -1,11 +1,9 @@
-import { Menu } from '@base-ui/react/menu'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { isRecord } from '../preview/preview-protocol'
-import { ConversationMessage, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
+import { ConversationMessage, DeleteMessageButton, DeleteThreadButton, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
-import { buttonClass, Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
-import { menuItem, menuPopup } from '../ui/menu'
+import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
 import { validBoardId } from './model'
 import type { Board, CanvasObject } from './model'
 import { receiptsForThread, RequestProgress, UnlinkedRequests } from './send-to-agent'
@@ -176,32 +174,6 @@ export function CanvasInbox({ filters, board, threads, reviewThreads, agentRecei
   </dialog>
 }
 
-function CanvasActions({ label, onSend, onDelete, triggerRef }: {
-  label: string, onSend?: (opener: HTMLButtonElement) => void, onDelete?: (opener: HTMLButtonElement) => void,
-  triggerRef?: RefObject<HTMLButtonElement | null>
-}) {
-  const localTrigger = useRef<HTMLButtonElement>(null)
-  const trigger = triggerRef ?? localTrigger
-  return <Menu.Root>
-    <Menu.Trigger ref={trigger} className={buttonClass + ' canvas-thread-menu inline-flex items-center justify-center px-0'} aria-label={label}>
-      <Icon name="more" />
-    </Menu.Trigger>
-    <Menu.Portal>
-      <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
-        <Menu.Popup className={menuPopup}>
-          {onSend && <Menu.Item className={menuItem} onClick={() => trigger.current && onSend(trigger.current)}>
-            Send conversation to agent…
-          </Menu.Item>}
-          {onDelete && <Menu.Item className={menuItem + ' text-danger'}
-            onClick={() => trigger.current && onDelete(trigger.current)}>
-            {label === 'Thread actions' ? 'Delete thread…' : 'Delete message…'}
-          </Menu.Item>}
-        </Menu.Popup>
-      </Menu.Positioner>
-    </Menu.Portal>
-  </Menu.Root>
-}
-
 export function ThreadPanel({ thread, target, canComment, staleRevision, onClose, onResolve,
   composer, onSend, agentRequest, requestStatus, aboveSpace, onBack, number, rights, onDelete }: {
   rights?: { thread: boolean, messages: number[] }
@@ -223,17 +195,17 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
   const [confirm, setConfirm] = useState<{ index: number | null, snapshot: string, opener: HTMLButtonElement }>()
   const heading = useRef<HTMLHeadingElement>(null)
   const confirmationHeading = useRef<HTMLHeadingElement>(null)
-  const threadActions = useRef<HTMLButtonElement>(null)
+  const sendButton = useRef<HTMLButtonElement>(null)
   const forwarding = !!agentRequest
   const wasForwarding = useRef(forwarding)
   const snapshot = JSON.stringify(thread?.messages ?? [])
-  const deleting = confirm && confirm.snapshot === snapshot && (confirm.index === null ? rights?.thread :
-    canComment && rights?.messages.includes(confirm.index) && !thread?.messages?.[confirm.index]?.deleted) ? confirm : undefined
+  const deleting = canComment && confirm && confirm.snapshot === snapshot && (confirm.index === null ? rights?.thread :
+    rights?.messages.includes(confirm.index) && !thread?.messages?.[confirm.index]?.deleted) ? confirm : undefined
   useLayoutEffect(() => {
     if (deleting) confirmationHeading.current?.focus({ preventScroll: true })
   }, [deleting])
   useLayoutEffect(() => {
-    if (wasForwarding.current && !forwarding) (threadActions.current ?? heading.current)?.focus({ preventScroll: true })
+    if (wasForwarding.current && !forwarding) (sendButton.current ?? heading.current)?.focus({ preventScroll: true })
     wasForwarding.current = forwarding
   }, [forwarding])
   function cancel() {
@@ -261,9 +233,8 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
         {thread?.resolved && <span role="status" className="block text-xs text-muted">Resolved</span>}
       </div>
       {thread && canComment && <ReviewButton onClick={onResolve}>{thread.resolved ? 'Reopen' : 'Resolve'}</ReviewButton>}
-      {thread && (onSend || rights?.thread) && <CanvasActions triggerRef={threadActions} label="Thread actions"
-        onSend={onSend && (opener => onSend(thread, opener))}
-        onDelete={rights?.thread ? opener => setConfirm({ index: null, snapshot, opener }) : undefined} />}
+      {thread && onSend && <IconButton ref={sendButton} icon="send" label="Send conversation to agent"
+        title="Send conversation to agent" onClick={event => onSend(thread, event.currentTarget)} />}
       <IconButton icon="close" label="Close thread" onClick={onClose} />
     </header>
     {(target?.label || thread) && <div className={hidden ? 'hidden' : drawerScroll + (thread ? ' canvas-thread-content' : '')}>
@@ -276,10 +247,11 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
           body={message.text} deleted={message.deleted} reply={index > 0} hideReviewerRole
           actor={{ role: message.agent ? 'agent' : 'reviewer', name: message.agent && message.name === 'Agent' ? undefined : message.name }}
           actions={canComment && !message.deleted && rights?.messages.includes(index) &&
-            <CanvasActions label={index > 0 ? 'Reply actions' : 'Comment actions'}
+            <DeleteMessageButton reply={index > 0}
               onDelete={opener => setConfirm({ index, snapshot, opener })} />} />)}
       </article>}
       {requestStatus}
+      {thread && canComment && rights?.thread && <DeleteThreadButton onDelete={opener => setConfirm({ index: null, snapshot, opener })} />}
     </div>}
     {deleting ? <>
       <header className="flex min-h-11 items-center px-[var(--drawer-gutter)]">

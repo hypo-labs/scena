@@ -309,7 +309,7 @@ test('supports keyboard connections on a collapsed tablet dock and separate read
     await expect(connectionButton(page, true)).toBeVisible()
     await expect(page.frameLocator('iframe').locator('#result')).toHaveText('live, offline')
     await page.getByRole('button', { name: 'Expand review controls' }).click()
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeDisabled()
     await expect(connectionButton(page, true)).toBeVisible()
     await page.goto(review.launcher)
     await skipName(page)
@@ -437,7 +437,7 @@ test('traps focus in the display name dialog and returns it to the opening contr
   const review = openReview(fixture)
   const dialog = page.getByRole('dialog', { name: 'Your display name' })
   const displayName = dialog.getByRole('textbox', { name: 'Display name (optional)' })
-  const commentButton = page.getByRole('button', { name: 'Pick element', exact: true })
+  const commentButton = page.getByRole('button', { name: 'Select element', exact: true })
   const expand = page.getByRole('button', { name: 'Expand review controls' })
   const options = page.getByRole('button', { name: 'Preview options' })
   const save = dialog.getByRole('button', { name: 'Save name' })
@@ -496,7 +496,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     .replace('</nav>', '</nav><p id="public">Public note <output>Private output value</output></p>'))
   try {
     await page.goto(review.launcher)
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeHidden()
     await prepareControls(page)
     const preview = page.frameLocator('iframe[title="Artifact preview"]')
     const replicate = preview.getByRole('button', { name: '1. Replicate' })
@@ -505,7 +505,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await expect(preview.getByText('Route new traffic to the replacement service.')).toBeVisible()
     await replicate.click()
 
-    const inspect = page.getByRole('button', { name: 'Pick element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
     await inspect.click()
     await preview.locator('#public').hover()
     await expect(page.getByText('Public note', { exact: true })).toBeVisible()
@@ -544,7 +544,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await draft.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
     await expect(draft).toBeVisible()
     await draft.press('Enter')
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
     await expect(page.locator('#inbox-drawer')).toHaveCount(0)
     await openOnlyThread(page)
     const thread = page.getByRole('article', { name: 'Conversation' })
@@ -642,10 +642,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await page.getByRole('button', { name: 'Back to inbox' }).click()
     await query.fill('rollback checklist')
     await page.getByRole('button', { name: /Where do we check whether it is safe to switch traffic/ }).click()
-    const actions = page.getByRole('button', { name: 'Thread actions' })
-    await actions.click()
-    await expect(page.getByRole('menuitem', { name: 'Copy reference' })).toBeVisible()
-    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: /Thread actions|Comment actions|Reply actions|Copy reference/ })).toHaveCount(0)
     await page.getByRole('button', { name: 'Resolve', exact: true }).click()
     await expect(page.getByRole('button', { name: /Threads, 0 open/ })).toBeVisible()
     await expect(pin).toBeHidden()
@@ -697,7 +694,7 @@ test('renders the supported Markdown in comments and replies without changing sa
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     const commentField = page.getByRole('textbox', { name: 'Comment', exact: true })
     await expect(commentField).toHaveAccessibleDescription('Markdown supported.')
@@ -768,7 +765,7 @@ test('distinguishes authors and agents and lets a named reader resolve', async (
     await page.getByRole('textbox', { name: /Display name/ }).fill('Marcos')
     await page.getByRole('button', { name: 'Save name', exact: true }).click()
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.locator('iframe:not([inert])').waitFor()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
@@ -857,7 +854,7 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     const textarea = page.getByRole('textbox', { name: 'Comment' })
     const send = page.getByRole('checkbox', { name: 'Send to agent' })
@@ -906,7 +903,7 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
     }, { times: 1 })
     await page.getByRole('button', { name: 'Retry comment' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Comment posted and queued for an agent.' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
     await openOnlyThread(page)
     await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
     await expect(page.getByRole('button', { name: 'Resume comment' })).toHaveCount(0)
@@ -919,6 +916,38 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
   } finally {
     review.dispose()
   }
+})
+
+test('queues a standalone hosted comment for the remote CLI after explicit opt-in', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const published = await request.post(origin + '/api/publish', { data: { title: 'Delivery', html: fixture } })
+    const { review_id: review } = await published.json()
+    await page.goto(origin + '/reviews/' + review)
+    await prepareControls(page)
+    await page.locator('[data-tour="pick"]').click()
+    await page.frameLocator('iframe').locator('#cutover').click()
+    const delivery = page.getByRole('checkbox', { name: 'Send to agent' })
+    await expect(delivery).not.toBeChecked()
+    await page.getByRole('textbox', { name: 'Comment' }).fill(comment)
+    await delivery.check()
+    await page.getByRole('button', { name: 'Post and send', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Comment posted and queued for an agent.' })).toBeVisible()
+    await page.reload()
+    await openOnlyThread(page)
+    await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
+    const snapshot = await (await request.get(origin + '/api/reviews/' + review)).json()
+    const reference = review + '/' + snapshot.threads[0].thread
+    const profile = mkdtempSync(join(tmpdir(), 'scena-watcher-'))
+    const cli = (...args: string[]) => execFileSync(binary, ['--remote', origin, 'threads', ...args], {
+      encoding: 'utf8', timeout: 10_000, env: { ...process.env, SCENA_PROFILE: profile, SCENA_CONFIG: join(profile, 'config.json') },
+    })
+    try {
+      expect(JSON.parse(cli('watch', review))).toEqual({ schema_version: 1, thread: reference })
+      expect(cli('ack', reference)).toBe('')
+      expect(await (await request.post(origin + '/api/threads/' + reference + '/pending')).json()).toBe(false)
+      expect(existsSync(join(profile, 'owner.json'))).toBe(false)
+    } finally { rmSync(profile, { recursive: true, force: true }) }
+  })
 })
 
 test('opens a Tailscale review with author or read-only access', async ({ page, browser }) => {
@@ -942,7 +971,7 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
     await page.goto(authorUrl)
     await prepareControls(page)
     expect(await page.evaluate(() => window.isSecureContext)).toBe(false)
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('checkbox', { name: 'Send to agent' }).check()
@@ -959,7 +988,7 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
 
     await reader.goto(readUrl)
     await prepareControls(reader)
-    await expect(reader.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+    await expect(reader.getByRole('button', { name: 'Select element', exact: true })).toBeDisabled()
     await reader.getByRole('button', { name: 'Threads, 1 open' }).click()
     await expect(reader.getByText(comment)).toBeVisible()
 
@@ -1013,7 +1042,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     const frame = page.locator('iframe[title="Artifact preview"]')
     const preview = frame.contentFrame()
     const lower = preview.locator('#lower')
-    const inspect = page.getByRole('button', { name: 'Pick element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
     await inspect.click()
     await lower.click()
     const draft = page.getByRole('textbox', { name: 'Comment', exact: true })
@@ -1072,8 +1101,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     await expect.poll(() => lower.evaluate(() => window.scrollY)).toBeGreaterThan(200)
 
     await page.getByRole('button', { name: 'Back to thread' }).click()
-    await page.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Replace attachment' }).click()
+    await page.getByRole('button', { name: 'Replace attachment' }).click()
     await preview.getByRole('button', { name: '1. Replicate' }).click()
     await page.getByRole('button', { name: 'Confirm replacement' }).click()
     await expect(page.getByRole('heading', { name: 'Thread #1: Updated lower control' })).toBeVisible()
@@ -1103,7 +1131,7 @@ test('shows full attachment text without changing the thread title after replace
     await page.goto(review.launcher)
     await prepareControls(page)
     const preview = page.frameLocator('iframe')
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await preview.locator('#original').click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Clarify this attachment.')
     await page.getByRole('button', { name: 'Post comment', exact: true }).click()
@@ -1116,8 +1144,7 @@ test('shows full attachment text without changing the thread title after replace
     await summary.press('Enter')
     await expect(details.getByText(original, { exact: true })).toBeVisible()
 
-    await page.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Replace attachment' }).click()
+    await page.getByRole('button', { name: 'Replace attachment' }).click()
     await preview.locator('#replacement').click()
     await page.getByRole('button', { name: 'Confirm replacement' }).click()
     await expect(heading).toBeVisible()
@@ -1139,21 +1166,216 @@ test('shows full attachment text without changing the thread title after replace
   }
 })
 
-test('shows an approximate pin for a picked control with incomplete evidence', async ({ page }) => {
-  const html = fixture.replace('</style>', '@keyframes unsupported { from { opacity: 0; } to { opacity: 1; } }</style>')
-    .replace('id="cutover" data-scena-anchor', 'id="cutover"')
+const manyDivs = Array.from({ length: 150 }, (_, i) => `<div><span>Item ${i}</span></div>`).join('')
+const embeddedFont = '@font-face { font-family: ReviewFont; src: url(data:font/woff2;base64,' +
+  readFileSync(new URL('../../.agents/skills/scena/assets/taste/instrument-sans.woff2', import.meta.url)).toString('base64') +
+  '); }'
+
+for (const style of ['', `${embeddedFont} :root { --accent: blue } div { font-family: ReviewFont; color: var(--accent); }`]) {
+  test(`restores a unique element among many divs with ${style ? 'embedded fonts' : 'default styles'}`, async ({ page }) => {
+    const html = fixture.replace('</style>', style + '</style>').replace('</nav>', '</nav>' +
+      '<div class="action">Review shipment</div>' + manyDivs)
+    const review = openReview(html)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.frameLocator('iframe')
+      const target = frame.locator('.action').first()
+      await target.evaluate(() => document.fonts.ready.then(() => {}))
+      await page.locator('[data-tour="pick"]').click()
+      await target.click()
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check shipment.')
+      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+      const pin = page.locator('[data-thread-pin]')
+      await expect(pin).toBeVisible()
+      await page.reload()
+      await prepareControls(page)
+      await expect(pin).toBeVisible()
+      await expect(pin).not.toHaveAccessibleName(/approximate/)
+      const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+      const original = snapshot.threads[0].original_target
+      if (style) expect(original).toMatchObject({
+        incomplete: true, structure: expect.stringMatching(/^[0-9a-f]{16}$/), quote: '', before: '', after: '',
+      })
+      else expect(original.quote).toBe('Review shipment')
+      await target.evaluate(() => window.scrollTo(0, 900))
+      await expect(pin).toHaveCount(0)
+      await openOnlyThread(page)
+      const outline = page.locator('[data-scena-attachment-outline]').first()
+      await expect(outline).toBeInViewport()
+      await page.getByRole('button', { name: 'Show on artifact' }).click()
+      const attached = page.getByRole('status').filter({ hasText: /^Attached$/ })
+      await expect(attached).toBeVisible()
+      await target.evaluate(node => node.after(node.cloneNode(true)))
+      await expect(pin).toHaveCount(0)
+      await expect(page.locator('[data-scena-outline]')).toHaveCount(0)
+      await expect(attached).toHaveCount(0)
+      await expect(page.getByText("Couldn't locate attachment")).toHaveCount(0)
+      await page.getByRole('button', { name: 'Back to thread' }).click()
+      await expect(outline).toHaveCount(0)
+      await expect(page.getByRole('article')).toContainText('Check shipment.')
+      await frame.locator('.action').last().evaluate(node => node.remove())
+      await expect(pin).toBeVisible()
+      await target.evaluate(node => (node as HTMLElement).hidden = true)
+      await expect(pin).toHaveCount(0)
+      await target.evaluate(node => (node as HTMLElement).hidden = false)
+      await expect(pin).toBeVisible()
+      if (style) {
+        await target.evaluate(node => node.before(document.createElement('div')))
+        await expect(pin).toHaveCount(0)
+        await expect(outline).toHaveCount(0)
+        await target.evaluate(node => node.previousElementSibling?.remove())
+        await expect(pin).toBeVisible()
+      }
+      writeFileSync(review.source, html.replace('Review shipment', 'Different action'))
+      await expect(target).toHaveText('Different action')
+      await expect(pin).toHaveCount(0)
+      await expect(outline).toHaveCount(0)
+      const changed = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+      expect(changed.threads[0].original_target).toEqual(original)
+    } finally {
+      review.dispose()
+    }
+  })
+}
+
+for (const { name, style, content, selector, label, approximate } of [
+  { name: 'a unique structure', style: ':root { --accent: teal }', selector: '.action', label: 'Submit',
+    content: '<div class="action">Submit</div>' },
+  { name: 'an inline span', style: ':root { --accent: teal }', selector: '.action', label: 'Submit order',
+    content: '<button class="action">Submit <span>order</span></button>' },
+  { name: 'a DOM comment', style: ':root { --accent: teal }', selector: '.action', label: 'Submit order',
+    content: '<button class="action">Submit<!-- --> order</button>' },
+  { name: 'a subsequence of another label', style: ':root { --accent: teal }', selector: '.action', label: 'Go',
+    content: '<button class="action">Go</button><button class="action">Get order</button>' },
+  { name: 'a prefix of another label', style: ':root { --accent: teal }', selector: '.action', label: 'Save',
+    content: '<button class="action">Save</button><button class="action">Save <span>as</span></button>' },
+  { name: 'an unverifiable hidden prefix match', style: ':root { --accent: teal }', selector: '.action', label: 'Save',
+    content: '<button class="action">Save</button><button class="action" hidden>Save as</button>', approximate: true },
+  { name: 'a wrapped duplicate', style: ':root { --accent: teal }', selector: '.action', label: 'Pack order',
+    content: '<div class="action">Pack order</div><div class="action"><span>Pack order</span></div>', approximate: true },
+  { name: 'identical complete captures', style: '', selector: '.action', label: 'Pack order',
+    content: '<div class="action">Pack order</div><div class="action">Pack order</div>', approximate: true },
+  { name: 'an incomplete list item with context', style: '', selector: 'li', label: 'Pack order',
+    content: '<ul><li>Pack order</li><li>Ship order</li></ul>' },
+]) {
+  test(`checks the picked label for ${name} before showing a pin`, async ({ page }) => {
+    const html = `<!doctype html><style>body { margin: 40px; font: 16px system-ui } ${style}</style>${content}`
+    const review = openReview(html)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const target = page.frameLocator('iframe').locator(selector).first()
+      await page.locator('[data-tour="pick"]').click()
+      await target.click()
+      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check this action.')
+      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+      const pin = page.locator('[data-thread-pin]')
+      await expect(pin).toBeVisible()
+      await expect(pin).toHaveAccessibleName(`Thread 1: ${label}${approximate ? ', approximate location' : ''}`)
+      const original = await target.evaluate(node => node.firstChild!.nodeValue!)
+      const changeLabel = () => target.evaluate((node, text) => node.firstChild!.nodeValue = text,
+        original.replace(/^\S+/, 'Cancel'))
+      await changeLabel()
+      await expect(pin).toHaveCount(0)
+      await target.evaluate((node, text) => node.firstChild!.nodeValue = text, original)
+      await expect(pin).toBeVisible()
+      if (approximate) {
+        await target.evaluate(node => node.replaceWith(node.cloneNode(true)))
+        await expect(pin).toHaveCount(0)
+      }
+      await page.reload()
+      await openOnlyThread(page)
+      const outline = page.locator('[data-scena-attachment-outline]').first()
+      await expect(page.getByRole('article')).toContainText('Check this action.')
+      if (approximate) {
+        await expect(pin).toHaveCount(0)
+        await expect(outline).toHaveCount(0)
+      } else {
+        await expect(outline).toBeInViewport()
+        await expect(pin).toBeVisible()
+        await changeLabel()
+        await expect(pin).toHaveCount(0)
+        await expect(outline).toHaveCount(0)
+      }
+    } finally {
+      review.dispose()
+    }
+  })
+}
+
+test('verifies a unique plain label in repeated controls with CSS variables', async ({ page }) => {
+  const html = fixture.replace('</style>', ':root { --accent: teal } .item { color: var(--accent) }</style>')
+    .replace('</nav>', '</nav><div class="item">Pack order</div><div class="item">Ship order</div>')
   const review = openReview(html)
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    const inspect = page.getByRole('button', { name: 'Pick element', exact: true })
+    const items = page.frameLocator('iframe').locator('.item')
+    await page.locator('[data-tour="pick"]').click()
+    await items.nth(1).click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check shipping.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Threads, 1 open' })).toBeVisible()
+    await page.reload()
+    await prepareControls(page)
+    const pin = page.getByRole('button', { name: 'Thread 1: Ship order', exact: true })
+    await expect(pin).toBeVisible()
+    await items.first().evaluate(node => {
+      node.textContent = 'Ship order'
+      ;(node as HTMLElement).hidden = true
+    })
+    await expect(pin).toHaveCount(0)
+    await items.first().evaluate(node => node.remove())
+    await expect(pin).toHaveCount(0)
+    await openOnlyThread(page)
+    await expect(page.getByRole('article')).toContainText('Check shipping.')
+    await expect(page.getByText("Couldn't locate attachment")).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('does not export masked text to distinguish repeated elements', async ({ page }) => {
+  const html = fixture.replace('</style>', ':root { --accent: teal } .item { -webkit-text-security: disc }</style>')
+    .replace('</nav>', '</nav><div class="item">Private value</div><div class="item">Second value</div>')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    await page.locator('[data-tour="pick"]').click()
+    await page.frameLocator('iframe').locator('.item').first().click()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check masking.')
+    await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Threads, 1 open' })).toBeVisible()
+    const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+    expect(snapshot.threads[0].original_target).toMatchObject({
+      incomplete: true, label: '', quote: '', before: '', after: '',
+    })
+    await page.reload()
+    await openOnlyThread(page)
+    await expect(page.getByRole('article')).toContainText('Check masking.')
+    await expect(page.locator('[data-thread-pin], [data-scena-attachment-outline]')).toHaveCount(0)
+  } finally {
+    review.dispose()
+  }
+})
+
+test('shows an approximate pin for a picked control with incomplete evidence', async ({ page }) => {
+  const html = fixture.replace('</style>', '@keyframes unsupported { from { opacity: 0; } to { opacity: 1; } }</style>')
+    .replace('id="cutover" data-scena-anchor', '').replace('id="replicate" data-scena-anchor', '')
+  const review = openReview(html)
+  try {
+    await page.goto(review.launcher)
+    await prepareControls(page)
+    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
     await inspect.click()
     await expect(inspect).toHaveAttribute('aria-busy', 'false')
     await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
     await expect(page.getByRole('textbox', { name: 'Name this spot (optional)' })).toHaveCount(0)
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('button', { name: 'Post comment' }).click()
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
     const pin = page.getByRole('button', { name: 'Thread 1: Button, approximate location' })
     await expect(pin).toBeVisible()
     await expect(pin.getByText('1', { exact: true })).toHaveCSS('border-top-style', 'dashed')
@@ -1173,7 +1395,7 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
   }
 })
 
-test('reattaches authored targets with embedded fonts and indicates duplicate anchors', async ({ page }) => {
+test('reattaches authored targets with embedded fonts and omits pins for duplicate anchors', async ({ page }) => {
   const html = readFileSync(new URL('../../tests/fixtures/the-river-returns.html', import.meta.url), 'utf8')
   const review = openReview(html)
   try {
@@ -1182,7 +1404,7 @@ test('reattaches authored targets with embedded fonts and indicates duplicate an
     const preview = page.frameLocator('iframe[title="Artifact preview"]')
     const heading = preview.locator('#title')
     await expect.poll(() => heading.evaluate(node => node.ownerDocument.fonts.size)).toBeGreaterThan(0)
-    const inspect = page.getByRole('button', { name: 'Pick element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
     await inspect.click()
     await expect(inspect).toHaveAttribute('aria-busy', 'false')
     await heading.click()
@@ -1204,13 +1426,13 @@ test('reattaches authored targets with embedded fonts and indicates duplicate an
 
     writeFileSync(review.source, html.replace('</main>', '<p data-scena-anchor="title">Duplicate target</p></main>'))
     await expect(preview.getByText('Duplicate target', { exact: true })).toBeVisible()
-    await expect(uncertainty).toBeVisible()
-    await expect(uncertainty.locator('svg.lucide-map-pin-off')).toBeVisible()
-    await expect(uncertainty.getByText("Your comment is saved. Scena couldn't match the attachment to one location in the preview.", { exact: false })).toBeVisible()
-    await expect(uncertainty.getByRole('button')).toHaveCount(0)
     await expect(outline).toHaveCount(0)
+    await expect(page.locator('[data-thread-pin]')).toHaveCount(0)
+    await expect(uncertainty).toHaveCount(0)
+    await expect(page.getByRole('article')).toContainText('Review the opening title.')
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(uncertainty.getByText("Your comment is saved. Scena couldn't match the attachment to one location in the preview.", { exact: false })).toBeInViewport()
+    await expect(page.getByText('Review the opening title.')).toBeInViewport()
+    await expect(uncertainty).toHaveCount(0)
   } finally {
     review.dispose()
   }
@@ -1224,7 +1446,7 @@ test('uses an image label in the conversation and the comment in the Inbox', asy
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.frameLocator('iframe').getByRole('img', { name: 'Plan' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Give the plan more space.')
     await page.getByRole('button', { name: 'Post comment' }).click()
@@ -1274,7 +1496,7 @@ test('keeps the desktop artifact full size and live through theme changes and In
     const root = page.locator('html')
     const frame = page.locator('iframe[title="Artifact preview"]')
     const expand = page.getByRole('button', { name: 'Expand review controls' })
-    const inspect = page.getByRole('button', { name: 'Pick element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
     const artifact = frame.contentFrame()
     const followsDark = () => artifact.locator('html').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
     await expect(root).toHaveAttribute('data-theme', 'light')
@@ -1503,11 +1725,11 @@ test('places a pin on the exposed part of an authored target', async ({ page }) 
     await page.goto(review.launcher)
     await prepareControls(page)
     const preview = page.frameLocator('iframe')
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await preview.getByText('Wide target', { exact: true }).click()
     await page.getByRole('textbox', { name: 'Comment' }).fill('Keep the exposed action reachable.')
     await page.getByRole('button', { name: 'Post comment' }).click()
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
     const pin = page.getByRole('button', { name: 'Thread 1: Wide target' })
     await expect(pin).toBeVisible()
     const marker = await pin.boundingBox()
@@ -1531,6 +1753,13 @@ for (const { name, html, selector, quote } of [
     html: fixture.replace('</style>', 'nav { letter-spacing: 1px; }</style>'),
     selector: '#replication',
     quote: 'Replicate traffic',
+  },
+  {
+    name: 'a long list with an embedded font',
+    html: fixture.replace('</style>', embeddedFont + 'div { font-family: ReviewFont; }</style>')
+      .replace('</nav>', '</nav><div id="notice">Review shipment</div>' + manyDivs),
+    selector: '#notice',
+    quote: 'Review shipment',
   },
   {
     name: 'an unrelated embedded font',
@@ -1791,8 +2020,8 @@ test('recovers a legacy incomplete quote and drops its pin when runtime content 
       node.after(duplicate)
     })
     await expect(pin).toHaveCount(0)
-    await expect(unavailable).toBeVisible()
     await expect(outline).toHaveCount(0)
+    await expect(unavailable).toHaveCount(0)
     await frame.locator('#duplicate').evaluate(node => node.remove())
     await expect(outline).toBeVisible()
 
@@ -1814,19 +2043,19 @@ test('recovers a legacy incomplete quote and drops its pin when runtime content 
       document.body.append(cover)
     })
     await expect(outline).toHaveCount(0)
-    await expect(unavailable).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
     await frame.locator('#runtime-cover').evaluate(node => node.remove())
     await expect(outline).toBeVisible()
 
     await passage.evaluate(node => node.textContent = 'Changed traffic to the new service.')
-    await expect(unavailable).toBeVisible()
+    await expect(outline).toHaveCount(0)
     await expect(pin).toHaveCount(0)
     await passage.evaluate(node => node.textContent = 'Replicate traffic to the new service.')
     await expect(outline).toBeVisible()
 
     writeFileSync(review.source, html.replace('<h1>Service migration</h1>', '<h1>Service migration revised</h1>'))
     await expect(frame.getByRole('heading', { name: 'Service migration revised' })).toBeVisible()
-    await expect(unavailable).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
     await expect(outline).toHaveCount(0)
   } finally {
     review.dispose()
@@ -1860,7 +2089,7 @@ test('checks outer context from a previously incomplete automatic range', async 
     await expect(page.locator('[data-scena-attachment-outline]').first()).toBeVisible()
     writeFileSync(review.source, fixture.replace('<h1>Service migration</h1>', '<h1>Service migration revised</h1>'))
     await expect(frame.getByRole('heading', { name: 'Service migration revised' })).toBeVisible()
-    await expect(page.getByRole('status').filter({ hasText: "Couldn't locate attachment" })).toBeVisible()
+    await expect(page.getByRole('article')).toContainText('Legacy outer context.')
     await expect(pin).toHaveCount(0)
     await expect(page.locator('[data-scena-attachment-outline]')).toHaveCount(0)
   } finally {
@@ -1903,16 +2132,16 @@ test('uses verified quote context to disambiguate an attachment after a source r
     await frame.locator('#duplicate').evaluate(node => node.textContent = 'Replicate traffic to the new service.')
     await expect(pin).toHaveCount(0)
     await expect(page.locator('[data-scena-outline]')).toHaveCount(0)
-    await expect(unavailable).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
     await expect(page.getByRole('status').filter({ hasText: /^Attached$/ })).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Back to thread' }).click()
-    await expect(unavailable).toBeVisible()
-    await expect(unavailable.getByText(/Choose Replace attachment/)).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
+    await expect(page.getByRole('article')).toContainText('Contextual quote.')
     await frame.locator('#duplicate').evaluate(node => node.textContent = 'Replicate traffic for another service.')
     await expect(outline).toBeVisible()
     await passage.evaluate(node => node.textContent = 'Changed traffic to the new service.')
-    await expect(unavailable).toBeVisible()
+    await expect(unavailable).toHaveCount(0)
     await expect(outline).toHaveCount(0)
   } finally {
     review.dispose()
@@ -2153,7 +2382,7 @@ test(`comments on partial selections and changes the target without losing the d
     const second = preview.locator('#second')
     const cutover = preview.getByRole('button', { name: '2. Cut over' })
     const field = page.getByRole('textbox', { name: 'Comment', exact: true })
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await cutover.click()
     await field.fill('An existing thread.')
     await page.getByRole('button', { name: 'Post comment', exact: true }).click()
@@ -2204,8 +2433,7 @@ test(`comments on partial selections and changes the target without losing the d
     await expect(field).toHaveValue('Keep this draft.')
     await close.click()
     await openOnlyThread(page)
-    await page.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Replace attachment' }).click()
+    await page.getByRole('button', { name: 'Replace attachment' }).click()
     await expect(frame).toBeFocused()
     await drag(await point(second, 0), await point(second, 4))
     await page.getByRole('button', { name: 'Use selected text', exact: true }).click()
@@ -2246,7 +2474,7 @@ test(`comments on partial selections and changes the target without losing the d
     await expect(page.locator('[data-scena-outline]')).toHaveCount(2)
 
     await change.click()
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await cutover.click()
     await expect(cutover).toHaveAttribute('aria-pressed', 'false')
     await expect(page.getByText('Selected element', { exact: true })).toBeVisible()
@@ -2460,7 +2688,7 @@ test('collapses after posting and reopens a focused conversation in a short draw
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Pick element', exact: true }).click()
+    await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.frameLocator('iframe').getByRole('heading', { name: 'Service migration' }).click()
     await page.setViewportSize({ width: 320, height: 260 })
     const draftDrawer = page.getByRole('dialog', { name: 'Comment' })
@@ -2496,7 +2724,7 @@ test.describe('review tour on touch displays', () => {
     await skipName(page)
     await page.getByRole('button', { name: 'Start tour' }).tap()
     await page.getByRole('button', { name: 'Expand review controls' }).tap()
-    await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+    await page.getByRole('button', { name: 'Select element', exact: true }).tap()
     await page.frameLocator('iframe').locator('#cutover').tap()
     const drawer = page.getByRole('dialog', { name: 'Comment', exact: true })
     await drawer.getByRole('textbox', { name: 'Comment' }).fill(comment)
@@ -2544,7 +2772,7 @@ test.describe('review tour on touch displays', () => {
           await skipName(page)
           await page.getByRole('button', { name: 'Start tour' }).tap()
           await page.getByRole('button', { name: 'Expand review controls' }).tap()
-          await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+          await page.getByRole('button', { name: 'Select element', exact: true }).tap()
           const guide = page.getByRole('region', { name: 'Review tour' })
           await expect(guide).toContainText('Select an element')
           const target = page.frameLocator('iframe').locator('#replicate')
@@ -2619,7 +2847,7 @@ test.describe('review tour on touch displays', () => {
         await drawer.getByRole('button', { name: 'Close comment draft' }).tap()
         const expand = page.getByRole('button', { name: 'Expand review controls' })
         if (await expand.isVisible()) await expand.tap()
-        await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+        await page.getByRole('button', { name: 'Select element', exact: true }).tap()
         await expectReachableReviewTools(page, false)
       } finally { review.dispose() }
     })
@@ -2653,13 +2881,13 @@ test.describe('review tour on touch displays', () => {
       await page.addInitScript(() => localStorage.setItem('scena/display-name', 'Reviewer'))
       await page.goto(origin + '/reviews/' + review_id)
       await prepareControls(page)
-      await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+      await page.getByRole('button', { name: 'Select element', exact: true }).tap()
       await page.frameLocator('iframe').locator('#cutover').tap()
       await page.getByRole('textbox', { name: 'Comment' }).fill(comment)
       await page.getByRole('button', { name: 'Close comment draft' }).tap()
       const expand = page.getByRole('button', { name: 'Expand review controls' })
       if (await expand.isVisible()) await expand.tap()
-      await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+      await page.getByRole('button', { name: 'Select element', exact: true }).tap()
       await expectReachableReviewTools(page, true)
     })
   })
@@ -2704,7 +2932,7 @@ test.describe('touch review', () => {
       await expect(page.getByText(/^Revision [a-f0-9]{8}/)).toBeVisible()
       await page.getByRole('menuitemradio', { name: 'Dark' }).tap()
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-      await page.getByRole('button', { name: 'Pick element', exact: true }).tap()
+      await page.getByRole('button', { name: 'Select element', exact: true }).tap()
       const pickText = page.getByRole('button', { name: 'Pick text' })
       await pickText.tap()
       await expect(pickText).toHaveAttribute('aria-busy', 'false')
@@ -2867,12 +3095,11 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
     await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
     const discussion = page.getByRole('complementary', { name: /Canvas thread/ })
     await discussion.getByRole('textbox', { name: 'Reply' }).fill('Keep this heading')
-    const actions = discussion.getByRole('button', { name: 'Thread actions' })
-    await actions.click()
-    await expect(page.getByRole('menuitem', { name: 'Delete thread…' })).toHaveCount(0)
-    await page.getByRole('menuitem', { name: 'Send conversation to agent…' }).click()
+    const forward = discussion.getByRole('button', { name: 'Send conversation to agent' })
+    await expect(discussion.getByRole('button', { name: 'Delete thread' })).toHaveCount(0)
+    await forward.click()
     await discussion.getByRole('button', { name: 'Cancel' }).click()
-    await expect(actions).toBeFocused()
+    await expect(forward).toBeFocused()
     await expect(discussion.getByRole('textbox', { name: 'Reply' })).toHaveValue('Keep this heading')
     await discussion.getByRole('checkbox', { name: 'Send to agent' }).check()
     const sent = page.waitForResponse(response => response.request().method() === 'POST' &&
@@ -2907,44 +3134,66 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
 })
 
 for (const layout of ['desktop', 'phone'] as const) {
-  test(`deletes review messages and confirms the whole thread on ${layout}`, async ({ page }) => {
-    if (layout === 'phone') await page.setViewportSize({ width: 390, height: 844 })
-    const review = openReview(fixture)
-    try {
-      await page.goto(review.launcher)
-      await prepareControls(page)
-      await page.getByRole('button', { name: 'Pick element', exact: true }).click()
-      await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
-      await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
-      await page.getByRole('button', { name: 'Post comment', exact: true }).click()
-      await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
-      await openOnlyThread(page)
+  test.describe(`review deletion on ${layout}`, () => {
+    if (layout === 'phone') test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 568 } })
+    test(`deletes review messages and confirms the whole thread on ${layout}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: layout === 'phone' ? 'dark' : 'light' })
+      const review = openReview(fixture)
+      try {
+        await page.goto(review.launcher)
+        await prepareControls(page)
+        await page.locator('[data-tour="pick"]').click()
+        await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
+        await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
+        await page.getByRole('button', { name: 'Post comment', exact: true }).click()
+        await expect(page.getByRole('textbox', { name: 'Comment', exact: true })).toHaveCount(0)
+        await openOnlyThread(page)
 
-      await page.getByRole('textbox', { name: 'Reply', exact: true }).fill('Keep this reply.')
-      await page.getByRole('button', { name: 'Post reply', exact: true }).click()
-      const conversation = page.getByRole('article', { name: 'Conversation' })
-      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
-      await conversation.getByRole('button', { name: 'Comment actions' }).click()
-      await page.getByRole('menuitem', { name: 'Delete message' }).click()
-      await expect(conversation.getByText(comment)).toHaveCount(0)
-      await expect(conversation.getByText('Message deleted')).toBeVisible()
-      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible()
+        const field = page.getByRole('textbox', { name: 'Reply', exact: true })
+        await field.fill('A long reply. '.repeat(150))
+        await page.getByRole('button', { name: 'Post reply', exact: true }).click()
+        await expect(field).toHaveValue('')
+        await field.fill('Keep this reply.')
+        await page.getByRole('button', { name: 'Post reply', exact: true }).click()
+        const conversation = page.getByRole('article', { name: 'Conversation' })
+        await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+        expect(await conversation.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+        const lastDelete = conversation.getByRole('button', { name: 'Delete reply' }).last()
+        await lastDelete.scrollIntoViewIfNeeded()
+        const scrollTop = () => conversation.evaluate(node => node.closest('.inbox-content')!.scrollTop)
+        const before = await scrollTop()
+        expect(before).toBeGreaterThan(0)
+        if (layout === 'phone') {
+          await expect(lastDelete).toHaveCSS('min-height', '44px')
+          await expect(lastDelete).toHaveCSS('min-width', '44px')
+          await lastDelete.tap()
+        } else await lastDelete.press('Enter')
+        await expect(page.getByRole('heading', { name: 'Delete message?' })).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(lastDelete).toBeFocused()
+        await expect(lastDelete).toBeInViewport()
+        await expect.poll(scrollTop).toBe(before)
+        await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+        await conversation.getByRole('button', { name: 'Delete comment' }).click()
+        await page.getByRole('button', { name: 'Delete message' }).click()
+        await expect(conversation.getByText(comment)).toHaveCount(0)
+        await expect(conversation.getByText('Message deleted')).toBeVisible()
+        await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible()
 
-      await page.getByRole('button', { name: 'Thread actions' }).click()
-      await page.getByRole('menuitem', { name: 'Delete thread' }).click()
-      await expect(page.getByRole('heading', { name: 'Delete thread?' })).toBeFocused()
-      await expect(page.getByText('This permanently deletes 2 messages.')).toBeVisible()
-      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
-      await expect(conversation.getByText('Keep this reply.')).toBeVisible()
-      await page.getByRole('button', { name: 'Thread actions' }).click()
-      await page.getByRole('menuitem', { name: 'Delete thread' }).click()
-      await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
-      await expect(page.getByText('No open threads.')).toBeVisible()
-      await expect(page.getByRole('heading', { name: 'Inbox' })).toBeFocused()
-    } finally {
-      review.dispose()
-    }
+        await page.getByRole('button', { name: 'Delete thread' }).click()
+        await expect(page.getByRole('heading', { name: 'Delete thread?' })).toBeFocused()
+        await expect(page.getByText('This permanently deletes 3 messages.')).toBeVisible()
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+        await expect(conversation.getByText('Keep this reply.')).toBeVisible()
+        await page.getByRole('button', { name: 'Delete thread' }).click()
+        await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
+        await expect(page.getByText('No open threads.')).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Inbox' })).toBeFocused()
+      } finally {
+        review.dispose()
+      }
+    })
   })
 }
 
@@ -3185,13 +3434,13 @@ test('local comment access follows the private launcher and rejects stale creden
       await prepareControls(page)
       await expect(page.getByText('Read-only comments.', { exact: false })).toContainText(
         'scena open --review ' + review_id + ' --local')
-      await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeDisabled()
     }
     const { browser_url } = JSON.parse(review.cli('open', '--review', review_id, '--local', '--no-browser', '--json'))
     await page.goto(browser_url)
     await prepareControls(page)
     await expect(page.getByText('Read-only comments.', { exact: false })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeEnabled()
   } finally { review.dispose() }
 })
 
@@ -3224,7 +3473,7 @@ test('local canvas can draw without its launcher and comment on HTML with it', a
     await expect(comment).toBeEnabled()
     await expect(page.getByText('Canvas editing and comments are available.', { exact: false })).toHaveCount(0)
     await comment.click()
-    await expect(card.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(card.getByRole('button', { name: 'Select element', exact: true })).toHaveAttribute('aria-pressed', 'true')
   } finally { review.dispose() }
 })
 
@@ -3261,7 +3510,7 @@ test('keeps a transferred local artifact readable and skips its comment step in 
     await button('Close thread').click()
 
     await card.getByRole('button', { name: 'Interact with preview' }).click()
-    await expect(card.getByRole('button', { name: 'Pick element' })).toBeDisabled()
+    await expect(card.getByRole('button', { name: 'Select element' })).toBeDisabled()
     await card.getByRole('button', { name: 'Exit preview' }).click()
     await card.getByRole('button', { name: /^Thread 1:/ }).click()
     const conversation = page.getByRole('complementary', { name: /^Thread #1:/ })
@@ -3315,7 +3564,7 @@ test('peer board open returns usable viewer, commenter and editor links', async 
         else {
           await expect(comment).toBeEnabled()
           await comment.click()
-          await expect(card.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-pressed', 'true')
+          await expect(card.getByRole('button', { name: 'Select element', exact: true })).toHaveAttribute('aria-pressed', 'true')
         }
       } finally { await page.close() }
     }
@@ -3755,11 +4004,11 @@ test('private Home authorizes new tabs only in the same browser profile', async 
     await expect(page).toHaveURL(home.home_url)
     await page.getByRole('link', { name: 'Service migration', exact: true }).click()
     await prepareControls(page)
-    await expect(page.getByRole('button', { name: 'Pick element', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeEnabled()
     const reader = await context.newPage()
     await reader.goto(page.url())
     await prepareControls(reader)
-    await expect(reader.getByRole('button', { name: 'Pick element', exact: true })).toBeEnabled()
+    await expect(reader.getByRole('button', { name: 'Select element', exact: true })).toBeEnabled()
     await reader.goto(home.home_url)
     await expect(reader.getByRole('button', { name: 'New canvas' })).toBeEnabled()
     await reader.close()
@@ -3767,7 +4016,7 @@ test('private Home authorizes new tabs only in the same browser profile', async 
     try {
       await outsider.goto(page.url())
       await prepareControls(outsider)
-      await expect(outsider.getByRole('button', { name: 'Pick element', exact: true })).toBeDisabled()
+      await expect(outsider.getByRole('button', { name: 'Select element', exact: true })).toBeDisabled()
       await outsider.goto(home.home_url + '#' + '0'.repeat(64))
       await expect(outsider.getByText(/Open Scena Home from the desktop/)).toContainText('scena --local')
       expect(await outsider.evaluate(() => localStorage.getItem('scena/local-home'))).toBeNull()
@@ -3885,7 +4134,7 @@ test('review tour follows a real draft and only queues on explicit submission', 
     await button('Start tour').click()
     await expect(button('Expand review controls')).toBeFocused()
     await button('Expand review controls').click()
-    await button('Pick element').click()
+    await button('Select element').click()
     await page.frameLocator('iframe[title="Artifact preview"]').locator('#cutover').click()
     const field = page.getByRole('textbox', { name: 'Comment', exact: true })
     await field.fill('Explain the rollback.')
@@ -3908,7 +4157,7 @@ test('review tour follows a real draft and only queues on explicit submission', 
     await button('Expand review controls').click()
     await button('Preview options').click()
     await page.getByRole('menuitem', { name: 'Replay review tour' }).click()
-    await expect(card).toContainText('Choose Pick element')
+    await expect(card).toContainText('Comment on an element')
     await page.keyboard.press('Escape')
     await expect(card).toBeHidden()
     expect(errors).toEqual([])
@@ -3927,7 +4176,7 @@ test.describe('phone review tour', () => {
       await button('Skip').tap()
       await button('Start tour').tap()
       await button('Expand review controls').tap()
-      await button('Pick element').tap()
+      await button('Select element').tap()
       const move = button('Move tip')
       await expect(move).toBeVisible()
       const before = await move.boundingBox()

@@ -20,6 +20,7 @@ import { validCatalogOrganization, type CatalogOrganization } from './catalog-or
 export type ReviewSummary = {
   organization?: CatalogOrganization
   created_by_me?: boolean
+  owner_name?: string
   can_delete?: boolean
   latest_message?: string | null
   review: string
@@ -35,6 +36,7 @@ export type ReviewSummary = {
 function validReviewSummary(value: unknown): value is ReviewSummary {
   return isRecord(value) && validCatalogOrganization(value.organization) && (value.latest_message == null || typeof value.latest_message === 'string') &&
     (value.created_by_me === undefined || typeof value.created_by_me === 'boolean') &&
+    (value.owner_name === undefined || typeof value.owner_name === 'string') &&
     (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     typeof value.review === 'string' && typeof value.title === 'string' &&
     typeof value.revision === 'string' && typeof value.version === 'number' &&

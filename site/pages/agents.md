@@ -14,13 +14,13 @@ For visual direction, see [tastes](/docs/tastes/). For authoring requirements, s
 
 ## Bring one thread into a conversation
 
-Copy the thread reference from the browser and paste it into the conversation with your request. The agent can use `scena threads show` to read the original comment, replies, and target evidence.
+Give the agent the review ID and a few words from the comment. Ask it to find the comment with `scena threads list`. The agent can use `scena threads show` to read the original comment, replies, and target evidence.
 
 When the agent edits the source file, the local preview refreshes. Ask it to verify the changed passage or control before handing the review back. See [review threads](/docs/threads/).
 
 ## Deliver comments to an active session
 
-For a local review, use one monitor to deliver queued comments to the agent session. Select **Send to agent** when you post. Follow [Agent delivery](/docs/delivery/#watch-from-the-same-conversation) for the commands and acknowledgment workflow.
+For a local or hosted review, use one monitor to deliver queued comments to the agent session. Select **Send to agent** when you post. Follow [Agent delivery](/docs/delivery/#watch-from-the-same-conversation) for the commands and acknowledgment workflow.
 
 ## Read form submissions
 
@@ -34,4 +34,4 @@ For a hosted review, it also needs the server URL and queue access.
 
 ## Run an unattended dispatcher
 
-To let a local review queue feedback and start a new agent turn for each request, use the [dispatcher](/docs/delivery/#run-an-unattended-dispatcher). A fresh turn drafts a reply. To make edits through an existing conversation, connect that session instead.
+Run the [dispatcher](/docs/delivery/#run-an-unattended-dispatcher) on your machine to start a new agent turn for each request. A fresh turn drafts a reply. To make edits through an existing conversation, connect that session instead.

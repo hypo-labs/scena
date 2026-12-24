@@ -28,14 +28,14 @@ test('keeps comment and focus controls clickable on a clipped artifact card', as
       document.elementFromPoint(x + width - 10, y + height / 2)?.closest<HTMLElement>('article[data-object]')?.dataset.object,
     box)).toBeUndefined()
     await artifact.getByRole('button', { name: 'Comment on artifact' }).click()
-    await expect(artifact.getByRole('button', { name: 'Pick element', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(artifact.getByRole('button', { name: 'Select element', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await artifact.getByRole('button', { name: 'Exit preview' }).click()
     await artifact.getByRole('button', { name: 'Focus artifact' }).click()
     await expect(page.getByRole('button', { name: 'Exit focus' })).toBeVisible()
   })
 })
 
-test('posts to the artifact review from a canvas card and restores the thread after reload', async ({ page, context, request }) => {
+test('posts to the artifact review from a canvas card and restores the thread after reload', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const published = await request.post(origin + '/api/publish', { data: {
       title: 'Canvas HTML',
@@ -47,13 +47,12 @@ test('posts to the artifact review from a canvas card and restores the thread af
     expect((await request.post(origin + '/api/boards/' + board.id, {
       data: { version: board.version, put: [placement] },
     })).ok()).toBeTruthy()
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(origin + '/boards/' + board.id)
 
     const card = page.locator('[data-object="migration"]')
     const shortcut = card.getByRole('button', { name: 'Comment on artifact' })
-    const inspect = card.getByRole('button', { name: 'Pick element', exact: true })
+    const inspect = card.getByRole('button', { name: 'Select element', exact: true })
     const preview = card.locator('iframe')
     const target = preview.contentFrame().getByRole('button', { name: 'Cut over', exact: true })
     const exit = card.getByRole('button', { name: 'Exit preview' })
@@ -91,9 +90,8 @@ test('posts to the artifact review from a canvas card and restores the thread af
     await expect(preview).toHaveAttribute('inert', '')
     await expect(page.locator('.canvas-app')).not.toHaveAttribute('data-focus', 'true')
     await expect(dialog.getByRole('article', { name: 'Conversation' })).toContainText('Check the rollback plan.')
-    await dialog.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Copy reference' }).click()
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(review + '/' + thread?.thread)
+    await expect(dialog.getByRole('button', { name: /Thread actions|Comment actions|Copy reference/ })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Delete comment' })).toBeVisible()
 
     let enqueued = 0
     page.on('request', operation => {
@@ -120,6 +118,8 @@ test('posts to the artifact review from a canvas card and restores the thread af
     const posted = latest.threads.find(item => item.body === 'Ask the agent to check the migration.')
     expect(queued.message).toBeNull()
     expect(queued.review_thread).toEqual({ review, thread: posted?.thread })
+    const pending = await request.post(origin + '/api/threads/' + review + '/' + posted?.thread + '/pending')
+    expect(await pending.json()).toBe(false)
     const current = await (await request.get(origin + '/api/boards/' + board.id)).json()
     const forged = await request.post(origin + queuePath, { data: {
       attempt: randomUUID(), version: current.version, selection: [placement.id],
@@ -145,8 +145,7 @@ test('posts to the artifact review from a canvas card and restores the thread af
     await expect(search).toHaveValue('migration')
     await expect(row).toBeVisible()
     await row.click()
-    await dialog.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Delete thread' }).click()
+    await dialog.getByRole('button', { name: 'Delete thread' }).click()
     await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
     await expect(dialog).toHaveAttribute('data-page', 'list')
     await dialog.getByRole('button', { name: 'Close inbox' }).click()
@@ -260,7 +259,7 @@ test.describe('touch review on a canvas card', () => {
       await page.goto(origin + '/boards/' + board.id)
       const card = page.locator('[data-object="checkout"]')
       await card.getByRole('button', { name: 'Comment on artifact' }).tap()
-      const inspect = card.getByRole('button', { name: 'Pick element', exact: true })
+      const inspect = card.getByRole('button', { name: 'Select element', exact: true })
       await expect(inspect).toHaveAttribute('aria-busy', 'false')
       await card.frameLocator('iframe').getByRole('button', { name: 'Pay', exact: true }).press('Enter')
       const drawer = page.getByRole('dialog', { name: 'Comment', exact: true })
@@ -343,7 +342,7 @@ test('keeps a canvas conversation in place when resolving and reopening', async 
     await expect(conversation.getByText('Reviewer', { exact: true })).toHaveCount(1)
     const messageBefore = await conversation.boundingBox()
     expect(messageBefore).not.toBeNull()
-    await expect(discussion.getByRole('button', { name: 'Thread actions' })).toHaveCSS('min-height', '44px')
+    await expect(discussion.getByRole('button', { name: 'Send conversation to agent' })).toHaveCSS('min-height', '44px')
     await expect(discussion.getByRole('button', { name: 'Send to agent' })).toHaveCount(0)
 
     await discussion.getByRole('button', { name: 'Resolve', exact: true }).click()

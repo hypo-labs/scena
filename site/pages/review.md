@@ -41,7 +41,7 @@ on your computer or enable desktop notifications.
 
 ## Open the review controls
 
-The artifact fills the viewport. Select the small chevron at the bottom to show **Pick element**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly.
+The artifact fills the viewport. Select the small chevron at the bottom to show **Select element**, **Threads**, and **Preview options**. If you can manage access, **Share** appears beside **Threads**. Select the chevron again to hide the controls and pins. Links to discussions open the Inbox directly.
 
 Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers your name in this browser for the current origin. Authenticated reviews use your account.
 
@@ -76,7 +76,7 @@ Select text while browsing the artifact. A selection can start inside a word and
 
 Choose **Comment** beside the selection. After a touch selection or when the contextual action has no room, find **Comment** in the review toolbar, including when it is collapsed. Tab to the same action and press Enter, or use Ctrl+Alt+M or Cmd+Option+M with the review controls focused. The draft shows the quote and outlines its visible lines.
 
-To comment on a whole button, image, or diagram shape, choose **Pick element**. Scena outlines the target under the pointer. Click, tap, or press Enter on a focusable target to select it without activating its controls. On touch, choose **Pick text** from the toolbar to select a passage while artifact controls are paused. Press Escape to return to browsing.
+To comment on a whole button, image, or diagram shape, choose **Select element**. Scena outlines the target under the pointer. Click, tap, or press Enter on a focusable target to select it without activating its controls. On touch, choose **Pick text** from the toolbar to select a passage while artifact controls are paused. Press Escape to return to browsing.
 
 Choose **Change** in the draft to select a new passage or pick another element. Scena keeps the comment you typed. Press Escape or choose **Cancel change** to return to the draft.
 
@@ -92,11 +92,11 @@ If the title cuts off part of the selection, expand **Original attachment** to r
 
 Choose **Show on artifact** in the conversation header to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline. Pins stay visible while the toolbar is open.
 
-Scena locates a unique authored anchor even when text capture is incomplete. Conflicting verified quotes or duplicate anchors leave the location unconfirmed. For an unmarked element with incomplete evidence, a dashed pin can mark the exact element picked in the current preview. The conversation explains when Scena can only estimate the location. The thread stays available in the Inbox.
+Scena can find a unique authored anchor even when a stylesheet or embedded font prevents text capture. For an unmarked element, Scena can restore the pin after a reload if its structure or visible label identifies it at the original location. A dashed pin marks an approximate location in the current preview.
 
-When a stylesheet or embedded font prevents collecting complete anchor evidence, Scena keeps a verified selected quote. A unique quote at the original location can restore the pin in the same revision. After a source edit, matching also requires verified surrounding text. If the location cannot be verified, the conversation shows **Couldn't locate attachment**. The comment stays available, and reviewers with permission can choose **Replace attachment** from Thread actions.
+For selected text, Scena checks the quote at its original location. After a source edit, Scena also checks the surrounding text. If two locations match, the thread stays in the Inbox without a pin. Reviewers with permission can choose **Replace attachment** above the messages to select a new location. The thread keeps the original reference.
 
-Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. The thread menu includes **Copy reference** for sharing the conversation with your agent. Scena preserves draft text when you leave a thread and return.
+Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. Scena preserves draft text when you leave a thread and return.
 
 Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the local owner CLI **Agent**. Authenticated reviews display the account name for agents. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
@@ -104,11 +104,11 @@ On desktop, the Inbox and comment draft open over the lower-right corner of the 
 
 ## Delete a message or thread
 
-Open the menu beside your comment or reply and choose **Delete message**.
+Choose the trash icon beside your comment or reply and confirm **Delete message**.
 Scena replaces its text with **Message deleted** and keeps the replies in place.
 The same controls are available when you open the review inside a canvas.
 
-Choose **Delete thread** in the thread menu to remove the conversation.
+Choose **Delete thread** below the messages to remove the conversation.
 The confirmation shows how many messages the action removes. On a phone, it
 opens in a compact drawer. The person who started the thread can delete it
 until someone else replies. A review manager can delete it at any time.

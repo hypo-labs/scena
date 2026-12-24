@@ -1,7 +1,7 @@
 import { Button } from '@base-ui/react/button'
 import {
   Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, Globe, LayoutGrid,
-  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Send, Sun, Type, Undo2, X,
+  Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, MousePointerSquareDashed, Quote, Search, Send, Share2, Sun, Trash2, Type, Undo2, X,
 } from 'lucide-react'
 import type { ComponentProps, KeyboardEventHandler, Ref } from 'react'
 
@@ -10,6 +10,7 @@ export const buttonClass = 'review-button max-w-full touch-manipulation px-1.5 p
 const icons = {
   agent: Bot,
   send: Send,
+  share: Share2,
   gallery: LayoutGrid,
   globe: Globe,
   sun: Sun,
@@ -30,8 +31,9 @@ const icons = {
   reopen: Undo2,
   more: Ellipsis,
   locate: Crosshair,
-  locationUnconfirmed: MapPinOff,
+  selectElement: MousePointerSquareDashed,
   text: Type,
+  trash: Trash2,
 }
 
 type IconName = keyof typeof icons

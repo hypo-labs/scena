@@ -183,4 +183,4 @@ Use the [shared button styles](web/src/ui/review-controls.tsx) across the app. G
 
 Use a 1 px border for panels and outlined buttons. Give editable fields the stronger field border. Show a 2 px outline on keyboard focus. On a filled primary button, match the outline to the label so it stays visible against the fill.
 
-Use the crosshair for **Pick element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets and respect reduced motion.
+Use the pointer inside a dashed square for **Select element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets and respect reduced motion.

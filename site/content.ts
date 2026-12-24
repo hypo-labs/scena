@@ -5,7 +5,7 @@ export const faq = [
   ],
   [
     "Does my agent see every comment?",
-    "You choose what to send. Paste a thread reference into your chat, or use Send to agent if your agent is watching the review.",
+    "You choose what to send. Give your agent the review ID and a few words from the comment. If your agent watches the review, use Send to agent.",
   ],
   [
     "Do I need a new link after an edit?",

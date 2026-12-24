@@ -168,7 +168,7 @@ scena hosted first-review --create-organization Product --remote "$APP_URL"
 
 For an existing organization, use `scena org list --remote "$APP_URL"` and pass
 `--organization ID` instead. The sample contains no local project files.
-Open the review and invite someone to comment through **Manage access**.
+Open the review and invite someone to comment through **Share**.
 
 ## Generate files for a managed host
 

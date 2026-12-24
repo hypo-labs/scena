@@ -24,7 +24,7 @@ If the preview reports **Blocked resource**, remove the runtime dependency named
 
 ## An agent cannot find a thread
 
-Copy the reference again from the thread menu. Supply both parts separated by `/`. For a local review, check `SCENA_PROFILE` in both the agent and the terminal. For a hosted review, check the app URL in `scena default show` or the explicit `--remote` flag. See [threads](/docs/threads/).
+Check both IDs with `scena threads list "$review_id"`. Enter the reference as `<review-id>/<thread-id>`. For a local review, check `SCENA_PROFILE` in both the agent and the terminal. For a hosted review, check the app URL in `scena default show` or the explicit `--remote` flag. See [threads](/docs/threads/).
 
 ## A guest link fails
 
