@@ -20,5 +20,5 @@ an artifact advance during presentation, use a native button with
 branch, set the attribute to the destination placement's `object_id` from
 `scena canvas add` or its object `id` from `scena canvas show`. Use `id:next` for
 a placement named `next`. Keep the destination connected. The player checks
-the current graph before advancing. Update explicit IDs when a board is
+the current graph before advancing. Update explicit IDs when a canvas is
 reconstructed with new placements.

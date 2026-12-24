@@ -167,7 +167,7 @@ async fn open(client: &Client, route: &str) -> Result<QueueStream> {
                 EventBody::Hosted(response),
             )
         }
-        Client::Peer(_) => anyhow::bail!("a shared board link cannot carry a dispatcher"),
+        Client::Peer(_) => anyhow::bail!("a shared canvas link cannot carry a dispatcher"),
     };
     if status != StatusCode::OK {
         return Err(RequestStatus {
@@ -178,7 +178,7 @@ async fn open(client: &Client, route: &str) -> Result<QueueStream> {
     }
     ensure!(
         content_type.is_some_and(|header| header.as_bytes().starts_with(b"text/event-stream")),
-        "board request events require an SSE response"
+        "canvas request events require an SSE response"
     );
     Ok(QueueStream {
         body,
@@ -226,10 +226,10 @@ impl QueueStream {
             self.pending.drain(..consumed);
             let chunk = timeout(STREAM_IDLE_TIMEOUT, self.body.chunk())
                 .await??
-                .context("board request stream closed")?;
+                .context("canvas request stream closed")?;
             ensure!(
                 self.pending.len().saturating_add(chunk.len()) <= 64 * 1024,
-                "board request event exceeded the size limit"
+                "canvas request event exceeded the size limit"
             );
             self.pending.extend(chunk);
         }

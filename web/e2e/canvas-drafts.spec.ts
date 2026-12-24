@@ -170,7 +170,7 @@ test('clears the recovered text when board access is revoked', async ({ page, re
     await expect(page.getByLabel('Unsaved text')).toHaveValue('Draft before revocation')
     allowed = false
     await page.evaluate(() => window.dispatchEvent(new Event('online')))
-    await expect(page.getByRole('heading', { name: 'This board is unavailable.' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'This canvas is unavailable.' })).toBeVisible()
     await expect(page.getByLabel('Unsaved text')).toHaveCount(0)
     allowed = true
     await page.reload()

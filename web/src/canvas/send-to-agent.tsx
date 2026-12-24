@@ -383,8 +383,8 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
   const validComment = !post || !!message.trim() && message.length <= 1000
   const canSend = validComment && !working && !needsLauncher && (retry || (!pending && !missing && !stale && !unavailable && previewReady))
   const canSubmit = delivery ? canSend : validComment && !missing
-  const defaultHint = session ? 'Waits for one of your agents.' : shared ? 'Goes to the board owner’s agents.' :
-    agents.length > 0 ? 'Any available agent on this board can pick it up.' : 'No agent connected. The request will wait on this board.'
+  const defaultHint = session ? 'Waits for one of your agents.' : shared ? 'Goes to the canvas owner’s agents.' :
+    agents.length > 0 ? 'Any available agent on this canvas can pick it up.' : 'No agent connected. The request will wait on this canvas.'
   const canChoose = delivery && !needsLauncher && (agents.length > 0 || !!target)
   const chooser = canChoose && <Button ref={chooseAgent} type="button" className="agent-choose"
     aria-expanded={choosing} aria-controls={choosing ? choicesId : undefined} disabled={working || retry}
@@ -653,7 +653,7 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
           {deliveryOption}
           {chooser}
         </div>}
-        {publicContext && <small>Anyone who can see this board can read this comment.</small>}
+        {publicContext && <small>Anyone who can see this canvas can read this comment.</small>}
       </>}
       {reply && expanded && <footer>{deliveryOption}{submitButton}</footer>}
       {!post && automatic && !working && !canSend && <p>Comment posted. Agent delivery is pending.</p>}

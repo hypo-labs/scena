@@ -54,7 +54,7 @@ requested origins and revision digest. Approve them on `scena open` or
 with the digest from discovery to reject a changed revision. In the review,
 open **Connections Off** beside the bottom chevron, check the destinations,
 and select **Allow**. Changing access reloads the preview and may discard
-unsaved artifact state. Check **Remember for this version in this browser**
+unsaved artifact state. Check **Remember my choice for this revision**
 to reuse your choice on a later visit. Select **Turn off** under
 **Connections On** to clear that choice and reload offline.
 Approval applies to one revision. Revoke approval with

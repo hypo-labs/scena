@@ -42,6 +42,7 @@ pub(crate) enum BoardCommand {
     List,
     /// Open a canvas in the desktop browser and print its URL.
     Open {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         /// Print the link without opening a browser.
         #[arg(long)]
@@ -49,6 +50,7 @@ pub(crate) enum BoardCommand {
     },
     /// Share a local canvas with someone on your Tailnet.
     Share {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         #[arg(long, required = true)]
         tailnet: bool,
@@ -57,6 +59,7 @@ pub(crate) enum BoardCommand {
     },
     /// Publish a copy including HTML, canvas threads and attached screenshots.
     Publish {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         /// Destination organization on an authenticated server.
         #[arg(long)]
@@ -64,9 +67,13 @@ pub(crate) enum BoardCommand {
     },
     /// Read the complete canvas state as JSON.
     #[command(name = "show", alias = "read")]
-    Read { board: Uuid },
+    Read {
+        #[arg(value_name = "CANVAS_ID")]
+        board: Uuid,
+    },
     /// Inspect canvas objects, artifact elements, and threads in an area.
     Inspect {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         #[command(flatten)]
         area: inspect::Area,
@@ -76,6 +83,7 @@ pub(crate) enum BoardCommand {
     },
     /// Render a canvas area as PNG or download saved live context.
     Capture {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         #[command(flatten)]
         area: inspect::Area,
@@ -88,6 +96,7 @@ pub(crate) enum BoardCommand {
     },
     /// Wait for changes and write one JSON snapshot per line.
     Watch {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         /// Wait until the canvas reaches a version greater than this one.
         #[arg(long)]
@@ -103,7 +112,7 @@ pub(crate) enum BoardCommand {
     },
     /// Reply to a canvas conversation as an agent.
     Reply {
-        /// Canvas reference in BOARD_ID/THREAD_ID form.
+        /// Canvas reference in CANVAS_ID/THREAD_ID form.
         thread: String,
         #[arg(long)]
         body: String,
@@ -113,12 +122,14 @@ pub(crate) enum BoardCommand {
     },
     /// Apply a JSON canvas update using an explicit expected version.
     Apply {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         /// File with version, put, and remove. Use - to read stdin.
         file: PathBuf,
     },
     /// Add an existing review or a portable HTML file to the canvas.
     Add {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         /// Review ID or path to a portable HTML file.
         artifact: PathBuf,
@@ -133,6 +144,7 @@ pub(crate) enum BoardCommand {
     },
     /// Place a link to another canvas on this server.
     Nest {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         child: Uuid,
         #[command(flatten)]
@@ -146,6 +158,7 @@ pub(crate) enum BoardCommand {
     },
     /// Choose a cover by artifact placement ID, or reset to the first artifact.
     Cover {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         #[arg(required_unless_present = "reset")]
         object: Option<String>,
@@ -156,6 +169,7 @@ pub(crate) enum BoardCommand {
     },
     /// Add a note at a position on the canvas.
     Note {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         text: String,
         #[command(flatten)]
@@ -167,6 +181,7 @@ pub(crate) enum BoardCommand {
     },
     /// Move a canvas object to a position.
     Move {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         object: String,
         #[command(flatten)]
@@ -176,6 +191,7 @@ pub(crate) enum BoardCommand {
     },
     /// Connect two canvas objects.
     Connect {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         from: String,
         to: String,
@@ -186,6 +202,7 @@ pub(crate) enum BoardCommand {
     },
     /// Remove one or more canvas objects.
     Remove {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         #[arg(required = true)]
         objects: Vec<String>,
@@ -194,6 +211,7 @@ pub(crate) enum BoardCommand {
     },
     /// Join or update a short-lived agent session on the canvas.
     Join {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         #[arg(long)]
         session: Option<Uuid>,
@@ -207,6 +225,7 @@ pub(crate) enum BoardCommand {
     },
     /// Set the cursor and camera for an agent session.
     Focus {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         session: Uuid,
         #[command(flatten)]
@@ -219,16 +238,25 @@ pub(crate) enum BoardCommand {
     },
     /// Update an agent session's selection. Omit objects to clear it.
     Select {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         session: Uuid,
         objects: Vec<String>,
     },
     /// Remove an agent session from the canvas.
-    Leave { board: Uuid, session: Uuid },
+    Leave {
+        #[arg(value_name = "CANVAS_ID")]
+        board: Uuid,
+        session: Uuid,
+    },
     /// Read access for an authenticated hosted canvas.
-    Access { board: Uuid },
+    Access {
+        #[arg(value_name = "CANVAS_ID")]
+        board: Uuid,
+    },
     /// Grant a person access to an authenticated hosted canvas.
     Grant {
+        #[arg(value_name = "CANVAS_ID")]
         board: Uuid,
         user: Uuid,
         #[arg(value_enum)]
@@ -237,7 +265,11 @@ pub(crate) enum BoardCommand {
         manage_access: bool,
     },
     /// Revoke a person's access to an authenticated hosted canvas.
-    Revoke { board: Uuid, user: Uuid },
+    Revoke {
+        #[arg(value_name = "CANVAS_ID")]
+        board: Uuid,
+        user: Uuid,
+    },
 }
 
 #[derive(Args)]
@@ -345,7 +377,7 @@ impl Client {
             Self::Local(owner) => {
                 let path = owner.publish_board_handoff(profile, board)?;
                 let link = url::Url::from_file_path(&path)
-                    .map_err(|_| anyhow::anyhow!("invalid board launcher path"))?;
+                    .map_err(|_| anyhow::anyhow!("invalid canvas launcher path"))?;
                 output["launcher_url"] = json!(link.as_str());
                 output["browser_url"] = json!(link.as_str());
                 output["browser_access"] = browser_link::board("editor", true);
@@ -353,10 +385,10 @@ impl Client {
                 Ok(Some(path))
             }
             Self::Peer(peer) => {
-                let role = role.context("missing shared board role")?;
+                let role = role.context("missing shared canvas role")?;
                 ensure!(
                     matches!(role, "editor" | "commenter" | "viewer"),
-                    "invalid shared board role"
+                    "invalid shared canvas role"
                 );
                 let link = peer.browser_url(&url);
                 output["board_url"] = json!(link);
@@ -388,12 +420,12 @@ impl Client {
             }
         };
         if matches!(self, Self::Peer(_)) && !status.is_success() && status != StatusCode::CONFLICT {
-            anyhow::bail!("shared board request failed ({status})");
+            anyhow::bail!("shared canvas request failed ({status})");
         }
         if !status.is_success() {
             let message = String::from_utf8_lossy(&bytes);
             let detail = if status == StatusCode::CONFLICT {
-                let recovery = "board changed; read its latest version and retry";
+                let recovery = "canvas changed; read its latest version and retry";
                 if message.is_empty() {
                     recovery.to_owned()
                 } else {
@@ -492,8 +524,8 @@ impl Client {
     async fn reply(&self, reference: &str, body: &str, attempt: Uuid) -> Result<Value> {
         let (board, id) = reference
             .split_once('/')
-            .context("pass BOARD_ID/THREAD_ID")?;
-        let board = Uuid::parse_str(board).context("invalid board ID")?;
+            .context("pass CANVAS_ID/THREAD_ID")?;
+        let board = Uuid::parse_str(board).context("invalid canvas ID")?;
         let text = body.trim();
         ensure!(
             !text.is_empty() && text.len() <= 4096,
@@ -536,14 +568,14 @@ impl Client {
                     objects(snapshot)?
                         .iter()
                         .any(|item| item["review"].as_str() == Some(&id)),
-                    "a shared board can only add reviews already on that board"
+                    "a shared canvas can only add reviews already on that canvas"
                 );
             }
             return Ok(review);
         }
         match self {
             Self::Peer(_) => {
-                anyhow::bail!("a shared board can only add reviews already on that board")
+                anyhow::bail!("a shared canvas can only add reviews already on that canvas")
             }
             Self::Local(owner) => {
                 let absolute = std::path::absolute(artifact)?;
@@ -600,7 +632,7 @@ fn board_id(value: &Value) -> Result<Uuid> {
 fn board_version(value: &Value) -> Result<u64> {
     value["version"]
         .as_u64()
-        .context("missing board version in server response")
+        .context("missing canvas version in server response")
 }
 
 fn expected_version(board: &Value, change: &Change) -> Result<u64> {
@@ -608,7 +640,7 @@ fn expected_version(board: &Value, change: &Change) -> Result<u64> {
     if let Some(expected) = change.version {
         ensure!(
             version == expected,
-            "board changed from version {expected} to {version}"
+            "canvas changed from version {expected} to {version}"
         );
     }
     Ok(version)
@@ -666,7 +698,7 @@ impl BoardCommand {
                 Ok(link) => Some(link),
                 Err(std::env::VarError::NotPresent) => None,
                 Err(std::env::VarError::NotUnicode(_)) => {
-                    anyhow::bail!("SCENA_BOARD_LINK must contain a Scena Tailnet board URL")
+                    anyhow::bail!("SCENA_BOARD_LINK must contain a Scena Tailnet canvas URL")
                 }
             }
         };
@@ -675,7 +707,7 @@ impl BoardCommand {
         let client = if let Some(link) = link {
             ensure!(
                 !matches!(self, Self::Publish { .. }),
-                "publishing requires a local board and a remote destination"
+                "publishing requires a local canvas and a remote destination"
             );
             Client::Peer(peer::Peer::connect(&link).await?)
         } else if let Self::Publish {
@@ -692,7 +724,7 @@ impl BoardCommand {
             if matches!(self, Self::Share { .. }) {
                 ensure!(
                     remote_arg.is_none(),
-                    "Tailnet board sharing requires a local board; omit --remote"
+                    "Tailnet canvas sharing requires a local canvas; omit --remote"
                 );
             } else {
                 let prompt = (!agent && matches!(self, Self::Create { .. } | Self::New { .. }))
@@ -715,7 +747,7 @@ impl BoardCommand {
                 role,
             } => {
                 let Client::Local(owner) = client else {
-                    anyhow::bail!("Tailnet board sharing requires a local board");
+                    anyhow::bail!("Tailnet canvas sharing requires a local canvas");
                 };
                 let node = crate::tailnet::resolve(None).await?;
                 let response = owner
@@ -727,23 +759,25 @@ impl BoardCommand {
                 let mut output: Value = serde_json::from_str(&response)?;
                 let ip = output["ip_url"]
                     .as_str()
-                    .context("missing shared board IP URL")?;
+                    .context("missing shared canvas IP URL")?;
                 let peer = Client::Peer(peer::Peer::connect(ip).await?);
                 let state = peer.read(board).await?;
                 ensure!(
                     state["role"] == role.as_str(),
-                    "owner did not issue the requested board role"
+                    "owner did not issue the requested canvas role"
                 );
                 let ip = url::Url::parse(ip)
-                    .map_err(|_| anyhow::anyhow!("invalid shared board IP URL"))?;
-                let primary = output["url"].as_str().context("missing shared board URL")?;
+                    .map_err(|_| anyhow::anyhow!("invalid shared canvas IP URL"))?;
+                let primary = output["url"]
+                    .as_str()
+                    .context("missing shared canvas URL")?;
                 ensure!(
                     url::Url::parse(primary)
                         .ok()
                         .is_some_and(|link| link.fragment() == ip.fragment()
                             && link.path() == ip.path()
                             && link.port() == ip.port()),
-                    "shared board URLs disagree; run scena stop and retry"
+                    "shared canvas URLs disagree; run scena stop and retry"
                 );
                 // An older owner may omit the DNS field.
                 if output.get("dns_url").is_none() && primary != ip.as_str() {
@@ -887,9 +921,9 @@ impl BoardCommand {
                         .with_context(|| format!("reading {}", file.display()))?
                 };
                 let update: Value =
-                    serde_json::from_str(&bytes).context("invalid board update JSON")?;
+                    serde_json::from_str(&bytes).context("invalid canvas update JSON")?;
                 board_version(&update)
-                    .context("include the expected version in the board update")?;
+                    .context("include the expected version in the canvas update")?;
                 client.apply(board, update).await?
             }
             Self::Add {
@@ -966,7 +1000,7 @@ impl BoardCommand {
                 if let Some(id) = &object {
                     ensure!(
                         find_object(&snapshot, id)?["kind"] == "artifact",
-                        "choose an HTML artifact placement on this board"
+                        "choose an HTML artifact placement on this canvas"
                     );
                 }
                 let mut put = Vec::new();
@@ -1021,7 +1055,7 @@ impl BoardCommand {
             } => {
                 let snapshot = client.read(board).await?;
                 let version = expected_version(&snapshot, &change)?;
-                ensure!(from != to, "choose two different board objects");
+                ensure!(from != to, "choose two different canvas objects");
                 let first = find_object(&snapshot, &from)?;
                 find_object(&snapshot, &to)?;
                 let mut item = new_object(
@@ -1148,7 +1182,7 @@ pub(crate) async fn create_local_canvas(
 ) -> Result<(Value, PathBuf)> {
     let client = Client::new(profile, None).await?;
     let (board, launcher) = client.create(profile, title, None).await?;
-    Ok((board, launcher.context("missing local board launcher")?))
+    Ok((board, launcher.context("missing local canvas launcher")?))
 }
 
 pub(crate) fn open_browser(url: &OsStr) {
@@ -1319,7 +1353,7 @@ async fn publish(
     let snapshot = local.read(board).await?;
     let title = snapshot["title"]
         .as_str()
-        .context("missing title in local board")?;
+        .context("missing title in local canvas")?;
     let mut objects = objects(&snapshot)?.to_vec();
     ensure!(
         !objects.iter().any(|object| object["kind"] == "canvas"),
@@ -1344,7 +1378,7 @@ async fn publish(
     }
     ensure!(
         local.read(board).await?["context_key"] == snapshot["context_key"],
-        "board changed while collecting screenshots; retry publication"
+        "canvas changed while collecting screenshots; retry publication"
     );
     let mut artifacts = HashMap::new();
     let mut published_reviews = Vec::new();
@@ -1354,7 +1388,7 @@ async fn publish(
             let Some(review) = object["review"].as_str() else {
                 continue;
             };
-            let review = Uuid::parse_str(review).context("invalid review ID in local board")?;
+            let review = Uuid::parse_str(review).context("invalid review ID in local canvas")?;
             let published = match artifacts.get(&review) {
                 Some(id) => *id,
                 None => {

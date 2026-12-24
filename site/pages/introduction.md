@@ -2,6 +2,8 @@
 
 Scena lets you review interactive HTML with your coding agent. Open a file, try it in your browser, and comment directly on it.
 
+See the [glossary](/docs/glossary/) for the difference between an artifact, a review and a revision.
+
 ## Why Scena?
 
 [Claude Artifacts](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them) is an excellent way to turn an idea into something teammates can try. We wanted that same experience without vendor lock-in. You can export files, but the built-in review workflow stays with Claude, whether you start in chat or [Claude Code](https://code.claude.com/docs/en/artifacts).

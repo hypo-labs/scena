@@ -265,7 +265,7 @@ For a private server, test the new image with the restored volume first.
 Back up the running server. For a Compose project, change the image in the
 original `compose.yaml` and run `docker compose up -d --wait` in that directory.
 For a manual deployment, start the replacement with the original volume
-and URLs. Check the catalog and publish a test revision. To roll back,
+and URLs. Check Home and publish a test revision. To roll back,
 run the previous image with a fresh restore of its backup.
 
 Update the CLI separately on each author's machine with `scena update`.

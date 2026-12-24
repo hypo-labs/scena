@@ -362,7 +362,7 @@ export function CanvasDock({ tool, controls, dock, remembered, zoom, inboxButton
     { label: 'Navigate', ids: ['search', 'objects', 'minimap', ...(compact ? presets : [])] },
     { label: 'View', ids: ['grid', 'snap', 'preferences', 'viewMode', 'zen'] },
     { label: 'Help', ids: ['shortcuts'] },
-    { label: 'Board', ids: ['selectAll', 'lockAll', 'unlockAll', 'clearDrawing'] },
+    { label: 'Canvas', ids: ['selectAll', 'lockAll', 'unlockAll', 'clearDrawing'] },
   ]
   const insert = insertGroups.flatMap(group => group.ids)
   const more = moreGroups.flatMap(group => group.ids)

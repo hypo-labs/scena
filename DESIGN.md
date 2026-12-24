@@ -163,8 +163,8 @@ Use blue for the target outline, label and translucent fill over the artifact. U
 | Surface | Type |
 | --- | --- |
 | Reviews and canvases | Set desktop panel titles in Instrument Sans at 18 px. Use Fraunces for dialog headings, empty states and phone drawer titles. Keep short section headings at 16 px in Instrument Sans. |
-| [Canvas](web/src/canvas/canvas.css) | Set the board title in Fraunces at 1.1rem, or 1rem on narrow screens. Use Instrument Sans for controls. |
-| [Catalog](web/src/catalog/catalog-app.tsx) and Administration | Scale the page title from 2.625rem to 3.5rem in Fraunces. On narrow screens, allow a smaller Administration title to keep **Invite** beside it. |
+| [Canvas](web/src/canvas/canvas.css) | Set the canvas title in Fraunces at 1.1rem, or 1rem on narrow screens. Use Instrument Sans for controls. |
+| [Home](web/src/catalog/catalog-app.tsx) and Administration | Scale the page title from 2.625rem to 3.5rem in Fraunces. On narrow screens, allow a smaller Administration title to keep **Invite** beside it. |
 | [Sign-in](web/src/access/gate.css) | Set the heading in Fraunces at 2.75rem, or 2.25rem on narrow screens. Use rust italics for emphasis. |
 | [Public site](site/fonts.css) | Use Fraunces for display headings and DM Sans for body text and controls. |
 
@@ -214,7 +214,7 @@ Use [shared controls](web/src/ui/controls.tsx) across the app. Choose a primary 
 
 Compact buttons have a minimum target of 32 × 32 px and use 16 px Lucide icons with a 1.7 stroke. Form buttons align with 44 px fields. On touch devices, increase button targets to at least 44 × 44 px and icons to 18 px. Keep the 48 × 44 px hit area around the collapsed toolbar chevron. Give icon buttons an accessible name even when the toolbar hides the label.
 
-Use a labeled field for text and a select for a choice of values. A catalog filter can put the select over a custom label. Keep the focus indicator visible around the whole control.
+Use a labeled field for text and a select for a choice of values. A filter in Home can put the select over a custom label. Keep the focus indicator visible around the whole control.
 
 Group related commands in a [menu](web/src/ui/menu.tsx). Leave 8 px between the icon and label. Show a checkmark beside the current theme so reviewers can tell which option they chose as they move focus.
 

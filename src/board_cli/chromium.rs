@@ -76,7 +76,7 @@ pub(super) async fn render(settings: Render<'_>) -> Result<Rendered> {
     let _ = channel.send(None, "Browser.close", json!({})).await;
     let _ = timeout(Duration::from_secs(3), browser.wait()).await;
     result
-        .context("timed out waiting for Chromium to render the board")?
+        .context("timed out waiting for Chromium to render the canvas")?
         .map_err(|error| {
             if let Access::Peer(peer) = access {
                 anyhow::anyhow!(error.to_string().replace(&peer.token, "[redacted]"))
@@ -139,7 +139,7 @@ fn launch(profile: &std::path::Path, descriptor: i32, peer: bool) -> Result<Chil
         }
     }
     bail!(
-        "Chromium is required to render board previews. Set SCENA_CHROMIUM to its executable path."
+        "Chromium is required to render canvas previews. Set SCENA_CHROMIUM to its executable path."
     )
 }
 
@@ -286,14 +286,14 @@ impl DevTools<'_> {
             .command(page, "Page.navigate", json!({"url": settings.url.as_str()}))
             .await?;
         if let Some(error) = navigation["errorText"].as_str() {
-            bail!("Chromium could not open the board: {error}");
+            bail!("Chromium could not open the canvas: {error}");
         }
         loop {
             let state = self.evaluate(page, "({ready: document.body?.dataset.ready, error: document.body?.dataset.captureError, version: document.body?.dataset.version, fonts: document.fonts.status})", None).await;
             if let Ok(state) = state {
                 ensure!(
                     state["error"] != "true",
-                    "board or visible artifact preview is unavailable"
+                    "canvas or visible artifact preview is unavailable"
                 );
                 if state["ready"] == "true" && state["fonts"] == "loaded" {
                     ensure!(
@@ -301,7 +301,7 @@ impl DevTools<'_> {
                             .as_str()
                             .and_then(|version| version.parse().ok())
                             == Some(settings.version),
-                        "board changed during render; retry the command"
+                        "canvas changed during render; retry the command"
                     );
                     break;
                 }
@@ -336,7 +336,7 @@ impl DevTools<'_> {
             .await?;
         ensure!(
             version.as_str().and_then(|version| version.parse().ok()) == Some(settings.version),
-            "board changed during render; retry the command"
+            "canvas changed during render; retry the command"
         );
         if settings.elements {
             ensure!(
@@ -382,7 +382,7 @@ impl DevTools<'_> {
         let result = self.command(session, "Runtime.evaluate", params).await?;
         ensure!(
             result.get("exceptionDetails").is_none(),
-            "Chromium could not evaluate the board document"
+            "Chromium could not evaluate the canvas document"
         );
         Ok(result["result"]["value"].clone())
     }

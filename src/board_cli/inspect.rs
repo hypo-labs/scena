@@ -94,13 +94,13 @@ fn world_bounds(board: &Value, item: &Value, ancestors: &mut HashSet<String>) ->
         width: number(item, "w"),
         height: number(item, "h"),
     };
-    let id = item["id"].as_str().context("missing board object ID")?;
+    let id = item["id"].as_str().context("missing canvas object ID")?;
     ancestors.insert(id.to_owned());
     let mut parent = container_id(item);
     while let Some(id) = parent {
         ensure!(
             ancestors.insert(id.to_owned()),
-            "cyclic board links at object {id}"
+            "cyclic canvas links at object {id}"
         );
         let current = find_object(board, id)?;
         bounds.x += number(current, "x");
@@ -117,8 +117,8 @@ fn container_id(item: &Value) -> Option<&str> {
 
 fn map_geometry(items: &[Object]) -> Result<HashMap<&str, &Object>> {
     let map: HashMap<_, _> = items.iter().map(|item| (item.id.as_str(), item)).collect();
-    ensure!(map.len() == items.len(), "duplicate board object ID");
-    validate_references(&map).map_err(|_| anyhow::anyhow!("invalid board object links"))?;
+    ensure!(map.len() == items.len(), "duplicate canvas object ID");
+    validate_references(&map).map_err(|_| anyhow::anyhow!("invalid canvas object links"))?;
     Ok(map)
 }
 
@@ -161,18 +161,18 @@ pub(super) fn detach_arrows(snapshot: &Value, removed: &HashSet<String>) -> Resu
 }
 
 fn geometry_for(geometry: &Geometry, item: &Value) -> Result<(Bounds, Option<Bounds>)> {
-    let id = item["id"].as_str().context("missing board object ID")?;
+    let id = item["id"].as_str().context("missing canvas object ID")?;
     geometry
         .get(id)
         .copied()
-        .context("missing board object geometry")
+        .context("missing canvas object geometry")
 }
 
 pub(super) fn object_center(board: &Value, id: &str) -> Result<(f64, f64)> {
     let items: Vec<Object> =
         serde_json::from_value(board["objects"].clone()).context("invalid canvas geometry")?;
     let map = map_geometry(&items)?;
-    let item = map.get(id).context("missing board object ID")?;
+    let item = map.get(id).context("missing canvas object ID")?;
     Ok(center(requests::geometry(item, &map).0.into()))
 }
 
@@ -220,7 +220,7 @@ fn area_for(board: &Value, area: &Area, geometry: &Geometry) -> Result<(Bounds, 
             .into_iter()
             .flatten()
             .find(|entry| entry["session"].as_str() == Some(&session))
-            .context("presence session not found on board")?;
+            .context("presence session not found on canvas")?;
         selected = presence["selection"]
             .as_array()
             .into_iter()
@@ -270,7 +270,7 @@ pub(super) async fn context(
 ) -> Result<()> {
     let mut path = url::Url::parse(&client.origin())?;
     path.path_segments_mut()
-        .map_err(|_| anyhow::anyhow!("invalid board URL"))?
+        .map_err(|_| anyhow::anyhow!("invalid canvas URL"))?
         .clear()
         .extend(["api", "boards", &board.to_string(), "context", object]);
     let png = client.request(Method::GET, path.path(), None).await?;
@@ -328,10 +328,10 @@ pub(super) async fn run(
         };
         if item_bounds.intersects(viewport) {
             if item["kind"] == "artifact" {
-                let id = item["id"].as_str().context("missing board object ID")?;
+                let id = item["id"].as_str().context("missing canvas object ID")?;
                 let review = item["review"]
                     .as_str()
-                    .context("missing board artifact review")?;
+                    .context("missing canvas artifact review")?;
                 expected_cards.insert(id, Uuid::parse_str(review)?);
             }
             included.push(json!({"object": item, "bounds": item_bounds.json()}));
@@ -359,9 +359,9 @@ pub(super) async fn run(
             Client::Peer(peer) => chromium::Access::Peer(peer),
         };
         let label = if inspect {
-            "Inspecting board"
+            "Inspecting canvas"
         } else {
-            "Capturing board"
+            "Capturing canvas"
         };
         let rendered = with_presence(
             client,

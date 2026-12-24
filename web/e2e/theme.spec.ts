@@ -45,7 +45,7 @@ test('keeps Home and canvas typography and action colors consistent in both them
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       await page.goto(origin)
-      const title = page.getByRole('heading', { name: 'Artifacts', exact: true })
+      const title = page.getByRole('heading', { name: 'Home', exact: true })
       await expect(title).toHaveCSS('font-family', /Fraunces/)
       await expect(title).toHaveCSS('font-weight', '500')
       const card = page.getByRole('link', { name: board.title, exact: true })

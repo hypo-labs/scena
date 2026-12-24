@@ -4,6 +4,8 @@ Use the [public documentation](https://scena.hypolabs.co/docs/) for installing S
 
 ## Contributor references
 
+Start with the [glossary map](../GLOSSARY-MAP.md) for domain terms and the boundaries between them.
+
 - [Architecture overview](architecture/readme.md) and [architecture decision records](architecture/adr/readme.md).
 - [Product principles](../PRODUCT.md) and [brand artwork](brand/readme.md).
 - [Scena Margin](../DESIGN.md) covers [color roles](../DESIGN.md#colors), [adaptive layout](../DESIGN.md#layout) and [control behavior](../DESIGN.md#components).

@@ -1721,7 +1721,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       </div>}
       {board && !source.length && <div className="canvas-empty">
         <h2>Empty canvas</h2>
-        <p>{canEdit ? shared ? 'Choose a canvas tool to get started.' : 'Add an HTML artifact or choose a canvas tool.' : 'The board has no objects yet.'}</p>
+        <p>{canEdit ? shared ? 'Choose a canvas tool to get started.' : 'Add an HTML artifact or choose a canvas tool.' : 'The canvas has no objects yet.'}</p>
       </div>}
       {(canComment && !!sync.drafts.length || canEdit && !!sync.drawingRecovery) && <section className="canvas-panel canvas-recovery" aria-label="Unsaved draft">
         {canComment && !!sync.drafts.length && <>

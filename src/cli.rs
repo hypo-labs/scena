@@ -177,6 +177,18 @@ mod tests {
     }
 
     #[test]
+    fn canvas_help_names_the_id_consistently() {
+        let cmd = commands(Cli::command());
+        let canvas = cmd.find_subcommand("canvas").unwrap();
+        let requests = canvas.find_subcommand("requests").unwrap();
+        for sub in canvas.get_subcommands().chain(requests.get_subcommands()) {
+            if let Some(id) = sub.get_positionals().find(|arg| arg.get_id() == "board") {
+                assert_eq!(id.to_string(), "<CANVAS_ID>", "{}", sub.get_name());
+            }
+        }
+    }
+
+    #[test]
     fn agent_mode_implies_no_browser_even_in_a_terminal() {
         for args in [
             &["scena", "open", "report.html", "--agent"][..],

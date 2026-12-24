@@ -15,7 +15,7 @@ If **Add artifact** fails to load, choose **Try again**. The picker keeps your s
 
 Use **Comment on artifact** for feedback on a specific element. That thread also appears in the standalone review. To discuss the difference between the previews, choose **Comment area** and drag across both cards. The thread stays on the canvas.
 
-To name the canvas, return to **Artifacts** using the Scena symbol. Open
+To name the canvas, return to **Home** using the Scena symbol. Open
 the **…** menu on the new canvas, choose **Rename**, enter a title and save.
 Changing the title preserves existing links. To reopen it, search by title
 and look for the **Canvas** label.
@@ -27,17 +27,17 @@ scena canvas new "Checkout flow" --local
 ```
 
 Omit the name to let Scena pick an available **Untitled canvas** title.
-Use `scena canvas open BOARD_ID` to return to a specific canvas. Pass `--local`
+Use `scena canvas open CANVAS_ID` to return to a specific canvas. Pass `--local`
 for a local canvas, or `--remote URL` for a hosted canvas. If you have saved
-a server, board commands use it unless you select another destination.
+a server, canvas commands use it unless you select another destination.
 
 ## Delete artifacts and canvases
 
-In **Artifacts**, open the **…** menu on an HTML artifact or canvas. You can also
-delete HTML artifacts in **Reviews**. On a canvas, use the menu on an HTML or
+In **Home**, open the **…** menu on an HTML artifact or canvas. You can also
+delete HTML artifacts in **With comments**. On a canvas, use the menu on an HTML or
 nested canvas card. Use **Canvas options** in the header to delete the canvas
 you have open. Confirm
-the deletion in the dialog. Scena returns to the previous canvas or the catalog
+the deletion in the dialog. Scena returns to the previous canvas or Home
 when you delete the current canvas.
 
 Deleting an HTML artifact removes its review, comments, revisions, submission
@@ -45,19 +45,19 @@ queue and placements from every canvas. Scena keeps the source HTML file. If
 you open that file again, Scena creates a new review.
 
 Deleting a canvas removes its layout, marks, discussions and links from parent
-canvases. Its HTML artifacts and nested canvases stay available in the catalog.
+canvases. Its HTML artifacts and nested canvases stay available in Home.
 Scena also removes marks and connections attached to deleted placements.
 
 To remove a card from one canvas, select it and use **Delete selection**. You can
 undo that edit. Deleting an artifact or canvas through its menu is permanent.
 On an authenticated server, you need management access to the item itself.
-For local work, open Home with `scena --local` to manage the whole catalog.
+For local work, open Home with `scena --local` to manage all items.
 The private launcher for one canvas lets you rename or delete that canvas.
 Local peer links and guest review links cannot delete artifacts or canvases.
 
 ## Present connected artifacts
 
-Use the same canvas for a slide deck or a clickable prototype. Connect artifacts in the order you want to show them, then choose **Present** in the canvas header. Select a single artifact first to start from that screen. With no selection, Scena chooses a starting screen from the connections and board layout.
+Use the same canvas for a slide deck or a clickable prototype. Connect artifacts in the order you want to show them, then choose **Present** in the canvas header. Select a single artifact first to start from that screen. With no selection, Scena chooses a starting screen from the connections and canvas layout.
 
 - **Next** follows the outgoing connection. At a fork, choose one of the available destinations. **Back** retraces the screens you visited.
 - Choose the current screen's title in the bottom toolbar to jump to another artifact, including one in a separate flow. In **Presentation options**, choose **Restart presentation** to return to your starting screen and reset the presentation session.
@@ -82,7 +82,7 @@ For a branch, use the destination artifact's canvas object ID. Get the ID from `
 <button type="button" data-scena-navigate="DESTINATION_OBJECT_ID">Open settings</button>
 ```
 
-Connect the source artifact to that destination on the board. The attribute works during presentation. Scena checks that the destination is a current outgoing connection. When several connections leave a screen, use explicit IDs or the player's destination picker. Update explicit IDs if you duplicate a placement or reconstruct a board with new IDs.
+Connect the source artifact to that destination on the canvas. The attribute works during presentation. Scena checks that the destination is a current outgoing connection. When several connections leave a screen, use explicit IDs or the player's destination picker. Update explicit IDs if you duplicate a placement or reconstruct a canvas with new IDs.
 
 The explicit form `data-scena-navigate="id:DESTINATION_OBJECT_ID"` also works. Use it when the placement ID is `next`.
 
@@ -90,23 +90,23 @@ You can still use regular JavaScript and controls inside each artifact. The pres
 
 ## Try it locally
 
-The CLI calls a canvas a board. Run `scena canvas --help` to check that your build supports Canvas. This example uses `jq` and a local `index.html`. From the Scena checkout, you can use `tests/fixtures/proposal.html` as the file instead.
+Run `scena canvas --help` to check that your build supports Canvas. This example uses `jq` and a local `index.html`. From the Scena checkout, you can use `tests/fixtures/proposal.html` as the file instead.
 
 ```sh
 unset SCENA_BOARD_LINK
 file=./index.html
-board=$(scena canvas new 'Compare layouts' --local --agent | jq -r .id)
-first=$(scena canvas add "$board" "$file" --x 0 --y 0 --local | jq -r .object_id)
-second=$(scena canvas add "$board" "$file" --x 800 --y 0 --width 375 --local | jq -r .object_id)
-scena canvas connect "$board" "$first" "$second" --local
-scena canvas note "$board" 'Check the narrow layout' --x 800 --y 520 --local
-scena canvas open "$board" --local
+canvas=$(scena canvas new 'Compare layouts' --local --agent | jq -r .id)
+first=$(scena canvas add "$canvas" "$file" --x 0 --y 0 --local | jq -r .object_id)
+second=$(scena canvas add "$canvas" "$file" --x 800 --y 0 --width 375 --local | jq -r .object_id)
+scena canvas connect "$canvas" "$first" "$second" --local
+scena canvas note "$canvas" 'Check the narrow layout' --x 800 --y 520 --local
+scena canvas open "$canvas" --local
 ```
 
 You should see the file at 640 and 375 pixels wide, with a note below the narrow preview. Save a change to the file and check both previews. Run `scena open "$file" --local` to work in the individual review.
 
 Use `scena canvas list --local` to recover an ID. For local HTML comments and agent requests,
-use `scena canvas open "$board" --local`. With `--no-browser`, open the private `browser_url`
+use `scena canvas open "$canvas" --local`. With `--no-browser`, open the private `browser_url`
 on the same machine. Reuse the `browser_url` from `canvas new` while the service is running. The plain `board_url` lets you arrange objects and discuss the
 canvas. It carries no HTML author credential. `board_url_access` describes the
 plain link, and `browser_access` describes the link to open. See the
@@ -121,25 +121,25 @@ For a design review, keep the overview on one canvas and the layouts for each sc
 3. Choose **Open canvas** on the card to edit the layouts in the same tab. You can also double-tap the card or select it and press Enter.
 4. Select an HTML artifact and choose **Set as canvas cover**. Use the back arrow beside the title to return to the overview. The new cover appears on the card.
 
-For a longer path, open **Canvas levels** and choose any earlier canvas. Scena restores your zoom, position and selection. Browser Back and Forward follow your visits. A direct link starts a new path because the same canvas can appear on several boards.
+For a longer path, open **Canvas levels** and choose any earlier canvas. Scena restores your zoom, position and selection. Browser Back and Forward follow your visits. A direct link starts a new path because the same canvas can appear on several canvases.
 
 If you close a comment before posting it, select the same card and choose **Comment on selection** to continue writing. Scena keeps the draft in this tab when you visit another canvas.
 
 **Reset canvas cover** restores the first HTML artifact you can view, in insertion order. Scena also uses that fallback if someone removes the cover or you lose access to it. A canvas without a visible HTML artifact shows a placeholder. Scena skips nested canvases when looking for a cover. Zoom in on a small card to load its cover. To replace or reset a restricted cover, you need access to the current artifact.
 
-You can place the same canvas on several boards. Removing a card leaves the original canvas intact. Scena rejects links back to the current canvas or any of its ancestors.
+You can place the same canvas on several canvases. Removing a card leaves the original canvas intact. Scena rejects links back to the current canvas or any of its ancestors.
 
 To try this with the two previews from the CLI example above, run the following commands in the same shell.
 
 ```sh
 overview=$(scena canvas new 'Screen overview' --local --agent | jq -r .id)
-scena canvas cover "$board" "$second" --local
-scena canvas nest "$overview" "$board" --x 0 --y 0 --local
+scena canvas cover "$canvas" "$second" --local
+scena canvas nest "$overview" "$canvas" --x 0 --y 0 --local
 scena canvas open "$overview" --local
-scena canvas cover "$board" --reset --local
+scena canvas cover "$canvas" --reset --local
 ```
 
-Grant access to each nested canvas separately. Sharing a canvas grants access to its direct HTML artifacts. A scoped Tailnet link and a CLI capture show a placeholder for a nested canvas. To move the boards to another server, publish them separately before linking them there. The CLI stops before uploading a board that contains links to other canvases.
+Grant access to each nested canvas separately. On authenticated servers, canvas access extends to approved HTML placements. Older placements without approval require separate review access. A scoped Tailnet link and a CLI capture show a placeholder for a nested canvas. To move the canvases to another server, publish them separately before linking them there. The CLI stops before uploading a canvas that contains links to other canvases.
 
 ## Navigate the canvas
 
@@ -150,7 +150,7 @@ Grant access to each nested canvas separately. Sharing a canvas grants access to
 - **Connect.** Start or end an arrow on a shape, note, text or image to dock it there. The target highlights before you release, and a docked arrow follows the object when it moves. An artifact docks only near its border, so an arrow drawn inside a preview still points at a detail. Select an arrow and drag the dot at either end to move or reconnect it. Drag the dot in the middle to bend an arrow or connector, and bring it back near the line to straighten it. The curve keeps its shape when a docked object moves. Hold Alt while dragging the middle dot to insert a vertex instead.
 - **Align connected objects.** Drag an object joined to another by an arrow or connector. When their centers line up, the object snaps into place and a line marks the centers. Hold Ctrl or Command to move freely. To turn this off, clear **Align connected objects** in **Canvas preferences**.
 - **Write.** Double-click a rectangle, ellipse or diamond, or select it and press Enter, to type a label inside. Notes and shapes grow as you type, and text boxes fit their content. Scena fits existing labels inside their shapes when possible. Select a shape and choose **Read label** to read the full text. Press Esc or click away to save. Press Shift+Esc to discard the edit. Click with a shape tool to place a shape of the default size. The selected tool stays active after you place an object until you choose another tool or Select.
-- **Discuss.** Add a pin, reply and resolve in Threads. Switching conversations or reloading the same tab keeps each reply with its thread. If a collaborator deletes the thread, look for the reply in **Unsaved draft**. If you move a new comment to another target, copy the original text from **Unsaved draft**. After a network failure, reopen the board in the same tab with the same account or link. Scena checks which posts reached the server and offers the remaining text for manual recovery. It never resubmits those posts on reload.
+- **Discuss.** Add a pin, reply and resolve in Threads. Switching conversations or reloading the same tab keeps each reply with its thread. If a collaborator deletes the thread, look for the reply in **Unsaved draft**. If you move a new comment to another target, copy the original text from **Unsaved draft**. After a network failure, reopen the canvas in the same tab with the same account or link. Scena checks which posts reached the server and offers the remaining text for manual recovery. It never resubmits those posts on reload.
 - **Follow.** Choose a participant or agent by name. Follow tracks the shared camera, selection or cursor. Stop following to return to independent navigation.
 
 ## Find drawing commands
@@ -159,7 +159,7 @@ The toolbar groups drawing tools, shapes, connectors and text. The arrow beside 
 
 Select one or more objects to open their editing controls. Use **Style** for stroke, fill, font and opacity. Use **Arrange** for position, size, rotation, layers and groups. To set the style of the next mark, open **Next drawing style** in the active tool family or **More tools**. Open **More tools** and choose **Canvas preferences** for the grid, snapping, language and keyboard layout.
 
-Select a text object and an unlabeled shape or arrow, then choose **Bind text to shape**. Choose **Unbind text from shape** to separate the label and keep the drawing. For ellipses, open Arrange, convert to a pie slice and set the start and sweep angles in percent or degrees. Use **Lock all objects** or **Unlock all objects** from command search to change the board's drawing locks together.
+Select a text object and an unlabeled shape or arrow, then choose **Bind text to shape**. Choose **Unbind text from shape** to separate the label and keep the drawing. For ellipses, open Arrange, convert to a pie slice and set the start and sweep angles in percent or degrees. Use **Lock all objects** or **Unlock all objects** from command search to change the canvas's drawing locks together.
 
 Press Ctrl+/ (Cmd+/ on macOS) to search commands. Choose **Keyboard shortcuts** to see the active keymap. Open **Canvas objects** to find and select an object by name. Use **Search canvas** to find text in notes, shapes and frames. Open the minimap to recover content outside the viewport.
 
@@ -167,9 +167,9 @@ The centered toolbar keeps Undo, Redo, zoom and Fit canvas available as the draw
 
 ## Move drawings between files
 
-- Choose **Import drawing** to open an Excalidraw drawing. Insert its objects into the current canvas or create a separate canvas. To create a separate local canvas, open the current canvas from Home first. Confirm before replacing drawings on a board. The import preserves unrelated artifact placements and discussions.
-- Choose **Export drawing** to save an Excalidraw file or export PNG or SVG. Select the whole board, a frame or the current selection. Set the scale, padding and background. Enable embedded drawing data to reopen the drawing from its image. Large PNG exports show progress. Choose Run in background to continue drawing, or cancel the export. PNG export supports up to 300 megapixels and 100,000 pixels per side. Clipboard PNGs use at most 40 megapixels.
-- Open **Drawing library** to save reusable drawings. Select items to insert or export, or drag an item onto the board. Import a library file to use it again. Your personal library belongs to this browser.
+- Choose **Import drawing** to open an Excalidraw drawing. Insert its objects into the current canvas or create a separate canvas. To create a separate local canvas, open the current canvas from Home first. Confirm before replacing drawings on a canvas. The import preserves unrelated artifact placements and discussions.
+- Choose **Export drawing** to save an Excalidraw file or export PNG or SVG. Select the whole canvas, a frame or the current selection. Set the scale, padding and background. Enable embedded drawing data to reopen the drawing from its image. Large PNG exports show progress. Choose Run in background to continue drawing, or cancel the export. PNG export supports up to 300 megapixels and 100,000 pixels per side. Clipboard PNGs use at most 40 megapixels.
+- Open **Drawing library** to save reusable drawings. Select items to insert or export, or drag an item onto the canvas. Import a library file to use it again. Your personal library belongs to this browser.
 - Choose **Mermaid diagram** to preview source and insert a supported diagram. Source-only diagrams retain the Mermaid text. Choose **Data chart** to turn tabular data into editable bar, line or radar charts.
 - Use **Web embed** to add a supported HTTPS provider. Activate the card and choose its provider link to load it. An unsupported address stays a link. Use **Edit object link** to put a web or canvas object link on a drawing.
 
@@ -177,7 +177,7 @@ The centered toolbar keeps Undo, Redo, zoom and Fit canvas available as the draw
 
 Choose **Generate diagram with agent** to ask an agent to draw a diagram from text. Select objects first to include them as context. Enter the requirements and choose **Post and send**. To direct the request to a specific session, use **Choose agent**. An agent can read the request and add native shapes and connections.
 
-Select a wireframe and choose **Turn wireframe into HTML** to request an interactive artifact. The agent can publish its result and add the artifact to the board. Open the returned card with **Interact with preview**. Select the card and choose **Copy HTML source** to copy its document when your access permits it. Follow the request in **Threads**. See [Work together](#work-together) to connect an agent.
+Select a wireframe and choose **Turn wireframe into HTML** to request an interactive artifact. The agent can publish its result and add the artifact to the canvas. Open the returned card with **Interact with preview**. Select the card and choose **Copy HTML source** to copy its document when your access permits it. Follow the request in **Threads**. See [Work together](#work-together) to connect an agent.
 
 ## Present a drawing
 
@@ -185,21 +185,23 @@ Create frames and choose **Add slide** to make a frame sequence. Open the slide 
 
 Start a frame presentation to navigate slides and reveals. Pair a phone remote using the displayed QR code, or sync authorized participants during a live session. Use the laser pointer to highlight an area temporarily. The slide list also supports PDF and PowerPoint exports. Live HTML requires a tab capture before it can appear in an exported slide. Web embeds export as provider cards.
 
-Publish a presentation to create a separate read-only link. The published copy contains the pixels of the ordered slides and reveal steps. It excludes skipped slides, templates, private notes, conversations and nested boards. Choose whether to offer PDF or PowerPoint downloads. Publishing live HTML requires management access to each included artifact and an explicit capture of the current tab. The local author needs to open the canvas through its private launcher to publish or revoke a link. The link expires after 30 days. A published deck supports up to 128 slides and reveal steps in total, with a 32 MB limit. For a remote viewer of a local canvas, first run `scena canvas share "$board" --local --tailnet --role viewer`, then publish the presentation. Reopen the listener and publish again after a service restart. A hosted server uses its reachable listener. An authenticated server enforces board permissions separately from the slide link. Trusted hosting grants its network the usual board access. Publishing again replaces the previous link. Revoke the published presentation from the presentation controls or Canvas options.
+Publish a presentation to create a separate read-only link. The published copy contains the pixels of the ordered slides and reveal steps. It excludes skipped slides, templates, private notes, conversations and nested canvases. Choose whether to offer PDF or PowerPoint downloads. Publishing live HTML requires management access to each included artifact and an explicit capture of the current tab. The local author needs to open the canvas through its private launcher to publish or revoke a link. The link expires after 30 days. A published deck supports up to 128 slides and reveal steps in total, with a 32 MB limit. For a remote viewer of a local canvas, first run `scena canvas share "$canvas" --local --tailnet --role viewer`, then publish the presentation. Reopen the listener and publish again after a service restart. A hosted server uses its reachable listener. An authenticated server enforces canvas permissions separately from the slide link. Trusted hosting grants its network the usual canvas access. Publishing again replaces the previous link. Revoke the published presentation from the presentation controls or Canvas options.
 
 Connected HTML presentations remain available through the prototype player.
 
 ## Use a tablet
 
-With **Select** active, drag empty space with one finger to move the board. Drag an object to move it. Double-tap empty space to type. Pinch to zoom.
+With **Select** active, drag empty space with one finger to move the canvas. Drag an object to move it. Double-tap empty space to type. Pinch to zoom.
 
-To annotate with a pen, turn on **Pan with finger** in **More tools** or **Draw tools**. Choose **Freehand**, draw with the pen and drag with your finger to see another part of the board. Turn the option off to edit with your finger again.
+To annotate with a pen, turn on **Pan with finger** in **More tools** or **Draw tools**. Choose **Freehand**, draw with the pen and drag with your finger to see another part of the canvas. Turn the option off to edit with your finger again.
 
 Choose **Rectangle** to place several rectangles in a row. The selected tool stays active after each placement until you choose another tool or **Select**. This also works for ellipses, diamonds, lines, arrows, connectors, frames, sticky notes, text, freehand and bucket fills.
 
 Open **More tools** and use **Toolbar position** to choose **Left**, **Right** or **Bottom**. History, zoom and discussions stay at the bottom. The browser remembers the position. In a narrow or short window the toolbar returns to the bottom until there is room again.
 
-## Edit the board
+<a id="edit-the-board"></a>
+
+## Edit the canvas
 
 - Double-click empty space to type. Paste plain text, or copy and paste objects within the same tab. A Tailnet editor must keep one placement of each shared review and linked canvas.
 - Press F to draw a frame or choose **Frame selection**. Double-click its title to rename it. Drag the frame to move its contents. Resize it to crop the visible area. Use **Group** to move objects together without cropping them.
@@ -225,31 +227,31 @@ A pin on empty space belongs to the canvas. To send an HTML comment to an agent,
 ## Give an agent visual context
 
 A drawing is a vector object. A screenshot shows what it means in the layout. Inspect both. Use `--local` for a local canvas or `--remote URL` for its server
-on the commands below and on subsequent board and thread commands. A scoped
-Tailnet board uses `SCENA_BOARD_LINK`.
+on the commands below and on subsequent canvas and thread commands. A scoped
+Tailnet canvas uses `SCENA_BOARD_LINK`.
 
 ```sh
-scena canvas show "$board"
-scena canvas inspect "$board" --object "$first" -o annotated.png
-scena canvas capture "$board" --object "$first" --clean -o clean.png
-scena canvas inspect "$board" --region 0 0 640 480 -o detail.png
+scena canvas show "$canvas"
+scena canvas inspect "$canvas" --object "$first" -o annotated.png
+scena canvas capture "$canvas" --object "$first" --clean -o clean.png
+scena canvas inspect "$canvas" --region 0 0 640 480 -o detail.png
 ```
 
-Fresh rendering requires Chromium or Chrome. Set `SCENA_CHROMIUM` to the executable if needed. The browser must trust the server's TLS certificate. Inspect returns the rendered revision, visible element text and bounds, board objects and related review threads. Use `--session ID` to inspect another participant's selection.
+Fresh rendering requires Chromium or Chrome. Set `SCENA_CHROMIUM` to the executable if needed. The browser must trust the server's TLS certificate. Inspect returns the rendered revision, visible element text and bounds, canvas objects and related review threads. Use `--session ID` to inspect another participant's selection.
 
 A fresh render starts a new document. If an object already has an attached screenshot, use `--context` to retrieve it. You need access to the object and every review visible in the screenshot.
 
 ```sh
-object=$(scena canvas show "$board" | jq -r '.screenshots[0] // empty')
+object=$(scena canvas show "$canvas" | jq -r '.screenshots[0] // empty')
 if [ -n "$object" ]; then
-  scena canvas capture "$board" --context "$object" -o observed.png
+  scena canvas capture "$canvas" --context "$object" -o observed.png
 fi
 ```
 
 Read the saved context and check the current target before replying. A combined comment and send
 request identifies its canvas discussion in `canvas_thread`. A plain request can also identify a
 canvas discussion if a thread is the sole selected object. Use
-`scena canvas reply "$board/$thread" --body "$answer" --attempt "$request"`.
+`scena canvas reply "$canvas/$thread" --body "$answer" --attempt "$request"`.
 
 For HTML, check the structured `review_thread` against the placement and use
 `scena threads reply "$review/$thread" --body "$answer" --attempt "$request"`. Reuse the request ID
@@ -257,18 +259,18 @@ for retries.
 
 ## Work together
 
-For an agent session, use the same profile and board across commands.
+For an agent session, use the same profile and canvas across commands.
 
 ```sh
-export SCENA_BOARD_SESSION=$(scena canvas join "$board" --name Codex | jq -r .session)
-scena canvas join "$board" --session "$SCENA_BOARD_SESSION" --follow &
+export SCENA_BOARD_SESSION=$(scena canvas join "$canvas" --name Codex | jq -r .session)
+scena canvas join "$canvas" --session "$SCENA_BOARD_SESSION" --follow &
 heartbeat=$!
-scena canvas focus "$board" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking layout'
-scena canvas select "$board" "$SCENA_BOARD_SESSION" "$first"
-scena canvas inspect "$board" --object "$first" -o layout.png
+scena canvas focus "$canvas" "$SCENA_BOARD_SESSION" --x 120 --y 90 --zoom 1 --activity 'Checking layout'
+scena canvas select "$canvas" "$SCENA_BOARD_SESSION" "$first"
+scena canvas inspect "$canvas" --object "$first" -o layout.png
 kill "$heartbeat"
 wait "$heartbeat" || true
-scena canvas leave "$board" "$SCENA_BOARD_SESSION"
+scena canvas leave "$canvas" "$SCENA_BOARD_SESSION"
 unset SCENA_BOARD_SESSION
 ```
 
@@ -278,53 +280,55 @@ Presence expires after 15 seconds without a heartbeat. `canvas join --follow`
 sends a heartbeat every five seconds. Use the same session UUID and profile on
 every tool call, even if the agent runs each command in a fresh shell. A queue
 dispatcher publishes its own `agent_session` and maintains its heartbeat. Use
-that session while responding to dispatched work. `scena canvas watch "$board"
---follow` tracks saved board changes. The file watcher handles HTML revisions
+that session while responding to dispatched work. `scena canvas watch "$canvas"
+--follow` tracks saved canvas changes. The file watcher handles HTML revisions
 separately.
 
 For an author who wants to draw or arrange objects on another Tailnet device,
-run `scena canvas share "$board" --local --tailnet --role editor`. Use `commenter` for
+run `scena canvas share "$canvas" --local --tailnet --role editor`. Use `commenter` for
 guest feedback and `viewer` for reading (the CLI default). The command returns
 `browser_url` (also `url`), `ip_url` and `browser_access` with the role and
 capabilities. Open the full link with its fragment. If DNS fails, open `ip_url`.
 The address bar loses the fragment after the browser stores the credential.
 
-A peer can set `SCENA_BOARD_LINK` to the full link and use the scoped board
+A peer can set `SCENA_BOARD_LINK` to the full link and use the scoped canvas
 commands. `canvas open --no-browser` returns a full `browser_url` and `board_url`
 with the peer credential and the role reported by the scoped API. Keep these
 links out of shell history. Unset `SCENA_BOARD_LINK` before switching servers.
-A peer can reuse reviews already attached to the board. The owner's local
+A peer can reuse reviews already attached to the canvas. The owner's local
 catalog stays private. Run `scena stop` to stop all links in that profile.
-Reopen the board and share it again after an owner restart.
+Reopen the canvas and share it again after an owner restart.
 
-To publish a separate copy, run `scena --remote "$server" canvas publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
+To publish a separate copy, run `scena --remote "$server" canvas publish "$canvas"`. Add `--organization ID` when needed. This copies the accepted HTML, canvas objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two canvases evolve independently.
 
-On a trusted server, everyone with network access can edit. On an authenticated server, open **Share** to add people, invite someone, approve requests, or grant a role to the organization. You can also run `scena --remote "$server" canvas grant "$remote_board" "$user_id" commenter`.
+On a trusted server, everyone with network access can edit. On an authenticated server, open **Share** to add people, invite someone, approve requests, or grant a role to the organization. Set `remote_canvas` to the published canvas ID and run `scena --remote "$server" canvas grant "$remote_canvas" "$user_id" commenter`.
 
-A canvas Viewer can open the HTML artifacts on the canvas. Commenters and Editors can also comment on those artifacts. Grant an artifact Editor role separately to let someone publish revisions. Manage access to an artifact before placing it on a canvas for the first time.
+A canvas Viewer can open approved HTML placements. Commenters and Editors can also comment on those artifacts. Grant an artifact Editor role separately to let someone publish revisions. Manage access to an artifact before placing it on a canvas for the first time.
 
 Removing someone from a canvas or removing the last placement of an artifact removes that source of access. Other grants, including access through a second canvas, still apply. The artifact access panel lists these sources.
 
 For canvases created before inherited access, existing grants keep their original behavior. To enable sharing of older artifact placements, choose **Enable artifact sharing** while signed in as a manager of each included artifact. A new canvas grant also enables those placements when the manager has the necessary rights. See [authenticated hosting](howto-authenticated-hosting.md) for login and review permissions.
 
-## Send board feedback to an agent
+<a id="send-board-feedback-to-an-agent"></a>
 
-Select an object and choose **Comment on selection**. For a region, choose **Comment area** in the header and drag across the board. Write the comment where you want the discussion to happen.
+## Send canvas feedback to an agent
+
+Select an object and choose **Comment on selection**. For a region, choose **Comment area** in the header and drag across the canvas. Write the comment where you want the discussion to happen.
 
 - To start a discussion, choose **Post comment**. The agent queue stays empty for that comment.
 - To ask an agent to work on the comment or reply, check **Send to agent** and choose **Post and send**. Scena saves the canvas message and the request together.
 - To reply, open the thread and choose **Add a reply…**. The editor expands when you start writing. Your draft stays available when you leave the field or reopen the thread.
 - To forward a discussion, choose **Send conversation to agent** in the header and confirm with **Send request**. The request includes the posted discussion. Any reply you are still writing stays in the editor.
 
-Anyone who can see the thread can read your message. A comment on an area or multiple objects creates a pin visible to everyone on the board. Check the audience before quoting a restricted artifact.
+Anyone who can see the thread can read your message. A comment on an area or multiple objects creates a pin visible to everyone on the canvas. Check the audience before quoting a restricted artifact.
 
 Use **Resolve** to mark a conversation as resolved and **Reopen** to open it again. Scena only shows the delete controls you have permission to use. Sent agent requests remain in the history.
 
-When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the board can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
+When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the canvas can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
 
-The board keeps requests pending until acknowledgment. At capacity, a hosted board can reclaim a slot from a recipient who lost access.
-A local board has a default queue for the profile owner. An authenticated
-hosted board defaults to a queue for your account. A scoped Tailnet commenter
+The canvas keeps requests pending until acknowledgment. At capacity, a hosted canvas can reclaim a slot from a recipient who lost access.
+A local canvas has a default queue for the profile owner. An authenticated
+hosted canvas defaults to a queue for your account. A scoped Tailnet commenter
 or editor can submit a request to the local owner's queue. Only the owner can
 read and acknowledge that queue. Requests can wait in these queues even when
 no agents are connected.
@@ -337,15 +341,15 @@ Choose another agent or select **Any available agent** to return to the default.
 List and handle requests with the same profile or hosted CLI account.
 
 ```sh
-scena canvas requests list "$board"
-scena canvas requests watch "$board"
-scena canvas requests show "$board/$request"
-scena canvas requests start "$board/$request"
+scena canvas requests list "$canvas"
+scena canvas requests watch "$canvas"
+scena canvas requests show "$canvas/$request"
+scena canvas requests start "$canvas/$request"
 # After the work succeeds
-scena canvas requests complete "$board/$request"
+scena canvas requests complete "$canvas/$request"
 ```
 
-Use `scena canvas requests image "$board/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current board before changing anything.
+Use `scena canvas requests image "$canvas/$request" "$digest" -o saved.png` to retrieve a saved image. Check the current canvas before changing anything.
 
 Open **Threads** and select **Agent** to find requests and agent replies.
 Open a conversation to see the latest request status below the messages. Expand
@@ -356,7 +360,7 @@ the hostname or port, or clearing site data, can hide those receipts.
 Use **Copy reference** to look up the saved context. A new request shows
 **Waiting for agent**. It changes to **Agent working** when the agent runs
 `start` and **Request completed** after `complete`. If the work fails, run
-`scena canvas requests fail "$board/$request"`. Both `complete` and `fail`
+`scena canvas requests fail "$canvas/$request"`. Both `complete` and `fail`
 acknowledge the request and release the next item. Older consumers can still
 use `ack` to acknowledge a request without reporting an outcome. Scena shows
 **Agent received request** for that acknowledgment.
@@ -370,19 +374,19 @@ before returning the next. Use one consumer per queue. Restarting a watch before
 acknowledgment can deliver the same reference again.
 
 Run the dispatcher on the machine where Codex runs. Pass the exact Codex
-thread UUID to deliver requests from a local board.
+thread UUID to deliver requests from a local canvas.
 
 ```sh
-scena canvas requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --local
+scena canvas requests dispatch "$canvas" --session "$CODEX_THREAD_ID" --background --local
 ```
 
-For a hosted board, sign in to the instance from that same machine. Use the
+For a hosted canvas, sign in to the instance from that same machine. Use the
 same Scena profile for sign-in, dispatch, and the request commands. Set
 `APP_URL` to the server app URL.
 
 ```sh
 scena auth login --remote "$APP_URL"
-scena canvas requests dispatch "$board" --session "$CODEX_THREAD_ID" --background --remote "$APP_URL"
+scena canvas requests dispatch "$canvas" --session "$CODEX_THREAD_ID" --background --remote "$APP_URL"
 ```
 
 Use the returned `agent_session` for presence updates. Keep the Codex thread UUID
@@ -402,6 +406,6 @@ or `ack` to close the request. If the worker exits after 15 minutes without
 acknowledgment, restart it to process the rest of the queue. Restarting keeps an
 unconfirmed request pending for you to resolve.
 
-A board accepts up to 64 pending requests. It keeps the most recent 32
+A canvas accepts up to 64 pending requests. It keeps the most recent 32
 acknowledged requests. A retry with the same attempt ID returns the existing
 receipt while that request remains in the queue or history.

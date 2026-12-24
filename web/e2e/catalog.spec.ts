@@ -5,7 +5,7 @@ import { withHosted } from './hosted-fixture'
 
 const html = readFileSync(new URL('../../tests/fixtures/proposal.html', import.meta.url), 'utf8')
 
-test('opens the HTML gallery and returns to the conversation from Reviews', async ({ page, request }) => {
+test('opens the HTML gallery and returns to the conversation from With comments', async ({ page, request }) => {
   await withHosted(request, async (origin, preview) => {
     for (const title of ['Cutover plan', 'Service migration']) {
       const result = await request.post(origin + '/api/publish', { data: { title, html } })
@@ -38,7 +38,7 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     await expect(frame).toHaveCount(1)
     await page.getByRole('button', { name: 'Gallery view' }).click()
     await search.fill('missing')
-    await expect(page.getByText('No matching artifacts.')).toBeVisible()
+    await expect(page.getByText('No matching items.')).toBeVisible()
     await page.getByRole('button', { name: 'Clear filters' }).click()
     await page.getByLabel('Sort by').selectOption('Title')
     await expect(page.locator('.catalog-title').first()).toHaveText('Cutover plan')
@@ -52,7 +52,7 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     await page.getByRole('button', { name: 'Expand review controls' }).click()
     await expect(page.getByRole('banner')).toHaveCount(0)
     expect(await page.locator('iframe').boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 })
-    const home = page.getByRole('link', { name: 'All artifacts' })
+    const home = page.getByRole('link', { name: 'Home' })
     await expect(home).toHaveAttribute('href', '/')
     await page.getByRole('button', { name: 'Select element', exact: true }).click()
     await page.frameLocator('iframe').getByText('2. Cut over').click()
@@ -62,7 +62,7 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
     await expect(home).toBeHidden()
     await page.getByRole('button', { name: 'Expand review controls' }).click()
     await home.click()
-    await page.getByRole('button', { name: /^Reviews/ }).click()
+    await page.getByRole('button', { name: /^With comments/ }).click()
     await expect(page.getByText('Can we roll back?')).toBeVisible()
     await page.getByRole('checkbox', { name: 'Open only' }).click()
     await page.getByRole('link', { name: 'Service migration', exact: true }).click()
@@ -70,7 +70,7 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
   })
 })
 
-test('returns to open and resolved canvas discussions from Reviews', async ({ page, request }) => {
+test('returns to open and resolved canvas discussions from With comments', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const api = origin + '/api/boards/' + board.id
     const thread = { id: 'feedback', kind: 'thread', x: 100, y: 100, w: 24, h: 24,
@@ -85,7 +85,7 @@ test('returns to open and resolved canvas discussions from Reviews', async ({ pa
         expect(update.ok()).toBe(true)
       }
       await page.goto(origin)
-      await page.getByRole('button', { name: 'Reviews 1' }).click()
+      await page.getByRole('button', { name: 'With comments 1' }).click()
       const link = page.getByRole('link', { name: board.title, exact: true })
       await page.getByLabel('Open only').check()
       if (resolved) {
@@ -155,7 +155,7 @@ test('omits single-canvas artifacts until they appear on a second canvas', async
     const canvas = page.getByRole('link', { name: board.title, exact: true })
     const artifact = page.getByRole('link', { name: 'Checkout', exact: true })
     await expect(canvas).toHaveAttribute('href', '/boards/' + board.id)
-    await expect(page.getByRole('button', { name: 'Artifacts 1' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'All items 1' })).toBeVisible()
     for (const width of [1200, 480, 320]) {
       await page.emulateMedia({ colorScheme: width === 480 ? 'dark' : 'light' })
       await page.setViewportSize({ width, height: 750 })
@@ -173,7 +173,7 @@ test('omits single-canvas artifacts until they appear on a second canvas', async
     const second = await request.post(api, { data: { title: 'Comparison', objects: [placement] } })
     expect(second.ok()).toBe(true)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await expect(page.getByRole('button', { name: 'Artifacts 3' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'All items 3' })).toBeVisible()
     await expect(artifact).toBeVisible()
     await artifact.click()
     await expect(page).toHaveURL(origin + '/reviews/' + review)
@@ -190,13 +190,13 @@ test('excludes single-canvas artifacts from search and filters but preserves Rev
     await page.goto(origin)
     const link = page.getByRole('link', { name: item.title, exact: true })
     await page.getByRole('searchbox').fill('proposal')
-    await expect(page.getByText('No matching artifacts.')).toBeVisible()
+    await expect(page.getByText('No matching items.')).toBeVisible()
     await page.getByRole('searchbox').clear()
-    await page.getByLabel('Artifact type').selectOption('HTML artifact')
-    await expect(page.getByText('No matching artifacts.')).toBeVisible()
-    await page.getByRole('button', { name: /^Reviews/ }).click()
+    await page.getByLabel('Item type').selectOption('HTML artifact')
+    await expect(page.getByText('No matching items.')).toBeVisible()
+    await page.getByRole('button', { name: /^With comments/ }).click()
     await expect(link).toHaveAttribute('href', '/reviews/example?threads=open')
-    await page.getByRole('button', { name: /^Artifacts/ }).click()
+    await page.getByRole('button', { name: /^All items/ }).click()
     await expect(link).toHaveCount(0)
   })
 })
@@ -250,7 +250,7 @@ test('refreshes relative times and discussion links when the artifact revision s
     }
     await page.route('**/api/reviews', route => route.fulfill({ json: [item] }))
     await page.goto(origin)
-    await page.getByRole('button', { name: /^Reviews/ }).click()
+    await page.getByRole('button', { name: /^With comments/ }).click()
     const link = page.getByRole('link', { name: 'Proposal', exact: true })
     await expect(link).toHaveAttribute('href', '/reviews/example?threads=open')
     await expect(page.locator('.catalog-work time')).toHaveText('Just now')
@@ -282,8 +282,8 @@ test('waits for canvases and preserves the filtered list through temporary failu
     const reviews = page.waitForResponse('**/api/reviews')
     await page.goto(origin)
     await reviews
-    await expect(page.getByText('Loading artifacts…')).toBeVisible()
-    await expect(page.getByRole('heading', { name: /No artifacts/ })).toHaveCount(0)
+    await expect(page.getByText('Loading items…')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /No items/ })).toHaveCount(0)
     releaseBoards()
 
     const canvas = page.getByRole('link', { name: board.title, exact: true })
@@ -334,7 +334,7 @@ test('waits for canvases and preserves the filtered list through temporary failu
     await page.clock.runFor(5000)
     await expect(page.getByText('You don’t have access to canvases.')).toBeVisible()
     await expect(updatedCanvas).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: /No artifacts/ })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: /No items/ })).toHaveCount(0)
   })
 })
 
@@ -398,7 +398,7 @@ test('keeps Home actions aligned and touch targets usable on narrow screens', as
   await withBoard(request, async origin => {
     await page.goto(origin)
     await expect(page.getByRole('button', { name: 'Import HTML' })).toBeEnabled()
-    await page.getByLabel('Artifact type').selectOption('HTML artifact')
+    await page.getByLabel('Item type').selectOption('HTML artifact')
     await page.evaluate(() => document.fonts.ready)
     for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 740 })
@@ -600,7 +600,7 @@ test('imports a copy, creates distinct canvas titles, and renames both resource 
     const exportResponse = await request.get(origin + '/api/reviews/' + artifactId + '/export')
     expect(await exportResponse.body()).toEqual(Buffer.from(original))
 
-    await page.getByLabel('Artifact type').selectOption('HTML artifact')
+    await page.getByLabel('Item type').selectOption('HTML artifact')
     await expect(page.getByRole('link', { name: board.title, exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Options for Imported file' }).click()
     await page.getByRole('menuitem', { name: 'Rename' }).click()
@@ -609,7 +609,7 @@ test('imports a copy, creates distinct canvas titles, and renames both resource 
     await renameArtifact.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByRole('link', { name: 'Renamed artifact', exact: true })).toBeVisible()
 
-    await page.getByLabel('Artifact type').selectOption('Canvas')
+    await page.getByLabel('Item type').selectOption('Canvas')
     await expect(page.getByRole('link', { name: 'Renamed artifact', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Options for ' + board.title }).click()
     await page.getByRole('menuitem', { name: 'Rename' }).click()
@@ -783,7 +783,7 @@ test('remembers the authenticated destination and imports with CSRF protection',
     await expect(page.locator('.catalog-context')).toContainText('Product team')
     organizations.splice(0, 1)
     await page.reload()
-    await expect(page.getByText('Join an organization to create or import artifacts.')).toBeVisible()
+    await expect(page.getByText('Join an organization to create a canvas or import HTML.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'New canvas' })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Import HTML' })).toBeDisabled()
   })
@@ -841,14 +841,14 @@ test('filters the authenticated catalog across tabs without changing the creatio
     const destination = page.getByLabel('Destination organization')
     const titles = page.locator('.catalog-title')
     await expect(titles).toHaveCount(5)
-    await expect(page.getByRole('heading', { name: 'Artifacts', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
     await expect(page.locator('.catalog-badges').filter({ hasText: /Design studio|Partner organization|Product team/ })).toHaveCount(0)
-    await page.getByRole('button', { name: 'My artifacts 2' }).click()
+    await page.getByRole('button', { name: 'My items 2' }).click()
     await expect(titles).toHaveCount(2)
     await expect(filter.locator('option[value="partner"]')).toHaveText('Partner organization (1)')
     await filter.selectOption('partner')
     await expect(titles).toHaveText(['Atlas canvas'])
-    await page.getByRole('button', { name: 'All artifacts 3' }).click()
+    await page.getByRole('button', { name: 'All items 3' }).click()
     await expect(titles).toHaveCount(3)
     await filter.selectOption('')
     await expect(filter).toHaveValue('')
@@ -860,20 +860,20 @@ test('filters the authenticated catalog across tabs without changing the creatio
     await expect(titles).toHaveText(['Atlas canvas', 'Atlas feedback', 'Other proposal'])
     await page.getByRole('searchbox').fill('Atlas')
     await expect(titles).toHaveText(['Atlas canvas', 'Atlas feedback'])
-    await page.getByLabel('Artifact type').selectOption('Canvas')
+    await page.getByLabel('Item type').selectOption('Canvas')
     await page.getByRole('button', { name: 'List view' }).click()
     await expect(titles).toHaveText(['Atlas canvas'])
     await expect(page.locator('[data-catalog]')).toHaveAttribute('data-catalog', 'list')
-    await page.getByRole('button', { name: /^Reviews/ }).click()
+    await page.getByRole('button', { name: /^With comments/ }).click()
     await expect(filter).toHaveValue('partner')
     await expect(filter.locator('option[value="partner"]')).toHaveText('Partner organization (2)')
     await expect(titles).toHaveText(['Atlas feedback'])
     await page.getByRole('checkbox', { name: 'Open only' }).check()
-    await expect(page.getByText('No matching reviews.')).toBeVisible()
+    await expect(page.getByText('No matching items.')).toBeVisible()
     await page.getByRole('button', { name: 'Clear filters' }).click()
     await expect(filter).toHaveValue('')
     await expect(titles).toHaveCount(3)
-    await page.getByRole('button', { name: /^All artifacts/ }).click()
+    await page.getByRole('button', { name: /^All items/ }).click()
     await filter.selectOption('partner')
     await page.setViewportSize({ width: 360, height: 800 })
     await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(360)
@@ -889,7 +889,7 @@ test('filters the authenticated catalog across tabs without changing the creatio
     boards = boards.filter(item => item.organization.id !== 'partner')
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await expect(titles).toHaveCount(0)
-    await expect(page.getByText('No matching artifacts.')).toBeVisible()
+    await expect(page.getByText('No matching items.')).toBeVisible()
     await expect(filter.locator('option[value="partner"]')).toBeDisabled()
     await filter.selectOption('')
     await expect(titles).toHaveCount(2)
@@ -915,15 +915,15 @@ test('filters the authenticated catalog across tabs without changing the creatio
     await page.getByRole('button', { name: 'List view' }).click()
     for (const width of [360, 768, 1024]) {
       await page.setViewportSize({ width, height: 800 })
-      for (const tab of ['All artifacts', 'Reviews']) {
+      for (const tab of ['All items', 'With comments']) {
         await page.getByRole('button', { name: new RegExp('^' + tab) }).click()
-        await expect(titles).toHaveCount(tab === 'All artifacts' ? 2 : 1)
+        await expect(titles).toHaveCount(tab === 'All items' ? 2 : 1)
         const minTitleWidth = width === 1024 ? 280 : 180
         await expect.poll(() => titles.evaluateAll(nodes => Math.min(...nodes.map(node => node.getBoundingClientRect().width)))).toBeGreaterThanOrEqual(minTitleWidth)
         await expect.poll(() => page.locator('.catalog').evaluate(el => el.scrollWidth)).toBe(width)
         expect(await page.locator('.catalog-title, .catalog-badges').evaluateAll(nodes =>
           nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true)
-        if (tab === 'Reviews') {
+        if (tab === 'With comments') {
           await expect(page.locator('.catalog-summary')).toBeVisible()
           await expect(page.getByRole('link', { name: 'View artifact ' + longTitle })).toBeVisible()
         }
