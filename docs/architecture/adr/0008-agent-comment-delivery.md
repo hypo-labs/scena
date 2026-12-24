@@ -10,4 +10,6 @@ Scena provides delivery and lookup independently of agent hosts. The owner can c
 
 Each standalone review has one queue at its current authority. A hosted review accepts explicit requests from people with comment access. On authenticated hosts, consuming a request requires an active CLI credential and Editor access to the review. Check both on each poll and in the transaction that acknowledges the request. Browser sessions and scoped automation credentials cannot consume requests. Trusted hosts use the same network boundary as the review. Upgrading a trusted instance to authenticated hosting closes pending anonymous requests and retains their comments. A review embedded in a canvas uses the canvas queue for handoff.
 
+A canvas records the attempt ID for a discussion or an embedded HTML thread in the same transaction as the request. The marker survives receipt pruning. A retry after pruning reports an expired receipt and leaves the queue unchanged. A deliberate new request uses a new attempt ID.
+
 Only an authorized, explicit submission enters the queue. The preview and browser shell cannot start an agent process. Recheck access to the saved context when a consumer retrieves it.

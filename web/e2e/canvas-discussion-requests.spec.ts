@@ -313,7 +313,7 @@ for (const lost of [false, true]) test('closing a new pin during a send leaves n
   })
 })
 
-for (const reload of [false, true]) test(`retrying an HTML handoff after losing the receipt never reposts the comment (reload=${reload})`, async ({ page, request }) => {
+for (const retry of ['same tab', 'reload after sign-in', 'expired receipt']) test(`retrying an HTML handoff after losing the receipt never reposts the comment: ${retry}`, async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const api = origin + '/api/boards/' + board.id
     const published = await request.post(origin + '/api/publish', { data: {
@@ -326,7 +326,10 @@ for (const reload of [false, true]) test(`retrying an HTML handoff after losing 
     await page.route(api + '/requests', async route => {
       if (route.request().method() !== 'POST') return route.continue()
       attempts.push(route.request().postDataJSON().attempt)
-      if (reload && attempts.length === 2) return route.fulfill({ status: 401 })
+      if (retry === 'reload after sign-in' && attempts.length === 2) return route.fulfill({ status: 401 })
+      if (retry === 'expired receipt' && attempts.length === 2) {
+        return route.fulfill({ status: 410, body: 'Discussion posted; receipt expired' })
+      }
       if (attempts.length > 1) return route.continue()
       expect((await route.fetch()).ok()).toBe(true)
       await route.abort('failed')
@@ -342,21 +345,28 @@ for (const reload of [false, true]) test(`retrying an HTML handoff after losing 
     await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Keep the change')
     await dialog.getByRole('checkbox', { name: 'Send to agent' }).check()
     await dialog.getByRole('button', { name: 'Post and send' }).click()
-    for (let n = 1; reload && n <= 2; n++) {
-      if (n === 2) {
-        await dialog.getByRole('button', { name: 'Retry request' }).click()
-        await expect(dialog.getByText('Restore access before retrying this request.')).toBeVisible()
-      }
+    async function reopenHandoff() {
       await expect(dialog.getByRole('button', { name: 'Retry request' })).toBeVisible()
       await page.reload()
       await card.getByRole('button', { name: 'Thread 1: Save', exact: true }).click()
       await dialog.getByRole('button', { name: 'Send to agent', exact: true }).click()
       await expect(dialog.getByRole('button', { name: 'Retry request' })).toBeVisible()
-      expect(attempts).toHaveLength(n)
+    }
+    if (retry !== 'same tab') {
+      await reopenHandoff()
+      expect(attempts).toHaveLength(1)
+    }
+    if (retry === 'reload after sign-in') {
+      await dialog.getByRole('button', { name: 'Retry request' }).click()
+      await expect(dialog.getByText('Restore access before retrying this request.')).toBeVisible()
+      await reopenHandoff()
+      expect(attempts).toHaveLength(2)
     }
     await dialog.getByRole('button', { name: 'Retry request' }).click()
-    await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
-    expect(attempts).toHaveLength(reload ? 3 : 2)
+    const status = retry === 'expired receipt' ? 'Receipt expired' : 'Waiting for agent'
+    await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: status })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Retry request' })).toHaveCount(0)
+    expect(attempts).toHaveLength(retry === 'reload after sign-in' ? 3 : 2)
     expect(new Set(attempts).size).toBe(1)
     const { threads } = await (await request.get(origin + '/api/reviews/' + review)).json()
     expect(threads).toMatchObject([{ body: 'Keep the change' }])

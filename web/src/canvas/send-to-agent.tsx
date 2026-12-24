@@ -515,7 +515,9 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         onSent(receipt.status, receipt.canvasThread)
         return
       }
-      if (response.status === 410 && payload.discussion && await response.text() === 'Discussion posted; receipt expired') {
+      if (response.status === 410 && (payload.discussion || payload.review_thread) &&
+          await response.text() === 'Discussion posted; receipt expired') {
+        clearAttempt()
         collapseReply()
         onSent('expired')
         return
