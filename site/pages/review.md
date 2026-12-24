@@ -12,7 +12,7 @@ leaves the list of accessible items intact.
 
 **Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](/docs/canvas/) let reviewers mark several previews and discuss them together. **Reviews** still lists individual HTML discussions.
 
-If an HTML artifact appears on just one canvas you can access, select the artifact count on that canvas to see it. Scena lists the artifact once, even if you placed it there twice. Artifacts on several canvases have their own entries. Search by title or choose **HTML artifact** to see individual results.
+If an HTML artifact belongs to just one canvas you can access, open it from that canvas. Scena omits it from **Artifacts**, including search and filtered results. Artifacts on several canvases or none keep their own entries.
 
 Use **Sort by** to change the order in the gallery or list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
 

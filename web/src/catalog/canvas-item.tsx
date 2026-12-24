@@ -1,9 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { PanelsTopLeft } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
-import { Icon, ReviewButton } from '../ui/review-controls'
-import type { ReviewSummary } from './catalog-app'
-import { ArtifactItem, formatTime } from './artifact-item'
 import { CatalogTrigger } from './catalog-menu'
 import { validCatalogOrganization, type CatalogOrganization } from './catalog-organization'
 import { validBoard as validSnapshot, type Board, type CanvasObject } from '../canvas/model'
@@ -71,7 +68,7 @@ function PreviewObject({ object, byId, board }: {
   </>
 }
 
-const CanvasMap = memo(function CanvasMap({ board }: { board: BoardSummary }) {
+function CanvasMap({ board }: { board: BoardSummary }) {
   const ref = useRef<HTMLDivElement>(null)
   const [snapshot, setSnapshot] = useState<Board>()
   // Access to a nested resource can change without a new board version.
@@ -116,36 +113,22 @@ const CanvasMap = memo(function CanvasMap({ board }: { board: BoardSummary }) {
       })}
     </svg>}
   </div>
-}, (a, b) => a.board === b.board || !authenticated &&
-  a.board.id === b.board.id && a.board.version === b.board.version)
-
-export function CanvasItem({ board, artifacts, compact }: {
-  board: BoardSummary, artifacts?: ReviewSummary[], compact: boolean,
-}) {
-  const [expanded, setExpanded] = useState(false)
-  const href = '/boards/' + encodeURIComponent(board.id)
-  const count = artifacts?.length ?? 0
-  const label = count + (count === 1 ? ' artifact' : ' artifacts')
-  return <li className="min-w-0">
-    <div className="catalog-work">
-      <div className="catalog-open">
-        <CanvasMap board={board} />
-        <a className="catalog-title" href={href}>{board.title}</a>
-      </div>
-      <div className="catalog-foot">
-        <span className="catalog-badges"><PanelsTopLeft aria-hidden size={14} strokeWidth={1.6} />
-          <span><span>Canvas</span> · <time dateTime={board.updated_at} title={board.updated_at}>{formatTime(board.updated_at)}</time></span>
-        </span>
-        {count > 0 && <ReviewButton aria-expanded={expanded} aria-label={label + ' in ' + board.title}
-          className="relative inline-flex items-center gap-1 text-xs font-semibold text-accent max-[680px]:min-h-11"
-          onClick={() => setExpanded(!expanded)}>
-          <Icon name={expanded ? 'down' : 'right'} />{label}
-        </ReviewButton>}
-      </div>
-      <CatalogTrigger item={board} />
-    </div>
-    {expanded && artifacts && count > 0 && <ul className="catalog-children my-0 mr-0 list-none" aria-label={'Artifacts in ' + board.title}>
-      {artifacts.map(item => <ArtifactItem key={item.review} item={item} view={compact ? 'list' : 'nested'} time={formatTime(item.updated_at)} />)}
-    </ul>}
-  </li>
 }
+
+export const CanvasItem = memo(function CanvasItem({ board, time }: { board: BoardSummary, time: string }) {
+  const href = '/boards/' + encodeURIComponent(board.id)
+  return <li className="catalog-work">
+    <div className="catalog-open">
+      <CanvasMap board={board} />
+      <a className="catalog-title" href={href}>{board.title}</a>
+    </div>
+    <div className="catalog-foot">
+      <span className="catalog-badges"><PanelsTopLeft aria-hidden size={14} strokeWidth={1.6} />
+        <span><span>Canvas</span> · <time dateTime={board.updated_at} title={board.updated_at}>{time}</time></span>
+      </span>
+    </div>
+    <CatalogTrigger item={board} />
+  </li>
+}, (a, b) => a.time === b.time && (a.board === b.board || !authenticated &&
+  a.board.id === b.board.id && a.board.version === b.board.version &&
+  a.board.title === b.board.title && a.board.updated_at === b.board.updated_at))

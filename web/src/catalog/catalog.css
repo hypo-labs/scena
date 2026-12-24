@@ -154,16 +154,8 @@
     padding: 0;
   }
   .catalog-grid { grid-template-columns: 1fr; }
-  [data-catalog="gallery"] { align-items: start; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 22px; }
+  [data-catalog="gallery"] { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 22px; }
   .catalog-work { min-width: 0; position: relative; }
-  .catalog-children {
-    margin-left: 8px;
-    padding-left: 12px;
-    border-left: 1px solid var(--margin-border);
-  }
-  [data-catalog="gallery"] .catalog-children .catalog-work { padding-block: 8px; }
-  [data-catalog="gallery"] .catalog-children .catalog-work + .catalog-work { border-top: 1px solid var(--margin-border); }
-  [data-catalog="gallery"] .catalog-children .catalog-title { margin-top: 0; font-size: 15px; }
   .catalog-open { display: block; min-width: 0; }
   .catalog-sheet {
     position: relative;

@@ -37,29 +37,13 @@ export type ReviewSummary = {
 function validReviewSummary(value: unknown): value is ReviewSummary {
   return isRecord(value) && validCatalogOrganization(value.organization) && (value.latest_message == null || typeof value.latest_message === 'string') &&
     (value.created_by_me === undefined || typeof value.created_by_me === 'boolean') &&
-    (value.owner_name === undefined || typeof value.owner_name === 'string') &&
     (value.canvas_id === undefined || typeof value.canvas_id === 'string') &&
+    (value.owner_name === undefined || typeof value.owner_name === 'string') &&
     (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     typeof value.review === 'string' && typeof value.title === 'string' &&
     typeof value.revision === 'string' && typeof value.version === 'number' &&
     typeof value.open_threads === 'number' && typeof value.total_threads === 'number' &&
     typeof value.updated_at === 'string'
-}
-
-// Group only the sorted results. A filter may retain a review but exclude its canvas.
-function groupByCanvas(items: (BoardSummary | ReviewSummary)[], enabled: boolean) {
-  const groups = new Map<string, ReviewSummary[]>()
-  if (!enabled) return { entries: items, groups }
-  for (const item of items) {
-    if ('id' in item) groups.set(item.id, [])
-  }
-  const entries = []
-  for (const item of items) {
-    const group = 'review' in item && item.canvas_id && groups.get(item.canvas_id)
-    if (group) group.push(item)
-    else entries.push(item)
-  }
-  return { entries, groups }
 }
 
 type CatalogList<T> =
@@ -255,7 +239,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const organizationLabel = (id: string, name: string) =>
     organizationNameCounts.get(name) === 1 ? name : `${name} (${id})`
   const organizationCounts = new Map<string, number>()
-  const artifacts = [...reviews, ...boards]
+  const artifacts = [...reviews.filter(item => !item.canvas_id), ...boards]
   const mine = artifacts.filter(item => item.created_by_me)
   const discussions = reviews.filter(item => item.total_threads > 0)
   const tabResources = tab === 'mine' ? mine : conversations ? discussions : artifacts
@@ -276,7 +260,6 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   if (sort === 'Title') shown.sort((a, b) => a.title.localeCompare(b.title))
   if (sort === 'Oldest') shown.reverse()
   const view = conversations ? 'reviews' : compact ? 'list' : 'gallery'
-  const { entries, groups } = groupByCanvas(shown, complete && !conversations && !search)
 
   return (
     <div className="catalog h-dvh overflow-y-auto">
@@ -391,8 +374,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         </>}
         {shown.length > 0 && <CatalogMenu items={shown} local={local} onDelete={setDeleting} onRename={setRenaming}>
           <ul className="catalog-grid m-0 grid list-none px-0" data-catalog={view}>
-            {entries.map(item => 'id' in item
-              ? <CanvasItem key={catalogKey(item)} board={item} artifacts={groups.get(item.id)} compact={compact} />
+            {shown.map(item => 'id' in item
+              ? <CanvasItem key={catalogKey(item)} board={item} time={formatTime(item.updated_at)} />
               : <ArtifactItem key={catalogKey(item)} item={item} view={view} time={formatTime(item.updated_at)} />)}
           </ul>
         </CatalogMenu>}

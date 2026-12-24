@@ -137,7 +137,7 @@ test('keeps distant catalog entries keyboard accessible and checks open menus ag
   })
 })
 
-test('groups repeated placements under one canvas and keeps child controls independent', async ({ page, request }) => {
+test('omits single-canvas artifacts until they appear on a second canvas', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const publish = await request.post(origin + '/api/publish', { data: { title: 'Checkout', html } })
     expect(publish.ok()).toBe(true)
@@ -149,86 +149,52 @@ test('groups repeated placements under one canvas and keeps child controls indep
     })
     expect(add.ok()).toBe(true)
     await page.goto(origin)
-    await expect(page.getByRole('button', { name: 'Artifacts 2' })).toBeVisible()
     const canvas = page.getByRole('link', { name: board.title, exact: true })
-    const toggle = page.getByRole('button', { name: '1 artifact in ' + board.title })
     const artifact = page.getByRole('link', { name: 'Checkout', exact: true })
     await expect(canvas).toHaveAttribute('href', '/boards/' + board.id)
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(artifact).toHaveCount(0)
-    await canvas.focus()
-    await page.keyboard.press('Tab')
-    await expect(toggle).toBeFocused()
-    await page.keyboard.press('Space')
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await expect(artifact).toHaveAttribute('href', '/reviews/' + review)
+    await expect(page.getByRole('button', { name: 'Artifacts 1' })).toBeVisible()
     for (const width of [1200, 480, 320]) {
       await page.emulateMedia({ colorScheme: width === 480 ? 'dark' : 'light' })
       await page.setViewportSize({ width, height: 750 })
-      if (width < 680) expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       for (const view of ['Gallery view', 'List view']) {
         await page.getByRole('button', { name: view }).click()
-        await artifact.click({ trial: true })
         await canvas.click({ trial: true })
-        const discussion = page.getByRole('link', { name: /Checkout, 0 open threads/ })
-        await expect(discussion).toHaveAttribute('href', '/reviews/' + review + '?threads=open')
-        await discussion.click({ trial: true })
-        await page.getByRole('button', { name: 'Options for Checkout' }).click()
-        await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible()
-        await page.keyboard.press('Escape')
-        await toggle.click()
         await expect(artifact).toHaveCount(0)
-        await toggle.click()
-        await expect(artifact).toBeVisible()
+        await expect(page.getByRole('button', { name: /artifact in /i })).toHaveCount(0)
+        await expect(page.locator('.catalog-title')).toHaveText([board.title])
         expect(await page.locator('.catalog').evaluate(node => node.scrollWidth)).toBe(width)
       }
     }
 
+    await page.setViewportSize({ width: 1200, height: 750 })
     const second = await request.post(api, { data: { title: 'Comparison', objects: [placement] } })
     expect(second.ok()).toBe(true)
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await expect(toggle).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Artifacts 3' })).toBeVisible()
     await expect(artifact).toBeVisible()
     await artifact.click()
     await expect(page).toHaveURL(origin + '/reviews/' + review)
   })
 })
 
-test('shows grouped artifacts directly in search, Reviews, and when the canvas is unavailable', async ({ page, request }) => {
+test('excludes single-canvas artifacts from search and filters but preserves Reviews', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const item = {
       review: 'example', revision: 'fixed', version: 1, title: 'Canvas QA proposal', canvas_id: board.id,
       updated_at: '2026-01-01T00:00:00Z', open_threads: 1, total_threads: 1,
     }
-    const another = { ...item, review: 'another', title: 'Another proposal' }
-    await page.route('**/api/reviews', route => route.fulfill({ json: [item, another] }))
+    await page.route('**/api/reviews', route => route.fulfill({ json: [item] }))
     await page.goto(origin)
-    const toggle = page.getByRole('button', { name: '2 artifacts in ' + board.title })
     const link = page.getByRole('link', { name: item.title, exact: true })
-    await toggle.click()
-    await page.getByLabel('Sort by').selectOption('Title')
-    await expect(page.locator('.catalog-children .catalog-title')).toHaveText([another.title, item.title])
-    await toggle.click()
-    await page.getByRole('searchbox').fill('Canvas QA')
-    await expect(link).toBeVisible()
+    await page.getByRole('searchbox').fill('proposal')
+    await expect(page.getByText('No matching artifacts.')).toBeVisible()
     await page.getByRole('searchbox').clear()
     await page.getByLabel('Artifact type').selectOption('HTML artifact')
-    await expect(link).toBeVisible()
-    await page.getByLabel('Artifact type').selectOption('All types')
+    await expect(page.getByText('No matching artifacts.')).toBeVisible()
     await page.getByRole('button', { name: /^Reviews/ }).click()
     await expect(link).toHaveAttribute('href', '/reviews/example?threads=open')
     await page.getByRole('button', { name: /^Artifacts/ }).click()
-    await expect(toggle).toBeVisible()
-
-    await page.route('**/api/boards', route => route.fulfill({ status: 503 }))
-    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-    await expect(page.getByText('Could not load canvases.')).toBeVisible()
-    await expect(link).toBeVisible()
-    await expect(toggle).toHaveCount(0)
-    await page.route('**/api/boards', route => route.fulfill({ json: [] }))
-    await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByText('Could not load canvases.')).toHaveCount(0)
-    await expect(link).toBeVisible()
+    await expect(link).toHaveCount(0)
   })
 })
 
@@ -727,6 +693,7 @@ test('filters the authenticated catalog across tabs without changing the creatio
       { ...summary, review: 'a', title: 'Atlas proposal', created_by_me: true, organization: design },
       { ...summary, review: 'b', title: 'Atlas feedback', organization: partner, open_threads: 0 },
       { ...summary, review: 'c', title: 'Other proposal', organization: partner },
+      { ...summary, review: 'only', title: 'Only on canvas', canvas_id: board.id, created_by_me: true, organization: partner, open_threads: 0, total_threads: 0 },
     ]
     await page.route('**/api/reviews', route => route.fulfill({ json: reviews }))
     let boards = [

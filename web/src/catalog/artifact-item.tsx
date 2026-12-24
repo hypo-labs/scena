@@ -19,7 +19,7 @@ export function formatTime(iso: string) {
 }
 
 export const ArtifactItem = memo(function ArtifactItem({ item, view, time }: {
-  item: ReviewSummary, view: 'gallery' | 'list' | 'reviews' | 'nested', time: string,
+  item: ReviewSummary, view: 'gallery' | 'list' | 'reviews', time: string,
 }) {
   const { review, revision, title, open_threads: open, total_threads: total } = item
   const id = encodeURIComponent(review)
@@ -28,7 +28,7 @@ export const ArtifactItem = memo(function ArtifactItem({ item, view, time }: {
   const reviews = view === 'reviews'
   return <li className="catalog-work">
     <div className="catalog-open">
-      {view !== 'nested' && <ArtifactThumbnail key={revision} review={review} revision={revision} />}
+      <ArtifactThumbnail key={revision} review={review} revision={revision} />
       <a className="catalog-title" href={reviews ? discussion : artifact}>{title}</a>
       {reviews && item.latest_message && <span className="catalog-summary">{item.latest_message}</span>}
     </div>
