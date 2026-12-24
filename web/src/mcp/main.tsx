@@ -101,7 +101,7 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
   }
 
   function catalog(kind: Collection, offset?: number) {
-    if (creating && page.kind === kind) {
+    if (creating && page.kind === kind && !(kind === 'canvases' && unconfirmed)) {
       setShowCreate(false)
       setError('')
       return
@@ -129,7 +129,9 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
         const data = await call('create_canvas', { title, organization_id })
         if (!str(data.canvas_id) || !Number.isSafeInteger(data.version)) throw new Error()
         setShowCreate(false)
-        push({ kind: 'canvas', data })
+        // Returning to a catalog after creation requires a fresh first page.
+        if (page.kind === 'canvases') setPage({ kind: 'canvas', data })
+        else push({ kind: 'canvas', data })
       } catch {
         setUnconfirmed(true)
       }

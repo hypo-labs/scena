@@ -59,7 +59,7 @@ export function BlankCanvas({ pt, busy, unconfirmed, createCanvas }: BlankProps)
       <select className="min-w-0" value={organization} disabled={busy || !organizations.size}
         onChange={event => setOrganization(event.target.value)}>
         <option value="">{pt ? 'Selecione uma organização' : 'Choose an organization'}</option>
-        {[...organizations].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        {[...organizations].map(([id, label]) => <option key={id} value={id}>{label} · {id}</option>)}
       </select>
     </label>
     {loading ? <small role="status">{pt ? 'Carregando…' : 'Loading…'}</small>
