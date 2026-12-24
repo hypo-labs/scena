@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { isRecord } from '../preview/preview-protocol'
 import { ConversationMessage, DeleteMessageButton, DeleteThreadButton, drawerClass, drawerScroll, InboxItems } from '../threads/thread-panel'
 import type { Filter } from '../threads/thread-panel'
-import { Icon, IconButton, PanelSearch, ReviewButton } from '../ui/review-controls'
+import { Button, Icon, IconButton, PanelSearch } from '../ui/controls'
 import { validBoardId } from './model'
 import type { Board, CanvasObject } from './model'
 import { receiptsForThread, RequestProgress, UnlinkedRequests } from './send-to-agent'
@@ -61,8 +61,8 @@ export function ArtifactPicker({ board, authenticated, contained, onAttach, onCl
     </header>
     <div className="px-[var(--drawer-gutter)]">
       <div className="mb-2 flex gap-3 border-b border-border">
-        <ReviewButton className="inbox-filter" aria-pressed={!canvases} onClick={() => switchList(false)}>Artifacts</ReviewButton>
-        <ReviewButton className="inbox-filter" aria-pressed={canvases} onClick={() => switchList(true)}>Canvases</ReviewButton>
+        <Button className="inbox-filter" aria-pressed={!canvases} onClick={() => switchList(false)}>Artifacts</Button>
+        <Button className="inbox-filter" aria-pressed={canvases} onClick={() => switchList(true)}>Canvases</Button>
       </div>
       {authenticated && !canvases && <p className="mb-2 text-xs text-muted">
         Adding a new artifact lets current and future canvas members open it. Canvas Commenters and Editors can also comment on it.
@@ -72,23 +72,23 @@ export function ArtifactPicker({ board, authenticated, contained, onAttach, onCl
     <div className={drawerScroll + ' text-muted'}>
       {error ? <>
         <p role="alert">Could not load {label}.</p>
-        <ReviewButton onClick={() => {
+        <Button onClick={() => {
           search.current?.focus()
           setError(false)
           setAttempt(value => value + 1)
-        }}>Try again</ReviewButton>
+        }}>Try again</Button>
       </> :
         !choices ? <p role="status">Loading {label}…</p> :
           !choices.length ? <p>{canvases ? 'No other canvases available.' : 'Open or publish an HTML artifact in Scena first.'}</p> :
             !matches?.length ? <p>No matching {label}.</p> :
               <ul className="m-0 list-none p-0">{matches.map(choice => <li key={choice.kind === 'canvas' ? choice.board : choice.review}>
-                <ReviewButton className="flex w-full items-center gap-2 text-left text-sm"
+                <Button className="flex w-full items-center gap-2 text-left text-sm"
                   disabled={choice.kind === 'artifact' && choice.requiresManagement && !contained.has(choice.review)} onClick={() => onAttach(choice)}>
                   <Icon name={choice.kind === 'canvas' ? 'gallery' : 'file'} />
                   <span><span className="line-clamp-2">{choice.title}</span>
                     {choice.kind === 'artifact' && choice.requiresManagement && !contained.has(choice.review) &&
                       <span className="block text-xs text-muted">Manage access required</span>}</span>
-                </ReviewButton>
+                </Button>
               </li>)}</ul>}
     </div>
   </section>
@@ -232,7 +232,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
         <h2 ref={heading} tabIndex={-1} className={thread ? 'canvas-thread-heading m-0' : 'inbox-heading m-0'}>{title}</h2>
         {thread?.resolved && <span role="status" className="block text-xs text-muted">Resolved</span>}
       </div>
-      {thread && canComment && <ReviewButton onClick={onResolve}>{thread.resolved ? 'Reopen' : 'Resolve'}</ReviewButton>}
+      {thread && canComment && <Button onClick={onResolve}>{thread.resolved ? 'Reopen' : 'Resolve'}</Button>}
       {thread && onSend && <IconButton ref={sendButton} icon="send" label="Send conversation to agent"
         title="Send conversation to agent" onClick={event => onSend(thread, event.currentTarget)} />}
       <IconButton icon="close" label="Close thread" onClick={onClose} />
@@ -262,8 +262,8 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
           'Only this message will be removed. Replies and sent requests stay.'}</p>
       </div>
       <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
-        <ReviewButton onClick={cancel}>Cancel</ReviewButton>
-        <ReviewButton primary onClick={() => { cancel(); onDelete(deleting.index) }}>{deleteLabel}</ReviewButton>
+        <Button onClick={cancel}>Cancel</Button>
+        <Button variant="primary" onClick={() => { cancel(); onDelete(deleting.index) }}>{deleteLabel}</Button>
       </div>
     </> : agentRequest ?? composer}
   </dialog>

@@ -1,6 +1,6 @@
-import { ChevronDown, ChevronRight, ListFilter, Mail, MailCheck, Search, ShieldCheck, UserRound, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, ListFilter, Mail, MailCheck, Search, ShieldCheck, UserRound } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { ReviewButton } from '../ui/review-controls'
+import { Button, IconButton } from '../ui/controls'
 import type { AdmissionInvitation, AdmissionMember, Person, Provider } from './hosted-api'
 import type { AdministrationData } from './organizations'
 import { plural } from './administration-controls'
@@ -128,7 +128,7 @@ export function Directory({ tab, data, pending, userId, open }: {
           <Search size={20} aria-hidden />
           <input ref={search} aria-label={'Search ' + tab} placeholder={people ? 'Search by name or email' : 'Search by email'}
             value={query} autoComplete="off" autoCapitalize="off" spellCheck={false} onChange={event => setQuery(event.target.value)} />
-          {query && <ReviewButton aria-label="Clear search" onClick={clear}><X size={17} aria-hidden /></ReviewButton>}
+          {query && <IconButton icon="close" label="Clear search" onClick={clear} />}
         </div>
         <div className="admin-choice" data-selected={!!filter}>
           <ChevronDown size={17} aria-hidden /><ListFilter size={19} aria-hidden />
@@ -146,7 +146,7 @@ export function Directory({ tab, data, pending, userId, open }: {
       {query || filter ? <>
         <Search size={27} aria-hidden /><h3>No matches</h3>
         <p>Try another name or email, or clear the filter.</p>
-        <ReviewButton onClick={() => { clear(); setFilter('') }}>Clear search and filter</ReviewButton>
+        <Button size="form" onClick={() => { clear(); setFilter('') }}>Clear search and filter</Button>
       </> : <p>{people ? 'No accounts yet.' : 'No invitations yet.'}</p>}
     </div>}
     <p role="status" className="admin-summary">{(query || filter) && plural(rows.length, 'result') + (filter ? ' · ' + filter : '')}</p>

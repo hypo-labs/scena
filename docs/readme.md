@@ -5,7 +5,8 @@ Use the [public documentation](https://scena.hypolabs.co/docs/) for installing S
 ## Contributor references
 
 - [Architecture overview](architecture/readme.md) and [architecture decision records](architecture/adr/readme.md).
-- [Product principles](../PRODUCT.md), [design system](../DESIGN.md), and [brandbook](brand/readme.md).
+- [Product principles](../PRODUCT.md) and [brand artwork](brand/readme.md).
+- [Scena Margin](../DESIGN.md) covers [color roles](../DESIGN.md#colors), [adaptive layout](../DESIGN.md#layout) and [control behavior](../DESIGN.md#components).
 - [Development and QA](misc/howto-develop-and-test.md).
 - [Release and distribution](misc/howto-release.md).
 - [Site maintenance](misc/howto-site.md).

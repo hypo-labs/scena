@@ -2,7 +2,7 @@ import { Opening } from '../ui/opening'
 import { useEffect, useRef, useState } from 'react'
 import { Building2, KeyRound, Mail, Server, UserPlus, UsersRound } from 'lucide-react'
 import { CatalogHeader } from '../ui/review-theme'
-import { ReviewButton } from '../ui/review-controls'
+import { Button } from '../ui/controls'
 import { hostedWrite, HostedError, invitationUrl, loadAdministration, loadOrganizations } from './hosted-api'
 import type { AdmissionPolicy } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
@@ -202,16 +202,16 @@ export function Administration({ account }: { account: HostedAccount }) {
       <div className="catalog-hero">
         <h1 ref={heading} tabIndex={-1}>Administration</h1>
         {data && tab !== 'policy' && !organizationId && <div className="catalog-hero-actions">
-          <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" primary disabled={busy} onClick={() => { setError(''); setPanel({ kind: 'invite' }) }}>
+          <Button size="form" className="catalog-btn" variant="primary" disabled={busy} onClick={() => { setError(''); setPanel({ kind: 'invite' }) }}>
             <UserPlus size={18} strokeWidth={1.65} aria-hidden /><span>Invite<span className="admin-long"> someone</span></span>
-          </ReviewButton>
+          </Button>
         </div>}
       </div>
       {overview && <div className="catalog-nav">
         <nav className="catalog-tabs" aria-label="Administration">
           {(Object.keys(tabs) as Tab[]).filter(key => data || key === 'organizations').map(key => {
             const Icon = icons[key]
-            return <ReviewButton key={key} className="catalog-tab min-h-12" aria-pressed={key === tab}
+            return <Button key={key} className="catalog-tab min-h-12" aria-pressed={key === tab}
               aria-label={key === 'policy' ? tabs[key] : undefined}
               onClick={() => {
                 if (key !== tab || organizationId) dirty ? setPanel({ kind: 'discard', destination: key }) : navigate(key)
@@ -221,7 +221,7 @@ export function Administration({ account }: { account: HostedAccount }) {
               {key === 'people' && <small>{data?.people.length}</small>}
               {key === 'organizations' && <small>{overview.organizations.length}</small>}
               {key === 'invitations' && !!pending && <small aria-label={pending + ' pending'}>{pending}</small>}
-            </ReviewButton>
+            </Button>
           })}
         </nav>
       </div>}

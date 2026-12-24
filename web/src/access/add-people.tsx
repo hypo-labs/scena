@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
-import { PanelSearch, ReviewButton } from '../ui/review-controls'
+import { PanelSearch, Button } from '../ui/controls'
 import { duplicateIdentities, Person } from './access-person'
 import { RoleSelect, roleDescriptions, canvasRoleDescriptions } from './access-controls'
 import { searchPeople } from './hosted-api'
@@ -68,7 +68,7 @@ export function AddPeople({ resourceAccess, canvas, phone, known, unavailable, s
       {!loading && !failed && !matches.length && !externalEmail && <p className="access-no-people" role="status">
         {term ? 'No people match your search.' : 'No more people are available in the directory.'}
       </p>}
-      {externalEmail && <ReviewButton className="mt-2 text-left" onClick={() => onInvite(term)}>Invite {term}</ReviewButton>}
+      {externalEmail && <Button className="mt-2 text-left" onClick={() => onInvite(term)}>Invite {term}</Button>}
     </fieldset>
     <div className="access-batch-role">
       <label htmlFor="access-batch-role">{canvas ? 'Canvas' : 'Review'} role</label>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Server, Laptop, MessagesSquare, Layers } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { isRecord } from '../preview/preview-protocol'
-import { buttonClass, fieldClass, IconButton, ReviewButton, ReviewSelect } from '../ui/review-controls'
+import { buttonClass, IconButton, Button, Select, TextField } from '../ui/controls'
 import { transferRequest } from './use-review'
 
 type Destination = {
@@ -168,19 +168,19 @@ export function TransferPanel({ onClose, onChanged, phone }: { onClose: () => vo
         <form className="mt-4 flex flex-col gap-2" onSubmit={event => { event.preventDefault(); void inspectDestination() }}>
           <label className="grid gap-1 text-sm font-semibold">
             Hosted instance
-            <input className={fieldClass}
+            <TextField
               placeholder="https://scena.example.com" type="url" required value={origin} disabled={busy}
               onChange={event => { setOrigin(event.target.value); setTarget(undefined); setConsent(false) }} />
           </label>
-          <ReviewButton type="submit" disabled={busy || !origin.trim()}>Connect to instance</ReviewButton>
+          <Button type="submit" disabled={busy || !origin.trim()}>Connect to instance</Button>
         </form>
         {target && !target.trusted && <label className="mt-3 grid gap-1 text-sm font-semibold">
           Organization
-          <ReviewSelect value={organization}
+          <Select value={organization}
             disabled={busy} onChange={event => setOrganization(event.target.value)}>
             <option value="">Select organization</option>
             {target.organizations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-          </ReviewSelect>
+          </Select>
           <span className="font-normal text-muted">Signed in as {target.name}. Only you have access until you share it.</span>
         </label>}
         {target?.trusted && <label className="mt-3 flex items-start gap-2 text-sm text-ink">
@@ -213,18 +213,18 @@ export function TransferPanel({ onClose, onChanged, phone }: { onClose: () => vo
       <div className="mt-2 flex flex-wrap gap-2">
         {hosted ? <>
           <a href={state.url} target="_blank" rel="noreferrer" className={buttonClass + ' inline-flex items-center justify-center px-3'}>Open hosted review</a>
-          <ReviewButton primary disabled={busy || !state.dirty || !state.source_available}
-            onClick={() => void run(async () => { await update({ action: 'publish' }); setPublished(true) })}>{busy ? 'Publishing…' : 'Publish revision'}</ReviewButton>
-          <ReviewButton disabled={busy} onClick={() => void run(async () => { await update({ action: 'status' }) })}>Refresh draft status</ReviewButton>
+          <Button variant="primary" disabled={busy || !state.dirty || !state.source_available}
+            onClick={() => void run(async () => { await update({ action: 'publish' }); setPublished(true) })}>{busy ? 'Publishing…' : 'Publish revision'}</Button>
+          <Button disabled={busy} onClick={() => void run(async () => { await update({ action: 'status' }) })}>Refresh draft status</Button>
         </> : pending ? busy ?
-          <ReviewButton onClick={() => { interrupted.current = true }}>Interrupt upload</ReviewButton> : <>
-            <ReviewButton onClick={() => void run(async () => { await update({ action: 'cancel' }) })}>Cancel</ReviewButton>
-            <ReviewButton primary className="flex-1" onClick={() => void transfer(false)}>Retry transfer</ReviewButton>
-          </> : <ReviewButton primary className="flex-1" disabled={busy || !target || (target.trusted ? !consent : !organization)}
-            onClick={() => void transfer(true)}>Transfer{destinationName ? ' to ' + destinationName : ' review'} →</ReviewButton>}
+          <Button onClick={() => { interrupted.current = true }}>Interrupt upload</Button> : <>
+            <Button onClick={() => void run(async () => { await update({ action: 'cancel' }) })}>Cancel</Button>
+            <Button variant="primary" className="flex-1" onClick={() => void transfer(false)}>Retry transfer</Button>
+          </> : <Button variant="primary" className="flex-1" disabled={busy || !target || (target.trusted ? !consent : !organization)}
+            onClick={() => void transfer(true)}>Transfer{destinationName ? ' to ' + destinationName : ' review'} →</Button>}
       </div>
     </>}
-    {!data && error && <><p role="alert" className="text-sm">{error}</p><ReviewButton disabled={busy}
-      onClick={() => void run(async () => { await update({ action: 'status' }) })}>Retry</ReviewButton></>}
+    {!data && error && <><p role="alert" className="text-sm">{error}</p><Button disabled={busy}
+      onClick={() => void run(async () => { await update({ action: 'status' }) })}>Retry</Button></>}
   </aside>
 }

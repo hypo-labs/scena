@@ -5,7 +5,7 @@ import type { Target, TargetGeometry } from '../preview/preview-protocol'
 import { guest } from '../review/guest-access'
 import { actorRoles } from '../review/use-review'
 import type { Actor, Thread } from '../review/use-review'
-import { Icon, IconButton, PanelFilters, PanelSearch, ReviewButton } from '../ui/review-controls'
+import { Icon, IconButton, PanelFilters, PanelSearch, Button } from '../ui/controls'
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
@@ -188,7 +188,7 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
     {matches.length ? <ul className="m-0 list-none p-0">
       {matches.map(row =>
         <li key={row.id} className="border-0 border-solid border-border [&+li]:border-t">
-          <ReviewButton data-thread-row={row.id} onClick={event => onOpen(row.item, event.currentTarget)}
+          <Button data-thread-row={row.id} onClick={event => onOpen(row.item, event.currentTarget)}
             className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-2 px-1 py-3 text-left text-ink">
             <span className="min-w-0">
               {row.source && <span className="block truncate text-xs text-muted">{row.source}</span>}
@@ -196,7 +196,7 @@ export function InboxItems<T>({ filter, query, rows, scrollRef, onFilter, onQuer
               {row.detail}
             </span>
             <span className="text-muted"><Icon name="right" /></span>
-          </ReviewButton>
+          </Button>
         </li>)}
     </ul> : <p className="my-2 text-muted">{search ? 'No matching conversations.' : `No ${filter} threads.`}</p>}
     {children}
@@ -224,9 +224,9 @@ export function DeleteThreadButton({ pending, onDelete }: {
   pending?: boolean, onDelete: (opener: HTMLButtonElement) => void,
 }) {
   return <div className="flex justify-end border-0 border-t border-solid border-border py-1">
-    <ReviewButton data-delete-target="thread" disabled={pending} className="text-danger" onClick={event => onDelete(event.currentTarget)}>
+    <Button data-delete-target="thread" disabled={pending} className="text-danger" onClick={event => onDelete(event.currentTarget)}>
       Delete thread
-    </ReviewButton>
+    </Button>
   </div>
 }
 
@@ -238,8 +238,8 @@ export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extr
         : `This permanently deletes ${count} ${count === 1 ? 'message' : 'messages'}.`}</p>
     </div>
     <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
-      <ReviewButton onClick={onCancel} disabled={pending}>Cancel</ReviewButton>
-      <ReviewButton primary onClick={onConfirm} disabled={pending}>{pending ? 'Deleting…' : count === undefined ? 'Delete message' : 'Delete thread'}</ReviewButton>
+      <Button onClick={onCancel} disabled={pending}>Cancel</Button>
+      <Button variant="primary" onClick={onConfirm} disabled={pending}>{pending ? 'Deleting…' : count === undefined ? 'Delete message' : 'Delete thread'}</Button>
     </div>
   </>
 }
@@ -258,9 +258,9 @@ function Conversation({ thread, replies, canWrite, canReplace, attachment, showR
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
       {attachment?.status === 'ambiguous' && attachment.box &&
         <p role="status" className="my-1 text-xs text-muted">Approximate location</p>}
-      {showReplace && <ReviewButton className="mb-2 text-muted" disabled={!canReplace || pending} onClick={onReplace}>
+      {showReplace && <Button className="mb-2 text-muted" disabled={!canReplace || pending} onClick={onReplace}>
         Replace attachment
-      </ReviewButton>}
+      </Button>}
       {resolution}
       <article aria-label="Conversation" className="mt-0 mb-2 grid gap-3 phone:gap-5">
         <ConversationMessage body={thread.body} date={thread.created_at} actor={thread.actor} deleted={thread.deleted}
@@ -366,8 +366,8 @@ function ReplacementDraft({ thread, pick, pending, canPick, onPick, onConfirm }:
       {pick?.target.truncated && <p className="my-1 text-xs">Target evidence truncated</p>}
     </div>
     <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
-      <ReviewButton disabled={!canPick} onClick={onPick}>{pick ? 'Pick another target' : 'Pick a target'}</ReviewButton>
-      <ReviewButton primary disabled={!pick || pending} onClick={onConfirm}>Confirm replacement</ReviewButton>
+      <Button disabled={!canPick} onClick={onPick}>{pick ? 'Pick another target' : 'Pick a target'}</Button>
+      <Button variant="primary" disabled={!pick || pending} onClick={onConfirm}>Confirm replacement</Button>
     </div>
   </>
 }

@@ -2,7 +2,7 @@ import { Check, ChevronDown, ChevronUp, Ellipsis, Plus, Search, X } from 'lucide
 import { Popover } from '@base-ui/react/popover'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import { commandIds, commands, families, shortcutLabel, zoomCommands } from './tools'
 import { beginToolDrag, draggableTool } from './tool-drag'
 import { formatZoom } from './geometry'

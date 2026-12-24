@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { IconButton, ReviewButton } from '../ui/review-controls'
+import { IconButton, Button } from '../ui/controls'
 import type { Snapshot } from './use-review'
 
 // The storage key identifies the reader on this shell origin. The value contains
@@ -112,12 +112,12 @@ export function ConnectionsDialog({ connections, container, trigger }: {
             Remember for this version in this browser
           </label>}
           <div className="mt-4 flex flex-wrap justify-end gap-2 text-sm">
-            <Dialog.Close render={<ReviewButton className="min-h-11 px-3" />}>{online ? 'Cancel' : 'Keep off'}</Dialog.Close>
-            <ReviewButton primary className="min-h-11 px-3" onClick={() => {
+            <Dialog.Close render={<Button size="form" />}>{online ? 'Cancel' : 'Keep off'}</Dialog.Close>
+            <Button size="form" variant="primary" onClick={() => {
               if (online) turnOff()
               else allow(remember)
               setRemember(false)
-            }}>{online ? 'Turn off' : 'Allow'}</ReviewButton>
+            }}>{online ? 'Turn off' : 'Allow'}</Button>
           </div>
         </Dialog.Popup>
       </Dialog.Viewport>

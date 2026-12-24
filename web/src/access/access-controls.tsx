@@ -1,8 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
 import { Building2, LockKeyhole } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
-import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass, Icon, ReviewSelect } from '../ui/review-controls'
+import { menuItem, MenuPopup } from '../ui/menu'
+import { buttonClass, Icon, Select } from '../ui/controls'
 import { roleLabels, validRole } from './hosted-api'
 import type { AccessOverview, OrganizationRole, Role } from './hosted-api'
 
@@ -22,10 +22,10 @@ const roles: Role[] = ['viewer', 'commenter', 'editor']
 
 export function RoleSelect({ id, label, role, onRole, disabled }:
   { id: string, label: string, role: Role, onRole: (role: Role) => void, disabled?: boolean }) {
-  return <ReviewSelect id={id} aria-label={label} value={role} disabled={disabled}
+  return <Select id={id} aria-label={label} value={role} disabled={disabled}
     onChange={event => { if (validRole(event.target.value)) onRole(event.target.value) }}>
     {roles.map(value => <option key={value} value={value}>{roleLabels[value]}</option>)}
-  </ReviewSelect>
+  </Select>
 }
 
 export type MenuControls = {
@@ -48,14 +48,14 @@ function AccessMenu({ controls, label, trigger, children }: {
     </Menu.Trigger>
     <Menu.Portal container={controls.dialog}>
       <Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
-        <Menu.Popup className={menuPopup}>{children}</Menu.Popup>
+        <MenuPopup>{children}</MenuPopup>
       </Menu.Positioner>
     </Menu.Portal>
   </Menu.Root>
 }
 
 function Option({ value, children }: { value: string, children: ReactNode }) {
-  return <Menu.RadioItem value={value} closeOnClick className={menuItem + ' gap-2'}>
+  return <Menu.RadioItem value={value} closeOnClick className={menuItem}>
     {children}
     <Menu.RadioItemIndicator className="ml-auto"><Icon name="check" /></Menu.RadioItemIndicator>
   </Menu.RadioItem>

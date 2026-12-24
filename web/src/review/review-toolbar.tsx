@@ -4,8 +4,8 @@ import type { Role } from '../access/hosted-api'
 import type { HostedAccount } from '../access/hosted-app'
 import type { ReactNode, RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
-import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass, Icon, IconButton } from '../ui/review-controls'
+import { MenuItem, MenuPopup } from '../ui/menu'
+import { buttonClass, Icon, IconButton } from '../ui/controls'
 import { ThemeOptions } from '../ui/review-theme'
 import { guest } from './guest-access'
 import { hosted, localReview } from './use-review'
@@ -100,31 +100,31 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Positioner data-ui side="top" align="end" sideOffset={6} className="z-20">
-              <Menu.Popup className={menuPopup}>
+              <MenuPopup>
                 {account ? <div className="access-menu-account">
                   <strong>{account.session.user.name || account.session.user.email}</strong>
                   {role && <span>{roleLabels[role]}</span>}
                 </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : 'Read-only access'}</div>}
-                {transfer && <Menu.Item className={menuItem} onClick={transfer.open}>{transfer.readOnly ? 'Transfer status' : 'Transfer review'}</Menu.Item>}
+                {transfer && <MenuItem onClick={transfer.open}>{transfer.readOnly ? 'Transfer status' : 'Transfer review'}</MenuItem>}
                 <ThemeOptions />
-                {onTour && <Menu.Item className={menuItem} onClick={onTour}>Replay review tour</Menu.Item>}
+                {onTour && <MenuItem onClick={onTour}>Replay review tour</MenuItem>}
                 <Menu.Separator className="my-1 h-px bg-border" />
-                {!account && !guest && (canWrite || localReview || hosted) && !embedded?.readonly && <Menu.Item className={menuItem} onClick={onIdentity}>Display name</Menu.Item>}
-                {hosted && <Menu.Item className={menuItem} onClick={() => {
+                {!account && !guest && (canWrite || localReview || hosted) && !embedded?.readonly && <MenuItem onClick={onIdentity}>Display name</MenuItem>}
+                {hosted && <MenuItem onClick={() => {
                   location.href = (embedded ? '/api/reviews/' + encodeURIComponent(embedded.review) : '/api' + location.pathname) + '/export'
-                }}>Download HTML</Menu.Item>}
-                <Menu.Item className={menuItem} onClick={bridge.reload}>
+                }}>Download HTML</MenuItem>}
+                <MenuItem onClick={bridge.reload}>
                   {bridge.closed ? 'Open preview' : 'Reload preview'}
-                </Menu.Item>
-                {!bridge.closed && <Menu.Item className={menuItem} onClick={bridge.close}>
+                </MenuItem>
+                {!bridge.closed && <MenuItem onClick={bridge.close}>
                   Close preview
-                </Menu.Item>}
+                </MenuItem>}
                 {revision && <div className="px-2.5 py-1 text-xs text-muted" title={revision}>
                   Revision <span aria-hidden="true">{revision.slice(0, 8)}</span><span className="sr-only">{revision}</span>
                 </div>}
                 {account && <Menu.Separator className="mx-1 border-0 border-t border-solid border-border" />}
-                {account && <Menu.Item className={menuItem} onClick={account.onSignOut}>Sign out</Menu.Item>}
-              </Menu.Popup>
+                {account && <MenuItem onClick={account.onSignOut}>Sign out</MenuItem>}
+              </MenuPopup>
             </Menu.Positioner>
           </Menu.Portal>
         </Menu.Root>

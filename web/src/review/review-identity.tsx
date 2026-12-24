@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
-import { IconButton, ReviewButton } from '../ui/review-controls'
+import { IconButton, Button, TextField } from '../ui/controls'
 
 const nameKey = 'scena/display-name'
 
@@ -88,15 +88,15 @@ function DisplayNameForm({ input, name, onSave }:
   return <form onSubmit={event => { event.preventDefault(); onSave(draft) }}>
     <label className="grid gap-2 text-sm font-semibold">
       <span>Display name <span className="font-normal text-muted">(optional)</span></span>
-      <input ref={input} className="review-field min-h-11 w-full rounded-control px-2.5 text-sm font-normal phone:text-base touch:text-base"
+      <TextField ref={input}
         autoComplete="nickname" placeholder="Your name" value={draft} onChange={event =>
           setDraft(Array.from(event.target.value.replace(/\p{Cc}/gu, '')).slice(0, 80).join(''))} />
     </label>
     <div className="mt-4 flex flex-wrap justify-end gap-2 text-sm">
       {name
-        ? <Dialog.Close render={<ReviewButton type="button" />}>Cancel</Dialog.Close>
-        : <ReviewButton type="button" onClick={() => onSave('')}>Skip</ReviewButton>}
-      <ReviewButton type="submit" primary disabled={!draft.trim() && !name}>Save name</ReviewButton>
+        ? <Dialog.Close render={<Button size="form" type="button" />}>Cancel</Dialog.Close>
+        : <Button size="form" type="button" onClick={() => onSave('')}>Skip</Button>}
+      <Button size="form" type="submit" variant="primary" disabled={!draft.trim() && !name}>Save name</Button>
     </div>
   </form>
 }

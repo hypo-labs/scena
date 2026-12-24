@@ -1,8 +1,8 @@
 import { Menu } from '@base-ui/react/menu'
-import { menuItem, menuPopup } from '../ui/menu'
+import { MenuItem, MenuPopup } from '../ui/menu'
 import { ScanEye } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { Icon } from '../ui/review-controls'
+import { Button, buttonClass, Icon } from '../ui/controls'
 import { fitCamera, visibleBounds } from './geometry'
 import { personColor, personName } from './marks'
 import type { Camera, CanvasObject, Presence } from './model'
@@ -50,7 +50,7 @@ export function Participants({ people, width, follow, toggle }: {
       const name = personName(person)
       const activity = activityOf(person)
       const action = (following ? 'Stop following ' : 'Follow ') + name
-      return <button type="button" key={person.session} className="review-button canvas-person" data-agent={person.agent || undefined}
+      return <Button key={person.session} className="canvas-person" data-agent={person.agent || undefined}
         aria-pressed={following} disabled={!person.camera && !person.agent}
         style={{ '--collaborator': personColor(person) } as CSSProperties}
         aria-label={action} title={action + ' · ' + activity} onClick={() => toggle(person.session)}>
@@ -62,21 +62,21 @@ export function Participants({ people, width, follow, toggle }: {
         </> : <span className="canvas-person-initials">
           {name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()}
         </span>}
-      </button>
+      </Button>
     })}
     {!!more.length && <Menu.Root>
-      <Menu.Trigger className="review-button canvas-more-people" aria-label={`Show ${more.length} more participants`}>+{more.length}</Menu.Trigger>
+      <Menu.Trigger className={buttonClass + ' canvas-more-people'} aria-label={`Show ${more.length} more participants`}>+{more.length}</Menu.Trigger>
       <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={6} className="z-20">
-        <Menu.Popup className={menuPopup + ' max-h-[min(60dvh,24rem)] overflow-auto'}>
-          {more.map(person => <Menu.Item key={person.session} className={menuItem + ' gap-2'}
+        <MenuPopup className="max-h-[min(60dvh,24rem)] overflow-auto">
+          {more.map(person => <MenuItem key={person.session}
             disabled={!person.camera && !person.agent} onClick={() => toggle(person.session)}
             aria-label={(follow === person.session ? 'Stop following ' : 'Follow ') + personName(person)}>
             {person.agent && <Icon name="agent" />}
             <span className="min-w-0"><strong>{personName(person)}</strong>
               <span className="block text-xs text-muted">{activityOf(person)}</span></span>
             {follow === person.session && <Icon name="check" />}
-          </Menu.Item>)}
-        </Menu.Popup>
+          </MenuItem>)}
+        </MenuPopup>
       </Menu.Positioner></Menu.Portal>
     </Menu.Root>}
   </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ChevronLeft, ChevronRight, Maximize, RotateCcw } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import { ReviewTheme } from '../ui/review-theme'
 import { writePdf, writePowerPoint } from './slide-export'
 import '../theme.css'

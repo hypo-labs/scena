@@ -1,11 +1,18 @@
-import { Button } from '@base-ui/react/button'
+import { Button as BaseButton } from '@base-ui/react/button'
 import {
-  Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, Globe, LayoutGrid,
+  type LucideIcon, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, Globe, LayoutGrid,
   Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, MousePointerSquareDashed, Quote, Search, Send, Share2, Sun, Trash2, Type, Undo2, X,
 } from 'lucide-react'
 import type { ComponentProps, KeyboardEventHandler, Ref } from 'react'
 
-export const buttonClass = 'review-button max-w-full touch-manipulation px-1.5 py-1 [overflow-wrap:anywhere]'
+// Use the class directly on native elements and Base UI triggers with their own interaction model.
+export const buttonClass = 'review-button max-w-full touch-manipulation [overflow-wrap:anywhere]'
+
+const variants = {
+  ghost: '',
+  primary: 'review-button-primary',
+  surface: 'review-button-surface',
+}
 
 const icons = {
   agent: Bot,
@@ -36,41 +43,45 @@ const icons = {
   trash: Trash2,
 }
 
-type IconName = keyof typeof icons
+type IconName = keyof typeof icons | LucideIcon
 
-export function Icon({ name }: { name: IconName }) {
-  const Glyph = icons[name]
+export function Icon({ name, className = '' }: { name: IconName, className?: string }) {
+  const Glyph = typeof name === 'string' ? icons[name] : name
   return <Glyph aria-hidden="true" size={16} strokeWidth={1.7}
-    className="pointer-events-none shrink-0 touch:size-[18px]" />
+    className={'pointer-events-none shrink-0 size-(--control-icon) ' + className} />
 }
 
-type ReviewButtonProps = Omit<Button.Props, 'className'> & {
+type ButtonProps = Omit<BaseButton.Props, 'className'> & {
   ref?: Ref<HTMLButtonElement>
-  primary?: boolean
+  variant?: keyof typeof variants
+  size?: 'compact' | 'form'
   className?: string
 }
 
-export function ReviewButton({ primary, className = '', ...props }: ReviewButtonProps) {
-  return <Button className={buttonClass + (primary ? ' review-button-primary' : '') + ' ' + className}
-    {...props} />
+export function Button({ variant = 'ghost', size = 'compact', className, ...props }: ButtonProps) {
+  const classes = [buttonClass, variants[variant], size === 'form' && 'review-button-form', className]
+  return <BaseButton {...props} className={classes.filter(Boolean).join(' ')} />
 }
 
 export function IconButton({ icon, label, tooltip, className = '', children, ...props }:
-  ReviewButtonProps & { icon: IconName, label: string, tooltip?: string }) {
-  return <ReviewButton aria-label={label} data-tip={tooltip} className={
-    'inline-flex items-center justify-center gap-1 px-0 ' + className
-  } {...props}>
+  Omit<ButtonProps, 'aria-label'> & { icon: IconName, label: string, tooltip?: string }) {
+  return <Button {...props} aria-label={label} data-tip={tooltip}
+    className={'inline-flex items-center justify-center gap-1 px-0 ' + className}>
     <Icon name={icon} />{children}
-  </ReviewButton>
+  </Button>
 }
 
 const fieldBase = 'review-field block w-full min-w-0 rounded-control text-sm font-normal phone:text-base touch:text-base'
 
-export const fieldClass = fieldBase + ' min-h-11 px-2.5'
+const fieldClass = fieldBase + ' min-h-11 px-2.5'
 
-export function ReviewSelect(props: Omit<ComponentProps<'select'>, 'className'>) {
+export function TextField({ className = '', ...props }: ComponentProps<'input'>) {
+  return <input {...props} className={fieldClass + ' ' + className} />
+}
+
+export function Select({ className = '', ...props }: ComponentProps<'select'>) {
   return <span className="relative block min-w-0">
-    <select className={fieldBase + ' min-h-11 appearance-none truncate ps-2.5 pe-9 enabled:cursor-pointer'} {...props} />
+    <select className={fieldBase + ' min-h-11 appearance-none truncate ps-2.5 pe-9 enabled:cursor-pointer ' + className} {...props} />
     <span className="pointer-events-none absolute flex end-2.5 top-1/2 -translate-y-1/2 text-muted"><Icon name="down" /></span>
   </span>
 }
@@ -94,9 +105,9 @@ export function PanelFilters<Value extends string>({ label, options, current, on
 }) {
   return <div role="group" aria-label={label}
     className={'flex items-center gap-3 border-0 border-b border-solid border-border ' + className}>
-    {options.map(option => <ReviewButton key={option.value} className="inbox-filter px-1"
+    {options.map(option => <Button key={option.value} className="inbox-filter px-1"
       aria-pressed={current === option.value} onClick={() => onChange(option.value)}>
       {option.label} <span className="ml-1 text-xs tabular-nums text-muted">{option.count}</span>
-    </ReviewButton>)}
+    </Button>)}
   </div>
 }

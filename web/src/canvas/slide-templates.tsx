@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { X } from 'lucide-react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import { requestId } from '../request-id'
 import type { Board, CanvasObject } from './model'
 import { validObject } from './model'

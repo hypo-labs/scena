@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-22T02:25:50Z",
+  "generatedAt": "2026-12-24T05:41:47Z",
   "title": "Design System: Scena Margin",
   "extensions": {
     "colorMeta": {
@@ -72,9 +72,33 @@
         "role": "neutral",
         "displayName": "On Action"
       },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover"
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Primary Hover"
+      },
+      "primary-pressed": {
+        "role": "primary",
+        "displayName": "Primary Pressed"
+      },
       "active": {
         "role": "neutral",
         "displayName": "Active"
+      },
+      "pressed": {
+        "role": "neutral",
+        "displayName": "Pressed"
+      },
+      "success": {
+        "role": "accent",
+        "displayName": "Success"
+      },
+      "danger": {
+        "role": "accent",
+        "displayName": "Danger"
       },
       "focus": {
         "role": "neutral",
@@ -116,9 +140,33 @@
         "role": "neutral",
         "displayName": "Dark On Action"
       },
+      "dark-hover": {
+        "role": "neutral",
+        "displayName": "Dark Hover"
+      },
+      "dark-primary-hover": {
+        "role": "primary",
+        "displayName": "Dark Primary Hover"
+      },
+      "dark-primary-pressed": {
+        "role": "primary",
+        "displayName": "Dark Primary Pressed"
+      },
       "dark-active": {
         "role": "neutral",
         "displayName": "Dark Active"
+      },
+      "dark-pressed": {
+        "role": "neutral",
+        "displayName": "Dark Pressed"
+      },
+      "dark-success": {
+        "role": "accent",
+        "displayName": "Dark Success"
+      },
+      "dark-danger": {
+        "role": "accent",
+        "displayName": "Dark Danger"
       },
       "dark-focus": {
         "role": "neutral",
@@ -149,13 +197,28 @@
       },
       {
         "name": "dark-lift",
-        "value": "0 4px 16px #100a0864",
-        "purpose": "Separates floating chrome in the dark theme."
+        "value": "0 4px 14px #100a0864",
+        "purpose": "Separates floating controls and panels in dark mode."
       },
       {
-        "name": "identity",
+        "name": "modal",
         "value": "0 18px 54px #21171150",
-        "purpose": "Separates the display name dialog from the dimmed preview."
+        "purpose": "Lifts a dialog above the dimmed preview."
+      },
+      {
+        "name": "dark-modal",
+        "value": "0 18px 54px #100a0899",
+        "purpose": "Lifts a dialog above the dimmed preview in dark mode."
+      },
+      {
+        "name": "switch",
+        "value": "0 1px 2px #38282033",
+        "purpose": "Separates the switch thumb from its track."
+      },
+      {
+        "name": "dark-switch",
+        "value": "0 1px 2px #100a0880",
+        "purpose": "Separates the switch thumb from its track in dark mode."
       }
     ],
     "motion": [
@@ -192,7 +255,7 @@
       {
         "name": "exit",
         "value": "140ms",
-        "purpose": "Collapses the toolbar and fades the dialog, menu and tooltip."
+        "purpose": "Fades the dialog, menu and tooltip on dismissal."
       }
     ],
     "breakpoints": [
@@ -207,6 +270,14 @@
       {
         "name": "touch-targets",
         "value": "(any-pointer: coarse)"
+      },
+      {
+        "name": "compact-home-header",
+        "value": "680px"
+      },
+      {
+        "name": "home-actions",
+        "value": "620px"
       }
     ]
   },
@@ -217,31 +288,39 @@
       "refersTo": "button",
       "description": "Toggles target picking in the artifact.",
       "html": "<button class=\"ds-button\" aria-pressed=\"false\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\"></path><path d=\"M5 3a2 2 0 0 0-2 2\"></path><path d=\"M19 3a2 2 0 0 1 2 2\"></path><path d=\"M5 21a2 2 0 0 1-2-2\"></path><path d=\"M9 3h1\"></path><path d=\"M9 21h2\"></path><path d=\"M14 3h1\"></path><path d=\"M3 9v1\"></path><path d=\"M21 9v2\"></path><path d=\"M3 14v1\"></path></svg>Select element</button>",
-      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:32px; min-height:32px; padding:4px 8px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#382820); background:transparent; font:400 .875rem/1.5 \"Instrument Sans\",system-ui,sans-serif; cursor:pointer; } .ds-button:enabled:hover { background:var(--margin-hover,#eeeae3); } .ds-button[aria-pressed=true], .ds-button[aria-expanded=true] { background:var(--margin-active,#e7e1d8); } .ds-button:enabled:active { background:var(--margin-pressed,#dad1c6); } .ds-button:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } @media (any-pointer:coarse) { .ds-button { min-width:44px; min-height:44px; } .ds-button svg { width:18px; height:18px; } }"
+      "css": ".ds-button { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:4px; max-width:100%; min-width:32px; min-height:32px; padding:4px 8px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,light-dark(#382820,#f5ebe2)); background:transparent; font:400 .875rem/1.25rem \"Instrument Sans\",system-ui,sans-serif; cursor:pointer; overflow-wrap:anywhere; } .ds-button:is([aria-pressed=true],[aria-expanded=true],[data-popup-open]) { border-color:transparent; background:var(--margin-active,light-dark(#e7e1d8,#443c36)); } @media (hover:hover) { .ds-button:not(:disabled,[data-disabled],[aria-disabled=true]):hover { background:var(--margin-hover,light-dark(#eeeae3,#3a3430)); } .ds-button:is([aria-pressed=true],[aria-expanded=true],[data-popup-open]):not(:disabled,[data-disabled],[aria-disabled=true]):hover { background:var(--margin-pressed,light-dark(#e4ddd4,#534840)); } } .ds-button:not(:disabled,[data-disabled],[aria-disabled=true]):active { background:var(--margin-pressed,light-dark(#e4ddd4,#534840)); } .ds-button:focus-visible { outline:2px solid var(--margin-focus,light-dark(#8d4a27,#f1b88a)); outline-offset:-2px; } .ds-button:is(:disabled,[data-disabled],[aria-disabled=true]) { cursor:not-allowed; color:var(--margin-disabled,light-dark(#705e52,#cdbfb2)); } .ds-button[aria-busy=true] { cursor:progress; } @media (any-pointer:coarse) { .ds-button { min-width:44px; min-height:44px; } .ds-button svg { width:18px; height:18px; } } @media (prefers-reduced-motion:no-preference) { .ds-button { transition:background-color 180ms,color 180ms,border-color 180ms; transition-timing-function:cubic-bezier(.4,0,.2,1); } .ds-button:not(:disabled,[data-disabled],[aria-disabled=true]):active { transition-duration:70ms; } }"
     },
     {
       "name": "Primary button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Posts a comment or reply.",
-      "html": "<button class=\"ds-button ds-primary\">Post reply</button>",
-      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:32px; min-height:32px; padding:4px 8px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#382820); background:transparent; font:400 .875rem/1.5 \"Instrument Sans\",system-ui,sans-serif; cursor:pointer; } .ds-button:enabled:hover { background:var(--margin-hover,#eeeae3); } .ds-button[aria-pressed=true], .ds-button[aria-expanded=true] { background:var(--margin-active,#e7e1d8); } .ds-button:enabled:active { background:var(--margin-pressed,#dad1c6); } .ds-button:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } @media (any-pointer:coarse) { .ds-button { min-width:44px; min-height:44px; } .ds-button svg { width:18px; height:18px; } } .ds-primary { padding-inline:16px; font-weight:650; color:var(--margin-on-action,#fffaf4); border-color:var(--margin-action,#593628); background:var(--margin-action,#593628); } .ds-primary:enabled:hover { background:var(--margin-primary-hover,#48291d); } .ds-primary:enabled:active { background:var(--margin-primary-pressed,#3d2116); } .ds-primary:focus-visible { outline-color:var(--margin-on-action,#fffaf4); } .ds-primary:disabled { cursor:not-allowed; color:var(--margin-on-disabled-action,#705e52); border-color:var(--margin-disabled-action,#e7e1d8); background:var(--margin-disabled-action,#e7e1d8); }"
+      "description": "Posts a reply. Disable the button while Scena waits for confirmation.",
+      "html": "<button class=\"ds-primary\" type=\"submit\">Post reply</button>",
+      "css": ".ds-primary { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:4px; max-width:100%; min-width:32px; min-height:32px; padding:4px 16px; border:1px solid var(--margin-action,light-dark(#593628,#f1b18d)); border-radius:9px; color:var(--margin-on-action,light-dark(#fffaf4,#321d13)); background:var(--margin-action,light-dark(#593628,#f1b18d)); font:600 .875rem/1.25rem \"Instrument Sans\",system-ui,sans-serif; cursor:pointer; overflow-wrap:anywhere; } .ds-primary:is([aria-pressed=true],[aria-expanded=true],[data-popup-open]) { border-color:transparent; background:var(--margin-primary-pressed,light-dark(#3d2116,#f9d4be)); } @media (hover:hover) { .ds-primary:not(:disabled,[data-disabled],[aria-disabled=true]):hover { background:var(--margin-primary-hover,light-dark(#48291d,#f6c5a8)); } .ds-primary:is([aria-pressed=true],[aria-expanded=true],[data-popup-open]):not(:disabled,[data-disabled],[aria-disabled=true]):hover { background:var(--margin-primary-pressed,light-dark(#3d2116,#f9d4be)); } } .ds-primary:not(:disabled,[data-disabled],[aria-disabled=true]):active { background:var(--margin-primary-pressed,light-dark(#3d2116,#f9d4be)); } .ds-primary:focus-visible { outline:2px solid currentColor; outline-offset:-2px; } .ds-primary:is(:disabled,[data-disabled],[aria-disabled=true]) { cursor:not-allowed; background:var(--margin-disabled-action,light-dark(#e7e1d8,#443c36));border-color:var(--margin-disabled-action,light-dark(#e7e1d8,#443c36));color:var(--margin-on-disabled-action,light-dark(#705e52,#cdbfb2)); } .ds-primary[aria-busy=true] { cursor:progress; } @media (any-pointer:coarse) { .ds-primary { min-width:44px; min-height:44px; } } @media (prefers-reduced-motion:no-preference) { .ds-primary { transition:background-color 180ms,color 180ms,border-color 180ms; transition-timing-function:cubic-bezier(.4,0,.2,1); } .ds-primary:not(:disabled,[data-disabled],[aria-disabled=true]):active { transition-duration:70ms; } } @media (max-width:850px), (pointer:coarse) and (max-height:500px) { .ds-primary { width:100%; } }"
+    },
+    {
+      "name": "Preview",
+      "kind": "button",
+      "refersTo": "button-surface",
+      "description": "Previews a drawing before download.",
+      "html": "<button class=\"ds-surface\" type=\"button\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"></rect><circle cx=\"9\" cy=\"9\" r=\"2\"></circle><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"></path></svg>Preview</button>",
+      "css": ".ds-surface { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:8px; max-width:100%; min-width:32px; min-height:2.75rem; padding:4px 16px; border:1px solid var(--margin-border,light-dark(#ded9d0,#50463f)); border-radius:9px; color:var(--margin-text,light-dark(#382820,#f5ebe2)); background:var(--margin-panel,light-dark(#f6f4ef,#2e2925)); font:600 .875rem/1.25rem \"Instrument Sans\",system-ui,sans-serif; cursor:pointer; overflow-wrap:anywhere; } .ds-surface:is([aria-pressed=true],[aria-expanded=true],[data-popup-open]) { border-color:transparent; background:var(--margin-active,light-dark(#e7e1d8,#443c36)); } @media (hover:hover) { .ds-surface:not(:disabled,[data-disabled],[aria-disabled=true]):hover { background:var(--margin-hover,light-dark(#eeeae3,#3a3430)); } .ds-surface:is([aria-pressed=true],[aria-expanded=true],[data-popup-open]):not(:disabled,[data-disabled],[aria-disabled=true]):hover { background:var(--margin-pressed,light-dark(#e4ddd4,#534840)); } } .ds-surface:not(:disabled,[data-disabled],[aria-disabled=true]):active { background:var(--margin-pressed,light-dark(#e4ddd4,#534840)); } .ds-surface:focus-visible { outline:2px solid var(--margin-focus,light-dark(#8d4a27,#f1b88a)); outline-offset:-2px; } .ds-surface:is(:disabled,[data-disabled],[aria-disabled=true]) { cursor:not-allowed; color:var(--margin-disabled,light-dark(#705e52,#cdbfb2)); } .ds-surface[aria-busy=true] { cursor:progress; } @media (any-pointer:coarse) { .ds-surface { min-width:44px; min-height:44px; } .ds-surface svg { width:18px; height:18px; } } @media (prefers-reduced-motion:no-preference) { .ds-surface { transition:background-color 180ms,color 180ms,border-color 180ms; transition-timing-function:cubic-bezier(.4,0,.2,1); } .ds-surface:not(:disabled,[data-disabled],[aria-disabled=true]):active { transition-duration:70ms; } }"
     },
     {
       "name": "Comment field",
       "kind": "input",
       "refersTo": "comment-field",
       "description": "Holds the draft comment or reply.",
-      "html": "<textarea class=\"ds-field\" aria-label=\"Reply\" placeholder=\"Add a reply…\" rows=\"2\"></textarea>",
-      "css": ".ds-field { width:100%; min-height:68px; max-height:130px; padding:8px 10px; border:1px solid var(--margin-field-border,#96887c); border-radius:9px; background:var(--margin-field,#fff); color:var(--margin-text,#382820); font:1rem/1.5 \"Instrument Sans\",system-ui,sans-serif; resize:vertical; } .ds-field::placeholder { color:var(--margin-muted,#705e52); opacity:1; } .ds-field:focus { border-color:var(--margin-focus,#8d4a27); } .ds-field:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } @media (max-width:850px), (pointer:coarse) and (max-height:500px) { .ds-field { min-height:98px; max-height:none; resize:none; } }"
+      "html": "<label class=\"ds-label\" for=\"ds-reply\">Reply</label><textarea class=\"ds-field\" id=\"ds-reply\" aria-describedby=\"ds-hint\" placeholder=\"Add a reply…\" rows=\"2\"></textarea><small class=\"ds-hint\" id=\"ds-hint\">Markdown supported.</small>",
+      "css": ".ds-label, .ds-hint { display:block; font:600 .875rem/1.25rem \"Instrument Sans\",system-ui,sans-serif; color:var(--margin-text,light-dark(#382820,#f5ebe2)); } .ds-hint { font-size:.75rem; line-height:1rem; font-weight:400; color:var(--margin-muted,light-dark(#705e52,#cdbfb2)); } .ds-field { display:block; box-sizing:border-box; width:100%; height:68px; margin:8px 0; min-height:68px; max-height:130px; padding:8px 10px; border:1px solid var(--margin-field-border,light-dark(#96887c,#948477)); border-radius:9px; background:var(--margin-field,light-dark(#ffffff,#231f1c)); color:var(--margin-text,light-dark(#382820,#f5ebe2)); font:1rem/1.5 \"Instrument Sans\",system-ui,sans-serif; resize:vertical; } .ds-field::placeholder { color:var(--margin-muted,light-dark(#705e52,#cdbfb2)); opacity:1; } .ds-field:focus { border-color:var(--margin-focus,light-dark(#8d4a27,#f1b88a)); } .ds-field:focus-visible { outline:2px solid var(--margin-focus,light-dark(#8d4a27,#f1b88a)); outline-offset:-2px; } @media (max-width:850px), (pointer:coarse) and (max-height:500px) { .ds-field { min-height:98px; max-height:none; resize:none; } }"
     },
     {
       "name": "Review toolbar",
       "kind": "nav",
       "refersTo": "review-toolbar",
       "description": "Expanded controls for a standalone review.",
-      "html": "<div class=\"ds-toolbar\" role=\"group\" aria-label=\"Review controls\"><button class=\"ds-button\" aria-pressed=\"false\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\"></path><path d=\"M5 3a2 2 0 0 0-2 2\"></path><path d=\"M19 3a2 2 0 0 1 2 2\"></path><path d=\"M5 21a2 2 0 0 1-2-2\"></path><path d=\"M9 3h1\"></path><path d=\"M9 21h2\"></path><path d=\"M14 3h1\"></path><path d=\"M3 9v1\"></path><path d=\"M21 9v2\"></path><path d=\"M3 14v1\"></path></svg>Select element</button><button class=\"ds-button\" aria-expanded=\"true\" aria-label=\"Threads, 2 open\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\"/><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\"/></svg>Threads <span>2</span></button><button class=\"ds-button ds-options\" aria-label=\"Preview options\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/></svg></button><button class=\"ds-button ds-collapse\" aria-label=\"Collapse review controls\" aria-expanded=\"true\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg></button></div>",
-      "css": ".ds-button { display:inline-flex; align-items:center; justify-content:center; gap:4px; min-width:32px; min-height:32px; padding:4px 8px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,#382820); background:transparent; font:400 .875rem/1.5 \"Instrument Sans\",system-ui,sans-serif; cursor:pointer; } .ds-button:enabled:hover { background:var(--margin-hover,#eeeae3); } .ds-button[aria-pressed=true], .ds-button[aria-expanded=true] { background:var(--margin-active,#e7e1d8); } .ds-button:enabled:active { background:var(--margin-pressed,#dad1c6); } .ds-button:focus-visible { outline:2px solid var(--margin-focus,#8d4a27); outline-offset:-2px; } @media (any-pointer:coarse) { .ds-button { min-width:44px; min-height:44px; } .ds-button svg { width:18px; height:18px; } } .ds-toolbar { display:inline-flex; align-items:center; gap:2px; padding:3px; border:1px solid var(--margin-border,#ded9d0); border-radius:13px; background:var(--margin-panel,#f6f4ef); color:var(--margin-text,#382820); box-shadow:var(--margin-shadow,0 4px 14px #21171126); } .ds-toolbar span { font-size:.75rem; color:var(--margin-muted,#705e52); } .ds-options, .ds-collapse { padding-inline:0; } .ds-collapse[aria-expanded=true] { background:transparent; border-inline-start-color:var(--margin-border,#ded9d0); } @media (max-width:850px), (pointer:coarse) and (max-height:500px) { .ds-toolbar { border-radius:10px; } }"
+      "html": "<div class=\"ds-toolbar\" role=\"group\" aria-label=\"Review controls\"><button class=\"ds-button\" aria-pressed=\"false\" aria-label=\"Select element\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z\"></path><path d=\"M5 3a2 2 0 0 0-2 2\"></path><path d=\"M19 3a2 2 0 0 1 2 2\"></path><path d=\"M5 21a2 2 0 0 1-2-2\"></path><path d=\"M9 3h1\"></path><path d=\"M9 21h2\"></path><path d=\"M14 3h1\"></path><path d=\"M3 9v1\"></path><path d=\"M21 9v2\"></path><path d=\"M3 14v1\"></path></svg><span class=\"ds-label\">Select element</span></button><button class=\"ds-button\" aria-expanded=\"true\" aria-label=\"Threads, 2 open\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\"/><path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\"/></svg><span class=\"ds-label\">Threads</span><span class=\"ds-count\">2</span></button><span class=\"ds-divider\" aria-hidden=\"true\"></span><button class=\"ds-button ds-options\" aria-label=\"Preview options\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/></svg></button><button class=\"ds-button ds-collapse\" aria-label=\"Collapse review controls\" aria-expanded=\"true\"><svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg></button></div>",
+      "css": ".ds-button { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:4px; max-width:100%; min-width:32px; min-height:32px; padding:4px 8px; border:1px solid transparent; border-radius:9px; color:var(--margin-text,light-dark(#382820,#f5ebe2)); background:transparent; font:400 .875rem/1.25rem \"Instrument Sans\",system-ui,sans-serif; cursor:pointer; overflow-wrap:anywhere; } .ds-button:is([aria-pressed=true],[aria-expanded=true],[data-popup-open]) { border-color:transparent; background:var(--margin-active,light-dark(#e7e1d8,#443c36)); } @media (hover:hover) { .ds-button:not(:disabled,[data-disabled],[aria-disabled=true]):hover { background:var(--margin-hover,light-dark(#eeeae3,#3a3430)); } .ds-button:is([aria-pressed=true],[aria-expanded=true],[data-popup-open]):not(:disabled,[data-disabled],[aria-disabled=true]):hover { background:var(--margin-pressed,light-dark(#e4ddd4,#534840)); } } .ds-button:not(:disabled,[data-disabled],[aria-disabled=true]):active { background:var(--margin-pressed,light-dark(#e4ddd4,#534840)); } .ds-button:focus-visible { outline:2px solid var(--margin-focus,light-dark(#8d4a27,#f1b88a)); outline-offset:-2px; } .ds-button:is(:disabled,[data-disabled],[aria-disabled=true]) { cursor:not-allowed; color:var(--margin-disabled,light-dark(#705e52,#cdbfb2)); } .ds-button[aria-busy=true] { cursor:progress; } @media (any-pointer:coarse) { .ds-button { min-width:44px; min-height:44px; } .ds-button svg { width:18px; height:18px; } } @media (prefers-reduced-motion:no-preference) { .ds-button { transition:background-color 180ms,color 180ms,border-color 180ms; transition-timing-function:cubic-bezier(.4,0,.2,1); } .ds-button:not(:disabled,[data-disabled],[aria-disabled=true]):active { transition-duration:70ms; } } .ds-toolbar { box-sizing:border-box; max-width:100%; display:inline-flex; align-items:center; flex-wrap:wrap; justify-content:center; gap:2px; padding:3px; border-radius:13px; background:var(--margin-panel,light-dark(#f6f4ef,#2e2925)); color:var(--margin-text,light-dark(#382820,#f5ebe2)); box-shadow:inset 0 0 0 1px var(--margin-border,light-dark(#ded9d0,#50463f)),var(--margin-shadow,0 4px 14px light-dark(#21171126,#100a0864)); } .ds-count { font-size:.75rem; line-height:1rem; font-variant-numeric:tabular-nums; color:var(--margin-muted,light-dark(#705e52,#cdbfb2)); } .ds-divider { height:22px; width:1px; margin:0 2px; background:var(--margin-border,light-dark(#ded9d0,#50463f)); } .ds-options, .ds-collapse { padding-inline:0; } .ds-toolbar .ds-collapse[aria-expanded=true] { background:transparent; border-inline-start-color:var(--margin-border,light-dark(#ded9d0,#50463f)); } .ds-toolbar .ds-collapse:enabled:hover { background:var(--margin-hover,light-dark(#eeeae3,#3a3430)); } @media (max-width:850px), (pointer:coarse) and (max-height:500px) { .ds-divider { display:none; } } @media (width < 360px) { .ds-label { display:none; } .ds-toolbar .ds-button:first-child { padding-inline:0; } }"
     },
     {
       "name": "Thread panel",
@@ -249,10 +328,10 @@
       "refersTo": "thread-panel",
       "description": "A conversation over the lower-right corner of the artifact.",
       "html": "<section class=\"ds-inbox\" aria-label=\"Thread #2: Cutover\"><h2>Cutover</h2><small>Open</small><article><strong>Sam</strong><p>Pause writes for 30 seconds while the final sync runs.</p></article></section>",
-      "css": ".ds-inbox { width:342px; max-width:100%; padding:8px 16px 12px; border:1px solid var(--margin-border,#ded9d0); border-radius:13px; background:var(--margin-panel,#f6f4ef); color:var(--margin-text,#382820); box-shadow:var(--margin-shadow,0 4px 14px #21171126); font:400 .8125rem/1.42 \"Instrument Sans\",system-ui,sans-serif; } .ds-inbox h2 { margin:0 0 8px; font:650 1.125rem/1.15 \"Instrument Sans\",system-ui,sans-serif; letter-spacing:-.025em; } .ds-inbox small { font-size:.75rem; color:var(--margin-muted,#705e52); } .ds-inbox article { margin-top:8px; font-size:.875rem; } .ds-inbox p { margin:2px 0 0; font-size:.9375rem; line-height:1.44; } @media (max-width:850px), (pointer:coarse) and (max-height:500px) { .ds-inbox { width:100%; padding-inline:20px; border-radius:14px 14px 0 0; } .ds-inbox h2 { font:550 clamp(1.15rem,5.6vw,1.55rem)/1.05 Fraunces,Georgia,serif; } }"
+      "css": ".ds-inbox { box-sizing:border-box; width:342px; max-width:100%; padding:8px 16px 12px; border:1px solid var(--margin-border,light-dark(#ded9d0,#50463f)); border-radius:13px; background:var(--margin-panel,light-dark(#f6f4ef,#2e2925)); color:var(--margin-text,light-dark(#382820,#f5ebe2)); box-shadow:var(--margin-shadow,0 4px 14px light-dark(#21171126,#100a0864)); font:400 .8125rem/1.44 \"Instrument Sans\",system-ui,sans-serif; } .ds-inbox h2 { margin:0 0 8px; font:650 1.125rem/1.15 \"Instrument Sans\",system-ui,sans-serif; letter-spacing:-.025em; } .ds-inbox small { font-size:.75rem; color:var(--margin-muted,light-dark(#705e52,#cdbfb2)); } .ds-inbox article { margin-top:8px; font-size:.875rem; } .ds-inbox p { margin:2px 0 0; font-size:.9375rem; line-height:1.44; } @media (max-width:850px), (pointer:coarse) and (max-height:500px) { .ds-inbox { width:100%; padding-inline:20px; border-radius:14px 14px 0 0; } .ds-inbox h2 { font:550 clamp(1.15rem,5.6vw,1.55rem)/1.12 Fraunces,Georgia,serif; } }"
     }
   ],
   "narrative": {
-    "overview": "When a reviewer opens the Inbox over a diagram, the diagram stays in place. Float the review controls over the artifact so it keeps its viewport, scroll position and theme."
+    "overview": "When a reviewer opens the Inbox over a diagram, the diagram stays in place. Float the review controls over the artifact so it keeps its viewport, scroll position and theme.\n\nScena Margin defines how the interface looks and behaves across platforms. The measurements and tokens here describe the web app. For native desktop and mobile clients, use the platform's controls, text scaling and keyboard shortcuts. Keep the same action names and outcomes."
   }
 }

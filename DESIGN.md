@@ -1,6 +1,6 @@
 ---
 name: Scena Margin
-description: Shared styles for Scena reviews, canvases, the catalog and the public site.
+description: Scena's visual language, interaction patterns and web design tokens.
 colors:
   dot: "#d1cdc5"
   dark-dot: "#49413a"
@@ -19,6 +19,9 @@ colors:
   muted: "#705e52"
   action: "#593628"
   on-action: "#fffaf4"
+  hover: "#eeeae3"
+  primary-hover: "#48291d"
+  primary-pressed: "#3d2116"
   active: "#e7e1d8"
   pressed: "#e4ddd4"
   success: "#35664c"
@@ -33,6 +36,9 @@ colors:
   dark-muted: "#cdbfb2"
   dark-action: "#f1b18d"
   dark-on-action: "#321d13"
+  dark-hover: "#3a3430"
+  dark-primary-hover: "#f6c5a8"
+  dark-primary-pressed: "#f9d4be"
   dark-active: "#443c36"
   dark-pressed: "#534840"
   dark-success: "#a6cfb4"
@@ -103,6 +109,10 @@ components:
   button:
     textColor: "{colors.ink}"
     rounded: "{rounded.control}"
+  button-surface:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
   button-primary:
     backgroundColor: "{colors.action}"
     textColor: "{colors.on-action}"
@@ -125,15 +135,26 @@ components:
 
 When a reviewer opens the Inbox over a diagram, the diagram stays in place. Float the review controls over the artifact so it keeps its viewport, scroll position and theme.
 
-Use the [brandbook](docs/brand/readme.md) for logos and covers.
+Scena Margin defines how the interface looks and behaves across platforms. The measurements and tokens here describe the web app. For native desktop and mobile clients, use the platform's controls, text scaling and keyboard shortcuts. Keep the same action names and outcomes.
+
+Use the [brandbook](docs/brand/readme.md) for logos and covers. Authors control the appearance of their HTML and drawings.
 
 ## Colors
 
-The [app](web/src/theme.css) and [public site](site/src/theme.css) pair off-white paper with espresso actions in light mode. Dark mode uses warm graphite and peach. Keep the canvas dots faint and give editable fields a stronger border than panels.
+The [app](web/src/theme.css) and [public site](site/src/theme.css) pair off-white paper with espresso actions in light mode. Dark mode uses warm graphite and peach. **Automatic** follows the system theme. A reviewer can change the app theme without recoloring the artifact.
+
+| Role | Where to use it |
+| --- | --- |
+| `paper`, `frame` | Use paper for Home and the canvas. Keep the canvas dots faint. Frame surrounds the preview in a presentation. |
+| `panel`, `border` | Group controls in toolbars, menus and panels. Use a 1 px border. |
+| `field`, `field-border` | Give editable fields a stronger boundary than the surrounding panel. |
+| `ink`, `muted` | Use ink for labels and messages. Use muted for timestamps, counts and hints. |
+| `action`, `on-action` | Pair the main action's fill with its label and icon. Keep that pairing when its menu opens. |
+| `danger` | Mark destructive menu items and errors. Name the action or explain the error in text. |
 
 The [shared palette](web/src/palette.css) also runs in the local launcher, the CLI sign-in page and the external embed prompt. These pages follow the system theme. Keep the palette self-contained so they can render without a stylesheet request.
 
-Use the danger color for errors and destructive menu items. Check small text against its actual background in both themes. The [contrast test](web/e2e/theme.spec.ts) requires at least 4.5 to 1, including on pressed buttons.
+Check small text against its actual background in both themes. The [contrast test](web/e2e/theme.spec.ts) requires at least 4.5 to 1, including on pressed buttons.
 
 Use blue for the target outline, label and translucent fill over the artifact. Underline selected passages. Check these marks on both light and dark artifacts. Pins and keyboard focus use the app palette.
 
@@ -147,19 +168,27 @@ Use blue for the target outline, label and translucent fill over the artifact. U
 | [Sign-in](web/src/access/gate.css) | Set the heading in Fraunces at 2.75rem, or 2.25rem on narrow screens. Use rust italics for emphasis. |
 | [Public site](site/fonts.css) | Use Fraunces for display headings and DM Sans for body text and controls. |
 
-Use the [app type scale](web/src/theme.css) for menus, controls and conversations. At the default browser size, metadata uses 12 px and supporting details use 13 px. Set labels, menu items and quotes at 14 px. Use 15 px for messages and 16 px for body text. Preserve the fonts and sizes authors choose for drawings and embedded HTML.
+Use the [app type scale](web/src/theme.css) for menus, controls and conversations. At the default browser size, metadata uses 12 px and supporting details use 13 px. Set labels, menu items and quotes at 14 px. Use 15 px for messages and 16 px for body text. Let labels wrap and action rows grow when people increase text size.
 
 ## Layout
 
+Choose the layout by available space and the hit area by input method. A wide tablet can use the desktop panel with touch targets. A narrow window still needs keyboard navigation.
+
+When a window shrinks or a device rotates, keep the selected tool, open thread and draft. On a native client, the Inbox can move from a floating panel to a bottom sheet. Use the platform's dismissal gesture and keep the reply field above the keyboard.
+
 Leave 20 px inside dialogs. Use 8 px between related actions, 12 px between messages and 16 px between form sections. Increase the space between messages to 20 px in the phone drawer.
+
+### Home
 
 Home uses a 58 px header, or 54 px at widths up to 680 px, plus the top safe area. Pair the 26 × 22 px Scena symbol with an 18 px monitor, server or people icon for the destination. Show a chevron only when the user can switch organizations.
 
-At widths up to 620 px, split the search field’s width between **Import HTML** and **New canvas**. Keep a 12 px gap and a minimum height of 44 px. Support touch, keyboard and file drops in the import dialog.
+At widths up to 620 px, split the search field's width between **Import HTML** and **New canvas**. Keep a 12 px gap and a minimum height of 44 px. Support touch, keyboard and file drops in the import dialog.
+
+### Review and canvas
 
 Use one loading screen while the editor and canvas data load. Delay the Scena logo and progress indicator by 160 ms so fast loads skip them.
 
-Center the review toolbar at the bottom. On desktop, anchor the panel at the lower right and scroll the conversation inside it. Keep the reply field in reach.
+Center the review toolbar at the bottom. On desktop, anchor the 342 px panel at the lower right and scroll the conversation inside it. Keep the reply field in reach.
 
 At widths up to 850 px, open the Inbox in a bottom drawer at 80% of the visible height. Use the same layout on coarse-pointer screens up to 500 px tall. Fit the drawer to the visible viewport when the keyboard opens. Respect safe areas.
 
@@ -169,7 +198,7 @@ In [presentations](web/src/canvas/presentation.css), reserve space below the art
 
 ## Elevation & Depth
 
-Use a short shadow under floating controls and panels. Dim the artifact behind a modal drawer. Leave the target sharp while its conversation is open.
+Use a short shadow under floating controls and panels. Keep the artifact interactive around a nonmodal panel. Dim it behind a modal drawer and keep focus inside. Leave the target sharp while its conversation is open. On dismissal, return focus to the control that opened the overlay if it still exists.
 
 ## Shapes
 
@@ -179,8 +208,34 @@ Keep pins, status dots and avatars in conversations circular. Use a dashed ring 
 
 ## Components
 
-Use the [shared button styles](web/src/ui/review-controls.tsx) across the app. Give each button a minimum target of 32 × 32 px and use 16 px Lucide icons with a 1.7 stroke. On touch devices, increase the target to at least 44 × 44 px and icons to 18 px. Keep the 48 × 44 px hit area around the collapsed toolbar chevron.
+### Actions and fields
 
-Use a 1 px border for panels and outlined buttons. Give editable fields the stronger field border. Show a 2 px outline on keyboard focus. On a filled primary button, match the outline to the label so it stays visible against the fill.
+Use [shared controls](web/src/ui/controls.tsx) across the app. Choose a primary button for the main action, such as **Post reply**. Use an outlined surface button for an alternative like **Preview** beside **Download**. A ghost button has a transparent background and fits a toolbar or a **Cancel** action.
 
-Use the pointer inside a dashed square for **Select element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets and respect reduced motion.
+Compact buttons have a minimum target of 32 × 32 px and use 16 px Lucide icons with a 1.7 stroke. Form buttons align with 44 px fields. On touch devices, increase button targets to at least 44 × 44 px and icons to 18 px. Keep the 48 × 44 px hit area around the collapsed toolbar chevron. Give icon buttons an accessible name even when the toolbar hides the label.
+
+Use a labeled field for text and a select for a choice of values. A catalog filter can put the select over a custom label. Keep the focus indicator visible around the whole control.
+
+Group related commands in a [menu](web/src/ui/menu.tsx). Leave 8 px between the icon and label. Show a checkmark beside the current theme so reviewers can tell which option they chose as they move focus.
+
+### Interaction states
+
+| State | Feedback |
+| --- | --- |
+| Hover | Highlight available actions with `hover` or `primary-hover`. Keep commands accessible by keyboard and touch. |
+| Press | Use `pressed` or `primary-pressed` until release. Keep `on-action` for the primary label and icon. |
+| Selected or expanded | Keep the `active` fill on **Select element** while picking and on **Threads** while the Inbox is open. Expose the state to assistive technology. Underline the current Inbox filter. |
+| Keyboard focus | Draw a 2 px outline even when the control is selected. Match the outline to the label on a filled primary button. |
+| Disabled | Mute the label and suppress hover and press feedback. Explain any input the user needs to correct beside the field. |
+
+### Replies and destructive actions
+
+While posting a [reply](web/src/threads/reply-composer.tsx), show **Posting reply…** and prevent duplicate submissions. If Scena can't confirm the post, keep the draft and offer **Retry reply**. Announce the result to screen readers.
+
+For [deletion](web/src/ui/delete-resource.tsx), name the item and say what Scena removes and what it keeps. Focus **Cancel** first. Label the confirmation **Delete artifact** or **Delete canvas**.
+
+### Inspection and motion
+
+Use the pointer inside a dashed square for **Select element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets.
+
+On the web, allow 180 ms for control feedback, 220 ms to reveal a dialog and 140 ms to dismiss it. With reduced motion, show the final state immediately. Keep focus and selection visible throughout.

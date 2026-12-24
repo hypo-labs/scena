@@ -1,9 +1,9 @@
-import { markdownHint } from './message-markdown'
+import { composerActions, ComposerField } from './composer-field'
 import { useId, useRef, useState } from 'react'
 import { requestId } from '../request-id'
 import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
-import { Icon, ReviewButton } from '../ui/review-controls'
+import { Icon, Button } from '../ui/controls'
 import type { ReviewWriter, WriteProgress } from '../review/use-review'
 import { commentLimit, unconfirmedWrite, useDraft } from './draft-storage'
 
@@ -12,9 +12,6 @@ type Attempt = Pick & { attempt: string, body: string, name?: string, send_to_ag
 type Draft = { body: string, sendToAgent: boolean, attempt?: Attempt }
 const emptyDraft: Draft = { body: '', sendToAgent: false }
 export const pickPrompt = 'Pick a target in the current preview.'
-export const composerField = 'review-field block w-full rounded-control ' +
-  'px-2.5 py-2 text-base text-ink placeholder:text-muted'
-export const composerActions = 'flex flex-wrap items-center justify-end gap-1 phone:[&>button:last-child]:w-full'
 
 export function targetName(target: Target) {
   if ('anchor' in target) return target.label || target.anchor
@@ -137,10 +134,7 @@ type CommentComposerProps = {
 export function CommentComposer({ composer, scrollClass, onPick }: CommentComposerProps) {
   const { target, body, readOnly, excess, attempt, canSubmit, notice, pending,
     sendToAgent, canSendToAgent, handoff, setBody, setSendToAgent, submit } = composer
-  const fieldId = useId()
-  const limitId = fieldId + '-limit'
-  const hintId = fieldId + '-markdown'
-  const helpId = fieldId + '-help'
+  const helpId = useId()
   const isQuote = target && 'kind' in target && target.kind === 'range'
   return <>
     <div className={scrollClass + ' phone:max-h-32 phone:flex-none'}>
@@ -151,29 +145,22 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
             <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
             <span className="whitespace-pre-wrap">{target.quote || targetName(target)}</span>
           </span>
-          {!readOnly && <ReviewButton aria-label="Change target" className="ml-auto shrink-0" onClick={onPick}>Change</ReviewButton>}
+          {!readOnly && <Button aria-label="Change target" className="ml-auto shrink-0" onClick={onPick}>Change</Button>}
         </div>
-        : <ReviewButton onClick={onPick}>Pick a target</ReviewButton>}
+        : <Button onClick={onPick}>Pick a target</Button>}
 
     </div>
     <form className="grid gap-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4 phone:flex phone:flex-1 phone:flex-col"
       onSubmit={event => { event.preventDefault(); void submit() }}>
       {notice && <p role="alert" className="my-1 text-xs">{notice}</p>}
-      <label htmlFor={fieldId} className="text-sm font-semibold">Comment</label>
-      <textarea data-tour="comment" id={fieldId} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId} aria-invalid={excess > 0}
-        className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}
-        value={body} readOnly={readOnly} rows={2}
-        placeholder="What should change?" onChange={event => setBody(event.target.value)}
+      <ComposerField kind="comment" excess={excess} value={body} readOnly={readOnly}
+        onChange={event => setBody(event.target.value)}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey ||
             event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
           event.preventDefault()
           if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
         }} />
-      <small id={hintId} className="block text-xs text-muted">{markdownHint}</small>
-      {excess > 0 && <small id={limitId} className="block text-xs text-danger">
-        Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
-      </small>}
       <div data-tour="delivery" className={composerActions + ' gap-x-3'}>
         {canSendToAgent && <label className="me-auto flex min-h-8 touch:min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-control px-1.5 text-sm whitespace-nowrap hover:bg-active has-disabled:cursor-default has-disabled:text-muted phone:basis-full">
           <input type="checkbox" className="m-0 size-4 accent-action focus-visible:outline-offset-2"
@@ -182,10 +169,10 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
             onChange={event => setSendToAgent(event.target.checked)} />
           <Icon name="send" /><span>Send to agent</span>
         </label>}
-        <ReviewButton type="submit" primary className="shrink-0 px-3 text-sm whitespace-nowrap" disabled={!canSubmit}>
+        <Button type="submit" variant="primary" className="shrink-0 px-3 text-sm whitespace-nowrap" disabled={!canSubmit}>
           {pending ? 'Posting comment…' : attempt ? 'Retry comment' :
             canSendToAgent && sendToAgent ? 'Post and send' : 'Post comment'}
-        </ReviewButton>
+        </Button>
       </div>
       {canSendToAgent && sendToAgent && <p id={helpId} className="m-0 px-1.5 text-xs text-muted">
         {handoff ? 'Sends the posted conversation to the board queue.' : 'Queues even when no agent is watching.'}

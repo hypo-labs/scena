@@ -5,7 +5,7 @@ import type { Box } from './preview-protocol'
 import type { NumberedThread } from '../threads/thread-panel'
 import type { Thread } from '../review/use-review'
 import { threadTitle } from '../threads/comment-composer'
-import { ReviewButton } from '../ui/review-controls'
+import { Button } from '../ui/controls'
 
 export type PreviewSpace = { width: number, height: number, covers: Box[] }
 const pinSize = 44
@@ -114,7 +114,7 @@ export function ArtifactPreview({ src, title = 'Artifact preview', inactive, bri
       {pins.map(({ item, box: [left, top] }) => {
         const { thread, number } = item
         const approximate = bridge.geometry.get(thread.thread)?.status === 'ambiguous'
-        return <ReviewButton key={thread.thread}
+        return <Button key={thread.thread}
           aria-label={`Thread ${number}: ${threadTitle(thread.original_target)}${approximate ? ', approximate location' : ''}`}
           aria-current={activeThread === thread.thread ? 'true' : undefined} data-thread-pin={thread.thread}
           data-ui
@@ -126,7 +126,7 @@ export function ArtifactPreview({ src, title = 'Artifact preview', inactive, bri
             (approximate ? ' border-dashed border-muted bg-panel text-action' : ' border-solid border-action bg-action text-on-action')}>
             {number}
           </span>
-        </ReviewButton>
+        </Button>
       })}
     </div>}
   </div>

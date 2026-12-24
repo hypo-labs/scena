@@ -7,8 +7,8 @@ import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { Menu } from '@base-ui/react/menu'
 import type { HostedAccount } from '../access/hosted-app'
-import { buttonClass, Icon } from './review-controls'
-import { menuItem, menuPopup } from './menu'
+import { buttonClass, Icon } from './controls'
+import { menuItem, MenuItem, MenuPopup } from './menu'
 
 type Theme = 'light' | 'dark'
 type Preference = Theme | 'system'
@@ -60,8 +60,8 @@ export function ThemeOptions() {
   return <Menu.RadioGroup aria-label="Color theme" value={preference} onValueChange={choose}>
     <div className="px-2.5 py-1 text-xs text-muted">Color theme</div>
     {modes.map(({ value, label, Icon: ModeIcon }) =>
-      <Menu.RadioItem key={value} value={value} closeOnClick className={menuItem + ' gap-2'}>
-        <ModeIcon aria-hidden size={16} />{label}
+      <Menu.RadioItem key={value} value={value} closeOnClick className={menuItem}>
+        <Icon name={ModeIcon} />{label}
         <Menu.RadioItemIndicator className="ml-auto"><Icon name="check" /></Menu.RadioItemIndicator>
       </Menu.RadioItem>)}
   </Menu.RadioGroup>
@@ -73,12 +73,12 @@ export function ThemeMenu({ showLabel = false }: { showLabel?: boolean }) {
   const title = 'Color theme · ' + mode.label
   return <Menu.Root>
     <Menu.Trigger className={buttonClass + (showLabel ? ' catalog-theme inline-flex items-center gap-1.5' : ' grid place-items-center')} aria-label={title} title={title}>
-      <mode.Icon aria-hidden size={18} />
+      <Icon name={mode.Icon} />
       {showLabel && <span>{mode.label}</span>}
     </Menu.Trigger>
     <Menu.Portal>
       <Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
-        <Menu.Popup className={menuPopup}><ThemeOptions /></Menu.Popup>
+        <MenuPopup><ThemeOptions /></MenuPopup>
       </Menu.Positioner>
     </Menu.Portal>
   </Menu.Root>
@@ -101,14 +101,14 @@ function AccountMenu({ account, manager }: { account: HostedAccount, manager?: b
     </Menu.Trigger>
     <Menu.Portal>
       <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-20">
-        <Menu.Popup className={menuPopup}>
+        <MenuPopup>
           <div className="access-menu-account">
             <strong>{label}</strong>
             {name && email && <span>{email}</span>}
           </div>
-          {(account.session.user.instance_admin || manager) && <Menu.Item className={menuItem} onClick={() => { location.href = "/administration" }}>Administration</Menu.Item>}
-          <Menu.Item className={menuItem} onClick={account.onSignOut}>Sign out</Menu.Item>
-        </Menu.Popup>
+          {(account.session.user.instance_admin || manager) && <MenuItem onClick={() => { location.href = "/administration" }}>Administration</MenuItem>}
+          <MenuItem onClick={account.onSignOut}>Sign out</MenuItem>
+        </MenuPopup>
       </Menu.Positioner>
     </Menu.Portal>
   </Menu.Root>

@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom'
 import { Menu } from '@base-ui/react/menu'
 import { Ellipsis, ExternalLink, Maximize2, MessageSquarePlus, MousePointerClick } from 'lucide-react'
 import { DeleteResourceItem, type DeleteResource } from '../ui/delete-resource'
-import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass } from '../ui/review-controls'
+import { menuItem, MenuItem, MenuPopup } from '../ui/menu'
+import { buttonClass } from '../ui/controls'
 import { authenticated } from '../access/hosted-api'
 import type { Role, Session } from '../access/hosted-api'
 import type { BoardReviewSync } from '../review/board-review-sync'
@@ -184,16 +184,16 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
       <Ellipsis aria-hidden="true" />
     </Menu.Trigger>
     <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
-      <Menu.Popup className={menuPopup}>
+      <MenuPopup>
         <Menu.Group>
           <Menu.GroupLabel className="px-2.5 pt-1 pb-1.5 font-semibold text-muted">{title}</Menu.GroupLabel>
-          {(compact || inHeader) && actions.map(({ id, label, Icon, disabled, run }) => <Menu.Item key={id} className={menuItem + ' gap-2'}
-            disabled={disabled} onClick={run}><Icon aria-hidden="true" size={16} />{label}</Menu.Item>)}
-          {(compact || inHeader) && reviewHref && <Menu.LinkItem className={menuItem + ' gap-2 no-underline text-ink'} href={reviewHref}
+          {(compact || inHeader) && actions.map(({ id, label, Icon, disabled, run }) => <MenuItem key={id}
+            disabled={disabled} onClick={run}><Icon aria-hidden="true" size={16} />{label}</MenuItem>)}
+          {(compact || inHeader) && reviewHref && <Menu.LinkItem className={menuItem + ' no-underline text-ink'} href={reviewHref}
             target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" size={16} />{reviewLabel}</Menu.LinkItem>}
           {canDelete && object.review && <DeleteResourceItem kind="artifact" onClick={() => onDelete?.({ kind: 'artifact', id: object.review!, title })} />}
         </Menu.Group>
-      </Menu.Popup>
+      </MenuPopup>
     </Menu.Positioner></Menu.Portal>
   </Menu.Root>
   const layer = useObjectLayer(object.id)

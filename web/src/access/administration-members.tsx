@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { UserMinus } from 'lucide-react'
-import { ReviewButton, ReviewSelect } from '../ui/review-controls'
+import { Button, Select, TextField } from '../ui/controls'
 import { HostedError, lookupAccount, type AdmissionOverview } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 import { membershipRoles, membershipSource, organizationPath, type Account, type LabeledOrganization, type Roster, type RosterMember } from './organizations'
@@ -62,13 +62,13 @@ export function AddAccounts({ org, roster, account, data, busy, error, close, sa
     <p>Add existing accounts to <strong>{org.label}</strong>. Adding someone again restores their membership.</p>
     <form className="admin-block admin-stack" onSubmit={event => { event.preventDefault(); if (!data) void lookup() }}>
       <label className="admin-label">{data ? 'Search by name or email' : 'Exact verified email'}
-        <input className="admin-field" type={data ? 'search' : 'email'} autoComplete="off" autoCapitalize="none"
+        <TextField type={data ? 'search' : 'email'} autoComplete="off" autoCapitalize="none"
           value={query} required={!data} disabled={busy || searching} maxLength={254}
           onChange={event => { setQuery(event.target.value); setMatches(undefined); setFailure('') }} />
       </label>
-      {!data && <ReviewButton className="admin-outline" type="submit" disabled={busy || searching}>
+      {!data && <Button size="form" className="admin-outline" type="submit" disabled={busy || searching}>
         {searching ? 'Looking up…' : 'Look up'}
-      </ReviewButton>}
+      </Button>}
     </form>
     {failure && <Note warning>{failure}</Note>}
     {!!selected.length && <>
@@ -118,12 +118,12 @@ export function EditMembership({ org, roster, member, userId, busy, error, close
     <p>{org.label} · {membershipSource(member)}</p>
     <div className="admin-rule"><Profile person={member} self={self} identify={identify} /></div>
     <label className="admin-label">Organization role
-      <ReviewSelect disabled={busy} value={role}
+      <Select disabled={busy} value={role}
         onChange={event => setRole(event.target.value as typeof role)}>
         {(Object.keys(membershipRoles) as (keyof typeof membershipRoles)[])
           .filter(key => key !== 'owner' || roster.role === 'owner')
           .map(key => <option value={key} key={key}>{membershipRoles[key]}</option>)}
-      </ReviewSelect>
+      </Select>
     </label>
     <div className="admin-block">
       {manual ? <Note>Keep this account as a manual member. Removing automatic members will no longer affect it.</Note>

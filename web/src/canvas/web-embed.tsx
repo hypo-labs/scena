@@ -1,6 +1,6 @@
 import { Globe, ExternalLink, Play, X } from 'lucide-react'
 import { useState } from 'react'
-import { buttonClass } from '../ui/review-controls'
+import { buttonClass } from '../ui/controls'
 import type { Bounds, CanvasObject } from './model'
 import { ResizeHandle } from './marks'
 import { zoomStyle } from './zoom-style'

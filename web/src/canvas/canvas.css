@@ -626,7 +626,6 @@
 .canvas-artifact-label[data-tiny]:not([data-show-actions], :focus-within) .canvas-artifact-menu { opacity: 0; pointer-events: none; }
 .canvas-artifact:has(.canvas-artifact-menu:is(:focus-visible, [data-popup-open])) { z-index: 3; }
 .canvas-header-actions > .canvas-primary { padding-inline: 12px; }
-.canvas-primary[aria-expanded="true"] { background: var(--margin-primary-pressed); }
 .canvas-pin[aria-pressed="true"] { outline: 2px solid var(--margin-focus); outline-offset: 2px; }
 
 .canvas-recovery {

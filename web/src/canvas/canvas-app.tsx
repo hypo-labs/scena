@@ -7,12 +7,12 @@ import {
   Ellipsis, Focus, MessageSquarePlus, Eye, EyeOff,
   Minimize2, Play, Plus, X,
 } from 'lucide-react'
-import { buttonClass, fieldClass, IconButton, ReviewButton } from '../ui/review-controls'
+import { Button, buttonClass, IconButton, TextField } from '../ui/controls'
 import type { Session } from '../access/hosted-api'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { ThemeMenu, ThemeOptions, useReviewTheme } from '../ui/review-theme'
-import { menuItem, menuPopup } from '../ui/menu'
+import { MenuItem, MenuPopup } from '../ui/menu'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
 import { ArtifactCard } from './artifact-card'
@@ -1440,22 +1440,22 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}
       <Participants people={collaborators} width={size.w} follow={follow} toggle={id => follow === id ? interruptFollow() : setFollow(id)} />
       <div className="canvas-header-actions">
-        {spotlightPresenter?.presentation && <button className={buttonClass + ' canvas-primary'} type="button"
+        {spotlightPresenter?.presentation && <Button className="canvas-primary" type="button"
           aria-label={'Join live presentation from ' + personName(spotlightPresenter)}
           title={'Join live presentation from ' + personName(spotlightPresenter)} onClick={() => {
             setFollowPresenter(spotlightPresenter.session)
             setFramePresentation(true)
             setPresentation(spotlightPresenter.presentation!.frame)
             gestures.reset()
-          }}><Play /><span>Join live</span></button>}
+          }}><Play /><span>Join live</span></Button>}
         <div ref={setActionSlot} className="contents" />
-        {(!!artifacts.length || source.some(object => object.kind === 'frame' && !object.slide_template)) && <button ref={presentButton} type="button" className={buttonClass + ' canvas-primary'} data-ui
-          aria-label="Present" title="Present" onClick={startPresentation}><Play aria-hidden="true" /><span>Present</span></button>}
-        {focused && <button ref={exitFocusButton} type="button" className={buttonClass} data-ui
-          aria-label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus}><Minimize2 aria-hidden="true" /></button>}
+        {(!!artifacts.length || source.some(object => object.kind === 'frame' && !object.slide_template)) && <Button ref={presentButton} type="button" className="canvas-primary" data-ui
+          aria-label="Present" title="Present" onClick={startPresentation}><Play aria-hidden="true" /><span>Present</span></Button>}
+        {focused && <IconButton ref={exitFocusButton} icon={Minimize2} data-ui
+          label="Exit focus" title="Exit focus (Esc)" onClick={exitFocus} />}
         {!focused && !compactHeader && <ThemeMenu />}
-        {canComment && !focused && !smallHeader && <button type="button" title="Comment area" aria-label="Comment area" className={buttonClass + ' canvas-comment-area'}
-          aria-expanded={!!(areaPicker || area)} onClick={event => controls.run('commentArea', event.currentTarget)}><MessageSquarePlus /></button>}
+        {canComment && !focused && !smallHeader && <IconButton icon={MessageSquarePlus} title="Comment area" label="Comment area" className="canvas-comment-area"
+          aria-expanded={!!(areaPicker || area)} onClick={event => controls.run('commentArea', event.currentTarget)} />}
         {!shared && !focused && !compactHeader && board && (!session || board.manage_access) && (!local || !!resourceHeaders('canvas', id).Authorization) && <ResourceMenu
           resource={{ kind: 'canvas', id, title: board.title }} onDelete={setDeleting} label="Canvas options">{!viewOnly && <PublishedSlidesAccess board={board} session={session} />}</ResourceMenu>}
         {!focused && compactHeader && <Menu.Root>
@@ -1463,18 +1463,18 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
             <Ellipsis aria-hidden="true" />
           </Menu.Trigger>
           <Menu.Portal><Menu.Positioner data-ui side="bottom" align="end" sideOffset={4} className="z-20">
-            <Menu.Popup className={menuPopup}>
-              {canComment && smallHeader && <Menu.Item className={menuItem + ' gap-2'} onClick={() => controls.run('commentArea', optionsButton.current ?? undefined)}><MessageSquarePlus size={16} />Comment area</Menu.Item>}
+            <MenuPopup>
+              {canComment && smallHeader && <MenuItem onClick={() => controls.run('commentArea', optionsButton.current ?? undefined)}><MessageSquarePlus size={16} />Comment area</MenuItem>}
               <ThemeOptions />
               {board && !viewOnly && <PublishedSlidesAccess board={board} session={session} />}
               {!shared && board && (!session || board.manage_access) && (!local || !!resourceHeaders('canvas', id).Authorization) && <DeleteResourceItem kind="canvas" onClick={() => setDeleting({ kind: 'canvas', id, title: board.title })} />}
-            </Menu.Popup>
+            </MenuPopup>
           </Menu.Positioner></Menu.Portal>
         </Menu.Root>}
         {board?.manage_access && session && <CanvasAccess board={id} title={board.title} session={session} onSessionEnded={onSessionEnded ?? (() => {})} onAccessChanged={() => { sync.refresh(); reviewReads.revalidate() }} />}
-        {!focused && !shared && <button type="button"
-          className={buttonClass + ' canvas-primary review-button-primary'} disabled={!controls.enabled('artifact')} aria-label="Add artifact" title="Add artifact"
-          aria-expanded={picker} onClick={event => controls.run('artifact', event.currentTarget)}><Plus /><span>Artifact</span></button>}
+        {!focused && !shared && <Button type="button"
+          variant="primary" className="canvas-primary" disabled={!controls.enabled('artifact')} aria-label="Add artifact" title="Add artifact"
+          aria-expanded={picker} onClick={event => controls.run('artifact', event.currentTarget)}><Plus /><span>Artifact</span></Button>}
 
       </div>
     </header>}
@@ -1701,7 +1701,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       {images.feedback}
       {transfer.panel}
       {cropEditor && canEdit && <ImageCropEditor board={id} object={cropEditor} close={() => setCropEditor(undefined)} save={object => { if (sameObject(sourceMap.get(object.id), cropEditor)) sync.update([object]); else sync.setNotice('The image changed. Open crop again.') }} />}
-      {transfer.notice && <div className="canvas-status" role="status">{transfer.notice}<button className={buttonClass} type="button" onClick={transfer.clearNotice} aria-label="Dismiss import result">×</button></div>}
+      {transfer.notice && <div className="canvas-status" role="status">{transfer.notice}<IconButton icon="close" onClick={transfer.clearNotice} label="Dismiss import result" /></div>}
       <div className="sr-only" aria-live="polite">{selected.length ? `${selected.length} selected` : 'No selection'}</div>
       {areaPicker && <RegionPicker view={view} cancel={() => {
         setAreaPicker(undefined)
@@ -1728,20 +1728,20 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           <h2>Unsaved draft</h2>
           <p role="alert">Copy your text before trying again.</p>
           <textarea readOnly aria-label="Unsaved text" value={sync.drafts[0]} onFocus={event => event.target.select()} />
-          <button className={buttonClass} type="button" onClick={sync.dismissDraft}>Discard draft</button>
+          <Button type="button" onClick={sync.dismissDraft}>Discard draft</Button>
         </>}
         {canEdit && !!sync.drawingRecovery && <>
           <h2>Unsaved drawing edits</h2>
           <p role="alert">{sync.drawingRecovery} {sync.drawingRecovery === 1 ? 'edit could' : 'edits could'} not be saved. Download the changes for recovery.</p>
-          <button className={buttonClass} type="button" onClick={sync.downloadDrawingRecovery}>Download drawing edits</button>
-          <button className={buttonClass} type="button" onClick={sync.discardDrawingRecovery}>Discard drawing recovery</button>
+          <Button type="button" onClick={sync.downloadDrawingRecovery}>Download drawing edits</Button>
+          <Button type="button" onClick={sync.discardDrawingRecovery}>Discard drawing recovery</Button>
         </>}
       </section>}
       {board && status && <div className="canvas-status" role="status">{status}</div>}
-      {followed && <button type="button" className={buttonClass + ' canvas-follow'} onClick={interruptFollow}>
+      {followed && <Button type="button" className="canvas-follow" onClick={interruptFollow}>
         <Focus />Following {personName(followed)}{!followingView && " · Waiting for a selection"} <X />
-      </button>}
-      {gestures.linePending && <div className="canvas-path-actions canvas-panel" data-ui role="group" aria-label="Path creation"><button type="button" className={buttonClass} onClick={() => gestures.finalizeLine()}>Finish path</button><button type="button" className={buttonClass} onClick={gestures.reset}>Cancel path</button></div>}
+      </Button>}
+      {gestures.linePending && <div className="canvas-path-actions canvas-panel" data-ui role="group" aria-label="Path creation"><Button type="button" onClick={() => gestures.finalizeLine()}>Finish path</Button><Button type="button" onClick={gestures.reset}>Cancel path</Button></div>}
       {gestures.connectFrom && <p className="canvas-connect-hint" role="status">Choose an object to connect</p>}
       {(canComment || !!selectedLabels.length || selected.some(id => !!byId.get(id)?.link)) && !focused && !openPreview && (activeTool === 'select' || activeTool === 'hand' || activeTool === 'lasso' || activeTool === 'draw' && !panWithFinger) && !!selected.length && <SelectionToolbar stage={stage} view={view}
         selection={selected.map(id => {
@@ -1773,7 +1773,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       {images.input}
       {viewPanel && !focused && !zen && <ViewPanel label={viewPanel === 'preferences' ? 'Canvas preferences' : viewPanel === 'objects' ? 'Canvas objects' : 'Search canvas'} close={closeViewPanel}>
         {viewPanel === 'preferences' ? <>
-          <button type="button" className={buttonClass} onClick={() => { closeViewPanel(); tour.start() }}>Replay canvas tour</button>
+          <Button type="button" onClick={() => { closeViewPanel(); tour.start() }}>Replay canvas tour</Button>
           <ViewSettings settings={viewSettings} update={updateViewSettings} count={source.length}
           background={board?.background ?? ''} setBackground={canEdit ? sync.updateBackground : undefined}
           dimensions={sceneBounds(source.map(object => visibleBounds(object, sourceMap)))} /></>
@@ -1781,8 +1781,8 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
       </ViewPanel>}
       {minimap && !focused && !zen && <Minimap objects={byId} camera={view} size={size}
         onCamera={next => { interruptFollow(); setCamera(next) }} fit={fit} close={() => setMinimap(false)} />}
-      {viewOnly && !zen && <button type="button" className={buttonClass + ' canvas-view-exit'} onClick={toggleViewMode} aria-label="Exit view mode"><Eye />Exit view mode</button>}
-      {zen && <button type="button" className={buttonClass + ' canvas-zen-exit'} onClick={toggleZen} aria-label="Exit zen mode"><EyeOff />Exit zen mode</button>}
+      {viewOnly && !zen && <Button type="button" className="canvas-view-exit" onClick={toggleViewMode} aria-label="Exit view mode"><Eye />Exit view mode</Button>}
+      {zen && <Button type="button" className="canvas-zen-exit" onClick={toggleZen} aria-label="Exit zen mode"><EyeOff />Exit zen mode</Button>}
       {contextMenu && <div className="canvas-command-popup canvas-context-menu" role="dialog" aria-label="Canvas actions" onKeyDown={event => {
           if (event.key === 'Escape') { event.preventDefault(); setContextMenu(undefined); stage.current?.focus() }
         }}
@@ -1799,8 +1799,8 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
               <Dialog.Title className="review-heading m-0">Clear drawing?</Dialog.Title>
               <Dialog.Description className="my-3 text-sm leading-relaxed text-muted">Remove unlocked drawing elements. Keep previews, canvas links, locked elements and conversations. You can undo this edit.</Dialog.Description>
               <div className="mt-4 flex justify-end gap-2">
-                <ReviewButton autoFocus onClick={() => setClearDrawing(false)}>Cancel</ReviewButton>
-                <ReviewButton primary onClick={() => {
+                <Button autoFocus onClick={() => setClearDrawing(false)}>Cancel</Button>
+                <Button variant="primary" onClick={() => {
                   const protectedIds = new Set<string>()
                   for (const item of source) {
                     if (!item.locked && !['artifact', 'canvas', 'thread', 'connection'].includes(item.kind)) continue
@@ -1810,7 +1810,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
                   }
                   remove(source.filter(item => !protectedIds.has(item.id)).map(item => item.id))
                   setClearDrawing(false)
-                }}>Clear drawing</ReviewButton>
+                }}>Clear drawing</Button>
               </div>
             </Dialog.Popup>
           </Dialog.Viewport>
@@ -1824,8 +1824,8 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           if (value && !link) { const field = event.currentTarget.querySelector('input'); field?.setCustomValidity('Enter a valid web address or #object-id.'); field?.reportValidity(); return }
           if (object.kind === 'embed' && !link) return; sync.update([{ ...object, link }]); setLinkEditor(undefined)
         }}>
-          <label>Web address or object ID<input className={fieldClass} autoFocus value={linkEditor.value} placeholder="https://… or #object-id" onChange={event => { event.target.setCustomValidity(''); setLinkEditor({ ...linkEditor, value: event.target.value }) }}/></label>
-          <div className="canvas-transfer-row"><button type="submit" className="review-button review-button-primary canvas-transfer-action">Save link</button><button type="button" className="review-button review-button-surface canvas-transfer-action" onClick={() => { const object = byId.get(linkEditor.id); if (object && canEdit && object.kind !== 'embed') sync.update([{ ...object, link: undefined }]); setLinkEditor(undefined) }}>Remove link</button></div>
+          <label>Web address or object ID<TextField autoFocus value={linkEditor.value} placeholder="https://… or #object-id" onChange={event => { event.target.setCustomValidity(''); setLinkEditor({ ...linkEditor, value: event.target.value }) }}/></label>
+          <div className="canvas-transfer-row"><Button type="submit" variant="primary" size="form">Save link</Button><Button type="button" variant="surface" size="form" onClick={() => { const object = byId.get(linkEditor.id); if (object && canEdit && object.kind !== 'embed') sync.update([{ ...object, link: undefined }]); setLinkEditor(undefined) }}>Remove link</Button></div>
         </form>
       </dialog>}
       {palette && <CommandPalette controls={controls} close={() => setPalette(undefined)} opener={palette.opener} help={palette.help} />}

@@ -12,7 +12,6 @@
 .canvas-transfer textarea { width: 100%; resize: vertical; min-height: 116px; border: 1px solid var(--margin-field-border); border-radius: var(--radius-control); padding: 8px 12px; background: var(--margin-field); color: var(--margin-text); font-size: var(--text-base); }
 .canvas-transfer .canvas-source { font-family: ui-monospace, monospace; font-size: var(--text-sm); min-height: 154px; }
 .canvas-transfer-row { display: flex; gap: 8px; align-items: end; }
-.canvas-transfer-action { min-height: 44px; padding: 8px 12px; display: inline-flex; align-items: center; gap: 8px; justify-content: center; font-weight: 600; }
 .canvas-transfer-summary svg { width: 18px; height: 18px; flex: none; }
 .canvas-transfer label.canvas-transfer-check { display: flex; align-items: center; flex-direction: row; padding: 8px 0; min-height: var(--control-target); }
 .canvas-transfer-check input { width: 18px; height: 18px; accent-color: var(--margin-action); }

@@ -3,8 +3,8 @@ import { Download, Eye, MessageCircle, Pencil } from 'lucide-react'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { resourceHeaders } from '../local-access'
 import { DeleteResourceItem, type DeleteResource } from '../ui/delete-resource'
-import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass, Icon } from '../ui/review-controls'
+import { MenuItem, MenuPopup } from '../ui/menu'
+import { buttonClass, Icon } from '../ui/controls'
 import type { BoardSummary } from './canvas-item'
 import type { ReviewSummary } from './catalog-app'
 
@@ -34,9 +34,9 @@ export function CatalogMenu({ items, children, ...props }: Actions & {
       {children}
       <Menu.Portal>
         <Menu.Positioner side="bottom" align="end" sideOffset={4} className="z-20">
-          <Menu.Popup className={menuPopup}>
+          <MenuPopup>
             <CatalogActions {...props} items={items} active={payload} close={() => actions.current?.close()} />
-          </Menu.Popup>
+          </MenuPopup>
         </Menu.Positioner>
       </Menu.Portal>
     </>}
@@ -54,14 +54,14 @@ function CatalogActions({ items, active, local, close, onDelete, onRename }: Act
     ? { kind: 'canvas', id: item.id, title: item.title }
     : { kind: 'artifact', id: item.review, title: item.title }
   const manage = local ? !!resourceHeaders(resource.kind, resource.id).Authorization : item.can_delete
-  const rename = manage && <Menu.Item className={menuItem + ' gap-2'} onClick={() => onRename(resource)}>
+  const rename = manage && <MenuItem onClick={() => onRename(resource)}>
     <Pencil size={16} />Rename
-  </Menu.Item>
+  </MenuItem>
   const remove = manage && <DeleteResourceItem kind={resource.kind} onClick={() => onDelete(resource)} />
   if ('id' in item) return <>
-    <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = '/boards/' + encodeURIComponent(item.id) }}>
+    <MenuItem onClick={() => { location.href = '/boards/' + encodeURIComponent(item.id) }}>
       <Eye size={16} />Open canvas
-    </Menu.Item>
+    </MenuItem>
     {rename}
     {remove}
   </>
@@ -69,16 +69,16 @@ function CatalogActions({ items, active, local, close, onDelete, onRename }: Act
   const artifact = '/reviews/' + encodeURIComponent(item.review)
   const discussion = artifact + '?threads=' + (item.open_threads || !item.total_threads ? 'open' : 'resolved')
   return <>
-    <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = artifact }}>
+    <MenuItem onClick={() => { location.href = artifact }}>
       <Eye size={16} />View artifact
-    </Menu.Item>
+    </MenuItem>
     {rename}
-    <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = discussion }}>
+    <MenuItem onClick={() => { location.href = discussion }}>
       <MessageCircle size={16} />Open discussion
-    </Menu.Item>
-    {!local && <Menu.Item className={menuItem + ' gap-2'} onClick={() => { location.href = '/api' + artifact + '/export' }}>
+    </MenuItem>
+    {!local && <MenuItem onClick={() => { location.href = '/api' + artifact + '/export' }}>
       <Download size={16} />Download HTML
-    </Menu.Item>}
+    </MenuItem>}
     {remove}
     <div className="border-0 border-t border-solid border-border px-2.5 py-2 text-xs text-muted">
       <div title={item.revision}>Revision {item.revision.slice(0, 8)}</div>

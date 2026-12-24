@@ -5,7 +5,7 @@ import { isRecord } from '../preview/preview-protocol'
 import type { SubmissionProposal, SubmissionResult } from '../preview/preview-protocol'
 import { requestId } from '../request-id'
 import { BrandLockup } from '../ui/review-theme'
-import { ReviewButton } from '../ui/review-controls'
+import { Button } from '../ui/controls'
 import { clearSubmissionPending, hosted, legacyLocalRetry, submissionPendingKey } from './use-review'
 import type { SubmissionWriter, Snapshot } from './use-review'
 
@@ -232,10 +232,10 @@ export function FormSubmissionDialog({ submission, container, frame, phone }: {
     if (phase === 'paused') resumeButton.current?.focus()
   }, [phase])
   if (!attempt) return null
-  if (phase === 'paused') return <ReviewButton data-ui data-review-occluder ref={resumeButton} onClick={resume}
+  if (phase === 'paused') return <Button size="form" data-ui data-review-occluder ref={resumeButton} onClick={resume}
     className="form-submission-resume absolute z-[5] border border-solid border-border bg-panel px-3 text-sm shadow-lift">
     Resume response
-  </ReviewButton>
+  </Button>
   const sending = phase === 'sending'
   const retry = phase === 'retry'
   const saved = phase === 'saved'
@@ -274,17 +274,17 @@ export function FormSubmissionDialog({ submission, container, frame, phone }: {
         </dl>}
         {!retry && attempt.error && <p role="alert">{attempt.error}</p>}
         <div className="flex shrink-0 flex-wrap justify-end gap-2">
-          {complete ? <Dialog.Close render={<ReviewButton ref={done} primary className="min-h-11 w-full" />}>
+          {complete ? <Dialog.Close render={<Button size="form" ref={done} variant="primary" className="w-full" />}>
             {saved ? 'Done' : 'Back to form'}
           </Dialog.Close> : <>
-            {retry && <ReviewButton className="min-h-11" onClick={() => dismiss(attempt)}>Discard retry</ReviewButton>}
-            <Dialog.Close disabled={sending} render={<ReviewButton className="min-h-11" />}>
+            {retry && <Button size="form" onClick={() => dismiss(attempt)}>Discard retry</Button>}
+            <Dialog.Close disabled={sending} render={<Button size="form" />}>
               {retry ? 'Close' : 'Edit'}
             </Dialog.Close>
-            <ReviewButton primary focusableWhenDisabled disabled={sending} className="min-h-11 flex-1"
+            <Button size="form" variant="primary" focusableWhenDisabled disabled={sending} className="flex-1"
               onClick={() => void confirm(attempt)}>
               {sending ? 'Sending…' : retry ? 'Retry response' : 'Send to agent'}
-            </ReviewButton>
+            </Button>
           </>}
         </div>
       </Dialog.Popup>

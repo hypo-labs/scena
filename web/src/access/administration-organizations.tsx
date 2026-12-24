@@ -1,6 +1,6 @@
 import { ArrowLeft, Building2, ChevronRight, Mail, Plus, Settings2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ReviewButton, ReviewSelect } from '../ui/review-controls'
+import { Button, Select, TextField } from '../ui/controls'
 import { HostedError, loadRoster, type AdmissionOverview } from './hosted-api'
 import type { HostedAccount } from './hosted-app'
 import { managesOrganization, membershipRoles, membershipSource, organizationPath, type LabeledOrganization, type Roster, type RosterMember } from './organizations'
@@ -33,9 +33,9 @@ export function OrganizationDirectory({ organizations, selected, select, account
   if (!org) return <>
     <div className="admin-overview">
       <div><h3>Organizations</h3><p>Each organization has its own members, reviews, and canvases.</p></div>
-      {data && <ReviewButton className="admin-outline" onClick={() => open({ kind: 'create' })}>
+      {data && <Button size="form" className="admin-outline" onClick={() => open({ kind: 'create' })}>
         <Plus size={17} aria-hidden />Create organization
-      </ReviewButton>}
+      </Button>}
     </div>
     <div className="admin-org-list">
       {organizations.map(item => <button key={item.id} className="admin-org-card" onClick={() => select(item.id)}>
@@ -59,18 +59,18 @@ export function OrganizationDirectory({ organizations, selected, select, account
       <h3>Default organization</h3>
       <p>{current ? <>Invitations preselect <strong>{current.label}</strong> when the sender can add members there.</>
         : 'Invitations start with Instance only.'}</p>
-      <ReviewButton className="admin-outline" onClick={() => open({ kind: 'default', org, clear: isDefault })}>
+      <Button size="form" className="admin-outline" onClick={() => open({ kind: 'default', org, clear: isDefault })}>
         {isDefault ? 'Clear default' : 'Set as default'}
-      </ReviewButton>
+      </Button>
     </section>
     {needsOwner && <section className="admin-org-card">
       <h3>Organization owner</h3>
       <p>This organization needs an owner.</p>
-      <ReviewButton className="admin-outline" onClick={() => open({ kind: 'owner', org })}>Assign first owner</ReviewButton>
+      <Button size="form" className="admin-outline" onClick={() => open({ kind: 'owner', org })}>Assign first owner</Button>
     </section>}
   </>
   return <>
-    <ReviewButton onClick={() => select()}><ArrowLeft size={17} aria-hidden /> All organizations</ReviewButton>
+    <Button size="form" onClick={() => select()}><ArrowLeft size={17} aria-hidden /> All organizations</Button>
     <div className="admin-org-heading"><h2>{org.label}</h2>{isDefault && <span className="admin-chip">Default</span>}</div>
     <div className="admin-org-detail">
       {managesOrganization(org)
@@ -106,7 +106,7 @@ function ManagedOrganization({ org, account, open, invite, settings }: {
   if (result?.org !== org) return <p role="status">Loading members…</p>
   const { roster } = result
   if (!roster) return <div><Note warning>Could not load members. Check your access and try again.</Note>
-    <ReviewButton onClick={() => { setResult(undefined); setAttempt(value => value + 1) }}>Try again</ReviewButton>
+    <Button size="form" onClick={() => { setResult(undefined); setAttempt(value => value + 1) }}>Try again</Button>
   </div>
   const automatic = automaticMembers(roster)
   const former = automatic.filter(item => item.source_domain !== roster.workspace_domain)
@@ -117,10 +117,10 @@ function ManagedOrganization({ org, account, open, invite, settings }: {
       <div className="admin-split">
         <h3>Members <small>{roster.people.length}</small></h3>
         <div className="flex flex-wrap gap-1">
-          <ReviewButton className="admin-outline" onClick={() => open({ kind: 'add', org, roster })}>
+          <Button size="form" className="admin-outline" onClick={() => open({ kind: 'add', org, roster })}>
             <Plus size={17} aria-hidden /> Add accounts
-          </ReviewButton>
-          {invite && <ReviewButton onClick={() => invite(org.id)}><Mail size={16} aria-hidden /> Invite</ReviewButton>}
+          </Button>
+          {invite && <Button size="form" onClick={() => invite(org.id)}><Mail size={16} aria-hidden /> Invite</Button>}
         </div>
       </div>
       <div>
@@ -130,8 +130,8 @@ function ManagedOrganization({ org, account, open, invite, settings }: {
             <Profile person={member} self={member.id === account.session.user.id} identify={duplicates.has(member.id)} />
             <div className="flex items-center gap-2">
               <span>{membershipRoles[member.role]}<small className="block">{membershipSource(member)}</small></span>
-              {!locked && <ReviewButton aria-label={'Edit membership for ' + (member.name || member.email || member.id) + (duplicates.has(member.id) ? ' · ' + member.id : '')}
-                onClick={() => open({ kind: 'edit', org, roster, member })}>Edit</ReviewButton>}
+              {!locked && <Button size="form" aria-label={'Edit membership for ' + (member.name || member.email || member.id) + (duplicates.has(member.id) ? ' · ' + member.id : '')}
+                onClick={() => open({ kind: 'edit', org, roster, member })}>Edit</Button>}
             </div>
           </div>
         })}
@@ -150,15 +150,15 @@ function ManagedOrganization({ org, account, open, invite, settings }: {
           : roster.google_workspace ? 'Add people on sign-in with a verified Google Workspace domain.'
             : 'Configure Google sign-in to enable automatic membership.'}</p>
         {roster.role === 'owner' ? (roster.google_workspace || roster.workspace_domain) &&
-          <ReviewButton className="admin-outline" onClick={() => open({ kind: 'rule', org, roster })}>
+          <Button size="form" className="admin-outline" onClick={() => open({ kind: 'rule', org, roster })}>
             <Settings2 size={17} aria-hidden /> Configure rule
-          </ReviewButton> : <small>Only owners can change this rule.</small>}
+          </Button> : <small>Only owners can change this rule.</small>}
         {!!automatic.length && <>
           <p>{former.length ? plural(former.length, 'member') + ' from previous rules still ' + (former.length === 1 ? 'has' : 'have') + ' access.'
             : plural(automatic.length, 'member') + ' joined automatically.'}</p>
-          <ReviewButton className="admin-outline" onClick={() => open({ kind: 'cleanup', org, roster })}>
+          <Button size="form" className="admin-outline" onClick={() => open({ kind: 'cleanup', org, roster })}>
             Review automatic members
-          </ReviewButton>
+          </Button>
         </>}
       </section>
     </div>
@@ -210,15 +210,15 @@ function CreateOrganization({ data, userId, org, save, close, busy, error }: Con
     }}>
       <div className="admin-stack admin-block">
         {org ? <p>Choose an owner for {org.label}.</p> : <label className="admin-label">Organization name
-          <input className="admin-field" maxLength={120} required value={name} disabled={busy}
+          <TextField maxLength={120} required value={name} disabled={busy}
             onChange={event => setName(event.target.value)} />
         </label>}
         {duplicate && <Note warning>Choose a different organization name.</Note>}
         <label className="admin-label">Owner
-          <ReviewSelect name="owner" defaultValue={userId} required disabled={busy}>
+          <Select name="owner" defaultValue={userId} required disabled={busy}>
             {data?.people.filter(person => !person.disabled).map(person =>
               <option key={person.id} value={person.id}>{person.name} · {person.email ?? person.id}{person.email && duplicates.has(person.id) && ' · ' + person.id}{person.id === userId && ' (you)'}</option>)}
-          </ReviewSelect>
+          </Select>
         </label>
         <Note>Owners can add and remove members, assign roles and configure automatic membership.</Note>
       </div>

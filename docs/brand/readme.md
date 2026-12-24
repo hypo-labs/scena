@@ -9,6 +9,8 @@ Write **Scena** in prose and `scena` in commands. The signature pairs the ribbon
 
 ## Color and placement
 
+Use these color pairs for the signature and avatars. For the app, follow the [Scena Margin color roles](../../DESIGN.md#colors). The ribbon can sit on Cream while the canvas uses paper.
+
 | Light | Dark |
 | --- | --- |
 | <img src="assets/scena-avatar-light.svg" alt="Espresso ribbon on Cream" width="96"> | <img src="assets/scena-avatar-dark.svg" alt="Cream ribbon on Roast" width="96"> |

@@ -1,5 +1,19 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { openMore, withBoard } from './canvas-fixture'
+
+async function expectPrimaryColors(button: Locator, state: 'disabled' | 'expanded') {
+  const colors = await button.evaluate((element, state) => {
+    const probe = document.createElement('span')
+    probe.style.color = state === 'disabled' ? 'var(--margin-on-disabled-action)' : 'var(--margin-on-action)'
+    probe.style.backgroundColor = state === 'disabled' ? 'var(--margin-disabled-action)' : 'var(--margin-primary-pressed)'
+    element.append(probe)
+    const { color, backgroundColor } = getComputedStyle(probe)
+    probe.remove()
+    return { color, backgroundColor }
+  }, state)
+  await expect(button).toHaveCSS('color', colors.color)
+  await expect(button).toHaveCSS('background-color', colors.backgroundColor)
+}
 
 test('shares the theme across the canvas and catalog and returns to system colors', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
@@ -26,7 +40,7 @@ test('shares the theme across the canvas and catalog and returns to system color
   })
 })
 
-test('keeps Home and canvas text on the same scale in both themes', async ({ page, request }) => {
+test('keeps Home and canvas typography and action colors consistent in both themes', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
@@ -47,6 +61,9 @@ test('keeps Home and canvas text on the same scale in both themes', async ({ pag
       await expect(dialog).toHaveCSS('padding', '20px')
       await expect(dialog.getByRole('heading')).toHaveCSS('font-size', '26.4px')
       await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCSS('font-size', '14px')
+      const submit = dialog.getByRole('button', { name: 'Import', exact: true })
+      await expect(submit).toBeDisabled()
+      await expectPrimaryColors(submit, 'disabled')
       await page.keyboard.press('Escape')
       await page.setViewportSize({ width: 390, height: 844 })
       await expect(title).toHaveCSS('font-size', '42px')
@@ -54,6 +71,11 @@ test('keeps Home and canvas text on the same scale in both themes', async ({ pag
 
       await page.goto(origin + '/boards/' + board.id)
       await expect(page.getByRole('heading', { name: 'Empty canvas' })).toHaveCSS('font-size', '26.4px')
+      const add = page.getByRole('button', { name: 'Add artifact' })
+      await add.click()
+      await expect(add).toHaveAttribute('aria-expanded', 'true')
+      await expectPrimaryColors(add, 'expanded')
+      await page.keyboard.press('Escape')
       const panel = await openMore(page)
       await expect(panel.getByRole('heading', { name: 'More tools' })).toHaveCSS('font-size', '18px')
       await expect(panel.getByRole('heading', { name: 'More tools' })).toHaveCSS('font-weight', '650')

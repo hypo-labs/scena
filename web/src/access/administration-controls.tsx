@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
-import { ArrowLeft, ChevronRight, CircleAlert, Info, X, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ChevronRight, CircleAlert, Info, type LucideIcon } from 'lucide-react'
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
-import { ReviewButton } from '../ui/review-controls'
+import { Button, IconButton } from '../ui/controls'
 
 export type Change =
   | { path: '/policy' | '/default-organization' | '/organizations' | `/organizations/${string}` | `/people/${string}` | `/invitations/${string}`, payload?: object, message: string, self?: boolean }
@@ -61,8 +61,8 @@ export function DrawerTitle({ back, busy, icon, children }: {
   }, [])
   return <>
     <div className="admin-drawer-bar">
-      {back && <ReviewButton disabled={busy} onClick={back}><ArrowLeft size={18} aria-hidden /> Back</ReviewButton>}
-      <Dialog.Close disabled={busy} render={<ReviewButton aria-label="Close" />}><X size={22} aria-hidden /></Dialog.Close>
+      {back && <Button size="form" disabled={busy} onClick={back}><ArrowLeft size={18} aria-hidden /> Back</Button>}
+      <Dialog.Close disabled={busy} render={<IconButton icon="close" label="Close" />} />
     </div>
     {icon}
     <Dialog.Title className="review-heading" tabIndex={-1} ref={title}>{children}</Dialog.Title>
@@ -72,9 +72,9 @@ export function DrawerTitle({ back, busy, icon, children }: {
 export function ActionRow({ icon: Icon, title, detail, onClick, critical }: {
   icon: LucideIcon, title: string, detail: string, onClick: () => void, critical?: boolean,
 }) {
-  return <ReviewButton className="admin-action" data-critical={critical} onClick={onClick}>
+  return <Button size="form" className="admin-action" data-critical={critical} onClick={onClick}>
     <Icon size={21} aria-hidden /><span>{title}<small>{detail}</small></span><ChevronRight size={17} aria-hidden />
-  </ReviewButton>
+  </Button>
 }
 
 export function Actions({ label, critical, cancel, confirm, busy, disabled, error }: {
@@ -82,8 +82,8 @@ export function Actions({ label, critical, cancel, confirm, busy, disabled, erro
 }) {
   return <div className="admin-actions">
     {error && <Note warning>{error}</Note>}
-    <ReviewButton primary disabled={busy || disabled} data-critical={critical} type={confirm ? 'button' : 'submit'}
-      onClick={confirm}>{label}</ReviewButton>
-    <ReviewButton disabled={busy} type="button" onClick={cancel}>Cancel</ReviewButton>
+    <Button size="form" variant="primary" disabled={busy || disabled} data-critical={critical} type={confirm ? 'button' : 'submit'}
+      onClick={confirm}>{label}</Button>
+    <Button size="form" disabled={busy} type="button" onClick={cancel}>Cancel</Button>
   </div>
 }
