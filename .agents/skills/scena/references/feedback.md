@@ -26,7 +26,11 @@ Leave the thread lifecycle to the author unless they request a change.
 
 ## Receive comments sent to the agent
 
-Use `--local` and the same `SCENA_PROFILE` as the review. Start one consumer per review.
+Start one consumer per review. Use the same destination for each command below.
+For local reviews, pass `--local` and keep the original `SCENA_PROFILE`.
+For hosted reviews, pass `--remote "$server"` or use the saved server.
+Authenticated servers require CLI sign-in and Editor access to consume requests.
+Run the dispatcher on the machine with the agent session.
 
 Run `scena threads watch <review-id> --follow` through the host's native
 monitor or a host integration that reads stdout and can deliver to the
@@ -44,7 +48,7 @@ without `--follow` and run it again after handling each request. If the
 host has no way to deliver the event to this conversation, leave the
 requests queued for manual retrieval.
 
-For delivery to an existing local HTML review session, run
+For delivery to an existing agent session, run
 `scena threads dispatch "$review" --agent "$adapter" --session "$session_id" --background`.
 Use `codex` or `opencode` to queue work on the session daemon. The `cursor` and
 `claude` adapters start a noninteractive continuation. Check that the adapter

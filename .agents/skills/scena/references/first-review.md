@@ -222,7 +222,7 @@ that this choice applies only to the current review. Do not claim it was saved.
 Give the private author link or server review URL first. Keep the
 review ID and local `source_path` for the edit. Show the user these steps.
 
-1. In **Our first review**, choose **Pick element** and select the proposal.
+1. In **Our first review**, choose **Select element** and click or tap the proposal.
    For a different file or older starter, name a real element from that file.
 2. Type “Start with a launch checklist.” Choose **Post comment**.
 3. Choose **Copy reference** in the thread menu. Paste it here and ask

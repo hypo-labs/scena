@@ -34,4 +34,4 @@ A comment sent to an agent stays queued until the consumer handles and acknowled
 scena threads ack "$thread_ref" --local
 ```
 
-Acknowledging advances delivery. The browser's **Resolve** control manages the thread lifecycle. See [agent delivery](/docs/delivery/) for monitoring and dispatch. For hosted threads, pass `--remote URL` or use the saved server when you read or post.
+Acknowledging advances delivery. The browser's **Resolve** control manages the thread lifecycle. See [agent delivery](/docs/delivery/) for monitoring and dispatch. For hosted threads, pass `--remote URL` or use the saved server for all thread commands. Authenticated servers require CLI sign-in and Editor access to receive or acknowledge requests.

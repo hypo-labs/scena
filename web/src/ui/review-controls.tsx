@@ -1,7 +1,7 @@
 import { Button } from '@base-ui/react/button'
 import {
   Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, Globe, LayoutGrid,
-  Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Send, Sun, Type, Undo2, X,
+  Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, MousePointerSquareDashed, Quote, Search, Send, Share2, Sun, Type, Undo2, X,
 } from 'lucide-react'
 import type { ComponentProps, KeyboardEventHandler, Ref } from 'react'
 
@@ -11,6 +11,7 @@ export const buttonClass = 'review-button min-h-8 min-w-8 touch:min-h-11 touch:m
 const icons = {
   agent: Bot,
   send: Send,
+  share: Share2,
   gallery: LayoutGrid,
   globe: Globe,
   sun: Sun,
@@ -31,6 +32,7 @@ const icons = {
   reopen: Undo2,
   more: Ellipsis,
   locate: Crosshair,
+  selectElement: MousePointerSquareDashed,
   text: Type,
 }
 

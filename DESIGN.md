@@ -147,4 +147,4 @@ Round controls and give panels a larger radius. Round only the top corners of a 
 
 [Review buttons](web/src/ui/review-controls.tsx) have a 32 px minimum target and 16 px Lucide icons with a 1.7 stroke. On touch devices, use 44 px targets and 18 px icons. Keep the 48 × 44 px hit area around the collapsed toolbar chevron.
 
-Use the crosshair for **Pick element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets and respect reduced motion.
+Use the pointer inside a dashed square for **Select element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets and respect reduced motion.
