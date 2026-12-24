@@ -10,3 +10,5 @@ deploy/authenticated/secrets/
 site/node_modules/
 site/dist/
 site/.astro/
+
+node_modules/
