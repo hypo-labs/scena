@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-US">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night trains · Vienna to Venice</title>
+<style>
+  body { background: #f4f2ea; color: #173832; font: 100%/1.45 system-ui, sans-serif;
+    max-width: 40rem; margin: auto; padding: clamp(1rem, 5vw, 3rem); }
+  header { border-top: 2px solid; padding-top: .7rem; }
+  small, header { font-size: .75rem; font-weight: 650; text-transform: uppercase; letter-spacing: .11em; }
+  h1 { font: 500 clamp(2rem, 8vw, 4rem)/1.07 Georgia, serif; letter-spacing: -.04em; margin: .6em 0; }
+  fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+  label { display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; cursor: pointer; margin-right: .8rem; }
+  input { accent-color: #11644e; width: 1.1rem; height: 1.1rem; }
+  article { display: none; margin: .9rem 0; padding: 1.25rem; border-radius: .75rem; background: #173832; color: #faf9ef; }
+  strong { display: block; font: 500 3rem/1.3 Georgia, serif; color: #c7edb8; }
+  fieldset:has(#berth:checked) .berth, fieldset:has(#cabin:checked) .cabin { display: block; }
+  summary { cursor: pointer; padding: .7rem 0; font-weight: 600; }
+  @media (prefers-reduced-motion: no-preference) {
+    article { animation: arrive .25s ease-out; }
+    @keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
+  }
+</style>
+<header>Night trains · Sample fares</header>
+<main>
+  <h1>Vienna to Venice</h1>
+  <fieldset id="fares" data-scena-anchor>
+    <legend>Choose a sleeping arrangement</legend>
+    <label><input id="berth" type="radio" name="fare" checked> Shared berth</label>
+    <label><input id="cabin" type="radio" name="fare"> Private cabin</label>
+    <div aria-live="polite">
+      <article class="berth"><small>One passenger</small><strong>€74</strong>Share a four-berth compartment.</article>
+      <article class="cabin"><small>Two passengers</small><strong>€210</strong>Two beds and a private washbasin.</article>
+    </div>
+  </fieldset>
+  <details id="conditions" data-scena-anchor>
+    <summary>What if my plans change?</summary>
+    Both sample fares include one date change up to 24 hours before departure.
+  </details>
+</main>
+</html>

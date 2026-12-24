@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { hostMessages, openApp, toolCalls } from './mcp-host'
 
@@ -33,4 +34,15 @@ test('draft without metadata never falls through to a review read', async ({ pag
   await expect(app.getByText(/No inline preview/)).toBeVisible()
   await expect(app.locator('iframe')).toHaveCount(0)
   expect(await toolCalls(page)).toEqual([])
+})
+
+test('the shipped inline starter switches fares in the sandbox', async ({ page }) => {
+  const url = new URL('../../.agents/skills/scena/assets/inline/index.html', import.meta.url)
+  const { app, blockedRequests } = await openApp(page, 'inspect_html', draft, [], { scenaPreview: await readFile(url, 'utf8') })
+  const preview = app.frameLocator('iframe')
+  await expect(preview.getByText('€74')).toBeVisible()
+  await preview.getByText('Private cabin').click()
+  await expect(preview.getByText('€210')).toBeVisible()
+  await expect(preview.getByText('€74')).toBeHidden()
+  expect(blockedRequests).toEqual([])
 })

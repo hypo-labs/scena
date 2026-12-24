@@ -182,7 +182,7 @@ export function Review({ data, thread, tools }: { data: Data, thread?: string, t
       }}><MessageSquare />Feedback</button>
       {feedback ? <button className="icon ml-auto" disabled={busy} aria-label="Refresh feedback"
         onClick={() => { setSent(false); void load() }}><RefreshCw /></button> :
-        <small className="ml-auto">Static preview</small>}
+        <small className="ml-auto">Scripts off</small>}
     </nav>}
     <div className="preview-stage" hidden={feedback}>
       {html ? <Preview html={html} /> : previewError ? retryPreview :

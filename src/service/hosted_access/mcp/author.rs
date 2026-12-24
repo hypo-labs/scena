@@ -17,6 +17,7 @@ macro_rules! guides {
         vec![
             ("skill", skill::ENTRY.as_str()),
             ("starter-document", guide!("assets/document/index.html")),
+            ("starter-inline", guide!("assets/inline/index.html")),
             ("starter-interactive", guide!("assets/interactive/index.html")),
             $(($name, include_str!(concat!("../../../../.agents/skills/scena/references/", $name, ".md")))),+
         ]
@@ -46,7 +47,7 @@ pub(super) static GUIDES: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
     )
 });
 
-pub(super) const INDEX: &str = "Read artifacts and use starter-document for a brief or starter-interactive for an interaction. \
+pub(super) const INDEX: &str = "Read artifacts and use starter-document for a brief or starter-inline for chat interactions. Use starter-interactive for full JavaScript. \
     For a chosen or existing taste, read taste-<name> and apply its palette, layout and font families in CSS. \
     For revisions use read_html with editable=true. Preserve anchors and the returned taste unless asked to change them. \
     Check the draft with inspect_html. Supported hosts show a preview with native details, checkboxes, radio buttons and CSS. \

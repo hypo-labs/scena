@@ -3,6 +3,7 @@
 Identify the audience and the decision or interaction the artifact needs to support.
 Use the [document starter](../assets/document/index.html) for a memo or brief.
 Use the [interactive starter](../assets/interactive/index.html) to explain a sequence or rehearse a decision.
+Use the [inline starter](../assets/inline/index.html) for comparisons inside a chat preview. Use radio buttons, checkboxes, CSS and details for local interactions.
 Copy the chosen starter into an author-chosen path before editing it.
 You can also open an existing standalone HTML file or write one from scratch.
 

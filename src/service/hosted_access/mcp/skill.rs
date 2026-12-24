@@ -41,6 +41,7 @@ Pass the existing `review_id` to update a review. For a taste, read
 
 - [artifacts](references/artifacts.md)
 - [starter-document](assets/document/index.html)
+- [starter-inline](assets/inline/index.html)
 - [starter-interactive](assets/interactive/index.html)
 
 If your client cannot load these files, use `get_guide` without a topic to list them.
@@ -67,6 +68,10 @@ static FILES: LazyLock<BTreeMap<String, File>> = LazyLock::new(|| {
             "skill" => (SKILL_MD.into(), File::Text(source, "text/markdown")),
             "starter-document" => (
                 "assets/document/index.html".into(),
+                File::Text(source, "text/html"),
+            ),
+            "starter-inline" => (
+                "assets/inline/index.html".into(),
                 File::Text(source, "text/html"),
             ),
             "starter-interactive" => (

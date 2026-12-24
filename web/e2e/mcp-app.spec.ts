@@ -353,7 +353,7 @@ test('opens Create and sends only the reviewed prompt on request', async ({ page
   await button('Signal').click()
   await app.getByRole('textbox', { name: 'Brief' }).fill('Compare two delivery routes')
   const prompt = await app.getByRole('textbox', { name: 'Prompt' }).inputValue()
-  for (const phrase of ['Compare two delivery routes', 'starter-interactive', 'taste-signal', 'inspect_html']) {
+  for (const phrase of ['Compare two delivery routes', 'starter-interactive', 'starter-inline', 'taste-signal', 'inspect_html']) {
     expect(prompt).toContain(phrase)
   }
   const sent = async () => (await hostMessages(page)).filter(message => message.method === 'ui/message')

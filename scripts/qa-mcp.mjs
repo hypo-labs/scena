@@ -385,6 +385,8 @@ async function verify() {
 
     const guide = await tool(read, 'get_guide');
     assert.ok(guide.topics.includes('starter-interactive'));
+    const inline = await tool(read, 'get_guide', { topic: 'starter-inline' });
+    assert.equal((await read.client.readResource({ uri: 'skill://scena/assets/inline/index.html' })).contents[0].text, inline.content);
     const starter = await tool(read, 'get_guide', { topic: 'starter-document' });
     await tool(read, 'inspect_html', { html: starter.content });
     await refused(read, 'get_guide', { topic: '../config' });

@@ -30,13 +30,17 @@ function draft(format: Format, taste: string | undefined, brief: string, pt: boo
       ? `Leia os guias skill e canvas do Scena com get_guide. Proponha um layout para um canvas privado.\n\n${subject}\n\nMostre o plano e aguarde minha aprovação antes de criar, editar ou compartilhar.`
       : `Read Scena’s skill and canvas guides with get_guide. Propose a layout for a private canvas.\n\n${subject}\n\nShow me the plan and wait for my approval before creating, editing or sharing anything.`
   }
-  const guides = `skill, artifacts, starter-${format}${taste ? ', taste-' + taste : ''}`
+  const starter = format === 'interactive' ? 'starter-inline, starter-interactive' : 'starter-document'
+  const guides = `skill, artifacts, ${starter}${taste ? ', taste-' + taste : ''}`
   const styling = pt ? ' Aplique a paleta, o layout e as fontes do guia no CSS.' : ' Apply the guide’s palette, layout and fonts in CSS.'
   const check = taste ? `inspect_html (taste="${taste}")` : 'inspect_html'
   const interactive = format === 'interactive'
+  const inline = pt
+    ? ' Use controles nativos e CSS no chat. Reserve JavaScript para o Scena completo.'
+    : ' Use native controls and CSS in chat. Reserve JavaScript for the full Scena view.'
   return pt
-    ? `Use get_guide do Scena para ler ${guides}. Prepare ${interactive ? 'uma página interativa' : 'um documento'} em um único arquivo HTML.${taste ? styling : ''}\n\n${subject}\n\nValide com ${check}. Mostre o rascunho e aguarde minha aprovação antes de publicar ou compartilhar.`
-    : `Use Scena’s get_guide to read ${guides}. Draft a standalone ${interactive ? 'interactive HTML page' : 'HTML document'}.${taste ? styling : ''}\n\n${subject}\n\nCheck it with ${check}. Show me the draft and wait for my approval before publishing or sharing.`
+    ? `Use get_guide do Scena para ler ${guides}. Prepare ${interactive ? 'uma página interativa' : 'um documento'} em um único arquivo HTML.${taste ? styling : ''}${interactive ? inline : ''}\n\n${subject}\n\nValide com ${check}. Mostre o rascunho e aguarde minha aprovação antes de publicar ou compartilhar.`
+    : `Use Scena’s get_guide to read ${guides}. Draft a standalone ${interactive ? 'interactive HTML page' : 'HTML document'}.${taste ? styling : ''}${interactive ? inline : ''}\n\n${subject}\n\nCheck it with ${check}. Show me the draft and wait for my approval before publishing or sharing.`
 }
 
 export function Create({ canCreateCanvas, pt }: { canCreateCanvas: boolean, pt: boolean }) {
