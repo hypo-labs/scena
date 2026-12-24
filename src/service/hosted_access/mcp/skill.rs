@@ -15,7 +15,7 @@ use std::{collections::BTreeMap, sync::LazyLock};
 const ROOT: &str = "skill://scena/";
 const DESCRIPTION: &str = "Create or revise portable HTML in Scena, review feedback, work on shared canvases, and process form submissions.";
 
-static ENTRY: LazyLock<String> = LazyLock::new(|| {
+pub(super) static ENTRY: LazyLock<String> = LazyLock::new(|| {
     format!(
         r#"---
 name: scena
@@ -62,10 +62,9 @@ enum File {
 
 static FILES: LazyLock<BTreeMap<String, File>> = LazyLock::new(|| {
     let mut files = BTreeMap::new();
-    for &(topic, source) in GUIDES {
+    for &(topic, source) in GUIDES.iter() {
         let (path, file) = match topic {
-            // Replace the local CLI instructions with the hosted workflow.
-            "skill" => (SKILL_MD.into(), File::Text(&ENTRY, "text/markdown")),
+            "skill" => (SKILL_MD.into(), File::Text(source, "text/markdown")),
             "starter-document" => (
                 "assets/document/index.html".into(),
                 File::Text(source, "text/html"),

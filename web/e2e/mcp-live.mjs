@@ -44,6 +44,7 @@ export async function verifyApp(client, review_id, canvas_id) {
     }
     const home = await display('open_scena', {})
     await home.getByRole('textbox', { name: 'Brief' }).fill('Outline the release plan for our team.')
+    await home.getByRole('button', { name: 'Paper', exact: true }).click()
     await expect(home.getByRole('textbox', { name: 'Prompt' })).toHaveValue(/taste-paper/)
     await proof('create')
     const view = await display('show_review', { review_id })

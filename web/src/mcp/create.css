@@ -14,7 +14,7 @@
 .create textarea::placeholder { color: var(--margin-muted); opacity: 1; }
 .create .prompt {
   field-sizing: content;
-  max-height: 14rem;
+  max-height: 10rem;
   min-height: 3.75rem;
   background: var(--margin-panel);
   border-color: var(--margin-border);
@@ -92,3 +92,11 @@
   .taste .sample { font-size: 1.25rem; padding-block: 9px; }
   .taste .sample .lucide { width: 10px; height: 10px; }
 }
+.create .delivery {
+  position: sticky;
+  bottom: 0;
+  background: var(--margin-paper);
+  padding-block: 4px;
+}
+.create .delivery small { flex: 1 1 8rem; }
+.create .delivery [role="alert"] { flex-basis: 100%; color: var(--margin-rust); }
