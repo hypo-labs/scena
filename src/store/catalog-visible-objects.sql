@@ -1,4 +1,4 @@
--- Mirror boards::visible_dependencies for both placement and discussion counts.
+-- Mirror boards::visible_dependencies for catalog counts and snapshot keys.
 AND board_id IN (SELECT board_id FROM board_account_grants WHERE user_id=$1)
 AND rowid NOT IN (
     WITH RECURSIVE private_objects AS (
