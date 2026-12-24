@@ -37,3 +37,9 @@ Expose the same guides through the [skills extension](https://modelcontextprotoc
 Serve one [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) resource with a content digest in its URI. It contains the trusted interface and no account data. Send a bounded copy of the revision in tool result metadata. Larger previews use paginated reads pinned to that revision. Clients without a view still receive structured results, text and canonical links.
 
 The host mediates tool calls. The view has no network allowlist, cookies or tokens from Scena. Parse authored HTML in an inert template, sanitize it and place it in an opaque sandbox with scripts, navigation links, form submission and network loads disabled. Keep the MCP bridge in the outer view. Reuse the canvas geometry and mark renderers. Open live artifacts on Scena's existing isolated preview origin through the signed-in review page.
+
+Radio buttons, checkboxes and disclosure controls work inside the sandbox. Text and upload fields stay disabled. A nested frame with script access can message the chat host directly. Scena cannot enforce how that host validates the sender.
+
+An inspection returns at most 384 KiB of prepared HTML in widget metadata. A draft has no persistent ID, so the widget cannot page it or publish it. Inspection and publication embed the same fonts. Feedback selects a unique anchor by index and sends the original name and revision. The parent controls selection without accepting events from the artifact.
+
+A brief stays local until the user sends it or attaches it to the next chat turn. A blank canvas requires a separate action with an explicit organization and title. If the client loses the creation receipt, the widget directs the user to the catalog and suppresses retries.

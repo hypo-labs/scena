@@ -68,10 +68,15 @@ For revisions, ask the assistant to read the editable HTML and update the same r
 
 Ask “Open Scena” to launch the app without listing your work. Clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) can display Scena inside the conversation. Other clients return the same data and links. Each client decides when to show the app and whether you can call tools from it.
 
-- **Create** — Choose a document, interactive artifact or canvas. Select a taste for HTML and describe your idea. Review the prompt. Choose **Send to chat** if your client supports messages, or select the prompt and paste it into chat. Opening Create never publishes or shares a draft.
-- **Reviews** — Open an artifact, switch to Feedback, comment on a named anchor or reply to a thread. The preview shows a static copy. Scripts, forms and external media stay off. Use **Open in Scena** for interactive pages, large artifacts and visual selection.
-- **Canvas** — Pan, zoom, select an object, open a linked review or add a note. Use the controls to comment as your agent. Media and nested documents appear as cards.
-- **Skills** — Clients with [MCP Skills](https://modelcontextprotocol.io/extensions/skills/overview) can load `skill://scena/SKILL.md`. In any tool client, ask the assistant to call `get_guide` first. The guides include five tastes, document and interactive starters, and instructions for revisions.
+- **Create** — Choose a format, describe your idea and optionally pick a taste. Review the prompt before you send it. Some clients let you attach it to your next message. Otherwise, select the prompt and paste it into chat.
+- **Drafts** — Ask the assistant to run `inspect_html`. Scena validates the draft without saving it. Supported clients show a preview for drafts up to 384 KiB, including embedded fonts. Ask the assistant to publish when you're ready.
+- **Reviews** — Open Feedback and step through named anchors to highlight a comment target. You can also reply to a thread. Open the review in Scena to select text or a region anywhere on the page.
+- **Canvas** — Choose **Canvas** and **Blank canvas** to create a private canvas in an organization. You can also plan a canvas in chat. Drag a note, resize a shape, draw, pinch to zoom or open a linked review. Media and nested documents appear as cards.
+- **Skills** — Clients with [MCP Skills](https://modelcontextprotocol.io/extensions/skills/overview) can load `skill://scena/SKILL.md`. Ask a tool-only client to use `get_guide` with the topic `skill` for the same instructions.
+
+Radio buttons, checkboxes, expandable sections and CSS animations work inside the preview. Scripts, external media and form submissions stay off. Choose **Open in Scena** on a published review to run JavaScript.
+
+> Use Scena's starter-inline guide to compare two train fares. Show a Paper draft here. Wait for me to review it before publishing.
 
 > Create a private canvas called Release plan. Publish a one-page summary in the same organization using Paper. Place it on the canvas. Show me the result.
 

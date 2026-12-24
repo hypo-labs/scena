@@ -47,6 +47,16 @@ export async function verifyApp(client, review_id, canvas_id) {
     await home.getByRole('button', { name: 'Paper', exact: true }).click()
     await expect(home.getByRole('textbox', { name: 'Prompt' })).toHaveValue(/taste-paper/)
     await proof('create')
+    await home.getByRole('button', { name: 'Canvas', exact: true }).click()
+    await home.getByRole('button', { name: 'Blank canvas' }).click()
+    await home.getByLabel('Title').fill('Integration board')
+    const org = home.getByLabel('Organization')
+    await expect(org).toBeEnabled()
+    await org.selectOption({ index: 1 })
+    await home.getByRole('button', { name: 'Create private canvas' }).click()
+    await expect(home.getByRole('heading', { name: 'Integration board' })).toBeVisible()
+    await expect(home.getByText('This canvas is empty.')).toBeVisible()
+    await proof('blank')
     const inline = await client.callTool({ name: 'get_guide', arguments: { topic: 'starter-inline' } })
     const draft = await display('inspect_html', { html: inline.structuredContent.content })
     await expect(draft.getByText('Unpublished')).toBeVisible()
@@ -71,6 +81,8 @@ export async function verifyApp(client, review_id, canvas_id) {
     await board.getByRole('button', { name: 'Add note' }).click()
     await board.getByRole('textbox').fill('Added through the MCP App')
     await board.getByRole('button', { name: 'Save' }).click()
+    // The optimistic note exists while saving. Wait for the persisted selection.
+    await expect(board.getByRole('button', { name: 'Resize object' })).toBeVisible()
     await expect(board.getByRole('button', { name: 'Added through the MCP App' })).toBeVisible()
     const state = await client.callTool({ name: 'read_canvas', arguments: { canvas_id } })
     expect(state.structuredContent.objects.some(item => item.text === 'Added through the MCP App')).toBe(true)
@@ -81,6 +93,7 @@ export async function verifyApp(client, review_id, canvas_id) {
       return latest.structuredContent.objects.find(item => item.id === note.id)?.x
     }).toBe(note.x + 10)
     await expect(board.getByRole('button', { name: note.text })).toBeVisible()
+    await expect(board.getByRole('button', { name: 'Resize object' })).toBeVisible()
     await proof('canvas')
     console.log('Authenticated MCP Apps bridge, interactive draft, taste preview, persisted comment and canvas movement passed')
   } catch (error) {
