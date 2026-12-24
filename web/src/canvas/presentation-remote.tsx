@@ -26,7 +26,7 @@ export function PresentationRemote({ board, people, pairing, send, close }: {
   return <section className="presentation-remote" aria-label="Presentation remote">
     <header><strong>Presentation remote</strong><button className={buttonClass} aria-label="Close remote" onClick={close}><X /></button></header>
     <div className="presentation-remote-main">
-      <h2>{frame ? slideTitle(frame) : participant ? 'Pairing ended' : 'Waiting for presenter'}</h2>
+      <h2 className="review-heading m-0 [overflow-wrap:anywhere]">{frame ? slideTitle(frame) : participant ? 'Pairing ended' : 'Waiting for presenter'}</h2>
       {host?.presentation && <p>Reveal step {host.presentation.step}</p>}
       <div className="presentation-remote-actions">
         <button className={buttonClass} aria-label="Previous slide or reveal" disabled={!host || sent} onClick={() => command('back')}><ChevronLeft />Back</button>

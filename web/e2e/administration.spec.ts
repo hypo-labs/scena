@@ -64,6 +64,8 @@ test('shares the account menu and theme with Home, and protects the last adminis
       await expect.poll(() => nav.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
     }
     const row = page.getByRole('button', { name: /Alex Morgan.*Administrator/ })
+    await expect(row.locator('.admin-avatar')).toHaveCSS('background-color', 'rgb(68, 60, 54)')
+    await expect(row.locator('.admin-avatar')).toHaveCSS('color', 'rgb(241, 177, 141)')
     await row.click()
     const dialog = await expectDrawer(page, 'Alex Morgan')
     await expect(dialog).toHaveCSS('border-radius', '14px 14px 0px 0px')

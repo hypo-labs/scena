@@ -214,7 +214,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
       </div>
       {!invite && <div className="pb-1" aria-live="polite" aria-atomic="true">
         <span className="sr-only">Step {step.index} of {total}.</span>
-        <h2 className="my-1 font-heading text-xl leading-tight font-[550] tracking-tight">{step.title}</h2>
+        <h2 className="my-1 inbox-heading">{step.title}</h2>
         <p className="m-0 text-muted">{step.text}</p>
         <div className="mt-3 flex gap-1" aria-hidden="true">
           {Array.from({ length: total }, (_, index) => <i key={index}

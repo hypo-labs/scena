@@ -15,10 +15,10 @@ async function checkDock(page: Page, width: number, height: number, target: numb
       box.left < outer.left || box.right > outer.right + .1 || box.top < outer.top || box.bottom > outer.bottom + .1)
     const crossing = buttons.some((box, i) => buttons.slice(i + 1).some(other =>
       box.left < other.right - .1 && box.right > other.left + .1 && box.top < other.bottom - .1 && box.bottom > other.top + .1))
-    return Math.abs(outer.left + outer.width / 2 - width / 2) <= 1 && outer.left >= 8 && outer.right <= width - 8 &&
+    return (width !== 320 || outer.width === 300) &&
+      Math.abs(outer.left + outer.width / 2 - width / 2) <= 1 && outer.left >= 8 && outer.right <= width - 8 &&
       outer.bottom <= height - 20 && !clipped && !crossing
   }, { width, height, target })).toBe(true)
-  if (width === 320) expect((await dock.boundingBox())!.width).toBe(300)
 }
 
 for (const touch of [false, true]) {

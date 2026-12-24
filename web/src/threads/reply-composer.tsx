@@ -103,14 +103,14 @@ export function ReplyComposer({ thread, composer }:
   const error = message && message !== 'Reply posted.'
   return <form className="shrink-0 space-y-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4"
     onSubmit={event => { event.preventDefault(); void composer.submit(thread) }}>
-    <div aria-live="polite" role="status" className={error ? 'text-xs text-muted' : 'sr-only'}>{message}</div>
-    <label htmlFor={fieldId} className="block text-[.8125rem] font-semibold">Reply</label>
+    <div aria-live="polite" role="status" className={error ? 'text-xs text-danger' : 'sr-only'}>{message}</div>
+    <label htmlFor={fieldId} className="block text-sm font-semibold">Reply</label>
     <textarea id={fieldId} className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:resize-none'}
       aria-invalid={excess > 0} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId}
       placeholder="Add a reply…" value={draft.body} rows={2}
       onChange={event => composer.setBody(thread, event.target.value)} />
     <small id={hintId} className="block text-xs text-muted">{markdownHint}</small>
-    {excess > 0 && <small id={limitId} className="block text-muted">
+    {excess > 0 && <small id={limitId} className="block text-xs text-danger">
       Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
     </small>}
     <div className={composerActions}>

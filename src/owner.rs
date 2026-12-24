@@ -165,19 +165,20 @@ impl Owner {
         let nonce = Uuid::new_v4().to_string();
         let proof = self.proof(&nonce);
         let symbol = include_str!("../web/src/assets/scena-symbol-light.svg");
+        let palette = include_str!("../web/src/palette.css");
         writeln!(
             tmp,
             r#"<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Open Scena</title>
 <style>
-body {{ margin:0; min-height:100dvh; display:grid; place-content:center; color:#382820; background:#faf9f6; text-align:center; font:1rem/1.5 system-ui,sans-serif }}
+{palette}
+body {{ margin:0; min-height:100dvh; display:grid; place-content:center; color:var(--margin-heading); background:var(--margin-paper); text-align:center; font:1rem/1.5 system-ui,sans-serif }}
 main {{ max-width:40ch; padding:24px; overflow-wrap:anywhere }}
 svg {{ width:36px; height:auto }}
 svg g[fill] {{ fill:currentColor }}
 svg stop {{ stop-color:currentColor }}
-h1 {{ font:500 2rem/1.1 Georgia,serif; letter-spacing:-.025em }}
-@media(prefers-color-scheme:dark) {{ body {{ color:#f5ebe2; background:#211e1b }} }}
+h1 {{ font:550 1.65rem/1.12 Georgia,serif; letter-spacing:-.025em }}
 </style>
 <main>{symbol}<h1 id="status">Connecting to Scena…</h1>
 <p hidden id="recovery">Run <code>scena {command} --no-browser</code> and open the printed link.</p></main>

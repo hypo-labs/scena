@@ -258,7 +258,7 @@ export function FormSubmissionDialog({ submission, container, frame, phone }: {
         className="form-submission-panel inbox-drawer z-30 flex flex-col bg-panel text-sm outline-none [overflow-wrap:anywhere]">
         <BrandLockup />
         <Dialog.Title ref={heading} tabIndex={-1} className="inbox-heading mt-4 mb-1 outline-none">{title}</Dialog.Title>
-        <Dialog.Description className="mt-1 mb-4 text-muted" role={retry ? 'alert' : undefined}>
+        <Dialog.Description className={'mt-1 mb-4 ' + (retry ? 'text-danger' : 'text-muted')} role={retry ? 'alert' : undefined}>
           {description}
           {retry && attempt.error && <> {attempt.error}</>}
         </Dialog.Description>

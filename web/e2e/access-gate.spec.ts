@@ -12,6 +12,8 @@ test('sign-in shows one Scena signature at its original proportions in both them
     await page.goto(origin)
     await expect(page.getByRole('heading', { name: 'Sign in to Scena' })).toBeFocused()
     const gate = page.getByRole('main')
+    await expect(gate.getByRole('heading')).toHaveCSS('font-weight', '500')
+    await expect(gate.locator('.access-gate-description')).toHaveCSS('font-size', '16px')
     const primary = gate.getByRole('link', { name: 'Continue with Example' })
     await expect(primary).toHaveCSS('border-radius', '9px')
     await page.keyboard.press('Tab')

@@ -99,9 +99,10 @@
     padding: 3px;
   }
   .review-dock[data-connections] .review-toolbar::before { opacity: 1; }
-  .connections-backdrop { background: #21171120; }
+  .connections-backdrop { background: var(--margin-overlay); }
   .connections-viewport { grid-template-rows: minmax(0, 1fr); align-items: end; padding: 12px 12px max(84px, calc(68px + env(safe-area-inset-bottom))); }
   .connections-popup {
+    padding: var(--dialog-gutter);
     width: min(390px, 100%);
     max-height: 100%;
     overflow: auto;
@@ -115,7 +116,8 @@
       width: 100%;
       border-width: 1px 0 0;
       border-radius: var(--drawer-corners);
-      padding: 16px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+      padding: max(var(--dialog-gutter), env(safe-area-inset-top)) max(var(--dialog-gutter), env(safe-area-inset-right))
+        max(var(--dialog-gutter), env(safe-area-inset-bottom)) max(var(--dialog-gutter), env(safe-area-inset-left));
     }
   }
 
@@ -154,9 +156,8 @@
   }
 
   .inbox-heading {
-    font: 650 1.125rem/1.15 "Instrument Sans", system-ui, sans-serif;
-    font-variation-settings: "SOFT" 85, "WONK" 1;
-    letter-spacing: -.025em;
+    font: var(--type-panel);
+    letter-spacing: var(--title-tracking);
   }
   .review-attachment, .review-button.review-attachment {
     border: 1px solid var(--margin-border);
@@ -164,9 +165,9 @@
   }
   .review-attachment:enabled:hover { border-color: var(--margin-field-border); background-color: var(--margin-hover); }
   .review-heading {
-    font: 550 1.65rem/1.12 var(--font-heading);
+    font: var(--type-dialog);
     font-variation-settings: "SOFT" 85, "WONK" 1;
-    letter-spacing: -.025em;
+    letter-spacing: var(--title-tracking);
   }
   @keyframes drawer-enter {
     from { opacity: 0; }
@@ -193,7 +194,7 @@
     padding: 4px 6px;
     background: var(--margin-panel);
     color: var(--margin-text);
-    font-size: .75rem;
+    font-size: var(--text-xs);
     line-height: 1.25;
     text-align: center;
     translate: -50% 2px;
@@ -207,6 +208,8 @@
   }
 
   .review-button {
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
     min-width: var(--control-target);
     min-height: var(--control-target);
     border-radius: var(--radius-control);
@@ -245,8 +248,7 @@
   .review-button.inbox-filter {
     position: relative;
     color: var(--margin-muted);
-    font-size: .875rem;
-    font-weight: 650;
+    font-weight: 600;
   }
   .review-button.inbox-filter:enabled:is(:hover, :active, [aria-pressed="true"]) {
     background-color: transparent;
@@ -267,6 +269,7 @@
   }
 
   .review-button-primary {
+    font-weight: 600;
     border-color: var(--margin-action);
     background-color: var(--margin-action);
     color: var(--margin-on-action);
@@ -357,7 +360,8 @@
     transition: opacity var(--motion-reveal) var(--ease-control);
   }
   .identity-popup {
-    box-shadow: 0 18px 54px #21171150;
+    padding: var(--dialog-gutter);
+    box-shadow: var(--margin-modal-shadow);
     transition: opacity var(--motion-reveal) var(--ease-control),
       translate var(--motion-reveal) var(--ease-reveal),
       scale var(--motion-reveal) var(--ease-reveal);
@@ -372,7 +376,7 @@
   @media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
     :root { --drawer-gutter: 20px; }
     .review-dock { bottom: calc(12px + env(safe-area-inset-bottom)); }
-    .inbox-heading { font: 550 clamp(1.15rem, 5.6vw, 1.55rem)/1.05 var(--font-heading); }
+    .inbox-heading { font: 550 clamp(1.15rem, 5.6vw, 1.55rem)/1.12 var(--font-heading); }
     .inbox-drawer:modal {
       --phone-drawer-height: calc(var(--shell-height, 100dvh) * .8);
       position: fixed;
@@ -438,7 +442,7 @@
 @layer components {
   .form-submission-panel {
     z-index: 30;
-    padding: 20px;
+    padding: var(--dialog-gutter);
   }
 
   .form-submission-panel .brand-lockup { width: 98px; }
@@ -476,5 +480,5 @@
 .tour-ring {
   position: fixed;
   border-radius: var(--radius-control);
-  box-shadow: 0 0 0 2px var(--margin-panel), 0 0 0 4px var(--margin-rust), 0 0 0 150vmax #291e183d;
+  box-shadow: 0 0 0 2px var(--margin-panel), 0 0 0 4px var(--margin-rust), 0 0 0 150vmax var(--margin-overlay);
 }

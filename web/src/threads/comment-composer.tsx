@@ -141,7 +141,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
   return <>
     <div className={scrollClass + ' phone:max-h-32 phone:flex-none'}>
       {target ?
-        <div className="review-attachment flex items-start gap-2.5 rounded-control border px-3 py-2.5 text-[.875rem]">
+        <div className="review-attachment flex items-start gap-2.5 rounded-control border px-3 py-2.5 text-sm">
           <span className="mt-0.5 text-muted"><Icon name={isQuote ? 'quote' : 'file'} /></span>
           <span className="min-w-0">
             <span className="mb-0.5 block text-xs font-semibold text-muted">{isQuote ? 'Selected text' : 'Selected element'}</span>
@@ -155,7 +155,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
     <form className="grid gap-2 border-0 border-t border-solid border-border px-[var(--drawer-gutter)] pt-3 pb-4 phone:flex phone:flex-1 phone:flex-col"
       onSubmit={event => { event.preventDefault(); void submit() }}>
       {notice && <p role="alert" className="my-1 text-xs">{notice}</p>}
-      <label htmlFor={fieldId} className="text-[.8125rem] font-semibold">Comment</label>
+      <label htmlFor={fieldId} className="text-sm font-semibold">Comment</label>
       <textarea data-tour="comment" id={fieldId} aria-describedby={excess > 0 ? `${hintId} ${limitId}` : hintId} aria-invalid={excess > 0}
         className={composerField + ' h-[68px] min-h-[68px] max-h-[130px] resize-y phone:min-h-[98px] phone:max-h-none phone:flex-1 phone:resize-none'}
         value={body} readOnly={readOnly} rows={2}
@@ -167,7 +167,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
           if (!event.repeat && canSubmit) event.currentTarget.form?.requestSubmit()
         }} />
       <small id={hintId} className="block text-xs text-muted">{markdownHint}</small>
-      {excess > 0 && <small id={limitId} className="block text-muted">
+      {excess > 0 && <small id={limitId} className="block text-xs text-danger">
         Remove {excess} {excess === 1 ? 'character' : 'characters'} to post.
       </small>}
       <div data-tour="delivery" className={composerActions + ' gap-x-3'}>

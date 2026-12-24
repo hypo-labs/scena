@@ -51,7 +51,7 @@ type ReviewButtonProps = Omit<Button.Props, 'className'> & {
 }
 
 export function ReviewButton({ primary, className = '', ...props }: ReviewButtonProps) {
-  return <Button className={buttonClass + (primary ? ' review-button-primary font-[650]' : '') + ' ' + className}
+  return <Button className={buttonClass + (primary ? ' review-button-primary' : '') + ' ' + className}
     {...props} />
 }
 
