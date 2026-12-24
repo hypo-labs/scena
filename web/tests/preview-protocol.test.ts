@@ -40,3 +40,31 @@ test('range picks require nonblank text and a bounded DOM path', () => {
     expect(receive(JSON.stringify({ ...message, target: { ...target, ...change } })), JSON.stringify(change)).toBeNull()
   }
 })
+
+test('geometry batches reject the whole update if any measurement contradicts its status', () => {
+  const request = 'a51e28aa-aa5b-4d96-beac-fdaf3812e04b'
+  const box = [0, 0, 20, 10]
+  const attached = { status: 'attached', box, outline: [box] }
+  const hidden = { status: 'hidden', box: null }
+  const batch = { ...identity, type: 'geometry', request,
+    results: [attached, hidden, { status: 'removed', box: null }, { ...attached, status: 'ambiguous' }] }
+  expect(receive(JSON.stringify(batch))).toEqual(batch)
+  for (const results of [
+    [], [...batch.results, attached], [attached, { ...hidden, box }], [attached, { ...hidden, outline: [box] }],
+    [attached, { ...attached, outline: [box, [0, 0, 0, 2]] }], [{ ...attached, box: [-1, 0, 10, 20] }],
+  ]) {
+    expect(receive(JSON.stringify({ ...batch, results })), JSON.stringify(results)).toBeNull()
+  }
+})
+
+test('a touch selection can be cleared but cannot contain invisible or oversized rectangles', () => {
+  const selection = { id: 1, input: 'touch', boxes: Array(64).fill([0, 0, 10, 20]) }
+  const message = { ...identity, type: 'selection', selection }
+  expect(receive(JSON.stringify(message))).toEqual(message)
+  const clear = { ...message, selection: null }
+  expect(receive(JSON.stringify(clear))).toEqual(clear)
+  for (const change of [{ id: 0 }, { id: 1.5 }, { input: 'mouse' }, { boxes: [[0, 0, 1, -1]] },
+    { boxes: [[0, 0, 1, 100_000_001]] }, { boxes: [...selection.boxes, [0, 0, 1, 1]] }]) {
+    expect(receive(JSON.stringify({ ...message, selection: { ...selection, ...change } }))).toBeNull()
+  }
+})
