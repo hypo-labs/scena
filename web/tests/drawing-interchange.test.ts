@@ -3,7 +3,7 @@ import { embedPngDrawing, embedSvgDrawing, pngDrawing, svgDrawing } from '../src
 import { exportDrawing, importDrawing, stageDrawing } from '../src/canvas/interchange'
 import type { CanvasObject } from '../src/canvas/model'
 
-const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII='
 const png = new Blob([Uint8Array.from(atob(pixel), char => char.charCodeAt(0))], { type: 'image/png' })
 const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>'
 const center = { x: -100, y: 500 }

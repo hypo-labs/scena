@@ -19,8 +19,8 @@ const feed: NotificationFeed = {
   })),
 }
 
-function Inbox() {
-  const notifications = useNotifications({ enabled: true, session })
+function Inbox({ account = session }: { account?: typeof session }) {
+  const notifications = useNotifications({ enabled: true, session: account })
   return <NotificationCenter notifications={notifications} />
 }
 
@@ -45,10 +45,14 @@ test('marking a group read persists both replies for this account across reload'
   expect(await screen.findByRole('button', { name: 'Mark as unread' })).toBeTruthy()
   view.unmount()
 
-  render(<Inbox />)
+  const restored = render(<Inbox />)
   await user.click(await screen.findByRole('button', { name: 'Notifications, 0 unread' }))
   expect(screen.getByText('2 replies')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Mark as unread' })).toBeTruthy()
+  restored.unmount()
+
+  render(<Inbox account={{ user: { id: 'lee', name: 'Lee', email: null }, csrf_token: 'other' }} />)
+  expect(await screen.findByRole('button', { name: 'Notifications, 1 unread' })).toBeTruthy()
 })
 
 test('a denied update closes the inbox and removes previously visible notifications', async () => {
