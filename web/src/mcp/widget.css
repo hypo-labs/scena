@@ -3,18 +3,27 @@
     background: var(--margin-paper);
     font-size: .875rem;
     scrollbar-color: var(--margin-field-border) transparent;
+    overflow: auto;
+    -webkit-text-size-adjust: 100%;
   }
   #root {
     display: flex;
     flex-direction: column;
     height: var(--height, auto);
     max-height: var(--max-height, var(--height, 500px));
-    overflow: auto;
+  }
+  /* Give the preview a definite height even when the host supplies only a maximum. */
+  #root:where(:has(.workspace[data-detail])) {
+    height: var(--height, 500px);
   }
   #root:where(:has(.catalog:not([hidden]) .create)) {
     max-height: var(--max-height, var(--height, 580px));
   }
-  :root[data-mode="fullscreen"] #root { height: 100dvh; max-height: 100dvh; }
+  :root[data-mode="fullscreen"] #root {
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+  }
   .workspace {
     display: flex;
     flex: 1 1 auto;
@@ -22,7 +31,6 @@
     min-height: 0;
     overflow: auto;
   }
-  .workspace:not(:has(.catalog)) { flex-basis: 500px; }
   h1, p { margin: 0; }
   small { color: var(--margin-muted); font-size: .75rem; }
   .lucide { flex: none; width: 16px; height: 16px; stroke-width: 1.7; }
@@ -97,7 +105,15 @@
 .catalog-row strong { font-size: 1rem; font-weight: 620; letter-spacing: -.015em; }
 .catalog-row:last-child { border-bottom: 0; }
 .review-nav { padding-block: 5px; background: var(--margin-panel); }
-.preview-stage { flex: 1 1 0; min-height: 100px; overflow: auto; }
+.preview-stage { position: relative; flex: 1 1 0; min-height: 100px; overflow: auto; }
+.preview-stage > iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: white;
+}
 .notice {
   padding: 20px;
   color: var(--margin-muted);

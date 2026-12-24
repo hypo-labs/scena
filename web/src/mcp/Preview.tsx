@@ -1,5 +1,5 @@
 import DOMPurify from 'dompurify'
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 
 // Parse into an inert template. In particular, even parsing in a detached
 // document can otherwise start image loads before sanitization.
@@ -45,12 +45,34 @@ function projection(html: string) {
   const head = root.querySelector('head')
   if (!head) return '<!doctype html><p>Open Scena to preview this document.</p>'
   head.insertAdjacentHTML('afterbegin', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><meta name="referrer" content="no-referrer"><style>body{overflow-wrap:anywhere}img{max-width:100%}</style>`)
+  // Scroll-reveal scripts cannot run in this sandbox. Show their content
+  // without disabling CSS-only animations or exposing explicitly hidden nodes.
+  if (html.includes('IntersectionObserver') && root.querySelector('.reveal')) {
+    const fallback = document.createElement('style')
+    fallback.textContent = '.reveal:not([hidden],[aria-hidden="true"]){opacity:1!important;transform:none!important}'
+    head.append(fallback)
+  }
   return '<!doctype html>' + root.outerHTML
 }
 
 export function Preview({ html }: { html: string }) {
   const source = useMemo(() => projection(html), [html])
-  return <iframe title="Static artifact preview" sandbox="" referrerPolicy="no-referrer"
-    style={{ width: '100%', height: '100%', border: 0, background: 'white', display: 'block' }}
+  const ref = useRef<HTMLIFrameElement>(null)
+  useLayoutEffect(() => {
+    const frame = ref.current
+    const stage = frame?.parentElement
+    if (!frame || !stage) return
+    // Nested, auto-sized hosts can leave a percentage-height iframe at its
+    // intrinsic 150px. Measure the stage, never the untrusted document.
+    const fit = () => {
+      const height = stage.clientHeight
+      if (height > 0) frame.style.height = height + 'px'
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [])
+  return <iframe ref={ref} title="Static artifact preview" sandbox="" referrerPolicy="no-referrer"
     srcDoc={source} />
 }

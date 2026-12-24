@@ -46,7 +46,7 @@ async function openApp(
   structuredContent: Record<string, unknown>,
   responses: ToolResponse[] = [],
   meta?: Record<string, unknown>,
-  messagesEnabled = false,
+  options: { messagesEnabled?: boolean, autoSize?: boolean } = {},
 ) {
   const blockedRequests: string[] = []
   const appHtml = await readFile(new URL('../dist/mcp-app.html', import.meta.url), 'utf8')
@@ -55,7 +55,7 @@ async function openApp(
     if (url === hostUrl) {
       await route.fulfill({
         contentType: 'text/html',
-        body: '<!doctype html><html><head><link rel="icon" href="data:,"></head><body style="margin:0"></body></html>',
+        body: '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"></head><body style="margin:0"></body></html>',
       })
     } else if (url === appUrl) {
       await route.fulfill({ contentType: 'text/html', body: appHtml })
@@ -65,7 +65,7 @@ async function openApp(
     }
   })
   await page.goto(hostUrl)
-  await page.evaluate(({ appUrl, tool, structuredContent, responses, meta, messagesEnabled }) => {
+  await page.evaluate(({ appUrl, tool, structuredContent, responses, meta, options }) => {
     const messages: RpcMessage[] = []
     Object.assign(window, { mcpMessages: messages })
     const frame = document.createElement('iframe')
@@ -89,13 +89,13 @@ async function openApp(
         send({ id, result: {
           protocolVersion: '2026-01-26',
           hostInfo: { name: 'Scena QA host', version: '1.0.0' },
-          hostCapabilities: { serverTools: {}, openLinks: {}, ...messagesEnabled && { message: { text: {} } } },
+          hostCapabilities: { serverTools: {}, openLinks: {}, ...options.messagesEnabled && { message: { text: {} } } },
           hostContext: {
             toolInfo: { tool: { name: tool, inputSchema: { type: 'object' } } },
             theme: 'light',
             displayMode: 'inline',
             availableDisplayModes: ['inline', 'fullscreen'],
-            containerDimensions: { width: window.innerWidth, height: window.innerHeight },
+            containerDimensions: options.autoSize ? undefined : { width: window.innerWidth, height: window.innerHeight },
           },
         } })
       } else if (method === 'ui/notifications/initialized') {
@@ -121,7 +121,7 @@ async function openApp(
     })
     frame.src = appUrl
     document.body.append(frame)
-  }, { appUrl, tool, structuredContent, responses, meta, messagesEnabled })
+  }, { appUrl, tool, structuredContent, responses, meta, options })
   await expect.poll(async () => (await hostMessages(page)).map((message) => message.method))
     .toContain('ui/notifications/initialized')
   expect((await hostMessages(page)).find((message) => message.method === 'ui/initialize')?.params)
@@ -188,6 +188,90 @@ test('pages through reviews and opens a preview with keyboard controls in a narr
     { name: 'read_html', arguments: { review_id: review.review_id, revision: review.revision, offset: 0, limit: 32000 } },
   ])
   expect(blockedRequests).toEqual([])
+})
+
+test.describe('iPad inline host', () => {
+  test.use({ viewport: { width: 655, height: 500 }, hasTouch: true, isMobile: true })
+
+  test('fills an auto-sized host, scrolls inside the preview and starts each review at the top', async ({ page }) => {
+    const reviews = [review, nextReview]
+    const { app } = await openApp(page, 'list_reviews', {
+      reviews, next_offset: null, can_write: false,
+    }, reviews.map(item => ({
+      name: 'read_html', arguments: { review_id: item.review_id },
+      structuredContent: {
+        ...item, next_offset: null,
+        html: `<!doctype html><h1>${item.title}</h1><main style="height:2000px"></main><footer>End</footer>`,
+      },
+    })), undefined, { autoSize: true })
+    const frame = app.locator('iframe[title="Static artifact preview"]')
+    const preview = frame.contentFrame()
+    await app.getByRole('button', { name: review.title, exact: true }).tap()
+    await expect(preview.getByRole('heading', { name: review.title })).toBeInViewport()
+    const nav = app.getByRole('navigation', { name: 'Review' })
+    async function expectFill(width: number, height: number) {
+      const top = await nav.evaluate(element => element.getBoundingClientRect().bottom)
+      await expect.poll(() => frame.evaluate(element => {
+        const rect = element.getBoundingClientRect()
+        return [Math.round(rect.top), Math.round(rect.bottom), Math.round(rect.width)]
+      })).toEqual([Math.round(top), height, width])
+    }
+    async function setMode(displayMode: 'fullscreen' | 'inline', width: number, height: number) {
+      await page.setViewportSize({ width, height })
+      await page.evaluate(({ displayMode, width, height }) => {
+        window.frames[0]?.postMessage({
+          jsonrpc: '2.0', method: 'ui/notifications/host-context-changed',
+          params: { displayMode, containerDimensions: { width, height } },
+        }, '*')
+      }, { displayMode, width, height })
+      await expect(app.locator('html')).toHaveAttribute('data-mode', displayMode)
+      await expectFill(width, height)
+    }
+    await expectFill(655, 500)
+    // An unresolved percentage height in a nested mobile frame falls back to 150px.
+    await expect.poll(() => frame.evaluate(element => element.style.height)).toMatch(/^\d+px$/)
+    await setMode('fullscreen', 1024, 768)
+    await setMode('inline', 655, 500)
+    const end = preview.getByText('End')
+    await expect(end).not.toBeInViewport()
+    await preview.locator('html').evaluate(element => { element.scrollTop = element.scrollHeight })
+    await expect(end).toBeInViewport()
+    await expect(nav).toBeInViewport()
+    await app.getByRole('button', { name: 'Back to reviews' }).tap()
+    await app.getByRole('button', { name: nextReview.title, exact: true }).tap()
+    await expect(preview.getByRole('heading', { name: nextReview.title })).toBeInViewport()
+    await expect(preview.locator('html')).toHaveJSProperty('scrollTop', 0)
+  })
+})
+
+test('shows scroll-reveal content without running scripts and preserves CSS animations', async ({ page }) => {
+  const scenaPreview = `<!doctype html>
+    <style>
+      .reveal{opacity:0}.reveal.shown{opacity:1}
+      @keyframes enter{from{opacity:0}to{opacity:1}}
+      p{animation:enter .1s both}
+    </style>
+    <h1 class="reveal">Quarterly results</h1><p>Highlights</p>
+    <span class="reveal" aria-hidden="true">Decoration</span>
+    <span class="reveal" hidden>Draft</span>
+    <script>
+      document.body.dataset.executed = 'yes'
+      new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) entry.target.classList.add('shown')
+      }).observe(document.querySelector('.reveal'))
+    </script>`
+  const { app } = await openApp(page, 'show_review', review, [], { scenaPreview })
+  const frame = app.locator('iframe[title="Static artifact preview"]')
+  await expect(frame).toHaveAttribute('sandbox', '')
+  const preview = frame.contentFrame()
+  const heading = preview.getByRole('heading', { name: 'Quarterly results' })
+  await expect(heading).toBeInViewport()
+  await expect(heading).toHaveCSS('opacity', '1')
+  await expect(preview.getByText('Decoration')).toHaveCSS('opacity', '0')
+  await expect(preview.getByText('Draft')).toBeHidden()
+  await expect(preview.getByText('Highlights')).toHaveCSS('animation-name', 'enter')
+  await expect(preview.locator('script')).toHaveCount(0)
+  await expect(preview.locator('body')).not.toHaveAttribute('data-executed')
 })
 
 test('pins a paged review revision and isolates all artifact content from the host', async ({ page, context }) => {
@@ -383,7 +467,7 @@ test('opens Create and sends only the reviewed prompt on request', async ({ page
   await page.setViewportSize({ width: 360, height: 600 })
   const { app, blockedRequests } = await openApp(page, 'open_scena', {
     start: 'create', can_read_canvases: true, can_create_canvas: true, can_write: true,
-  }, [], undefined, true)
+  }, [], undefined, { messagesEnabled: true })
   const button = (name: string) => app.getByRole('button', { name, exact: true })
   await expect(button('Create')).toHaveAttribute('aria-pressed', 'true')
   await button('Interactive').click()

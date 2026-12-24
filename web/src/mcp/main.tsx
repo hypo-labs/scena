@@ -159,7 +159,7 @@ function Workspace({ initial, host }: { initial: Page, host: McpUiHostContext })
     setError('')
   }
 
-  return <main className="workspace" aria-busy={busy}>
+  return <main className="workspace" data-detail={detail || undefined} aria-busy={busy}>
     <header className="masthead">
       {detail ? <>
         {(tools || previous) && <button className="icon" disabled={busy} aria-label={'Back to ' + (previous?.kind ?? list)} onClick={back}>
@@ -222,10 +222,12 @@ function updateHost(changes: McpUiHostContext = {}) {
   html.dataset.theme = host.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
   html.dataset.mode = host.displayMode ?? 'inline'
   const size = host.containerDimensions
-  html.style.setProperty('--height', size && 'height' in size ? size.height + 'px' : '')
+  html.style.setProperty('--height', size && 'height' in size && size.height > 0 ? size.height + 'px' : '')
   html.style.setProperty('--max-height', size && 'maxHeight' in size && size.maxHeight ? size.maxHeight + 'px' : '')
   const inset = host.safeAreaInsets
-  if (inset) document.getElementById('root')!.style.padding = [inset.top, inset.right, inset.bottom, inset.left].map(n => n + 'px').join(' ')
+  document.getElementById('root')!.style.padding = inset
+    ? [inset.top, inset.right, inset.bottom, inset.left].map(n => n + 'px').join(' ')
+    : ''
   if (initial) root.render(<Workspace key={generation} initial={initial} host={host} />)
 }
 
