@@ -334,6 +334,11 @@ pub(crate) async fn migrate(directory: &Path, organization: &str, backup: &Path)
     .bind(&organization_id)
     .execute(&mut *tx)
     .await?;
+    // Pending requests from the trusted network must not trigger an agent
+    // connected under the new account permissions. Keep their comments.
+    sqlx::query("UPDATE threads SET agent_acknowledged=1 WHERE send_to_agent=1")
+        .execute(&mut *tx)
+        .await?;
     // Anonymous recipients cannot be mapped to a signed-in account. Keep
     // their original queue in the backup and close it without redelivery.
     sqlx::query(

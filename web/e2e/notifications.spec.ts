@@ -92,6 +92,7 @@ test('Home and review share notification history, banners, settings and mute sta
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390)
     await center().getByRole('button', { name: 'Notification settings' }).click()
     const toastSwitch = page.getByRole('switch', { name: 'In-app banners' })
+    await expect(toastSwitch).toHaveCSS('border-radius', '9px')
     await expect(toastSwitch).toBeChecked()
     await expect(page.getByRole('switch', { name: 'System notifications' })).not.toBeChecked()
     const settingRequest = page.waitForRequest(request => request.url().endsWith('/api/notifications') &&
@@ -139,8 +140,7 @@ test('Home and review share notification history, banners, settings and mute sta
     await expect(page).toHaveURL(new RegExp('/reviews/' + firstReview + '\\?thread='))
     await expect(page.getByRole('article', { name: 'Conversation' })).toContainText('Another review')
     await expect(bell()).toHaveAccessibleName('Notifications, 0 unread')
-    await page.getByRole('button', { name: 'Thread actions' }).click()
-    await page.getByRole('menuitem', { name: 'Delete thread' }).click()
+    await page.getByRole('button', { name: 'Delete thread' }).click()
     await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
     await expect(page.getByText('No open threads.')).toBeVisible()
     await bell().click()

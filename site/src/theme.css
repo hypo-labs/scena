@@ -1,5 +1,7 @@
 :root {
   color-scheme: light dark;
+  --radius-control: 9px;
+  --radius-surface: 13px;
   --paper: light-dark(#faf9f6, #211e1b);
   --surface: light-dark(#f6f4ef, #2e2925);
   --field: light-dark(#fff, #231f1c);
@@ -34,6 +36,10 @@
   :root:not([data-theme="light"]) .brand img + img {
     display: block;
   }
+}
+button,
+.theme {
+  border-radius: var(--radius-control);
 }
 .theme {
   position: relative;

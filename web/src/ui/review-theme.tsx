@@ -1,13 +1,13 @@
-import { Check, Monitor, Moon, Sun } from 'lucide-react'
+import { Monitor, Moon, Sun } from 'lucide-react'
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import darkMark from '../assets/scena-lockup-dark.svg?raw'
-import lightMark from '../assets/scena-lockup-light.svg?raw'
+import darkMark from '../assets/scena-lockup-dark.svg?no-inline'
+import lightMark from '../assets/scena-lockup-light.svg?no-inline'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { Menu } from '@base-ui/react/menu'
 import type { HostedAccount } from '../access/hosted-app'
-import { buttonClass } from './review-controls'
+import { buttonClass, Icon } from './review-controls'
 import { menuItem, menuPopup } from './menu'
 
 type Theme = 'light' | 'dark'
@@ -59,10 +59,10 @@ export function ThemeOptions() {
   const { preference, choose } = useReviewTheme()
   return <Menu.RadioGroup aria-label="Color theme" value={preference} onValueChange={choose}>
     <div className="px-2.5 py-1 text-xs text-muted">Color theme</div>
-    {modes.map(({ value, label, Icon }) =>
+    {modes.map(({ value, label, Icon: ModeIcon }) =>
       <Menu.RadioItem key={value} value={value} closeOnClick className={menuItem + ' gap-2'}>
-        <Icon aria-hidden size={16} />{label}
-        <Menu.RadioItemIndicator className="ml-auto"><Check aria-hidden size={16} /></Menu.RadioItemIndicator>
+        <ModeIcon aria-hidden size={16} />{label}
+        <Menu.RadioItemIndicator className="ml-auto"><Icon name="check" /></Menu.RadioItemIndicator>
       </Menu.RadioItem>)}
   </Menu.RadioGroup>
 }
@@ -86,9 +86,7 @@ export function ThemeMenu({ showLabel = false }: { showLabel?: boolean }) {
 
 export function BrandLockup() {
   const { theme } = useReviewTheme()
-  return <span role="img" aria-label="Scena" className="brand-lockup inline-block">
-    <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: theme === 'dark' ? darkMark : lightMark }} />
-  </span>
+  return <img className="brand-lockup inline-block" src={theme === 'dark' ? darkMark : lightMark} alt="Scena" />
 }
 
 function AccountMenu({ account, manager }: { account: HostedAccount, manager?: boolean }) {
@@ -97,7 +95,7 @@ function AccountMenu({ account, manager }: { account: HostedAccount, manager?: b
   const initials = label.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toLocaleUpperCase()
   return <Menu.Root>
     <Menu.Trigger className={buttonClass + ' grid place-items-center px-0 py-0'} aria-label={'Account · ' + label}>
-      <span aria-hidden="true" className="grid size-[26px] place-items-center rounded-full bg-avatar text-[11px] font-[650] text-action">
+      <span aria-hidden="true" className="grid size-[33px] place-items-center rounded-control bg-avatar text-[11px] font-[650] text-action">
         {initials}
       </span>
     </Menu.Trigger>

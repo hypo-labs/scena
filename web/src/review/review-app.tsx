@@ -8,13 +8,13 @@ import { authenticated } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
 import { ArtifactPreview, placeSelection } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
-import { targetStates, usePreviewBridge } from '../preview/use-preview-bridge'
+import { usePreviewBridge } from '../preview/use-preview-bridge'
 import { isRecord } from '../preview/preview-protocol'
 import type { Box, DraftCapture, RevealBoundary, Target } from '../preview/preview-protocol'
 import { pickPrompt, useCommentComposer } from '../threads/comment-composer'
 import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
-import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
+import { ThreadPanel } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { Icon, ReviewButton, ReviewSelect } from '../ui/review-controls'
 import { usePageTitle } from '../use-page-title'
@@ -31,7 +31,8 @@ import { guest, GuestGate, useGuestPreview } from './guest-access'
 import type { ReviewDeletion, Thread, WriteProgress } from './use-review'
 
 type View = { page: 'closed' | 'list' | 'compose' | 'pick-draft' } |
-  { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement' | 'delete', thread: string }
+  { page: 'conversation' | 'reveal' | 'replace' | 'pick-replacement', thread: string } |
+  { page: 'delete', thread: string, input: ReviewDeletion, scrollTop: number }
 type Undo = { thread: string, previous: Filter, current: Filter, version: number }
 type DraftPick = Pick & { capture?: DraftCapture }
 const emptySpace: PreviewSpace = { width: 0, height: 0, covers: [] }
@@ -71,6 +72,12 @@ type EmbeddedReview = {
   onSendReview?: (thread: string, opener?: HTMLButtonElement, automatic?: boolean) => void
   agentRequest?: { thread: string, editor: ReactNode }
   reviewRequestStatus?: (thread: string) => ReactNode
+}
+
+function canDelete(thread: Thread, input: ReviewDeletion, canWrite: boolean, canDeleteThread: boolean) {
+  if (input.kind === 'thread') return canDeleteThread && thread.replies.length + 1 === input.message_count
+  const message = input.kind === 'comment' ? thread : thread.replies.find(reply => reply.id === input.id)
+  return canWrite && message?.can_delete && !message.deleted
 }
 
 export function ReviewApp({ account, renderStatus }: ReviewProps) {
@@ -147,7 +154,6 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const [replacement, setReplacement] = useState<Pick | null>(null)
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState('')
-  const [manualReference, setManualReference] = useState('')
   const [undo, setUndo] = useState<Undo>()
   const [space, setSpace] = useState<PreviewSpace>(emptySpace)
   const [focusedSelection, setFocusedSelection] = useState<{ id: number, session: string | undefined, box: Box | undefined }>()
@@ -163,6 +169,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const connectionsButton = useRef<HTMLButtonElement>(null)
   const focusExpanded = useRef(false)
   const threadsButton = useRef<HTMLButtonElement>(null)
+  const shareButton = useRef<HTMLButtonElement>(null)
   const optionsButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const returnButton = useRef<HTMLButtonElement>(null)
@@ -181,6 +188,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   })
   const selected = 'thread' in view ? view.thread : undefined
   const thread = review?.threads.find(thread => thread.thread === selected)
+  const canDeleteThread = !!thread?.can_delete_thread && (!embedded || canWrite)
   const activeAttachment = (!embedded || embedded.panelOpen) && view.page === 'conversation' ? view.thread : undefined
   const trackPins = !embedded || embedded.showPins
   const numbered = useMemo(() => trackPins ? review?.threads.map((thread, index) => ({ thread, number: index + 1 })) ?? [] : [],
@@ -193,7 +201,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const validPick = pick?.revision === revision ? pick : null
   const validReplacement = replacement?.revision === revision ? replacement : null
   const composer = useCommentComposer({
-    name, write, onWrite: embedded?.onWrite, persist, scope, canSendToAgent: embedded ? !!embedded.onSendReview : undefined,
+    name, write, onWrite: embedded?.onWrite, persist, scope,
+    canSendToAgent: canWrite && (embedded ? !!embedded.onSendReview : !guest),
     onHandoff: embedded?.onSendReview && (thread => {
       embedded.onOpenPanel()
       setExpanded(true)
@@ -463,6 +472,17 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       returnButton.current?.focus({ preventScroll: true })
     } else if (drawer) {
       if (drawerElement.current?.querySelector('[data-agent-panel]')) return
+      if (view.page === 'conversation' && previous.page === 'delete' && previous.thread === view.thread && !pending) {
+        const target = previous.input.kind === 'reply' ? previous.input.id : previous.input.kind
+        const content = drawerElement.current?.querySelector<HTMLElement>('.inbox-content')
+        const opener = Array.from(content?.querySelectorAll<HTMLButtonElement>('[data-delete-target]') ?? [])
+          .find(button => button.dataset.deleteTarget === target)
+        if (content && opener) {
+          content.scrollTop = previous.scrollTop
+          opener.focus({ preventScroll: true })
+          return
+        }
+      }
       const field = !phone && view.page === 'compose' && focusComment.current
         ? drawerElement.current?.querySelector<HTMLTextAreaElement>('textarea') : null
       ;(field ?? heading.current)?.focus({ preventScroll: true })
@@ -525,10 +545,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       if (view.page === 'pick-replacement') preview.changeMode('browse', false)
       setView({ page: 'list' })
       setNotice('Thread was deleted.')
-    } else if (view.page === 'delete' && !thread.can_delete_thread) {
+    } else if (view.page === 'delete' && !canDelete(thread, view.input, canWrite, canDeleteThread)) {
       setView({ page: 'conversation', thread: selected })
     }
-  }, [enabled, review, selected, thread, view.page, preview])
+  }, [enabled, review, selected, thread, view, canWrite, canDeleteThread, preview])
 
   function focusToolbar(preferThreads: boolean) {
     const control = !controlsOpen ? expandButton.current :
@@ -551,7 +571,6 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     if (phone) setSize('medium')
     setView({ page: 'conversation', thread: thread.thread })
     setNotice('')
-    setManualReference('')
   }
 
   function openList() {
@@ -701,7 +720,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }
 
   async function deleteContent(thread: Thread, input: ReviewDeletion) {
-    if (mutation.current || (input.kind === 'thread' ? !thread.can_delete_thread : !canWrite)) return
+    if (mutation.current || !canDelete(thread, input, canWrite, canDeleteThread)) return
     mutation.current = true
     let saved = false
     embedded?.onWrite('pending')
@@ -721,16 +740,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       }
       if (!response.ok) throw Error()
       saved = true
-      if (input.kind === 'thread') {
-        setUndo(current => current?.thread === thread.thread ? undefined : current)
-        setView(current => current.page === 'delete' && current.thread === thread.thread ? { page: 'list' } : current)
-      }
+      if (input.kind === 'thread') setUndo(current => current?.thread === thread.thread ? undefined : current)
+      setView(current => current.page === 'delete' && current.input === input
+        ? input.kind === 'thread' ? { page: 'list' } : { page: 'conversation', thread: thread.thread }
+        : current)
       setNotice(input.kind === 'thread' ? 'Thread deleted.' : 'Message deleted.')
       await refresh().catch(reportUnavailable)
-      if (input.kind !== 'thread' && priorView.current.page === 'conversation' &&
-          priorView.current.thread === thread.thread && !document.activeElement?.closest('[data-ui]')) {
-        heading.current?.focus({ preventScroll: true })
-      }
     } catch {
       setNotice('Could not confirm deletion. Try again.')
     } finally {
@@ -740,16 +755,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     }
   }
 
-  function copyReference(reference: string) {
-    void (async () => {
-      try {
-        await navigator.clipboard.writeText(reference)
-        setNotice('Reference copied.')
-      } catch {
-        if (selected) setManualReference(selected)
-        setNotice('Select the thread reference to copy it.')
-      }
-    })()
+  function confirmDelete(thread: Thread, input: ReviewDeletion) {
+    setNotice('')
+    const scrollTop = drawerElement.current?.querySelector('.inbox-content')?.scrollTop ?? 0
+    setView({ page: 'delete', thread: thread.thread, input, scrollTop })
   }
 
   function goBack() {
@@ -782,12 +791,11 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     page: 'replace' as const, thread, pick: validReplacement, pending, canPick,
     onPick: () => startReplacement(thread), onConfirm: () => void confirmAttachment(thread),
   } : view.page === 'delete' && thread ? {
-    page: 'delete' as const, count: thread.replies.length + 1, pending,
+    page: 'delete' as const, count: view.input.kind === 'thread' ? view.input.message_count : undefined, pending,
     onCancel: goBack,
-    onConfirm: () => void deleteContent(thread, { kind: 'thread', message_count: thread.replies.length + 1 }),
+    onConfirm: () => void deleteContent(thread, view.input),
   } : view.page === 'conversation' && review && thread ? {
-    page: 'conversation' as const, thread, review, replies, pending, canReplace: canPick && canManageThreads,
-    manualReference: manualReference === thread.thread, onCopy: copyReference,
+    page: 'conversation' as const, thread, replies, pending, canReplace: canPick && canManageThreads,
     onReveal: () => {
       embedded?.onReveal(false)
       if (embedded && !phone) setLocate(current => current + 1)
@@ -798,11 +806,8 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     },
     onReplace: () => startReplacement(thread),
     onLifecycle: () => void lifecycle(thread, thread.lifecycle === 'open' ? 'resolved' : 'open'),
-    onDeleteThread: thread.can_delete_thread ? () => {
-      setNotice('')
-      setView({ page: 'delete', thread: thread.thread })
-    } : undefined,
-    onDeleteMessage: canWrite ? (id?: string) => void deleteContent(thread, id ? { kind: 'reply', id } : { kind: 'comment' }) : undefined,
+    onDeleteThread: canDeleteThread ? () => confirmDelete(thread, { kind: 'thread', message_count: thread.replies.length + 1 }) : undefined,
+    onDeleteMessage: canWrite ? (id?: string) => confirmDelete(thread, id ? { kind: 'reply', id } : { kind: 'comment' }) : undefined,
   } : null
 
   function onKeyDown(event: React.KeyboardEvent) {
@@ -823,6 +828,9 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       event.preventDefault()
       preview.changeMode('browse', false)
       finishInspect()
+    } else if (view.page === 'delete') {
+      event.preventDefault()
+      goBack()
     } else if (view.page !== 'closed' && (!embedded || embedded.panelOpen)) {
       event.preventDefault()
       closeDrawer()
@@ -862,11 +870,30 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       }
     }} />
   const Stage = embedded ? 'div' : 'main'
+  const returnAction = (!embedded || embedded.panelOpen) && (view.page === 'reveal' || view.page === 'pick-replacement' || view.page === 'pick-draft') && panel(<div ref={returnPanel}
+        data-ui data-review-occluder data-reveal-boundary
+        style={panelStyle} className={'pointer-events-auto absolute right-[max(22px,env(safe-area-inset-right))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 ' +
+          (embedded ? 'bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] phone:bottom-16' : 'bottom-full mb-2')}>
+        {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
+          {preview.attachment}
+        </span>}
+        {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
+          {preview.mode === 'element' ? 'Select an element' : 'Select new text'}
+        </span>}
+        <ReviewButton ref={returnButton} onClick={() => {
+          if (view.page === 'reveal' || view.page === 'pick-replacement') {
+            if (view.page === 'reveal') embedded?.onReveal(phone)
+            preview.changeMode('browse', false)
+            setView({ page: 'conversation', thread: view.thread })
+          } else if (view.page === 'pick-draft') finishInspect()
+        }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</ReviewButton>
+      </div>)
   const toolbar = showToolbar && <div key="review-tools" className="review-dock" data-expanded={controlsOpen} data-connections={!!connect || undefined}>
+    {!embedded && returnAction}
     <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
       inspectButton={inspectButton} expandButton={expandButton}
       connections={connect && { online, open: connections.open, button: connectionsButton, onOpen: connections.show }}
-      threadsButton={threadsButton} optionsButton={optionsButton} drawer={threadsOpen}
+      threadsButton={threadsButton} optionsButton={optionsButton} shareButton={shareButton} drawer={threadsOpen}
       composing={!phone && view.page === 'compose' && !isRangePick}
       openCount={numbered.filter(({ thread }) => thread.lifecycle === 'open').length}
       account={account}
@@ -961,25 +988,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           return control
         }}
         onSave={identity.save} onClose={() => identity.setEditing(false)} />}
-      {(!embedded || embedded.panelOpen) && (view.page === 'reveal' || view.page === 'pick-replacement' || view.page === 'pick-draft') && panel(<div ref={returnPanel}
-        data-ui data-review-occluder data-reveal-boundary
-        style={panelStyle} className="absolute right-[max(22px,env(safe-area-inset-right))] bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 phone:bottom-16">
-        {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
-          {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation
-            approximate={!!thread && !!preview.geometry.get(thread.thread)?.box}
-            canReplace={!guest && canPick && canManageThreads} /> : preview.attachment}
-        </span>}
-        {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
-          {preview.mode === 'element' ? 'Pick an element' : 'Select new text'}
-        </span>}
-        <ReviewButton ref={returnButton} onClick={() => {
-          if (view.page === 'reveal' || view.page === 'pick-replacement') {
-            if (view.page === 'reveal') embedded?.onReveal(phone)
-            preview.changeMode('browse', false)
-            setView({ page: 'conversation', thread: view.thread })
-          } else if (view.page === 'pick-draft') finishInspect()
-        }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</ReviewButton>
-      </div>)}
+      {embedded && returnAction}
       {enabled && (!phone || !drawer) && feedback}
       {!connect && toolbar}
       {!embedded && !transferOpen && tour.phase !== 'off' && ready && !showIdentity && !managingAccess && !connections.open &&
@@ -998,7 +1007,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         title={review.title ?? 'Review'} revision={review.revision} onAccessChanged={() => { void refresh().catch(() => {}) }}
         onClose={() => {
           setManagingAccess(false)
-          requestAnimationFrame(() => optionsButton.current?.focus({ preventScroll: true }))
+          requestAnimationFrame(() => (shareButton.current ?? optionsButton.current)?.focus({ preventScroll: true }))
         }} />}
     </Stage>
   </div>

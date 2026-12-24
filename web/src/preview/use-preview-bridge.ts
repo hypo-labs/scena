@@ -34,7 +34,7 @@ const noGeometry = new Map<string, TargetGeometry>()
 export const targetStates: Record<AttachmentStatus, string> = {
   attached: 'Attached',
   hidden: 'Target hidden',
-  ambiguous: "Couldn't locate attachment",
+  ambiguous: '',
   removed: 'Target removed',
 }
 

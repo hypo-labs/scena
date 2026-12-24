@@ -76,6 +76,12 @@ try {
     }
   }
   await page.goto("/");
+  for (const selector of ["#copySetup", "#watch", "#formats button", "#cover i"]) {
+    const control = page.locator(selector).first();
+    await control.waitFor({ state: "attached" });
+    assert.equal(await control.evaluate((el) => getComputedStyle(el).borderRadius), "9px", selector);
+  }
+  assert.equal(await page.locator("#demo").evaluate((el) => getComputedStyle(el).borderRadius), "13px");
   const setupPrompt = (await page.locator("#install .agent-line code").innerText()).trim();
   assert.match(setupPrompt, /Confirm before uploading/);
   await page.getByRole("button", { name: "Copy setup prompt" }).press("Enter");
@@ -90,6 +96,7 @@ try {
   assert.equal(await page.evaluate(() => getSelection()?.toString()), setupPrompt);
 
   await page.goto("/docs/quickstart/");
+  assert.equal(await page.locator("#search").evaluate((el) => getComputedStyle(el).borderRadius), "9px");
   await page.evaluate(() => navigator.clipboard.writeText(""));
   await page.locator(".example button").click();
   await page.locator(".example button").getByText("Copied").waitFor();

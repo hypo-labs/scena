@@ -2,6 +2,7 @@ mod board_reviews;
 mod board_share;
 mod boards;
 mod canvas_embed;
+mod delivery;
 mod guest;
 mod home;
 mod hosted;
@@ -863,36 +864,6 @@ async fn create(
     }
 }
 
-#[derive(Deserialize)]
-struct WatchQuery {
-    waiting_for_ack: Option<String>,
-}
-
-async fn watch_agent_requests(
-    State(app): State<App>,
-    Path(id): Path<String>,
-    headers: HeaderMap,
-    Query(query): Query<WatchQuery>,
-) -> Response {
-    if !authorized(&headers, &app) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    wait_for_reference(&app.shutdown, &id, app.updates.subscribe(), || async {
-        // Keep the current head pending until ack, without printing it again.
-        Ok(app
-            .store
-            .next_agent_request(&id)
-            .await?
-            .filter(|thread| query.waiting_for_ack.as_ref() != Some(thread))
-            .map(|thread| {
-                serde_json::json!({
-                    "schema_version": 1, "thread": format!("{id}/{thread}"),
-                })
-            }))
-    })
-    .await
-}
-
 // Subscribe before reading storage so a commit cannot race with subscription.
 async fn wait_for_reference<
     F: Future<Output = Result<Option<serde_json::Value>, StoreError>> + Send,
@@ -933,37 +904,6 @@ async fn wait_for_reference<
             Ok(Err(error)) => error.into_response(),
             _ => StatusCode::NO_CONTENT.into_response(),
         }
-    }
-}
-
-async fn agent_request_pending(
-    State(app): State<App>,
-    Path((id, thread)): Path<(String, String)>,
-    headers: HeaderMap,
-) -> Response {
-    if !authorized(&headers, &app) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    match app.store.agent_request_pending(&id, &thread).await {
-        Ok(pending) => Json(pending).into_response(),
-        Err(error) => error.into_response(),
-    }
-}
-
-async fn acknowledge_agent_request(
-    State(app): State<App>,
-    Path((id, thread)): Path<(String, String)>,
-    headers: HeaderMap,
-) -> Response {
-    if !authorized(&headers, &app) {
-        return StatusCode::UNAUTHORIZED.into_response();
-    }
-    match app.store.acknowledge_agent_request(&id, &thread).await {
-        Ok(()) => {
-            let _ = app.updates.send(id);
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Err(error) => error.into_response(),
     }
 }
 
@@ -1380,6 +1320,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
     tokio::spawn(async move { watcher.sources.run(&watcher.store, source_events).await });
     let routes = review_routes()
         .merge(submissions::local(app.clone()))
+        .merge(delivery::Queue::Local(app.clone()).routes())
         .merge(board_reviews::routes())
         .merge(guest::owner_routes())
         .merge(boards::local(app.clone()))
@@ -1409,19 +1350,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         .route("/owner/reviews/{id}", post(recover))
         .route("/owner/tailnet/{id}", post(expose_tailnet))
         .route("/owner/reviews/{id}/threads", post(comment_as_agent))
-        .route(
-            "/owner/reviews/{id}/threads/watch",
-            post(watch_agent_requests),
-        )
         .route("/owner/threads/{id}/{thread}", post(lookup))
-        .route(
-            "/owner/threads/{id}/{thread}/pending",
-            post(agent_request_pending),
-        )
-        .route(
-            "/owner/threads/{id}/{thread}/ack",
-            post(acknowledge_agent_request),
-        )
         .route("/owner/threads/{id}/{thread}/replies", post(reply_as_agent))
         .route(
             "/owner/stop",

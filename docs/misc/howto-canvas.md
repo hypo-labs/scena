@@ -210,7 +210,7 @@ Open **More tools** and use **Toolbar position** to choose **Left**, **Right** o
 
 Select a sticky note or drawing and choose **Comment on selection**. The pin moves with the object. Editors can drag the pin with the selection tool. An attached pin stays within its object. A pin on empty space moves freely. Open **Threads** to search canvas and HTML conversations together. Choose **Agent** to see threads with an agent reply or a request you can access. Returning from a conversation keeps your search and filters.
 
-Use the menu beside your message to delete its text. The other replies stay in place. To remove the conversation, use **Thread actions** and confirm **Delete thread**. You can delete a canvas thread if you wrote every message. Owners and managers with comment or edit access can also remove mixed threads. A viewer has read-only access. Resolving a thread keeps it searchable.
+Choose the trash icon beside your comment or reply and confirm **Delete message**. The other replies stay in place. To remove the conversation, choose **Delete thread** below the messages and confirm. You can delete a canvas thread if you wrote every message. Owners and managers with comment or edit access can also remove mixed threads. A viewer has read-only access. Resolving a thread keeps it searchable.
 
 Scena checks your signed-in account or private local launcher. An anonymous browser uses a key tied to its profile, protocol, hostname and port. Changing any of these or clearing site data can remove proof of authorship. Older messages without proof require an owner or manager to remove the thread. Deleting a conversation leaves previously sent requests in the request history.
 
@@ -299,7 +299,7 @@ Reopen the board and share it again after an owner restart.
 
 To publish a separate copy, run `scena --remote "$server" canvas publish "$board"`. Add `--organization ID` when needed. This copies the accepted HTML, board objects, canvas threads, placed images and attached screenshots. Review the destination and images first. A failed upload can leave published artifacts. Check the IDs in the error before retrying. The two boards evolve independently.
 
-On a trusted server, everyone with network access can edit. On an authenticated server, open **Manage access** to add people, invite someone, approve requests, or grant a role to the organization. You can also run `scena --remote "$server" canvas grant "$remote_board" "$user_id" commenter`.
+On a trusted server, everyone with network access can edit. On an authenticated server, open **Share** to add people, invite someone, approve requests, or grant a role to the organization. You can also run `scena --remote "$server" canvas grant "$remote_board" "$user_id" commenter`.
 
 A canvas Viewer can open the HTML artifacts on the canvas. Commenters and Editors can also comment on those artifacts. Grant an artifact Editor role separately to let someone publish revisions. Manage access to an artifact before placing it on a canvas for the first time.
 
@@ -314,11 +314,11 @@ Select an object and choose **Comment on selection**. For a region, choose **Com
 - To start a discussion, choose **Post comment**. The agent queue stays empty for that comment.
 - To ask an agent to work on the comment or reply, check **Send to agent** and choose **Post and send**. Scena saves the canvas message and the request together.
 - To reply, open the thread and choose **Add a reply…**. The editor expands when you start writing. Your draft stays available when you leave the field or reopen the thread.
-- To forward a discussion, open **Thread actions**, choose **Send conversation to agent…**, and confirm with **Send request**. The request includes the posted discussion. Any reply you are still writing stays in the editor.
+- To forward a discussion, choose **Send conversation to agent** in the header and confirm with **Send request**. The request includes the posted discussion. Any reply you are still writing stays in the editor.
 
 Anyone who can see the thread can read your message. A comment on an area or multiple objects creates a pin visible to everyone on the board. Check the audience before quoting a restricted artifact.
 
-Use **Resolve** to mark a conversation as resolved and **Reopen** to open it again. The thread and message menus offer deletion actions where you have permission. Confirm the deletion to remove the whole thread or one message. Sent agent requests remain in the history.
+Use **Resolve** to mark a conversation as resolved and **Reopen** to open it again. Scena only shows the delete controls you have permission to use. Sent agent requests remain in the history.
 
 When you open the composer, Scena checks the selected objects, region and HTML revisions against the previews. Changes elsewhere on the board can continue. If a selected item changes, check it before choosing **Use current canvas**. Scena saves the selected objects, region bounds and referenced artifact revisions when you send. The request keeps that context if someone moves or removes an object. A queued request still needs an agent to pick it up.
 

@@ -179,11 +179,16 @@ pub struct ReviewSummary {
     #[serde(default)]
     pub created_by_me: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<CatalogOrganization>,
 }
 
+// TEXT affinity lets SQLite index the grouped placements for the join to registrations.
 macro_rules! review_summary_query {
-    ($($organization_columns:literal, $access_filter:literal)?) => {
+    ($($organization_columns:literal, $board_filter:literal, $access_filter:literal)?) => {
         concat!(
             "SELECT r.review, COALESCE(r.title, 'Untitled artifact') AS title, r.revision, r.version,
                     COALESCE(r.created_at, '') AS created_at, COALESCE(r.updated_at, '') AS updated_at,
@@ -193,9 +198,15 @@ macro_rules! review_summary_query {
                          SELECT body, created_at, 0 AS is_reply, rowid AS message_order FROM threads WHERE review = r.review AND deleted=0
                          UNION ALL
                          SELECT body, created_at, 1 AS is_reply, sequence AS message_order FROM replies WHERE review = r.review AND deleted=0
-                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message",
+                     ) AS messages ORDER BY created_at DESC, is_reply DESC, message_order DESC LIMIT 1) AS latest_message, placements.canvas_id",
             $($organization_columns,)?
-            " FROM registrations r ",
+            " FROM registrations r
+              LEFT JOIN (
+                  SELECT CAST(json_extract(object,'$.review') AS TEXT) AS placed_review, MIN(board_id) AS canvas_id
+                  FROM board_objects WHERE json_extract(object,'$.kind')='artifact' ",
+            $($board_filter,)?
+            "     GROUP BY placed_review HAVING COUNT(DISTINCT board_id)=1
+              ) placements ON placements.placed_review=r.review ",
             $($access_filter,)?
             " ORDER BY COALESCE(r.updated_at, '') DESC, r.rowid DESC",
         )
@@ -217,6 +228,8 @@ impl ReviewSummary {
             updated_at: row.try_get("updated_at")?,
             can_delete: true,
             created_by_me: false,
+            owner_name: None,
+            canvas_id: row.try_get("canvas_id")?,
             organization: None,
             latest_message: latest_message.map(|mut body| {
                 if let Some((end, _)) = body.char_indices().nth(180) {
@@ -243,10 +256,16 @@ pub enum Target {
         path: Vec<u16>,
         #[serde(
             default,
-            deserialize_with = "deserialize_range_context",
+            deserialize_with = "deserialize_present",
             skip_serializing_if = "Option::is_none"
         )]
         context: Option<RangeContext>,
+        #[serde(
+            default,
+            deserialize_with = "deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        structure: Option<String>,
         #[serde(flatten)]
         evidence: Evidence,
     },
@@ -266,13 +285,12 @@ pub struct RangeContext {
     after: String,
 }
 
-fn deserialize_range_context<'de, D>(
-    deserializer: D,
-) -> std::result::Result<Option<RangeContext>, D::Error>
+fn deserialize_present<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
 {
-    RangeContext::deserialize(deserializer).map(Some)
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -318,6 +336,7 @@ impl Target {
                 tag,
                 path,
                 context,
+                structure,
                 evidence,
             } if (1..=64).contains(&tag.len())
                 && tag.as_bytes()[0].is_ascii_alphabetic()
@@ -325,6 +344,14 @@ impl Target {
                 && (1..=32).contains(&path.len())
                 && !path.contains(&0)
                 && (*kind != RenderedKind::Range || !evidence.quote.trim().is_empty())
+                && structure.as_ref().is_none_or(|key| {
+                    *kind == RenderedKind::Element
+                        && evidence.incomplete
+                        && key.len() == 16
+                        && key
+                            .bytes()
+                            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+                })
                 && context.as_ref().is_none_or(|context| {
                     *kind == RenderedKind::Range
                         && (!context.before.is_empty() || !context.after.is_empty())
@@ -358,7 +385,7 @@ fn valid_revision(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|c| c.is_ascii_hexdigit())
 }
 
-fn valid_body(value: &str) -> bool {
+pub(crate) fn valid_body(value: &str) -> bool {
     !value.trim().is_empty() && !value.contains('\0') && value.chars().count() <= 8192
 }
 
@@ -1124,19 +1151,19 @@ impl Store {
         &self,
         review: &str,
         input: Attempt,
-        guest: Option<Actor>,
+        identity: Option<Actor>,
     ) -> Result<Thread> {
-        Ok(self.create_with_receipt(review, input, guest).await?.0)
+        Ok(self.create_with_receipt(review, input, identity).await?.0)
     }
 
     pub async fn create_with_receipt(
         &self,
         review: &str,
         input: Attempt,
-        guest: Option<Actor>,
+        identity: Option<Actor>,
     ) -> Result<(Thread, bool)> {
         let mut tx = self.0.begin().await?;
-        let result = Self::create_in(&mut tx, review, input, guest).await?;
+        let result = Self::create_in(&mut tx, review, input, identity).await?;
         tx.commit().await?;
         Ok(result)
     }
@@ -1145,11 +1172,13 @@ impl Store {
         tx: &mut AnyConnection,
         review: &str,
         mut input: Attempt,
-        guest: Option<Actor>,
+        identity: Option<Actor>,
     ) -> Result<(Thread, bool)> {
-        let actor = match guest {
+        let actor = match identity {
             Some(actor) => {
-                input.send_to_agent = false;
+                // A trusted hosted author has a browser identity just like a guest.
+                // Only the author can enqueue a standalone review comment.
+                input.send_to_agent &= actor.role == Role::Author;
                 actor
             }
             None => Actor::author(input.name)?,
@@ -1300,7 +1329,10 @@ impl Store {
         Ok((thread, true))
     }
 
-    pub async fn next_agent_request(&self, review: &str) -> Result<Option<String>> {
+    pub async fn next_agent_request(
+        tx: &mut AnyConnection,
+        review: &str,
+    ) -> Result<Option<String>> {
         let thread = sqlx::query_scalar(
             "SELECT (SELECT thread FROM threads
              WHERE threads.review=registrations.review AND send_to_agent=1 AND agent_acknowledged=0
@@ -1308,29 +1340,37 @@ impl Store {
              FROM registrations WHERE review=$1",
         )
         .bind(review)
-        .fetch_one(&self.0)
+        .fetch_one(tx)
         .await?;
         Ok(thread)
     }
 
-    pub async fn agent_request_pending(&self, review: &str, thread: &str) -> Result<bool> {
+    pub async fn agent_request_pending(
+        tx: &mut AnyConnection,
+        review: &str,
+        thread: &str,
+    ) -> Result<bool> {
         Ok(sqlx::query_scalar::<_,backend::Flag>(
             "SELECT send_to_agent=1 AND agent_acknowledged=0 FROM threads WHERE review=$1 AND thread=$2",
         )
         .bind(review)
         .bind(thread)
-        .fetch_one(&self.0)
+        .fetch_one(tx)
         .await?.0)
     }
 
-    pub async fn acknowledge_agent_request(&self, review: &str, thread: &str) -> Result<()> {
+    pub async fn acknowledge_agent_request(
+        tx: &mut AnyConnection,
+        review: &str,
+        thread: &str,
+    ) -> Result<()> {
         // Keep send_to_agent as part of the original attempt after acknowledgement.
         let result = sqlx::query(
             "UPDATE threads SET agent_acknowledged=1 WHERE review=$1 AND thread=$2 AND send_to_agent=1",
         )
         .bind(review)
         .bind(thread)
-        .execute(&self.0)
+        .execute(tx)
         .await?;
         if result.rows_affected() == 0 {
             return Err(StoreError::NotFound);
@@ -1761,6 +1801,19 @@ mod tests {
             bad[key] = field;
             assert!(!valid(bad), "{key}");
         }
+        let mut structured = element.clone();
+        structured["structure"] = json!("0123456789abcdef");
+        assert!(!valid(structured.clone()));
+        structured["incomplete"] = json!(true);
+        assert!(valid(structured.clone()));
+        structured["kind"] = json!("range");
+        structured["quote"] = json!("Some text");
+        assert!(!valid(structured.clone()));
+        structured["kind"] = json!("element");
+        for key in [json!(null), json!("0123456789abcdeg"), json!("abc")] {
+            structured["structure"] = key;
+            assert!(!valid(structured.clone()));
+        }
         let mut range = element;
         range["kind"] = json!("range");
         range["quote"] = json!("Release complete");
@@ -1837,7 +1890,12 @@ mod tests {
             target
         );
         assert_eq!(store.snapshot("r").await.unwrap().version, 1);
-        assert_eq!(store.next_agent_request("r").await.unwrap(), None);
+        assert_eq!(
+            Store::next_agent_request(&mut store.0.acquire().await.unwrap(), "r")
+                .await
+                .unwrap(),
+            None
+        );
         let (old_reply, added) = store
             .reply(
                 "r",

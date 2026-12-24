@@ -1,13 +1,11 @@
-import { Menu } from '@base-ui/react/menu'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, Ref, RefObject } from 'react'
 import { targetStates } from '../preview/use-preview-bridge'
 import type { Target, TargetGeometry } from '../preview/preview-protocol'
 import { guest } from '../review/guest-access'
 import { actorRoles } from '../review/use-review'
-import type { Actor, Snapshot, Thread } from '../review/use-review'
-import { menuItem, menuPopup } from '../ui/menu'
-import { buttonClass, Icon, IconButton, PanelFilters, PanelSearch, ReviewButton } from '../ui/review-controls'
+import type { Actor, Thread } from '../review/use-review'
+import { Icon, IconButton, PanelFilters, PanelSearch, ReviewButton } from '../ui/review-controls'
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
 import { ReplyComposer } from './reply-composer'
@@ -20,8 +18,8 @@ export type DrawerSize = 'medium' | 'expanded'
 
 export const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
   'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[var(--drawer-gutter)] pt-2 pb-3 [scrollbar-width:thin] phone:pt-3'
-export const drawerClass = 'inbox-drawer pointer-events-auto flex min-h-0 flex-col rounded-surface ' +
-  'border border-solid border-border bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]'
+export const drawerClass = 'inbox-drawer pointer-events-auto flex min-h-0 flex-col ' +
+  'bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]'
 
 type Pane =
   | {
@@ -30,12 +28,12 @@ type Pane =
       onOpen: (thread: Thread, opener: HTMLButtonElement) => void,
     }
   | {
-      page: 'conversation', thread: Thread, review: Snapshot, replies: ReturnType<typeof useReplyComposer>,
-      pending: boolean, canReplace: boolean, manualReference: boolean,
-      onCopy: (reference: string) => void, onReveal: () => void, onReplace: () => void, onLifecycle: () => void,
+      page: 'conversation', thread: Thread, replies: ReturnType<typeof useReplyComposer>,
+      pending: boolean, canReplace: boolean,
+      onReveal: () => void, onReplace: () => void, onLifecycle: () => void,
       onDeleteThread?: () => void, onDeleteMessage?: (id?: string) => void,
     }
-  | { page: 'delete', count: number, pending: boolean, onCancel: () => void, onConfirm: () => void }
+  | { page: 'delete', count?: number, pending: boolean, onCancel: () => void, onConfirm: () => void }
   | { page: 'compose', composer: ReturnType<typeof useCommentComposer>, onPick: () => void }
   | {
       page: 'replace', thread: Thread, pick: Pick | null, pending: boolean, canPick: boolean, onPick: () => void,
@@ -71,7 +69,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
   const [titleClipped, setTitleClipped] = useState(false)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
     pane.page === 'compose' ? 'Comment' : pane.page === 'replace' ? 'Replace attachment' :
-    pane.page === 'delete' ? 'Delete thread?' :
+    pane.page === 'delete' ? pane.count === undefined ? 'Delete message?' : 'Delete thread?' :
     threadTitle(pane.thread.original_target)
   const conversation = pane.page === 'conversation'
   const attachment = conversation ? geometry.get(pane.thread.thread) : undefined
@@ -128,7 +126,6 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
           {onSend && <IconButton data-agent-opener icon="send" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
             onClick={event => onSend(pane.thread.thread, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
-          <ThreadActions {...pane} showReplace={canWrite && canManageThreads} container={modal ? drawerRef : undefined} />
         </> : <>{title}{reviewNotifications}</>}
         {modal && pane.page !== 'delete' && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
           label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
@@ -144,7 +141,7 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
     {pane.page === 'conversation' && <Conversation key={pane.thread.thread} {...pane} canWrite={canWrite}
       attachment={attachment} agentRequest={agentRequest} requestStatus={requestStatus} feedback={feedback}
       originalTitle={targetTitle} titleClipped={titleClipped}
-      container={modal ? drawerRef : undefined} />}
+      showReplace={!guest && canWrite && canManageThreads} />}
     {pane.page === 'compose' && <CommentComposer composer={pane.composer} scrollClass={drawerScroll}
       onPick={pane.onPick} />}
     {pane.page === 'replace' && <ReplacementDraft {...pane} />}
@@ -214,68 +211,44 @@ function ResolveButton({ thread, pending, onClick }: { thread: Thread, pending: 
 }
 
 const deletedMessage = 'Message deleted'
-const deleteItem = menuItem + ' text-[var(--margin-rust)]'
 
-function ThreadActions({ thread, review, showReplace, canReplace, container, onCopy, onReplace, pending, onDeleteThread }:
-  Extract<Pane, { page: 'conversation' }> & { showReplace: boolean, container?: RefObject<HTMLDialogElement | null> }) {
-  return <Menu.Root>
-    <Menu.Trigger className={buttonClass + ' inline-flex items-center justify-center px-0'} aria-label="Thread actions">
-      <Icon name="more" />
-    </Menu.Trigger>
-    <Menu.Portal container={container}>
-      <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
-        <Menu.Popup className={menuPopup}>
-          <Menu.Item className={menuItem} onClick={() => onCopy(review.review + '/' + thread.thread)}>Copy reference</Menu.Item>
-          {!guest && showReplace &&
-            <Menu.Item className={menuItem} disabled={!canReplace} onClick={onReplace}>Replace attachment</Menu.Item>
-          }
-          {onDeleteThread && <Menu.Item className={deleteItem} disabled={pending} onClick={onDeleteThread}>
-            Delete thread
-          </Menu.Item>}
-        </Menu.Popup>
-      </Menu.Positioner>
-    </Menu.Portal>
-  </Menu.Root>
+export function DeleteMessageButton({ reply, replyId, pending, onDelete }: {
+  reply?: boolean, replyId?: string, pending?: boolean, onDelete: (opener: HTMLButtonElement) => void,
+}) {
+  const label = reply ? 'Delete reply' : 'Delete comment'
+  return <IconButton icon="trash" data-delete-target={reply ? replyId : 'comment'} label={label} title={label} disabled={pending}
+    className="text-muted hover:text-[var(--margin-rust)]" onClick={event => onDelete(event.currentTarget)} />
 }
 
-export function MessageActions({ onDelete, pending, reply, container, wholeThread }: {
-  wholeThread?: boolean
-  onDelete: () => void, pending: boolean, reply?: boolean, container?: RefObject<HTMLDialogElement | null>,
+export function DeleteThreadButton({ pending, onDelete }: {
+  pending?: boolean, onDelete: (opener: HTMLButtonElement) => void,
 }) {
-  return <Menu.Root>
-    <Menu.Trigger className={buttonClass + ' inline-flex items-center justify-center px-0'}
-      aria-label={wholeThread ? 'Thread actions' : reply ? 'Reply actions' : 'Comment actions'}>
-      <Icon name="more" />
-    </Menu.Trigger>
-    <Menu.Portal container={container}>
-      <Menu.Positioner data-ui side="bottom" sideOffset={3} align="end" className="z-20">
-        <Menu.Popup className={menuPopup}>
-          <Menu.Item className={deleteItem} disabled={pending} onClick={onDelete}>
-            {wholeThread ? 'Delete thread' : 'Delete message'}
-          </Menu.Item>
-        </Menu.Popup>
-      </Menu.Positioner>
-    </Menu.Portal>
-  </Menu.Root>
+  return <div className="flex justify-end border-0 border-t border-solid border-border py-1">
+    <ReviewButton data-delete-target="thread" disabled={pending} className="text-[var(--margin-rust)]" onClick={event => onDelete(event.currentTarget)}>
+      Delete thread
+    </ReviewButton>
+  </div>
 }
 
 export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extract<Pane, { page: 'delete' }>) {
   return <>
     <div className={drawerScroll}>
-      <p className="my-1 text-[.9375rem]">This permanently deletes {count} {count === 1 ? 'message' : 'messages'}.</p>
+      <p className="my-1 text-[.9375rem]">{count === undefined
+        ? 'Only this message will be removed. Other messages stay in the conversation.'
+        : `This permanently deletes ${count} ${count === 1 ? 'message' : 'messages'}.`}</p>
     </div>
     <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
       <ReviewButton onClick={onCancel} disabled={pending}>Cancel</ReviewButton>
-      <ReviewButton primary onClick={onConfirm} disabled={pending}>{pending ? 'Deleting thread…' : 'Delete thread'}</ReviewButton>
+      <ReviewButton primary onClick={onConfirm} disabled={pending}>{pending ? 'Deleting…' : count === undefined ? 'Delete message' : 'Delete thread'}</ReviewButton>
     </div>
   </>
 }
 
-function Conversation({ thread, review, replies, canWrite, canReplace, attachment, manualReference, agentRequest, requestStatus, feedback, onDeleteMessage, pending, container,
+function Conversation({ thread, replies, canWrite, canReplace, attachment, showReplace, onReplace, agentRequest, requestStatus, feedback, onDeleteMessage, pending, onDeleteThread,
   originalTitle, titleClipped }:
   Extract<Pane, { page: 'conversation' }> & {
     canWrite: boolean, attachment?: TargetGeometry, agentRequest?: ReactNode, requestStatus?: ReactNode, feedback: ReactNode,
-    container?: RefObject<HTMLDialogElement | null>, originalTitle: string, titleClipped: boolean,
+    showReplace: boolean, originalTitle: string, titleClipped: boolean,
   }) {
   const resolution = <ResolutionStatus resolved={thread.lifecycle === 'resolved'} actor={thread.status_actor} />
   return <>
@@ -283,25 +256,22 @@ function Conversation({ thread, review, replies, canWrite, canReplace, attachmen
       <ThreadAttachment thread={thread} originalTitle={originalTitle} titleClipped={titleClipped} />
       {attachment && !attachment.box && (attachment.status === 'hidden' || attachment.status === 'removed') &&
         <p className="my-1 text-xs text-muted">{targetStates[attachment.status]}</p>}
-      <div role="status">
-        {attachment?.status === 'ambiguous' && <div className="mb-2 rounded-control border border-solid border-border bg-field px-2.5 py-2">
-          <UnconfirmedLocation approximate={!!attachment.box} canReplace={!guest && canWrite && canReplace} />
-        </div>}
-      </div>
+      {attachment?.status === 'ambiguous' && attachment.box &&
+        <p role="status" className="my-1 text-xs text-muted">Approximate location</p>}
+      {showReplace && <ReviewButton className="mb-2 text-muted" disabled={!canReplace || pending} onClick={onReplace}>
+        Replace attachment
+      </ReviewButton>}
       {resolution}
-      {manualReference && <label className="mb-2 grid gap-1 text-xs">Thread reference
-        <input className="review-field min-h-11 w-full rounded-control p-2 text-sm phone:text-base touch:text-base"
-          readOnly value={review.review + '/' + thread.thread} onFocus={event => event.currentTarget.select()} />
-      </label>}
       <article aria-label="Conversation" className="mt-0 mb-2 grid gap-3 phone:gap-5">
         <ConversationMessage body={thread.body} date={thread.created_at} actor={thread.actor} deleted={thread.deleted}
-          actions={thread.can_delete && onDeleteMessage && <MessageActions pending={pending} container={container}
+          actions={!thread.deleted && thread.can_delete && onDeleteMessage && <DeleteMessageButton pending={pending}
             onDelete={() => onDeleteMessage()} />} />
         {thread.replies.map(reply => <ConversationMessage key={reply.id} body={reply.body} date={reply.created_at} actor={reply.actor}
-          reply deleted={reply.deleted} actions={reply.can_delete && onDeleteMessage && <MessageActions pending={pending}
-            reply container={container} onDelete={() => onDeleteMessage(reply.id)} />} />)}
+          reply deleted={reply.deleted} actions={!reply.deleted && reply.can_delete && onDeleteMessage && <DeleteMessageButton pending={pending}
+            reply replyId={reply.id} onDelete={() => onDeleteMessage(reply.id)} />} />)}
       </article>
       {requestStatus}
+      {onDeleteThread && <DeleteThreadButton pending={pending} onDelete={onDeleteThread} />}
     </div>
     {feedback}
     {agentRequest ?? (canWrite && <ReplyComposer thread={thread.thread} composer={replies} />)}
@@ -339,18 +309,6 @@ function ThreadAttachment({ thread, originalTitle, titleClipped }: { thread: Thr
 function AttachmentText({ target, text }: { target: Target, text: string }) {
   const Text = 'kind' in target && target.kind === 'range' ? 'blockquote' : 'p'
   return <Text className="m-0 text-sm whitespace-pre-wrap">{text}</Text>
-}
-
-export function UnconfirmedLocation({ approximate = false, canReplace = false }: { approximate?: boolean, canReplace?: boolean }) {
-  return <span className="flex items-start gap-2 text-xs">
-    <span className="text-[var(--margin-rust)]"><Icon name="locationUnconfirmed" /></span>
-    <span>
-      <strong className="block font-semibold text-ink">{approximate ? 'Approximate location' : targetStates.ambiguous}</strong>
-      <span className="text-muted">{approximate ? 'The pin shows an estimated location. Your comment is saved.' :
-        "Your comment is saved. Scena couldn't match the attachment to one location in the preview."}
-        {canReplace && ' Choose Replace attachment in Thread actions to select the location again.'}</span>
-    </span>
-  </span>
 }
 
 export function ResolutionStatus({ resolved, actor }: { resolved: boolean, actor?: Actor }) {

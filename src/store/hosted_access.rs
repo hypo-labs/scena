@@ -973,11 +973,34 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
     // reviews predate accounts, so a later editor cannot claim them.
     let rows = sqlx::query(review_summary_query!(
         ", o.id AS organization_id, o.name AS organization_name,
-         CASE WHEN (SELECT actor FROM access_audit
-                    WHERE resource=r.review AND event IN ('publish_revision','transfer_review')
-                    ORDER BY id LIMIT 1)=$1 AND NOT EXISTS (SELECT 1 FROM hosted_migrated_artifacts m WHERE m.artifact=r.artifact)
-         THEN 1 ELSE 0 END AS created_by_me",
+         creator.display_name AS owner_name,
+         CASE WHEN creator.id=$1 THEN 1 ELSE 0 END AS created_by_me",
+        // Mirror boards::visible_dependencies before counting placements. A legacy
+        // canvas can show a review but hide a placement anchored to a private object.
+        "AND $2!='automation' AND board_id IN (SELECT board_id FROM board_account_grants WHERE user_id=$1)
+         AND rowid NOT IN (
+             WITH RECURSIVE private_objects AS (
+                 SELECT board_id,id,rowid AS object_row FROM board_objects
+                 WHERE board_id IN (SELECT board_id FROM board_account_grants WHERE user_id=$1)
+                   AND json_extract(object,'$.review') IS NOT NULL
+                   AND json_extract(object,'$.review') NOT IN (SELECT review FROM artifact_effective_grants WHERE user_id=$1)
+             ), paths(path) AS (VALUES ('$.anchor'),('$.frame'),('$.from'),('$.to')),
+             links AS MATERIALIZED (
+                 SELECT board_id,id,o.rowid AS object_row,CAST(json_extract(object,path) AS TEXT) AS dependency
+                 FROM board_objects o CROSS JOIN paths
+                 WHERE board_id IN (SELECT board_id FROM private_objects) AND json_extract(object,path) IS NOT NULL
+             ), hidden AS (
+                 SELECT board_id,id,object_row FROM private_objects
+                 UNION
+                 SELECT l.board_id,l.id,l.object_row FROM links l JOIN hidden h ON l.board_id=h.board_id AND l.dependency=h.id
+             ) SELECT object_row FROM hidden
+         )",
         "JOIN artifact_access a USING(review) JOIN hosted_organizations o ON o.id=a.org_id
+         LEFT JOIN hosted_users creator ON creator.id=(
+             SELECT actor FROM access_audit
+             WHERE resource=r.review AND event IN ('publish_revision','transfer_review')
+             ORDER BY id LIMIT 1
+         ) AND NOT EXISTS (SELECT 1 FROM hosted_migrated_artifacts m WHERE m.artifact=r.artifact)
          WHERE EXISTS(SELECT 1 FROM artifact_effective_grants g WHERE g.review=r.review AND g.user_id=$1)
          AND ($2!='automation' OR EXISTS(SELECT 1 FROM access_scopes s WHERE s.credential_id=$3 AND s.review=r.review))"
     ))
@@ -1003,6 +1026,10 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
         let mut summary = ReviewSummary::from_row(row)?;
         summary.can_delete = managed.contains(&summary.review);
         summary.created_by_me = row.try_get::<i32, _>("created_by_me")? != 0;
+        // A provider can supply an email as the name even without a verified email claim.
+        summary.owner_name = row
+            .try_get::<Option<String>, _>("owner_name")?
+            .filter(|name| !matches!(name.trim(), "" | "Scena user") && !name.contains('@'));
         summary.organization = Some(CatalogOrganization {
             id: row.try_get("organization_id")?,
             name: row.try_get("organization_name")?,
@@ -1044,6 +1071,9 @@ pub(crate) async fn create_thread(
     id: &str,
     input: Attempt,
 ) -> Result<Thread> {
+    if input.send_to_agent {
+        human(conn, p).await?;
+    }
     let actor = actor(conn, p, false).await?;
     Store::create_thread_in(
         conn,
@@ -1054,7 +1084,7 @@ pub(crate) async fn create_thread(
             target: input.target,
             body: &input.body,
             actor,
-            send_to_agent: false,
+            send_to_agent: input.send_to_agent,
         },
     )
     .await

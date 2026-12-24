@@ -72,7 +72,7 @@ export function ColorField({ value, change, name = 'Background', samples = [], i
     try { localStorage.setItem(favoriteKey, JSON.stringify(next)); window.dispatchEvent(new Event('scena-color-favorites')) } catch { /* Session preference. */ }
   }
   function swatches(items: string[]) {
-    return <div className="canvas-property-swatches">{items.map(item => <button type="button" key={item} aria-label={`${name} ${item}`} title={item} aria-pressed={item === value} style={{ background: item }} data-transparent={item === 'transparent' || undefined} onClick={() => change(item)} />)}</div>
+    return <div className="canvas-property-swatches">{items.map(item => <button type="button" key={item} aria-label={`${name} ${item}`} title={item} aria-pressed={item === value} style={{ backgroundColor: item }} data-transparent={item === 'transparent' || undefined} onClick={() => change(item)} />)}</div>
   }
   const boardColors = [...new Set(samples.filter(item => validHex.test(item) && !palette.includes(item) && !favorites.includes(item) && item !== 'transparent'))].slice(0, 18)
   return <div className="canvas-property-color"><div className="canvas-property-color-top"><label className="canvas-property"><span>{name}</span><input aria-label={inputName ?? name + ' color'} type="color" value={color} onChange={event => change(event.target.value)} /></label>

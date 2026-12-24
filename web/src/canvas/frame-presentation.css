@@ -70,10 +70,10 @@
 .frame-template-row span { font-size: .75rem; color: var(--margin-muted); }
 .frame-templates > button { border: 1px solid var(--margin-border); min-height: 36px; padding: 6px; }
 @media (any-pointer: coarse) {
-  .frame-dock select, .frame-options summary, .frame-options-panel input:not([type=checkbox]),
+  .frame-dock select, .frame-options summary, .frame-options-panel select, .frame-options-panel input:not([type=checkbox]),
   .frame-reveal-row input, .frame-layout-open, .frame-templates > :is(button, input, select) { min-height: 44px; }
 }
-.frame-options-panel .frame-download-preference { display: flex; align-items: center; gap: 7px; }
+.frame-options-panel .frame-download-preference { display: flex; min-height: var(--control-target); align-items: center; gap: 7px; }
 .frame-download-preference input { accent-color: var(--margin-action); }
 .frame-notes input[type="range"] { accent-color: var(--margin-action); }
 .frame-options-panel { max-height: min(72dvh, 640px); overflow: auto; }

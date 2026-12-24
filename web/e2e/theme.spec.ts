@@ -11,6 +11,7 @@ test('shares the theme across the canvas and catalog and returns to system color
     await expect(stage).toHaveCSS('background-color', 'rgb(250, 249, 246)')
     await menu.click()
     await expect(page.getByRole('menuitemradio', { name: 'Automatic' })).toBeChecked()
+    await expect(page.getByRole('menuitemradio', { name: 'Automatic' }).locator('.lucide-check')).toHaveCSS('width', '16px')
     await page.getByRole('menuitemradio', { name: 'Dark' }).click()
     await expect(stage).toHaveCSS('background-color', 'rgb(33, 30, 27)')
     await page.goto(origin)

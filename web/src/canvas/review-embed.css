@@ -73,7 +73,7 @@
     max-width: none;
     max-height: min(80dvh, calc(100dvh - var(--canvas-bar-height) - 8px));
     padding-bottom: env(safe-area-inset-bottom);
-    border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+    border-radius: var(--drawer-corners);
   }
   .canvas-app:has(> :is(.canvas-picker, .canvas-discussion)) > :is(.canvas-dock-area) {
     visibility: hidden;
@@ -87,11 +87,10 @@
 .canvas-discussion { container-type: inline-size; }
 .canvas-discussion .inbox-heading { white-space: nowrap; }
 .canvas-thread-header { display: flex; align-items: center; gap: 0; padding: 2px 4px 2px var(--drawer-gutter); min-height: 48px; }
-.canvas-thread-header .review-button, .canvas-thread-menu { min-height: 44px; }
-.canvas-thread-header .review-button:has(svg), .canvas-thread-menu { min-width: 44px; flex: none; }
+.canvas-thread-header .review-button { min-height: 44px; }
+.canvas-thread-header .review-button:has(svg) { min-width: 44px; flex: none; }
 .canvas-thread-heading { font-size: 1rem; font-weight: 650; line-height: 1.25; }
 .canvas-thread-content { padding-bottom: 0; }
-.canvas-thread-content .canvas-thread-menu { margin-top: -9px; }
 /* Use the content height as the flex basis in the auto-height drawer. */
 .canvas-discussion > .inbox-content { flex-basis: auto; }
 @container (max-width: 335px) {

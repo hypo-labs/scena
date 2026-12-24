@@ -90,7 +90,7 @@ export function ConnectionsDialog({ connections, container, trigger }: {
     <Dialog.Portal container={container} className="contents">
       <Dialog.Backdrop data-ui className="connections-backdrop fixed inset-0 z-30" />
       <Dialog.Viewport data-ui className="connections-viewport absolute inset-0 z-30 grid justify-items-center overflow-auto">
-        <Dialog.Popup className="connections-popup rounded-surface border border-solid border-border bg-panel p-4 outline-none shadow-lift"
+        <Dialog.Popup className="connections-popup bg-panel p-4 outline-none shadow-lift"
           key={scope} initialFocus={() => title.current} finalFocus={() => trigger.current}>
           <div className="-mt-1 -mr-1 flex items-center justify-between gap-2">
             <Dialog.Title ref={title} tabIndex={-1} className="review-heading m-0 outline-none">External connections</Dialog.Title>

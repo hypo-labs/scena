@@ -1,16 +1,16 @@
 import { Button } from '@base-ui/react/button'
 import {
   Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Crosshair, Ellipsis, FileText, Globe, LayoutGrid,
-  MapPinOff, Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, Quote, Search, Send, Sun, Type, Undo2, X,
+  Maximize, MessageSquarePlus, MessagesSquare, Minimize, Moon, MousePointerSquareDashed, Quote, Search, Send, Share2, Sun, Trash2, Type, Undo2, X,
 } from 'lucide-react'
 import type { ComponentProps, KeyboardEventHandler, Ref } from 'react'
 
-export const buttonClass = 'review-button min-h-8 min-w-8 touch:min-h-11 touch:min-w-11 max-w-full touch-manipulation ' +
-  'rounded-control px-1.5 py-1 [overflow-wrap:anywhere]'
+export const buttonClass = 'review-button max-w-full touch-manipulation px-1.5 py-1 [overflow-wrap:anywhere]'
 
 const icons = {
   agent: Bot,
   send: Send,
+  share: Share2,
   gallery: LayoutGrid,
   globe: Globe,
   sun: Sun,
@@ -31,8 +31,9 @@ const icons = {
   reopen: Undo2,
   more: Ellipsis,
   locate: Crosshair,
-  locationUnconfirmed: MapPinOff,
+  selectElement: MousePointerSquareDashed,
   text: Type,
+  trash: Trash2,
 }
 
 type IconName = keyof typeof icons
@@ -93,7 +94,7 @@ export function PanelFilters<Value extends string>({ label, options, current, on
 }) {
   return <div role="group" aria-label={label}
     className={'flex items-center gap-3 border-0 border-b border-solid border-border ' + className}>
-    {options.map(option => <ReviewButton key={option.value} className="inbox-filter rounded-b-none px-1"
+    {options.map(option => <ReviewButton key={option.value} className="inbox-filter px-1"
       aria-pressed={current === option.value} onClick={() => onChange(option.value)}>
       {option.label} <span className="ml-1 text-xs tabular-nums text-muted">{option.count}</span>
     </ReviewButton>)}

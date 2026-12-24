@@ -85,6 +85,8 @@ test('opens a Gist widget only on explicit activation inside an opaque document'
     const broker = card.frameLocator('iframe')
     const activate = broker.getByRole('link', { name: 'Load gist.github.com' })
     await expect(activate).toBeVisible()
+    await expect(activate).toHaveCSS('border-radius', '9px')
+    await expect(activate).toHaveCSS('min-height', '44px')
     expect(loaded).toBe(0)
     await activate.click()
     await expect(broker.frameLocator('iframe').getByText('Storage blocked, parent blocked')).toBeVisible()

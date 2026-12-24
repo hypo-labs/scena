@@ -19,6 +19,7 @@ type ReviewToolbarProps = {
   inspectButton: RefObject<HTMLButtonElement | null>
   expandButton: RefObject<HTMLButtonElement | null>
   threadsButton: RefObject<HTMLButtonElement | null>
+  shareButton: RefObject<HTMLButtonElement | null>
   optionsButton: RefObject<HTMLButtonElement | null>
   connections?: { online: boolean, open: boolean, button: RefObject<HTMLButtonElement | null>, onOpen: () => void }
   drawer: boolean
@@ -59,7 +60,7 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 }
 
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton, transfer,
-                                threadsButton, optionsButton, connections, drawer, composing, openCount, canWrite, canSubmit, canPick, hasDraft,
+                                threadsButton, optionsButton, shareButton, connections, drawer, composing, openCount, canWrite, canSubmit, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
                                 onTour, onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const inspecting = bridge.mode !== 'browse'
@@ -76,9 +77,9 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
           className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
           <Icon name="gallery" />
         </a>}
-        <IconButton data-tour="pick" ref={inspectButton} icon="locate" label="Pick element" tooltip={phone ? 'Pick element' : undefined} aria-pressed={inspecting || composing}
+        <IconButton data-tour="pick" ref={inspectButton} icon="selectElement" label="Select element" tooltip={phone ? 'Select element' : undefined} aria-pressed={inspecting || composing}
           aria-busy={bridge.modePending} disabled={!canPick && !inspecting && !composing} className="min-[360px]:px-2" onClick={onInspect}>
-          <span className={labelClass}>Pick element</span>
+          <span className={labelClass}>Select element</span>
         </IconButton>
         {inspecting && <IconButton icon="text" label="Pick text" tooltip="Pick text"
           className="hidden touch:inline-flex" aria-busy={bridge.modePending}
@@ -86,6 +87,10 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
         <IconButton data-tour="threads" ref={threadsButton} icon="threads" label={`Threads, ${openCount} open`} tooltip={phone ? 'Threads' : undefined}
           aria-controls={drawer ? embedded?.inboxId ?? 'inbox-drawer' : undefined} aria-expanded={drawer} onClick={onThreads}
           className="px-2 tabular-nums"><span className={labelClass}>Threads</span><span className="text-xs text-muted">{openCount}</span></IconButton>
+        {canManageAccess && <IconButton ref={shareButton} icon="share" label="Share" aria-haspopup="dialog"
+          tooltip="Share" onClick={onAccess} className="min-[650px]:px-2">
+          <span className="hidden min-[650px]:inline">Share</span>
+        </IconButton>}
         {hasDraft && <IconButton icon="text" label="Resume comment" tooltip="Resume comment" onClick={onResume} />}
         {!phone && <span aria-hidden="true" className="mx-0.5 h-[22px] w-px bg-border" />}
         <Menu.Root>
@@ -101,7 +106,6 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                   {role && <span>{roleLabels[role]}</span>}
                 </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : 'Read-only access'}</div>}
                 {transfer && <Menu.Item className={menuItem} onClick={transfer.open}>{transfer.readOnly ? 'Transfer status' : 'Transfer review'}</Menu.Item>}
-                {canManageAccess && <Menu.Item className={menuItem} onClick={onAccess}>Manage access</Menu.Item>}
                 <ThemeOptions />
                 {onTour && <Menu.Item className={menuItem} onClick={onTour}>Replay review tour</Menu.Item>}
                 <Menu.Separator className="my-1 h-px bg-border" />

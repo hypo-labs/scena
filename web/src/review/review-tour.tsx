@@ -41,8 +41,8 @@ export function ReviewTour({ tour, expanded, inspecting, page, canWrite, canSend
     if (!expanded) return { index: tour.posted ? 6 : 1, target: '[data-tour="expand"]',
       title: 'Open the review tools', text: 'Select the chevron at the bottom of the preview.' }
     if (!canWrite || tour.posted) return threads
-    return { index: 2, target: '[data-tour="pick"]', title: 'Choose Pick element',
-      text: 'Use the crosshair to point to the part you want to change.' }
+    return { index: 2, target: '[data-tour="pick"]', title: 'Comment on an element',
+      text: 'Choose Select element to mark a heading, button or image.' }
   }
   return <Tour tour={tour} total={total} step={current()} />
 }

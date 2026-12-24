@@ -61,7 +61,7 @@ scena review list --remote "$APP_URL"
 scena review export "$review_id" --remote "$APP_URL" -o ./exported.html
 ```
 
-The export contains the current portable HTML. The hosted instance retains the conversation. Set `thread_ref` to a browser reference, then run `scena threads show "$thread_ref" --remote "$APP_URL" --json` to read the feedback.
+The export contains the current portable HTML. The hosted instance retains the conversation. Find the comment with `scena threads list "$review_id" --remote "$APP_URL"`. Set `thread_ref` to `<review-id>/<thread-id>`, then run `scena threads show "$thread_ref" --remote "$APP_URL" --json` to read the feedback.
 
 ## Transfer a local review with its history
 

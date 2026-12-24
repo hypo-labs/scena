@@ -157,7 +157,7 @@ docker compose exec scena scena hosted doctor --data-dir /data
    `scena hosted first-review --organization "$ORG_ID" --remote "$APP_URL"` with its ID.
    To publish your own file, run `scena publish ./proposal.html --organization "$ORG_ID" --remote "$APP_URL"`.
 
-4. Open the printed review URL. In **Manage access**, grant a member Viewer,
+4. Open the printed review URL. In **Share**, grant a member Viewer,
    Commenter, or Editor. For an external reviewer, create an invitation
    or share the review URL so they can request access. A recipient with an
    account signs in with a verified address and waits for approval. Confirm
@@ -171,7 +171,7 @@ docker compose exec scena scena hosted doctor --data-dir /data
 
 Only an editor can publish a new internal revision. Manage access is a
 separate capability. To share the current revision publicly, use the
-public controls in **Manage access**. The public link exposes the pinned
+public controls in **Share**. The public link exposes the pinned
 HTML and title shown in the confirmation. If the review changes while the
 confirmation is open, review the current revision before publishing again.
 A later internal revision leaves an existing public link pinned.
@@ -231,7 +231,7 @@ address and sign-in provider. Choose the scope before creating the link.
 | --- | --- |
 | Sign in only | Choose **Instance only**. |
 | Sign in and join Product | Select Product. You must administer the instance and own or administer Product. Scena checks both permissions at creation and acceptance. |
-| Review one artifact | From the review's **Manage access**, invite the reviewer with the intended role. If you manage the review and administer the instance, you can include sign-in access. |
+| Review one artifact | From the review's **Share**, invite the reviewer with the intended role. If you manage the review and administer the instance, you can include sign-in access. |
 
 Create the invitation and copy the one-time link. Share it privately with
 the recipient. Sign-in invitations require the matching provider and

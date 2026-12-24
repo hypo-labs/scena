@@ -249,7 +249,7 @@ export function ManageAccess({ account, resourcePath = location.pathname, title,
       {subpage && <IconButton icon="left" label="Back to people" className="access-back-button" onClick={closeSubpage} />}
       <div>
         <h2 ref={heading} tabIndex={-1} id="manage-access-heading" className="review-heading m-0 outline-none">
-          {subpage ? 'Add people' : 'Manage access'}
+          {subpage ? 'Add people' : 'Share'}
         </h2>
         <p>{title}{overview && <> · {overview.organization_name}</>}</p>
       </div>

@@ -80,7 +80,7 @@ function content(slug: string, group: string): Page {
   const title = label || md.split("\n")[0].slice(2);
   if (slug === "delivery")
     md =
-      "# Agent delivery\n\nConnect a coding agent to a local review's feedback queue, or process form responses from local and hosted reviews. [Set up the agent](/docs/agents/) first.\n\n" +
+      "# Agent delivery\n\nConnect an agent to a local or hosted review to receive comments or process form responses. [Set up the agent](/docs/agents/) first.\n\n" +
       "## Read all comments in a review\n\nUse [Threads](/docs/threads/#find-and-read-a-thread) to read a conversation and its target evidence. The queue below delivers the comments you choose to send.\n\n" +
       md.slice(
         md.indexOf("## Send a comment to your agent"),

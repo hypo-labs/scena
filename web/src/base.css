@@ -28,6 +28,7 @@
   --color-accent-ink: var(--margin-accent-ink);
   --radius-control: 9px;
   --radius-surface: 13px;
+  --radius-phone-drawer: 14px;
   --font-heading: Fraunces, Georgia, serif;
   --shadow-lift: var(--margin-shadow);
 }
@@ -71,6 +72,9 @@
     --inspect-fill: #4388fc22;
     --inspect-label: #164fae;
     --inspect-label-ink: #fff;
+    --drawer-corners: var(--radius-phone-drawer) var(--radius-phone-drawer) 0 0;
+    --control-target: 32px;
+    --control-icon: 16px;
     --drawer-gutter: 16px;
     --ease-control: cubic-bezier(.4, 0, .2, 1);
     --ease-reveal: cubic-bezier(.16, 1, .3, 1);
@@ -114,6 +118,13 @@
     --margin-selection: #563625;
     --margin-shadow: 0 4px 16px #100a0864;
     --margin-scrim: #130d0aae;
+  }
+
+  @media (any-pointer: coarse) {
+    :root {
+      --control-target: 44px;
+      --control-icon: 18px;
+    }
   }
 
   * { box-sizing: border-box; }

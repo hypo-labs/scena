@@ -141,10 +141,14 @@ Use a short shadow under floating controls and panels. Dim the artifact behind a
 
 ## Shapes
 
-Round controls and give panels a larger radius. Round only the top corners of a partial-height drawer. Use circular pins with a dashed ring for approximate locations.
+Use a 9 px radius for buttons, fields, switches and menu items. This includes sign-in links, the account button and the buttons for following collaborators. Cards, menus, toolbars and floating panels use 13 px. Round only the top corners of a partial-height drawer to 14 px. A full-screen drawer has square corners.
+
+Keep pins, status dots and avatars in conversations circular. Use a dashed ring for approximate pin locations. Preserve the shapes of drawing handles and the artwork inside each preview.
 
 ## Components
 
-[Review buttons](web/src/ui/review-controls.tsx) have a 32 px minimum target and 16 px Lucide icons with a 1.7 stroke. On touch devices, use 44 px targets and 18 px icons. Keep the 48 × 44 px hit area around the collapsed toolbar chevron.
+Use the [shared button styles](web/src/ui/review-controls.tsx) across the app. Give each button a minimum target of 32 × 32 px and use 16 px Lucide icons with a 1.7 stroke. On touch devices, increase the target to at least 44 × 44 px and icons to 18 px. Keep the 48 × 44 px hit area around the collapsed toolbar chevron.
 
-Use the crosshair for **Pick element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets and respect reduced motion.
+Use a 1 px border for panels and outlined buttons. Give editable fields the stronger field border. Show a 2 px outline on keyboard focus. On a filled primary button, match the outline to the label so it stays visible against the fill.
+
+Use the pointer inside a dashed square for **Select element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets and respect reduced motion.
