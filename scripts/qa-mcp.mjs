@@ -250,6 +250,9 @@ async function connect(origin, token) {
     const identity = { token };
     const transport = new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
         fetch: async (url, init) => {
+            // Leave room under the server's 64 requests/second limit on fast
+            // runners. Concurrent calls still start together. Never replay a write.
+            await delay(30);
             const headers = new Headers(init.headers);
             headers.set('Authorization', `Bearer ${identity.token}`);
             const response = await fetch(url, { ...init, headers });

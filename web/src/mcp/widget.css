@@ -11,6 +11,9 @@
     max-height: var(--max-height, var(--height, 500px));
     overflow: auto;
   }
+  #root:where(:has(.catalog:not([hidden]) .create)) {
+    max-height: var(--max-height, var(--height, 580px));
+  }
   :root[data-mode="fullscreen"] #root { height: 100dvh; max-height: 100dvh; }
   .workspace {
     display: flex;
