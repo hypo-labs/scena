@@ -82,7 +82,7 @@
   .access-panel-head > div { flex: 1; min-width: 0; }
   .access-panel-head p { margin: 2px 0 0; color: var(--margin-muted); font-size: .8125rem; overflow-wrap: anywhere; }
   .access-panel h3, .access-panel summary { margin: 0; font-size: 1rem; font-weight: 620; letter-spacing: -.02em; }
-  .access-panel summary { cursor: pointer; }
+  .access-panel summary { cursor: pointer; min-height: var(--control-target); border-radius: var(--radius-control); }
   .access-back-button { margin-inline-start: -7px; }
   .access-panel-body {
     min-height: 0;
@@ -200,7 +200,7 @@
   .access-request-heading span {
     margin-left: 5px;
     padding: 2px 7px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--margin-active);
     font-size: .8125rem;
   }
@@ -238,7 +238,8 @@
       width: 100%;
       min-height: min(405px, 80dvh);
       max-height: calc(100dvh - 32px);
-      border-radius: 14px 14px 0 0;
+      border-width: 1px 0 0;
+      border-radius: var(--drawer-corners);
     }
     .access-panel::backdrop { background: var(--margin-scrim); backdrop-filter: blur(5px); }
     .access-panel-body { flex: 1; }

@@ -50,7 +50,7 @@ export function Participants({ people, width, follow, toggle }: {
       const name = personName(person)
       const activity = activityOf(person)
       const action = (following ? 'Stop following ' : 'Follow ') + name
-      return <button type="button" key={person.session} className="canvas-person" data-agent={person.agent || undefined}
+      return <button type="button" key={person.session} className="review-button canvas-person" data-agent={person.agent || undefined}
         aria-pressed={following} disabled={!person.camera && !person.agent}
         style={{ '--collaborator': personColor(person) } as CSSProperties}
         aria-label={action} title={action + ' · ' + activity} onClick={() => toggle(person.session)}>
@@ -59,7 +59,9 @@ export function Participants({ people, width, follow, toggle }: {
             {person.busy && <span className="agent-busy" role="img" aria-label="Working" />}</span>
           <span className="agent-details"><strong>{name}</strong><span aria-live="polite">{activity}</span></span>
           <ScanEye aria-hidden="true" size={18} strokeWidth={1.55} />
-        </> : name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()}
+        </> : <span className="canvas-person-initials">
+          {name.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase()}
+        </span>}
       </button>
     })}
     {!!more.length && <Menu.Root>

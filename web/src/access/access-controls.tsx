@@ -1,5 +1,5 @@
 import { Menu } from '@base-ui/react/menu'
-import { Building2, Check, LockKeyhole } from 'lucide-react'
+import { Building2, LockKeyhole } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import { menuItem, menuPopup } from '../ui/menu'
 import { buttonClass, Icon, ReviewSelect } from '../ui/review-controls'
@@ -57,7 +57,7 @@ function AccessMenu({ controls, label, trigger, children }: {
 function Option({ value, children }: { value: string, children: ReactNode }) {
   return <Menu.RadioItem value={value} closeOnClick className={menuItem + ' gap-2'}>
     {children}
-    <Menu.RadioItemIndicator className="ml-auto"><Check aria-hidden size={16} /></Menu.RadioItemIndicator>
+    <Menu.RadioItemIndicator className="ml-auto"><Icon name="check" /></Menu.RadioItemIndicator>
   </Menu.RadioItem>
 }
 

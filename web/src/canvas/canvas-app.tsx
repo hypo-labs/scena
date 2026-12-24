@@ -1810,7 +1810,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
           if (object.kind === 'embed' && !link) return; sync.update([{ ...object, link }]); setLinkEditor(undefined)
         }}>
           <label>Web address or object ID<input className={fieldClass} autoFocus value={linkEditor.value} placeholder="https://… or #object-id" onChange={event => { event.target.setCustomValidity(''); setLinkEditor({ ...linkEditor, value: event.target.value }) }}/></label>
-          <div className="canvas-transfer-row"><button type="submit" className="canvas-transfer-primary">Save link</button><button type="button" className="canvas-transfer-action" onClick={() => { const object = byId.get(linkEditor.id); if (object && canEdit && object.kind !== 'embed') sync.update([{ ...object, link: undefined }]); setLinkEditor(undefined) }}>Remove link</button></div>
+          <div className="canvas-transfer-row"><button type="submit" className="review-button review-button-primary canvas-transfer-action">Save link</button><button type="button" className="review-button review-button-surface canvas-transfer-action" onClick={() => { const object = byId.get(linkEditor.id); if (object && canEdit && object.kind !== 'embed') sync.update([{ ...object, link: undefined }]); setLinkEditor(undefined) }}>Remove link</button></div>
         </form>
       </dialog>}
       {palette && <CommandPalette controls={controls} close={() => setPalette(undefined)} opener={palette.opener} help={palette.help} />}

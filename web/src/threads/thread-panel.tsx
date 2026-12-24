@@ -20,8 +20,8 @@ export type DrawerSize = 'medium' | 'expanded'
 
 export const drawerScroll = 'inbox-content min-h-[var(--inbox-content-min,0px)] flex-1 overflow-auto overscroll-x-contain ' +
   'overscroll-y-[var(--inbox-scroll-chain,contain)] px-[var(--drawer-gutter)] pt-2 pb-3 [scrollbar-width:thin] phone:pt-3'
-export const drawerClass = 'inbox-drawer pointer-events-auto flex min-h-0 flex-col rounded-surface ' +
-  'border border-solid border-border bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]'
+export const drawerClass = 'inbox-drawer pointer-events-auto flex min-h-0 flex-col ' +
+  'bg-panel text-[.8125rem] leading-[1.42] [overflow-wrap:anywhere]'
 
 type Pane =
   | {

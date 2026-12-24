@@ -12,10 +12,17 @@ test('sign-in shows one Scena signature at its original proportions in both them
     await page.goto(origin)
     await expect(page.getByRole('heading', { name: 'Sign in to Scena' })).toBeFocused()
     const gate = page.getByRole('main')
+    const primary = gate.getByRole('link', { name: 'Continue with Example' })
+    await expect(primary).toHaveCSS('border-radius', '9px')
+    await page.keyboard.press('Tab')
+    await expect(primary).toBeFocused()
+    await expect(primary).toHaveCSS('outline-width', '2px')
     await expect(gate.locator('.access-ribbons')).toHaveCount(0)
     const logo = gate.getByRole('img', { name: 'Scena' })
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
+      await expect(primary).toHaveCSS('outline-color', colorScheme === 'light' ? 'rgb(255, 250, 244)' : 'rgb(50, 29, 19)')
+      await expect(primary).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(89, 54, 40)' : 'rgb(241, 177, 141)')
       await expect(logo).toHaveAttribute('src', new RegExp('scena-lockup-' + colorScheme))
       await logo.evaluate((image: HTMLImageElement) => image.decode())
       for (const width of [1280, 390]) {

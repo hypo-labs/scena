@@ -61,7 +61,7 @@ export function ImageCropEditor({ board, object, save, close }: { board: string,
         </div>
       </div>}
       {!src && !error && <p role="status">Loading image…</p>}{error && <p role="alert">{error}</p>}
-      <div className="canvas-transfer-row"><button className="canvas-transfer-action" onClick={() => setCrop(fullCrop)}><RotateCcw/> Reset crop</button><button className="canvas-transfer-primary" disabled={!src} onClick={apply}>Apply crop</button></div>
+      <div className="canvas-transfer-row"><button className="review-button review-button-surface canvas-transfer-action" onClick={() => setCrop(fullCrop)}><RotateCcw/> Reset crop</button><button className="review-button review-button-primary canvas-transfer-action" disabled={!src} onClick={apply}>Apply crop</button></div>
     </div>
   </dialog>
 }

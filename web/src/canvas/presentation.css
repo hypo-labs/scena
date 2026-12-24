@@ -63,13 +63,6 @@
   min-height: 44px;
   padding: 0 6px;
 }
-.presentation-dock > .review-button:disabled { opacity: .46; }
-.presentation-dock svg, .presentation-menu svg, .presentation-reveal svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.55;
-  flex: none;
-}
 .presentation-dock .presentation-exit { padding-inline: 9px; }
 .presentation-divider { flex: none; width: 1px; height: 28px; background: var(--margin-border); }
 .presentation-dock .presentation-picker-trigger {
@@ -138,7 +131,7 @@
   background: var(--margin-panel);
   color: var(--margin-text);
 }
-.presentation-reveal svg { width: 14px; height: 14px; }
+.presentation-reveal svg { width: 14px; height: 14px; stroke-width: 1.7; }
 
 @media (max-width: 520px) {
   .presentation-stage {

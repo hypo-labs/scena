@@ -7,7 +7,7 @@ use std::fmt::Write;
 
 const LIGHT_LOGO: &str = include_str!("../../../web/src/assets/scena-lockup-light.svg");
 const DARK_LOGO: &str = include_str!("../../../web/src/assets/scena-lockup-dark.svg");
-const ARROW: &str = r#"<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>"#;
+const ARROW: &str = r#"<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>"#;
 
 pub(super) fn page(
     heading: &str,
@@ -59,27 +59,27 @@ fn render(
     ))
 }
 
-pub(super) fn action_link(href: &str, label: &str, primary: bool) -> String {
-    let (variant, arrow) = if primary {
-        ("primary", ARROW)
+fn action_style(primary: bool) -> (&'static str, &'static str) {
+    if primary {
+        ("review-button-primary", ARROW)
     } else {
-        ("outline", "")
-    };
+        ("access-button-outline", "")
+    }
+}
+
+pub(super) fn action_link(href: &str, label: &str, primary: bool) -> String {
+    let (variant, arrow) = action_style(primary);
     format!(
-        r#"<a class="access-button access-button-{variant}" href="{}">{}{arrow}</a>"#,
+        r#"<a class="access-button review-button {variant}" href="{}">{}{arrow}</a>"#,
         escape(href),
         escape(label),
     )
 }
 
 pub(super) fn provider_button(id: &str, label: &str, primary: bool) -> String {
-    let (variant, arrow) = if primary {
-        ("primary", ARROW)
-    } else {
-        ("outline", "")
-    };
+    let (variant, arrow) = action_style(primary);
     format!(
-        r#"<button class="access-button access-button-{variant}" type="submit" name="provider" value="{}">Continue with {}{arrow}</button>"#,
+        r#"<button class="access-button review-button {variant}" type="submit" name="provider" value="{}">Continue with {}{arrow}</button>"#,
         escape(id),
         escape(label),
     )
@@ -128,6 +128,25 @@ pub(crate) fn terminal_page() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_links_and_provider_forms_use_the_same_controls() {
+        for primary in [false, true] {
+            let link = action_link("/login", "Sign in", primary);
+            let button = provider_button("example", "Example", primary);
+            for action in [link, button] {
+                let variant = if primary {
+                    "review-button-primary"
+                } else {
+                    "access-button-outline"
+                };
+                assert!(
+                    action.contains(&format!(r#"class="access-button review-button {variant}""#))
+                );
+                assert_eq!(action.contains(ARROW), primary);
+            }
+        }
+    }
 
     #[test]
     fn each_inline_signature_resolves_its_own_folds_and_outline() {

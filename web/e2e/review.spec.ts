@@ -2742,11 +2742,13 @@ test.describe('touch review', () => {
       await expect(drawer.getByRole('textbox', { name: 'Comment' })).not.toBeFocused()
       await expect(drawer).toHaveAttribute('data-size', 'medium')
       await expect(drawer).toHaveCSS('height', /^675(?:\.\d+)?px$/)
+      await expect(drawer).toHaveCSS('border-radius', '14px 14px 0px 0px')
       await expect.poll(() => drawer.evaluate(element =>
         getComputedStyle(element, '::backdrop').backdropFilter)).toBe('blur(4px)')
       const fullscreen = drawer.getByRole('button', { name: 'Expand inbox' })
       await expect(fullscreen.locator('svg.lucide-maximize')).toBeVisible()
       await fullscreen.tap()
+      await expect(drawer).toHaveCSS('border-radius', '0px')
       await expect(drawer).toHaveAttribute('data-size', 'expanded')
       const restore = drawer.getByRole('button', { name: 'Show less of the inbox' })
       await expect(restore).toBeVisible()

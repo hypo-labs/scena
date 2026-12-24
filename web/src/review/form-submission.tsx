@@ -255,7 +255,7 @@ export function FormSubmissionDialog({ submission, container, frame, phone }: {
         if (document.activeElement !== document.body && !popup.current?.contains(document.activeElement)) return false
         return attempt.finalFocus?.() ?? false
       }}
-        className="form-submission-panel inbox-drawer z-30 flex flex-col rounded-surface border border-solid border-border bg-panel text-sm outline-none [overflow-wrap:anywhere]">
+        className="form-submission-panel inbox-drawer z-30 flex flex-col bg-panel text-sm outline-none [overflow-wrap:anywhere]">
         <BrandLockup />
         <Dialog.Title ref={heading} tabIndex={-1} className="inbox-heading mt-4 mb-1 outline-none">{title}</Dialog.Title>
         <Dialog.Description className="mt-1 mb-4 text-muted" role={retry ? 'alert' : undefined}>
