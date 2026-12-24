@@ -86,7 +86,8 @@ test.describe('touch canvas', () => {
     expect(await app.locator('html').evaluate(html => html.scrollWidth <= html.clientWidth)).toBe(true)
   })
 
-  test('a second finger cancels a drag and zooms without saving', async ({ page }) => {
+  test('a second finger cancels a drag and zooms without saving', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Multi-touch injection requires a Chromium DevTools session.')
     const { app } = await openApp(page, 'read_canvas', canvas)
     const card = app.getByRole('button', { name: note.text })
     await expect(card).toBeVisible()
