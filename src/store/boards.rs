@@ -749,16 +749,17 @@ pub(crate) async fn authorize(
 
 // SQLite projects JSON booleans as integers and PostgreSQL as text.
 macro_rules! board_summary_query {
-    ($($organization_columns:literal, $board_filter:expr, $access_filter:literal)?) => {
+    ($($organization_columns:literal, $placements:literal, $board_filter:expr, $access_filter:literal)?) => {
         concat!(
             "SELECT b.id,b.title,b.version,b.created_at,b.updated_at,
                     COALESCE(t.total_threads,0) AS total_threads, COALESCE(t.open_threads,0) AS open_threads",
             $($organization_columns,)?
             " FROM boards b LEFT JOIN (
-                  SELECT board_id, COUNT(*) AS total_threads,
+                  SELECT board_id, COUNT(*) FILTER (WHERE json_extract(object,'$.kind')='thread') AS total_threads,
                          COUNT(CASE WHEN CAST(json_extract(object,'$.resolved') AS TEXT) IN ('1','true')
-                                    THEN NULL ELSE 1 END) AS open_threads
-                  FROM board_objects WHERE json_extract(object,'$.kind')='thread' ",
+                                    THEN NULL ELSE 1 END) FILTER (WHERE json_extract(object,'$.kind')='thread') AS open_threads",
+            $($placements,)?
+            " FROM board_objects WHERE json_extract(object,'$.kind') IN ('thread','artifact') ",
             $($board_filter,)?
             " GROUP BY board_id) t ON t.board_id=b.id ",
             $($access_filter,)?
@@ -774,9 +775,10 @@ pub(crate) async fn list(
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
         let rows = sqlx::query(board_summary_query!(
-            ", o.id AS organization_id,o.name AS organization_name,
+            ", t.placements,o.id AS organization_id,o.name AS organization_name,
                CASE WHEN b.id IN (SELECT resource FROM access_audit WHERE event='board_create' AND actor=$1)
                     THEN 1 ELSE 0 END AS created_by_me",
+            ", string_agg(json_extract(object,'$.review'), ',') AS placements",
             include_str!("catalog-visible-objects.sql"),
             "LEFT JOIN hosted_organizations o ON o.id=b.org_id
              WHERE EXISTS(SELECT 1 FROM board_account_grants g WHERE g.board_id=b.id AND g.user_id=$1)"
@@ -784,18 +786,6 @@ pub(crate) async fn list(
         .bind(&principal.user_id)
         .fetch_all(&mut *conn)
         .await?;
-        let placements: Vec<(String, String)> = sqlx::query_as(concat!(
-            "SELECT DISTINCT board_id,json_extract(object,'$.review') FROM board_objects
-             WHERE json_extract(object,'$.review') IS NOT NULL ",
-            include_str!("catalog-visible-objects.sql")
-        ))
-        .bind(&principal.user_id)
-        .fetch_all(&mut *conn)
-        .await?;
-        let mut reviews: HashMap<&str, BTreeSet<&str>> = HashMap::new();
-        for (board, review) in &placements {
-            reviews.entry(board).or_default().insert(review);
-        }
         let managed: HashSet<String> =
             sqlx::query_scalar("SELECT board_id FROM board_grants WHERE user_id=$1 AND manage=1")
                 .bind(&principal.user_id)
@@ -806,7 +796,13 @@ pub(crate) async fn list(
         rows.iter()
             .map(|row| {
                 let mut summary = Summary::from_row(row)?;
-                let visible = reviews.remove(summary.id.as_str()).unwrap_or_default();
+                // Only artifact UUIDs enter this aggregate. Match snapshot ordering and deduplication.
+                let placements: Option<String> = row.try_get("placements")?;
+                let visible = placements
+                    .as_deref()
+                    .unwrap_or_default()
+                    .split_terminator(',')
+                    .collect();
                 summary.context_key = Some(summary.context_key(&visible)?);
                 summary.can_delete = managed.contains(&summary.id);
                 summary.created_by_me = Some(row.try_get::<i32, _>("created_by_me")? != 0);
