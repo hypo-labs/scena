@@ -21,15 +21,18 @@ CLI = {"README.md", "LICENSE", "tests/fixtures/proposal.html"}
 RELEASE = {
     "Cargo.toml", "Cargo.lock", "build.rs", "CHANGELOG.md", "Dockerfile",
     ".dockerignore", "install.sh", "package.sh", ".github/workflows/release.yml",
-    "scripts/qa-postgres", "scripts/qa-artifact-storage", ".github/ci.py",
+    "scripts/qa-postgres", "scripts/qa-artifact-storage", "scripts/qa-mcp", "scripts/qa-mcp.mjs", ".github/ci.py",
 }
 
 
 def requires_build(path):
-    if path in RELEASE:  # Includes CHANGELOG.md, which controls publication.
+    # The MCP adapter embeds the Scena skill, including Markdown guides.
+    if path in RELEASE or path.startswith(".agents/skills/scena/"):
         return True
     if path in HOSTING or path.lower().endswith(".md"):
         return False
+    if path.startswith("web/e2e/mcp-"):
+        return True
     if path.startswith("web/e2e/") or path == "web/playwright.config.ts":
         return False
     return path.startswith(("src/", "web/", "packaging/", ".cargo/", "deploy/"))
@@ -44,7 +47,7 @@ def checks(paths):
             selected.add("site")
         if path in HOSTING:
             selected.add("hosting")
-        if path in CLI or path.startswith((".agents/skills/scena/", ".agents/skills/scena-self-host/")):
+        if path in CLI or path.startswith(".agents/skills/scena-self-host/"):
             selected.add("cli")
         if requires_build(path):
             selected.update(("build", "cli", "hosting"))

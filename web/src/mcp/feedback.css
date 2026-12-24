@@ -1,0 +1,41 @@
+.feedback-panel:has(.target-picker) {
+  flex: 1 1 auto;
+  padding-inline: 12px;
+  container-type: inline-size;
+}
+.feedback-panel > .composer:has(.target-picker) {
+  border-bottom: 1px solid var(--margin-border);
+  padding-bottom: 12px;
+}
+.target-picker {
+  overflow: hidden;
+  border: 1px solid var(--margin-border);
+  border-radius: 10px;
+  background: var(--margin-panel);
+}
+.target-picker .preview-stage {
+  height: clamp(140px, 30vh, 360px);
+  border-bottom: 1px solid var(--margin-border);
+}
+.target-controls, .target-controls label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.target-controls { padding: 6px 8px; }
+.target-controls label { min-width: 0; flex: 1; font-weight: 600; }
+.target-controls select { min-width: 0; flex: 1; text-overflow: ellipsis; }
+.target-controls small { font-variant-numeric: tabular-nums; }
+.target-controls button { padding-inline: 6px; min-width: 36px; }
+@container (min-width: 700px) {
+  .feedback-panel > .composer:has(.target-picker) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: 1fr auto auto;
+  }
+  .target-picker { grid-row: 1 / 4; }
+  .feedback-panel > .composer > textarea { resize: none; }
+  .feedback-panel > .composer > div:last-child { grid-row: 3; }
+}
+@media (any-pointer: coarse) {
+  .target-controls button { min-width: 44px; }
+}

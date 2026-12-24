@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Hosted MCP integration test with an official SDK client and a disposable server.
+set -euo pipefail
+umask 077
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+binary=$(realpath -- "${1:-$root/target/debug/scena}")
+if [[ $# -gt 1 || ! -x "$binary" ]]; then
+    echo "Usage: $0 [path-to-built-scena-binary]" >&2
+    exit 2
+fi
+
+run=$(mktemp -d)
+trap 'rm -rf -- "$run"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Use a private CA for genuine HTTPS on the loopback interface.
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 1 \
+    -keyout "$run/ca.key" -out "$run/ca.pem" -subj '/CN=Scena MCP QA' \
+    -addext 'basicConstraints=critical,CA:TRUE' \
+    -addext 'keyUsage=critical,keyCertSign,cRLSign' > "$run/openssl.log" 2>&1
+openssl req -newkey rsa:2048 -nodes -sha256 \
+    -keyout "$run/tls.key" -out "$run/tls.csr" -subj '/CN=localhost' \
+    >> "$run/openssl.log" 2>&1
+cat > "$run/tls.ext" <<'EXT'
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:localhost,IP:127.0.0.1
+EXT
+openssl x509 -req -sha256 -days 1 -CA "$run/ca.pem" -CAkey "$run/ca.key" \
+    -CAcreateserial -in "$run/tls.csr" -extfile "$run/tls.ext" -out "$run/tls.pem" \
+    >> "$run/openssl.log" 2>&1
+
+# Install in isolation so the application and SDK have independent dependencies.
+npm --prefix "$run" install --no-audit --no-fund --ignore-scripts \
+    --prefer-offline @modelcontextprotocol/sdk@1.32.3
+cp "$root/scripts/qa-mcp.mjs" "$run/qa-mcp.mjs"
+export SCENA_QA_WEB="$root/web"
+NODE_EXTRA_CA_CERTS="$run/ca.pem" node "$run/qa-mcp.mjs" "$binary" "$run"

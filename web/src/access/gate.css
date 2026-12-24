@@ -53,6 +53,7 @@
   .access-gate h1 em { color: var(--margin-rust); font-weight: 450; }
 
   .access-gate-description {
+    overflow-wrap: anywhere;
     max-width: 36ch;
     margin: 12px auto 24px;
     color: var(--margin-muted);

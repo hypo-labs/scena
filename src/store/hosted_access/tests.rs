@@ -2,6 +2,7 @@ mod admission;
 mod board_batches;
 mod database;
 mod delivery;
+mod mcp;
 mod membership;
 
 use super::*;
@@ -877,7 +878,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 10);
+    assert_eq!(version, 11);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())
@@ -949,7 +950,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            10
+            11
         );
     }
     let user = Uuid::new_v4().to_string();
@@ -1524,6 +1525,7 @@ async fn catalog_thumbnail_requires_view_access_and_issues_one_use_tickets() {
         &Uuid::new_v4().to_string(),
         "intro".into(),
         "Private comment",
+        None,
     )
     .await
     .unwrap();
@@ -4874,6 +4876,7 @@ async fn hosted_notifications_follow_effective_access_and_ignore_own_messages() 
         &Uuid::new_v4().to_string(),
         "Target".into(),
         "Owner feedback\nMore detail",
+        None,
     )
     .await
     .unwrap();
@@ -4902,6 +4905,7 @@ async fn hosted_notifications_follow_effective_access_and_ignore_own_messages() 
         &Uuid::new_v4().to_string(),
         "Other target".into(),
         "Owner automation",
+        None,
     )
     .await
     .unwrap();

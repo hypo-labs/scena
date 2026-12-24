@@ -1097,6 +1097,7 @@ pub(crate) async fn agent_comment(
     attempt: &str,
     anchor: String,
     body: &str,
+    expected_revision: Option<&str>,
 ) -> Result<Thread> {
     let attempt = canonical_attempt(attempt)?;
     let actor = actor(conn, p, true).await?;
@@ -1116,7 +1117,7 @@ pub(crate) async fn agent_comment(
         id,
         NewThread {
             attempt: &attempt,
-            expected_revision: None,
+            expected_revision,
             target,
             body,
             actor,

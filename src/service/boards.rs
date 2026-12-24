@@ -154,6 +154,10 @@ impl Default for PresenceRooms {
 }
 
 impl PresenceRooms {
+    pub(super) fn notify(&self, id: &str) {
+        let _ = self.events.send(Signal::Changed(id.to_owned()));
+    }
+
     pub(super) fn notify_access(&self) {
         let _ = self.events.send(Signal::Access);
     }
@@ -208,7 +212,7 @@ impl BoardServer {
     }
 
     pub(super) fn notify(&self, id: &str) {
-        let _ = self.presence.events.send(Signal::Changed(id.to_owned()));
+        self.presence.notify(id);
     }
 }
 

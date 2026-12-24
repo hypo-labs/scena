@@ -1,6 +1,9 @@
 services:
   scena:
     image: ${SCENA_IMAGE:?Set SCENA_IMAGE to a versioned Scena image}
+    environment:
+      SCENA_MCP: ${SCENA_MCP:-0}
+      SCENA_MCP_REDIRECT_URIS: ${SCENA_MCP_REDIRECT_URIS:-https://claude.ai/api/mcp/auth_callback,https://chatgpt.com/connector_platform_oauth_redirect}
     command:
       - --authenticated
       - --init-if-empty

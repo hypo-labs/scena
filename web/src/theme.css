@@ -1,14 +1,8 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source("./");
-@import "./palette.css" layer(base);
-
-@font-face {
-  font-family: "Instrument Sans";
-  src: url("./assets/instrument-sans.woff2") format("woff2");
-  font-weight: 400 700;
-  font-display: swap;
-}
+@import "./base.css";
+@source not "./mcp";
 
 @font-face {
   font-family: Fraunces;
@@ -23,115 +17,6 @@
   font-style: italic;
   font-weight: 100 900;
   font-display: swap;
-}
-
-@custom-variant phone {
-  @media (max-width: 850px), (pointer: coarse) and (max-height: 500px) {
-    @slot;
-  }
-}
-@custom-variant touch (@media (any-pointer: coarse));
-
-@theme {
-  --text-detail: .8125rem;
-  --text-detail--line-height: 1.44;
-  --text-conversation: .9375rem;
-  --text-conversation--line-height: 1.44;
-}
-
-@theme inline {
-  --color-danger: var(--margin-danger);
-  --color-rust: var(--margin-rust);
-  --color-frame: var(--margin-frame);
-  --color-panel: var(--margin-panel);
-  --color-field: var(--margin-field);
-  --color-border: var(--margin-border);
-  --color-ink: var(--margin-text);
-  --color-muted: var(--margin-muted);
-  --color-action: var(--margin-action);
-  --color-active: var(--margin-active);
-  --color-on-action: var(--margin-on-action);
-  --color-avatar: var(--margin-avatar);
-  --color-avatar-alt: var(--margin-avatar-alt);
-  --color-accent: var(--margin-accent);
-  --color-accent-ink: var(--margin-accent-ink);
-  --radius-control: 9px;
-  --radius-surface: 13px;
-  --radius-phone-drawer: 14px;
-  --font-heading: Fraunces, Georgia, serif;
-  --shadow-lift: var(--margin-shadow);
-}
-
-@layer base {
-  :root {
-    --font-body: "Instrument Sans", system-ui, sans-serif;
-    --type-display: 500 clamp(2.625rem, 4vw, 3.5rem)/1.08 var(--font-heading);
-    --type-dialog: 550 1.65rem/1.12 var(--font-heading);
-    --type-panel: 650 1.125rem/1.15 var(--font-body);
-    --type-section: 650 var(--text-base)/1.25 var(--font-body);
-    --title-tracking: -.025em;
-    --dialog-gutter: 20px;
-    font: var(--text-base)/1.5 var(--font-body);
-    --margin-text: var(--margin-heading);
-    --margin-dot: light-dark(#d1cdc5, #49413a);
-    --margin-frame: light-dark(#eeece7, #191715);
-    --margin-panel: light-dark(#f6f4ef, #2e2925);
-    --margin-field: light-dark(#ffffff, #231f1c);
-    --margin-border: light-dark(#ded9d0, #50463f);
-    --margin-field-border: light-dark(#96887c, #948477);
-    --margin-focus: light-dark(#8d4a27, #f1b88a);
-    --margin-hover: light-dark(#eeeae3, #3a3430);
-    --margin-active: light-dark(#e7e1d8, #443c36);
-    --margin-pressed: light-dark(#e4ddd4, #534840);
-    --margin-disabled: var(--margin-muted);
-    --margin-disabled-action: var(--margin-active);
-    --margin-on-disabled-action: var(--margin-muted);
-    --margin-avatar: var(--margin-active);
-    --margin-avatar-alt: var(--margin-active);
-    --margin-accent: var(--margin-action);
-    --margin-accent-ink: var(--margin-on-action);
-    --margin-success: light-dark(#35664c, #a6cfb4);
-    --margin-danger: light-dark(#9d3122, #ffab96);
-    --margin-danger-hover: light-dark(#7b2018, #ffbeac);
-    --margin-warning: light-dark(#f9ece3, #412b21);
-    --notification-agent-bg: light-dark(#dfebe1, #29443b);
-    --notification-agent-ink: light-dark(#275646, #b9ddca);
-    --margin-selection: light-dark(#efcfad, #563625);
-    --margin-shadow: 0 4px 14px light-dark(#21171126, #100a0864);
-    --margin-switch-shadow: 0 1px 2px light-dark(#38282033, #100a0880);
-    --margin-modal-shadow: 0 18px 54px light-dark(#21171150, #100a0899);
-    --margin-scrim: light-dark(#27170fa0, #130d0aae);
-    --margin-overlay: light-dark(#21171120, #130d0a54);
-    --inspect-blue: #3079ef;
-    --inspect-fill: #4388fc22;
-    --inspect-label: #164fae;
-    --inspect-label-ink: #fff;
-    --drawer-corners: var(--radius-phone-drawer) var(--radius-phone-drawer) 0 0;
-    --control-target: 32px;
-    --control-icon: 16px;
-    --drawer-gutter: 16px;
-    --ease-control: cubic-bezier(.4, 0, .2, 1);
-    --ease-reveal: cubic-bezier(.16, 1, .3, 1);
-    --motion-control: 180ms;
-    --motion-reveal: 220ms;
-    --motion-exit: 140ms;
-    --motion-thread: 160ms;
-    --motion-inspect: 230ms;
-  }
-
-  @media (any-pointer: coarse) {
-    :root {
-      --control-target: 44px;
-      --control-icon: 18px;
-    }
-  }
-
-  * { box-sizing: border-box; }
-  body { margin: 0; color: var(--margin-text); background: var(--margin-frame); overflow: hidden; }
-  button, input, select, textarea { font: inherit; }
-  p[role="alert"] { color: var(--margin-danger); }
-  ::selection { background: var(--margin-selection); color: var(--margin-text); }
-  :focus-visible { outline: 2px solid var(--margin-focus); outline-offset: -2px; }
 }
 
 @layer components {

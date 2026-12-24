@@ -35,6 +35,7 @@ pub(super) async fn migrate_sqlite(tx: &mut Transaction<'_, Any>) -> Result<(), 
         .await?;
         sqlx::raw_sql(MEMBERSHIP_SCHEMA).execute(&mut **tx).await?;
     }
+    sqlx::raw_sql(super::mcp::SCHEMA).execute(&mut **tx).await?;
     // A table with the same name as the rules table can predate migration
     // 010. Resolve every required column before startup without reading rows.
     sqlx::query(

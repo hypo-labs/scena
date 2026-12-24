@@ -262,3 +262,27 @@ containers using the prefix saved at startup.
 prefix=$(cat "$RUN/container-prefix")
 docker rm -f "$prefix-issuer" "$prefix-proxy"
 ```
+
+## Remote MCP
+
+After building the binary, run `cargo test --locked --bin scena mcp` and
+`scripts/qa-mcp target/debug/scena`. The second check requires Node.js 22,
+npm, Python 3 and OpenSSL. It installs the official MCP client SDK in a
+temporary directory and runs a disposable HTTPS server on loopback.
+It seeds two test accounts and browser sessions, bypassing the upstream
+sign-in screen. It exercises OAuth consent, credential isolation, tool
+calls and parity with the CLI. Use the hosted login QA above to check
+the OIDC provider separately.
+
+For the browser checks, build the web assets and binary together. The SDK
+test compares the served MCP App with the bundle in `web/dist`.
+
+```sh
+web/node_modules/.bin/playwright install chromium --only-shell
+npm --prefix web run test:e2e -- 'mcp-.*spec.ts' --workers=2
+SCENA_MCP_BROWSER=1 scripts/qa-mcp target/debug/scena
+```
+
+The first suite simulates host messages and tests hostile previews. The
+second uses the official Apps bridge in Chromium. It checks an interactive draft, a published Paper artifact, a persisted
+comment, private canvas creation and a saved move against the HTTPS fixture. Set `SCENA_MCP_PROOF` to a directory to save screenshots.
