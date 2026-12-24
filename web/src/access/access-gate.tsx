@@ -2,8 +2,6 @@ import { ArrowRight } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { BrandLockup } from '../ui/review-theme'
-import leftRibbon from './gate-ribbon-left.svg?no-inline'
-import rightRibbon from './gate-ribbon-right.svg?no-inline'
 
 export function AccessGate({ heading, emphasis, description, children }: {
   heading: string, emphasis?: string, description?: string, children?: ReactNode,
@@ -16,10 +14,6 @@ export function AccessGate({ heading, emphasis, description, children }: {
 
   return <div className="access-gate-scroll">
     <main className="access-gate">
-      <div className="access-ribbons" aria-hidden="true">
-        <Ribbon side="left" image={leftRibbon} />
-        <Ribbon side="right" image={rightRibbon} />
-      </div>
       <section className="access-gate-content" aria-labelledby="access-heading">
         <BrandLockup />
         <h1 id="access-heading" ref={title} tabIndex={-1}>{heading}{emphasis && <> <em>{emphasis}</em></>}</h1>
@@ -27,13 +21,6 @@ export function AccessGate({ heading, emphasis, description, children }: {
         {children}
       </section>
     </main>
-  </div>
-}
-
-function Ribbon({ side, image }: { side: 'left' | 'right', image: string }) {
-  return <div className={'access-ribbon access-ribbon-layers access-ribbon-' + side}>
-    <img className="access-ribbon-upper" src={image} alt="" />
-    <img className="access-ribbon-lower" src={image} alt="" />
   </div>
 }
 
