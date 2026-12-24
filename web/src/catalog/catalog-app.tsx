@@ -21,6 +21,7 @@ export type ReviewSummary = {
   organization?: CatalogOrganization
   created_by_me?: boolean
   owner_name?: string
+  canvas_id?: string
   can_delete?: boolean
   latest_message?: string | null
   review: string
@@ -36,6 +37,7 @@ export type ReviewSummary = {
 function validReviewSummary(value: unknown): value is ReviewSummary {
   return isRecord(value) && validCatalogOrganization(value.organization) && (value.latest_message == null || typeof value.latest_message === 'string') &&
     (value.created_by_me === undefined || typeof value.created_by_me === 'boolean') &&
+    (value.canvas_id === undefined || typeof value.canvas_id === 'string') &&
     (value.owner_name === undefined || typeof value.owner_name === 'string') &&
     (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
     typeof value.review === 'string' && typeof value.title === 'string' &&
@@ -237,7 +239,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const organizationLabel = (id: string, name: string) =>
     organizationNameCounts.get(name) === 1 ? name : `${name} (${id})`
   const organizationCounts = new Map<string, number>()
-  const artifacts = [...reviews, ...boards]
+  const artifacts = [...reviews.filter(item => !item.canvas_id), ...boards]
   const mine = artifacts.filter(item => item.created_by_me)
   const discussions = reviews.filter(item => item.total_threads > 0)
   const tabResources = tab === 'mine' ? mine : conversations ? discussions : artifacts
