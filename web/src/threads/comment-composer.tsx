@@ -5,7 +5,7 @@ import { isRecord, validTarget } from '../preview/preview-protocol'
 import type { Target } from '../preview/preview-protocol'
 import { Icon, ReviewButton } from '../ui/review-controls'
 import type { ReviewWriter, WriteProgress } from '../review/use-review'
-import { commentLimit, useDraft } from './draft-storage'
+import { commentLimit, unconfirmedWrite, useDraft } from './draft-storage'
 
 export type Pick = { revision: string, target: Target }
 type Attempt = Pick & { attempt: string, body: string, name?: string, send_to_agent?: boolean }
@@ -95,8 +95,9 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
         setNotice(pickPrompt)
         await refresh().catch(reportUnavailable)
       } else if (!response.ok) {
+        if (unconfirmedWrite(response.status, !!attempt)) throw Error()
         setNotice('Could not save the comment.')
-        if (response.status >= 400 && response.status < 500) update(() => ({ body, sendToAgent }))
+        update(() => ({ body, sendToAgent }))
       } else {
         const receipt: unknown = await response.json()
         if (!isRecord(receipt) || typeof receipt.thread !== 'string') throw Error('Invalid comment receipt')

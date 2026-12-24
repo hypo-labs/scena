@@ -1,6 +1,50 @@
 import { expect, test } from '@playwright/test'
 import { chooseTool, withBoard } from './canvas-fixture'
 
+test('warns before reloading a dirty text editor and clears the warning after editing', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const note = { id: 'note', kind: 'note', x: 50, y: 50, w: 250, h: 160, text: 'Saved text' }
+    expect((await request.post(api, { data: { version: board.version, put: [note] } })).ok()).toBe(true)
+    await page.goto(origin + '/boards/' + board.id)
+    const card = page.locator('[data-object="note"]')
+    const editor = page.getByRole('textbox', { name: 'Edit sticky note' })
+    const warns = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+
+    await card.dblclick()
+    await expect(editor).toBeFocused()
+    expect(await warns()).toBe(false)
+    await editor.fill('Changed text')
+    expect(await warns()).toBe(true)
+    await editor.fill(note.text)
+    expect(await warns()).toBe(false)
+    await editor.fill('Canceled text')
+    await editor.press('Shift+Escape')
+    await expect(editor).toHaveCount(0)
+    expect(await warns()).toBe(false)
+    await expect(card).toContainText(note.text)
+
+    await card.dblclick()
+    await editor.fill('Committed text')
+    await editor.press('Escape')
+    await expect(editor).toHaveCount(0)
+    await expect.poll(async () => (await (await request.get(api)).json()).objects[0].text).toBe('Committed text')
+    await expect.poll(warns).toBe(false)
+
+    await card.dblclick()
+    await editor.fill('Uncommitted text')
+    await expect(editor).toBeFocused()
+    const dialogs: string[] = []
+    page.once('dialog', async dialog => {
+      dialogs.push(dialog.type())
+      await dialog.accept()
+    })
+    await page.reload()
+    expect(dialogs).toEqual(['beforeunload'])
+    await expect(card).toContainText('Committed text')
+  })
+})
+
 test('replays pending drawing edits once after reload and leaves pending discussions in manual recovery', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const api = origin + '/api/boards/' + board.id

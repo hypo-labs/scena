@@ -94,10 +94,12 @@ test('posts once after a lost receipt and links both requests to one conversatio
     const api = origin + '/api/boards/' + board.id
     const note = { id: 'memo', kind: 'note', text: 'Margins', x: 0, y: 0, w: 180, h: 120 }
     await request.post(api, { data: { version: board.version, put: [note] } })
-    let lost = false
+    const submitted: string[] = []
     await page.route(api + '/requests', async route => {
-      if (lost || route.request().method() !== 'POST') return route.continue()
-      lost = true
+      if (route.request().method() !== 'POST') return route.continue()
+      submitted.push(route.request().postDataJSON().attempt)
+      if (submitted.length === 2) return route.fulfill({ status: 403 })
+      if (submitted.length > 1) return route.continue()
       expect((await route.fetch()).ok()).toBe(true)
       await route.abort('failed')
     })
@@ -118,6 +120,10 @@ test('posts once after a lost receipt and links both requests to one conversatio
     const submit = page.getByRole('button', { name: 'Post and send' })
     await submit.click()
     await page.getByRole('button', { name: 'Retry request' }).click()
+    await expect(page.getByText('Restore access before retrying this request.')).toBeVisible()
+    await page.getByRole('button', { name: 'Retry request' }).click()
+    await expect.poll(() => submitted.length).toBe(3)
+    expect(new Set(submitted).size).toBe(1)
     const reply = page.getByRole('textbox', { name: 'Reply', exact: true })
     await reply.fill('Keep this color')
     await send.check()
@@ -336,7 +342,57 @@ async function composeHtmlHandoff(page: Page, request: APIRequestContext, origin
   return { api, review, card, dialog }
 }
 
-for (const stage of ['review refresh', 'context check', 'full queue']) test(`resumes an HTML handoff explicitly after reload during ${stage}`, async ({ page, request }) => {
+test('a signed-in HTML comment survives a lost receipt and a rejected retry without storing its text', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.context().grantPermissions(['local-network-access'], { origin })
+    // Stub the signed-in shell and preview permission. The server handles both writes.
+    await page.route(origin + '/boards/' + board.id, async route => {
+      const response = await route.fetch()
+      await route.fulfill({ response, body: (await response.text()).replace('content="hosted"', 'content="authenticated"') })
+    })
+    await page.route(origin + '/api/auth/session', route => route.fulfill({ json: {
+      providers: [], authenticated: true, csrf_token: 'test', user: { id: 'reviewer', name: 'Reviewer', email: null },
+    } }))
+    await page.route(origin + '/api/reviews/*?defer_preview=true', async route => {
+      const snapshot = await (await route.fetch()).json()
+      const preview = new URL(snapshot.preview)
+      preview.searchParams.set('ticket', 'a'.repeat(64))
+      await route.fulfill({ json: { ...snapshot, preview: preview.href, role: 'commenter',
+        capabilities: { comment: true, edit: false, manage_access: false } } })
+    })
+    const { api, review, dialog } = await composeHtmlHandoff(page, request, origin, board)
+    const reviewApi = origin + '/api/reviews/' + review
+    const posts: unknown[] = []
+    let sends = 0
+    page.on('request', operation => {
+      if (operation.url() === api + '/requests' && operation.method() === 'POST') sends++
+    })
+    await page.route(reviewApi + '/threads', async route => {
+      expect(route.request().headers()['x-scena-csrf']).toBe('test')
+      posts.push(route.request().postDataJSON())
+      if (posts.length === 2) return route.fulfill({ status: 403 })
+      if (posts.length > 2) return route.continue()
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort('failed')
+    })
+    await dialog.getByRole('button', { name: 'Post and send' }).click()
+    const retry = dialog.getByRole('button', { name: 'Retry comment' })
+    await retry.click()
+    await expect(retry).toBeEnabled()
+    expect(sends).toBe(0)
+    expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]))).not.toContain('Keep the change')
+    await retry.click()
+    await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
+    expect(posts).toEqual([posts[0], posts[0], posts[0]])
+    expect(sends).toBe(1)
+    const { threads } = await (await request.get(reviewApi)).json()
+    expect(threads).toMatchObject([{ body: 'Keep the change' }])
+    const { requests } = await (await request.get(api + '/requests')).json()
+    expect(requests).toMatchObject([{ review_thread: { review, thread: threads[0].thread } }])
+  })
+})
+
+for (const stage of ['review refresh', 'context check', 'full queue', 'expired sign-in']) test(`resumes an HTML handoff explicitly after reload during ${stage}`, async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const { api, review, card, dialog } = await composeHtmlHandoff(page, request, origin, board)
     const reviewApi = origin + '/api/reviews/' + review
@@ -349,19 +405,19 @@ for (const stage of ['review refresh', 'context check', 'full queue']) test(`res
     page.on('request', operation => {
       if (operation.url() === queue && operation.method() === 'POST') sends++
     })
-    const full = stage === 'full queue'
-    const endpoint = full ? queue : stage === 'review refresh' ? reviewApi : queue + '/context'
+    const rejection = stage === 'full queue' ? 429 : stage === 'expired sign-in' ? 401 : undefined
+    const endpoint = rejection ? queue : stage === 'review refresh' ? reviewApi : queue + '/context'
     // Hold the first read after the comment receipt until navigation cancels it.
     let interrupt!: () => void
     const interrupted = new Promise<void>(resolve => { interrupt = resolve })
     await page.route(endpoint, route => {
-      if (!posted || (full && route.request().method() !== 'POST')) return route.continue()
+      if (!posted || (rejection && route.request().method() !== 'POST')) return route.continue()
       interrupt()
-      if (full) return route.fulfill({ status: 429 })
+      if (rejection) return route.fulfill({ status: rejection })
     })
     await dialog.getByRole('button', { name: 'Post and send' }).click()
-    if (full) {
-      await expect(dialog.getByText(/Too many requests/)).toBeVisible()
+    if (rejection) {
+      await expect(dialog.getByText(rejection === 429 ? /Too many requests/ : /no longer access/)).toBeVisible()
     }
     await interrupted
     await page.unroute(endpoint)
@@ -373,14 +429,14 @@ for (const stage of ['review refresh', 'context check', 'full queue']) test(`res
     await resume.click()
     const send = dialog.getByRole('button', { name: 'Send request', exact: true })
     await expect(send).toBeEnabled()
-    expect(sends).toBe(full ? 1 : 0)
+    expect(sends).toBe(rejection ? 1 : 0)
     await send.click()
     await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
     await page.reload()
     await pin.click()
     await expect(dialog.getByRole('article', { name: 'Conversation' })).toContainText('Keep the change')
     await expect(resume).toHaveCount(0)
-    expect(sends).toBe(full ? 2 : 1)
+    expect(sends).toBe(rejection ? 2 : 1)
     const { threads } = await (await request.get(reviewApi)).json()
     expect(threads).toMatchObject([{ body: 'Keep the change' }])
     const { requests } = await (await request.get(queue)).json()
@@ -388,7 +444,7 @@ for (const stage of ['review refresh', 'context check', 'full queue']) test(`res
   })
 })
 
-for (const retry of ['same tab', 'reload after sign-in', 'expired receipt']) test(`retrying an HTML handoff after losing the receipt never reposts the comment: ${retry}`, async ({ page, request }) => {
+for (const retry of ['same tab', 'reload after sign-in', 'rate limited', 'expired receipt']) test(`retrying an HTML handoff after losing the receipt never reposts the comment: ${retry}`, async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const { api, review, card, dialog } = await composeHtmlHandoff(page, request, origin, board)
     const attempts: string[] = []
@@ -396,6 +452,7 @@ for (const retry of ['same tab', 'reload after sign-in', 'expired receipt']) tes
       if (route.request().method() !== 'POST') return route.continue()
       attempts.push(route.request().postDataJSON().attempt)
       if (retry === 'reload after sign-in' && attempts.length === 2) return route.fulfill({ status: 401 })
+      if (retry === 'rate limited' && attempts.length === 2) return route.fulfill({ status: 429 })
       if (retry === 'expired receipt' && attempts.length === 2) {
         return route.fulfill({ status: 410, body: 'Discussion posted; receipt expired' })
       }
@@ -415,9 +472,10 @@ for (const retry of ['same tab', 'reload after sign-in', 'expired receipt']) tes
       await reopenHandoff()
       expect(attempts).toHaveLength(1)
     }
-    if (retry === 'reload after sign-in') {
+    const interrupted = retry === 'reload after sign-in' || retry === 'rate limited'
+    if (interrupted) {
       await dialog.getByRole('button', { name: 'Retry request' }).click()
-      await expect(dialog.getByText('Restore access before retrying this request.')).toBeVisible()
+      await expect(dialog.getByText(retry === 'rate limited' ? /Too many requests/ : /Restore access/)).toBeVisible()
       await reopenHandoff()
       expect(attempts).toHaveLength(2)
     }
@@ -425,7 +483,7 @@ for (const retry of ['same tab', 'reload after sign-in', 'expired receipt']) tes
     const status = retry === 'expired receipt' ? 'Receipt expired' : 'Waiting for agent'
     await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: status })).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Retry request' })).toHaveCount(0)
-    expect(attempts).toHaveLength(retry === 'reload after sign-in' ? 3 : 2)
+    expect(attempts).toHaveLength(interrupted ? 3 : 2)
     expect(new Set(attempts).size).toBe(1)
     const { threads } = await (await request.get(origin + '/api/reviews/' + review)).json()
     expect(threads).toMatchObject([{ body: 'Keep the change' }])

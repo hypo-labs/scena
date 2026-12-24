@@ -2,6 +2,12 @@ import { useRef, useState } from 'react'
 
 export const commentLimit = 8192
 
+// The guest gateway can time out after a commit. Access and rate checks
+// can also reject a retry before the store looks up its original receipt.
+export function unconfirmedWrite(status: number, retry: boolean) {
+  return status >= 500 || status === 408 || (retry && [401, 403, 404, 428, 429].includes(status))
+}
+
 export function useDraft<T>(name: string, parse: (value: unknown) => T, initial: T, persist = true) {
   const key = 'scena/drafts/' + name
   const [value, setValue] = useState(() => {

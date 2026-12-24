@@ -401,7 +401,14 @@ Keep the original volume until you verify the restored review and thread.
 
 ### Migrate a trusted server
 
-Stop the old trusted-hosted server before conversion. Back up the
+Before stopping the trusted server, pause new transfers. Ask each author to
+check the original local profile. For a paused upload, use **Retry transfer**
+or **Cancel**. Wait for the local review to show the hosted destination or
+become editable again. After the switch to authenticated hosting, the local
+profile can no longer complete or cancel a pending trusted transfer, even
+if the server URL stays the same.
+
+Stop the trusted server before conversion. Back up the
 database into a separate protected directory on durable storage. Keep a
 copy for rollback. Migrate the existing volume with the new binary. The
 migration preserves the review URLs if the app hostname stays the same.

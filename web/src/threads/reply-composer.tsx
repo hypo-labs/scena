@@ -6,7 +6,7 @@ import type { ReviewWriter, WriteProgress } from '../review/use-review'
 import { ReviewButton } from '../ui/review-controls'
 import { isRecord } from '../preview/preview-protocol'
 import { composerActions, composerField } from './comment-composer'
-import { commentLimit, useDraft } from './draft-storage'
+import { commentLimit, unconfirmedWrite, useDraft } from './draft-storage'
 
 type Attempt = { attempt: string, body: string, name?: string }
 type ReplyDraft = { body: string, attempt?: Attempt }
@@ -48,8 +48,8 @@ export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, 
     if (!canWrite || !draft.body.trim() || Array.from(draft.body).length > commentLimit ||
         inFlight.current.has(thread)) return
 
-    const attempt = draft.attempt?.body === draft.body
-      ? draft.attempt : { attempt: requestId(), body: draft.body, name }
+    const retry = draft.attempt?.body === draft.body ? draft.attempt : undefined
+    const attempt = retry ?? { attempt: requestId(), body: draft.body, name }
     update(previous => ({ ...previous, [thread]: { ...draft, attempt } }))
     inFlight.current.add(thread)
     setPosting(new Set(inFlight.current))
@@ -59,7 +59,7 @@ export function useReplyComposer({ refresh, reportUnavailable, canWrite, write, 
     try {
       const response = await write('/threads/' + encodeURIComponent(thread) + '/replies', attempt)
       if (!response.ok) {
-        if (response.status >= 500) throw Error()
+        if (unconfirmedWrite(response.status, !!retry)) throw Error()
         update(previous => {
           const current = previous[thread]
           return current?.attempt?.attempt === attempt.attempt
