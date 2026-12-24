@@ -9,7 +9,7 @@ type Locator = { tag: string, path: number[] }
 type RangeTarget = Evidence & Locator & { kind: 'range', context?: Context }
 export type Target =
   | (Evidence & { anchor: string })
-  | (Evidence & Locator & { kind: 'element' })
+  | (Evidence & Locator & { kind: 'element', structure?: string })
   | RangeTarget
 
 export type RevealBoundary = [left: number, right: number, top: number]
@@ -71,6 +71,11 @@ export function validTarget(target: unknown): target is Target {
       ('incomplete' in target && target.incomplete !== true)) return false
   let fields = Object.keys(target).length - ('incomplete' in target ? 1 : 0)
   if ('anchor' in target) return fields === 6 && bounded(target.anchor, 256) && !!target.anchor
+  if ('structure' in target) {
+    if (target.kind !== 'element' || !target.incomplete ||
+        typeof target.structure !== 'string' || !/^[0-9a-f]{16}$/.test(target.structure)) return false
+    fields--
+  }
   if ('context' in target) {
     const context = target.context
     if (target.kind !== 'range' || !isRecord(context) || Object.keys(context).length !== 2 ||

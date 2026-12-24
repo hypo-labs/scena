@@ -8,13 +8,13 @@ import { authenticated } from '../access/hosted-api'
 import type { Session } from '../access/hosted-api'
 import { ArtifactPreview, placeSelection } from '../preview/artifact-preview'
 import type { PreviewSpace } from '../preview/artifact-preview'
-import { targetStates, usePreviewBridge } from '../preview/use-preview-bridge'
+import { usePreviewBridge } from '../preview/use-preview-bridge'
 import { isRecord } from '../preview/preview-protocol'
 import type { Box, DraftCapture, RevealBoundary, Target } from '../preview/preview-protocol'
 import { pickPrompt, useCommentComposer } from '../threads/comment-composer'
 import type { Pick } from '../threads/comment-composer'
 import { useReplyComposer } from '../threads/reply-composer'
-import { ThreadPanel, UnconfirmedLocation } from '../threads/thread-panel'
+import { ThreadPanel } from '../threads/thread-panel'
 import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { Icon, ReviewButton, ReviewSelect } from '../ui/review-controls'
 import { usePageTitle } from '../use-page-title'
@@ -869,9 +869,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         style={panelStyle} className={'pointer-events-auto absolute right-[max(22px,env(safe-area-inset-right))] z-[4] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1 rounded-surface border border-solid border-border bg-panel px-1 text-[.8125rem] shadow-lift phone:right-3 ' +
           (embedded ? 'bottom-[max(84px,calc(64px+env(safe-area-inset-bottom)))] phone:bottom-16' : 'bottom-full mb-2')}>
         {view.page === 'reveal' && preview.attachment && <span role="status" className="max-w-64 py-1.5 px-1.5 text-muted">
-          {preview.attachment === targetStates.ambiguous ? <UnconfirmedLocation
-            approximate={!!thread && !!preview.geometry.get(thread.thread)?.box}
-            canReplace={!guest && canPick && canManageThreads} /> : preview.attachment}
+          {preview.attachment}
         </span>}
         {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
           {preview.mode === 'element' ? 'Select an element' : 'Select new text'}
