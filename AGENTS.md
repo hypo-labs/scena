@@ -12,6 +12,10 @@ Keep documentation in US English. Use kebab-case filenames under `docs/`. Update
 | Browser QA or video evidence | [Scena QA](.agents/skills/scena-qa/SKILL.md), [Scena video](.agents/skills/scena-video/SKILL.md) |
 | Product or interface | [Product](PRODUCT.md), [Design](DESIGN.md), [Brandbook](docs/brand/readme.md) |
 
+## Checks and commits
+
+Run `npm ci` and `npm --prefix web ci` after checkout. Use `npm run check` for fast feedback and `npm test` for the full local product suite. See [Development and QA](docs/misc/howto-develop-and-test.md#product-checks) for prerequisites, focused commands, and Git hooks. Use Conventional Commits for every commit on a PR.
+
 ## Frontend conventions
 
 - Keep TypeScript strict with `noUncheckedIndexedAccess`. Validate external `unknown` messages at runtime. Use discriminated unions for mutually exclusive states or props.

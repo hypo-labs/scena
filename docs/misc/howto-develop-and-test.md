@@ -35,13 +35,31 @@ directory.
 
 ## Product checks
 
-The Release workflow runs the TypeScript, Rust, and Chromium suites on Linux for product changes. A PR that only changes browser or Rust tests runs those checks without rebuilding the release archives. The Rust runtime suite also runs the preview bridge checks.
+From the repository root, install the tooling and run the fast checks. Use Node 22.22.1 or later, Python 3, and the Rust version in `Cargo.toml` with rustfmt.
 
-## Browser smoke test
+```sh
+npm ci
+npm --prefix web ci
+npm run check
+```
 
-Run all commands from the repository root. The test opens the built Scena binary's `file://`
-launcher with a fresh profile. It checks browsing, posting a comment using the toolbar,
-and revealing its target.
+`npm run check` tests the CI file selection and runs rustfmt, Biome, TypeScript, and Vitest. Use `scripts/check web` for the frontend alone. To run one test file, use `npm --prefix web test -- reply-composer`.
+
+Put logic tests in `web/tests/*.test.ts`. For React interactions, use `.test.tsx` with the jsdom environment and query controls by role and name. Keep real browser behavior, cross-frame interactions, and CLI integration in `web/e2e/`. Wait for an observable result or advance the browser clock when the delay itself matters.
+
+`scripts/check rust` builds the web assets and runs the Rust, CLI, and preview bridge tests. For the full local product suite, install Chromium and the desktop alert dependencies below, then run `npm test`. This runs the fast checks, builds the app, and runs the Rust and Chromium suites. PostgreSQL and Tailscale have separate setup steps below.
+
+On pull requests, the Release workflow checks commit messages and selects jobs from the merge diff. Changes confined to Vitest tests or Biome and Vitest configuration run the frontend checks. Rust integration tests and browser tests run the product checks without packaging release archives. The product job repeats the hosted access tests on PostgreSQL 17. Two Chromium jobs split the suite and reuse the same Linux binary. The Release checks job fails if any selected job fails or skips.
+
+## Commit checks
+
+Use Conventional Commits, for example `test(cli): cover interrupted delivery`. Check the commits your branch adds with `npm run commitlint -- --from origin/main --to HEAD` after fetching the base branch.
+
+To check staged TypeScript and Rust files and validate the commit message, run `git -c core.hooksPath=.githooks commit`. To enable both hooks for a dedicated clone, run `git config --local core.hooksPath .githooks`. This setting replaces the clone's hook path and applies to linked worktrees. Use the per-command form when you share a clone across branches.
+
+## Chromium tests
+
+Run the browser suite on its own from the repository root. The local review tests open the built binary’s `file://` launcher with a fresh profile.
 
 ```sh
 npm --prefix web ci
@@ -74,7 +92,7 @@ npm --prefix web run build
 cargo test --locked --target-dir target -- --test-threads=3
 ```
 
-Each runtime test copies the Scena binary into a temporary profile. Limit parallel tests or set `TMPDIR` to a directory with enough space if your temporary volume fills up.
+Runtime tests share the compiled executable and use disposable profiles. The update test copies the executable because it replaces the binary.
 
 ## Form submission checks
 
