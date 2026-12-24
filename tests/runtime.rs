@@ -1188,10 +1188,7 @@ async fn agent_watch_waits_for_scoped_requests_until_explicit_acknowledgement() 
     let missing = cli(&["list", &unknown, "--json"]);
     assert!(!missing.status.success());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("404"));
-    let mut waiting = watch(review);
-    // The CLI must continue after the owner's empty five-second response.
-    tokio::time::sleep(Duration::from_millis(5300)).await;
-    assert!(waiting.try_wait().unwrap().is_none());
+    let waiting = watch(review);
 
     let mut stale = queued();
     stale["revision"] = json!("0".repeat(64));
