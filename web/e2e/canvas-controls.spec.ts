@@ -96,11 +96,12 @@ test.describe('canvas controls on a phone', () => {
       const comment = dock.getByRole('button', { name: 'Comment', exact: true })
       const workspace = page.getByRole('main', { name: 'Canvas workspace' })
       await expect(dock.getByRole('group', { name: 'Drawing tools' }).getByRole('button')).toHaveCount(6)
+      // The dock measures its rows before settling on the compact layout.
+      await expect.poll(async () => (await dock.boundingBox())?.width).toBe(300)
       expect(await dock.getByRole('button').evaluateAll(buttons => buttons.every(button => {
         const box = button.getBoundingClientRect()
         return box.width >= 44 && box.height >= 44 && box.x >= 0 && box.right <= 320
       }))).toBe(true)
-      expect((await dock.boundingBox())!.width).toBe(300)
       const insert = dock.getByRole('button', { name: 'Insert', exact: true })
       await insert.tap()
       const sheet = page.getByRole('dialog', { name: 'Insert', exact: true })
