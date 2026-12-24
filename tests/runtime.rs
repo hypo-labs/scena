@@ -1923,7 +1923,9 @@ async fn replies_migrate_append_across_tabs_and_survive_restart() {
         .await
         .unwrap();
     sqlx::raw_sql(
-        "DROP TABLE replies;
+        // The modern transfer guard refers to actor columns absent in this schema.
+        "DROP TRIGGER freeze_transfer_threads_UPDATE;
+         DROP TABLE replies;
          ALTER TABLE threads DROP COLUMN actor;
          ALTER TABLE threads DROP COLUMN status_actor;
          ALTER TABLE threads DROP COLUMN status_version;",

@@ -137,11 +137,15 @@ pub(super) async fn local(
             // or arbitrary text) or the local source path in browser errors.
             if let Some(store) = error.downcast_ref::<StoreError>() {
                 return match store {
-                    StoreError::NotFound => StatusCode::NOT_FOUND,
-                    StoreError::Forbidden => StatusCode::FORBIDDEN,
-                    _ => StatusCode::CONFLICT,
-                }
-                .into_response();
+                    StoreError::PendingAgentRequest(reference) => (
+                        StatusCode::CONFLICT,
+                        Json(json!({"error":"pending_agent_request", "thread":reference})),
+                    )
+                        .into_response(),
+                    StoreError::NotFound => StatusCode::NOT_FOUND.into_response(),
+                    StoreError::Forbidden => StatusCode::FORBIDDEN.into_response(),
+                    _ => StatusCode::CONFLICT.into_response(),
+                };
             }
             (StatusCode::BAD_GATEWAY, "Destination or source unavailable. Check the destination, sign in with the Scena CLI if required, and retry.").into_response()
         }

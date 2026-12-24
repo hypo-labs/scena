@@ -50,15 +50,39 @@ CREATE TABLE IF NOT EXISTS transferred_revision_order (
 );";
 
 pub(super) async fn initialize_local(tx: &mut AnyConnection) -> Result<()> {
+    // Earlier versions froze even the local delivery receipt. Replace that
+    // trigger atomically so the owner can acknowledge existing requests.
+    sqlx::query("DROP TRIGGER IF EXISTS freeze_transfer_threads_UPDATE")
+        .execute(&mut *tx)
+        .await?;
+    // Compare every other column, including any added by future migrations.
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM pragma_table_info('threads') WHERE name != 'agent_acknowledged'",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut ack_only = String::from(
+        " AND NOT (OLD.send_to_agent=1 AND NEW.agent_acknowledged=1 AND OLD.rowid=NEW.rowid",
+    );
+    for column in columns {
+        let name = column.replace('"', "\"\"");
+        ack_only.push_str(&format!(r#" AND OLD."{name}" IS NEW."{name}""#));
+    }
+    ack_only.push(')');
     // The freeze runs inside the same SQLite write transactions as every
     // local writer (including board placements, peer links and agent CLI).
     for table in ["registrations", "threads", "replies"] {
         for operation in ["INSERT", "UPDATE", "DELETE"] {
             let row = if operation == "INSERT" { "NEW" } else { "OLD" };
+            let exception = if table == "threads" && operation == "UPDATE" {
+                ack_only.as_str()
+            } else {
+                ""
+            };
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TRIGGER IF NOT EXISTS freeze_transfer_{table}_{operation}
                  BEFORE {operation} ON {table}
-                 WHEN EXISTS(SELECT 1 FROM local_review_transfers WHERE review={row}.review)
+                 WHEN EXISTS(SELECT 1 FROM local_review_transfers WHERE review={row}.review){exception}
                  BEGIN SELECT RAISE(ABORT, 'review transfer is read-only'); END"
             )))
             .execute(&mut *tx)
@@ -201,6 +225,13 @@ impl Store {
     ) -> Result<()> {
         self.transfer_source(review).await?;
         let mut tx = self.access_tx().await?;
+        // Hold the same write lock through the freeze. No new delivery can
+        // enter the queue between this check and recording the transfer.
+        if let Some(thread) = Self::next_agent_request(&mut tx, review).await? {
+            return Err(StoreError::PendingAgentRequest(format!(
+                "{review}/{thread}"
+            )));
+        }
         bump_version(&mut tx, review).await?;
         let manifest = manifest_in(&mut tx, review).await?;
         let id = Uuid::new_v4().to_string();

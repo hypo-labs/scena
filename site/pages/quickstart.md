@@ -42,9 +42,12 @@ If your agent [listens for feedback](/docs/delivery/), select **Send to agent** 
 
 ## Move to a server
 
-Ask your agent to [publish the HTML](/docs/publishing/) to your team's Scena app URL. Confirm the organization and audience. If your CLI supports saved destinations, ask the agent to make that server your default.
+Confirm the server, organization, and audience before you upload the file.
 
-The server creates a new link. Local threads stay on the original review. Publish updates to the same server review ID to keep the conversation.
+- **Continue the conversation.** Open **Preview options** in the local review and choose [Transfer review](/docs/publishing/#transfer-a-local-review-with-its-history). The server keeps the comments and earlier revisions. The local history becomes read-only.
+- **Start a separate review.** Ask your agent to [publish the HTML](/docs/publishing/) as a new review. The original conversation stays local.
+
+Keep editing the file on your computer. Publish each update to the same hosted review ID to keep the team's link and discussion.
 
 For a canvas, ask the agent to publish a copy with its artifacts. Open **Share** and choose who can comment. Grant **Editor** to each teammate who needs to change the board. Copy the new link and share it with them. The local and hosted copies are independent.
 

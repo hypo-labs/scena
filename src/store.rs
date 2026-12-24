@@ -48,6 +48,7 @@ pub enum StoreError {
     Stale,
     LifecycleChanged,
     ThreadChanged,
+    PendingAgentRequest(String),
     Conflict,
     SharePermission,
     OrganizationRequired,
@@ -66,6 +67,9 @@ impl fmt::Display for StoreError {
             Self::Stale => f.write_str("revision changed; select a target again"),
             Self::LifecycleChanged => f.write_str("thread status changed"),
             Self::ThreadChanged => f.write_str("thread message count changed"),
+            Self::PendingAgentRequest(reference) => {
+                write!(f, "handle and acknowledge local agent request {reference} before transfer")
+            }
             Self::SharePermission => {
                 f.write_str("manage access to each included artifact before sharing this canvas")
             }
@@ -111,7 +115,10 @@ impl IntoResponse for StoreError {
                 )
                     .into_response();
             }
-            Self::Stale | Self::LifecycleChanged | Self::ThreadChanged => StatusCode::CONFLICT,
+            Self::Stale
+            | Self::LifecycleChanged
+            | Self::ThreadChanged
+            | Self::PendingAgentRequest(_) => StatusCode::CONFLICT,
             Self::Conflict | Self::SharePermission => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Invalid | Self::OrganizationRequired => StatusCode::BAD_REQUEST,
             Self::Artifact | Self::Storage(_) | Self::Data(_) => {

@@ -1,6 +1,95 @@
 use super::*;
 use uuid::Uuid;
 
+#[tokio::test]
+async fn owner_can_acknowledge_a_legacy_request_without_thawing_the_history() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+    let local = Profile::new();
+    let source = local.fixture();
+    let (host, path) = url(local.open(&source));
+    let review = path.strip_prefix("/reviews/").unwrap();
+    let thread = post_json(
+        &host,
+        &format!("/api{path}/threads"),
+        &review_headers(&local, &source),
+        &json!({
+            "attempt": Uuid::new_v4(), "revision": snapshot(&host, &path)["revision"],
+            "target": {"anchor":"cutover","label":"Cut over","quote":"Cut over","before":"","after":"","truncated":false},
+            "body":"Check this", "send_to_agent":true
+        }),
+        200,
+    );
+    let reference = format!("{review}/{}", thread["thread"].as_str().unwrap());
+    assert!(local.cmd().arg("stop").status().unwrap().success());
+
+    // Recreate a profile frozen by an older owner with an unconsumed request.
+    let db = local.dir.path().join("private/reviews.sqlite3");
+    let mut conn = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(db))
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "DROP TRIGGER freeze_transfer_threads_UPDATE;
+         CREATE TRIGGER freeze_transfer_threads_UPDATE BEFORE UPDATE ON threads
+         WHEN EXISTS(SELECT 1 FROM local_review_transfers WHERE review=OLD.review)
+         BEGIN SELECT RAISE(ABORT, 'review transfer is read-only'); END;",
+    )
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO local_review_transfers(review,id,origin,publisher,trusted,revision_count,hosted_review)
+         VALUES(?,?,'https://example.org','trusted',1,1,?)",
+    )
+    .bind(review)
+    .bind(Uuid::new_v4().to_string())
+    .bind(Uuid::new_v4().to_string())
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    let (host, _) = url(local.open(&source));
+    let before = snapshot(&host, &path);
+    assert_eq!(before["transfer_read_only"], true);
+    post_json(
+        &host,
+        &format!("/owner/threads/{reference}/ack"),
+        &review_headers(&local, &source),
+        &json!(null),
+        401,
+    );
+    let mixed = sqlx::query("UPDATE threads SET agent_acknowledged=1, body='changed'")
+        .execute(&mut conn)
+        .await
+        .unwrap_err();
+    assert!(mixed.to_string().contains("review transfer is read-only"));
+    let acknowledged = || sqlx::query_scalar::<_, i64>("SELECT agent_acknowledged FROM threads");
+    assert_eq!(acknowledged().fetch_one(&mut conn).await.unwrap(), 0);
+    for _ in 0..2 {
+        assert!(
+            local
+                .cmd()
+                .args(["threads", "ack", &reference, "--local"])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    assert_eq!(acknowledged().fetch_one(&mut conn).await.unwrap(), 1);
+    assert!(
+        !local
+            .cmd()
+            .args([
+                "threads", "reply", &reference, "--body", "Too late", "--local"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let after = snapshot(&host, &path);
+    assert_eq!(before["threads"], after["threads"]);
+    assert_eq!(before["version"], after["version"]);
+}
+
 fn assert_open_access(local: &Profile, source: &Path, path: &str, read_only: bool) {
     let id = path.strip_prefix("/reviews/").unwrap();
     for target in [&["--review", id][..], &[source.to_str().unwrap()]] {
@@ -95,7 +184,7 @@ fn transfer_local_review_to_trusted_host_and_resume_after_restart() {
         "attempt": Uuid::new_v4(),
         "revision": first["revision"],
         "target": {"anchor":"cta","label":"CTA","quote":"First","before":"","after":"","truncated":false},
-        "body": "Keep this target", "name":"Local author"
+        "body": "Keep this target", "name":"Local author", "send_to_agent":true
     });
     let thread = post_json(
         &host,
@@ -168,6 +257,37 @@ fn transfer_local_review_to_trusted_host_and_resume_after_restart() {
     let target = post(json!({"action":"destination","origin":public}));
     assert_eq!(target["trusted"], true);
     let begin = json!({"action":"begin","origin":public,"trusted":true,"publisher":target["publisher"],"organization":null});
+    let id = path.strip_prefix("/reviews/").unwrap();
+    let reference = format!("{id}/{}", thread["thread"].as_str().unwrap());
+    let before = snapshot(&host, &path);
+    for _ in 0..2 {
+        let (head, body) = request_body(
+            &host,
+            "POST",
+            &transfer_route,
+            &host,
+            &author,
+            &begin.to_string(),
+        );
+        assert!(head.starts_with("HTTP/1.1 409 "), "{head}\n{body}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"error":"pending_agent_request","thread":reference})
+        );
+        assert_eq!(
+            post(json!({"action":"status"}))["transfer"]["state"],
+            "local"
+        );
+        assert_eq!(snapshot(&host, &path)["version"], before["version"]);
+    }
+    assert!(
+        local
+            .cmd()
+            .args(["threads", "ack", &reference, "--local"])
+            .status()
+            .unwrap()
+            .success()
+    );
     let pending = post(begin.clone());
     assert_eq!(pending["transfer"]["state"], "pending");
     assert_eq!(pending["revisions"], 2);
@@ -186,6 +306,7 @@ fn transfer_local_review_to_trusted_host_and_resume_after_restart() {
         &rejected,
         403,
     );
+    rejected["send_to_agent"] = json!(false);
     assert_eq!(
         post_json(&host, &submission_route, &author, &submission, 200),
         accepted_submission
@@ -240,6 +361,18 @@ fn transfer_local_review_to_trusted_host_and_resume_after_restart() {
     let hosted_url = url::Url::parse(finished["transfer"]["url"].as_str().unwrap()).unwrap();
     let remote_path = hosted_url.path();
     let remote = snapshot(&server, remote_path);
+    let remote_id = remote_path.strip_prefix("/reviews/").unwrap();
+    let thread_id = remote["threads"][0]["thread"].as_str().unwrap();
+    assert_eq!(
+        post_json(
+            &server,
+            &format!("/api/threads/{remote_id}/{thread_id}/pending"),
+            "Content-Type: application/json\r\n",
+            &json!(null),
+            200,
+        ),
+        false
+    );
     assert_eq!(remote["revision"], second["revision"]);
     assert_eq!(remote["threads"][0]["original_revision"], first["revision"]);
     assert_eq!(remote["threads"][0]["original_target"]["quote"], "First");
