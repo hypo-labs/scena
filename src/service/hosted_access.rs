@@ -163,6 +163,7 @@ pub(crate) fn router(app: App) -> Router {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Publish {
+    attempt: Option<Uuid>,
     html: String,
     title: Option<String>,
     review: Option<Uuid>,
@@ -174,54 +175,27 @@ async fn publish(
     State(app): State<App>,
     Signed(p): Signed,
     Json(input): Json<Publish>,
-) -> AccessResult<Json<Value>> {
+) -> AccessResult<Json<super::hosted::PublishResponse>> {
     let doc = portable::validate_html(input.html.into_bytes(), PathBuf::from("published.html"))
         .map_err(|_| StoreError::Invalid)?;
     let allowed = crate::connect::approved(&doc.connect_origins, &input.allow_connect)
         .map_err(|_| StoreError::Invalid)?;
     let id = input.review.map(|u| u.to_string());
-    // Avoid holding the sole database connection across an object upload.
-    // publish() repeats authorization under the final write lock.
-    if app.store.artifacts().is_external() {
-        let mut tx = app.store.pool().begin().await?;
-        db::authorize_publish(&mut tx, &p, id.as_deref(), input.organization_id.as_deref()).await?;
-        tx.commit().await?;
-    }
-    let doc = app
+    let result = app
         .store
-        .prepare_revision(doc, id.as_deref(), input.title.as_deref())
-        .await?;
-    let mut tx = app.store.access_tx().await?;
-    let (review, revision, mut version, title, _) = db::publish(
-        &app.store,
-        &mut tx,
-        &p,
-        doc,
-        id.as_deref(),
-        input.title.as_deref(),
-        input.organization_id.as_deref(),
-    )
-    .await?;
-    if store::connect::set(&mut tx, &review, &revision, &allowed).await? {
-        db::audit(
-            &mut tx,
-            &p,
-            &review,
-            "connect_approval",
-            &json!({
-                "revision":revision, "origins":allowed
-            })
-            .to_string(),
+        .publish_with_connect(
+            doc,
+            id.as_deref(),
+            input.title.as_deref(),
+            allowed,
+            input.attempt,
+            Some((&p, input.organization_id.as_deref())),
         )
         .await?;
-        version += 1;
-    }
-    tx.commit().await?;
-    let mut result = json!({"schema_version":1,"review_id":review,"revision":revision,"version":version,"title":title,"review_url":format!("{}/reviews/{review}",app.app_origin)});
-    if !allowed.is_empty() {
-        result["connect_allowed"] = json!(allowed);
-    }
-    Ok(Json(result))
+    Ok(Json(super::hosted::PublishResponse::new(
+        &app.app_origin,
+        result,
+    )))
 }
 async fn list(
     State(app): State<App>,

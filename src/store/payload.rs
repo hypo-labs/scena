@@ -28,13 +28,26 @@ impl Store {
         review: Option<&str>,
         title: Option<&str>,
     ) -> Result<PreparedRevision> {
+        let digest = Self::revision_digest(&doc, title)?;
+        self.prepare_hashed_revision(doc, review, digest).await
+    }
+
+    pub(super) fn revision_digest(doc: &super::Document, title: Option<&str>) -> Result<String> {
         use sha2::{Digest, Sha256};
         if title.is_some_and(|raw| {
             raw.chars().any(char::is_control) || raw.trim().chars().count() > 160
         }) {
             return Err(StoreError::Invalid);
         }
-        let digest = format!("{:x}", Sha256::digest(doc.html.as_bytes()));
+        Ok(format!("{:x}", Sha256::digest(doc.html.as_bytes())))
+    }
+
+    pub(super) async fn prepare_hashed_revision(
+        &self,
+        doc: super::Document,
+        review: Option<&str>,
+        digest: String,
+    ) -> Result<PreparedRevision> {
         let mut inline = !self.artifacts().is_external();
         if !inline {
             if let Some(id) = review {
@@ -185,8 +198,8 @@ impl crate::hosted_storage::HostedStorage {
                 .fetch_one(&mut *tx)
                 .await?;
             ensure!(
-                matches!(version, 2..=10),
-                "expected PostgreSQL schema version 2 through 10"
+                matches!(version, 2..=11),
+                "expected PostgreSQL schema version 2 through 11"
             );
         }
         let pinned: Option<String> = sqlx::query_scalar(

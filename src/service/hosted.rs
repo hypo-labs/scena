@@ -336,6 +336,7 @@ fn hosted_router(app: HostedApp) -> Router {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PublishInput {
+    attempt: Option<Uuid>,
     html: String,
     title: Option<String>,
     review: Option<Uuid>,
@@ -344,15 +345,21 @@ struct PublishInput {
 }
 
 #[derive(Serialize)]
-struct PublishResponse {
+pub(super) struct PublishResponse {
     schema_version: u8,
-    review_id: String,
-    revision: String,
-    version: i64,
-    title: String,
     review_url: String,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    connect_allowed: Vec<String>,
+    #[serde(flatten)]
+    result: crate::store::catalog::Published,
+}
+
+impl PublishResponse {
+    pub(super) fn new(origin: &str, result: crate::store::catalog::Published) -> Self {
+        Self {
+            schema_version: 1,
+            review_url: format!("{origin}/reviews/{}", result.review_id),
+            result,
+        }
+    }
 }
 
 async fn publish(
@@ -373,28 +380,25 @@ async fn publish(
         Err(error) => return (StatusCode::BAD_REQUEST, format!("{error:#}")).into_response(),
     };
     let review_arg = input.review.map(|id| id.to_string());
-    let (review_id, revision, version, title, changed) = match app
+    let result = match app
         .store
-        .publish_with_connect(doc, review_arg.as_deref(), input.title.as_deref(), &allowed)
+        .publish_with_connect(
+            doc,
+            review_arg.as_deref(),
+            input.title.as_deref(),
+            allowed,
+            input.attempt,
+            None,
+        )
         .await
     {
         Ok(res) => res,
         Err(e) => return e.into_response(),
     };
-    if changed {
-        let _ = app.updates.send(review_id.clone());
+    if result.changed {
+        let _ = app.updates.send(result.review_id.clone());
     }
-    let review_url = format!("{}/reviews/{review_id}", app.app_origin);
-    Json(PublishResponse {
-        schema_version: 1,
-        review_id,
-        revision,
-        version,
-        title,
-        review_url,
-        connect_allowed: allowed,
-    })
-    .into_response()
+    Json(PublishResponse::new(&app.app_origin, result)).into_response()
 }
 
 async fn list_reviews(State(app): State<HostedApp>) -> Response {

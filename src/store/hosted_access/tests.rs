@@ -1,5 +1,6 @@
 mod admission;
 mod board_batches;
+mod catalog;
 mod database;
 mod delivery;
 mod membership;
@@ -877,7 +878,7 @@ async fn postgres_migrates_each_schema_three_lineage_and_revokes_restored_permis
         .fetch_one(merged.pool())
         .await
         .unwrap();
-    assert_eq!(version, 10);
+    assert_eq!(version, 11);
     let retained_instance: String =
         sqlx::query_scalar("SELECT identity FROM submission_instance WHERE id=1")
             .fetch_one(merged.pool())
@@ -949,7 +950,7 @@ async fn hosted_submission_grants_are_scoped_to_the_review_and_credential_kind()
                 .fetch_one(migrated.pool())
                 .await
                 .unwrap(),
-            10
+            11
         );
     }
     let user = Uuid::new_v4().to_string();

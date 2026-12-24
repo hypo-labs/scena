@@ -1,3 +1,4 @@
+import { requestId } from '../request-id'
 import { Opening } from '../ui/opening'
 import { labelOrganizations, managesOrganization, type LabeledOrganization } from '../access/organizations'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -14,7 +15,7 @@ import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource
 import { useNotifications } from '../notifications/use-notifications'
 import { NotificationCenter } from '../notifications/notification-center'
 import { CatalogHeader } from '../ui/review-theme'
-import { ImportDialog, RenameDialog } from './catalog-dialogs'
+import { ImportDialog, RenameDialog, type ImportPayload } from './catalog-dialogs'
 import { validCatalogOrganization, type CatalogOrganization } from './catalog-organization'
 
 export type ReviewSummary = {
@@ -51,13 +52,18 @@ type CatalogList<T> =
   | { status: 'ready', items: T[] }
   | { status: 'failed', items?: T[] }
 
+type CanvasAttempt = { attempt: string, organization_id?: string }
+type CanvasCreation =
+  | { status: 'pending' | 'rejected' }
+  | { status: 'unconfirmed', payload: CanvasAttempt, destination: string }
+
 export function CatalogApp({ account }: { account?: HostedAccount }) {
   const local = document.querySelector('meta[name="scena-access"]')?.getAttribute('content') === 'local'
   const notifications = useNotifications({ enabled: !!account || local, session: account?.session })
   const [boardList, setBoardList] = useState<CatalogList<BoardSummary>>({ status: 'loading' })
   const [deleting, setDeleting] = useState<DeleteResource>()
   const [renaming, setRenaming] = useState<DeleteResource>()
-  const [importing, setImporting] = useState(false)
+  const [importing, setImporting] = useState<{ name?: string, id?: string }>()
   const [organizations, setOrganizations] = useState<LabeledOrganization[]>()
   const [organization, setOrganization] = useState(() => {
     try { return localStorage.getItem('scena/catalog-organization:' + account?.session.user.id) ?? '' } catch { return '' }
@@ -66,8 +72,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const [organizationFilter, setOrganizationFilter] = useState('')
   const [kind, setKind] = useState('All types')
   const [reviewList, setReviewList] = useState<CatalogList<ReviewSummary>>({ status: 'loading' })
-  const [publishError, setPublishError] = useState('')
-  const [publishing, setPublishing] = useState(false)
+  const [creation, setCreation] = useState<CanvasCreation>()
+  const creating = useRef(false)
   const [retrying, setRetrying] = useState(false)
   const [tab, setTab] = useState<'all' | 'mine' | 'reviews'>('all')
   const conversations = tab === 'reviews'
@@ -161,7 +167,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
 
   const destination = organizations?.find(org => org.id === organization) ?? organizations?.[0]
   const destinationName = account ? destination?.label ?? 'No organization' : local ? 'This computer' : location.host
-  const canCreate = !publishing && (!account || !!destination) && (!local || !!homeHeaders().Authorization)
+  const canCreate = creation?.status !== 'pending' && (!account || !!destination) && (!local || !!homeHeaders().Authorization)
   const blocked = boardList.status === 'loading' || reviewList.status === 'loading' ||
     (boardList.status === 'denied' || boardList.status === 'failed' && !boardList.items) &&
     (reviewList.status === 'denied' || reviewList.status === 'failed' && !reviewList.items)
@@ -171,32 +177,38 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       fetch(path, { method: 'POST', headers: { ...authorization, 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
         referrerPolicy: 'same-origin', signal: AbortSignal.timeout(60000) }))
     if (response.status === 401 && account) account.onSessionEnded()
+    if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+      throw new HostedError(response.status)
+    }
     if (!response.ok) throw Error()
     return response
   }
 
   async function createBoard() {
-    if (!canCreate || blocked) return
-    setPublishing(true)
-    setPublishError('')
+    if (!canCreate || blocked || creating.current) return
+    const retry = creation?.status === 'unconfirmed' ? creation : undefined
+    const payload = retry?.payload ?? { attempt: requestId(), organization_id: destination?.id }
+    creating.current = true
+    setCreation({ status: 'pending' })
     try {
-      const response = await write('/api/boards', { title: 'Untitled canvas', automatic_title: true, organization_id: destination?.id })
+      const response = await write('/api/boards', { title: 'Untitled canvas', automatic_title: true, ...payload })
       const board: unknown = await response.json()
-      if (!isRecord(board) || typeof board.id !== 'string') throw Error()
+      if (!isRecord(board) || typeof board.id !== 'string' || !board.id) throw Error()
       location.assign('/boards/' + encodeURIComponent(board.id))
-    } catch {
-      setPublishError('Could not create the canvas. Try again.')
+      setCreation(undefined)
+    } catch (error) {
+      setCreation(retry ?? (error instanceof HostedError ? { status: 'rejected' } :
+        { status: 'unconfirmed', payload, destination: destinationName }))
     } finally {
-      setPublishing(false)
+      creating.current = false
     }
   }
 
-  async function handleFile(name: string, html: string) {
-    const title = name.replace(/\.html?$/i, '').trim() || 'Untitled artifact'
-    const response = await write('/api/publish', { html, title, organization_id: destination?.id })
+  async function handleFile(payload: ImportPayload) {
+    const response = await write('/api/publish', payload)
     const created: unknown = await response.json()
-    if (!isRecord(created) || typeof created.review_id !== 'string') throw Error()
-    setImporting(false)
+    if (!isRecord(created) || typeof created.review_id !== 'string' || !created.review_id) throw Error()
+    setImporting(undefined)
     setTab('all')
     setSort('Recent')
     setKind('All types')
@@ -287,10 +299,12 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           <PanelSearch form className="catalog-search" label="Search by title" placeholder="Search by title"
             value={query} onChange={setQuery} />
           <div className="catalog-hero-actions">
-            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" disabled={!canCreate || blocked} onClick={() => setImporting(true)}>
+            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" disabled={!canCreate || blocked} onClick={() => setImporting({ name: local ? undefined : destinationName, id: destination?.id })}>
               <FileText size={18} strokeWidth={1.65} aria-hidden />Import HTML
             </ReviewButton>
-            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" primary disabled={!canCreate || blocked} onClick={() => void createBoard()}>
+            <ReviewButton className="catalog-btn min-h-11 px-4 max-[360px]:px-2" primary
+              disabled={!canCreate || blocked || creation?.status === 'unconfirmed'}
+              onClick={event => { if (event.detail < 2) void createBoard() }}>
               <Plus size={18} strokeWidth={1.65} aria-hidden />New canvas
             </ReviewButton>
           </div>
@@ -351,7 +365,14 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
           organizations && <p role="status">Join an organization to create or import artifacts.</p>)}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
-        {publishError && <p role="alert" className="text-sm">{publishError}</p>}
+        {creation?.status === 'rejected' && <p role="alert" className="text-sm">Could not create the canvas. Try again.</p>}
+        {creation?.status === 'unconfirmed' && <div className="catalog-failure">
+          <p role="alert" className="[overflow-wrap:anywhere]">Canvas creation unconfirmed in {creation.destination}. Retry to open the canvas without creating a duplicate.</p>
+          <div className="flex flex-wrap gap-2">
+            <ReviewButton onClick={() => setCreation(undefined)}>Dismiss</ReviewButton>
+            <ReviewButton primary disabled={!canCreate || blocked} onClick={() => void createBoard()}>Retry canvas</ReviewButton>
+          </div>
+        </div>}
         {(failed || reviewList.status === 'denied' || boardList.status === 'denied') &&
           <div className="catalog-failure">
             <div role="status">
@@ -396,7 +417,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </>}
         </section>}
       </main>
-      {importing && <ImportDialog destination={local ? undefined : destinationName} onImport={handleFile} onCancel={() => setImporting(false)} />}
+      {importing && <ImportDialog destination={importing.name} organizationId={importing.id} onImport={handleFile} onCancel={() => setImporting(undefined)} />}
       {renaming && <RenameDialog resource={renaming} onRename={renameResource} onCancel={() => setRenaming(undefined)} />}
       {deleting && <DeleteResourceDialog resource={deleting} session={account?.session} onSessionEnded={account?.onSessionEnded}
         onCancel={() => setDeleting(undefined)} onDeleted={() => {

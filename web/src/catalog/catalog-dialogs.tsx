@@ -1,6 +1,8 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { FileCheck2, Upload } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
+import { HostedError } from '../access/hosted-api'
+import { requestId } from '../request-id'
 import { ReviewButton } from '../ui/review-controls'
 import type { DeleteResource } from '../ui/delete-resource'
 
@@ -48,11 +50,15 @@ export function RenameDialog({ resource, onRename, onCancel }: {
   </CatalogDialog>
 }
 
-export function ImportDialog({ destination, onImport, onCancel }: {
-  destination?: string, onImport: (name: string, html: string) => Promise<void>, onCancel: () => void,
+export type ImportPayload = { attempt: string, title: string, html: string, organization_id?: string }
+
+export function ImportDialog({ destination, organizationId, onImport, onCancel }: {
+  destination?: string, organizationId?: string, onImport: (payload: ImportPayload) => Promise<void>, onCancel: () => void,
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File>()
+  const [retry, setRetry] = useState<ImportPayload>()
+  const submitting = useRef(false)
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -80,35 +86,50 @@ export function ImportDialog({ destination, onImport, onCancel }: {
     </Dialog.Description>
     <form onSubmit={async event => {
       event.preventDefault()
-      if (pending || !file) return
+      if (submitting.current || !file) return
+      submitting.current = true
       setPending(true)
       setError('')
+      let payload = retry
       try {
-        const bytes = await file.arrayBuffer()
-        let html: string
-        try {
-          // Preserve the original bytes, including any UTF-8 byte order mark.
-          html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-        } catch {
-          setFile(undefined)
-          setError('Choose an HTML file encoded as UTF-8.')
-          return
+        if (!payload) {
+          const bytes = await file.arrayBuffer()
+          let html: string
+          try {
+            // Preserve the original bytes, including any UTF-8 byte order mark.
+            html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+          } catch {
+            setFile(undefined)
+            setError('Choose an HTML file encoded as UTF-8.')
+            return
+          }
+          const title = file.name.replace(/\.html?$/i, '').trim() || 'Untitled artifact'
+          payload = { attempt: requestId(), html, title, organization_id: organizationId }
         }
-        await onImport(file.name, html)
-      } catch { setError('Could not import this HTML file. Try again.') }
-      finally { setPending(false) }
+        await onImport(payload)
+      } catch (error) {
+        if (payload && (retry || !(error instanceof HostedError))) {
+          setRetry(payload)
+          setError('Import unconfirmed. Retry to finish without creating a duplicate.')
+        } else {
+          setError('Could not import this HTML file. Try again.')
+        }
+      } finally {
+        submitting.current = false
+        setPending(false)
+      }
     }}>
-      <input ref={input} aria-label="HTML file" type="file" accept=".html,.htm,text/html" hidden disabled={pending}
+      <input ref={input} aria-label="HTML file" type="file" accept=".html,.htm,text/html" hidden disabled={pending || !!retry}
         onChange={event => {
           const files = event.currentTarget.files
           if (files?.length) choose(files)
           event.currentTarget.value = ''
         }} />
-      <button className="catalog-drop" type="button" disabled={pending} data-dragging={dragging || undefined}
+      <button className="catalog-drop" type="button" disabled={pending || !!retry} data-dragging={dragging || undefined}
         onClick={() => input.current?.click()}
         onDragOver={event => {
           event.preventDefault()
-          const accept = !pending && event.dataTransfer.types.includes('Files')
+          const accept = !pending && !retry && event.dataTransfer.types.includes('Files')
           event.dataTransfer.dropEffect = accept ? 'copy' : 'none'
           setDragging(accept)
         }}
@@ -116,17 +137,17 @@ export function ImportDialog({ destination, onImport, onCancel }: {
         onDrop={event => {
           event.preventDefault()
           setDragging(false)
-          if (!pending) choose(event.dataTransfer.files)
+          if (!pending && !retry) choose(event.dataTransfer.files)
         }}>
         {file ? <FileCheck2 size={24} strokeWidth={1.6} aria-hidden /> : <Upload size={24} strokeWidth={1.6} aria-hidden />}
         <strong>{file ? file.name : 'Choose an HTML file'}</strong>
-        <span>{file ? 'Choose another file' : 'or drop it here'}</span>
+        {!retry && <span>{file ? 'Choose another file' : 'or drop it here'}</span>}
       </button>
       <span className="sr-only" role="status">{pending ? 'Importing…' : file && 'Selected ' + file.name}</span>
       {error && <p role="alert" className="text-sm">{error}</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <ReviewButton className="min-h-11 px-4" type="button" disabled={pending} onClick={onCancel}>Cancel</ReviewButton>
-        <ReviewButton className="min-h-11 px-4" type="submit" primary disabled={!file || pending}>{pending ? 'Importing…' : 'Import'}</ReviewButton>
+        <ReviewButton className="min-h-11 px-4" type="submit" primary disabled={!file || pending}>{pending ? 'Importing…' : retry ? 'Retry import' : 'Import'}</ReviewButton>
       </div>
     </form>
   </CatalogDialog>

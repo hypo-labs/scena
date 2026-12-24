@@ -2,6 +2,7 @@ pub(crate) mod admission;
 pub(crate) mod artifacts;
 pub(crate) mod backend;
 pub(crate) mod boards;
+pub(crate) mod catalog;
 pub(crate) mod connect;
 pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
@@ -791,6 +792,7 @@ impl Store {
         submissions::init_grants(&mut tx).await?;
         sqlx::raw_sql(invites::SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(boards::SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(catalog::SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(boards::SETTINGS_SCHEMA)
             .execute(&mut *tx)
             .await?;
@@ -987,25 +989,16 @@ impl Store {
         review_id: Option<&str>,
         title: Option<&str>,
     ) -> Result<(String, String, i64, String, bool)> {
-        self.publish_with_connect(doc, review_id, title, &[]).await
-    }
-
-    pub async fn publish_with_connect(
-        &self,
-        doc: Document,
-        review_id: Option<&str>,
-        title: Option<&str>,
-        allowed: &[String],
-    ) -> Result<(String, String, i64, String, bool)> {
-        let doc = self.prepare_revision(doc, review_id, title).await?;
-        let mut tx = self.access_tx().await?;
-        let mut result = self.publish_in(&mut tx, doc, review_id, title).await?;
-        if connect::set(&mut tx, &result.0, &result.1, allowed).await? {
-            result.2 += 1;
-            result.4 = true;
-        }
-        tx.commit().await?;
-        Ok(result)
+        let result = self
+            .publish_with_connect(doc, review_id, title, vec![], None, None)
+            .await?;
+        Ok((
+            result.review_id,
+            result.revision,
+            result.version,
+            result.title,
+            result.changed,
+        ))
     }
 
     async fn publish_in(
