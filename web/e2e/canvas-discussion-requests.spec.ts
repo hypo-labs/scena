@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import type { APIRequestContext, Page } from '@playwright/test'
+import type { Board } from '../src/canvas/model'
 import { withBoard } from './canvas-fixture'
 
 test('closes the choices when the last agent leaves and restores keyboard focus', async ({ page, request }) => {
@@ -313,15 +315,82 @@ for (const lost of [false, true]) test('closing a new pin during a send leaves n
   })
 })
 
+async function composeHtmlHandoff(page: Page, request: APIRequestContext, origin: string, board: Board) {
+  const api = origin + '/api/boards/' + board.id
+  const published = await request.post(origin + '/api/publish', { data: {
+    title: 'Retry', html: '<!doctype html><button id="save" data-scena-anchor>Save</button>',
+  } })
+  const { review_id: review } = await published.json()
+  const placement = { id: 'sample', kind: 'artifact', review, x: 20, y: 20, w: 540, h: 380 }
+  expect((await request.post(api, { data: { version: board.version, put: [placement] } })).ok()).toBe(true)
+  await page.goto(origin + '/boards/' + board.id)
+  const card = page.locator('[data-object="sample"]')
+  await card.getByRole('button', { name: 'Comment on artifact' }).click()
+  await expect(card.getByRole('button', { name: 'Select element', exact: true })).toHaveAttribute('aria-busy', 'false')
+  const save = card.locator('iframe').contentFrame().getByRole('button', { name: 'Save' })
+  await save.focus()
+  await save.press('Enter')
+  const dialog = page.locator('.canvas-review-overlay dialog')
+  await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Keep the change')
+  await dialog.getByRole('checkbox', { name: 'Send to agent' }).check()
+  return { api, review, card, dialog }
+}
+
+for (const stage of ['review refresh', 'context check', 'full queue']) test(`resumes an HTML handoff explicitly after reload during ${stage}`, async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const { api, review, card, dialog } = await composeHtmlHandoff(page, request, origin, board)
+    const reviewApi = origin + '/api/reviews/' + review
+    const queue = api + '/requests'
+    let posted = false
+    let sends = 0
+    page.on('response', response => {
+      if (response.url() === reviewApi + '/threads' && response.ok()) posted = true
+    })
+    page.on('request', operation => {
+      if (operation.url() === queue && operation.method() === 'POST') sends++
+    })
+    const full = stage === 'full queue'
+    const endpoint = full ? queue : stage === 'review refresh' ? reviewApi : queue + '/context'
+    // Hold the first read after the comment receipt until navigation cancels it.
+    let interrupt!: () => void
+    const interrupted = new Promise<void>(resolve => { interrupt = resolve })
+    await page.route(endpoint, route => {
+      if (!posted || (full && route.request().method() !== 'POST')) return route.continue()
+      interrupt()
+      if (full) return route.fulfill({ status: 429 })
+    })
+    await dialog.getByRole('button', { name: 'Post and send' }).click()
+    if (full) {
+      await expect(dialog.getByText(/Too many requests/)).toBeVisible()
+    }
+    await interrupted
+    await page.unroute(endpoint)
+    const pin = card.getByRole('button', { name: 'Thread 1: Save', exact: true })
+    const resume = dialog.getByRole('button', { name: 'Resume request' })
+    await page.reload()
+    await pin.click()
+    await expect(dialog.getByText('Comment posted. Agent request not sent.')).toBeVisible()
+    await resume.click()
+    const send = dialog.getByRole('button', { name: 'Send request', exact: true })
+    await expect(send).toBeEnabled()
+    expect(sends).toBe(full ? 1 : 0)
+    await send.click()
+    await expect(page.locator('.agent-notice, .agent-thread-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
+    await page.reload()
+    await pin.click()
+    await expect(dialog.getByRole('article', { name: 'Conversation' })).toContainText('Keep the change')
+    await expect(resume).toHaveCount(0)
+    expect(sends).toBe(full ? 2 : 1)
+    const { threads } = await (await request.get(reviewApi)).json()
+    expect(threads).toMatchObject([{ body: 'Keep the change' }])
+    const { requests } = await (await request.get(queue)).json()
+    expect(requests).toMatchObject([{ selection: ['sample'], review_thread: { review, thread: threads[0].thread } }])
+  })
+})
+
 for (const retry of ['same tab', 'reload after sign-in', 'expired receipt']) test(`retrying an HTML handoff after losing the receipt never reposts the comment: ${retry}`, async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
-    const api = origin + '/api/boards/' + board.id
-    const published = await request.post(origin + '/api/publish', { data: {
-      title: 'Retry', html: '<!doctype html><button id="save" data-scena-anchor>Save</button>',
-    } })
-    const { review_id: review } = await published.json()
-    const placement = { id: 'sample', kind: 'artifact', review, x: 20, y: 20, w: 540, h: 380 }
-    expect((await request.post(api, { data: { version: board.version, put: [placement] } })).ok()).toBe(true)
+    const { api, review, card, dialog } = await composeHtmlHandoff(page, request, origin, board)
     const attempts: string[] = []
     await page.route(api + '/requests', async route => {
       if (route.request().method() !== 'POST') return route.continue()
@@ -334,16 +403,6 @@ for (const retry of ['same tab', 'reload after sign-in', 'expired receipt']) tes
       expect((await route.fetch()).ok()).toBe(true)
       await route.abort('failed')
     })
-    await page.goto(origin + '/boards/' + board.id)
-    const card = page.locator('[data-object="sample"]')
-    await card.getByRole('button', { name: 'Comment on artifact' }).click()
-    await expect(card.getByRole('button', { name: 'Select element', exact: true })).toHaveAttribute('aria-busy', 'false')
-    const save = card.locator('iframe').contentFrame().getByRole('button', { name: 'Save' })
-    await save.focus()
-    await save.press('Enter')
-    const dialog = page.locator('.canvas-review-overlay dialog')
-    await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Keep the change')
-    await dialog.getByRole('checkbox', { name: 'Send to agent' }).check()
     await dialog.getByRole('button', { name: 'Post and send' }).click()
     async function reopenHandoff() {
       await expect(dialog.getByRole('button', { name: 'Retry request' })).toBeVisible()

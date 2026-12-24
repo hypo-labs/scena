@@ -61,11 +61,12 @@ type ComposerOptions = {
   persist: boolean
   scope: string
   canSendToAgent: boolean
+  onHandoffPosted?: (thread: string) => void
   onHandoff?: (thread: string) => void
 }
 
 export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, reportUnavailable, write, onWrite, persist,
-  scope, onHandoff, canSendToAgent }: ComposerOptions) {
+  scope, onHandoffPosted, onHandoff, canSendToAgent }: ComposerOptions) {
   const [{ body, sendToAgent, attempt }, update] = useDraft(scope + '/comment', parseDraft, emptyDraft, persist)
   const [notice, setNotice] = useState('')
   const [pending, setPending] = useState(false)
@@ -100,6 +101,8 @@ export function useCommentComposer({ name, pick, clearPick, onPosted, refresh, r
         const receipt: unknown = await response.json()
         if (!isRecord(receipt) || typeof receipt.thread !== 'string') throw Error('Invalid comment receipt')
         saved = true
+        // The refresh can outlive this page. Record the thread before clearing its draft.
+        if (sendToAgent && onHandoff) onHandoffPosted?.(receipt.thread)
         update(() => emptyDraft)
         clearPick()
         await refresh().catch(reportUnavailable)

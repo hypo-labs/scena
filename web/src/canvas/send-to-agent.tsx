@@ -58,8 +58,29 @@ export type AgentDraft = {
 // A review comment already exists when the board receives its request. Keep
 // only the routing fields for an explicit retry after a lost response.
 const unconfirmed: Feedback = { kind: 'retry', text: 'Delivery is unconfirmed. Retry this request to check.' }
-const handoffKey = (board: string, user: string | undefined, source: ReviewSource, selection: string[]) =>
+export const handoffKey = (board: string, user: string | undefined, source: ReviewSource, selection: string[]) =>
   handoffPrefix(board, user) + JSON.stringify([source.review, source.thread, selection])
+
+// The first send replaces this marker with its retry payload under the same key.
+const pendingHandoff = JSON.stringify('pending')
+
+export function markPendingHandoff(key: string) {
+  try {
+    if (sessionStorage.getItem(key) === null) sessionStorage.setItem(key, pendingHandoff)
+  } catch { /* Continue the live handoff without tab storage. */ }
+}
+
+export function ResumeHandoff({ storageKey, onResume }: { storageKey: string, onResume: () => void }) {
+  const [pending] = useState(() => {
+    try { return sessionStorage.getItem(storageKey) === pendingHandoff }
+    catch { return false }
+  })
+  if (!pending) return null
+  return <div className="my-2 grid justify-items-start gap-1 text-sm">
+    <span>Comment posted. Agent request not sent.</span>
+    <ReviewButton onClick={onResume}>Resume request</ReviewButton>
+  </div>
+}
 
 export function restoreHandoff(board: string, user: string | undefined, source: ReviewSource, draft: AgentDraft): AgentDraft {
   const { selection } = draft.context
@@ -538,7 +559,10 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         update({ ...draft, feedback: { kind: 'retry', text: 'Restore access before retrying this request.' } })
         return
       }
-      clearAttempt()
+      // A stale context or a full queue rejects the request before delivery.
+      if (key && (response.status === 409 || response.status === 429)) {
+        try { sessionStorage.setItem(key, pendingHandoff) } catch {}
+      } else clearAttempt()
       update({ ...draft, attempt: undefined, feedback: problem,
         rejectedSessions: problem.kind === 'ended' && payload.agent_session
           ? [...(draft.rejectedSessions ?? []), payload.agent_session] : draft.rejectedSessions })

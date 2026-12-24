@@ -16,6 +16,7 @@ import type { Bounds, CanvasObject } from './model'
 import { zoomStyle } from './zoom-style'
 import { useObjectLayer } from './layers'
 import { boardReviewHeaders, local, shared } from './share'
+import { handoffKey, markPendingHandoff, ResumeHandoff } from './send-to-agent'
 import './review-embed.css'
 
 const actionSize = 44
@@ -124,6 +125,7 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
   const title = review?.title || object.text || 'HTML preview'
   const allowed = hosted && session ? review?.capabilities?.comment === true : boardRole === 'editor' || boardRole === 'commenter'
   const canComment = !capture && !viewOnly && allowed && !!review && !review.transfer_read_only && authorized
+  const deliveryKey = (thread: string) => handoffKey(boardId, session?.user.id, { review: object.review!, thread }, [object.id])
   const canManageThreads = !viewOnly && (hosted && session ? review?.capabilities?.edit === true : authorized && boardRole === 'editor')
   const left = (clipped?.x ?? bounds.x) - bounds.x
   const top = (clipped?.y ?? bounds.y) - bounds.y
@@ -217,7 +219,13 @@ export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, 
         {showPreview && <ReviewSurface state={state} onObserve={observations} embedded={{
           onTourPost: reviewPanel.onTourPost, onTourInspect: reviewPanel.onTourInspect,
           onWrite: reviewPanel.onWrite, boardId, id: object.id, active: active && !capture, shared, session, title, canWrite: canComment, canManageThreads,
-          commentRequest, scale, onSendReview, agentRequest, reviewRequestStatus,
+          commentRequest, scale, onSendReview, agentRequest,
+          onHandoffPosted: thread => markPendingHandoff(deliveryKey(thread)),
+          reviewRequestStatus: thread => <>
+            {canComment && onSendReview && agentRequest?.thread !== thread &&
+              <ResumeHandoff key={deliveryKey(thread)} storageKey={deliveryKey(thread)} onResume={() => onSendReview(thread)} />}
+            {reviewRequestStatus?.(thread)}
+          </>,
           showPins: !capture && (!focusMode || active), panelOpen: reviewPanel.open, threadRequest: reviewPanel.request,
           overlay: reviewPanel.overlay, panelRight, onOpenPanel: reviewPanel.onOpen, onClosePanel: reviewPanel.onClose, onReveal: reviewPanel.onReveal,
           onReturn: reviewPanel.onReturn, onExitFocus, fallbackFocus: () => { if (!restoreCardFocus(interact.current)) onFallbackFocus() },
