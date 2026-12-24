@@ -1413,8 +1413,39 @@ impl Talks {
         }
     }
 
-    /// Gives the conversation in front its part. Empty takes it away.
+    /// Whether the conversation in front can still be given an agent. A conversation is the
+    /// agent it began as: once something was said in it, its agent stays, so that what it
+    /// did and what it does next are the work of one.
+    pub fn can_choose_agent(&self) -> bool {
+        self.talk()
+            .is_none_or(|talk| talk.entries.is_empty() && !talk.at_work())
+    }
+
+    /// The conversations that are `agent`, on any canvas, the latest first: which, what it
+    /// is called and whether it is at work.
+    pub fn talks_as(&self, agent: &str) -> Vec<(u64, SharedString, bool)> {
+        let is = |id: u64| {
+            let part = self.about.get(&id).and_then(|about| about.part.as_ref());
+            part.and_then(|part| part.agent.as_deref()) == Some(agent)
+        };
+        let mut found: Vec<&Titled> = (self.titles.iter())
+            .filter(|titled| !titled.archived && is(titled.id))
+            .collect();
+        found.sort_by_key(|titled| std::cmp::Reverse(titled.used));
+        (found.into_iter())
+            .map(|titled| {
+                let title: SharedString = titled.title.clone().into();
+                (titled.id, title, self.is_at_work(titled.id))
+            })
+            .collect()
+    }
+
+    /// Gives the conversation in front its part. Empty takes it away. One that began
+    /// keeps the part it has.
     pub fn play(&mut self, part: Part, cx: &mut Context<Self>) {
+        if !self.can_choose_agent() {
+            return;
+        }
         let part = (!part.is_empty()).then_some(part);
         match self.front {
             Some(id) => {

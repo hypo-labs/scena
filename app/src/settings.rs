@@ -124,6 +124,11 @@ pub fn is_base(id: &str) -> bool {
     BASES.iter().any(|(base, _)| *base == id)
 }
 
+/// The skill by which the person's coding agent writes one of their agents.
+pub fn agent_creator() -> &'static str {
+    body(include_str!("../skills/agent-creator/SKILL.md"))
+}
+
 /// The skill the agent follows when it collaborates on a canvas by itself, as shipped.
 const COLLABORATE: &str = include_str!("../skills/collaborate/SKILL.md");
 
@@ -172,6 +177,8 @@ pub struct Settings {
     pub more_contrast: bool,
     pub agent: Option<String>,
     pub likings: BTreeMap<String, Liking>,
+    /// Who writes the person's agents for them, when it is not their usual coding agent.
+    pub writer: Option<Choice>,
     pub feedback: Feedback,
     /// Comments sent to the agent from the open canvas or artifact reach its conversation.
     pub listen: bool,
@@ -207,6 +214,7 @@ impl Default for Settings {
             more_contrast: false,
             agent: None,
             likings: BTreeMap::new(),
+            writer: None,
             feedback: Feedback::Ask,
             listen: true,
             workspace: None,

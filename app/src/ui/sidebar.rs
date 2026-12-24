@@ -34,10 +34,10 @@ pub enum SidebarEvent {
     Home,
     Hide,
     Zen,
+    /// Open the person's agents on one of them, or where a new one is described.
+    Agent(Option<String>),
     /// Talk to one of the person's agents about what is open.
-    Agent(String),
-    /// Change one of the person's agents, or make a new one.
-    EditAgent(Option<String>),
+    TalkWith(String),
     /// Sign in to the instance that is listed, here in the app.
     SignIn(url::Url),
     /// Sign out of it: the agent's credential and the pages' session.
@@ -51,6 +51,8 @@ pub struct Sidebar {
     preferences: Entity<Preferences>,
     pub open: Option<Subject>,
     pub preferring: bool,
+    /// The person's agents are open, and on which of them. The inner None is a new one.
+    pub agents: Option<Option<String>>,
     all: [bool; 3],
     archived: bool,
 }
@@ -81,6 +83,7 @@ impl Sidebar {
             preferences,
             open: None,
             preferring: false,
+            agents: None,
             all: [false; 3],
             archived: false,
         }
@@ -282,15 +285,20 @@ impl Sidebar {
     /// it is present on the canvas and whether it is at work.
     fn agents(&self, m: Margin, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let talks = self.talks.read(cx);
+        // While their own place is open, the one shown there. Else the one in front.
         let front = talks.part(talks.front).and_then(|part| part.agent.clone());
+        let shown = match &self.agents {
+            Some(shown) => shown.clone(),
+            None => front,
+        };
         let mut rows: Vec<AnyElement> = (self.settings.read(cx).personas().into_iter())
             .enumerate()
             .map(|(at, persona)| {
                 let there = talks.talk_as(&persona.id);
                 let at_work = there.is_some_and(|id| talks.is_at_work(id));
                 let present = there.is_some_and(|id| talks.is_seated(id));
-                let chosen = front.as_deref() == Some(persona.id.as_str());
-                let (id, edit) = (persona.id.clone(), persona.id.clone());
+                let chosen = shown.as_deref() == Some(persona.id.as_str());
+                let (id, talk) = (persona.id.clone(), persona.id.clone());
                 let mark = div()
                     .size(px(7.))
                     .flex_none()
@@ -309,31 +317,32 @@ impl Sidebar {
                     .child(
                         div()
                             .invisible()
-                            .group_hover("agent", |edit| edit.visible())
+                            .group_hover("agent", |talk| talk.visible())
                             .child(
-                                Button::new(("edit-agent", at))
+                                Button::new(("talk-agent", at))
                                     .ghost()
                                     .xsmall()
-                                    .icon(icon(IconName::PencilLine, 13., m.muted))
-                                    .tooltip("Change this agent")
+                                    .icon(icon(IconName::MessageSquare, 13., m.muted))
+                                    .tooltip("Talk with it about what is open")
                                     .on_click(cx.listener(move |_, _, _, cx| {
                                         cx.stop_propagation();
-                                        cx.emit(SidebarEvent::EditAgent(Some(edit.clone())));
+                                        cx.emit(SidebarEvent::TalkWith(talk.clone()));
                                     })),
                             ),
                     )
                     .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.emit(SidebarEvent::Agent(id.clone()));
+                        cx.emit(SidebarEvent::Agent(Some(id.clone())));
                     }))
                     .into_any_element()
             })
             .collect();
+        let new = self.agents == Some(None);
         rows.push(
-            row("new-agent", false, m)
-                .text_color(m.muted)
+            row("new-agent", new, m)
+                .when(!new, |row| row.text_color(m.muted))
                 .child(icon(IconName::SquarePen, 15., m.muted))
                 .child("New agent")
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::EditAgent(None))))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::Agent(None))))
                 .into_any_element(),
         );
         rows

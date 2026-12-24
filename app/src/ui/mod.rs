@@ -1,11 +1,13 @@
 //! The window: a sidebar, Scena in the middle and the conversation beside it.
 
+mod agents;
 mod chat;
 #[cfg(test)]
 mod paint;
 mod preferences;
 mod shell;
 mod sidebar;
+mod who;
 
 pub use shell::{Shell, bind, menus};
 

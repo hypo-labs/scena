@@ -10,7 +10,7 @@ use gpui::{
 use gpui_component::Disableable as _;
 use gpui_component::Sizable as _;
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::switch::Switch;
@@ -23,7 +23,7 @@ use super::{
 use crate::agent::{self, Catalog, effort_name};
 use crate::library::{Library, work};
 use crate::scena::{Address, Place, Service, address, subject_of};
-use crate::settings::{Feedback, Liking, Persona, Settings, Shared, check_grant, home, is_base};
+use crate::settings::{Feedback, Liking, Settings, Shared, check_grant, home};
 use crate::theme::{Appearance, Margin, SIZES, Typeface, fixed, margin, px, weight};
 
 const WIDE: f32 = 664.;
@@ -33,8 +33,6 @@ const RAIL: f32 = 176.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
-    /// The person's agents: those of the app and their own.
-    Agents,
     /// Who answers when an agent names nobody, what reaches the chat and where it may write.
     Agent,
     Connections,
@@ -62,11 +60,6 @@ pub struct Preferences {
     library: Entity<Library>,
     pub tab: Tab,
     field: Entity<InputState>,
-    /// The agent being edited, and its name and what it does as they are typed. None while
-    /// the fields are set to what is kept.
-    agent_at: Option<String>,
-    agent_name: Entity<InputState>,
-    agent_does: Entity<TextareaState>,
     access: HashMap<Url, Access>,
     /// Who this Mac is signed in as, where it is.
     names: HashMap<Url, String>,
@@ -98,24 +91,6 @@ impl Preferences {
             }
         })
         .detach();
-        let agent_name = cx.new(|cx| InputState::new(window, cx).placeholder("Name"));
-        let agent_does = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(5, 14)
-                .placeholder("You are the … of this canvas. Say what it makes, when its work is done, and what it leaves to other agents.")
-        });
-        cx.subscribe_in(&agent_name, window, |this, _, event, _, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.keep_agent(cx);
-            }
-        })
-        .detach();
-        cx.subscribe_in(&agent_does, window, |this, _, event, _, cx| {
-            if matches!(event, InputEvent::Change) {
-                this.keep_agent(cx);
-            }
-        })
-        .detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         cx.observe(&catalog, |_, _, cx| cx.notify()).detach();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
@@ -123,251 +98,14 @@ impl Preferences {
             settings,
             catalog,
             library,
-            tab: Tab::Agents,
+            tab: Tab::Agent,
             field,
-            agent_at: None,
-            agent_name,
-            agent_does,
             access: HashMap::new(),
             names: HashMap::new(),
             saved: None,
             service: None,
             problem: None,
         }
-    }
-
-    // ---- The person's agents ----------------------------------------------------------------
-
-    /// Opens the agents on one of them, or on a new one of the person's own.
-    pub fn edit_agent(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        (self.tab, self.problem) = (Tab::Agents, None);
-        let id = id.unwrap_or_else(|| {
-            let persona = Persona {
-                id: uuid::Uuid::new_v4().to_string(),
-                name: "New agent".into(),
-                does: String::new(),
-                engine: None,
-                leads: false,
-            };
-            let id = persona.id.clone();
-            self.change(cx, |settings| settings.keep_persona(persona));
-            id
-        });
-        self.choose_agent(id, window, cx);
-    }
-
-    /// Shows an agent in the fields.
-    fn choose_agent(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(persona) = self.settings.read(cx).persona(&id) else {
-            return;
-        };
-        // None while the fields are set, so that setting them is not taken for typing.
-        self.agent_at = None;
-        self.agent_name
-            .update(cx, |field, cx| field.set_value(persona.name, window, cx));
-        self.agent_does
-            .update(cx, |field, cx| field.set_value(persona.does, window, cx));
-        self.agent_at = Some(id);
-        cx.notify();
-    }
-
-    /// Keeps the agent as the fields have it. Conversations that are it follow.
-    fn keep_agent(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.agent_at.clone() else {
-            return;
-        };
-        let Some(mut persona) = self.settings.read(cx).persona(&id) else {
-            return;
-        };
-        let name = self.agent_name.read(cx).value().trim().to_string();
-        let does = self.agent_does.read(cx).value().trim().to_string();
-        if (persona.name.as_str(), persona.does.as_str()) == (name.as_str(), does.as_str()) {
-            return;
-        }
-        (persona.name, persona.does) = (name, does);
-        self.change(cx, |settings| settings.keep_persona(persona));
-    }
-
-    fn agents(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
-        let settings = self.settings.read(cx).clone();
-        let personas = settings.personas();
-        let chosen = self.agent_at.clone();
-        let mut list: Vec<AnyElement> = personas
-            .iter()
-            .enumerate()
-            .map(|(at, persona)| {
-                let is = chosen.as_deref() == Some(persona.id.as_str());
-                let (id, base) = (persona.id.clone(), is_base(&persona.id));
-                let changed = base && settings.agents.iter().any(|own| own.id == persona.id);
-                let about = match (base, changed) {
-                    (true, false) => "Comes with Scena",
-                    (true, true) => "Comes with Scena, changed by you",
-                    (false, _) => "Yours",
-                };
-                div()
-                    .id(("agent-row", at))
-                    .h(px(36.))
-                    .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .cursor_pointer()
-                    .when(is, |row| row.bg(m.active))
-                    .hover(|row| row.bg(m.hover))
-                    .child(icon(IconName::Bot, 15., if is { m.rust } else { m.muted }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(persona.name.clone()),
-                    )
-                    .child(div().flex_none().child(small(about, m)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.choose_agent(id.clone(), window, cx);
-                    }))
-                    .into_any_element()
-            })
-            .collect();
-        list.push(
-            div()
-                .px(px(6.))
-                .py(px(6.))
-                .flex()
-                .child(
-                    Button::new("new-agent")
-                        .ghost()
-                        .small()
-                        .icon(icon(IconName::Bot, 15., m.muted))
-                        .label("New agent")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.edit_agent(None, window, cx);
-                        })),
-                )
-                .into_any_element(),
-        );
-        let editing = chosen.and_then(|id| settings.persona(&id));
-        let Some(persona) = editing else {
-            return page()
-                .child(group(list, m))
-                .child(small(
-                    "Choose an agent to change it, or make one of your own. In the sidebar, a \
-                     click on an agent starts a conversation with it on what is open.",
-                    m,
-                ))
-                .into_any_element();
-        };
-        let installed = self.catalog.read(cx).agents.clone().unwrap_or_default();
-        let me = cx.entity();
-        let engines: Vec<(Option<String>, SharedString)> =
-            std::iter::once((None, "My usual".into()))
-                .chain(
-                    (installed.iter())
-                        .map(|agent| (Some(agent.clone()), agent::name(agent).into())),
-                )
-                .collect();
-        let (id, own, leading) = (persona.id.clone(), persona.clone(), persona.clone());
-        let answered = chips(
-            "agent-engine",
-            engines,
-            Some(&persona.engine),
-            m,
-            move |engine, _, cx| {
-                let mut persona = own.clone();
-                persona.engine = engine.clone();
-                me.update(cx, |this, cx| {
-                    this.change(cx, |settings| settings.keep_persona(persona.clone()));
-                });
-            },
-        );
-        let base = is_base(&id);
-        let changed = settings.agents.iter().any(|own| own.id == id);
-        let gone = id.clone();
-        let fields = vec![
-            stacked(
-                "Name",
-                Some("What people see on the canvas, beside the agent's cursor."),
-                m,
-            )
-            .child(Input::new(&self.agent_name))
-            .into_any_element(),
-            stacked(
-                "What it does",
-                Some(
-                    "The agent is told this, word for word. Say what it makes, when its work \
-                     is done, and what it leaves to your other agents.",
-                ),
-                m,
-            )
-            .child(Textarea::new(&self.agent_does))
-            .into_any_element(),
-            stacked("Answered by", Some("The coding agent that works as it."), m)
-                .child(answered)
-                .into_any_element(),
-            line(
-                "Starts your other agents",
-                Some(
-                    "It can give tasks to the others on its canvas. Each works in a \
-                     conversation of its own, and their reports come back to this one.",
-                ),
-                m,
-            )
-            .child(
-                Switch::new("agent-leads")
-                    .checked(persona.leads)
-                    .accessibility_label("Starts your other agents")
-                    .on_change(cx.listener(move |this, on: &bool, _, cx| {
-                        let mut persona = leading.clone();
-                        persona.leads = *on;
-                        this.change(cx, |settings| settings.keep_persona(persona));
-                    })),
-            )
-            .into_any_element(),
-            div()
-                .px(px(6.))
-                .py(px(6.))
-                .flex()
-                .when(base && changed, |row| {
-                    row.child(
-                        Button::new("restore-agent")
-                            .ghost()
-                            .small()
-                            .label("Restore as it came")
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let id = gone.clone();
-                                this.change(cx, |settings| settings.drop_persona(&id));
-                                this.choose_agent(id, window, cx);
-                            })),
-                    )
-                })
-                .when(!base, |row| {
-                    let gone = id.clone();
-                    row.child(
-                        Button::new("delete-agent")
-                            .ghost()
-                            .small()
-                            .label("Delete this agent")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let id = gone.clone();
-                                this.change(cx, |settings| settings.drop_persona(&id));
-                                this.agent_at = None;
-                                cx.notify();
-                            })),
-                    )
-                })
-                .when(base && !changed, |row| {
-                    row.child(div().px(px(8.)).child(small(
-                        "Change it here and it is yours. The one that came stays a click away.",
-                        m,
-                    )))
-                })
-                .into_any_element(),
-        ];
-        page()
-            .child(group(list, m))
-            .child(part("This agent", m))
-            .child(group(fields, m))
-            .into_any_element()
     }
 
     /// What Connections shows of an instance signed in to and of one saved for the terminal.
@@ -1365,11 +1103,6 @@ impl Render for Preferences {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = margin(cx);
         let (title, about, page) = match self.tab {
-            Tab::Agents => (
-                "Agents",
-                "Who you work with on a canvas. Each has a name and is told what it does.",
-                self.agents(m, cx),
-            ),
             Tab::Agent => (
                 "Defaults",
                 "Who answers when an agent names nobody, what reaches the chat and where it \
@@ -1398,7 +1131,6 @@ impl Render for Preferences {
             ),
         };
         let pages = [
-            ("Agents", IconName::Bot, Tab::Agents),
             ("Defaults", IconName::Wrench, Tab::Agent),
             ("Connections", IconName::Cable, Tab::Connections),
             ("Appearance", IconName::Palette, Tab::General),

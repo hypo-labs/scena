@@ -20,7 +20,7 @@ use super::{Assets, Shell, bind};
 use crate::library::State;
 use crate::page::Selected;
 use crate::scena::{Act, Comment, Item, Kind, Place, Source, Subject};
-use crate::settings::Shared;
+use crate::settings::{Persona, Shared, is_base};
 use crate::talk::{Message, Row, Shelf};
 use crate::theme::{self, Appearance, Typeface};
 
@@ -254,8 +254,16 @@ fn one_agent_starts_others_and_hears_their_reports_together() {
         let lead = talks.update(cx, |talks, cx| {
             talks.rehearse();
             talks.begin(Some(canvas.clone()), cx);
+            talks.begin_as(orchestrator.as_ref().unwrap(), cx);
             talks.stage("Plan the upload flow", conversation(), None, cx);
-            talks.become_agent(orchestrator.as_ref(), cx);
+            // It is the agent it began as: another cannot be put in its place.
+            let research = Persona {
+                id: "research".into(),
+                ..orchestrator.clone().unwrap()
+            };
+            talks.become_agent(Some(&research), cx);
+            assert_eq!(talks.part(talks.front).unwrap().name, "Orchestrator");
+            assert!(!talks.can_choose_agent());
             talks.front.unwrap()
         });
         let start = |agent: &str, task: &str| Act::Start {
@@ -333,6 +341,250 @@ fn one_agent_starts_others_and_hears_their_reports_together() {
         });
     })
     .unwrap();
+}
+
+/// The person's agents are a place of their own: the sidebar opens it on one of them, it
+/// lies over what is open, and talking with an agent from there starts a conversation that
+/// is that agent.
+#[test]
+fn the_agents_have_a_place_of_their_own() {
+    let _alone = alone();
+    let kept = tempfile::tempdir().unwrap();
+    let (mut cx, window, shell) = open_sized(kept.path(), 1280., 1900.);
+    cx.update_window(window, |_, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.motion.reduce = true;
+            cx.set_reduce_motion(true);
+            shell.pretend(Some(subject(Kind::Canvas, 1)), None, cx);
+            // One of the person's own, not finished: it waits outside the team.
+            shell.settings.update(cx, |settings, cx| {
+                settings.keep_persona(Persona {
+                    id: "x1".into(),
+                    name: "Glossary".into(),
+                    does: String::new(),
+                    engine: None,
+                    leads: false,
+                });
+                cx.notify();
+            });
+            let orchestrator = shell.settings.read(cx).persona("orchestrator").unwrap();
+            shell.talks.update(cx, |talks, cx| {
+                talks.rehearse();
+                talks.begin(Some(subject(Kind::Canvas, 1)), cx);
+                talks.begin_as(&orchestrator, cx);
+                talks.stage("Plan the upload flow", vec![], None, cx);
+                let lead = talks.front.unwrap();
+                let start = crate::scena::Act::Start {
+                    agent: "research".into(),
+                    task: "Find how large an upload the server takes".into(),
+                };
+                talks.acts(lead, start, cx);
+            });
+            shell.open_agents(Some("orchestrator".into()), window, cx);
+            shell.agents.update(cx, |agents, _| agents.told_open = true);
+            assert!(shell.agents_open);
+            let marked = shell.sidebar.read(cx).agents.clone();
+            assert_eq!(marked, Some(Some("orchestrator".to_string())));
+        });
+    })
+    .unwrap();
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    }
+    let image = cx.capture_screenshot(window).unwrap();
+    if let Some(folder) = std::env::var_os("SCENA_PAINT") {
+        let folder = std::path::PathBuf::from(folder);
+        image.save(folder.join("4-agents-whole-Light.png")).unwrap();
+    }
+    // What the coding agent writes becomes an agent of the person's, shown at once. A name
+    // that is taken gets a number, and a change can be taken back.
+    let member = |name: &str, does: &str| yokai::chat::team::Member {
+        id: "draft".into(),
+        name: name.into(),
+        does: does.into(),
+        agent: None,
+        model: None,
+        effort: None,
+        leads: false,
+    };
+    let draw = |cx: &mut HeadlessAppContext| {
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+    };
+    cx.update_window(window, |_, _, cx| {
+        let agents = shell.read(cx).agents.clone();
+        agents.update(cx, |agents, cx| {
+            let written = member("Research", "You are the **checker**. Check each page.");
+            agents.hears(written, "Um agente que confere.", None, cx);
+        });
+    })
+    .unwrap();
+    draw(&mut cx);
+    let made = cx
+        .update_window(window, |_, _, cx| {
+            let shell = shell.read(cx);
+            let made = shell.agents.read(cx).at().unwrap().to_string();
+            let kept = shell.settings.read(cx).persona(&made).unwrap();
+            assert_eq!(kept.name, "Research 2", "a name of its own");
+            assert!(kept.does.starts_with("You are the **checker**") && !is_base(&made));
+            made
+        })
+        .unwrap();
+    cx.update_window(window, |_, window, cx| {
+        let agents = shell.read(cx).agents.clone();
+        agents.update(cx, |agents, cx| {
+            let changed = member("Checker", "You are the **checker**. Check each page twice.");
+            agents.hears(changed, "Agora confere duas vezes.", Some(&made), cx);
+        });
+        let kept = shell.read(cx).settings.read(cx).persona(&made).unwrap();
+        assert_eq!(kept.name, "Checker");
+        assert!(kept.does.ends_with("twice."));
+        agents.update(cx, |agents, cx| agents.takes_back(window, cx));
+        let kept = shell.read(cx).settings.read(cx).persona(&made).unwrap();
+        assert_eq!(kept.name, "Research 2");
+        assert!(kept.does.ends_with("Check each page."));
+    })
+    .unwrap();
+    draw(&mut cx);
+
+    // Who writes an agent is chosen on the page: another coding agent than the usual one,
+    // with a model and an effort of its own. What that agent does not offer is left to it,
+    // and one that is not on this Mac gives way to the usual one.
+    cx.update_window(window, |_, _, cx| {
+        let shell = shell.read(cx);
+        let (agents, settings) = (shell.agents.clone(), shell.settings.clone());
+        let chat = shell.chat.clone();
+        chat.update(cx, |chat, cx| {
+            chat.stage_offers(cx);
+            chat.who_open = false;
+        });
+        let choice = |agent: &str, model: &str, effort: &str| yokai::chat::Choice {
+            agent: agent.into(),
+            model: Some(model.into()),
+            effort: Some(effort.into()),
+        };
+        let writes = |choice: Option<yokai::chat::Choice>, cx: &mut gpui::App| {
+            settings.update(cx, |settings, _| settings.writer = choice);
+            agents.read(cx).written_by(cx).unwrap()
+        };
+        let usual = writes(None, cx);
+        assert_eq!((usual.agent.as_str(), usual.model), ("claude", None));
+        assert_eq!(
+            writes(Some(choice("codex", "opus", "high")), cx),
+            choice("codex", "opus", "high")
+        );
+        let left = writes(Some(choice("codex", "gone", "ultra")), cx);
+        assert_eq!(
+            (left.agent.as_str(), left.model, left.effort),
+            ("codex", None, None)
+        );
+        assert_eq!(
+            writes(Some(choice("cursor", "opus", "high")), cx).agent,
+            "claude"
+        );
+        writes(None, cx);
+    })
+    .unwrap();
+
+    // Talking with an agent from its page leaves the page and begins a conversation that
+    // is it, on what is open.
+    cx.update_window(window, |_, _, cx| {
+        let agents = shell.read(cx).agents.clone();
+        agents.update(cx, |_, cx| {
+            cx.emit(super::agents::AgentsEvent::Talk("prototype".into()));
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, _, cx| {
+        let shell = shell.read(cx);
+        assert!(!shell.agents_open && shell.sidebar.read(cx).agents.is_none());
+        let talks = shell.talks.read(cx);
+        assert_eq!(talks.front, None, "a new conversation");
+        assert_eq!(talks.part(None).unwrap().name, "Prototype");
+        assert!(talks.can_choose_agent());
+    })
+    .unwrap();
+}
+
+/// cargo test a_real_agent_writes_an_agent_from_the_page -- --ignored --nocapture
+///
+/// What "Write it" does, with the person's own coding agent: the wish goes to it with the
+/// agent creator skill, and what it writes is kept as an agent of theirs and shown.
+/// `WRITER`, with `MODEL` and `EFFORT`, is who the person chose to write it.
+#[test]
+#[ignore = "asks a real agent"]
+fn a_real_agent_writes_an_agent_from_the_page() {
+    let _alone = alone();
+    let kept = tempfile::tempdir().unwrap();
+    let (mut cx, window, shell) = open(kept.path());
+    let pump = |cx: &mut HeadlessAppContext| {
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    // The agents of this Mac are looked for after the window opens.
+    let began = std::time::Instant::now();
+    while cx.update(|cx| !shell.read(cx).agents.read(cx).has_writer(cx)) {
+        assert!(began.elapsed().as_secs() < 30, "no coding agent was found");
+        pump(&mut cx);
+    }
+    let workspace = kept.path().join("work");
+    cx.update_window(window, |_, window, cx| {
+        shell.update(cx, |shell, cx| {
+            shell.settings.update(cx, |settings, cx| {
+                settings.workspace = Some(workspace.clone());
+                settings.writer = std::env::var("WRITER")
+                    .ok()
+                    .map(|agent| yokai::chat::Choice {
+                        agent,
+                        model: std::env::var("MODEL").ok(),
+                        effort: std::env::var("EFFORT").ok(),
+                    });
+                cx.notify();
+            });
+            shell.open_agents(None, window, cx);
+            shell.agents.update(cx, |agents, cx| {
+                let wish = "Um agente que mantém um glossário dos termos usados no canvas";
+                agents.wishes(wish, window, cx);
+                assert_eq!(agents.standing(), (true, None), "it began to write");
+                let by = agents.writing_by().unwrap();
+                println!("written by {by}");
+                if let Ok(writer) = std::env::var("WRITER") {
+                    assert!(by.starts_with(crate::agent::name(&writer).as_str()), "{by}");
+                }
+            });
+        });
+    })
+    .unwrap();
+    let began = std::time::Instant::now();
+    loop {
+        pump(&mut cx);
+        let (writing, problem) = cx.update(|cx| shell.read(cx).agents.read(cx).standing());
+        assert_eq!(problem, None);
+        assert!(began.elapsed().as_secs() < 120, "the agent did not finish");
+        if !writing {
+            break;
+        }
+    }
+    pump(&mut cx);
+    cx.update(|cx| {
+        let shell = shell.read(cx);
+        let made = shell.agents.read(cx).at().expect("the new agent is shown");
+        let persona = shell.settings.read(cx).persona(made).unwrap();
+        println!("{}\n{}", persona.name, persona.does);
+        assert!(!is_base(made) && persona.does.starts_with("You are the **"));
+        let held = super::agents::reads(&persona.does);
+        assert!(held.iter().all(|(holds, _)| *holds), "{held:?}");
+        assert!(
+            shell.settings.read(cx).team().get(made).is_some(),
+            "on the team"
+        );
+    });
 }
 
 /// Once nothing happens nothing is drawn: a window that asks for frame after frame makes the
@@ -484,9 +736,10 @@ fn paint_the_window() {
         });
         step("2-agent", &|shell, _, cx| {
             let agent = shell.settings.read(cx).persona("architecture").unwrap();
-            shell
-                .talks
-                .update(cx, |talks, cx| talks.become_agent(Some(&agent), cx));
+            shell.talks.update(cx, |talks, cx| {
+                talks.begin_as(&agent, cx);
+                talks.stage("Draw how the checkout is built", conversation(), None, cx);
+            });
         });
         // The agent that leads started two others, which work beside it and share a room.
         step("2-team", &|shell, _, cx| {
@@ -494,8 +747,8 @@ fn paint_the_window() {
             shell.talks.update(cx, |talks, cx| {
                 talks.rehearse();
                 talks.begin(Some(subject(Kind::Canvas, 1)), cx);
+                talks.begin_as(orchestrator.as_ref().unwrap(), cx);
                 talks.stage("Plan the upload flow", vec![], None, cx);
-                talks.become_agent(orchestrator.as_ref(), cx);
                 let lead = talks.front.unwrap();
                 let start = |agent: &str, task: &str| crate::scena::Act::Start {
                     agent: agent.into(),
@@ -622,20 +875,57 @@ fn paint_the_window() {
                 cx.notify();
             });
         });
+        // The person's agents, as a place of their own: one that comes with the app, the
+        // one that leads with what it is told, and where a new one is described.
+        step("4-agents", &|shell, window, cx| {
+            shell.open_agents(Some("research".into()), window, cx);
+            shell.agents.update(cx, |agents, cx| {
+                let said = "Now each note also names the file and the line it comes from.";
+                agents.stage("", said, window, cx);
+            });
+        });
+        step("4-agents-lead", &|shell, window, cx| {
+            shell.open_agents(Some("orchestrator".into()), window, cx);
+            shell.agents.update(cx, |agents, _| agents.told_open = true);
+        });
+        step("4-agents-new", &|shell, window, cx| {
+            shell.open_agents(None, window, cx);
+            shell.agents.update(cx, |agents, cx| {
+                let wish = "Um agente que confere a acessibilidade de cada protótipo e deixa \
+                            uma nota ao lado de cada problema";
+                agents.stage(wish, "", window, cx);
+            });
+        });
+        step("4-agents-writer", &|shell, window, cx| {
+            shell.open_agents(None, window, cx);
+            shell.chat.update(cx, |chat, cx| {
+                chat.stage_offers(cx);
+                chat.who_open = false;
+            });
+            shell.settings.update(cx, |settings, _| {
+                settings.writer = Some(yokai::chat::Choice {
+                    agent: "claude".into(),
+                    model: Some("opus".into()),
+                    effort: Some("high".into()),
+                });
+            });
+            shell.agents.update(cx, |agents, cx| {
+                let wish = "Um agente que confere a acessibilidade de cada protótipo e deixa \
+                            uma nota ao lado de cada problema";
+                agents.stage(wish, "", window, cx);
+                agents.who_open = true;
+            });
+        });
         for (name, tab) in [
-            ("5-agents", Tab::Agents),
             ("5-defaults", Tab::Agent),
             ("6-connections", Tab::Connections),
             ("7-general", Tab::General),
             ("7-keys", Tab::Keys),
             ("7-about", Tab::About),
         ] {
-            step(name, &|shell, window, cx| {
-                if tab == Tab::Agents {
-                    shell.preferences.update(cx, |preferences, cx| {
-                        preferences.edit_agent(Some("prototype".into()), window, cx);
-                    });
-                }
+            step(name, &|shell, _, cx| {
+                shell.close_agents(cx);
+                shell.agents.update(cx, |agents, _| agents.who_open = false);
                 shell.settings.update(cx, |settings, _| {
                     settings.hosts = vec![url::Url::parse("https://reviews.example.org/").unwrap()];
                     let url = url::Url::parse("http://100.64.0.2:4100/boards/x").unwrap();
