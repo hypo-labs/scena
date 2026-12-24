@@ -560,10 +560,7 @@ impl Client {
                     .as_str()
                     .map(Uuid::parse_str)
                     .transpose()?;
-                let published = remote
-                    .publish(&document.html, None, None, organization)
-                    .await?;
-                required_id(&published, "review_id")
+                publish_html(remote, &document.html, organization).await
             }
         }
     }
@@ -928,7 +925,18 @@ impl BoardCommand {
                 let review = client.review_id(&artifact, &snapshot).await?;
                 let mut item = new_object("artifact", position.x, position.y, width, height);
                 item["review"] = json!(review);
-                client.add_object(board, version, item).await?
+                let object = required_id(&item, "id")?.to_string();
+                let placement = client.add_object(board, version, item).await;
+                if upload.is_some() {
+                    placement.and_then(|result| {
+                        find_object(&result["board"], &object)?;
+                        Ok(result)
+                    }).with_context(|| format!(
+                        "Published review {review}. Check canvas {board} for object {object}. If missing, retry with the review ID instead of the file."
+                    ))?
+                } else {
+                    placement?
+                }
             }
             Self::Nest {
                 board,
@@ -1234,6 +1242,73 @@ fn removal_set(snapshot: &Value, mut remove: Vec<String>) -> Result<(Vec<Value>,
     Ok((detach, remove))
 }
 
+async fn publish_html(remote: &Remote, html: &str, organization: Option<Uuid>) -> Result<Uuid> {
+    remote
+        .publish(html, None, None, organization)
+        .await
+        .and_then(|response| required_id(&response, "review_id"))
+        .context(
+            "Could not confirm review publication. Check the destination before uploading again.",
+        )
+}
+
+async fn upload_png(request: reqwest::RequestBuilder, png: Vec<u8>) -> Result<reqwest::Response> {
+    let response = request
+        .header("content-type", "image/png")
+        .body(png)
+        .send()
+        .await?;
+    ensure!(
+        response.status().is_success(),
+        "Upload returned {}",
+        response.status()
+    );
+    Ok(response)
+}
+
+async fn published_snapshot(
+    destination: &Client,
+    id: Uuid,
+    expected: &[Value],
+    uploaded: &[&str],
+) -> Result<Value> {
+    let snapshot = destination.read(id).await?;
+    ensure!(
+        board_id(&snapshot)? == id,
+        "The server returned a different canvas ID"
+    );
+    // Saving a screenshot records the reviews visible in this snapshot. Never
+    // send the bytes under a new context key if any original placement is gone.
+    let current: HashMap<_, _> = objects(&snapshot)?
+        .iter()
+        .filter_map(|item| Some((item["id"].as_str()?, item)))
+        .collect();
+    for item in expected {
+        let object = item["id"].as_str().context("missing local object ID")?;
+        ensure!(
+            current.get(object).is_some_and(|saved| {
+                ["kind", "review", "image"]
+                    .iter()
+                    .all(|key| saved[*key] == item[*key])
+            }),
+            "Destination canvas changed at object {object}"
+        );
+    }
+    let screenshots: HashSet<_> = snapshot["screenshots"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    for object in uploaded {
+        ensure!(
+            screenshots.contains(object),
+            "Could not confirm screenshot {object} on the destination canvas"
+        );
+    }
+    Ok(snapshot)
+}
+
 async fn publish(
     profile: &Path,
     remote: Remote,
@@ -1273,7 +1348,8 @@ async fn publish(
     );
     let mut artifacts = HashMap::new();
     let mut published_reviews = Vec::new();
-    let result = async {
+    let mut published_board = None;
+    let result: Result<Value> = async {
         for object in &mut objects {
             let Some(review) = object["review"].as_str() else {
                 continue;
@@ -1286,8 +1362,7 @@ async fn publish(
                         .request(Method::GET, &format!("/api/reviews/{review}/export"), None)
                         .await?;
                     let html = String::from_utf8(bytes).context("artifact export is not UTF-8")?;
-                    let result = remote.publish(&html, None, None, organization).await?;
-                    let id = required_id(&result, "review_id")?;
+                    let id = publish_html(&remote, &html, organization).await?;
                     published_reviews.push(id);
                     artifacts.insert(review, id);
                     id
@@ -1296,57 +1371,52 @@ async fn publish(
             object["review"] = json!(published);
         }
         let destination = Client::Hosted(remote.clone());
-        let created = destination
+        let id = destination
             .post(
                 "/api/boards",
                 json!({
                     "title":title, "organization_id":organization, "objects":objects, "background":snapshot["background"],
                 }),
             )
-            .await?;
-        let id = board_id(&created)?;
+            .await
+            .and_then(|created| board_id(&created))
+            .context("Could not confirm canvas creation. Check the destination before publishing again.")?;
+        published_board = Some(id);
         for (digest, png) in images {
             let path = format!("{}/images", board_path(id));
-            let response = remote
-                .request(Method::POST, &path)
-                .header("content-type", "image/png")
-                .body(png)
-                .send()
+            let response = upload_png(remote.request(Method::POST, &path), png)
                 .await
-                .and_then(reqwest::Response::error_for_status)
-                .with_context(|| {
-                    format!("board {id} was created but image {digest} failed to publish")
-                })?;
+                .with_context(|| format!("Could not confirm upload of image {digest}"))?;
             let uploaded: Value = serde_json::from_slice(&response.bytes().await?)?;
             ensure!(
                 uploaded["image"] == digest,
-                "board {id} has a mismatched image"
+                "The server returned a different image ID for {digest}"
             );
         }
-        let mut result = destination.read(id).await?;
+        let mut uploaded = Vec::new();
+        let mut result = published_snapshot(&destination, id, &objects, &uploaded).await?;
         for (object, png) in screenshots {
             let key = result["context_key"]
                 .as_str()
                 .context("missing destination context")?;
             let path = format!("{}/context/{object}", board_path(id));
-            remote
-                .request(Method::POST, &path)
-                .header("content-type", "image/png")
-                .header("x-scena-context", key)
-                .body(png)
-                .send()
+            let request = remote.request(Method::POST, &path).header("x-scena-context", key);
+            upload_png(request, png)
                 .await
-                .and_then(reqwest::Response::error_for_status)
-                .with_context(|| {
-                    format!("board {id} was created but screenshot {object} failed to publish")
-                })?;
-            result = destination.read(id).await?;
+                .with_context(|| format!("Could not confirm upload of screenshot {object}"))?;
+            uploaded.push(object);
+            result = published_snapshot(&destination, id, &objects, &uploaded).await?;
         }
         destination.browser_link(profile, id, &mut result, None)?;
         result["published_reviews"] = json!(published_reviews);
         Ok(result)
     }
     .await;
+    let result = match published_board {
+        Some(id) => result
+            .with_context(|| format!("Created canvas {id}. Check it before publishing again.")),
+        None => result,
+    };
     if published_reviews.is_empty() {
         result
     } else {

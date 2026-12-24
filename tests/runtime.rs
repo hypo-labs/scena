@@ -1,3 +1,6 @@
+#[path = "runtime/canvas_publication.rs"]
+mod canvas_publication;
+
 #[path = "runtime/remote_delivery.rs"]
 mod remote_delivery;
 
