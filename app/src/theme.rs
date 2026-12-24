@@ -1,4 +1,5 @@
-//! Scena Margin, as the app draws it. The values are those of `web/src/theme.css`.
+//! Scena Margin, as the app draws it. The values are those of `web/src/theme.css`
+//! and `web/src/palette.css`.
 
 use std::borrow::Cow;
 
@@ -234,7 +235,7 @@ impl Margin {
             action_pressed: c(0x3d2116, 0xf9d4be),
             hover: c(0xeeeae3, 0x3a3430),
             active: c(0xe7e1d8, 0x443c36),
-            pressed: c(0xdad1c6, 0x534840),
+            pressed: c(0xe4ddd4, 0x534840),
             selection: c(0xefcfad, 0x563625),
         }
     }
@@ -377,7 +378,8 @@ mod tests {
         let read = |file: &str| {
             std::fs::read_to_string(web.join(file)).unwrap_or_else(|_| panic!("{file} is gone"))
         };
-        let css = read("src/theme.css").to_lowercase();
+        // The colors a page can show before the app loads are in a file of their own.
+        let css = (read("src/theme.css") + &read("src/palette.css")).to_lowercase();
         for dark in [false, true] {
             let m = Margin::plain(dark);
             let named = [
@@ -391,6 +393,9 @@ mod tests {
                 ("ink", m.ink),
                 ("muted", m.muted),
                 ("action", m.action),
+                ("hover", m.hover),
+                ("active", m.active),
+                ("pressed", m.pressed),
             ];
             for (name, color) in named {
                 let c = Rgba::from(color);
@@ -398,7 +403,7 @@ mod tests {
                 let hex = format!("#{:02x}{:02x}{:02x}", part(c.r), part(c.g), part(c.b));
                 assert!(
                     css.contains(&hex),
-                    "{name} {hex} (dark {dark}) is not in theme.css"
+                    "{name} {hex} (dark {dark}) is not in theme.css or palette.css"
                 );
             }
         }
