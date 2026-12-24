@@ -314,10 +314,19 @@ async fn watch_rejects_malformed_foreign_and_unsupported_deliveries_without_outp
     let p = Profile::new();
     let (review, thread) = (Uuid::new_v4(), Uuid::new_v4());
     let watch = format!("/api/reviews/{review}/threads/watch");
-    for delivery in [
-        json!({"schema_version": 1,"thread":thread}),
-        json!({"schema_version": 1,"thread":format!("{}/{thread}", Uuid::new_v4())}),
-        json!({"schema_version": 2,"thread":format!("{review}/{thread}")}),
+    for (delivery, message) in [
+        (
+            json!({"schema_version": 1,"thread":thread}),
+            "expected <review>/<thread>",
+        ),
+        (
+            json!({"schema_version": 1,"thread":format!("{}/{thread}", Uuid::new_v4())}),
+            "unexpected review delivery",
+        ),
+        (
+            json!({"schema_version": 2,"thread":format!("{review}/{thread}")}),
+            "unexpected review delivery",
+        ),
     ] {
         let output = scripted_threads(
             &p,
@@ -325,7 +334,11 @@ async fn watch_rejects_malformed_foreign_and_unsupported_deliveries_without_outp
             vec![(watch.clone(), 200, delivery.to_string())],
         )
         .await;
-        assert!(!output.status.success(), "{delivery}");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(message),
+            "{output:?}"
+        );
         assert!(output.stdout.is_empty(), "{delivery}");
     }
 }

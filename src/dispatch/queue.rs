@@ -139,3 +139,51 @@ impl Queue {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[tokio::test]
+async fn local_watch_reconnects_after_an_empty_owner_response() {
+    use axum::{
+        Router,
+        extract::Path,
+        http::StatusCode,
+        routing::{get, post},
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let token = Uuid::new_v4().to_string();
+    let identity = Arc::new(owner::Owner {
+        port,
+        token: token.clone(),
+    });
+    let (review, thread) = (Uuid::new_v4(), Uuid::new_v4());
+    let first = Arc::new(AtomicBool::new(true));
+    let app = Router::new()
+        .route(
+            "/owner/identity/{nonce}",
+            get(move |Path(nonce): Path<String>| async move { identity.proof(&nonce) }),
+        )
+        .route(
+            &format!("/owner/reviews/{review}/threads/watch"),
+            post(move || async move {
+                if first.swap(false, Ordering::Relaxed) {
+                    return (StatusCode::NO_CONTENT, String::new());
+                }
+                (
+                    StatusCode::OK,
+                    json!({"schema_version":1,"thread":format!("{review}/{thread}")}).to_string(),
+                )
+            }),
+        );
+    let server = tokio::spawn(async move { axum::serve(socket, app).await.unwrap() });
+    let queue = Queue::Local(owner::Owner { port, token });
+    let result =
+        tokio::time::timeout(std::time::Duration::from_secs(5), queue.watch(review, None)).await;
+    server.abort();
+    assert_eq!(result.unwrap().unwrap(), thread);
+}
