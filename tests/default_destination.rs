@@ -1,3 +1,5 @@
+mod support;
+
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -8,11 +10,9 @@ use std::{
 };
 
 fn cli(dir: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_scena"));
+    let mut cmd = support::command(env!("CARGO_BIN_EXE_scena"));
     cmd.env("SCENA_CONFIG", dir.join("config.json"))
         .env("SCENA_PROFILE", dir.join("profile"))
-        .env_remove("SCENA_AUTOMATION_TOKEN_FILE")
-        .env_remove("SCENA_BOARD_LINK")
         .env("SCENA_NO_BROWSER", "1");
     cmd
 }

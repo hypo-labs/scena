@@ -1,10 +1,10 @@
+mod support;
+
 use serde_json::Value;
 use std::{fs, net::TcpListener, process::Command};
 
 fn cli() -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_scena"));
-    cmd.env_remove("SCENA_AUTOMATION_TOKEN_FILE");
-    cmd
+    support::command(env!("CARGO_BIN_EXE_scena"))
 }
 
 #[test]
@@ -157,6 +157,7 @@ fn start_sample_and_share_one_review_without_exposing_the_owner() {
     let dir = tempfile::tempdir().unwrap();
     let run = |args: &[&str]| {
         cli()
+            .env("SCENA_CONFIG", dir.path().join("config.json"))
             .env("SCENA_PROFILE", dir.path().join("profile"))
             .args(args)
             .output()

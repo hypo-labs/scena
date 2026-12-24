@@ -1,8 +1,10 @@
+mod support;
+
 use serde_json::Value;
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 fn generate(dir: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_scena"))
+    support::command(env!("CARGO_BIN_EXE_scena"))
         .args([
             "hosted",
             "setup",

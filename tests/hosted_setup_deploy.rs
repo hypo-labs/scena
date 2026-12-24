@@ -1,3 +1,5 @@
+mod support;
+
 use serde_json::Value;
 use std::{
     fs,
@@ -55,7 +57,7 @@ impl Fixture {
     }
 
     fn setup(&self) -> Command {
-        let mut cli = Command::new(env!("CARGO_BIN_EXE_scena"));
+        let mut cli = support::command(env!("CARGO_BIN_EXE_scena"));
         let path = std::env::join_paths(
             [self.root.path().to_owned()]
                 .into_iter()

@@ -11,7 +11,6 @@ async fn run_remote(profile: &Profile, router: Router, args: &[&str]) -> Output 
     let origin = format!("http://{}", socket.local_addr().unwrap());
     let server = tokio::spawn(async move { axum::serve(socket, router).await.unwrap() });
     let output = tokio::process::Command::from(profile.cmd())
-        .env_remove("SCENA_AUTOMATION_TOKEN_FILE")
         .args(["--remote", &origin, "canvas"])
         .args(args)
         .arg("--agent")
