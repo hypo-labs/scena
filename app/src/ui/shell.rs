@@ -14,6 +14,7 @@ use gpui::{
 use gpui_component_assets::IconName;
 use url::Url;
 
+use super::agents::{Agents, AgentsEvent};
 use super::chat::{Chat, ChatEvent};
 use super::preferences::Preferences;
 use super::sidebar::{Sidebar, SidebarEvent};
@@ -233,6 +234,10 @@ pub struct Shell {
     pub(super) sidebar: Entity<Sidebar>,
     pub(super) chat: Entity<Chat>,
     pub(super) preferences: Entity<Preferences>,
+    /// The person's agents, as a place of their own.
+    pub(super) agents: Entity<Agents>,
+    /// That place is open, over what is in the middle and the conversation.
+    pub(super) agents_open: bool,
     preferring: bool,
     middle: Option<Middle>,
     /// A file to open once Scena is found.
@@ -309,6 +314,18 @@ impl Shell {
             )
         });
 
+        let agents =
+            cx.new(|cx| Agents::new(settings.clone(), talks.clone(), catalog.clone(), window, cx));
+        cx.subscribe_in(&agents, window, |this, _, event, window, cx| {
+            this.close_agents(cx);
+            match event {
+                AgentsEvent::Close => this.focus_chat(window, cx),
+                AgentsEvent::Talk(agent) => this.talk_to(agent, window, cx),
+                AgentsEvent::Show(id) => this.show_talk(*id, window, cx),
+            }
+        })
+        .detach();
+
         cx.observe_in(&settings, window, move |this, settings, window, cx| {
             let now = settings.read(cx).clone();
             wear(now.reading(wants_contrast()), window, cx);
@@ -370,26 +387,39 @@ impl Shell {
             TalkEvent::Listed | TalkEvent::Turned => cx.notify(),
         })
         .detach();
-        cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| match event {
-            SidebarEvent::Open(subject) => {
-                this.open(subject.clone(), window, cx);
-                this.talks.update(cx, |talks, cx| talks.about(subject, cx));
+        cx.subscribe_in(&sidebar, window, |this, _, event, window, cx| {
+            // What the sidebar opens takes the place of the agents.
+            let stays = matches!(
+                event,
+                SidebarEvent::Agent(_) | SidebarEvent::Hide | SidebarEvent::Zen
+            );
+            if !stays {
+                this.close_agents(cx);
             }
-            SidebarEvent::Link(url) => this.follow(url.clone(), window, cx),
-            SidebarEvent::Talk(id) => this.show_talk(*id, window, cx),
-            SidebarEvent::NewTalk => this.new_chat(window, cx),
-            SidebarEvent::NewCanvas => this.new_canvas(window, cx),
-            SidebarEvent::AddFile => this.add_file(window, cx),
-            SidebarEvent::Home => this.home(window, cx),
-            SidebarEvent::Hide => this.toggle_sidebar(cx),
-            SidebarEvent::Zen => this.toggle_zen(window, cx),
-            SidebarEvent::Agent(id) => this.talk_to(id, window, cx),
-            SidebarEvent::EditAgent(id) => this.edit_agents(id.clone(), window, cx),
-            SidebarEvent::SignIn(origin) => {
-                this.shut(origin.clone(), cx);
-                this.sign_in_here(window, cx);
+            match event {
+                SidebarEvent::Open(subject) => {
+                    this.open(subject.clone(), window, cx);
+                    this.talks.update(cx, |talks, cx| talks.about(subject, cx));
+                }
+                SidebarEvent::Link(url) => this.follow(url.clone(), window, cx),
+                SidebarEvent::Talk(id) => this.show_talk(*id, window, cx),
+                SidebarEvent::NewTalk => this.new_chat(window, cx),
+                SidebarEvent::NewCanvas => this.new_canvas(window, cx),
+                SidebarEvent::AddFile => this.add_file(window, cx),
+                SidebarEvent::Home => this.home(window, cx),
+                SidebarEvent::Hide => this.toggle_sidebar(cx),
+                SidebarEvent::Zen => this.toggle_zen(window, cx),
+                SidebarEvent::Agent(id) => this.open_agents(id.clone(), window, cx),
+                SidebarEvent::TalkWith(id) => {
+                    this.close_agents(cx);
+                    this.talk_to(id, window, cx);
+                }
+                SidebarEvent::SignIn(origin) => {
+                    this.shut(origin.clone(), cx);
+                    this.sign_in_here(window, cx);
+                }
+                SidebarEvent::SignOut(origin) => this.sign_out(origin.clone(), window, cx),
             }
-            SidebarEvent::SignOut(origin) => this.sign_out(origin.clone(), window, cx),
         })
         .detach();
         // An instance that is listed and asks who this is shows its sign-in at once, where
@@ -422,14 +452,14 @@ impl Shell {
             }
             ChatEvent::Show(id) => this.show_talk(*id, window, cx),
             ChatEvent::Agents => {
+                // On the one this conversation is, when it is one of them.
                 let agent = this.talks.read(cx);
                 let agent = agent.part(agent.front).and_then(|part| part.agent.clone());
-                // On the one this conversation is, when it is one of them.
                 let agent = agent.or_else(|| {
                     let all = this.settings.read(cx).personas();
                     all.first().map(|persona| persona.id.clone())
                 });
-                this.edit_agents(agent, window, cx);
+                this.open_agents(agent, window, cx);
             }
             ChatEvent::File(file) => this.open_file(file.clone(), window, cx),
         })
@@ -442,6 +472,8 @@ impl Shell {
             sidebar,
             chat,
             preferences,
+            agents,
+            agents_open: false,
             preferring: false,
             middle: None,
             waiting: None,
@@ -634,15 +666,36 @@ impl Shell {
         cx.notify();
     }
 
-    /// Opens Settings on the person's agents: on one of them, or on a new one.
-    fn edit_agents(&mut self, agent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.preferences.update(cx, |preferences, cx| {
-            preferences.edit_agent(agent, window, cx)
-        });
+    /// Opens the person's agents on one of them, or where a new one is described. They
+    /// lie over what is open, which stays as it is behind them.
+    pub(super) fn open_agents(
+        &mut self,
+        agent: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.agents
+            .update(cx, |agents, cx| agents.open(agent.clone(), window, cx));
+        self.agents_open = true;
         self.sidebar.update(cx, |sidebar, cx| {
-            sidebar.preferring = true;
+            sidebar.preferring = false;
+            sidebar.agents = Some(agent);
             cx.notify();
         });
+        window.focus(&self.agents.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    pub(super) fn close_agents(&mut self, cx: &mut Context<Self>) {
+        if !self.agents_open {
+            return;
+        }
+        self.agents_open = false;
+        self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.agents = None;
+            cx.notify();
+        });
+        cx.notify();
     }
 
     /// Puts the sign-in of an instance where its front page would be.
@@ -1372,7 +1425,10 @@ impl Shell {
     }
 
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.zen && self.whisper {
+        if self.agents_open {
+            self.close_agents(cx);
+            self.focus_chat(window, cx);
+        } else if self.zen && self.whisper {
             self.toggle_chat(window, cx);
         } else if self.zen {
             self.toggle_zen(window, cx);
@@ -2062,6 +2118,20 @@ impl Render for Shell {
                     })
                 })
         });
+        // The person's agents lie over the middle and the conversation, beside the sidebar.
+        self.agents
+            .update(cx, |agents, _| agents.inset = !has_sidebar);
+        let agents = self.agents_open.then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .left(fixed(left))
+                .occlude()
+                .bg(m.paper)
+                .child(self.agents.clone())
+        });
         let over = (self.zen && zen > 0.9).then(|| self.over(m, cx)).flatten();
         // It comes as the rest has left.
         let over = over.map(|over| {
@@ -2175,6 +2245,7 @@ impl Render for Shell {
             .children(middle)
             .children(bar)
             .children(conversation)
+            .children(agents)
             .when(side > 0.002, |shell| {
                 shell.child(
                     div()
@@ -2207,7 +2278,7 @@ impl Render for Shell {
             .when(has_sidebar, |shell| {
                 shell.child(self.edge(Edge::Sidebar, left, m, cx))
             })
-            .when(beside && shown, |shell| {
+            .when(beside && shown && !self.agents_open, |shell| {
                 shell.child(self.edge(Edge::Chat, wide - chat, m, cx))
             })
             .children(over)

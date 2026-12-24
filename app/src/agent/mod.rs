@@ -2,6 +2,7 @@
 //! their own sign-in. It runs in Yokai's macOS sandbox: it reads and writes the artifacts
 //! folder and those the person added, and nothing else of theirs.
 
+pub mod author;
 mod catalog;
 mod turn;
 

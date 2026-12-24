@@ -135,7 +135,23 @@ A link printed by `scena canvas share --tailnet` is a place of its own, `Place::
 
 ## Agents
 
-The sidebar lists the person's agents. A click starts a conversation with one on what is open, or brings the one already there in front. **Settings**, then **Agents**, changes them and makes new ones. Those that come with the app are the files in `app/skills/agents/`, one prompt each, compiled in. A prompt names who the agent is, says when its work is done in a way that can be checked, and says what it leaves to the other agents. `agents_are_the_apps_and_the_persons_own` holds each base to that shape. One the person changed is kept in the settings under the same id, and **Restore as it came** drops that copy.
+Agents are a place of their own, not a setting. A click on an agent in the sidebar opens it over what is open (`ui/agents.rs`): the list of agents, and for the one chosen its name and prompt, how the prompt reads, how it works with the others, which coding agent answers as it, the words it is told as it is told them, and its conversations. **Talk with it** starts a conversation with it on what is open, as does the button that shows on an agent's row in the sidebar.
+
+A conversation is the agent it began as. A new conversation chooses its agent in the chat's head. Once something was said in it the agent stays, and the name there opens the agent's page (`Talks::can_choose_agent`).
+
+Those that come with the app are the files in `app/skills/agents/`, one prompt each, compiled in. A prompt names who the agent is, says when its work is done in a way that can be checked, and says what it leaves to the other agents. `agents_are_the_apps_and_the_persons_own` holds each base to that shape, and `ui::agents::reads` shows the person the same four things about a prompt as they write it. One the person changed is kept in the settings under the same id, and **Restore as it came** drops that copy.
+
+### Agents written by the person's coding agent
+
+**New agent** asks what the agent should do, in the person's words. `agent::author::write` then runs one turn of a coding agent, in the read role and the same sandbox as a conversation, with `app/skills/agent-creator/SKILL.md` as its instructions and one line about each agent the person already has. The answer holds the agent as a member file in a fenced `agent` block. `author::read` reads it as Yokai reads a member, and the page shows it for the person to change. **Rewrite**, on an agent's page, sends the agent as it is with what the person asked, and **Undo** returns it to how it was.
+
+Who writes is chosen beside **Write it** and **Rewrite**: the coding agent, its model and its effort, in the sheet a conversation uses for who answers (`ui/who.rs`). The choice is kept in `Settings::writer`. Until the person makes one, their usual coding agent writes.
+
+Change the skill by the same rules as any document for an agent, and run the trial that asks a real one before and after:
+
+```sh
+AGENT=claude cargo test a_real_agent_writes -- --ignored --nocapture
+```
 
 ### Agents that start agents
 

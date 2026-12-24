@@ -25,8 +25,8 @@ use yokai::chat::diagnose::{Cause, Diagnosis};
 use yokai::chat::thread::PlanState;
 use yokai::chat::{Choice, Picture};
 
-use super::{arrive, breath, card, chips, heading, icon, icon_button, small, word_button};
-use crate::agent::{self, Catalog, effort_name};
+use super::{arrive, breath, card, chips, heading, icon, icon_button, small, who, word_button};
+use crate::agent::{self, Catalog};
 use crate::motion::ARRIVE;
 use crate::scena::{Comment, Echo, Kind, Place, Publish, Subject};
 use crate::settings::{Settings, check_grant, home};
@@ -978,34 +978,8 @@ impl Chat {
         let choice = self.talks.update(cx, |talks, cx| talks.choice(cx))?;
         let catalog = self.catalog.read(cx);
         catalog.agents.as_ref()?;
-        let model = catalog.model_name(&choice);
-        let effort = choice.effort.as_deref().map(effort_name);
-        let name = model.unwrap_or_else(|| agent::name(&choice.agent));
+        let trigger = who::button("who", "Who answers", &choice, catalog, false, m);
         let me = cx.entity();
-        let trigger = Button::new("who")
-            .ghost()
-            .small()
-            .h(px(28.))
-            .tooltip("Who answers")
-            .accessibility_label("Who answers")
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(13.))
-                    .child(div().text_color(m.ink).child(name))
-                    .children(effort.map(|effort| {
-                        div()
-                            .px(px(6.))
-                            .rounded(px(5.))
-                            .bg(m.active)
-                            .text_size(px(11.5))
-                            .text_color(m.muted)
-                            .child(effort)
-                    }))
-                    .child(icon(IconName::ChevronDown, 13., m.muted)),
-            );
         Some(
             // Open from the start, it is another sheet than the one that was closed.
             Popover::new(if self.who_open {
@@ -1026,149 +1000,11 @@ impl Chat {
         let Some(choice) = self.talks.update(cx, |talks, cx| talks.choice(cx)) else {
             return div().into_any_element();
         };
-        let catalog = self.catalog.read(cx);
-        let agents = catalog.agents.clone().unwrap_or_default();
-        let offer = catalog.offers.get(&choice.agent).cloned();
-        let asking = catalog.asking.contains(&choice.agent);
-        let settings = self.settings.read(cx).clone();
         let talks = self.talks.clone();
         let pick = move |choice: Choice, cx: &mut App| {
             talks.update(cx, |talks, cx| talks.pick(choice, cx));
         };
-        let caption = |says: &'static str| {
-            div()
-                .text_size(px(11.5))
-                .font_weight(weight(FontWeight::SEMIBOLD))
-                .text_color(m.muted)
-                .child(says)
-        };
-        let part = || div().p(px(12.)).flex().flex_col().gap(px(8.));
-
-        let who = {
-            let pick = pick.clone();
-            let all = agents
-                .iter()
-                .map(|agent| (agent.clone(), agent::name(agent).into()))
-                .collect();
-            chips(
-                "who-agent",
-                all,
-                Some(&choice.agent),
-                m,
-                move |agent, _, cx| {
-                    pick(settings.choice(agent), cx);
-                },
-            )
-        };
-        let now = offer
-            .as_ref()
-            .and_then(|offer| choice.model.clone().or(offer.own.clone()));
-        let models = offer.as_ref().map(|offer| {
-            let rows = offer.models.iter().enumerate().map(|(at, model)| {
-                let is = now.as_ref() == Some(&model.id);
-                let (pick, to) = (pick.clone(), choice.clone());
-                let id = model.id.clone();
-                div()
-                    .id(("who-model", at))
-                    .h(px(32.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .rounded(px(R_CONTROL))
-                    .cursor_pointer()
-                    .when(is, |row| {
-                        row.bg(m.active).font_weight(weight(FontWeight::MEDIUM))
-                    })
-                    .when(!is, |row| row.hover(|row| row.bg(m.hover)))
-                    .active(|row| row.bg(m.pressed))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(model.name.clone()),
-                    )
-                    .when(is, |row| row.child(icon(IconName::Check, 14., m.rust)))
-                    .on_click(move |_, _, cx| {
-                        let model = Some(id.clone());
-                        pick(
-                            Choice {
-                                model,
-                                ..to.clone()
-                            },
-                            cx,
-                        );
-                    })
-            });
-            div()
-                .id("who-models")
-                .max_h(px(232.))
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .gap(px(1.))
-                .children(rows)
-        });
-        let efforts = offer
-            .as_ref()
-            .filter(|offer| !offer.efforts.is_empty())
-            .map(|offer| {
-                let (pick, to) = (pick.clone(), choice.clone());
-                let all = offer
-                    .efforts
-                    .iter()
-                    .map(|effort| (effort.clone(), effort_name(effort).into()))
-                    .collect();
-                chips(
-                    "who-effort",
-                    all,
-                    choice.effort.as_ref(),
-                    m,
-                    move |effort, _, cx| {
-                        let effort = Some(effort.clone());
-                        pick(
-                            Choice {
-                                effort,
-                                ..to.clone()
-                            },
-                            cx,
-                        );
-                    },
-                )
-            });
-        div()
-            .w(px(312.))
-            .flex()
-            .flex_col()
-            .text_size(px(14.))
-            .text_color(m.ink)
-            .child(part().child(caption("Agent")).child(who))
-            .when(asking && models.is_none(), |sheet| {
-                sheet.child(
-                    part()
-                        .border_t_1()
-                        .border_color(m.border)
-                        .child(small("Asking which models it offers…", m)),
-                )
-            })
-            .children(models.map(|models| {
-                part()
-                    .px(px(6.))
-                    .border_t_1()
-                    .border_color(m.border)
-                    .child(div().px(px(6.)).child(caption("Model")))
-                    .child(models)
-            }))
-            .children(efforts.map(|efforts| {
-                part()
-                    .border_t_1()
-                    .border_color(m.border)
-                    .child(caption("Effort"))
-                    .child(efforts)
-                    .child(small("Lower answers sooner. Higher thinks longer.", m))
-            }))
-            .into_any_element()
+        who::sheet(&choice, &self.catalog, &self.settings, m, cx, pick)
     }
 
     /// What the field says while it is empty follows what is open.
@@ -2141,23 +1977,24 @@ impl Chat {
             .into_any_element()
     }
 
-    /// Which of the person's agents the conversation in front is, in the head. It opens the
-    /// list of them: one click makes this conversation another agent, or none.
+    /// Which of the person's agents the conversation in front is, in the head. A new
+    /// conversation chooses: one click makes it an agent, or none. Once something was said
+    /// it is that agent for good, and the name opens the agent's own page.
     fn agent(&self, m: Margin, cx: &mut Context<Self>) -> AnyElement {
         let talks = self.talks.read(cx);
         let part = talks.part(talks.front).cloned();
+        let chooses = talks.can_choose_agent();
         let now = part.as_ref().and_then(|part| part.agent.clone());
         let name = part.map(|part| part.name.trim().to_string());
         let name = name.filter(|name| !name.is_empty());
         let has = name.is_some();
         let personas = self.settings.read(cx).personas();
         let me = cx.entity();
-        Button::new("agent")
+        let button = Button::new("agent")
             .ghost()
             .small()
             .h(px(28.))
             .px(px(6.))
-            .tooltip("The agent this conversation is on the canvas")
             .accessibility_label("Agent")
             .child(
                 div()
@@ -2171,9 +2008,21 @@ impl Chat {
                             .max_w(px(120.))
                             .truncate()
                             .text_color(if has { m.ink } else { m.muted })
-                            .child(name.unwrap_or_else(|| "No agent".into())),
+                            .child(name.clone().unwrap_or_else(|| "No agent".into())),
                     ),
-            )
+            );
+        if !chooses {
+            let says = match &name {
+                Some(name) => format!("This conversation is {name}. Open its page"),
+                None => "This conversation is no agent. Open your agents".to_string(),
+            };
+            return button
+                .tooltip(says)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(ChatEvent::Agents)))
+                .into_any_element();
+        }
+        button
+            .tooltip("The agent this conversation will be on the canvas")
             .dropdown_caret(true)
             .dropdown_menu(move |menu, _, _| {
                 let menu = personas.iter().fold(menu, |menu, persona| {
@@ -2187,7 +2036,7 @@ impl Chat {
                         });
                     }))
                 });
-                let (none, edit) = (me.clone(), me.clone());
+                let (none, all) = (me.clone(), me.clone());
                 menu.separator()
                     .item(
                         PopupMenuItem::new("No agent")
@@ -2200,8 +2049,8 @@ impl Chat {
                             }),
                     )
                     .item(
-                        PopupMenuItem::new("Edit agents…").on_click(move |_, _, cx: &mut App| {
-                            edit.update(cx, |_, cx| cx.emit(ChatEvent::Agents));
+                        PopupMenuItem::new("All agents…").on_click(move |_, _, cx: &mut App| {
+                            all.update(cx, |_, cx| cx.emit(ChatEvent::Agents));
                         }),
                     )
             })
