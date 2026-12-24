@@ -368,10 +368,10 @@
   const fontProbe = document.createElement('scena-font-probe')
   const variantMetrics = document.createElement('canvas').getContext('2d')
   if (variantMetrics) fontProbe.attachShadow({ mode: 'closed' }).append(variantMetrics.canvas)
-  function variantInk(css, text, rect) {
+  function variantInk(css, text, fragments, samples) {
     if (!variantMetrics || css.writingMode !== 'horizontal-tb' || css.direction !== 'ltr' ||
         css.textTransform !== 'none' || css.fontStretch !== '100%' || css.fontSizeAdjust !== 'none' ||
-        css.webkitTextSecurity !== 'none' || !/^[ -~]{1,256}$/.test(text)) return null
+        css.webkitTextSecurity !== 'none' || !/^[ -~]+$/.test(text)) return null
     const font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`
     if (!CSS.supports('font', font)) return null
     const style = variantMetrics.canvas.style
@@ -383,14 +383,16 @@
       if (!variantMetrics.canvas.getClientRects().length) return null
       variantMetrics.font = font
       variantMetrics.direction = 'ltr'
-      const ink = variantMetrics.measureText(text)
-      if (Math.abs(ink.width - rect.width) > 1/32 ||
-          rect.height !== ink.fontBoundingBoxAscent + ink.fontBoundingBoxDescent) return null
-      const baseline = rect.top + ink.fontBoundingBoxAscent
-      return { left: Math.min(rect.left, rect.left - ink.actualBoundingBoxLeft - 1),
-        right: Math.max(rect.right, rect.left + ink.actualBoundingBoxRight + 1),
-        top: Math.min(rect.top, baseline - ink.actualBoundingBoxAscent - 1),
-        bottom: Math.max(rect.bottom, baseline + ink.actualBoundingBoxDescent + 1) }
+      const height = fragments[0].height
+      if (Array.from(fragments).some(rect => rect.height !== height)) return null
+      const measured = new Map()
+      for (const sample of samples) {
+        const ink = variantMetrics.measureText(sample)
+        if (height !== ink.fontBoundingBoxAscent + ink.fontBoundingBoxDescent ||
+            (fragments.length === 1 && Math.abs(ink.width - fragments[0].width) > 1/32)) return null
+        measured.set(sample, ink)
+      }
+      return measured
     })
   }
   function literalInk(css, rect, explicitSelection = false) {
@@ -658,23 +660,16 @@
           addFragment(child, clip, clip)
           continue
         }
-        if (!hostStyle.font) {
-          // An empty assignment would silently reuse the previous canvas font.
-          if (!details.explicitSelection || (expandedInkBudget -= child.length) < 0) return null
-          const ink = fragments.length === 1 && !customUnderline && ++variantProbes <= 128 &&
-            variantInk(hostStyle, child.data, projectedRect(fragments[0], child, projection))
-          addFragment(ink ? child : null, ink || clip, clip)
-          if (boxes.length > 4096) return null
-          continue
+        // An empty assignment would silently reuse the previous canvas font.
+        const variant = !hostStyle.font
+        if (!variant) {
+          inkMetrics.font = hostStyle.font
+          inkMetrics.textAlign = 'left'
+          inkMetrics.direction = hostStyle.direction
         }
-        // Even upright glyphs can have negative side bearings. Include the ink
-        // beyond both advances in possible covers. Limit shaping work per node.
-        inkMetrics.font = hostStyle.font
-        inkMetrics.textAlign = 'left'
-        inkMetrics.direction = hostStyle.direction
         // Keep automatic evidence within its existing subset. In an explicit
         // selection, measure the wider set of possible ink for these runs.
-        const expanded = slanted || /\p{Mark}/u.test(child.data) ||
+        const expanded = variant || slanted || /\p{Mark}/u.test(child.data) ||
           (child.length > 256 && fragments.length > 1 && !/^(.)\1*$/su.test(child.data))
         let text = child.data, measured
         if (expanded) {
@@ -695,18 +690,32 @@
             }
             text = el.innerText
           }
-          const key = inkMetrics.font + '\n' + inkMetrics.direction
-          if (!expandedMetrics.has(key)) expandedMetrics.set(key, new Map())
-          measured = expandedMetrics.get(key)
+          if (!variant) {
+            const key = inkMetrics.font + '\n' + inkMetrics.direction
+            if (!expandedMetrics.has(key)) expandedMetrics.set(key, new Map())
+            measured = expandedMetrics.get(key)
+          }
         }
         const edges = expanded || child.length <= 256 ? [text] :
           [child.substringData(0, 128), child.substringData(child.length - 128, 128)]
-        const samples = new Set(edges.flatMap(edge => edge.match(/\S+/gu) || []))
+        const samples = variant && fragments.length === 1 ? new Set([text]) :
+          new Set(edges.flatMap(edge => edge.match(/\S+/gu) || []))
         if (expanded && fragments.length > 1) {
           // Wrapped lines can split words. Include grapheme clusters as well
           // as whole words so an interior line edge cannot escape the cover.
           for (const { segment } of new Intl.Segmenter().segment(text)) {
             if (segment.trim()) samples.add(segment)
+          }
+        }
+        if (variant) {
+          // Wrapped runs use the same word and grapheme bounds as italics.
+          // Measure all samples while the styled canvas is connected.
+          for (const sample of samples) if ((expandedInkBudget -= sample.length) < 0) return null
+          measured = !customUnderline && ++variantProbes <= 128 && variantInk(hostStyle, text, fragments, samples)
+          if (!measured) {
+            addFragment(null, clip, clip)
+            if (boxes.length > 4096) return null
+            continue
           }
         }
         let leftInk = 0, rightInk = 0, topInk = -Infinity, bottomInk = -Infinity
@@ -729,6 +738,12 @@
           bottomInk = Math.max(bottomInk, ink.actualBoundingBoxDescent - ink.fontBoundingBoxDescent)
           leftInk = Math.max(leftInk, ink.actualBoundingBoxLeft)
           rightInk = Math.max(rightInk, ink.actualBoundingBoxRight - ink.width)
+        }
+        if (variant) {
+          leftInk++
+          rightInk++
+          topInk++
+          bottomInk++
         }
         const fringe = Math.max(leftInk, rightInk) < 1
         const inline = (fringe || expanded) && inlineContainer(el)

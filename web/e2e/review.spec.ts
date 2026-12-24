@@ -1906,6 +1906,10 @@ for (const embedded of [false, true]) {
       selector: '#intro', quote: 'part of this sentence' },
     { name: 'inside upright OpenType text', html: '<p id="numbers" style="font-variant-numeric:tabular-nums">Friday 11 at 11:00</p>',
       selector: '#numbers', quote: 'Friday 11' },
+    { name: 'beside wrapped OpenType numbers', html: intro +
+      '<p style="width:120px;font-variant-numeric:tabular-nums">11 22 33 44 55 66 77 88 99</p>' +
+      '<p style="width:240px;font-variant-numeric:tabular-nums">' + '111 222 333 444 '.repeat(24) + '</p>',
+      selector: '#intro', quote: 'part of this sentence' },
     { name: 'beside combining marks', html: intro + accents, selector: '#intro', quote: 'part of this sentence' },
     { name: 'inside combining marks', html: intro + accents, selector: '#accents', quote: 'decomposed e\u0301 accent' },
     { name: 'across italic inline runs', html: '<p id="mixed" style="font-size: 18px; line-height: 1.6">' +
@@ -1984,10 +1988,13 @@ for (const embedded of [false, true]) {
     }
   })
 
-  test(`rejects a selection under overflowing OpenType text with ${fontName}`, async ({ page }) => {
+  for (const [layout, style] of [
+    ['italic', 'white-space:nowrap; font-style:italic'],
+    ['wrapped', 'white-space:normal'],
+  ]) test(`rejects a selection under overflowing ${layout} OpenType text with ${fontName}`, async ({ page }) => {
     const review = openReview(`<!doctype html><meta charset="utf-8">${fontStyle}${intro}
-      <p id="cover" style="width:0; height:0; margin:0; white-space:nowrap; pointer-events:none;
-        font-style:italic; font-variant-numeric:tabular-nums">Friday 11 at 11:00</p>`)
+      <p id="cover" style="width:0; height:0; margin:0; pointer-events:none;
+        ${style}; font-variant-numeric:tabular-nums">Friday 11 at 11:00</p>`)
     try {
       await page.goto(review.launcher)
       await prepareControls(page)
