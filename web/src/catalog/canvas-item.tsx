@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { PanelsTopLeft } from 'lucide-react'
+import { MessageCircle, PanelsTopLeft } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
 import { CatalogTrigger } from './catalog-menu'
 import { validCatalogOrganization, type CatalogOrganization } from './catalog-organization'
@@ -8,12 +8,20 @@ import { authenticated } from '../access/hosted-api'
 import { layerOrder, line, clippedBounds, clippingFrame, worldBounds } from '../canvas/geometry'
 import { Mark, markProps } from '../canvas/marks'
 
-export type BoardSummary = { id: string, title: string, version: number, updated_at: string, created_by_me?: boolean, can_delete?: boolean, organization?: CatalogOrganization }
+export type BoardSummary = {
+  id: string, title: string, version: number, updated_at: string,
+  created_by_me?: boolean, can_delete?: boolean, organization?: CatalogOrganization,
+  open_threads?: number, total_threads?: number,
+}
 
 export function validBoard(value: unknown): value is BoardSummary {
   return isRecord(value) && validCatalogOrganization(value.organization) && typeof value.id === 'string' && typeof value.title === 'string' &&
     (value.created_by_me === undefined || typeof value.created_by_me === 'boolean') &&
     (value.can_delete === undefined || typeof value.can_delete === 'boolean') &&
+    (value.open_threads === undefined && value.total_threads === undefined ||
+      typeof value.open_threads === 'number' && typeof value.total_threads === 'number' &&
+      Number.isSafeInteger(value.open_threads) && Number.isSafeInteger(value.total_threads) &&
+      value.open_threads >= 0 && value.open_threads <= value.total_threads) &&
     typeof value.version === 'number' && typeof value.updated_at === 'string'
 }
 
@@ -115,20 +123,29 @@ function CanvasMap({ board }: { board: BoardSummary }) {
   </div>
 }
 
-export const CanvasItem = memo(function CanvasItem({ board, time }: { board: BoardSummary, time: string }) {
+export const CanvasItem = memo(function CanvasItem({ board, time, reviews }: {
+  board: BoardSummary, time: string, reviews: boolean,
+}) {
+  const { open_threads: open = 0, total_threads: total = 0 } = board
   const href = '/boards/' + encodeURIComponent(board.id)
+  const discussion = href + '?threads=' + (open ? 'open' : 'resolved')
   return <li className="catalog-work">
     <div className="catalog-open">
       <CanvasMap board={board} />
-      <a className="catalog-title" href={href}>{board.title}</a>
+      <a className="catalog-title" href={reviews ? discussion : href}>{board.title}</a>
     </div>
     <div className="catalog-foot">
       <span className="catalog-badges"><PanelsTopLeft aria-hidden size={14} strokeWidth={1.6} />
         <span><span>Canvas</span> · <time dateTime={board.updated_at} title={board.updated_at}>{time}</time></span>
       </span>
+      {total > 0 && <a className="catalog-action text-rust" href={discussion}
+        aria-label={board.title + ', ' + open + ' open canvas threads, ' + total + ' total'}>
+        <MessageCircle size={13} strokeWidth={1.6} />{open ? open + ' open' : 'Resolved'}
+      </a>}
     </div>
     <CatalogTrigger item={board} />
   </li>
-}, (a, b) => a.time === b.time && (a.board === b.board || !authenticated &&
+}, (a, b) => a.time === b.time && a.reviews === b.reviews && (a.board === b.board || !authenticated &&
   a.board.id === b.board.id && a.board.version === b.board.version &&
+  a.board.open_threads === b.board.open_threads && a.board.total_threads === b.board.total_threads &&
   a.board.title === b.board.title && a.board.updated_at === b.board.updated_at))

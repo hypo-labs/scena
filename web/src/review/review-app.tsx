@@ -126,9 +126,9 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const enabled = !embedded || embedded.active || embedded.panelOpen
   const canWrite = !reviewReadOnly && (embedded ? enabled && embedded.canWrite : account ? review?.capabilities?.comment === true : localCanWrite && review?.local_write !== false)
   const canEditIdentity = !session && !guest && (localReview || hosted || canWrite || !!embedded && !readOnly) && !embedded?.shared
-  const identity = useReviewIdentity(!embedded && canEditIdentity)
+  const identity = useReviewIdentity(!embedded, canEditIdentity)
   const tour = useReviewTour(session?.user.id)
-  const name = session ? undefined : identity.name
+  const name = canEditIdentity ? identity.name : undefined
   const canManageThreads = !reviewReadOnly && (embedded ? enabled && embedded.canManageThreads : account ? review?.capabilities?.edit === true : !guest && (localReview || hosted || canWrite))
   const canManageAccess = !embedded && review?.capabilities?.manage_access === true
   // Browser Back may already have changed the URL while this canvas is saving.

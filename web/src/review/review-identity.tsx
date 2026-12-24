@@ -1,24 +1,50 @@
 import { Dialog } from '@base-ui/react/dialog'
-import { useRef, useState } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
 import { IconButton, ReviewButton } from '../ui/review-controls'
 
 const nameKey = 'scena/display-name'
 
+const listeners = new Set<() => void>()
+let temporaryName: string | null = null
+
 function storedName() {
-  try { return localStorage.getItem(nameKey) }
+  try { return temporaryName ?? localStorage.getItem(nameKey) }
   catch { return null }
 }
 
-export function useReviewIdentity(showOnFirstUse = true) {
-  const [saved, setSaved] = useState(storedName)
+function subscribe(notify: () => void) {
+  // A storage event only reaches other tabs. Embedded reviews share one document.
+  listeners.add(notify)
+  function refresh(event: StorageEvent) {
+    if (event.key === nameKey || event.key === null) {
+      temporaryName = null
+      notify()
+    }
+  }
+  window.addEventListener('storage', refresh)
+  return () => {
+    listeners.delete(notify)
+    window.removeEventListener('storage', refresh)
+  }
+}
+
+export function useDisplayName(enabled: boolean) {
+  return useSyncExternalStore(enabled ? subscribe : () => () => {}, enabled ? storedName : () => null)
+}
+
+export function useReviewIdentity(showOnFirstUse: boolean, enabled: boolean) {
+  const saved = useDisplayName(enabled)
   const [editing, setEditing] = useState(showOnFirstUse && saved === null)
 
   function save(value: string) {
     const name = value.trim()
-    setSaved(name)
     setEditing(false)
-    try { localStorage.setItem(nameKey, name) } catch {}
+    try {
+      localStorage.setItem(nameKey, name)
+      temporaryName = null
+    } catch { temporaryName = name }
+    for (const notify of listeners) notify()
   }
 
   return { name: saved || undefined, editing, setEditing, save }

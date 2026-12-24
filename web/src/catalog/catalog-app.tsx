@@ -219,9 +219,9 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
 
   const reviews = 'items' in reviewList ? reviewList.items ?? [] : []
   const boards = 'items' in boardList ? boardList.items ?? [] : []
-  const loading = reviewList.status === 'loading' || !conversations && boardList.status === 'loading'
+  const loading = reviewList.status === 'loading' || boardList.status === 'loading'
   if (account && loading) return <Opening />
-  const complete = reviewList.status === 'ready' && (conversations || boardList.status === 'ready')
+  const complete = reviewList.status === 'ready' && boardList.status === 'ready'
   const failed = reviewList.status === 'failed' || boardList.status === 'failed'
   const stale = (reviewList.status === 'failed' && reviews.length > 0) ||
     (boardList.status === 'failed' && boards.length > 0)
@@ -241,7 +241,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const organizationCounts = new Map<string, number>()
   const artifacts = [...reviews.filter(item => !item.canvas_id), ...boards]
   const mine = artifacts.filter(item => item.created_by_me)
-  const discussions = reviews.filter(item => item.total_threads > 0)
+  const discussions = [...reviews, ...boards].filter(item => (item.total_threads ?? 0) > 0)
   const tabResources = tab === 'mine' ? mine : conversations ? discussions : artifacts
   for (const item of tabResources) {
     if (item.organization) organizationCounts.set(item.organization.id, (organizationCounts.get(item.organization.id) ?? 0) + 1)
@@ -253,7 +253,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const search = query.trim().toLocaleLowerCase()
   const shown = tabResources.filter(item =>
     matchesOrganization(item) &&
-    (!conversations || !openOnly || 'review' in item && item.open_threads > 0) &&
+    (!conversations || !openOnly || (item.open_threads ?? 0) > 0) &&
     (conversations || kind === 'All types' || (kind === 'Canvas' ? 'id' in item : 'review' in item)) &&
     item.title.toLocaleLowerCase().includes(search))
   shown.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
@@ -304,7 +304,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
               My artifacts <small>{loading ? '–' : mine.filter(matchesOrganization).length}</small>
             </ReviewButton>}
             <ReviewButton className="catalog-tab min-h-12" aria-pressed={conversations} onClick={() => setTab('reviews')}>
-              Reviews <small>{reviewList.status === 'loading' ? '–' : discussions.filter(matchesOrganization).length}</small>
+              Reviews <small>{loading ? '–' : discussions.filter(matchesOrganization).length}</small>
             </ReviewButton>
           </div>
         </div>
@@ -375,7 +375,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         {shown.length > 0 && <CatalogMenu items={shown} local={local} onDelete={setDeleting} onRename={setRenaming}>
           <ul className="catalog-grid m-0 grid list-none px-0" data-catalog={view}>
             {shown.map(item => 'id' in item
-              ? <CanvasItem key={catalogKey(item)} board={item} time={formatTime(item.updated_at)} />
+              ? <CanvasItem key={catalogKey(item)} board={item} reviews={conversations} time={formatTime(item.updated_at)} />
               : <ArtifactItem key={catalogKey(item)} item={item} view={view} time={formatTime(item.updated_at)} />)}
           </ul>
         </CatalogMenu>}
@@ -388,7 +388,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </> : conversations ? <>
             <MessageCircle aria-hidden size={24} strokeWidth={1.5} />
             <h2>No reviews yet</h2>
-            <p>Reviews appear here after the first comment.</p>
+            <p>HTML artifacts and canvases appear here after the first comment.</p>
           </> : <>
             <PanelsTopLeft aria-hidden size={24} strokeWidth={1.5} />
             <h2>No artifacts yet</h2>

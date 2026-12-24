@@ -194,7 +194,7 @@ pub struct ReviewSummary {
 
 // TEXT affinity lets SQLite index the grouped placements for the join to registrations.
 macro_rules! review_summary_query {
-    ($($organization_columns:literal, $board_filter:literal, $access_filter:literal)?) => {
+    ($($organization_columns:literal, $board_filter:expr, $access_filter:literal)?) => {
         concat!(
             "SELECT r.review, COALESCE(r.title, 'Untitled artifact') AS title, r.revision, r.version,
                     COALESCE(r.created_at, '') AS created_at, COALESCE(r.updated_at, '') AS updated_at,

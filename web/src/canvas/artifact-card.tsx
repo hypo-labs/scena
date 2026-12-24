@@ -43,7 +43,7 @@ function labelPlacement(visible: Bounds, viewport: Bounds, scale: number, x: num
   return { placement: 'inside', top: Math.max(visible.y, viewport.y) }
 }
 
-const reviewLabel = local ? 'Open artifact review (read-only)' : 'Open artifact review'
+const reviewLabel = 'Open artifact review'
 export type ArtifactStatus = { phase: 'loading' | 'ready' | 'unavailable' | 'deferred', revision?: string, displayedRevision?: string }
 
 export function ArtifactCard({ actionSlot, object, bounds, viewport, focusMode, capture, viewOnly, active, selected, boardId, boardRole, scale, session, clipped, frame, neighbors, reads,

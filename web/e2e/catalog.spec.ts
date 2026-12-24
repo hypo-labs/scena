@@ -98,6 +98,37 @@ test('opens the HTML gallery and returns to the conversation from Reviews', asyn
   }
 })
 
+test('returns to open and resolved canvas discussions from Reviews', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    const api = origin + '/api/boards/' + board.id
+    const thread = { id: 'feedback', kind: 'thread', x: 100, y: 100, w: 24, h: 24,
+      messages: [{ name: 'Reviewer', text: 'Check this area' }] }
+    const result = await request.post(api, { data: { version: board.version, put: [thread] } })
+    expect(result.ok()).toBe(true)
+    await page.setViewportSize({ width: 390, height: 844 })
+    for (const resolved of [false, true]) {
+      if (resolved) {
+        const current = await (await request.get(api)).json()
+        const update = await request.post(api, { data: { version: current.version, put: [{ ...thread, resolved }] } })
+        expect(update.ok()).toBe(true)
+      }
+      await page.goto(origin)
+      await page.getByRole('button', { name: 'Reviews 1' }).click()
+      const link = page.getByRole('link', { name: board.title, exact: true })
+      await page.getByLabel('Open only').check()
+      if (resolved) {
+        await expect(link).toHaveCount(0)
+        await page.getByLabel('Open only').uncheck()
+      }
+      await expect(link).toHaveAttribute('href', '/boards/' + board.id + '?threads=' + (resolved ? 'resolved' : 'open'))
+      await link.click()
+      const inbox = page.getByRole('complementary', { name: 'Canvas inbox' })
+      await inbox.getByRole('button', { name: /Check this area/ }).click()
+      await expect(page.getByRole('article', { name: 'Conversation' })).toContainText('Check this area')
+    }
+  })
+})
+
 test('keeps distant catalog entries keyboard accessible and checks open menus against each poll', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const boards = Array.from({ length: 300 }, (_, index) => ({

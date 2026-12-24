@@ -975,26 +975,7 @@ pub(crate) async fn list(conn: &mut AnyConnection, p: &Principal) -> Result<Vec<
         ", o.id AS organization_id, o.name AS organization_name,
          creator.display_name AS owner_name,
          CASE WHEN creator.id=$1 THEN 1 ELSE 0 END AS created_by_me",
-        // Mirror boards::visible_dependencies before counting placements. A legacy
-        // canvas can show a review but hide a placement anchored to a private object.
-        "AND $2!='automation' AND board_id IN (SELECT board_id FROM board_account_grants WHERE user_id=$1)
-         AND rowid NOT IN (
-             WITH RECURSIVE private_objects AS (
-                 SELECT board_id,id,rowid AS object_row FROM board_objects
-                 WHERE board_id IN (SELECT board_id FROM board_account_grants WHERE user_id=$1)
-                   AND json_extract(object,'$.review') IS NOT NULL
-                   AND json_extract(object,'$.review') NOT IN (SELECT review FROM artifact_effective_grants WHERE user_id=$1)
-             ), paths(path) AS (VALUES ('$.anchor'),('$.frame'),('$.from'),('$.to')),
-             links AS MATERIALIZED (
-                 SELECT board_id,id,o.rowid AS object_row,CAST(json_extract(object,path) AS TEXT) AS dependency
-                 FROM board_objects o CROSS JOIN paths
-                 WHERE board_id IN (SELECT board_id FROM private_objects) AND json_extract(object,path) IS NOT NULL
-             ), hidden AS (
-                 SELECT board_id,id,object_row FROM private_objects
-                 UNION
-                 SELECT l.board_id,l.id,l.object_row FROM links l JOIN hidden h ON l.board_id=h.board_id AND l.dependency=h.id
-             ) SELECT object_row FROM hidden
-         )",
+        concat!("AND $2!='automation' ", include_str!("catalog-visible-objects.sql")),
         "JOIN artifact_access a USING(review) JOIN hosted_organizations o ON o.id=a.org_id
          LEFT JOIN hosted_users creator ON creator.id=(
              SELECT actor FROM access_audit

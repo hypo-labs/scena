@@ -3515,6 +3515,34 @@ test('local canvas can draw without its launcher and comment on HTML with it', a
   } finally { review.dispose() }
 })
 
+test('reuses the local HTML display name for canvas comments after reload', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.goto(review.launcher)
+    await page.getByRole('textbox', { name: 'Display name (optional)' }).fill('Ana Silva')
+    await page.getByRole('button', { name: 'Save name' }).click()
+    const { id, browser_url } = JSON.parse(review.cli('board', 'create', 'Identity check'))
+    await page.goto(browser_url)
+    await page.getByRole('button', { name: 'Comment area', exact: true }).click()
+    await page.mouse.move(120, 180)
+    await page.mouse.down()
+    await page.mouse.move(300, 260)
+    await page.mouse.up()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check this area')
+    const saved = page.waitForResponse(response => response.request().method() === 'POST' &&
+      response.url().endsWith('/api/boards/' + id))
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    expect((await saved).ok()).toBe(true)
+    await page.reload()
+    await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+    const conversation = page.getByRole('article', { name: 'Conversation' })
+    await expect(conversation.getByText('Ana Silva', { exact: true })).toHaveCount(1)
+    await page.getByRole('textbox', { name: 'Reply' }).fill('Still checking')
+    await page.getByRole('button', { name: 'Post reply' }).click()
+    await expect(conversation.getByText('Ana Silva', { exact: true })).toHaveCount(2)
+  } finally { review.dispose() }
+})
+
 test('keeps a transferred local artifact readable and skips its comment step in the canvas tour', async ({ page }) => {
   const review = openReview(fixture)
   try {
@@ -3533,7 +3561,7 @@ test('keeps a transferred local artifact readable and skips its comment step in 
     const guide = page.getByRole('region', { name: 'Canvas tour' })
     await expect(card.getByRole('button', { name: 'Interact with preview' })).toBeEnabled()
     await expect(card.getByRole('button', { name: 'Comment on artifact' })).toBeDisabled()
-    await expect(card.getByRole('link', { name: 'Open artifact review (read-only)' })).toBeVisible()
+    await expect(card.getByRole('link', { name: 'Open artifact review', exact: true })).toBeVisible()
 
     await button('Start tour').click()
     await button('Comment area').click()

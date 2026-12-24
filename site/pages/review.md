@@ -10,7 +10,7 @@ icon marks an organization. If you belong to several organizations, select
 one before creating a canvas or importing a file. Changing the destination
 leaves the list of accessible items intact.
 
-**Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](/docs/canvas/) let reviewers mark several previews and discuss them together. **Reviews** still lists individual HTML discussions.
+**Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](/docs/canvas/) let reviewers mark several previews and discuss them together.
 
 If an HTML artifact belongs to just one canvas you can access, open it from that canvas. Scena omits it from **Artifacts**, including search and filtered results. Artifacts on several canvases or none keep their own entries.
 
@@ -22,7 +22,7 @@ Choose **Import HTML**. Select one HTML file or drop it in the dashed area. Chec
 choose **Rename** to change a title without changing the original file.
 On an authenticated server, renaming requires management access.
 
-Select a preview or title to open the artifact. Select the thread count to open its Inbox. **Reviews** lists artifacts with comments and shows the latest message for each one. **Open only** hides artifacts whose threads are all resolved. To return to the catalog, expand the toolbar and select the grid icon (**All artifacts**).
+Select a preview or title to open the artifact. Select the thread count to open its Inbox. **Reviews** lists HTML artifacts and canvases with comments. HTML entries show the latest message. Select a canvas title to open its Inbox. If all its threads are resolved, the Inbox opens on **Resolved**. **Open only** hides entries with no open threads. To return to the catalog, expand the toolbar and select the grid icon (**All artifacts**).
 
 During a temporary outage, the catalog keeps the last list it loaded. Select **Try again** to refresh it without clearing your search. Scena removes the affected list when the server denies access.
 
@@ -45,7 +45,7 @@ on your computer or enable desktop notifications.
 
 The artifact fills the viewport. Select the small chevron at the bottom to show **Select element**, **Threads**, and **Preview options**. If you can manage access, **Share** appears beside **Threads**. Select the chevron again to hide the controls and pins. Links to discussions open the Inbox directly.
 
-Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers your name in this browser for the current origin. Authenticated reviews use your account.
+Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers your name in this browser for the current origin. Local canvas comments and replies use the same name. If you skip the name, they show **Reviewer**. Authenticated reviews use your account.
 
 Choose **Color theme** in the catalog or canvas header. In a review, open **Preview options**. **Automatic** follows the system as it changes. Choose **Light** or **Dark** to keep the controls in one mode. Scena saves this choice in your browser for the current origin. The artifact keeps its own appearance.
 
