@@ -421,3 +421,6 @@ pub fn extract_title(html: &str) -> Option<String> {
         Some(normalized.chars().take(160).collect())
     }
 }
+
+#[cfg(test)]
+mod tests;

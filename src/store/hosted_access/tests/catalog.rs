@@ -1,4 +1,5 @@
 use super::*;
+use crate::store::catalog::Published;
 use boards::deletion::{Resource, delete};
 
 async fn post(http: &Http, path: &str, token: &str, body: &Value) -> reqwest::Response {
@@ -12,6 +13,142 @@ async fn post(http: &Http, path: &str, token: &str, body: &Value) -> reqwest::Re
 
 async fn accepted(response: reqwest::Response) -> Value {
     response.error_for_status().unwrap().json().await.unwrap()
+}
+
+async fn import(f: &Fixture, attempt: Uuid, allowed: Vec<String>) -> Result<Published> {
+    f.store
+        .publish_with_connect(
+            doc(r#"<meta name="scena:connect" content="https://api.example.org">Live data"#),
+            None,
+            Some("Dashboard"),
+            allowed,
+            Some(attempt),
+            Some((&f.owner, None)),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn failed_receipt_write_rolls_back_the_import_and_allows_retry() {
+    let f = Fixture::new().await;
+    let attempt = Uuid::new_v4();
+    let publish = || import(&f, attempt, vec!["https://api.example.org".into()]);
+    // Allow receipt lookup but force the final insert to fail.
+    sqlx::query("ALTER TABLE catalog_attempts ADD COLUMN required_value TEXT NOT NULL")
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    assert!(matches!(
+        publish().await,
+        Err(StoreError::Storage(sqlx::Error::Database(error)))
+            if error.kind() == sqlx::error::ErrorKind::NotNullViolation
+    ));
+    let counts: (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM registrations WHERE review != $1),
+                (SELECT count(*) FROM revisions WHERE artifact != $2),
+                (SELECT count(*) FROM preview_connections),
+                (SELECT count(*) FROM access_audit WHERE event='connect_approval'),
+                (SELECT count(*) FROM catalog_attempts)",
+    )
+    .bind(&f.id)
+    .bind(&f.artifact)
+    .fetch_one(f.store.pool())
+    .await
+    .unwrap();
+    assert_eq!(counts, (0, 0, 0, 0, 0));
+
+    sqlx::query("ALTER TABLE catalog_attempts DROP COLUMN required_value")
+        .execute(f.store.pool())
+        .await
+        .unwrap();
+    let created = publish().await.unwrap();
+    assert!(created.changed);
+    let replay = publish().await.unwrap();
+    assert!(!replay.changed);
+    assert_eq!(replay.review_id, created.review_id);
+    assert_eq!(replay.connect_allowed, ["https://api.example.org"]);
+}
+
+#[tokio::test]
+async fn import_replay_after_reopen_preserves_revocation_and_later_revisions() {
+    let mut f = Fixture::new().await;
+    let attempt = Uuid::new_v4();
+    let allowed = vec!["https://api.example.org".into()];
+    let created = import(&f, attempt, allowed.clone()).await.unwrap();
+    assert!(
+        f.store
+            .set_connection_grant(&created.review_id, &created.revision, &[])
+            .await
+            .unwrap()
+    );
+    f.store.pool().close().await;
+    f.store = f.database.open().await;
+
+    // The original input still identifies the attempt, even after revocation.
+    assert!(matches!(
+        import(&f, attempt, vec![]).await,
+        Err(StoreError::Conflict)
+    ));
+    let replay = import(&f, attempt, allowed.clone()).await.unwrap();
+    assert!(!replay.changed);
+    assert_eq!(replay.review_id, created.review_id);
+    assert_eq!(replay.version, created.version + 1);
+    assert!(replay.connect_allowed.is_empty());
+    let stored = f.store.snapshot(&created.review_id).await.unwrap();
+    assert!(
+        f.store
+            .connection_grant(&stored.artifact, &stored.revision)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    let edited = f
+        .store
+        .publish_with_connect(
+            doc("Offline"),
+            Some(&created.review_id),
+            Some("Snapshot"),
+            vec![],
+            None,
+            Some((&f.owner, None)),
+        )
+        .await
+        .unwrap();
+    let replay = import(&f, attempt, allowed).await.unwrap();
+    assert!(!replay.changed);
+    assert_eq!(replay.review_id, created.review_id);
+    assert_eq!(replay.revision, edited.revision);
+    assert_eq!(replay.version, edited.version);
+    assert_eq!(replay.title, "Snapshot");
+    assert!(replay.connect_allowed.is_empty());
+}
+
+#[tokio::test]
+async fn invalid_canvas_import_leaves_the_attempt_and_automatic_title_available() {
+    let f = Fixture::new().await;
+    let http = Http::start(&f).await;
+    let owner = cli(&f.store, "owner").await;
+    let path = "/api/boards";
+    let shape = json!({"id":"box","kind":"rect","x":0,"y":0,"w":10,"h":10});
+    let mut body = json!({
+        "attempt":Uuid::new_v4(), "title":"Untitled canvas", "automatic_title":true,
+        "objects":[shape,shape]
+    });
+    // The initial graph is validated after the board and its receipt are inserted.
+    assert_eq!(post(&http, path, &owner, &body).await.status(), 400);
+    body["objects"] = json!([shape]);
+    let saved = accepted(post(&http, path, &owner, &body).await).await;
+    assert_eq!(saved["title"], "Untitled canvas");
+    assert_eq!(
+        accepted(post(&http, path, &owner, &body).await).await,
+        saved
+    );
+
+    body.as_object_mut().unwrap().remove("attempt");
+    let next = accepted(post(&http, path, &owner, &body).await).await;
+    assert_eq!(next["title"], "Untitled canvas 2");
+    assert_ne!(next["id"], saved["id"]);
 }
 
 #[tokio::test]
