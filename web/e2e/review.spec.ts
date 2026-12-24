@@ -1863,6 +1863,13 @@ for (const embedded of [false, true]) {
     { name: 'inside a long paragraph with typical line spacing', html: wrapped.replace('width: 440px', 'width: 440px; line-height: 1.2'), selector: '#wrapped', quote: 'unique passage' },
     { name: 'beside clipped unmeasurable text', html: intro + '<p style="font-variant-numeric:tabular-nums;overflow:hidden"><em>two words</em></p>',
       selector: '#intro', quote: 'part of this sentence' },
+    { name: 'beside unclipped OpenType text', html: intro +
+      '<p style="font-variant-numeric:tabular-nums"><em>two words</em></p>' +
+      '<p style="font-feature-settings:&quot;tnum&quot;"><em>Friday 11</em></p>' +
+      '<p style="font-variation-settings:&quot;wght&quot; 600"><em>Friday 22</em></p>',
+      selector: '#intro', quote: 'part of this sentence' },
+    { name: 'inside upright OpenType text', html: '<p id="numbers" style="font-variant-numeric:tabular-nums">Friday 11 at 11:00</p>',
+      selector: '#numbers', quote: 'Friday 11' },
     { name: 'beside combining marks', html: intro + accents, selector: '#intro', quote: 'part of this sentence' },
     { name: 'inside combining marks', html: intro + accents, selector: '#accents', quote: 'decomposed e\u0301 accent' },
     { name: 'across italic inline runs', html: '<p id="mixed" style="font-size: 18px; line-height: 1.6">' +
@@ -1934,6 +1941,37 @@ for (const embedded of [false, true]) {
       await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
       await expect(field).toHaveCount(0)
       await select('#intro', 'part of this sentence')
+      await action.click()
+      await expect(field).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
+
+  test(`rejects a selection under overflowing OpenType text with ${fontName}`, async ({ page }) => {
+    const review = openReview(`<!doctype html><meta charset="utf-8">${fontStyle}${intro}
+      <p id="cover" style="width:0; height:0; margin:0; white-space:nowrap; pointer-events:none;
+        font-style:italic; font-variant-numeric:tabular-nums">Friday 11 at 11:00</p>`)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.frameLocator('iframe[title="Artifact preview"]')
+      await frame.locator('#intro').evaluate(async element => {
+        await document.fonts.ready
+        const node = element.firstChild!
+        const selection = window.getSelection()!
+        selection.setBaseAndExtent(node, 7, node, 28)
+        const rect = selection.getRangeAt(0).getBoundingClientRect()
+        Object.assign(document.getElementById('cover')!.style, {
+          position: 'fixed', left: rect.left + 'px', top: rect.top + 'px',
+        })
+      })
+      const action = page.getByRole('button', { name: 'Comment on selected text' })
+      const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+      await action.click()
+      await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
+      await expect(field).toHaveCount(0)
+      await frame.locator('#cover').evaluate(element => { element.style.position = 'static' })
       await action.click()
       await expect(field).toBeVisible()
     } finally {
