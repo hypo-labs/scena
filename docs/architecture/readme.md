@@ -57,7 +57,7 @@ ID create a new resource on each request.
 | Mode | Review authority |
 | --- | --- |
 | Local | The profile on the author's machine holds review and canvas state. |
-| Peer link | A scoped listener grants access to the same local review or board while its owner runs. |
+| Peer link | A scoped listener grants access to the same local review or canvas while its owner runs. |
 | Hosted | One server holds published revisions, permissions, and discussion. SQLite or PostgreSQL stores metadata. SQLite, PostgreSQL, filesystem, or S3 stores artifact bytes according to configuration. |
 
 The local owner CLI and the private Home launcher can create, rename, and delete catalog items. Browser requests also require the owner's exact origin. A private canvas launcher can rename or delete its own canvas. Review keys and peer links grant no catalog management rights. Restarting the owner invalidates the browser keys.

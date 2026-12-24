@@ -73,7 +73,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
     className="review-toolbar pointer-events-auto flex shrink-0 items-center text-sm">
     <div id={embedded?.toolsId ?? 'review-toolbar-tools'} className="review-toolbar-tools" inert={!expanded} aria-hidden={!expanded}>
       <div className="flex min-w-0 items-center gap-0.5 whitespace-nowrap [&>*]:max-w-none [&>*]:shrink-0">
-        {hosted && !embedded && <a href="/" aria-label="All artifacts" data-tip="All artifacts"
+        {hosted && !embedded && <a href="/" aria-label="Home" data-tip="Home"
           className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
           <Icon name="gallery" />
         </a>}

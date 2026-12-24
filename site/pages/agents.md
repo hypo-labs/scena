@@ -24,7 +24,7 @@ For a local or hosted review, use one monitor to deliver queued comments to the 
 
 ## Read form submissions
 
-Scena can queue structured form responses while an agent is offline. Give
+Scena saves each form response as a submission, even while an agent is offline. Give
 the agent the submission reference, the review destination, and your
 request. It reads the stored values with `scena submissions show REVIEW_ID/SUBMISSION_ID --json`.
 For a hosted review, it also needs the server URL and queue access.

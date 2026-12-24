@@ -2,16 +2,16 @@
 
 | Reader and task | Command and link |
 | --- | --- |
-| Author on the Scena host | `scena open <path> --local --agent` or `scena canvas open <board> --local --agent`. Give the private `browser_url` (`launcher_url` on older builds). |
-| Author on an iPad or another Tailnet device | Open the HTML locally, then run `scena share private <review> --write`. For a canvas, run `scena canvas share <board> --tailnet --role editor`. |
-| Guest on the Tailnet | Use `scena share private <review>` for reading HTML. Share a board with `--role commenter` for feedback or `--role viewer` for reading. Grant editor access only when the owner authorizes the guest to draw or arrange objects. |
-| Hosted artifact or board | Use the server's app URL with the appropriate review or board ID. Check the reader's account and grants on authenticated hosting. |
+| Author on the Scena host | `scena open <path> --local --agent` or `scena canvas open <canvas> --local --agent`. Give the private `browser_url` (`launcher_url` on older builds). |
+| Author on an iPad or another Tailnet device | Open the HTML locally, then run `scena share private <review> --write`. For a canvas, run `scena canvas share <canvas> --tailnet --role editor`. |
+| Guest on the Tailnet | Use `scena share private <review>` for reading HTML. Share a canvas with `--role commenter` for feedback or `--role viewer` for reading. Grant editor access only when the owner authorizes the guest to draw or arrange objects. |
+| Hosted artifact or canvas | Use the server's app URL with the appropriate review or canvas ID. Check the reader's account and grants on authenticated hosting. |
 
 Use `browser_url` from the CLI output, or `dns_url`/`ip_url` for older standalone
-shares and `url`/`ip_url` for older board shares. Give both the DNS link and IP
+shares and `url`/`ip_url` for older canvas shares. Give both the DNS link and IP
 fallback when available. Preserve the full fragment from the original command.
 The browser removes it after opening. A plain local review URL opens a reader
-session with no comment composer. A plain local board URL allows canvas edits
+session with no comment composer. A plain local canvas URL allows canvas edits
 and canvas comments, but HTML comments need the private launcher. Use the
 Scena shell as the primary result, including when you also deliver the HTML file.
 
@@ -24,7 +24,7 @@ reader's device if possible, and say which device you verified.
 
 Keep existing reviews and canvases on their original profile or server
 across commands, even when the default changes. Pass `--local` for a local
-resource and `--remote <url>` for a hosted one. For a peer board, use its full
+resource and `--remote <url>` for a hosted one. For a peer canvas, use its full
 `SCENA_BOARD_LINK`. If a reference has no known destination, check the saved
 choice and ask the user for the location if necessary. If a private link is
 missing its fragment, has expired, or fails access,

@@ -30,18 +30,18 @@ current conversation. Set up the best available option for the chosen scope.
    Never run both in one session.
 3. If live delivery is unavailable, check the chosen sources at natural
    checkpoints while working and before handing back control. Use
-   `scena canvas requests list "$board"` and `scena threads list "$review" --agent`
+   `scena canvas requests list "$canvas"` and `scena threads list "$review" --agent`
    as appropriate. Keep the same profile and server. Avoid polling in an
    open turn. Tell the user which sources still need a manual check.
 
 For all canvas comments, compare thread messages across `scena canvas show`
-snapshots. A native monitor can filter `scena canvas watch "$board" --follow`
+snapshots. A native monitor can filter `scena canvas watch "$canvas" --follow`
 for new messages. Read placed HTML reviews separately. Monitoring ordinary
 comments does not authorize edits or replies.
 
 Verify that the chosen monitor or worker started. Report what it covers,
 what it cannot deliver and whether it stops when the session ends. Never
 start a listener for “neither”. Use one consumer per queue. Deduplicate
-replayed deliveries by board/request ID or by standalone review/thread ID.
+replayed deliveries by canvas/request ID or by standalone review/thread ID.
 Two canvas requests can refer to the same thread. Handle and acknowledge
 each request separately.

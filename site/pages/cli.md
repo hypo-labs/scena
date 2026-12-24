@@ -96,15 +96,15 @@ and `review_url_access`. See [browser link fields](/docs/delivery/#browser-link-
 
 ## Canvas commands
 
-Use the `id` from `new` or `list` as `BOARD_ID`.
+Use the `id` from `new` or `list` as `CANVAS_ID`.
 
 | Command | Purpose |
 | --- | --- |
 | `scena canvas new "Layouts"` | Create an empty canvas. |
-| `scena canvas show BOARD_ID` | Read the full canvas state. |
+| `scena canvas show CANVAS_ID` | Read the full canvas state. |
 | `scena canvas list` | Find a saved canvas. |
-| `scena canvas add BOARD_ID ./index.html --x 0 --y 0` | Place an HTML preview at the origin. |
-| `scena canvas open BOARD_ID` | Open the canvas in your browser. |
+| `scena canvas add CANVAS_ID ./index.html --x 0 --y 0` | Place an HTML preview at the origin. |
+| `scena canvas open CANVAS_ID` | Open the canvas in your browser. |
 
 For a local canvas, add `--local` to each command. To use a hosted canvas,
 pass `--remote URL` or use the saved server. Uploading HTML with `canvas add`

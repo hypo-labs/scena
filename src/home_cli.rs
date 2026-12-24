@@ -24,7 +24,7 @@ impl BrowserOptions {
             local
                 || (destination::remote(None, false, None)?.is_none()
                     && std::env::var_os("SCENA_BOARD_LINK").is_none()),
-            "a remote or shared board is configured; use --local to open the local profile"
+            "a remote or shared canvas is configured; use --local to open the local profile"
         );
         Ok(())
     }

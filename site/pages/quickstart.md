@@ -49,7 +49,7 @@ Confirm the server, organization, and audience before you upload the file.
 
 Keep editing the file on your computer. Publish each update to the same hosted review ID to keep the team's link and discussion.
 
-For a canvas, ask the agent to publish a copy with its artifacts. Open **Share** and choose who can comment. Grant **Editor** to each teammate who needs to change the board. Copy the new link and share it with them. The local and hosted copies are independent.
+For a canvas, ask the agent to publish a copy with its artifacts. Open **Share** and choose who can comment. Grant **Editor** to each teammate who needs to change the canvas. Copy the new link and share it with them. The local and hosted copies are independent.
 
 ## Start without an agent
 

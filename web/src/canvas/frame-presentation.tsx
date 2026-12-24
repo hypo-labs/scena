@@ -576,7 +576,7 @@ export function FramePresentation(props: Props) {
               </>}
               {editor && broadcast && <button className={buttonClass} onClick={() => setPair(value => value ? undefined : { key: requestId(), id: requestId() })}>{pairKey ? 'Disconnect phone remote' : 'Pair phone remote'}</button>}
               {pairLink && <div className="frame-pair">{pairQr && <img src={pairQr} alt="QR code to pair a phone remote" />}
-                <span>Open on a phone with board access.</span><input aria-label="Pairing link" readOnly value={pairLink} onFocus={event => event.currentTarget.select()} />
+                <span>Open on a phone with canvas access.</span><input aria-label="Pairing link" readOnly value={pairLink} onFocus={event => event.currentTarget.select()} />
               </div>}
               {published.allowed && <div className="frame-pair">
                 <p>Publish a read-only snapshot of included slides. Live HTML requires tab capture. Web embeds appear as provider cards. The link expires after 30 days.</p>

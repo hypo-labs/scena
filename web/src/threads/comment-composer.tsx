@@ -175,7 +175,7 @@ export function CommentComposer({ composer, scrollClass, onPick }: CommentCompos
         </Button>
       </div>
       {canSendToAgent && sendToAgent && <p id={helpId} className="m-0 px-1.5 text-xs text-muted">
-        {handoff ? 'Sends the posted conversation to the board queue.' : 'Queues even when no agent is watching.'}
+        {handoff ? 'Sends the thread to the canvas queue.' : 'Queues even when no agent is watching.'}
       </p>}
     </form>
   </>

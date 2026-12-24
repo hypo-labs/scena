@@ -120,7 +120,7 @@ export function CatalogHeader({ account, manager, actions, children }: {
   const { theme } = useReviewTheme()
   return <header className="catalog-bar flex shrink-0 items-center justify-between">
     <div className="catalog-brand">
-    <a href="/" aria-label="Scena · All artifacts" className="inline-grid place-items-center rounded-control">
+    <a href="/" aria-label="Scena · Home" className="inline-grid place-items-center rounded-control">
       <img src={theme === 'dark' ? darkSymbol : lightSymbol} width={26} height={22} alt="Scena" />
     </a>
     <span className="catalog-separator" aria-hidden="true" />

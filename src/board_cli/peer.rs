@@ -33,7 +33,7 @@ struct Link {
 
 impl Link {
     fn parse(raw: &str) -> Result<Self> {
-        let invalid = "SCENA_BOARD_LINK must contain a Scena Tailnet board URL";
+        let invalid = "SCENA_BOARD_LINK must contain a Scena Tailnet canvas URL";
         let url = Url::parse(raw.trim()).map_err(|_| anyhow::anyhow!(invalid))?;
         ensure!(
             url.scheme() == "http"
@@ -81,22 +81,22 @@ impl Link {
             return Ok(ip);
         }
         let Host::Domain(name) = &self.host else {
-            unreachable!("validated board link host")
+            unreachable!("validated canvas link host")
         };
         let addresses = tokio::time::timeout(
             Duration::from_secs(5),
             tokio::net::lookup_host((name.as_str(), self.port)),
         )
         .await
-        .context("resolving the board host timed out")?
-        .context("could not resolve the board host; use the share link's IP URL")?;
+        .context("resolving the canvas host timed out")?
+        .context("could not resolve the canvas host; use the share link's IP URL")?;
         addresses
             .filter_map(|address| match address.ip() {
                 std::net::IpAddr::V4(ip) if crate::tailnet::is_tailnet_ipv4(ip) => Some(ip),
                 _ => None,
             })
             .next()
-            .context("the board host did not resolve to a Tailnet IP; use the share link's IP URL")
+            .context("the canvas host did not resolve to a Tailnet IP; use the share link's IP URL")
     }
 }
 
@@ -160,7 +160,7 @@ impl Peer {
     fn request_builder(&self, method: Method, path: &str) -> Result<RequestBuilder> {
         ensure!(
             self.path_allowed(&method, path),
-            "this operation requires board owner access"
+            "this operation requires canvas owner access"
         );
         let mut token = header::HeaderValue::from_str(&self.token)?;
         token.set_sensitive(true);
@@ -185,7 +185,7 @@ impl Peer {
         let mut response = request
             .send()
             .await
-            .context("requesting the shared board")?;
+            .context("requesting the shared canvas")?;
         let status = response.status();
         // A remote error may echo the request headers. Do not print its body.
         if !status.is_success() {
@@ -196,7 +196,7 @@ impl Peer {
         while let Some(chunk) = response.chunk().await? {
             ensure!(
                 bytes.len() + chunk.len() <= LIMIT,
-                "shared board response is too large"
+                "shared canvas response is too large"
             );
             bytes.extend(chunk);
         }
@@ -212,7 +212,7 @@ impl Peer {
         let mut file = tempfile::NamedTempFile::new_in(profile)?;
         writeln!(
             file,
-            "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer><title>Open Scena board</title><script>location.replace({url})</script>"
+            "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer><title>Open Scena canvas</title><script>location.replace({url})</script>"
         )?;
         let path = profile.join(format!("shared-board-{}.html", self.board));
         file.persist(&path)?;

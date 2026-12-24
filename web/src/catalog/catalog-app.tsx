@@ -295,7 +295,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
       </CatalogHeader>
       <main className="catalog-main">
         <header className="catalog-hero">
-          <h1>Artifacts</h1>
+          <h1>Home</h1>
           <PanelSearch form className="catalog-search" label="Search by title" placeholder="Search by title"
             value={query} onChange={setQuery} />
           <div className="catalog-hero-actions">
@@ -310,15 +310,15 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </div>
         </header>
         <div className="catalog-nav">
-          <div role="group" aria-label="Catalog view" className="catalog-tabs">
+          <div role="group" aria-label="Home view" className="catalog-tabs">
             <Button className="catalog-tab min-h-12" aria-pressed={tab === 'all'} onClick={() => setTab('all')}>
-              {account ? 'All artifacts' : 'Artifacts'} <small>{loading ? '–' : artifacts.filter(matchesOrganization).length}</small>
+              All items <small>{loading ? '–' : artifacts.filter(matchesOrganization).length}</small>
             </Button>
             {account && <Button className="catalog-tab min-h-12" aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>
-              My artifacts <small>{loading ? '–' : mine.filter(matchesOrganization).length}</small>
+              My items <small>{loading ? '–' : mine.filter(matchesOrganization).length}</small>
             </Button>}
             <Button className="catalog-tab min-h-12" aria-pressed={conversations} onClick={() => setTab('reviews')}>
-              Reviews <small>{loading ? '–' : discussions.filter(matchesOrganization).length}</small>
+              With comments <small>{loading ? '–' : discussions.filter(matchesOrganization).length}</small>
             </Button>
           </div>
         </div>
@@ -339,7 +339,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
               <input type="checkbox" checked={openOnly} onChange={event => setOpenOnly(event.target.checked)} />Open only
             </label> : <label className="catalog-picker" data-active={kind !== 'All types'}>
               <Icon name={Filter} />{kind}<Icon name="down" />
-              <select aria-label="Artifact type" value={kind} onChange={event => setKind(event.target.value)}>
+              <select aria-label="Item type" value={kind} onChange={event => setKind(event.target.value)}>
                 <option>All types</option><option>Canvas</option><option>HTML artifact</option>
               </select>
             </label>}
@@ -359,7 +359,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         </div>
         {local && !homeHeaders().Authorization && <p role="status">Open Scena Home from the desktop or run <code>scena --local</code> to create artifacts and canvases.</p>}
         {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
-          organizations && <p role="status">Join an organization to create or import artifacts.</p>)}
+          organizations && <p role="status">Join an organization to create a canvas or import HTML.</p>)}
         {account?.signOutError && <p role="alert">Could not sign out. Try again.</p>}
         {creation?.status === 'rejected' && <p role="alert" className="text-sm">Could not create the canvas. Try again.</p>}
         {creation?.status === 'unconfirmed' && <div className="catalog-failure">
@@ -384,7 +384,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             }}>{retrying ? 'Retrying…' : 'Try again'}</Button>}
           </div>}
         {loading && <>
-          <p role="status" className="text-muted">{conversations ? 'Loading reviews…' : 'Loading artifacts…'}</p>
+          <p role="status" className="text-muted">Loading items…</p>
           {!shown.length && <div className="catalog-grid grid" data-catalog="gallery" aria-hidden>
             {[0, 1, 2].map(index => <div className="catalog-skeleton" key={index}><span /></div>)}
           </div>}
@@ -399,16 +399,16 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
         {complete && !shown.length && <section className="catalog-empty">
           {organizationFilter || query.trim() || !conversations && kind !== 'All types' || conversations && openOnly ? <>
             <Search aria-hidden size={24} strokeWidth={1.5} />
-            <h2>No matching {conversations ? 'reviews' : 'artifacts'}.</h2>
+            <h2>No matching items.</h2>
             <p>Try another title or clear the filters.</p>
             <Button variant="surface" size="form" className="catalog-btn max-[360px]:px-2" onClick={() => { setQuery(''); setOpenOnly(false); setKind('All types'); setOrganizationFilter('') }}>Clear filters</Button>
           </> : conversations ? <>
             <MessageCircle aria-hidden size={24} strokeWidth={1.5} />
-            <h2>No reviews yet</h2>
+            <h2>No comments yet</h2>
             <p>HTML artifacts and canvases appear here after the first comment.</p>
           </> : <>
             <PanelsTopLeft aria-hidden size={24} strokeWidth={1.5} />
-            <h2>No artifacts yet</h2>
+            <h2>No items yet</h2>
             <p>Start a canvas or import an HTML file.</p>
           </>}
         </section>}

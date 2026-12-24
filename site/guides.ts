@@ -35,6 +35,7 @@ const groups: Record<string, string[]> = {
     "operations",
   ],
   Reference: [
+    "glossary",
     "cli",
     "configuration",
     "troubleshooting",

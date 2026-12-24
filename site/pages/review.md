@@ -10,21 +10,21 @@ icon marks an organization. If you belong to several organizations, select
 one before creating a canvas or importing a file. Changing the destination
 leaves the list of accessible items intact.
 
-**Artifacts** lists canvases alongside HTML reviews. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](/docs/canvas/) let reviewers mark several previews and discuss them together.
+**Home** lists HTML artifacts and canvases. Open **All items** to see both. On servers that require sign-in, **My items** shows the items you created. Choose **New canvas** or open an entry labeled **Canvas**. Its [canvas tools](/docs/canvas/) let reviewers mark several previews and discuss them together.
 
-If an HTML artifact belongs to just one canvas you can access, open it from that canvas. Scena omits it from **Artifacts**, including search and filtered results. Artifacts on several canvases or none keep their own entries.
+If an HTML artifact belongs to just one canvas you can access, open it from that canvas. Scena omits it from **All items** and **My items**, including search and filtered results. Artifacts on several canvases or none keep their own entries.
 
 Use **Sort by** to change the order in the gallery or list. Each visible gallery preview runs the artifact’s HTML in a sandbox on the preview origin. Scena removes the frame when it scrolls out of view. On authenticated servers, each new frame gets a single-use ticket.
 
-On an authenticated server, use **All organizations** to narrow Artifacts and Reviews to one organization. The filter includes shared resources you can access from other organizations. Choose **All organizations** again to see the full catalog. Use **Create in** in the header to select the destination for imports and new canvases.
+On an authenticated server, use **All organizations** to filter all three tabs by organization. The filter includes shared resources you can access from other organizations. Choose **All organizations** again to clear the filter. Use **Create in** in the header to select the destination for imports and new canvases.
 
 Choose **Import HTML**. Select one HTML file or drop it in the dashed area. Check the filename and select **Import** to save a copy. Open the **…** menu and
 choose **Rename** to change a title without changing the original file.
 On an authenticated server, renaming requires management access.
 
-Select a preview or title to open the artifact. Select the thread count to open its Inbox. **Reviews** lists HTML artifacts and canvases with comments. HTML entries show the latest message. Select a canvas title to open its Inbox. If all its threads are resolved, the Inbox opens on **Resolved**. **Open only** hides entries with no open threads. To return to the catalog, expand the toolbar and select the grid icon (**All artifacts**).
+Select a preview or title to open the artifact. Select the thread count to open its Inbox. **With comments** lists HTML artifacts and canvases with threads, including artifacts you open from a canvas. The count includes each item once, even if it has several threads. HTML entries show the latest message. Select a canvas title to open its Inbox. If all its threads are resolved, the Inbox opens on **Resolved**. **Open only** hides entries with no open threads. To return to **Home** from a hosted review, expand the toolbar and select the grid icon.
 
-During a temporary outage, the catalog keeps the last list it loaded. Select **Try again** to refresh it without clearing your search. Scena removes the affected list when the server denies access.
+During a temporary outage, Home keeps the last list it loaded. Select **Try again** to refresh it without clearing your search. Scena removes the affected list when the server denies access.
 
 ## Follow notifications
 
@@ -47,7 +47,7 @@ The artifact fills the viewport. Select the small chevron at the bottom to show 
 
 Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers your name in this browser for the current origin. Local canvas comments and replies use the same name. If you skip the name, they show **Reviewer**. Authenticated reviews use your account.
 
-Choose **Color theme** in the catalog or canvas header. In a review, open **Preview options**. **Automatic** follows the system as it changes. Choose **Light** or **Dark** to keep the controls in one mode. Scena saves this choice in your browser for the current origin. The artifact keeps its own appearance.
+Choose **Color theme** in the Home or canvas header. In a review, open **Preview options**. **Automatic** follows the system as it changes. Choose **Light** or **Dark** to keep the controls in one mode. Scena saves this choice in your browser for the current origin. The artifact keeps its own appearance.
 
 If you close the preview, select **Open preview** beside the status message. If the preview stops responding, select **Retry preview**. Both actions reload the artifact in the current review.
 
@@ -61,8 +61,7 @@ to continue offline. Trust the artifact before allowing requests. Changing
 access reloads the preview, so unsaved artifact
 state may be lost.
 
-In a local, private-network, or signed-in review, check **Remember for this
-version in this browser** to reuse your choice on another visit. A new revision
+In a local, private-network, or signed-in review, check **Remember my choice for this revision** to reuse your choice on another visit. A new revision
 or a revoked and reissued grant requires new consent. The choice applies to
 the current review and approval, and to your account when signed in.
 Select **Connections On**
@@ -84,23 +83,25 @@ Choose **Change** in the draft to select a new passage or pick another element. 
 
 In the comment field, press **Enter** or select **Post comment** to post. Press **Shift+Enter** to add a line break. When **Send to agent** is available, selecting it changes the submit button to **Post and send**. Posting closes the draft. On mobile, it also collapses the toolbar.
 
-## Follow a conversation
+<a id="follow-a-conversation"></a>
+
+## Follow a thread
 
 The toolbar’s **Threads** control shows the number of open threads. The Inbox has search, Open and Resolved filters, and an excerpt from each comment. Numbered pins mark visible open threads. Use the Inbox to find threads below the fold or with missing targets.
 
-Open a thread from the Inbox or a pin to scroll to its attachment. Scena outlines the target while the conversation is open and the target is visible. The thread title uses the first eight words of the selected text, up to 72 characters, with `...` when shortened. When the target has no captured text, Scena uses a short label such as Image.
+Open a thread from the Inbox or a pin to scroll to its attachment. Scena outlines the target while the thread is open and the target is visible. The thread title uses the first eight words of the selected text, up to 72 characters, with `...` when shortened. When the target has no captured text, Scena uses a short label such as Image.
 
 If the title cuts off part of the selection, expand **Original attachment** to read the saved text. After a replacement, the title stays the same. Expand **Current attachment** to check the new destination and compare the two excerpts when they differ.
 
-Choose **Show on artifact** in the conversation header to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline. Pins stay visible while the toolbar is open.
+Choose **Show on artifact** in the thread header to set the conversation aside and see more of the artifact. Choose **Back to thread** to return. Scena shows **Target removed** when the anchor is gone. Closing the drawer clears the outline. Pins stay visible while the toolbar is open.
 
 Scena can find a unique authored anchor even when a stylesheet or embedded font prevents text capture. For an unmarked element, Scena can restore the pin after a reload if its structure or visible label identifies it at the original location. A dashed pin marks an approximate location in the current preview.
 
 For selected text, Scena checks the quote at its original location. After a source edit, Scena also checks the surrounding text. If two locations match, the thread stays in the Inbox without a pin. Reviewers with permission can choose **Replace attachment** above the messages to select a new location. The thread keeps the original reference.
 
-Use **Resolve** or **Reopen** in the conversation header. The plain local review URL also permits these actions, and Scena offers Undo. Scena preserves draft text when you leave a thread and return.
+Use **Resolve** or **Reopen** in the thread header. The plain local review URL also permits these actions, and Scena offers Undo. Scena preserves draft text when you leave a thread and return.
 
-Replies stay with the conversation across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The conversation labels author messages **Author** and messages written through the local owner CLI **Agent**. Authenticated reviews display the account name for agents. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
+Replies stay with the thread across reloads and artifact revisions. Posting on a resolved thread keeps it resolved. The thread labels author messages **Author** and messages written through the local owner CLI **Agent**. Authenticated reviews display the account name for agents. Older messages show **Reviewer** when their source is unknown. The CLI includes attribution and replies in the same lookup as the original comment.
 
 On desktop, the Inbox and comment draft open over the lower-right corner of the artifact. The artifact keeps its size, and the rest of the page stays interactive. At 850 px wide or less, the drawer opens at 80% height over a dim, blurred backdrop. The backdrop keeps the target sharp when a conversation is open. Tap the backdrop to close the drawer. Use the grip or the expand button to open the full-height drawer. The drawer adapts to the visible viewport when the keyboard opens. Opening a conversation keeps focus on the thread so the reviewer can read it before typing. On a phone, the draft keeps focus on its heading until the reviewer taps the comment field.
 

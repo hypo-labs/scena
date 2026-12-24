@@ -105,7 +105,7 @@ export function ViewSettings({ settings, update, count, dimensions, background, 
       </label>)}
       {step('gridSize', 'Grid spacing')}
       {step('snapSize', 'Snap step')}
-      <label className="canvas-view-field"><span>{t("Board background")}</span>
+      <label className="canvas-view-field"><span>{t("Canvas background")}</span>
         <input type="color" aria-label={t("Canvas background")} value={background || '#faf9f6'} disabled={!setBackground}
           onChange={event => setBackground?.(event.target.value)} />
       </label>

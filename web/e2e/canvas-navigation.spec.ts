@@ -189,7 +189,7 @@ test('waits for an edit before leaving and keeps a way back from a denied canvas
     } finally {
       release()
     }
-    await expect(page.getByRole('heading', { name: 'This board is unavailable.' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'This canvas is unavailable.' })).toBeVisible()
     await page.getByRole('button', { name: 'Back to Canvas QA' }).click()
     await expect(page).toHaveURL(root)
     await expect(page.getByRole('button', { name: 'Open canvas' })).toBeVisible()

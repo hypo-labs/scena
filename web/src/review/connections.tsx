@@ -109,7 +109,7 @@ export function ConnectionsDialog({ connections, container, trigger }: {
           {!online && canRemember && <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
             <input type="checkbox" className="size-[18px] shrink-0 accent-action" checked={remember}
               onChange={event => setRemember(event.target.checked)} />
-            Remember for this version in this browser
+            Remember my choice for this revision
           </label>}
           <div className="mt-4 flex flex-wrap justify-end gap-2 text-sm">
             <Dialog.Close render={<Button size="form" />}>{online ? 'Cancel' : 'Keep off'}</Dialog.Close>

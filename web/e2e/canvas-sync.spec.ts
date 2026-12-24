@@ -41,7 +41,7 @@ test('moves collaborators without repeatedly fetching the board graph', async ({
     }
     const cursor = await request.post(api + '/presence', { data: { session: 'mira', x: 80, y: 20 } })
     expect(cursor.ok()).toBe(true)
-    await expect(page.getByRole('alert').getByRole('heading')).toHaveText('Sign in to open this board.')
+    await expect(page.getByRole('alert').getByRole('heading')).toHaveText('Sign in to open this canvas.')
     await expect(page.getByText('Remote edit')).toHaveCount(0)
     await expect(person).toHaveCount(0)
   })

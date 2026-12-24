@@ -14,4 +14,4 @@ For HTML embedded in a canvas, Scena posts the comment to the review first. The 
 
 A canvas records the attempt ID for a discussion or an embedded HTML thread in the same transaction as the request. The marker survives receipt pruning. A retry after pruning reports an expired receipt and leaves the queue unchanged. A deliberate new request uses a new attempt ID.
 
-Only an authorized, explicit submission enters the queue. The preview and browser shell cannot start an agent process. Recheck access to the saved context when a consumer retrieves it.
+Only an explicit, authorized agent request enters the agent queue. Form submissions have a separate queue. The preview and browser shell cannot start an agent process. Recheck access to the saved context when a consumer retrieves it.

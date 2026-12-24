@@ -2,6 +2,8 @@
 
 Scena is a local-first tool for making and reviewing portable artifacts with coding agents. Start with the [contributor index](docs/readme.md), [architecture](docs/architecture/readme.md), and [decision records](docs/architecture/adr/readme.md).
 
+Before exploring a domain, read [GLOSSARY-MAP.md](GLOSSARY-MAP.md), the relevant context glossaries and the linked ADRs. Use their terms in code, tests, UI copy and documentation. When a term or boundary changes, use [domain-modeling](.agents/skills/domain-modeling/SKILL.md) and update the owning glossary. Keep Scena ADRs in `docs/architecture/adr/`. Flag conflicts with an accepted ADR.
+
 Keep documentation in US English. Use kebab-case filenames under `docs/`. Update the owning contract when a decision changes. Track pending work in [GitHub Issues](https://github.com/hypo-labs/scena/issues). Keep completed plans and research in Git history. Keep user instructions in the [public documentation](https://scena.hypolabs.co/docs/).
 
 | Task | Read |

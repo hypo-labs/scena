@@ -91,7 +91,7 @@ function connectionButton(page: Page, online = false) {
 async function allowConnections(page: Page, remember = false) {
   await connectionButton(page).click()
   const consent = connectionDialog(page)
-  const checkbox = consent.getByRole('checkbox', { name: 'Remember for this version in this browser' })
+  const checkbox = consent.getByRole('checkbox', { name: 'Remember my choice for this revision' })
   await expect(checkbox).not.toBeChecked()
   if (remember) await checkbox.check()
   await consent.getByRole('button', { name: 'Allow' }).click()
@@ -1596,7 +1596,7 @@ test('keeps the desktop artifact full size and live through theme changes and In
 
     const viewport = { x: 0, y: 0, width: 1440, height: 900 }
     await expect(page.getByRole('banner')).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'All artifacts' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Home' })).toHaveCount(0)
     expect(await frame.boundingBox()).toEqual(viewport)
     await expect(page.getByText('Artifact preview', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Browse' })).toHaveCount(0)
@@ -2864,7 +2864,7 @@ test.describe('review tour on touch displays', () => {
     const tools = toolbar.getByRole('button')
     await expect(tools).toHaveCount(6)
     const controls = await tools.all()
-    if (hosted) controls.push(toolbar.getByRole('link', { name: 'All artifacts' }))
+    if (hosted) controls.push(toolbar.getByRole('link', { name: 'Home' }))
     for (const tool of controls) {
       await expect(tool).toBeInViewport({ ratio: 1 })
       const box = (await tool.boundingBox())!
@@ -3210,7 +3210,7 @@ test('a Tailnet commenter tracks requests from the browser that sent them', asyn
     await tools.getByRole('button', { name: 'Comment on selection' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check the heading')
     await page.getByRole('checkbox', { name: 'Send to agent' }).check()
-    await expect(page.getByText('Goes to the board owner’s agents.')).toBeVisible()
+    await expect(page.getByText('Goes to the canvas owner’s agents.')).toBeVisible()
     await page.getByRole('button', { name: 'Post and send' }).click()
     await expect(page.locator('.agent-notice').filter({ hasText: 'Waiting for agent' })).toBeVisible()
     const { requests } = JSON.parse(review.cli('board', 'requests', 'list', id))

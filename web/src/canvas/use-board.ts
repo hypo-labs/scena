@@ -210,7 +210,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
       base.current = undefined
       publishParticipants([])
       publish()
-      setAccess(status === 401 ? 'Sign in to open this board.' : shared ? 'Board access unavailable. Ask the owner for a fresh full share link.' : 'This board is unavailable.')
+      setAccess(status === 401 ? 'Sign in to open this canvas.' : shared ? 'Canvas access unavailable. Ask the owner for a fresh full share link.' : 'This canvas is unavailable.')
       if (status === 401) sessionEnded()
     }
 
@@ -221,9 +221,9 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
         deny(response.status)
         return
       }
-      if (!response.ok) throw Error('Board unavailable')
+      if (!response.ok) throw Error('Canvas unavailable')
       const next: unknown = await response.json()
-      if (!validBoard(next) || next.id !== id) throw Error('Board unavailable')
+      if (!validBoard(next) || next.id !== id) throw Error('Canvas unavailable')
       if (signal.aborted) return
       const initial = !base.current
       if (!capture && next.role === 'viewer') {
@@ -295,7 +295,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
             drafts.finish(patch.changes, conflicted)
             if (conflicted) {
               retainDrawingConflict(patch)
-              setNotice(patch.background ? 'Someone changed the board background. Your overlapping edit was skipped.' : 'Someone changed the same objects. Your overlapping edit was skipped.')
+              setNotice(patch.background ? 'Someone changed the canvas background. Your overlapping edit was skipped.' : 'Someone changed the same objects. Your overlapping edit was skipped.')
             }
             persistDrawingQueue()
             publish()
@@ -324,13 +324,13 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
             persistDrawingQueue()
             const addedCanvas = applicable.some(change => change.after?.kind === 'canvas' && !change.before)
             setNotice(addedCanvas && response.status === 400 ? 'Could not add this canvas. Check for a circular link.' :
-              response.status === 422 ? 'Manage access to the artifact before adding it to this canvas.' : response.status === 403 ? 'Your board access changed.' : 'Scena could not save this edit.')
+              response.status === 422 ? 'Manage access to the artifact before adding it to this canvas.' : response.status === 403 ? 'Your canvas access changed.' : 'Scena could not save this edit.')
             await snapshot()
             continue
           }
-          if (!response.ok) throw Error('Board write failed')
+          if (!response.ok) throw Error('Canvas write failed')
           const next: unknown = await response.json()
-          if (!validBoard(next) || next.id !== id) throw Error('Board unavailable')
+          if (!validBoard(next) || next.id !== id) throw Error('Canvas unavailable')
           drafts.finish(patch.changes)
           queue.current.shift()
           base.current = reuseObjects(base.current, next)
