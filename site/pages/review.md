@@ -41,7 +41,7 @@ on your computer or enable desktop notifications.
 
 ## Open the review controls
 
-The artifact fills the viewport. Select the small chevron at the bottom to show **Select element**, **Threads**, and **Preview options**. Select it again to hide the controls and pins. Links to discussions open the Inbox directly.
+The artifact fills the viewport. Select the small chevron at the bottom to show **Select element**, **Threads**, and **Preview options**. If you can manage access, **Share** appears beside **Threads**. Select the chevron again to hide the controls and pins. Links to discussions open the Inbox directly.
 
 Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers your name in this browser for the current origin. Authenticated reviews use your account.
 
