@@ -47,6 +47,13 @@ export async function verifyApp(client, review_id, canvas_id) {
     await home.getByRole('button', { name: 'Paper', exact: true }).click()
     await expect(home.getByRole('textbox', { name: 'Prompt' })).toHaveValue(/taste-paper/)
     await proof('create')
+    const inline = await client.callTool({ name: 'get_guide', arguments: { topic: 'starter-inline' } })
+    const draft = await display('inspect_html', { html: inline.structuredContent.content })
+    await expect(draft.getByText('Unpublished')).toBeVisible()
+    const scene = draft.frameLocator('iframe')
+    await scene.getByText('Private cabin').click()
+    await expect(scene.getByText('€210')).toBeVisible()
+    await proof('draft')
     const view = await display('show_review', { review_id })
     const heading = view.frameLocator('iframe').getByRole('heading')
     await expect(heading).toHaveText('Release plan')
@@ -67,8 +74,15 @@ export async function verifyApp(client, review_id, canvas_id) {
     await expect(board.getByRole('button', { name: 'Added through the MCP App' })).toBeVisible()
     const state = await client.callTool({ name: 'read_canvas', arguments: { canvas_id } })
     expect(state.structuredContent.objects.some(item => item.text === 'Added through the MCP App')).toBe(true)
+    const note = state.structuredContent.objects.find(item => item.text === 'Added through the MCP App')
+    await board.getByRole('button', { name: note.text }).press('Shift+ArrowRight')
+    await expect.poll(async () => {
+      const latest = await client.callTool({ name: 'read_canvas', arguments: { canvas_id } })
+      return latest.structuredContent.objects.find(item => item.id === note.id)?.x
+    }).toBe(note.x + 10)
+    await expect(board.getByRole('button', { name: note.text })).toBeVisible()
     await proof('canvas')
-    console.log('Authenticated MCP Apps bridge, taste preview, persisted comment and canvas note passed')
+    console.log('Authenticated MCP Apps bridge, interactive draft, taste preview, persisted comment and canvas movement passed')
   } catch (error) {
     console.error(await browser.contexts()[0]?.pages()[0]?.frames()[1]?.locator("body").innerText())
     throw error

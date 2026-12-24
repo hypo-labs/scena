@@ -120,7 +120,7 @@ jobs:
         run: |
           web/node_modules/.bin/playwright install --with-deps chromium --only-shell
           npm --prefix web run typecheck
-          npm --prefix web run test:e2e -- mcp-app.spec.ts
+          npm --prefix web run test:e2e -- 'mcp-.*spec.ts' --workers=2
           SCENA_MCP_BROWSER=1 scripts/qa-mcp target/x86_64-unknown-linux-gnu/release/scena
       - if: needs.prepare.outputs.publish == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
