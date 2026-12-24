@@ -37,6 +37,7 @@ jobs:
     outputs:
       build: ${{ steps.changes.outputs.build }}
       hosting: ${{ steps.changes.outputs.hosting }}
+      product: ${{ steps.changes.outputs.product }}
       version: ${{ steps.metadata.outputs.version }}
       tag: ${{ steps.metadata.outputs.tag }}
       rust-version: ${{ steps.metadata.outputs.rust-version }}
@@ -62,6 +63,49 @@ jobs:
         env:
           BEFORE_SHA: ${{ github.event.before }}
         run: ./packaging/release-metadata.sh
+
+  product:
+    name: Test the review app and CLI
+    needs: prepare
+    if: needs.prepare.outputs.product == 'true' || needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Set up Rust
+        env:
+          RUST_VERSION: ${{ needs.prepare.outputs.rust-version }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup override set "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: product
+          cache-bin: false
+      - name: Check and build the web app
+        run: |
+          npm --prefix web ci
+          npm --prefix web run typecheck
+          npm --prefix web run build
+      - name: Install browser and desktop alert dependencies
+        run: |
+          npm --prefix web exec -- playwright install --with-deps chromium
+          sudo apt-get install -y dbus-daemon python3-dbus python3-gi
+      - name: Test the service, CLI and preview bridge
+        run: cargo test --locked --target-dir target -- --test-threads=3
+      - name: Exercise the compiled app in Chromium
+        run: npm --prefix web run test:e2e -- --workers=2
 
   build:
     name: Build and test (${{ matrix.platform }})
@@ -188,13 +232,15 @@ jobs:
   release-check:
     name: Release checks
     if: always() && github.event_name == 'pull_request'
-    needs: [prepare, build, container, hosting]
+    needs: [prepare, build, container, hosting, product]
     runs-on: ubuntu-22.04
     steps:
       - name: Require every selected job to succeed
         env:
           PREPARE: ${{ needs.prepare.result }}
           BUILD: ${{ needs.build.result }}
+          PRODUCT: ${{ needs.product.result }}
+          EXPECT_PRODUCT: ${{ needs.prepare.outputs.product }}
           CONTAINER: ${{ needs.container.result }}
           HOSTING: ${{ needs.hosting.result }}
           EXPECT_BUILD: ${{ needs.prepare.outputs.build }}
@@ -207,6 +253,7 @@ jobs:
               *) echo "Unexpected job result for $3 ($1:$2)" >&2; exit 1 ;;
             esac
           }
+          check_job "$EXPECT_PRODUCT" "$PRODUCT" product
           check_job "$EXPECT_BUILD" "$BUILD" build
           check_job "$EXPECT_BUILD" "$CONTAINER" container
           check_job "$EXPECT_HOSTING" "$HOSTING" hosting
@@ -214,7 +261,7 @@ jobs:
   image:
     name: Build and attest image (${{ matrix.arch }})
     if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
-    needs: [prepare, build, hosting]
+    needs: [prepare, build, hosting, product]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:

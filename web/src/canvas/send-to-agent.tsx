@@ -12,7 +12,7 @@ import { rectFrom, worldPoint } from './geometry'
 import { personName } from './marks'
 import type { Board, Bounds, Camera, CanvasObject, Point, Presence } from './model'
 import type { ArtifactStatus } from './artifact-card'
-import { boardReviewHeaders, local, shared } from './share'
+import { boardReviewHeaders, handoffPrefix, local, shared } from './share'
 import './send-to-agent.css'
 
 const progress = {
@@ -53,6 +53,29 @@ export type AgentDraft = {
   observed?: ObservedContext
   attempt?: Payload
   feedback?: Feedback
+}
+
+// A review comment already exists when the board receives its request. Keep
+// only the routing fields for an explicit retry after a lost response.
+const unconfirmed: Feedback = { kind: 'retry', text: 'Delivery is unconfirmed. Retry this request to check.' }
+const handoffKey = (board: string, user: string | undefined, source: ReviewSource, selection: string[]) =>
+  handoffPrefix(board, user) + JSON.stringify([source.review, source.thread, selection])
+
+export function restoreHandoff(board: string, user: string | undefined, source: ReviewSource, draft: AgentDraft): AgentDraft {
+  const { selection } = draft.context
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(handoffKey(board, user, source, selection)) ?? 'null')
+    if (!isRecord(saved)) return draft
+    const { attempt, observed_context, version, agent_session } = saved
+    const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+    if (typeof attempt !== 'string' || !uuid.test(attempt) ||
+        typeof observed_context !== 'string' || !/^[0-9a-f]{64}$/.test(observed_context) ||
+        typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 ||
+        (agent_session !== undefined && (typeof agent_session !== 'string' || !uuid.test(agent_session)))) return draft
+    return { ...draft, target: agent_session ?? '', feedback: unconfirmed,
+      attempt: { attempt, observed_context, version, agent_session, selection,
+        review_thread: { review: source.review, thread: source.thread } } }
+  } catch { return draft }
 }
 
 export function observeRequest(board: Board, selection: string[], previews: Record<string, ArtifactStatus>,
@@ -468,7 +491,14 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
     post?.onEdit(message, payload.attempt)
     onWorking(true)
     setWorking(true)
-    const unconfirmed: Feedback = { kind: 'retry', text: 'Delivery is unconfirmed. Retry this request to check.' }
+    const key = reviewSource && handoffKey(board.id, session?.user.id, reviewSource, payload.selection)
+    if (key) {
+      const { attempt, observed_context, version, agent_session } = payload
+      try { sessionStorage.setItem(key, JSON.stringify({ attempt, observed_context, version, agent_session })) } catch {}
+    }
+    function clearAttempt() {
+      if (key) try { sessionStorage.removeItem(key) } catch {}
+    }
     update({ ...draft, attempt: payload, feedback: unconfirmed })
     try {
       const response = await fetch(requestApi(board.id), {
@@ -481,10 +511,13 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
         if (!receipt) throw Error()
         if (payload.discussion && !receipt.canvasThread) throw Error()
         collapseReply()
+        clearAttempt()
         onSent(receipt.status, receipt.canvasThread)
         return
       }
-      if (response.status === 410 && payload.discussion && await response.text() === 'Discussion posted; receipt expired') {
+      if (response.status === 410 && (payload.discussion || payload.review_thread) &&
+          await response.text() === 'Discussion posted; receipt expired') {
+        clearAttempt()
         collapseReply()
         onSent('expired')
         return
@@ -500,6 +533,12 @@ export function AgentRequest({ board, session, author, post, draft, update, obje
       else if (response.status === 413 || response.status === 400) problem = { kind: 'error', text: 'Choose fewer objects or a smaller area.' }
       else if ([401, 403, 404].includes(response.status)) problem = { kind: 'error', text: 'You or the agent can no longer access this context.' }
       else throw Error()
+      // Access checks can fail before the server looks up the original receipt.
+      if (retry && reviewSource && [401, 403, 404].includes(response.status)) {
+        update({ ...draft, feedback: { kind: 'retry', text: 'Restore access before retrying this request.' } })
+        return
+      }
+      clearAttempt()
       update({ ...draft, attempt: undefined, feedback: problem,
         rejectedSessions: problem.kind === 'ended' && payload.agent_session
           ? [...(draft.rejectedSessions ?? []), payload.agent_session] : draft.rejectedSessions })

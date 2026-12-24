@@ -206,6 +206,16 @@ export async function transferRequest(payload: object): Promise<unknown> {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
     headers, body: JSON.stringify(payload),
   })
+  if (response.status === 409) {
+    const conflict: unknown = await response.json().catch(() => null)
+    if (isRecord(conflict) && conflict.error === 'pending_agent_request' && typeof conflict.thread === 'string') {
+      const ids = conflict.thread.split('/')
+      const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+      if (ids.length === 2 && ids.every(id => uuid.test(id)) && location.pathname === '/reviews/' + ids[0]) {
+        throw Error(`A local agent request is pending. After handling it, run scena threads ack ${conflict.thread} --local and retry the transfer.`)
+      }
+    }
+  }
   if (!response.ok) throw Error('Check the destination and source, then retry. Sign in with the Scena CLI if required.')
   return response.json()
 }

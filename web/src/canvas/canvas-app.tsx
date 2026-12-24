@@ -39,6 +39,7 @@ import { commandForKey, families, isTool, permitted } from './tools'
 import type { Command, CommandControls, Tool, ToolFamily } from './tools'
 import { LayerProvider, useLayers } from './layers'
 import { useBoard } from './use-board'
+import { useDisplayName } from '../review/review-identity'
 import { BoardReviewSync } from '../review/board-review-sync'
 import { phoneReviewLayout } from '../review/review-app'
 import type { Snapshot } from '../review/use-review'
@@ -55,7 +56,7 @@ import { useCanvasTransfer } from './canvas-transfer'
 import { PublishedSlidesAccess } from './slide-publication'
 import { WebEmbed, safeWebAddress } from './web-embed'
 import { portableLink } from './portable-link'
-import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, useAgentReceipts } from './send-to-agent'
+import { AgentRequest, RegionPicker, RequestNotice, ThreadRequestStatus, observeRequest, receiptsForThread, requestReadiness, restoreHandoff, useAgentReceipts } from './send-to-agent'
 import type { AgentDraft, RequestStatus } from './send-to-agent'
 import { SelectionInspector, SelectionTools, ShapeLabelReader } from './selection-tools'
 import { fitWorkspace } from './canvas-fit'
@@ -178,8 +179,12 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const focusOpener = useRef<() => boolean>(null)
   const inboxButton = useRef<HTMLButtonElement>(null)
   const [picker, setPicker] = useState(false)
-  const inboxFilters = useInboxFilters()
-  const [threads, setThreads] = useState(false)
+  const [linkedFilter] = useState(() => {
+    const filter = !capture && new URLSearchParams(location.search).get('threads')
+    return filter === 'open' || filter === 'resolved' ? filter : undefined
+  })
+  const inboxFilters = useInboxFilters(linkedFilter)
+  const [threads, setThreads] = useState(!!linkedFilter)
   const [threadId, setThreadId] = useState<string>()
   const [threadTarget, setThreadTarget] = useState<CommentTarget>()
   const [follow, setFollow] = useState<string>()
@@ -203,7 +208,15 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
   const followed = collaborators.find(person => person.session === follow)
   const followingView = followed && viewFor(followed, sourceMap, size.w, size.h)
   const view = followingView ?? camera
-  const name = session?.user.name || session?.user.email || 'Reviewer ' + sync.presenceId.slice(0, 4)
+  const displayName = useDisplayName(local && !session)
+  const presenceName = session?.user.name || session?.user.email || 'Reviewer ' + sync.presenceId.slice(0, 4)
+  const name = useMemo(() => {
+    if (!local || session) return presenceName
+    if (!displayName) return 'Reviewer'
+    // Canvas messages allow 160 UTF-8 bytes. Never split a multibyte character.
+    const { read } = new TextEncoder().encodeInto(displayName, new Uint8Array(160))
+    return displayName.slice(0, read)
+  }, [displayName, presenceName, session])
   useEffect(() => {
     if (capture) return
     function revalidate() {
@@ -228,7 +241,7 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
 
   function announce() {
     if (capture) return
-    sync.announce({ name, x: pointer.current?.x, y: pointer.current?.y,
+    sync.announce({ name: presenceName, x: pointer.current?.x, y: pointer.current?.y,
       selection: selected, camera: view, laser: laserState.current, presentation: playbackState.current, controller: commandState.current, presentation_request: joinState.current, hand_raised: handState.current, reaction: reactionState.current, activity: openPreview && sourceMap.has(openPreview) ? 'Previewing an artifact' : undefined })
   }
 
@@ -283,8 +296,10 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
     const saved = requestDrafts.current.get(key)
     setPicker(false)
     setAgentStatus(undefined)
-    updateRequest(key, saved ?? newRequestDraft(selection))
-    setRequest({ key, source, opener, automatic: automatic && !saved })
+    const draft = saved ?? newRequestDraft(selection)
+    const next = !saved && source.type === 'review-thread' ? restoreHandoff(id, session?.user.id, source, draft) : draft
+    updateRequest(key, next)
+    setRequest({ key, source, opener, automatic: automatic && !saved && !next.attempt })
   }
 
   function newRequestDraft(selection: string[], region?: Bounds, message = ''): AgentDraft {

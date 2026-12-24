@@ -363,6 +363,38 @@
     return null
   }
   const inkMetrics = document.createElement('canvas').getContext('2d')
+  // A detached canvas loses OpenType settings that cannot be serialized in
+  // the font shorthand. Keep this probe out of artifact queries and observers.
+  const fontProbe = document.createElement('scena-font-probe')
+  const variantMetrics = document.createElement('canvas').getContext('2d')
+  if (variantMetrics) fontProbe.attachShadow({ mode: 'closed' }).append(variantMetrics.canvas)
+  function variantInk(css, text, fragments, samples) {
+    if (!variantMetrics || css.writingMode !== 'horizontal-tb' || css.direction !== 'ltr' ||
+        css.textTransform !== 'none' || css.fontStretch !== '100%' || css.fontSizeAdjust !== 'none' ||
+        css.webkitTextSecurity !== 'none' || !/^[ -~]+$/.test(text)) return null
+    const font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`
+    if (!CSS.supports('font', font)) return null
+    const style = variantMetrics.canvas.style
+    style.font = font
+    // Copy the longhands expanded by the browser, including numeric variants,
+    // feature settings and variable axes. Equal advances can hide different ink.
+    for (const name of Array.from(style)) style.setProperty(name, css.getPropertyValue(name))
+    return withMeasurementProbe(() => {
+      if (!variantMetrics.canvas.getClientRects().length) return null
+      variantMetrics.font = font
+      variantMetrics.direction = 'ltr'
+      const height = fragments[0].height
+      if (Array.from(fragments).some(rect => rect.height !== height)) return null
+      const measured = new Map()
+      for (const sample of samples) {
+        const ink = variantMetrics.measureText(sample)
+        if (height !== ink.fontBoundingBoxAscent + ink.fontBoundingBoxDescent ||
+            (fragments.length === 1 && Math.abs(ink.width - fragments[0].width) > 1/32)) return null
+        measured.set(sample, ink)
+      }
+      return measured
+    })
+  }
   function literalInk(css, rect, explicitSelection = false) {
     // For a short literal run, matching advance and font metrics locate the
     // baseline and ink inside its generated inline fragment.
@@ -413,7 +445,7 @@
   function edgeLetterVisible(parent, letter, width) {
     if (!letter || !/^[a-z0-9]$/i.test(letter)) return false
     const css = getComputedStyle(parent)
-    if (css.direction !== 'ltr' || css.textTransform !== 'none') return false
+    if (!css.font || css.direction !== 'ltr' || css.textTransform !== 'none') return false
     inkMetrics.font = css.font
     const ink = inkMetrics.measureText(letter)
     return ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight > 2 && width >= ink.width
@@ -458,7 +490,7 @@
     // Bound the additional shaping work and reuse measurements across nodes.
     // Repeated prose can have many layout fragments but few distinct words.
     const expandedMetrics = new Map()
-    let visited = 0, children = 0, expandedTextBudget = 1048576, expandedInkBudget = 65536
+    let visited = 0, children = 0, expandedTextBudget = 1048576, expandedInkBudget = 65536, variantProbes = 0
     for (let el = walker.root; el; el = walker.nextNode()) {
       if (el === measurementSheet.ownerNode) continue
       if (++visited > 4096) return null
@@ -628,19 +660,21 @@
           addFragment(child, clip, clip)
           continue
         }
-        // Even upright glyphs can have negative side bearings. Include the ink
-        // beyond both advances in possible covers. Limit shaping work per node.
-        inkMetrics.font = hostStyle.font
-        inkMetrics.textAlign = 'left'
-        inkMetrics.direction = hostStyle.direction
+        // An empty assignment would silently reuse the previous canvas font.
+        const variant = !hostStyle.font
+        if (!variant) {
+          inkMetrics.font = hostStyle.font
+          inkMetrics.textAlign = 'left'
+          inkMetrics.direction = hostStyle.direction
+        }
         // Keep automatic evidence within its existing subset. In an explicit
         // selection, measure the wider set of possible ink for these runs.
-        const expanded = slanted || /\p{Mark}/u.test(child.data) ||
+        const expanded = variant || slanted || /\p{Mark}/u.test(child.data) ||
           (child.length > 256 && fragments.length > 1 && !/^(.)\1*$/su.test(child.data))
         let text = child.data, measured
         if (expanded) {
           if (!details.explicitSelection || (expandedTextBudget -= child.length) < 0) return null
-          if (!hostStyle.font || hostStyle.writingMode !== 'horizontal-tb') {
+          if (hostStyle.writingMode !== 'horizontal-tb') {
             // Unknown ink can occupy the whole verified clipping region.
             addFragment(null, clip, clip)
             if (boxes.length > 4096) return null
@@ -656,18 +690,32 @@
             }
             text = el.innerText
           }
-          const key = inkMetrics.font + '\n' + inkMetrics.direction
-          if (!expandedMetrics.has(key)) expandedMetrics.set(key, new Map())
-          measured = expandedMetrics.get(key)
+          if (!variant) {
+            const key = inkMetrics.font + '\n' + inkMetrics.direction
+            if (!expandedMetrics.has(key)) expandedMetrics.set(key, new Map())
+            measured = expandedMetrics.get(key)
+          }
         }
         const edges = expanded || child.length <= 256 ? [text] :
           [child.substringData(0, 128), child.substringData(child.length - 128, 128)]
-        const samples = new Set(edges.flatMap(edge => edge.match(/\S+/gu) || []))
+        const samples = variant && fragments.length === 1 ? new Set([text]) :
+          new Set(edges.flatMap(edge => edge.match(/\S+/gu) || []))
         if (expanded && fragments.length > 1) {
           // Wrapped lines can split words. Include grapheme clusters as well
           // as whole words so an interior line edge cannot escape the cover.
           for (const { segment } of new Intl.Segmenter().segment(text)) {
             if (segment.trim()) samples.add(segment)
+          }
+        }
+        if (variant) {
+          // Wrapped runs use the same word and grapheme bounds as italics.
+          // Measure all samples while the styled canvas is connected.
+          for (const sample of samples) if ((expandedInkBudget -= sample.length) < 0) return null
+          measured = !customUnderline && ++variantProbes <= 128 && variantInk(hostStyle, text, fragments, samples)
+          if (!measured) {
+            addFragment(null, clip, clip)
+            if (boxes.length > 4096) return null
+            continue
           }
         }
         let leftInk = 0, rightInk = 0, topInk = -Infinity, bottomInk = -Infinity
@@ -690,6 +738,12 @@
           bottomInk = Math.max(bottomInk, ink.actualBoundingBoxDescent - ink.fontBoundingBoxDescent)
           leftInk = Math.max(leftInk, ink.actualBoundingBoxLeft)
           rightInk = Math.max(rightInk, ink.actualBoundingBoxRight - ink.width)
+        }
+        if (variant) {
+          leftInk++
+          rightInk++
+          topInk++
+          bottomInk++
         }
         const fringe = Math.max(leftInk, rightInk) < 1
         const inline = (fringe || expanded) && inlineContainer(el)
@@ -910,13 +964,23 @@
     const rect = sides.get(side)
     return rect && projectedRect(rect, host, details.projection)
   }
-  function measurePseudoRect(host, side) {
-    if (!CSS.supports('left', 'anchor(left)')) return null
+  function withMeasurementProbe(measure) {
     // Only lift the probe out of a normally hidden, metadata-only head.
     // A direct text node could otherwise change the authored layout.
     const head = document.head
     if (!head || head.childNodes.length > 2048 || getComputedStyle(head).display !== 'none' ||
         Array.from(head.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) return null
+    const sheet = measurementSheet
+    const probe = sheet.insertRule(`@media all {
+      head{display:contents!important}
+      head > :not([${measuring}]){display:none!important}
+      head::before, head::after{content:none!important}
+    }`, sheet.cssRules.length)
+    try { return measure() }
+    finally { sheet.deleteRule(probe) }
+  }
+  function measurePseudoRect(host, side) {
+    if (!CSS.supports('left', 'anchor(left)')) return null
     const path = []
     for (let el = host; el; el = el.parentElement) {
       if (path.length >= 128) return null
@@ -926,17 +990,10 @@
     const sheet = measurementSheet
     const rule = sheet.insertRule(`:root${path.join('>')}${side}{anchor-name:--${measuring}!important}`)
     try {
-      // Temporarily generate the probe's box. Suppress the other head
-      // children while the CSSOM read runs, then restore the authored layout.
-      const probe = sheet.insertRule(`@media all {
-        head{display:contents!important}
-        head > :not([${measuring}]){display:none!important}
-        head::before, head::after{content:none!important}
-      }`, sheet.cssRules.length)
-      try {
+      return withMeasurementProbe(() => {
         const rect = sheet.ownerNode.getBoundingClientRect()
         return rect.width && rect.height ? rect : null
-      } finally { sheet.deleteRule(probe) }
+      })
     } finally { sheet.deleteRule(rule) }
   }
   // Counter instances live in sibling scopes. Children inherit the instances
@@ -2147,6 +2204,7 @@
     top:anchor(top,0px)!important;width:anchor-size(width,0px)!important;height:anchor-size(height,0px)!important;
     visibility:hidden!important;pointer-events:none!important;overflow:hidden!important}
     [${measuring}]::backdrop{display:none!important}`
+  measurementStyle.append(fontProbe)
   document.head.append(measurementStyle)
   // The queued toggle can run after authored startup listeners register.
   // Keep events from this private measurement element inside the bridge.

@@ -28,6 +28,12 @@ pub(crate) struct Summary {
     pub(crate) version: i64,
     created_at: String,
     updated_at: String,
+    #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    open_threads: Option<i64>,
+    #[sqlx(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_threads: Option<i64>,
     #[sqlx(skip)]
     pub(crate) can_delete: bool,
     #[sqlx(skip)]
@@ -727,19 +733,40 @@ pub(crate) async fn authorize(
     })
 }
 
+// SQLite projects JSON booleans as integers and PostgreSQL as text.
+macro_rules! board_summary_query {
+    ($($organization_columns:literal, $board_filter:expr, $access_filter:literal)?) => {
+        concat!(
+            "SELECT b.id,b.title,b.version,b.created_at,b.updated_at,
+                    COALESCE(t.total_threads,0) AS total_threads, COALESCE(t.open_threads,0) AS open_threads",
+            $($organization_columns,)?
+            " FROM boards b LEFT JOIN (
+                  SELECT board_id, COUNT(*) AS total_threads,
+                         COUNT(CASE WHEN CAST(json_extract(object,'$.resolved') AS TEXT) IN ('1','true')
+                                    THEN NULL ELSE 1 END) AS open_threads
+                  FROM board_objects WHERE json_extract(object,'$.kind')='thread' ",
+            $($board_filter,)?
+            " GROUP BY board_id) t ON t.board_id=b.id ",
+            $($access_filter,)?
+            " ORDER BY b.updated_at DESC,b.id"
+        )
+    };
+}
+
 pub(crate) async fn list(
     conn: &mut AnyConnection,
     principal: Option<&Principal>,
 ) -> Result<Vec<Summary>> {
     if let Some(principal) = principal {
         access::human(conn, principal).await?;
-        let rows = sqlx::query(
-            "SELECT b.id,title,version,created_at,updated_at,o.id AS organization_id,o.name AS organization_name,
-                    CASE WHEN b.id IN (SELECT resource FROM access_audit WHERE event='board_create' AND actor=$1)
-                         THEN 1 ELSE 0 END AS created_by_me
-             FROM boards b LEFT JOIN hosted_organizations o ON o.id=b.org_id
-             WHERE EXISTS(SELECT 1 FROM board_account_grants g WHERE g.board_id=b.id AND g.user_id=$1) ORDER BY updated_at DESC, b.id",
-        )
+        let rows = sqlx::query(board_summary_query!(
+            ", o.id AS organization_id,o.name AS organization_name,
+               CASE WHEN b.id IN (SELECT resource FROM access_audit WHERE event='board_create' AND actor=$1)
+                    THEN 1 ELSE 0 END AS created_by_me",
+            include_str!("catalog-visible-objects.sql"),
+            "LEFT JOIN hosted_organizations o ON o.id=b.org_id
+             WHERE EXISTS(SELECT 1 FROM board_account_grants g WHERE g.board_id=b.id AND g.user_id=$1)"
+        ))
         .bind(&principal.user_id)
         .fetch_all(&mut *conn)
         .await?;
@@ -765,11 +792,9 @@ pub(crate) async fn list(
             })
             .collect()
     } else {
-        let mut summaries: Vec<Summary> = sqlx::query_as(
-            "SELECT id,title,version,created_at,updated_at FROM boards ORDER BY updated_at DESC,id",
-        )
-        .fetch_all(conn)
-        .await?;
+        let mut summaries: Vec<Summary> = sqlx::query_as(board_summary_query!())
+            .fetch_all(conn)
+            .await?;
         for summary in &mut summaries {
             summary.can_delete = true;
         }

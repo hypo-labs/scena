@@ -4283,7 +4283,9 @@ async fn catalog_ignores_hidden_legacy_placements_before_counting_canvases() {
     let legacy = boards::create(&mut tx, Some(&f.owner), create("Legacy", json!([
         {"id":"private","kind":"artifact","review":f.id,"x":0,"y":0,"w":80,"h":50},
         {"id":"first","kind":"artifact","review":review,"anchor":"private","x":0,"y":0,"w":80,"h":50},
-        {"id":"second","kind":"artifact","review":review,"anchor":"first","x":0,"y":0,"w":80,"h":50}
+        {"id":"second","kind":"artifact","review":review,"anchor":"first","x":0,"y":0,"w":80,"h":50},
+        {"id":"feedback","kind":"thread","anchor":"second","x":0,"y":0,"w":24,"h":24,
+         "messages":[{"name":"Author","text":"Private feedback"}]}
     ]))).await.unwrap();
     // A legacy canvas grant doesn't confer access to every placed review.
     sqlx::query("DELETE FROM board_review_shares WHERE board_id=$1 AND review=$2")
@@ -4305,6 +4307,12 @@ async fn catalog_ignores_hidden_legacy_placements_before_counting_canvases() {
         .await
         .unwrap();
     assert!(snapshot.objects.is_empty());
+    let member = json!(boards::list(&mut tx, Some(&f.member)).await.unwrap());
+    assert_eq!(member[0]["total_threads"], 0);
+    assert_eq!(member[0]["open_threads"], 0);
+    let owner = json!(boards::list(&mut tx, Some(&f.owner)).await.unwrap());
+    assert_eq!(owner[0]["total_threads"], 1);
+    assert_eq!(owner[0]["open_threads"], 1);
     let summaries = list(&mut tx, &f.member).await.unwrap();
     assert_eq!(summaries.len(), 1);
     assert_eq!(summaries[0].review, review);

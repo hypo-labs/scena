@@ -643,7 +643,7 @@ pub(crate) async fn send(
         return Err(SendError::Full);
     }
     let id = Uuid::new_v4().to_string();
-    if let Some(discussion) = &input.discussion {
+    let thread_id = if let Some(discussion) = &input.discussion {
         let message = Message {
             id: Some(input.attempt.to_string()),
             name: discussion.name.clone(),
@@ -656,12 +656,6 @@ pub(crate) async fn send(
             agent: false,
         };
         let thread = discussion_thread(&input, discussion, &captured, message)?;
-        let attempt_key = discussion_attempt_key(
-            sender,
-            shared,
-            authority.browser_author.as_deref(),
-            input.attempt,
-        );
         let thread_id = thread.id.clone();
         mutate(
             conn,
@@ -680,6 +674,22 @@ pub(crate) async fn send(
             authority.shared_role,
         )
         .await?;
+        Some(thread_id)
+    } else {
+        input
+            .review_thread
+            .as_ref()
+            .map(|source| source.thread.to_string())
+    };
+    // Both native comments and HTML handoffs can be retried after the receipt
+    // has left the bounded history. Keep the attempt marker with the board.
+    if let Some(thread_id) = thread_id {
+        let attempt_key = discussion_attempt_key(
+            sender,
+            shared,
+            authority.browser_author.as_deref(),
+            input.attempt,
+        );
         sqlx::query(
             "INSERT INTO board_request_discussions(board_id,id,attempt_key,thread_id) VALUES($1,$2,$3,$4)",
         )
@@ -1989,6 +1999,64 @@ mod tests {
     use crate::{portable, store::Store};
     use serde_json::json;
     use std::path::PathBuf;
+
+    #[tokio::test]
+    async fn html_handoff_attempt_survives_receipt_pruning() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&directory.path().join("profile"))
+            .await
+            .unwrap();
+        let doc = portable::validate_html(
+            b"<!doctype html><p data-scena-anchor='intro'>Welcome</p>".to_vec(),
+            PathBuf::from("test.html"),
+        )
+        .unwrap();
+        let (review, ..) = store.publish(doc, None, None).await.unwrap();
+        let thread = store
+            .comment(
+                &review,
+                &Uuid::new_v4().to_string(),
+                "intro".into(),
+                "Check this",
+            )
+            .await
+            .unwrap();
+        let mut tx = store.access_tx().await.unwrap();
+        let board = super::super::create(
+            &mut tx, None, serde_json::from_value(json!({
+                "title":"Handoff",
+                "objects":[{"id":"preview","kind":"artifact","x":0,"y":0,"w":100,"h":80,"review":review}]
+            })).unwrap(),
+        ).await.unwrap();
+        let input = json!({"attempt":Uuid::new_v4(), "version":board.version, "selection":["preview"],
+            "review_thread":{"review":review,"thread":thread.thread}});
+        let receipt = send(
+            &mut tx,
+            None,
+            SendAuthority::default(),
+            None,
+            &board.id,
+            serde_json::from_value(input.clone()).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(receipt.canvas_thread.is_none());
+        let retry_input = serde_json::from_value(input).unwrap();
+        assert!(matches!(
+            retry(&mut tx, None, false, &board.id, &retry_input, None).await,
+            Ok(Some(Retry::Live(_)))
+        ));
+        sqlx::query("DELETE FROM board_requests WHERE board_id=$1 AND id=$2")
+            .bind(&board.id)
+            .bind(&receipt.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert!(matches!(
+            retry(&mut tx, None, false, &board.id, &retry_input, None).await,
+            Ok(Some(Retry::Pruned))
+        ));
+    }
 
     #[tokio::test]
     async fn board_requests_revalidate_an_observed_area_inside_the_send_transaction() {

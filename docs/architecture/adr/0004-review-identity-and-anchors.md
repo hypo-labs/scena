@@ -28,6 +28,16 @@ and current attachments. Local access credentials, invitations, agent delivery
 state, and source paths stay local. Connection approvals must be granted again
 on the destination.
 
+Scena checks the review's [agent queue](0008-agent-comment-delivery.md) in the
+same transaction that freezes the local history. If a request is pending,
+Scena returns its thread reference and leaves the review writable. The author
+can retry once the local consumer acknowledges every request. The destination
+receives the comments without queuing them again.
+
+Older transfers can leave pending requests in a frozen review. The local
+owner can still read and acknowledge those requests. An acknowledgment changes
+only the local delivery receipt, even while a transfer is in progress.
+
 Before sending any data, the local profile records the transfer ID, destination,
 and selected organization in a transaction, along with the exact manifest chunks. Local conversation and revision
 writes pause at that point, including writes from peer links and agents. Saves

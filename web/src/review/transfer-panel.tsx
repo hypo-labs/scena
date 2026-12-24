@@ -209,7 +209,7 @@ export function TransferPanel({ onClose, onChanged, phone }: { onClose: () => vo
       {hosted && <p className="mb-2 mt-0 text-sm text-muted">
         {!state.source_available ? 'Local source unavailable.' : state.dirty ? 'Local draft changes are ready to publish.' : 'Local source matches the last published revision.'}
       </p>}
-      {error && <p role="alert" className="my-2 text-sm">{error}</p>}
+      {error && <p role="alert" className="my-2 text-sm text-danger [overflow-wrap:anywhere]">{error}</p>}
       <div className="mt-2 flex flex-wrap gap-2">
         {hosted ? <>
           <a href={state.url} target="_blank" rel="noreferrer" className={buttonClass + ' inline-flex items-center justify-center px-3'}>Open hosted review</a>

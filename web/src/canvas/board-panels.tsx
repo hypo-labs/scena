@@ -104,8 +104,8 @@ function closeOnEscape(event: KeyboardEvent, close: () => void) {
 
 export type ReviewInboxThread = { artifact: string, title: string, thread: Thread }
 
-export function useInboxFilters() {
-  const [filter, setFilter] = useState<Filter>('open')
+export function useInboxFilters(initial: Filter = 'open') {
+  const [filter, setFilter] = useState<Filter>(initial)
   const [query, setQuery] = useState('')
   const [agentsOnly, setAgentsOnly] = useState(false)
   return { filter, setFilter, query, setQuery, agentsOnly, setAgentsOnly }

@@ -74,6 +74,16 @@ want to keep the review. Scena creates it with private access for your account.
 On a trusted-network instance, anyone who can reach the instance can access
 the review. Confirm that access before transferring.
 
+If a local agent request is pending, Scena shows its thread reference and
+keeps the review open for edits. Set `thread_ref` to that reference and read
+the request with `scena threads show "$thread_ref" --local`. After handling it,
+run `scena threads ack "$thread_ref" --local` and retry the transfer.
+[Resolving the thread](/docs/threads/) leaves the request in the queue.
+
+If you transferred a review with an older version of Scena, you can still
+acknowledge pending requests in the original local profile. The hosted review
+keeps the comments without sending them to an agent again.
+
 Scena pauses local replies and accepted revisions during the transfer. It
 copies the retained HTML revisions, comments, replies, and original targets.
 You can interrupt the upload and retry from the same panel, including after

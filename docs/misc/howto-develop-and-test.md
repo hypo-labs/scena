@@ -33,6 +33,10 @@ chosen automatically. Use `up private --port 8787` to pin the server port.
 `down` stops the run and keeps its data. `reset` stops it and deletes its
 directory.
 
+## Product checks
+
+The Release workflow runs the TypeScript, Rust, and Chromium suites on Linux for product changes. A PR that only changes browser or Rust tests runs those checks without rebuilding the release archives. The Rust runtime suite also runs the preview bridge checks.
+
 ## Browser smoke test
 
 Run all commands from the repository root. The test opens the built Scena binary's `file://`
@@ -41,6 +45,7 @@ and revealing its target.
 
 ```sh
 npm --prefix web ci
+npm --prefix web run typecheck
 npm --prefix web exec -- playwright install chromium
 npm --prefix web run build
 cargo build --locked --target-dir target
@@ -66,8 +71,10 @@ Build the browser interface first, then run the CLI and service tests:
 ```sh
 npm --prefix web ci
 npm --prefix web run build
-cargo test --locked
+cargo test --locked --target-dir target -- --test-threads=3
 ```
+
+Each runtime test copies the Scena binary into a temporary profile. Limit parallel tests or set `TMPDIR` to a directory with enough space if your temporary volume fills up.
 
 ## Form submission checks
 

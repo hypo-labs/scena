@@ -918,6 +918,42 @@ test('retries an opted-in comment after reload and hands it to a CLI watcher onc
   }
 })
 
+test('keeps a transfer local until the agent acknowledges the pending thread', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const review = openReview(fixture)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      await page.getByRole('button', { name: 'Select element', exact: true }).click()
+      await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
+      await page.getByRole('textbox', { name: 'Comment' }).fill('Check the rollback plan.')
+      await page.getByRole('checkbox', { name: 'Send to agent' }).check()
+      await page.getByRole('button', { name: 'Post and send', exact: true }).click()
+      await expect(page.getByText('Comment posted and queued for an agent.')).toBeVisible()
+      const snapshot = await page.evaluate(async () => (await fetch('/api' + location.pathname)).json())
+      const reference = snapshot.review + '/' + snapshot.threads[0].thread
+
+      await page.getByRole('button', { name: 'Preview options' }).click()
+      await page.getByRole('menuitem', { name: 'Transfer review' }).click()
+      const panel = page.getByRole('complementary', { name: 'Transfer review' })
+      await panel.getByLabel('Hosted instance').fill(origin)
+      await panel.getByRole('button', { name: 'Connect to instance' }).click()
+      await panel.getByRole('checkbox').check()
+      const transfer = panel.getByRole('button', { name: /^Transfer .*→$/ })
+      await transfer.click()
+      await expect(panel.getByRole('alert')).toContainText('scena threads ack ' + reference + ' --local')
+      expect(review.cli('threads', 'ack', reference, '--local')).toBe('')
+      await transfer.click()
+      const link = panel.getByRole('link', { name: 'Open hosted review' })
+      await expect(link).toBeVisible()
+      const hosted = new URL((await link.getAttribute('href'))!)
+      expect(hosted.origin).toBe(origin)
+      const copy = await (await request.get(origin + '/api' + hosted.pathname)).json()
+      expect(copy.threads).toMatchObject([{ body: 'Check the rollback plan.' }])
+    } finally { review.dispose() }
+  })
+})
+
 test('queues a standalone hosted comment for the remote CLI after explicit opt-in', async ({ page, request }) => {
   await withBoard(request, async origin => {
     const published = await request.post(origin + '/api/publish', { data: { title: 'Delivery', html: fixture } })
@@ -1863,6 +1899,17 @@ for (const embedded of [false, true]) {
     { name: 'inside a long paragraph with typical line spacing', html: wrapped.replace('width: 440px', 'width: 440px; line-height: 1.2'), selector: '#wrapped', quote: 'unique passage' },
     { name: 'beside clipped unmeasurable text', html: intro + '<p style="font-variant-numeric:tabular-nums;overflow:hidden"><em>two words</em></p>',
       selector: '#intro', quote: 'part of this sentence' },
+    { name: 'beside unclipped OpenType text', html: intro +
+      '<p style="font-variant-numeric:tabular-nums"><em>two words</em></p>' +
+      '<p style="font-feature-settings:&quot;tnum&quot;"><em>Friday 11</em></p>' +
+      '<p style="font-variation-settings:&quot;wght&quot; 600"><em>Friday 22</em></p>',
+      selector: '#intro', quote: 'part of this sentence' },
+    { name: 'inside upright OpenType text', html: '<p id="numbers" style="font-variant-numeric:tabular-nums">Friday 11 at 11:00</p>',
+      selector: '#numbers', quote: 'Friday 11' },
+    { name: 'beside wrapped OpenType numbers', html: intro +
+      '<p style="width:120px;font-variant-numeric:tabular-nums">11 22 33 44 55 66 77 88 99</p>' +
+      '<p style="width:240px;font-variant-numeric:tabular-nums">' + '111 222 333 444 '.repeat(24) + '</p>',
+      selector: '#intro', quote: 'part of this sentence' },
     { name: 'beside combining marks', html: intro + accents, selector: '#intro', quote: 'part of this sentence' },
     { name: 'inside combining marks', html: intro + accents, selector: '#accents', quote: 'decomposed e\u0301 accent' },
     { name: 'across italic inline runs', html: '<p id="mixed" style="font-size: 18px; line-height: 1.6">' +
@@ -1934,6 +1981,40 @@ for (const embedded of [false, true]) {
       await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
       await expect(field).toHaveCount(0)
       await select('#intro', 'part of this sentence')
+      await action.click()
+      await expect(field).toBeVisible()
+    } finally {
+      review.dispose()
+    }
+  })
+
+  for (const [layout, style] of [
+    ['italic', 'white-space:nowrap; font-style:italic'],
+    ['wrapped', 'white-space:normal'],
+  ]) test(`rejects a selection under overflowing ${layout} OpenType text with ${fontName}`, async ({ page }) => {
+    const review = openReview(`<!doctype html><meta charset="utf-8">${fontStyle}${intro}
+      <p id="cover" style="width:0; height:0; margin:0; pointer-events:none;
+        ${style}; font-variant-numeric:tabular-nums">Friday 11 at 11:00</p>`)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      const frame = page.frameLocator('iframe[title="Artifact preview"]')
+      await frame.locator('#intro').evaluate(async element => {
+        await document.fonts.ready
+        const node = element.firstChild!
+        const selection = window.getSelection()!
+        selection.setBaseAndExtent(node, 7, node, 28)
+        const rect = selection.getRangeAt(0).getBoundingClientRect()
+        Object.assign(document.getElementById('cover')!.style, {
+          position: 'fixed', left: rect.left + 'px', top: rect.top + 'px',
+        })
+      })
+      const action = page.getByRole('button', { name: 'Comment on selected text' })
+      const field = page.getByRole('textbox', { name: 'Comment', exact: true })
+      await action.click()
+      await expect(page.getByRole('status').filter({ hasText: 'Select visible text and try again.' })).toBeVisible()
+      await expect(field).toHaveCount(0)
+      await frame.locator('#cover').evaluate(element => { element.style.position = 'static' })
       await action.click()
       await expect(field).toBeVisible()
     } finally {
@@ -3477,6 +3558,34 @@ test('local canvas can draw without its launcher and comment on HTML with it', a
   } finally { review.dispose() }
 })
 
+test('reuses the local HTML display name for canvas comments after reload', async ({ page }) => {
+  const review = openReview(fixture)
+  try {
+    await page.goto(review.launcher)
+    await page.getByRole('textbox', { name: 'Display name (optional)' }).fill('Ana Silva')
+    await page.getByRole('button', { name: 'Save name' }).click()
+    const { id, browser_url } = JSON.parse(review.cli('board', 'create', 'Identity check'))
+    await page.goto(browser_url)
+    await page.getByRole('button', { name: 'Comment area', exact: true }).click()
+    await page.mouse.move(120, 180)
+    await page.mouse.down()
+    await page.mouse.move(300, 260)
+    await page.mouse.up()
+    await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Check this area')
+    const saved = page.waitForResponse(response => response.request().method() === 'POST' &&
+      response.url().endsWith('/api/boards/' + id))
+    await page.getByRole('button', { name: 'Post comment' }).click()
+    expect((await saved).ok()).toBe(true)
+    await page.reload()
+    await page.getByRole('button', { name: 'Thread 1', exact: true }).click()
+    const conversation = page.getByRole('article', { name: 'Conversation' })
+    await expect(conversation.getByText('Ana Silva', { exact: true })).toHaveCount(1)
+    await page.getByRole('textbox', { name: 'Reply' }).fill('Still checking')
+    await page.getByRole('button', { name: 'Post reply' }).click()
+    await expect(conversation.getByText('Ana Silva', { exact: true })).toHaveCount(2)
+  } finally { review.dispose() }
+})
+
 test('keeps a transferred local artifact readable and skips its comment step in the canvas tour', async ({ page }) => {
   const review = openReview(fixture)
   try {
@@ -3495,7 +3604,7 @@ test('keeps a transferred local artifact readable and skips its comment step in 
     const guide = page.getByRole('region', { name: 'Canvas tour' })
     await expect(card.getByRole('button', { name: 'Interact with preview' })).toBeEnabled()
     await expect(card.getByRole('button', { name: 'Comment on artifact' })).toBeDisabled()
-    await expect(card.getByRole('link', { name: 'Open artifact review (read-only)' })).toBeVisible()
+    await expect(card.getByRole('link', { name: 'Open artifact review', exact: true })).toBeVisible()
 
     await button('Start tour').click()
     await button('Comment area').click()
