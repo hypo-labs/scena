@@ -69,6 +69,7 @@ type EmbeddedReview = {
   scale: number
   title: string
   onPhase: (phase: 'loading' | 'ready' | 'unavailable') => void
+  onHandoffPosted?: (thread: string) => void
   onSendReview?: (thread: string, opener?: HTMLButtonElement, automatic?: boolean) => void
   agentRequest?: { thread: string, editor: ReactNode }
   reviewRequestStatus?: (thread: string) => ReactNode
@@ -203,6 +204,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const composer = useCommentComposer({
     name, write, onWrite: embedded?.onWrite, persist, scope,
     canSendToAgent: canWrite && (embedded ? !!embedded.onSendReview : !guest),
+    onHandoffPosted: embedded?.onHandoffPosted,
     onHandoff: embedded?.onSendReview && (thread => {
       embedded.onOpenPanel()
       setExpanded(true)
