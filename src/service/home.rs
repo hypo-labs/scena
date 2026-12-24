@@ -25,6 +25,7 @@ pub(super) fn can_manage(app: &Service, headers: &HeaderMap, scope: Option<&str>
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Import {
+    attempt: Option<Uuid>,
     html: String,
     title: Option<String>,
 }
@@ -45,13 +46,17 @@ pub(super) async fn import(
     // supplied by the browser. No external connections are approved here.
     match app
         .store
-        .publish_with_connect(doc, None, input.title.as_deref(), &[])
+        .publish_with_connect(
+            doc,
+            None,
+            input.title.as_deref(),
+            vec![],
+            input.attempt,
+            None,
+        )
         .await
     {
-        Ok((review_id, revision, version, title, _)) => Json(serde_json::json!({
-            "review_id": review_id, "revision": revision, "version": version, "title": title
-        }))
-        .into_response(),
+        Ok(result) => Json(result).into_response(),
         Err(error) => error.into_response(),
     }
 }

@@ -24,7 +24,8 @@ fn home_import_is_independent_of_source_and_survives_owner_restart() {
     let headers = format!(
         "Content-Type: application/json\r\nOrigin: http://{host}\r\nAuthorization: Bearer {key}\r\n"
     );
-    let import = json!({"html":content,"title":"Imported"}).to_string();
+    let import =
+        json!({"attempt":uuid::Uuid::new_v4(),"html":content,"title":"Imported"}).to_string();
     let post = |path: &str, body: &str| request_body(&host, "POST", path, &host, &headers, body);
     let (head, _) = request_body(
         &host,
@@ -58,6 +59,22 @@ fn home_import_is_independent_of_source_and_survives_owner_restart() {
     let _ = url(p.open(&source));
     assert!(p.cmd().arg("stop").status().unwrap().success());
     let (host, _) = url(p.open(&source));
+    let new_key = home_key(&p, &host);
+    let retry_headers = format!(
+        "Content-Type: application/json\r\nOrigin: http://{host}\r\nAuthorization: Bearer {new_key}\r\n"
+    );
+    let (head, body) = request_body(
+        &host,
+        "POST",
+        "/api/publish",
+        &host,
+        &retry_headers,
+        &import,
+    );
+    assert!(head.contains("200 OK"), "{head} {body}");
+    let retry: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(retry["review_id"], id);
+    assert_eq!(retry["title"], "Copy");
     let items: Value = serde_json::from_str(&get(&host, "/api/reviews").1).unwrap();
     assert_eq!(items.as_array().unwrap().len(), 2);
     assert!(

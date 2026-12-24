@@ -94,9 +94,11 @@ impl Snapshot {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Create {
+    #[serde(skip_serializing)]
+    attempt: Option<Uuid>,
     title: String,
     #[serde(default)]
     automatic_title: bool,
@@ -858,6 +860,16 @@ pub(crate) async fn create(
     {
         return Err(StoreError::Invalid);
     }
+    let receipt = if let Some(attempt) = input.attempt {
+        let receipt = catalog::Receipt::new("board", principal, attempt, &input)?;
+        if let Some(id) = receipt.lookup(conn).await? {
+            let access = authorize(conn, principal, &id).await?;
+            return summary(conn, &id, principal.is_none() || access.manage).await;
+        }
+        Some(receipt)
+    } else {
+        None
+    };
     let organization = match principal {
         Some(principal) => {
             access::human(conn, principal).await?;
@@ -914,6 +926,9 @@ pub(crate) async fn create(
         )
         .await?;
         access::audit(conn, principal, &board, "board_create", &board).await?;
+    }
+    if let Some(receipt) = receipt {
+        receipt.save(conn, &board).await?;
     }
     summary.can_delete = true;
     if input.objects.is_empty() && input.background.is_none() {
@@ -1143,18 +1158,23 @@ pub(crate) async fn cover(
     })
 }
 
+async fn summary(conn: &mut AnyConnection, id: &str, can_delete: bool) -> Result<Summary> {
+    let mut summary: Summary =
+        sqlx::query_as("SELECT id,title,version,created_at,updated_at FROM boards WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await?;
+    summary.can_delete = can_delete;
+    Ok(summary)
+}
+
 pub(crate) async fn snapshot(
     conn: &mut AnyConnection,
     principal: Option<&Principal>,
     id: &str,
 ) -> Result<Snapshot> {
     let access = authorize(conn, principal, id).await?;
-    let mut summary: Summary =
-        sqlx::query_as("SELECT id,title,version,created_at,updated_at FROM boards WHERE id=$1")
-            .bind(id)
-            .fetch_one(&mut *conn)
-            .await?;
-    summary.can_delete = principal.is_none() || access.manage;
+    let summary = summary(conn, id, principal.is_none() || access.manage).await?;
     let objects = objects(conn, id).await?;
     let visible = visible_objects(conn, principal, &objects).await?;
     let cover_locked = access.role == ArtifactRole::Editor

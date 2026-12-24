@@ -505,6 +505,74 @@ test('keeps one loading screen through the editor download and first canvas read
   })
 })
 
+test('retries a lost canvas response and creates another canvas on the next explicit action', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const api = origin + '/api/boards'
+    const attempts: string[] = []
+    let firstId = ''
+    await page.route(api, async route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      attempts.push(route.request().postDataJSON().attempt)
+      if (attempts.length !== 1) return route.continue()
+      const saved = await route.fetch()
+      expect(saved.ok()).toBe(true)
+      firstId = (await saved.json()).id
+      await route.abort()
+    })
+    await page.goto(origin)
+    const create = page.getByRole('button', { name: 'New canvas' })
+    await create.dblclick()
+    await expect(page.getByRole('alert')).toContainText('Canvas creation unconfirmed')
+    await expect(create).toBeDisabled()
+    expect(attempts).toEqual([expect.any(String)])
+    await page.getByRole('button', { name: 'Retry canvas' }).click()
+    await expect(page).toHaveURL(origin + '/boards/' + firstId)
+    expect(attempts).toEqual([attempts[0], attempts[0]])
+    expect(await (await request.get(api)).json()).toHaveLength(2) // Includes the fixture canvas.
+
+    await page.goto(origin)
+    await create.click()
+    await expect(page).toHaveURL(/\/boards\/[\da-f-]+$/)
+    expect(attempts).toHaveLength(3)
+    expect(attempts[2]).not.toBe(attempts[0])
+    expect(await (await request.get(api)).json()).toHaveLength(3)
+  })
+})
+
+test('retries a lost import response and still allows two copies of the same HTML file', async ({ page, request }) => {
+  await withBoard(request, async origin => {
+    const posts: string[] = []
+    await page.route(origin + '/api/publish', async route => {
+      posts.push(route.request().postData()!)
+      if (posts.length !== 1) return route.continue()
+      expect((await route.fetch()).ok()).toBe(true)
+      await route.abort()
+    })
+    await page.goto(origin)
+    const dialog = page.getByRole('dialog', { name: 'Import HTML' })
+    const submit = dialog.getByRole('button', { name: 'Import', exact: true })
+    async function chooseFile() {
+      await page.getByRole('button', { name: 'Import HTML' }).click()
+      await dialog.getByLabel('HTML file').setInputFiles({ name: 'Plan.html', mimeType: 'text/html', buffer: Buffer.from(html) })
+    }
+    await chooseFile()
+    await submit.dblclick()
+    await expect(dialog.getByRole('alert')).toContainText('Import unconfirmed')
+    await expect(dialog.getByLabel('HTML file')).toBeDisabled()
+    expect(posts).toHaveLength(1)
+    await dialog.getByRole('button', { name: 'Retry import' }).click()
+    const copies = page.getByRole('link', { name: 'Plan', exact: true })
+    await expect(copies).toHaveCount(1)
+    expect(posts).toEqual([posts[0], posts[0]])
+    await chooseFile()
+    await submit.click()
+    await expect(copies).toHaveCount(2)
+    expect(posts).toHaveLength(3)
+    expect(JSON.parse(posts[2]!).attempt).not.toBe(JSON.parse(posts[0]!).attempt)
+    expect(await (await request.get(origin + '/api/reviews')).json()).toHaveLength(2)
+  })
+})
+
 test('imports a copy, creates distinct canvas titles, and renames both resource types', async ({ page, request }) => {
   await withBoard(request, async (origin, board) => {
     const original = '\uFEFF<!doctype html><html><title>Imported file</title><h1>Imported content</h1><p>café</p></html>'
@@ -639,8 +707,29 @@ test('remembers the authenticated destination and imports with CSRF protection',
     await dialog.getByRole('button', { name: 'Import', exact: true }).click()
     const write = await published
     expect(write.headers()['x-scena-csrf']).toBe('test-token')
-    expect(write.postDataJSON()).toEqual({ html, title: 'plan', organization_id: 'product' })
+    expect(write.postDataJSON()).toEqual({ attempt: expect.any(String), html, title: 'plan', organization_id: 'product' })
     await expect(dialog).toHaveCount(0)
+
+    const creates: { attempt: string, organization_id: string }[] = []
+    await page.route(origin + '/api/boards', route => {
+      if (route.request().method() !== 'POST') return route.continue()
+      creates.push(route.request().postDataJSON())
+      return route.fulfill({ status: 503 })
+    })
+    const create = page.getByRole('button', { name: 'New canvas' })
+    await create.click()
+    const alert = page.getByRole('alert').filter({ hasText: 'Canvas creation unconfirmed' })
+    await expect(alert).toContainText('Product team (product)')
+    await destination.selectOption('design')
+    await page.getByRole('button', { name: 'Retry canvas' }).click()
+    await expect(alert).toContainText('Product team (product)')
+    expect(creates[0]?.organization_id).toBe('product')
+    expect(creates).toEqual([creates[0], creates[0]])
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await create.click()
+    await expect(alert).toContainText('Product team (design)')
+    expect(creates[2]?.organization_id).toBe('design')
+    expect(creates[2]?.attempt).not.toBe(creates[0]?.attempt)
 
     organizations.splice(0, 1)
     await page.reload()

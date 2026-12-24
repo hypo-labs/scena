@@ -27,6 +27,20 @@ the local origin and a valid Home capability. A resource key cannot perform
 this exchange. Shared listeners do not expose the exchange endpoint.
 Restarting the local owner invalidates its previous capabilities.
 
+## Retrying catalog writes
+
+Home assigns a UUID to each new canvas or HTML import. If the response
+never arrives, Retry sends the same input and UUID. The tab keeps that
+input in memory until the user leaves the page, dismisses the attempt or
+receives confirmation.
+
+The store records the operation, actor, attempt ID, input digest and resource
+ID in the same transaction as the creation. A retry checks current access
+and returns the current resource. It preserves later edits and connection
+settings. Deleting a resource keeps the receipt so a retry cannot recreate
+it. A different input with the same attempt ID fails. Clients that omit the
+ID create a new resource on each request.
+
 ## Implementation boundaries
 
 | Area | Source |

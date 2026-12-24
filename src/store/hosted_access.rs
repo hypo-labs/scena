@@ -215,6 +215,9 @@ impl Store {
         sqlx::raw_sql(super::connect::SCHEMA)
             .execute(&mut *tx)
             .await?;
+        sqlx::raw_sql(super::catalog::SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         sqlx::raw_sql(super::boards::SCHEMA)
             .execute(&mut *tx)
             .await?;
