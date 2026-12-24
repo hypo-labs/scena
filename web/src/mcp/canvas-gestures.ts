@@ -25,13 +25,18 @@ function local(e: StageEvent) {
   return { x: e.clientX - rect.left, y: e.clientY - rect.top }
 }
 
+export function resizeObject(object: CanvasObject, dx: number, dy: number) {
+  const min = object.kind === 'note' || object.kind === 'text' ? 40 : 12
+  const resize = (size: number, delta: number) => Math.max(Math.min(size, min), size + delta)
+  return { ...object, w: resize(object.w, dx), h: resize(object.h, dy) }
+}
+
 function transform({ start, camera, action, moved }: Drag, end: Point): CanvasObject | undefined {
   const dx = (end.x - start.x) / camera.zoom, dy = (end.y - start.y) / camera.zoom
   if (action.kind === 'pan') return
   if (action.kind !== 'create') {
     const o = action.object
-    return action.kind === 'move' ? { ...o, x: o.x + dx, y: o.y + dy } :
-      { ...o, w: Math.max(40, o.w + dx), h: Math.max(40, o.h + dy) }
+    return action.kind === 'move' ? { ...o, x: o.x + dx, y: o.y + dy } : resizeObject(o, dx, dy)
   }
   const { tool, points, id } = action
   const to = worldPoint(end, camera)
@@ -51,7 +56,7 @@ function transform({ start, camera, action, moved }: Drag, end: Point): CanvasOb
 export function useCanvasGestures({ camera, pan, drawing, target, preview, commit, place }: {
   camera: Camera, pan: (camera: Camera) => void, drawing?: Drawing,
   target: (id: string) => CanvasObject | undefined, preview: (object?: CanvasObject) => void,
-  commit: (object: CanvasObject) => void, place?: (at: Point) => void
+  commit: (object: CanvasObject, action: Exclude<Drag['action']['kind'], 'pan'>) => void, place?: (at: Point) => void
 }) {
   const touches = useRef(new Map<number, Point>())
   const drag = useRef<Drag>(undefined)
@@ -123,7 +128,7 @@ export function useCanvasGestures({ camera, pan, drawing, target, preview, commi
     if (active.moved || active.action.kind === 'create') {
       suppress.current = true
       const object = transform(active, local(e))
-      if (object) commit(object)
+      if (object && active.action.kind !== 'pan') commit(object, active.action.kind)
     } else if (place) {
       suppress.current = true
       place(worldPoint(local(e), camera))

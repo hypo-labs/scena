@@ -192,3 +192,90 @@ test('rejects a role downgrade even when the object snapshot stays the same', as
   await expect(app.getByRole('alert')).toContainText('changed while loading')
   await expect(app.getByRole('button', { name: 'Add note' })).toHaveCount(0)
 })
+
+test('detaches notes at world coordinates after a drag or keyboard move outside a frame', async ({ page }) => {
+  const frame = { id: 'frame', kind: 'frame', x: 100, y: 80, w: 200, h: 160 }
+  const inside = { ...note, frame: frame.id }
+  const edge = { ...inside, x: 195 }
+  const { app } = await openApp(page, 'read_canvas', { ...canvas, objects: [frame, inside] }, [
+    { name: 'edit_canvas', structuredContent: { ...canvas, version: 4, objects: [frame, edge] } },
+  ])
+  const card = app.getByRole('button', { name: note.text })
+  await drag(page, card, 220, 0)
+  await expect(card).toHaveCSS('left', '295px')
+  await app.locator('.mc-stage').press('Shift+ArrowRight')
+  await expect(app.getByRole('alert')).toBeVisible()
+  expect((await toolCalls(page)).map(call => call.arguments?.put)).toEqual([
+    [{ ...note, x: 330, y: 100 }], [{ ...note, x: 305, y: 100 }],
+  ])
+})
+
+test('horizontal resizing preserves thin shapes with pointer and keyboard', async ({ page }) => {
+  const rect = { id: 'bar', kind: 'rect', x: 40, y: 50, w: 100, h: 14 }
+  const { app } = await openApp(page, 'read_canvas', { ...canvas, objects: [rect] }, [
+    { name: 'edit_canvas', structuredContent: { ...canvas, version: 4, objects: [{ ...rect, w: 120 }] } },
+  ])
+  await app.getByRole('button', { name: 'Rect', exact: true }).click()
+  const handle = app.getByRole('button', { name: 'Resize object' })
+  await drag(page, handle, 20, 0)
+  await expect(app.getByText(/120 × 14/)).toBeVisible()
+  await handle.press('ArrowRight')
+  await expect(app.getByRole('alert')).toBeVisible()
+  expect((await toolCalls(page)).map(call => call.arguments?.put)).toEqual([
+    [{ ...rect, w: 120 }], [{ ...rect, w: 130 }],
+  ])
+})
+
+test('checks all pages after a failed edit and saves only on explicit confirmation', async ({ page }) => {
+  const moved = { ...note, x: 90 }
+  const latest = { ...canvas, version: 4, snapshot: 'latest' }
+  const { app } = await openApp(page, 'read_canvas', canvas, [
+    { name: 'read_canvas', structuredContent: { ...latest, objects: [{ ...note, id: 'other' }], next_offset: 1 } },
+    { name: 'read_canvas', arguments: { version: 4, offset: 1, snapshot: 'latest' },
+      structuredContent: { ...latest, offset: 1, objects: [moved] } },
+    { name: 'edit_canvas', arguments: { version: 4 },
+      structuredContent: { ...canvas, version: 5, objects: [{ ...moved, text: 'Revised' }] } },
+  ])
+  const button = (name: string) => app.getByRole('button', { name, exact: true })
+  await button(note.text).dblclick()
+  const draft = app.getByRole('textbox', { name: 'Edit note' })
+  await draft.fill('Revised')
+  await button('Save').click()
+  await button('Check latest').click()
+  await expect(button('Save')).toBeEnabled()
+  await expect(draft).toHaveValue('Revised')
+  expect((await toolCalls(page)).map(call => call.name)).toEqual(['edit_canvas', 'read_canvas', 'read_canvas'])
+  await button('Save').click()
+  await expect(button('Revised')).toBeVisible()
+  await expect(app.getByRole('region', { name: 'Canvas' })).toHaveAttribute('aria-busy', 'false')
+  expect((await toolCalls(page)).at(-1)?.arguments).toEqual({
+    canvas_id: canvas.canvas_id, version: 4, put: [{ ...moved, text: 'Revised' }],
+  })
+})
+
+test('keeps drafts and blocks stale saves after conflicts, permission loss and read failures', async ({ page }) => {
+  const original = { ...note, kind: 'text' }
+  const latest = { ...canvas, version: 4, objects: [original] }
+  const conflicts = [
+    { ...latest, objects: [{ ...original, id: 'other' }] },
+    { ...latest, objects: [note] },
+    { ...latest, objects: [{ ...original, text: 'Updated' }] },
+    { ...latest, objects: [{ ...original, locked: true }] },
+    { ...latest, can_write: false },
+  ]
+  const { app } = await openApp(page, 'read_canvas', { ...canvas, objects: [original] },
+    conflicts.map(structuredContent => ({ name: 'read_canvas', structuredContent })))
+  const button = (name: string) => app.getByRole('button', { name, exact: true })
+  await button(note.text).dblclick()
+  const draft = app.getByRole('textbox', { name: 'Edit text' })
+  await draft.fill('Revised')
+  await button('Save').click()
+  for (let i = 0; i <= conflicts.length; i++) {
+    await button('Check latest').click()
+    await expect(button('Check latest')).toBeEnabled()
+    await expect(draft).toHaveValue('Revised')
+    await expect(button('Save')).toBeDisabled()
+    await draft.press('Control+Enter')
+  }
+  expect((await toolCalls(page)).filter(call => call.name === 'edit_canvas')).toHaveLength(1)
+})

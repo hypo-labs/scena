@@ -13,9 +13,10 @@ import {
   MAX_BOARD_CONTENT_BYTES, MAX_BOARD_OBJECTS, validBackground, validObject,
   type Camera, type CanvasObject, type Point,
 } from '../canvas/model'
+import { reparentMoved } from '../canvas/structure'
 import { requestId } from '../request-id'
 import { failure, nextOffset, rows, str, type Call, type Data } from './tools'
-import { useCanvasGestures, type Drawing } from './canvas-gestures'
+import { resizeObject, useCanvasGestures, type Drawing } from './canvas-gestures'
 import './canvas.css'
 
 type Props = {
@@ -115,7 +116,7 @@ export function Canvas(props: Props) {
     readSnapshot(data, tools ? call : unavailable, controller.signal).then(result => {
       if (!controller.signal.aborted) setLoaded({ source: data, board: result, controller })
     }).catch(reason => {
-      if (!controller.signal.aborted) setError(failure(reason))
+      if (!controller.signal.aborted) setError(failure(reason) || 'Canvas request failed.')
     })
     return () => controller.abort()
   }, [data, call, tools])
@@ -124,6 +125,22 @@ export function Canvas(props: Props) {
     if (!lifetime.current || lifetime.current.signal.aborted || (next && lifetime.current !== loaded?.controller)) return
     setView(next ?? { selection: str(result.thread_id) })
     replaceCanvas(result)
+  }
+
+  async function checkLatest(original: CanvasObject) {
+    if (!loaded || !tools) throw new Error('Canvas unavailable.')
+    const { controller, board } = loaded
+    const result = await call('read_canvas', { canvas_id: data.canvas_id })
+    controller.signal.throwIfAborted()
+    if (result.canvas_id !== data.canvas_id) throw new Error('Unexpected canvas response.')
+    const latest = await readSnapshot(result, call, controller.signal)
+    controller.signal.throwIfAborted()
+    const target = latest.objects.find(item => item.id === original.id)
+    if (latest.version < board.version || !latest.edit || !target || !canChange(target) ||
+      target.kind !== original.kind || target.text !== original.text) {
+      throw new Error('The object changed or is no longer editable. Copy your draft before canceling.')
+    }
+    setLoaded({ ...loaded, board: latest })
   }
 
   async function reload() {
@@ -137,7 +154,7 @@ export function Canvas(props: Props) {
       saved(result)
     } catch (reason) {
       if (lifetime.current !== current || current?.signal.aborted) return
-      setError(failure(reason))
+      setError(failure(reason) || 'Canvas request failed.')
       setRefreshing(false)
     }
   }
@@ -146,7 +163,7 @@ export function Canvas(props: Props) {
     {tools && <button onClick={reload}><RefreshCw /> Reload canvas</button>}
   </div>
   if (loaded?.source !== data || refreshing) return <div className="mc-status" role="status">Loading canvas…</div>
-  return <Workspace {...props} board={loaded.board} view={view} saved={saved} reload={reload} />
+  return <Workspace {...props} board={loaded.board} view={view} checkLatest={checkLatest} saved={saved} reload={reload} />
 }
 
 function label(object: CanvasObject) {
@@ -207,7 +224,8 @@ type Mode = 'note' | 'text' | 'edit' | 'comment' | 'delete'
 const canChange = (object: CanvasObject) => !object.locked && !object.group &&
   ['note', 'text', 'rect', 'ellipse', 'diamond', 'draw'].includes(object.kind)
 
-function Workspace({ data, board, tools, call, openReview, openCanvas, saved, reload, view }: Props & {
+function Workspace({ data, board, tools, call, openReview, openCanvas, saved, reload, checkLatest, view }: Props & {
+  checkLatest: (original: CanvasObject) => Promise<void>
   board: Snapshot, reload: () => void, saved: (result: Data, view: View) => void, view: View
 }) {
   const stage = useRef<HTMLDivElement>(null)
@@ -220,6 +238,7 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, saved, re
   const [draft, preview] = useState<CanvasObject>()
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
+  const [checking, setChecking] = useState(false)
   const [busy, setBusy] = useState(false)
   const [attempt, setAttempt] = useState(requestId)
   const [position, place] = useState<Point>()
@@ -296,7 +315,7 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, saved, re
       writing.current = false
       preview(undefined)
       setBusy(false)
-      setError(failure(reason))
+      setError(failure(reason) || 'Canvas request failed.')
     }
   }
 
@@ -307,7 +326,26 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, saved, re
     void write('edit_canvas', { put: [object] }, object.id)
   }
 
+  function move(object: CanvasObject) {
+    put(reparentMoved([object], byId)[0]!)
+  }
+
+  async function recover() {
+    if (!selected || checking) return
+    setChecking(true)
+    try {
+      await checkLatest(selected)
+      setError('')
+    } catch (reason) {
+      setError(failure(reason) || 'Canvas request failed.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const needsCheck = mode === 'edit' && !!error
   function submit() {
+    if (needsCheck || checking) return
     const text = body.trim()
     if (!text || oversize) return
     if (comment) {
@@ -322,7 +360,8 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, saved, re
   }
 
   const gestures = useCanvasGestures({
-    camera, pan: setManual, drawing, preview, commit: put,
+    camera, pan: setManual, drawing, preview,
+    commit: (object, action) => action === 'move' ? move(object) : put(object),
     target: id => {
       const item = byId.get(id)
       return idle && edit && !hand && item && canChange(item) ? item : undefined
@@ -330,9 +369,9 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, saved, re
     place: canPlace ? p => { place(p); setAttempt(requestId()) } : undefined,
   })
 
-  return <section className="mc-board" aria-label="Canvas" aria-busy={busy}
+  return <section className="mc-board" aria-label="Canvas" aria-busy={busy || checking}
     onKeyDown={e => {
-      if (e.key === 'Escape' && !busy) {
+      if (e.key === 'Escape' && !busy && !checking) {
         if (!mode && !drawing && !draft) select('')
         begin()
       }
@@ -347,7 +386,7 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, saved, re
           if (!['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'].includes(e.key)) return
           e.preventDefault()
           if (editable && e.shiftKey && !hand && !draft) {
-            put({ ...selected, x: selected.x + (e.key === 'ArrowLeft' ? -10 : e.key === 'ArrowRight' ? 10 : 0),
+            move({ ...selected, x: selected.x + (e.key === 'ArrowLeft' ? -10 : e.key === 'ArrowRight' ? 10 : 0),
               y: selected.y + (e.key === 'ArrowUp' ? -10 : e.key === 'ArrowDown' ? 10 : 0) })
             return
           }
@@ -376,8 +415,8 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, saved, re
               if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
               e.stopPropagation()
               e.preventDefault()
-              put({ ...selected, w: Math.max(40, selected.w + (e.key === 'ArrowRight' ? 10 : e.key === 'ArrowLeft' ? -10 : 0)),
-                h: Math.max(40, selected.h + (e.key === 'ArrowDown' ? 10 : e.key === 'ArrowUp' ? -10 : 0)) })
+              put(resizeObject(selected, e.key === 'ArrowRight' ? 10 : e.key === 'ArrowLeft' ? -10 : 0,
+                e.key === 'ArrowDown' ? 10 : e.key === 'ArrowUp' ? -10 : 0))
             }}><MoveDiagonal2 /></button>}
           {comment && !selected && <MessageCircle className="mc-pin" style={{ left: placement.x, top: placement.y }} />}
           {creating && <div className="mc-placement" data-kind={mode}
@@ -409,10 +448,12 @@ function Workspace({ data, board, tools, call, openReview, openCanvas, saved, re
       </div> : mode ? <div className="mc-compose">
         <textarea autoFocus rows={2} maxLength={limit} aria-label={title} placeholder={title}
           value={body} onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') submit() }}
-          onChange={e => { setBody(e.target.value); if (error) { setAttempt(requestId()); setError('') } }} />
-        <button type="button" className="primary" onClick={submit} disabled={!body.trim() || oversize}>
+          onChange={e => { setBody(e.target.value); if (error && !needsCheck) { setAttempt(requestId()); setError('') } }} />
+        <button type="button" className="primary" onClick={submit} disabled={!body.trim() || oversize || needsCheck || checking}>
           {comment ? 'Post as agent' : 'Save'}</button>
-        <button type="button" aria-label="Cancel" onClick={() => begin()}><X /></button>
+        <button type="button" aria-label="Cancel" disabled={checking} onClick={() => begin()}><X /></button>
+        {needsCheck && <button type="button" onClick={recover} disabled={checking}>
+          <RefreshCw /> Check latest</button>}
         {oversize ? <span role="alert">Shorten the text to {limit} bytes.</span> :
           canPlace && <small>Tap the canvas to position your {mode}.</small>}
       </div> : <div className="mc-controls">
