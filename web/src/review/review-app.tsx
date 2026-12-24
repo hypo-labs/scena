@@ -970,7 +970,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
             canReplace={!guest && canPick && canManageThreads} /> : preview.attachment}
         </span>}
         {view.page === 'pick-draft' && <span role="status" className="px-1.5 py-1.5 text-muted">
-          {preview.mode === 'element' ? 'Pick an element' : 'Select new text'}
+          {preview.mode === 'element' ? 'Select an element' : 'Select new text'}
         </span>}
         <ReviewButton ref={returnButton} onClick={() => {
           if (view.page === 'reveal' || view.page === 'pick-replacement') {

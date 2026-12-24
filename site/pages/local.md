@@ -8,7 +8,7 @@ Keep the working HTML in your project. Scena runs the review on your machine and
 scena open ./index.html --local
 ```
 
-Try a control in the browser, then save a change in your editor. Scena refreshes the preview in place. Use **Pick element** to mark a control, or select text and choose **Comment**.
+Try a control in the browser, then save a change in your editor. Scena refreshes the preview in place. Use **Select element** to mark a control, or select text and choose **Comment**.
 
 <!-- loop -->
 
