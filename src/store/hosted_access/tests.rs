@@ -1,13 +1,16 @@
 mod admission;
 mod board_batches;
+mod canvas_access;
 mod catalog;
 mod database;
 mod delivery;
 mod membership;
+mod publication;
 
 use super::*;
 use crate::{portable, store::hosted_auth};
 use database::Database;
+use reqwest::RequestBuilder;
 
 struct Fixture {
     store: Store,
@@ -766,7 +769,9 @@ impl Http {
             "https://preview.example.org",
         )
         .unwrap();
-        let router = protected_router(app.clone(), hosted_access::router(app));
+        let private = hosted_access::router(app.clone())
+            .merge(crate::service::publication_router(app.clone()));
+        let router = protected_router(app, private);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move {
@@ -794,6 +799,39 @@ impl Http {
             .header("host", "app.example.org")
     }
 }
+
+async fn status(request: RequestBuilder) -> u16 {
+    request.send().await.unwrap().status().as_u16()
+}
+
+async fn read(request: RequestBuilder) -> Value {
+    request
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+async fn browser(f: &Fixture, user: &str) -> (String, String) {
+    let token = secret();
+    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'browser',$3,unixepoch()+600)")
+        .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(f.store.pool()).await.unwrap();
+    let p = f
+        .store
+        .hosted_principal(&token, true)
+        .await
+        .unwrap()
+        .unwrap();
+    (
+        format!("__Host-scena-session={token}"),
+        p.csrf_token().unwrap().to_owned(),
+    )
+}
+
 async fn cli(store: &Store, user: &str) -> String {
     let token = secret();
     sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'cli',$3,unixepoch()+600)")

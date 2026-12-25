@@ -15,6 +15,8 @@ mod submissions;
 mod transfer;
 
 pub use hosted::serve_hosted;
+#[cfg(test)]
+pub(crate) use hosted_publication::router as publication_router;
 
 use crate::{
     owner::{Owner, lock_file},
