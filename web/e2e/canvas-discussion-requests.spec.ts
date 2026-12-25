@@ -420,10 +420,15 @@ for (const stage of ['review refresh', 'context check', 'full queue', 'expired s
       await expect(dialog.getByText(rejection === 429 ? /Too many requests/ : /no longer access/)).toBeVisible()
     }
     await interrupted
-    await page.unroute(endpoint)
+    // Removing interception can release the blocked request in the old document.
+    // Allow reads from the new document as soon as the main frame navigates.
+    page.on('framenavigated', frame => {
+      if (frame === page.mainFrame()) posted = false
+    })
     const pin = card.getByRole('button', { name: 'Thread 1: Save', exact: true })
     const resume = dialog.getByRole('button', { name: 'Resume request' })
     await page.reload()
+    await page.unroute(endpoint)
     await pin.click()
     await expect(dialog.getByText('Comment posted. Agent request not sent.')).toBeVisible()
     await resume.click()
