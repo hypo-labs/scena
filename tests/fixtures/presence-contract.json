@@ -1,0 +1,24 @@
+{
+  "presenter": {
+    "session": "speaker",
+    "name": "Rita",
+    "camera": { "x": -20.0, "y": 0.0, "zoom": 1.25 },
+    "selection": ["slide-1"],
+    "laser": { "id": "stroke", "points": [[1.0, 2.0, 100.0], [3.0, 4.0, 3100.0]] },
+    "presentation": {
+      "frame": "slide-1", "step": 512, "pair_id": "remote",
+      "admission": true, "admitted": ["guest"], "spotlight": true
+    }
+  },
+  "remote": {
+    "session": "remote",
+    "controller": { "id": "command", "target": "speaker", "action": "next" }
+  },
+  "invalid": [
+    { "session": "guest", "presentation": { "frame": "slide-1", "step": 513 } },
+    { "session": "guest", "presentation": { "frame": "slide-1", "step": 0, "admitted": [7] } },
+    { "session": "guest", "laser": { "id": "stroke", "points": [[0, 1]] } },
+    { "session": "guest", "camera": { "x": 1, "y": 2, "zoom": 0 } },
+    { "session": "guest", "reaction": { "id": "emoji", "kind": "other" } }
+  ]
+}

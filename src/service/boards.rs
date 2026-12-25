@@ -1335,3 +1335,65 @@ mod deletion_tests {
         assert!(source.is_file());
     }
 }
+
+#[cfg(test)]
+mod presence_tests {
+    use super::Presence;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn paired_devices_publish_only_the_fields_read_by_canvas_clients() {
+        let contract: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/presence-contract.json"))
+                .unwrap();
+        for (role, field) in [("presenter", "presentation"), ("remote", "controller")] {
+            let mut incoming = contract[role].clone();
+            incoming[field]["pair_key"] = json!("19ad1380-d950-4c15-ad34-e48d435f78fe");
+            let presence: Presence = serde_json::from_value(incoming).unwrap();
+            assert!(presence.valid());
+            assert_eq!(serde_json::to_value(presence).unwrap(), contract[role]);
+        }
+        for invalid in contract["invalid"].as_array().unwrap() {
+            assert!(
+                !serde_json::from_value::<Presence>(invalid.clone()).is_ok_and(|p| p.valid()),
+                "{invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn laser_samples_must_be_ordered_and_span_at_most_three_seconds() {
+        for (times, valid) in [
+            ([1, 2, 3001], true),
+            ([1, 2, 3002], false),
+            ([1, 3, 2], false),
+        ] {
+            let presence: Presence = serde_json::from_value(json!({
+                "session":"speaker", "laser":{"id":"stroke","points":times.map(|t| [1,2,t])}
+            }))
+            .unwrap();
+            assert_eq!(presence.valid(), valid, "{times:?}");
+        }
+    }
+
+    #[test]
+    fn finishing_a_short_operation_does_not_mark_an_active_agent_idle() {
+        let mut agent = Presence {
+            session: "agent".into(),
+            agent: Some(true),
+            ..Default::default()
+        };
+        for (active, busy) in [(Some(true), true), (None, true), (Some(false), false)] {
+            agent.update(Presence {
+                session: "agent".into(),
+                request_active: active,
+                busy: Some(false),
+                ..Default::default()
+            });
+            assert_eq!(
+                serde_json::to_value(&agent).unwrap(),
+                json!({"session":"agent","agent":true,"busy":busy})
+            );
+        }
+    }
+}
