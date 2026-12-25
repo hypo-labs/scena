@@ -1,5 +1,5 @@
 import { assert, expect, test } from 'vitest'
-import { screenPoint, worldBounds, worldPoint, zoomAt } from '../src/canvas/geometry'
+import { routeFraction, routePosition, screenPoint, worldBounds, worldPoint, zoomAt } from '../src/canvas/geometry'
 import { applyChanges, type CanvasObject } from '../src/canvas/model'
 import { resizeMembership } from '../src/canvas/structure'
 import { resizeSelection, rotateSelection, transformBounds, transformRoots } from '../src/canvas/transforms'
@@ -78,5 +78,22 @@ test('resizing adjacent frames transfers a whole group without shifting anchored
     const anchored = saved.get(mark.id)
     assert(anchored)
     expect(worldBounds(anchored, saved)).toEqual({ x: -140, y: 110, w: 80, h: 40 })
+  }
+})
+
+test('connector labels keep their distance along the route across reversal and duplicate vertices', () => {
+  for (const dx of [-100, -0.5, 25]) for (const dy of [2, -40]) {
+    const corner = { x: dx, y: 0 }
+    const route = [{ x: 0, y: 0 }, corner, corner, { x: dx, y: dy }]
+    const reverse = [...route].reverse()
+    const length = Math.abs(dx) + Math.abs(dy)
+    for (const fraction of [0, .1, .5, .8, 1]) {
+      const point = routePosition(route, fraction)
+      const backwards = routePosition(reverse, 1 - fraction)
+      expect(Math.abs(point.x) + Math.abs(point.y)).toBeCloseTo(length * fraction, 8)
+      expect(backwards.x).toBeCloseTo(point.x, 8)
+      expect(backwards.y).toBeCloseTo(point.y, 8)
+      expect(routeFraction(route, point)).toBeCloseTo(fraction, 8)
+    }
   }
 })

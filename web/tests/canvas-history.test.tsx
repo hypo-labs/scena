@@ -114,3 +114,34 @@ test('after a lost response, reopening the canvas retries only the unsaved drawi
     { version: 2, put: [recolored], remove: [] },
   ])
 })
+
+test('edits follow a timeline across empty undo, redo, repeated moves and a new branch', async () => {
+  const { result } = await openCanvas()
+  let saved = canvas
+  request.mockImplementation(async (_, init) => {
+    const patch = JSON.parse(String(init?.body))
+    saved = { ...saved, version: saved.version + 1, objects: patch.put }
+    return Response.json(saved)
+  })
+
+  // Model the document as snapshots and a cursor, independent of the editor's inverse patches.
+  const timeline = [shape.x]
+  let cursor = 0
+  let version = canvas.version
+  for (const command of ['undo', 30, 40, 60, 'undo', 'undo', 'redo', 40, 'redo', 'undo', 'undo', 70,
+    'redo', 'undo', 'undo', 'undo', 'undo', 'redo'] as const) {
+    const before = timeline[cursor]
+    if (typeof command === 'number') {
+      if (before !== command) timeline.splice(++cursor, timeline.length, command)
+      await act(async () => result.current.update([{ ...shape, x: command }]))
+    } else {
+      cursor = Math.max(0, Math.min(timeline.length - 1, cursor + (command === 'undo' ? -1 : 1)))
+      await act(async () => result.current.travel(command))
+    }
+    if (timeline[cursor] !== before) version++
+    expect(result.current.board?.objects, String(command)).toEqual([{ ...shape, x: timeline[cursor] }])
+    expect(result.current.history).toEqual({ undo: cursor, redo: timeline.length - cursor - 1 })
+    expect(result.current.notice).toBe('')
+    expect(saved.version).toBe(version)
+  }
+})
