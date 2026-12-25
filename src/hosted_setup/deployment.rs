@@ -288,3 +288,55 @@ fn bind_mount(path: &Path, target: &str) -> Result<String> {
         path.replace('"', "\"\"")
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+    };
+
+    #[test]
+    fn secret_copy_rejects_links_and_invalid_lines_before_creating_the_destination() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("input");
+        let link = temp.path().join("link");
+        let destination = temp.path().join("copied");
+        fs::write(&source, "fixture").unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&source, &link).unwrap();
+        assert!(copy_secret(&link, &destination).is_err());
+        assert!(!destination.exists());
+
+        for invalid in [
+            b"   \r\n".to_vec(),
+            b"first\nsecond".to_vec(),
+            b"embedded\0control".to_vec(),
+            vec![0xff],
+            vec![b'x'; 8193],
+        ] {
+            fs::write(&source, invalid).unwrap();
+            assert!(copy_secret(&source, &destination).is_err());
+            assert!(!destination.exists());
+        }
+
+        let maximum = format!("{}\r\n", "é".repeat(4096));
+        fs::write(&source, &maximum).unwrap();
+        copy_secret(&source, &destination).unwrap();
+        assert_eq!(fs::read_to_string(destination).unwrap(), maximum);
+    }
+
+    #[test]
+    fn bind_mount_keeps_commas_and_quotes_in_the_source_path() {
+        assert_eq!(
+            bind_mount(
+                Path::new(r#"/srv/team, "ops"/auth.json"#),
+                "/setup-auth.json"
+            )
+            .unwrap(),
+            r#"type=bind,"source=/srv/team, ""ops""/auth.json",target=/setup-auth.json"#
+        );
+        assert!(bind_mount(Path::new("/srv/team\nops"), "/setup-auth.json").is_err());
+    }
+}
