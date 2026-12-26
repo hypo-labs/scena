@@ -5,6 +5,63 @@ import { withHosted } from './hosted-fixture'
 
 const html = readFileSync(new URL('../../tests/fixtures/proposal.html', import.meta.url), 'utf8')
 
+test('serves branded home screen icons and splash screens', async ({ page, request }) => {
+  await withHosted(request, async origin => {
+    await page.goto(origin)
+    const manifestUrl = await page.locator('link[rel="manifest"]').getAttribute('href')
+    expect(manifestUrl).toBe('/assets/scena.webmanifest')
+    const cdp = await page.context().newCDPSession(page)
+    const { errors } = await cdp.send('Page.getAppManifest')
+    expect(errors).toEqual([])
+    await cdp.detach()
+    const response = await request.get(origin + manifestUrl)
+    expect(response.ok()).toBe(true)
+    expect(response.headers()['content-type']).toContain('application/manifest+json')
+    const manifest = await response.json()
+    expect(manifest).toMatchObject({
+      name: 'Scena',
+      short_name: 'Scena',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      background_color: '#F7EFE2',
+      theme_color: '#F7EFE2',
+      icons: [
+        { src: 'scena-icon-192.png', sizes: '192x192', purpose: 'any maskable' },
+        { src: 'scena-icon-512.png', sizes: '512x512', purpose: 'any maskable' },
+      ],
+    })
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute('content', 'Scena')
+    await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes')
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', '/assets/scena-icon-180.png')
+    const startupLinks = await page.locator('link[rel="apple-touch-startup-image"]').evaluateAll(links =>
+      links.map(link => ({ href: link.getAttribute('href'), media: link.getAttribute('media') })))
+    expect(startupLinks).toContainEqual({
+      href: '/assets/scena-startup-1179x2556.png',
+      media: '(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)',
+    })
+    expect(startupLinks).toContainEqual({
+      href: '/assets/scena-startup-2388x1668.png',
+      media: '(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)',
+    })
+    for (const [name, width, height] of [
+      ['scena-icon-180.png', 180, 180],
+      ['scena-icon-192.png', 192, 192],
+      ['scena-icon-512.png', 512, 512],
+      ['scena-startup-1179x2556.png', 1179, 2556],
+      ['scena-startup-2388x1668.png', 2388, 1668],
+    ] as const) {
+      const png = await request.get(origin + '/assets/' + name)
+      expect(png.ok()).toBe(true)
+      expect(png.headers()['content-type']).toContain('image/png')
+      const bytes = await png.body()
+      expect(bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+      expect(bytes.readUInt32BE(16)).toBe(width)
+      expect(bytes.readUInt32BE(20)).toBe(height)
+    }
+  })
+})
+
 test('opens the HTML gallery and returns to the conversation from With comments', async ({ page, request }) => {
   await withHosted(request, async (origin, preview) => {
     for (const title of ['Cutover plan', 'Service migration']) {
@@ -739,11 +796,11 @@ test('remembers the authenticated destination and imports with CSRF protection',
     const destination = page.getByLabel('Destination organization')
     await expect(destination).toHaveValue('design')
     await expect(destination.locator('option')).toHaveText(['Organization · Product team (design)', 'Organization · Product team (product)'])
-    await expect(page.getByText('Create in Organization · Product team (design)', { exact: true })).toBeVisible()
+    await expect(page.locator('.catalog-context span').filter({ hasText: /^Organization · Product team \(design\)$/ })).toBeVisible()
     await destination.selectOption('product')
     await page.reload()
     await expect(destination).toHaveValue('product')
-    await expect(page.getByText('Create in Organization · Product team (product)', { exact: true })).toBeVisible()
+    await expect(page.locator('.catalog-context span').filter({ hasText: /^Organization · Product team \(product\)$/ })).toBeVisible()
     await page.route('**/api/publish', route => route.fulfill({ json: { review_id: 'imported' } }))
     await page.getByRole('button', { name: 'Import HTML' }).click()
     const dialog = page.getByRole('dialog', { name: 'Import HTML' })

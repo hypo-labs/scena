@@ -130,15 +130,30 @@ fn request_body(
     headers: &str,
     body: &str,
 ) -> (String, String) {
+    let (head, body) = request_bytes(host, method, path, authority, headers, body);
+    (head, String::from_utf8(body).unwrap())
+}
+fn request_bytes(
+    host: &str,
+    method: &str,
+    path: &str,
+    authority: &str,
+    headers: &str,
+    body: &str,
+) -> (String, Vec<u8>) {
     let mut socket = TcpStream::connect(host).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
     write!(socket,"{method} {path} HTTP/1.1\r\nHost: {authority}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-    let mut response = String::new();
-    socket.read_to_string(&mut response).unwrap();
-    let (head, body) = response.split_once("\r\n\r\n").unwrap();
-    (head.to_string(), body.to_string())
+    let mut response = Vec::new();
+    socket.read_to_end(&mut response).unwrap();
+    let end = response
+        .windows(4)
+        .position(|bytes| bytes == b"\r\n\r\n")
+        .unwrap();
+    let head = String::from_utf8(response[..end].to_vec()).unwrap();
+    (head, response[end + 4..].to_vec())
 }
 fn get(host: &str, path: &str) -> (String, String) {
     let res = request(host, "GET", path, host, "");
@@ -412,11 +427,14 @@ fn detached_handoff_and_delivery() {
         .split('"')
         .filter(|value| value.starts_with("/assets/"))
     {
-        let (head, body) = get(&host, asset);
+        let (head, body) = request_bytes(&host, "GET", asset, &host, "", "");
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
         let mime = match Path::new(&asset).extension().and_then(|ext| ext.to_str()) {
             Some("js") => "text/javascript",
             Some("css") => "text/css",
             Some("svg") => "image/svg+xml",
+            Some("png") => "image/png",
+            Some("webmanifest") => "application/manifest+json",
             extension => panic!("unexpected embedded asset extension: {extension:?}"),
         };
         assert!(head.contains(mime));

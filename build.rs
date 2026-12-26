@@ -11,6 +11,8 @@ fn main() {
             Some("js") => "text/javascript",
             Some("css") => "text/css",
             Some("svg") => "image/svg+xml",
+            Some("png") => "image/png",
+            Some("webmanifest") => "application/manifest+json",
             Some("woff2") => "font/woff2",
             _ => panic!("unknown shell asset type: {name}"),
         };
