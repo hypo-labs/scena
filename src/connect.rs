@@ -137,6 +137,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn declaration_limit_counts_distinct_decoded_origins() {
+        let mut html = (0..16)
+            .map(|i| format!("<meta name='scena:connect' content='https://api{i}.example.com'>"))
+            .collect::<String>();
+        html.push_str("<meta name='scena:connect' content='https://api0.example.com/'>");
+        assert_eq!(declarations(&html).unwrap().len(), 16);
+        html.push_str("<meta name='scena&#58;connect' content='https&#58;//extra.example.com'>");
+        let error = declarations(&html).unwrap_err();
+        assert!(
+            error.to_string().contains("too many scena:connect"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn invalid_declarations_reject_the_entire_request() {
+        let valid = "<meta name='scena:connect' content='https://api.example.com'>";
+        for extra in [
+            "<meta name='scena:connect'>",
+            "<meta name='scena:connect' content='https://api.example.com&#47;path'>",
+            "<meta name='scena:connect' content='https://[::1]'>",
+        ] {
+            assert!(declarations(&format!("{valid}{extra}")).is_err(), "{extra}");
+        }
+    }
+
+    #[test]
+    fn approvals_are_a_sorted_subset_of_declared_hosts_and_ports() {
+        let requested = [
+            "https://192.0.2.1".to_owned(),
+            "https://api.example.com".to_owned(),
+            "https://api.example.com:8443".to_owned(),
+        ];
+        let mut allowed = vec![
+            requested[2].clone(),
+            requested[0].clone(),
+            format!("{}/", requested[2]),
+        ];
+        assert_eq!(
+            approved(&requested, &allowed).unwrap(),
+            [requested[0].as_str(), requested[2].as_str()]
+        );
+        allowed.push("https://api.example.com:8444".into());
+        assert!(approved(&requested, &allowed).is_err());
+    }
+
+    #[test]
+    fn expected_revision_requires_an_exact_nonempty_match() {
+        let current = revision("<p>Accepted</p>");
+        check_revision(None, &current).unwrap();
+        check_revision(Some(&current), &current).unwrap();
+        assert!(check_revision(Some(""), "").is_err());
+        assert!(check_revision(Some(&current), "").is_err());
+        assert!(check_revision(Some(&current), &revision("<p>Accepted</p>\n")).is_err());
+    }
+
+    #[test]
     fn declarations_are_exact_and_deduplicated() {
         let html = r#"<meta name="scena:connect" content="https://example.com">
         <META NAME="SCENA:CONNECT" CONTENT="https://api.example.com:8443/">

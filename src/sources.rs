@@ -313,6 +313,64 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn reconciliation_publishes_only_changes_to_status_or_accepted_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open_directory(&temp.path().join("profile"))
+            .await
+            .unwrap();
+        let path = temp.path().join("artifact.html");
+        let first = "<title>First</title><p>Original</p>";
+        let second = "<title>Second</title><p>Updated</p>";
+        std::fs::write(&path, first).unwrap();
+        let (updates, mut received) = broadcast::channel(4);
+        let (sources, _events) = Sources::new(updates);
+        let (id, path) = sources.register(&store, path).await.unwrap();
+        let initial = store.snapshot(&id).await.unwrap();
+        let mut version = initial.version;
+        let mut previous = ("available", first);
+
+        for (save, status, accepted) in [
+            (Some(first), "available", first),
+            (Some("<img src='missing.png'>"), "invalid", first),
+            (Some("plain text"), "invalid", first),
+            (None, "unavailable", first),
+            (Some(first), "available", first),
+            (Some(second), "available", second),
+            (None, "unavailable", second),
+            (Some("<script>const</script>"), "invalid", second),
+            (Some(first), "available", first),
+        ] {
+            match save {
+                Some(html) => std::fs::write(&path, html).unwrap(),
+                None => std::fs::remove_file(&path).unwrap(),
+            }
+            // A second event for the same save must be a no-op.
+            for _ in 0..2 {
+                sources.reconcile(&store, &id, true).await.unwrap();
+                if previous != (status, accepted) {
+                    version += 1;
+                    assert_eq!(received.try_recv().unwrap(), id);
+                    previous = (status, accepted);
+                }
+                assert!(received.is_empty(), "duplicate update for {save:?}");
+                let review = store.snapshot(&id).await.unwrap();
+                assert_eq!(review.version, version, "{save:?}");
+                assert_eq!(review.source_status, status, "{save:?}");
+                assert_eq!(
+                    review.revision,
+                    crate::connect::revision(accepted),
+                    "{save:?}"
+                );
+                assert_eq!(
+                    store.export_html(&id).await.unwrap().1,
+                    accepted,
+                    "{save:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn healthy_watch_retries_failed_refresh_without_another_save() {
         use sha2::{Digest, Sha256};
 

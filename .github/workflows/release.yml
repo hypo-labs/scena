@@ -206,7 +206,7 @@ jobs:
         run: |
           chmod +x target/debug/scena
           npm --prefix web ci
-          npm --prefix web exec -- playwright install --with-deps chromium
+          npm --prefix web exec -- playwright install --with-deps --only-shell chromium
           sudo apt-get install -y dbus-daemon python3-dbus python3-gi
           python3 -c 'import dbus, gi'
       - run: npm --prefix web run test:e2e -- --workers=2 --shard=${{ matrix.shard }}/2

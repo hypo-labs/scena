@@ -42,7 +42,7 @@ impl Drop for TerminalGuard {
 
 pub(super) fn run(args: Setup) -> Result<Option<Bundle>> {
     terminal_loop(
-        Wizard::new(args)?,
+        Wizard::new(args, private::interfaces)?,
         Wizard::draw,
         large_enough,
         |wizard, event| match event {
@@ -357,7 +357,10 @@ struct Wizard {
 }
 
 impl Wizard {
-    fn new(mut args: Setup) -> Result<Self> {
+    fn new(
+        mut args: Setup,
+        interfaces: impl FnOnce() -> Result<Vec<private::Interface>>,
+    ) -> Result<Self> {
         let private = args.private_ip.is_some()
             || args.app_port.is_some()
             || args.preview_port.is_some()
@@ -402,7 +405,7 @@ impl Wizard {
             mode_given: private || authenticated,
             private: !authenticated,
             edit_private_details: false,
-            interfaces: private::interfaces().unwrap_or_default(),
+            interfaces: interfaces().unwrap_or_default(),
             step: Step::Mode,
             choice: 0,
             editor: Editor::new(String::new()),
@@ -1077,6 +1080,19 @@ mod tests {
     use super::*;
     use clap::Parser;
 
+    fn rendered(width: u16, height: u16, draw: impl FnOnce(&mut Frame)) -> String {
+        let mut terminal =
+            Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
+        terminal.draw(draw).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|cell| cell.symbol())
+            .collect()
+    }
+
     #[test]
     fn publication_requires_full_origin_and_organization() {
         let details = [
@@ -1087,32 +1103,21 @@ mod tests {
         for width in [MIN_WIDTH, 80] {
             let area = Rect::new(0, 0, width, MIN_HEIGHT);
             assert!(details_fit(area, &details));
-            let mut terminal =
-                Terminal::new(ratatui::backend::TestBackend::new(width, MIN_HEIGHT)).unwrap();
-            terminal
-                .draw(|frame| {
-                    draw_prompt(
-                        frame,
-                        "Publish to this server?",
-                        &details,
-                        &[
-                            (
-                                "Sign in and publish",
-                                "This sends the HTML to the server and stores it there.",
-                            ),
-                            ("Cancel", "Leave the server unchanged."),
-                        ],
-                        0,
-                    )
-                })
-                .unwrap();
-            let displayed: String = terminal
-                .backend()
-                .buffer()
-                .content()
-                .iter()
-                .map(|cell| cell.symbol())
-                .collect();
+            let displayed = rendered(width, MIN_HEIGHT, |frame| {
+                draw_prompt(
+                    frame,
+                    "Publish to this server?",
+                    &details,
+                    &[
+                        (
+                            "Sign in and publish",
+                            "This sends the HTML to the server and stores it there.",
+                        ),
+                        ("Cancel", "Leave the server unchanged."),
+                    ],
+                    0,
+                )
+            });
             for text in details.into_iter().chain(["Sign in and publish", "Cancel"]) {
                 assert!(displayed.contains(text), "{displayed}");
             }
@@ -1135,22 +1140,204 @@ mod tests {
             .setup
     }
 
+    fn wizard(args: &[&str]) -> Wizard {
+        Wizard::new(setup(args), || Ok(Vec::new())).unwrap()
+    }
+
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn accept(wizard: &mut Wizard, steps: &[Step]) {
+        for step in steps {
+            assert!(
+                wizard.step == *step,
+                "expected {}, got {}",
+                step.title(),
+                wizard.step.title()
+            );
+            assert!(wizard.key(key(KeyCode::Enter)).is_none());
+            assert!(wizard.error.is_none(), "{:?}", wizard.error);
+        }
+    }
+
+    #[test]
+    fn changing_the_private_interface_requires_fresh_confirmation() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("stack");
+        let args = setup(&["--dry-run", "--output", output.to_str().unwrap()]);
+        let mut wizard = Wizard::new(args, || {
+            Ok(vec![
+                private::Interface {
+                    name: "lan".into(),
+                    ip: [10, 0, 0, 8].into(),
+                },
+                private::Interface {
+                    name: "lo".into(),
+                    ip: [127, 0, 0, 1].into(),
+                },
+            ])
+        })
+        .unwrap();
+        accept(&mut wizard, &[Step::Mode, Step::PrivateIp]);
+        assert_eq!(
+            wizard.plan.as_ref().unwrap().plan.app_url,
+            "http://10.0.0.8:8787"
+        );
+        wizard.paste("yes");
+        wizard.key(key(KeyCode::BackTab));
+        wizard.paste("0.0.0.0");
+        wizard.key(key(KeyCode::Enter));
+        assert!(wizard.step == Step::PrivateIp && wizard.error.is_some());
+        assert!(wizard.plan.is_none());
+
+        wizard.key(key(KeyCode::Down));
+        assert_eq!(wizard.editor.input, "10.0.0.8");
+        wizard.key(key(KeyCode::Up));
+        accept(&mut wizard, &[Step::PrivateIp]);
+        assert!(wizard.key(key(KeyCode::Enter)).is_none());
+        let displayed = rendered(80, 30, |frame| wizard.draw(frame));
+        for text in [
+            "Anyone who connects has full access",
+            "http://127.0.0.1:8787",
+            "http://127.0.0.1:8788",
+            "Type yes",
+        ] {
+            assert!(displayed.contains(text), "{displayed}");
+        }
+        wizard.paste("yes");
+        let mut repeat = key(KeyCode::Enter);
+        repeat.kind = KeyEventKind::Repeat;
+        assert!(wizard.key(repeat).is_none());
+        let bundle = wizard.key(key(KeyCode::Enter)).unwrap();
+        assert_eq!(bundle.plan.app_url, "http://127.0.0.1:8787");
+        assert!(wizard.key(key(KeyCode::Enter)).is_none());
+        assert!(!output.exists());
+    }
+
+    #[test]
+    fn editing_the_app_updates_only_an_automatically_suggested_preview() {
+        for (flag, typed, expected) in [
+            (None, None, "preview.new.example.org"),
+            (None, Some("custom.example.org"), "custom.example.org"),
+            (
+                Some("preview.old.example.org"),
+                None,
+                "preview.old.example.org",
+            ),
+        ] {
+            let mut args = vec!["--external-proxy", "--app", "old.example.org"];
+            if let Some(host) = flag {
+                args.extend(["--preview", host]);
+            }
+            let mut wizard = wizard(&args);
+            accept(&mut wizard, &[Step::App]);
+            if let Some(host) = typed {
+                wizard.paste(host);
+            }
+            accept(&mut wizard, &[Step::Preview]);
+            wizard.key(key(KeyCode::BackTab));
+            wizard.key(key(KeyCode::BackTab));
+            wizard.paste("New.example.org");
+            accept(&mut wizard, &[Step::App]);
+            assert_eq!(wizard.editor.input, expected);
+        }
+    }
+
+    #[test]
+    fn correcting_an_invalid_issuer_shows_the_same_callback_during_setup_and_review() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("stack");
+        let mut wizard = wizard(&[
+            "--app",
+            "reviews.example.org",
+            "--client-id",
+            "scena",
+            "--proxy-network",
+            "proxy",
+            "--output",
+            output.to_str().unwrap(),
+        ]);
+        accept(&mut wizard, &[Step::App, Step::Preview]);
+        wizard.paste("http://issuer.example.org");
+        wizard.key(key(KeyCode::Enter));
+        assert!(wizard.step == Step::Issuer);
+        let error = rendered(80, 24, |frame| wizard.draw(frame));
+        assert!(error.contains("HTTPS URL"), "{error}");
+        wizard.key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        wizard.paste("https://issuer.example.org");
+        accept(&mut wizard, &[Step::Issuer]);
+        let callback = "https://reviews.example.org/auth/callback/local";
+        let prompt = rendered(80, 24, |frame| wizard.draw(frame));
+        assert!(prompt.contains(callback), "{prompt}");
+        accept(
+            &mut wizard,
+            &[Step::ClientId, Step::ProxyNetwork, Step::Output],
+        );
+        let review = rendered(80, 24, |frame| wizard.draw(frame));
+        assert!(review.contains(callback), "{review}");
+        let bundle = wizard.key(key(KeyCode::Enter)).unwrap();
+        assert_eq!(bundle.plan.callback_url, callback);
+        assert_eq!(bundle.plan.target, "portainer");
+    }
+
+    #[test]
+    fn switching_to_generate_files_discards_the_deployment_secret() {
+        let temp = tempfile::tempdir().unwrap();
+        let output = temp.path().join("stack");
+        let secret = temp.path().join("secret");
+        std::fs::write(&secret, "fixture").unwrap();
+        let mut wizard = wizard(&[
+            "--app",
+            "reviews.example.org",
+            "--client-id",
+            "scena",
+            "--external-proxy",
+            "--output",
+            output.to_str().unwrap(),
+        ]);
+        accept(
+            &mut wizard,
+            &[
+                Step::App,
+                Step::Preview,
+                Step::Issuer,
+                Step::ClientId,
+                Step::Output,
+            ],
+        );
+        wizard.key(key(KeyCode::Up));
+        accept(&mut wizard, &[Step::Action]);
+        wizard.paste(temp.path().to_str().unwrap());
+        wizard.key(key(KeyCode::Enter));
+        assert!(wizard.step == Step::SecretFile && wizard.error.is_some());
+        wizard.key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        wizard.paste(secret.to_str().unwrap());
+        accept(&mut wizard, &[Step::SecretFile]);
+        assert!(wizard.plan.as_ref().unwrap().plan.deploy);
+
+        wizard.key(key(KeyCode::BackTab));
+        wizard.key(key(KeyCode::BackTab));
+        wizard.key(key(KeyCode::Down));
+        accept(&mut wizard, &[Step::Action]);
+        let bundle = wizard.key(key(KeyCode::Enter)).unwrap();
+        assert!(!bundle.plan.deploy);
+        assert!(!bundle.plan.files.contains(&"secrets/google-client-secret"));
+        assert_eq!(bundle.plan.proxy, "external");
+        assert!(!output.exists());
     }
 
     #[test]
     fn private_review_requires_an_explicit_confirmation() {
         let temp = tempfile::tempdir().unwrap();
         let output = temp.path().join("scena");
-        let mut wizard = Wizard::new(setup(&[
+        let mut wizard = wizard(&[
             "--private-ip",
             "127.0.0.1",
             "--output",
             output.to_str().unwrap(),
             "--dry-run",
-        ]))
-        .unwrap();
+        ]);
         assert!(wizard.step == Step::PrivateIp);
         assert!(wizard.key(key(KeyCode::Enter)).is_none());
         assert!(wizard.step == Step::Review);
@@ -1172,14 +1359,13 @@ mod tests {
     fn edit_recovers_from_an_existing_output() {
         let temp = tempfile::tempdir().unwrap();
         let output = temp.path().join("edited");
-        let mut wizard = Wizard::new(setup(&[
+        let mut wizard = wizard(&[
             "--private-ip",
             "127.0.0.1",
             "--output",
             temp.path().to_str().unwrap(),
             "--dry-run",
-        ]))
-        .unwrap();
+        ]);
 
         wizard.key(key(KeyCode::Enter));
         assert!(wizard.step == Step::Review);
@@ -1202,7 +1388,7 @@ mod tests {
 
     #[test]
     fn authenticated_flags_keep_setup_in_authenticated_mode() {
-        let mut wizard = Wizard::new(setup(&["--app", "reviews.example.com"])).unwrap();
+        let mut wizard = wizard(&["--app", "reviews.example.com"]);
         assert!(wizard.step == Step::Target);
         assert!(!wizard.steps().contains(&Step::Mode));
         assert!(!wizard.steps().contains(&Step::PrivateIp));
@@ -1220,7 +1406,7 @@ mod tests {
 
     #[test]
     fn validation_keeps_the_last_valid_port_and_edits_utf8_on_character_boundaries() {
-        let mut wizard = Wizard::new(setup(&["--private-ip", "127.0.0.1", "--dry-run"])).unwrap();
+        let mut wizard = wizard(&["--private-ip", "127.0.0.1", "--dry-run"]);
         wizard.key(key(KeyCode::Enter));
         wizard.key(key(KeyCode::Char('e')));
         wizard.paste("0");

@@ -33,14 +33,18 @@ for (const touch of [false, true]) {
         const undo = dock.getByRole('button', { name: 'Undo', exact: true })
         for (const [width, height] of sizes) {
           await page.setViewportSize({ width, height })
-          await checkDock(page, width, height, touch || width < 600 || height < 480 ? 44 : 36)
+          // The previous compact dock can still fit after the viewport grows.
+          // Wait for ResizeObserver to apply the new layout before measuring it.
+          const target = touch || width < 600 || height < 480 ? 44 : 36
+          await expect(undo).toHaveCSS('height', target + 'px')
+          await checkDock(page, width, height, target)
           const historyBefore = await undo.boundingBox(), zoomBefore = await zoom.boundingBox()
           await zoom.click()
           await page.getByRole('button', { name: 'Zoom to 3000%', exact: true }).click()
           await expect(zoom).toHaveText('3000%')
           await stage.focus()
           await page.keyboard.press('r')
-          await checkDock(page, width, height, touch || width < 600 || height < 480 ? 44 : 36)
+          await checkDock(page, width, height, target)
           expect(await undo.boundingBox()).toEqual(historyBefore)
           expect(await zoom.boundingBox()).toEqual(zoomBefore)
           await stage.focus()

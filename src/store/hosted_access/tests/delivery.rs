@@ -1,21 +1,5 @@
 use super::*;
 
-async fn browser(f: &Fixture, user: &str) -> (String, String) {
-    let token = secret();
-    sqlx::query("INSERT INTO hosted_credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'browser',$3,unixepoch()+600)")
-        .bind(Uuid::new_v4().to_string()).bind(user).bind(hosted_auth::credential_digest(&token)).execute(f.store.pool()).await.unwrap();
-    let p = f
-        .store
-        .hosted_principal(&token, true)
-        .await
-        .unwrap()
-        .unwrap();
-    (
-        format!("__Host-scena-session={token}"),
-        p.csrf_token().unwrap().to_owned(),
-    )
-}
-
 #[tokio::test]
 async fn only_editor_cli_consumes_human_requests_and_commits_reply_with_ack() {
     let f = Fixture::new().await;
@@ -46,18 +30,6 @@ async fn only_editor_cli_consumes_human_requests_and_commits_reply_with_ack() {
         "attempt":Uuid::new_v4(), "revision":f.rev, "body":"Inspect title", "send_to_agent":true,
         "target":{"anchor":"intro","label":"Introduction","quote":"","before":"","after":"","truncated":false}
     });
-    let status =
-        |req: reqwest::RequestBuilder| async move { req.send().await.unwrap().status().as_u16() };
-    let read = |req: reqwest::RequestBuilder| async move {
-        req.send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .json::<Value>()
-            .await
-            .unwrap()
-    };
     assert_eq!(
         status(h.post(&route).bearer_auth(automation).json(&request)).await,
         403

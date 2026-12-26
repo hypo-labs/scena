@@ -710,6 +710,28 @@ mod tests {
     }
 
     #[test]
+    fn invalid_ca_removes_the_staged_bundle_including_the_copied_secret() {
+        let inputs = tempfile::tempdir().unwrap();
+        let deployments = tempfile::tempdir().unwrap();
+        let secret = inputs.path().join("secret");
+        let ca = inputs.path().join("ca.pem");
+        fs::write(&secret, "fixture-secret").unwrap();
+        fs::set_permissions(&secret, Permissions::from_mode(0o600)).unwrap();
+        fs::write(&ca, "no certificates here").unwrap();
+        let mut args = setup(&deployments.path().join("stack"));
+        args.deploy = true;
+        args.secret_file = Some(secret.clone());
+        args.ca_file = Some(ca);
+        let bundle = Bundle::prepare(args).unwrap();
+
+        let error = bundle.write().unwrap_err();
+        assert!(error.to_string().contains("--ca-file"), "{error:#}");
+        assert!(!format!("{error:#}").contains("fixture-secret"));
+        assert!(fs::read_dir(deployments.path()).unwrap().next().is_none());
+        assert_eq!(fs::read_to_string(secret).unwrap(), "fixture-secret");
+    }
+
+    #[test]
     fn rejects_unsafe_values_and_missing_flags() {
         let temp = tempfile::tempdir().unwrap();
         let output = temp.path().join("hosted");

@@ -579,6 +579,70 @@ mod tests {
     }
 
     #[test]
+    fn inspection_uses_only_the_requested_sessions_selection_or_camera() {
+        let session = Uuid::new_v4();
+        let mut board = json!({
+            "objects":[
+                {"id":"left","kind":"rect","x":-100,"y":10,"w":50,"h":40},
+                {"id":"right","kind":"rect","x":200,"y":-50,"w":40,"h":30},
+                {"id":"other","kind":"rect","x":800,"y":800,"w":100,"h":100}
+            ],
+            "presence":[
+                {"session":Uuid::new_v4(),"selection":["other"]},
+                {"session":session,"selection":["right","left"],"camera":{"x":-70,"y":42,"zoom":2}}
+            ]
+        });
+        let geometry = board_geometry(&board).unwrap();
+        let area = Area {
+            object: vec![],
+            region: vec![],
+            session: Some(session),
+            zoom: None,
+            clean: false,
+        };
+        let (bounds, selected) = area_for(&board, &area, &geometry).unwrap();
+        assert_eq!(selected, ["right", "left"]);
+        assert_eq!(
+            bounds.json(),
+            json!({"x":-124.0,"y":-74.0,"width":388.0,"height":148.0})
+        );
+
+        board["presence"][1]["selection"] = json!([]);
+        let (camera, selected) = area_for(&board, &area, &geometry).unwrap();
+        assert!(selected.is_empty());
+        assert_eq!(
+            camera.json(),
+            json!({"x":-70.0,"y":42.0,"width":640.0,"height":400.0})
+        );
+
+        // A stale selection or session must not expand the capture to the full canvas.
+        board["presence"][1]["selection"] = json!(["deleted"]);
+        assert!(area_for(&board, &area, &geometry).is_err());
+        board["presence"] = json!([]);
+        assert!(area_for(&board, &area, &geometry).is_err());
+    }
+
+    #[test]
+    fn inspection_refuses_ambiguous_or_incomplete_rendered_evidence() {
+        let review = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let expected = BTreeMap::from([("first", review), ("second", other)]);
+        let first = json!({"object_id":"first","review":review,"revision":"v1"});
+        let second = json!({"object_id":"second","review":other,"revision":"v2"});
+        let check = |cards: &[Value]| revisions_for_cards(&expected, cards).is_err();
+        assert!(!check(&[second.clone(), first.clone()]));
+        assert!(check(&[first.clone(), second.clone(), first.clone()]));
+        for change in [
+            json!({"object_id":"second","review":review,"revision":"v1"}),
+            json!({"object_id":"second","review":other,"revision":""}),
+            json!({"object_id":"second","review":other}),
+            json!({"object_id":"unexpected","review":other,"revision":"v2"}),
+        ] {
+            assert!(check(&[first.clone(), change.clone()]), "{change}");
+        }
+    }
+
+    #[test]
     fn selection_uses_world_coordinates_for_anchored_objects() {
         let board = json!({"objects": [
             {"id":"artifact","kind":"artifact","x":100,"y":200,"w":100,"h":100},

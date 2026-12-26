@@ -30,6 +30,91 @@ fn return_paths_and_loopback_urls_allow_only_expected_destinations() {
     }
 }
 
+#[test]
+fn session_cookies_remain_host_only_on_issue_and_expiration() {
+    let token = random_token().unwrap();
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    set_cookie(&mut response, LOGIN_COOKIE, &token, LOGIN_TTL);
+    set_cookie(&mut response, SESSION_COOKIE, &token, BROWSER_TTL);
+    set_cookie(&mut response, SESSION_COOKIE, "", 0);
+
+    let cookies: Vec<_> = response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap())
+        .collect();
+    assert_eq!(cookies.len(), 3);
+    for (cookie, name, value, age) in [
+        (cookies[0], "__Host-scena-login", token.as_str(), LOGIN_TTL),
+        (
+            cookies[1],
+            "__Host-scena-session",
+            token.as_str(),
+            BROWSER_TTL,
+        ),
+        (cookies[2], "__Host-scena-session", "", 0),
+    ] {
+        let mut parts = cookie.split("; ");
+        assert_eq!(parts.next().unwrap(), format!("{name}={value}"));
+        let flags: Vec<_> = parts.collect();
+        for required in ["Secure", "HttpOnly", "Path=/", "SameSite=Lax"] {
+            assert!(flags.contains(&required), "{required} missing from {name}");
+        }
+        assert!(flags.contains(&format!("Max-Age={age}").as_str()));
+        assert!(
+            !flags
+                .iter()
+                .any(|flag| flag.to_ascii_lowercase().starts_with("domain="))
+        );
+    }
+}
+
+#[test]
+fn session_selection_rejects_duplicates_within_and_across_cookie_headers() {
+    let token = random_token().unwrap();
+    let session = format!("{SESSION_COOKIE}={token}");
+    let mut headers = HeaderMap::new();
+    headers.append(
+        header::COOKIE,
+        format!("{LOGIN_COOKIE}={token}; theme=dark")
+            .parse()
+            .unwrap(),
+    );
+    assert_eq!(cookie(&headers, SESSION_COOKIE), None);
+    headers.append(header::COOKIE, session.parse().unwrap());
+    assert_eq!(cookie(&headers, SESSION_COOKIE), Some(token.as_str()));
+
+    let other = format!("{SESSION_COOKIE}={}", random_token().unwrap());
+    headers.append(header::COOKIE, other.parse().unwrap());
+    assert_eq!(cookie(&headers, SESSION_COOKIE), None);
+    headers.insert(
+        header::COOKIE,
+        format!("{session}; {other}").parse().unwrap(),
+    );
+    assert_eq!(cookie(&headers, SESSION_COOKIE), None);
+}
+
+#[test]
+fn hosted_origins_keep_nondefault_ports_and_exclude_resource_urls() {
+    for (raw, expected) in [
+        ("https://APP.example.org:443/", "app.example.org"),
+        ("https://app.example.org:8443", "app.example.org:8443"),
+        ("https://[::1]:8443", "[::1]:8443"),
+    ] {
+        assert_eq!(authority(&https_origin(raw).unwrap()), expected);
+    }
+    for raw in [
+        "http://app.example.org",
+        "https://user@app.example.org",
+        "https://app.example.org/path",
+        "https://app.example.org/?query",
+        "https://app.example.org/#fragment",
+    ] {
+        assert!(https_origin(raw).is_err(), "{raw}");
+    }
+}
+
 #[tokio::test]
 async fn protected_admission_checks_host_and_browser_writes_and_revokes_sessions() {
     let directory = tempfile::tempdir().unwrap();

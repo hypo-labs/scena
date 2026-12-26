@@ -579,4 +579,188 @@ mod tests {
             json!({"x": 10.0, "y": 49.0, "width": 5.0, "height": 11.0})
         );
     }
+
+    // Exercise the actual NUL-delimited DevTools transport without a browser process.
+    fn channel<'a>(access: Access<'a>, origin: &str) -> (DevTools<'a>, BufReader<UnixStream>) {
+        let (client, browser) = UnixStream::pair().unwrap();
+        let (reader, writer) = tokio::io::split(client);
+        (
+            DevTools {
+                reader: BufReader::new(reader),
+                writer,
+                next_id: 0,
+                origin: Url::parse(origin).unwrap().origin(),
+                access,
+                top_frame: "main".into(),
+            },
+            BufReader::new(browser),
+        )
+    }
+
+    async fn read_command(browser: &mut BufReader<UnixStream>) -> Value {
+        let mut bytes = Vec::new();
+        timeout(Duration::from_secs(2), browser.read_until(0, &mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(bytes.pop(), Some(0));
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[tokio::test]
+    async fn paused_fetch_during_navigation_does_not_consume_the_navigation_reply() {
+        let (mut client, mut browser) = channel(Access::Hosted("current"), "https://app.test");
+        let paused = json!({"method":"Fetch.requestPaused","sessionId":"page","params":{
+            "frameId":"main","requestId":"req","request":{
+                "url":"https://app.test/api/auth/session","method":"GET",
+                "headers":{"aUThorization":"stale","Accept":"application/json"}
+            }
+        }});
+        let replies = format!(
+            "{paused}\0{}\0{}\0",
+            json!({"id":2,"result":{}}),
+            json!({"id":1,"result":{"frameId":"main"}})
+        );
+        browser
+            .get_mut()
+            .write_all(replies.as_bytes())
+            .await
+            .unwrap();
+        browser.get_mut().shutdown().await.unwrap();
+        let reply = client
+            .command(
+                Some("page"),
+                "Page.navigate",
+                json!({"url":"https://app.test"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(reply, json!({"frameId":"main"}));
+        assert_eq!(read_command(&mut browser).await["method"], "Page.navigate");
+        assert_eq!(
+            read_command(&mut browser).await,
+            json!({
+                "method":"Fetch.continueRequest","sessionId":"page","id":2,"params":{
+                    "requestId":"req","headers":[
+                        {"name":"Accept","value":"application/json"},
+                        {"name":"Authorization","value":"Bearer current"}
+                    ]
+                }
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn hosted_capture_scopes_the_bearer_to_top_level_reads_and_preview_tickets() {
+        let (mut client, mut browser) = channel(Access::Hosted("current"), "https://app.test");
+        let id = uuid::Uuid::new_v4();
+        let review = format!("https://app.test/api/reviews/{id}");
+        let image = format!("https://app.test/api/boards/{id}/images/{}", "d".repeat(64));
+        for (frame, method, url, authorized) in [
+            ("main", "GET", review.clone(), true),
+            ("main", "POST", format!("{review}/preview-ticket"), true),
+            ("main", "GET", image.clone(), true),
+            ("main", "GET", format!("{image}0"), false),
+            ("main", "POST", review.clone(), false),
+            ("main", "GET", format!("{review}/preview-ticket"), false),
+            ("child", "GET", review.clone(), false),
+            (
+                "main",
+                "GET",
+                review.replace("app.test", "app.test:8443"),
+                false,
+            ),
+            ("main", "GET", review.replace("https:", "http:"), false),
+        ] {
+            client
+                .continue_request(&json!({"params":{"frameId":frame,"requestId":"req",
+                "request":{"url":url,"method":method}}}))
+                .await
+                .unwrap();
+            let command = read_command(&mut browser).await;
+            assert_eq!(command["method"], "Fetch.continueRequest");
+            let expected = if authorized {
+                json!([{"name":"Authorization","value":"Bearer current"}])
+            } else {
+                Value::Null
+            };
+            assert_eq!(
+                command["params"]["headers"], expected,
+                "{frame} {method} {url}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn peer_capture_blocks_redirects_but_allows_cache_revalidation() {
+        let origin = "http://127.0.0.1:8000";
+        let link = format!(
+            "{origin}/boards/{}#{}",
+            uuid::Uuid::new_v4(),
+            "a".repeat(64)
+        );
+        let peer = Peer::connect(&link).await.unwrap();
+        let (mut client, mut browser) = channel(Access::Peer(&peer), origin);
+        let board = format!("{origin}/api/boards/{}", peer.board);
+        for url in [board.clone(), format!("{board}?revision=1")] {
+            client
+                .continue_request(&json!({"params":{
+                    "requestId":"req","frameId":"main",
+                    "request":{"method":"GET","url":url,"headers":{"origin":"null"}}
+                }}))
+                .await
+                .unwrap();
+            let request = read_command(&mut browser).await;
+            assert_eq!(request["method"], "Fetch.continueRequest");
+            assert_eq!(request["params"]["interceptResponse"], true);
+            if url == board {
+                assert_eq!(
+                    request["params"]["headers"],
+                    json!([
+                        {"name":peer::HEADER,"value":peer.token},
+                        {"name":"Origin","value":origin}
+                    ])
+                );
+            } else {
+                assert!(request["params"].get("headers").is_none());
+            }
+        }
+        for status in [200, 301, 302, 304, 307, 308, 401] {
+            client
+                .continue_request(
+                    &json!({"params":{"requestId":"req","responseStatusCode":status}}),
+                )
+                .await
+                .unwrap();
+            let reply = read_command(&mut browser).await;
+            if matches!(status, 301 | 302 | 307 | 308) {
+                assert_eq!(reply["method"], "Fetch.failRequest");
+                assert_eq!(reply["params"]["errorReason"], "BlockedByClient");
+            } else {
+                assert_eq!(reply["method"], "Fetch.continueResponse");
+            }
+            assert_eq!(reply["params"]["requestId"], "req");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_closed_or_truncated_channel_never_yields_a_successful_capture() {
+        for (data, reason) in [
+            ("", "Chromium closed"),
+            (r#"{"id":1,"result":{}}"#, "incomplete Chromium response"),
+            (
+                "{\"id\":1,\"error\":{\"message\":\"target gone\"}}\0",
+                "target gone",
+            ),
+        ] {
+            let (mut client, mut browser) = channel(Access::Local, "http://localhost");
+            browser.get_mut().write_all(data.as_bytes()).await.unwrap();
+            browser.get_mut().shutdown().await.unwrap();
+            let error = client
+                .command(None, "Page.captureScreenshot", json!({}))
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains(reason), "{error}");
+        }
+    }
 }
