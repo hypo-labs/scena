@@ -100,7 +100,7 @@ fn parse_origin(raw: &str) -> Result<(String, String)> {
 
 pub(super) fn shell_html(access: &str, preview_origin: &str) -> Html<String> {
     let meta = format!(
-        "<head><meta name=\"scena-access\" content=\"{access}\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
+        "<head><meta name=\"scena-access\" content=\"{access}\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\"><link rel=\"manifest\" href=\"/assets/scena.webmanifest\">"
     );
     Html(include_str!("../../web/dist/index.html").replacen("<head>", &meta, 1))
 }
@@ -243,7 +243,7 @@ fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Res
         "--preview-origin must be a different host/origin from --public-url"
     );
     let shell_csp = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "default-src 'none'; script-src 'self'; manifest-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
     let preview_csp = format!("{PREVIEW_BASE_POLICY}; frame-ancestors {app_origin}");
     let (shutdown, _) = watch::channel(false);
@@ -1143,6 +1143,8 @@ mod tests {
         assert!(page.contains(&format!(
             "<meta name=\"scena-preview-origin\" content=\"{preview_origin}\">"
         )));
+        assert!(shell_csp.contains("manifest-src 'self'"));
+        assert!(page.contains(r#"<link rel="manifest" href="/assets/scena.webmanifest">"#));
 
         let snapshot: serde_json::Value = http
             .get(format!("{app_origin}/api/reviews/{review_id}"))

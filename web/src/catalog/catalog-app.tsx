@@ -276,9 +276,9 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   return (
     <div className="catalog h-dvh overflow-y-auto">
       <CatalogHeader account={account} manager={organizations?.some(managesOrganization)} actions={<NotificationCenter notifications={notifications} />}>
-        {account ? <label className="catalog-context catalog-picker" title={destination ? `Create and import in ${destinationName}` : destinationName}>
+        {account ? <label className="catalog-context catalog-picker" title={destinationName}>
           <UsersRound aria-hidden size={18} strokeWidth={1.65} />
-          <span>{destination ? `Create in ${destinationName}` : destinationName}</span>
+          <span>{destinationName}</span>
           {organizations && organizations.length > 1 && <>
             <ChevronDown aria-hidden size={15} className="text-rust" />
             <select aria-label="Destination organization" value={destination?.id ?? ''} onChange={event => {
