@@ -6,4 +6,6 @@
 /.agents/skills/impeccable/
 /handoff.md
 /.playwright-mcp/
+/app/target/
+/app/dist/
 /node_modules/
