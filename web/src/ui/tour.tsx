@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
 import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
+import { profileTour, rememberTour } from '../local-preferences'
 import { Button } from './controls'
 import { useReviewTheme } from './review-theme'
 
@@ -9,7 +10,9 @@ type Surface = 'review' | 'canvas'
 type Phase = 'invite' | 'active' | 'off'
 const visited = new Set<string>()
 
-function initialPhase(key: string): Phase {
+function initialPhase(key: string, surface: Surface): Phase {
+  const seen = profileTour(surface)
+  if (seen !== undefined) return seen ? 'off' : 'invite'
   if (visited.has(key)) return 'off'
   try { if (localStorage.getItem(key)) return 'off' } catch { /* Storage is optional. */ }
   return 'invite'
@@ -17,8 +20,8 @@ function initialPhase(key: string): Phase {
 
 export function useTour(surface: Surface, user?: string) {
   const key = 'scena/tour/v1/' + surface + '/' + (user ? 'user/' + user : 'browser')
-  const [state, setState] = useState(() => ({ key, phase: initialPhase(key) }))
-  if (state.key !== key) setState({ key, phase: initialPhase(key) })
+  const [state, setState] = useState(() => ({ key, phase: initialPhase(key, surface) }))
+  if (state.key !== key) setState({ key, phase: initialPhase(key, surface) })
   return {
     surface, key, phase: state.phase,
     start: () => setState({ key, phase: 'active' }),
@@ -128,8 +131,9 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
 
   useLayoutEffect(() => {
     visited.add(tour.key)
+    if (profileTour(tour.surface) !== undefined) return rememberTour(tour.surface)
     try { localStorage.setItem(tour.key, 'seen') } catch { /* Remember for this tab. */ }
-  }, [tour.key])
+  }, [tour.key, tour.surface])
 
   useLayoutEffect(() => {
     const card = tip.current!

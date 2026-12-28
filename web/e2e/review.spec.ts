@@ -434,6 +434,100 @@ test('updates the review tab title when the artifact title changes', async ({ pa
   }
 })
 
+test.describe('phone preferences', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('remembers Skip and separate tours across owner restarts in one profile', async ({ page }) => {
+    const review = openReview(fixture)
+    const other = openReview(fixture)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    try {
+      await page.goto(review.launcher)
+      await button('Skip').tap()
+      await button('Skip tour').tap()
+      const canvas = () => JSON.parse(review.cli('board', 'create', 'Preference check')).browser_url
+      await page.goto(canvas())
+      await button('Skip tour').tap()
+      await page.goto(other.launcher)
+      await expect(button('Skip')).toBeVisible()
+
+      review.cli('stop')
+      const source = join(review.source, '..', 'second.html')
+      writeFileSync(source, fixture)
+      const { browser_url } = JSON.parse(review.cli('open', '--no-browser', '--json', source))
+      await page.goto(browser_url)
+      await waitForPreview(page)
+      await expect(button('Skip')).toBeHidden()
+      await expect(button('Start tour')).toBeHidden()
+      await button('Expand review controls').tap()
+      await button('Preview options').tap()
+      await page.getByRole('menuitem', { name: 'Replay review tour' }).tap()
+      await button('Exit tour').tap()
+      await page.goto(canvas())
+      await expect(button('Comment area')).toBeVisible()
+      await expect(button('Start tour')).toBeHidden()
+    } finally {
+      review.dispose()
+      other.dispose()
+    }
+  })
+
+  test('keeps edited names across peer ports and separates browsers and private launchers', async ({ page, browser }) => {
+    const review = openReview(fixture)
+    const other = await browser.newPage()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const input = page.getByRole('textbox', { name: /Display name/ })
+    const edit = async () => {
+      await button('Preview options').tap()
+      await page.getByRole('menuitem', { name: 'Display name' }).tap()
+    }
+    function share(name: string) {
+      const source = join(review.source, '..', name + '.html')
+      writeFileSync(source, fixture)
+      const { review_id } = JSON.parse(review.cli('open', '--no-browser', '--json', source))
+      return new URL(JSON.parse(review.cli('tailnet', review_id, '--ip', '127.0.0.1', '--write')).ip_url)
+    }
+    try {
+      const first = share('first')
+      const second = share('second')
+      expect(first.port).not.toEqual(second.port)
+      await page.goto(first.href)
+      await input.fill('Ana')
+      await button('Save name').tap()
+      await button('Skip tour').tap()
+      await button('Expand review controls').tap()
+      await edit()
+      await input.fill('Ana Silva')
+      await button('Save name').tap()
+
+      await page.goto(second.href)
+      await waitForPreview(page)
+      await expect(input).toBeHidden()
+      await expect(button('Start tour')).toBeHidden()
+      await button('Expand review controls').tap()
+      await edit()
+      await expect(input).toHaveValue('Ana Silva')
+      await other.goto(second.href)
+      await expect(other.getByRole('button', { name: 'Skip', exact: true })).toBeVisible()
+      await page.goto(review.launcher)
+      await expect(button('Skip')).toBeVisible()
+
+      const path = '/api/preferences/peer' + first.pathname
+      const request = page.context().request
+      const headers = { Origin: first.origin, 'Content-Type': 'application/json' }
+      const data = JSON.stringify('read')
+      expect((await request.post(first.origin + path, { headers, data })).status()).toBe(403)
+      const auth = { ...headers, Authorization: 'Bearer ' + first.hash.slice(1) }
+      expect((await request.post(first.origin + path, { headers: { ...auth, Origin: second.origin }, data })).status()).toBe(403)
+      expect((await request.post(first.origin + path.replace('/peer/', '/local/'), { headers: auth, data })).status()).toBe(404)
+      expect((await request.post(first.origin + path, { headers: auth, data: { name: 'a'.repeat(81) } })).status()).toBe(400)
+    } finally {
+      await other.close()
+      review.dispose()
+    }
+  })
+})
+
 test('traps focus in the display name dialog and returns it to the opening control', async ({ page }) => {
   const review = openReview(fixture)
   const dialog = page.getByRole('dialog', { name: 'Your display name' })

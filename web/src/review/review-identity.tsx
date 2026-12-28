@@ -1,15 +1,20 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
+import { profileName, rememberName } from '../local-preferences'
 import { IconButton, Button, TextField } from '../ui/controls'
 
 const nameKey = 'scena/display-name'
+const profileEvent = 'scena/profile-display-name'
 
 const listeners = new Set<() => void>()
 let temporaryName: string | null = null
 
 function storedName() {
-  try { return temporaryName ?? localStorage.getItem(nameKey) }
+  if (temporaryName !== null) return temporaryName
+  const profile = profileName()
+  if (profile !== undefined) return profile
+  try { return localStorage.getItem(nameKey) }
   catch { return null }
 }
 
@@ -17,10 +22,14 @@ function subscribe(notify: () => void) {
   // A storage event only reaches other tabs. Embedded reviews share one document.
   listeners.add(notify)
   function refresh(event: StorageEvent) {
-    if (event.key === nameKey || event.key === null) {
+    if (profileName() !== undefined) {
+      if (event.key !== profileEvent || event.newValue === null) return
+      temporaryName = event.newValue
+    } else {
+      if (event.key !== nameKey && event.key !== null) return
       temporaryName = null
-      notify()
     }
+    notify()
   }
   window.addEventListener('storage', refresh)
   return () => {
@@ -40,8 +49,13 @@ export function useReviewIdentity(showOnFirstUse: boolean, enabled: boolean) {
   function save(value: string) {
     const name = value.trim()
     setEditing(false)
+    rememberName(name)
     try {
-      localStorage.setItem(nameKey, name)
+      if (profileName() !== undefined) {
+        // Notify other tabs without leaving a name behind when this port is reused.
+        localStorage.setItem(profileEvent, name)
+        localStorage.removeItem(profileEvent)
+      } else localStorage.setItem(nameKey, name)
       temporaryName = null
     } catch { temporaryName = name }
     for (const notify of listeners) notify()

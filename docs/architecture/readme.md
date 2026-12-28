@@ -27,6 +27,24 @@ the local origin and a valid Home capability. A resource key cannot perform
 this exchange. Shared listeners do not expose the exchange endpoint.
 Restarting the local owner invalidates its previous capabilities.
 
+## Local display names and tours
+
+Opening a second review on the same phone can change the listener port.
+Scena keeps the display name, an explicit **Skip**, and separate review and
+canvas tour flags in the private profile. Each browser gets its own record.
+The first invitation marks that tour as seen. Reviewers can still change
+their name or replay a tour.
+
+The local listener uses `local-preferences.json`. Writable peer reviews use
+`peer-preferences.json`, even when the review key also opens a private launcher.
+Each file retains up to 128 browser records. A host-only HttpOnly cookie
+selects a record across ports for one year after the last visit. Changing
+hostnames or clearing cookies starts a new record.
+
+Each request requires the listener's exact origin and a valid resource key.
+The cookie grants no review, canvas or Home access. Read-only peers, shared
+canvases, guest invites and hosted instances keep their existing browser storage.
+
 ## Retrying catalog writes
 
 Home assigns a UUID to each new canvas or HTML import. If the response

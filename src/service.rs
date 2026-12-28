@@ -10,6 +10,7 @@ pub(crate) mod hosted_access;
 pub(crate) mod hosted_auth;
 mod hosted_publication;
 mod notifications;
+mod preferences;
 mod rate_limit;
 mod submissions;
 mod transfer;
@@ -80,6 +81,7 @@ struct Observation {
 
 struct Service {
     directory: PathBuf,
+    preferences: std::sync::Mutex<()>,
     transfer_lock: Mutex<()>,
     owner: Owner,
     store: Store,
@@ -293,6 +295,10 @@ async fn expose_tailnet(
         id: id.clone(),
     });
     let routes = review_routes()
+        .route(
+            "/api/preferences/peer/reviews/{id}",
+            post(preferences::peer),
+        )
         .layer(DefaultBodyLimit::max(128 * 1024))
         .merge(submissions::producer())
         .layer(middleware::from_fn_with_state(
@@ -394,9 +400,10 @@ async fn tailnet_admission(
             req.extensions_mut().insert(submissions::Peer);
             return protect(next.run(req).await);
         }
-        if !path
-            .strip_prefix(&scope.snapshot)
-            .is_some_and(|suffix| suffix.starts_with('/'))
+        if path != format!("/api/preferences/peer/reviews/{}", scope.id)
+            && !path
+                .strip_prefix(&scope.snapshot)
+                .is_some_and(|suffix| suffix.starts_with('/'))
         {
             return StatusCode::NOT_FOUND.into_response();
         }
@@ -1302,6 +1309,7 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         .await;
     let (notifications, notices) = notifications::Notifications::new();
     let app = Arc::new(Service {
+        preferences: Default::default(),
         transfer_lock: Mutex::new(()),
         owner,
         store,
@@ -1332,6 +1340,10 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
             get(async || hosted::shell_html("local", "")),
         )
         .route("/api/reviews/{id}/transfer", post(transfer::local))
+        .route(
+            "/api/preferences/local/{kind}/{id}",
+            post(preferences::local),
+        )
         .route("/api/home", post(home::validate))
         .route("/api/home/{kind}/{id}", post(home::access))
         .route(
