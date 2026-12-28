@@ -43,9 +43,11 @@ on your computer or enable desktop notifications.
 
 ## Open the review controls
 
-The artifact fills the viewport. Select the small chevron at the bottom to show **Select element**, **Threads**, and **Preview options**. If you can manage access, **Share** appears beside **Threads**. Select the chevron again to hide the controls and pins. Links to discussions open the Inbox directly.
+On a phone, tap **Review** at the bottom of the artifact. On desktop, click the up arrow. The toolbar includes **Comment**, **Threads**, and **Preview options** (…). If you manage access, you’ll also see **Share**. Open the toolbar to check the bell for notifications. The down arrow collapses the toolbar and hides the pins.
 
-Local and private network reviews ask for an optional display name on first use. Select **Skip** to continue without one. **Preview options** lets you change the name, check the revision, and reload the preview. Scena remembers your name in this browser for the current origin. Local canvas comments and replies use the same name. If you skip the name, they show **Reviewer**. Authenticated reviews use your account.
+On a phone, choose **Preview options → Hide controls** to hide the Review button too. Press and hold the page for one second to bring it back. If your browser supports motion access, you can shake your phone to hide or show the controls. Allow motion access when prompted. To stop using the gesture, choose **Preview options → Turn off shake controls**.
+
+On your first local review, enter a display name or choose **Skip** to comment as **Reviewer**. When you open another review in the same browser on the same host, Scena remembers your choice and whether you’ve seen the tour. This works across port changes with cookies enabled. Local and Tailscale links keep separate preferences. Open **Preview options** to change your name or replay the tour. Signed-in reviews use your account.
 
 Choose **Color theme** in the Home or canvas header. In a review, open **Preview options**. **Automatic** follows the system as it changes. Choose **Light** or **Dark** to keep the controls in one mode. Scena saves this choice in your browser for the current origin. The artifact keeps its own appearance.
 
@@ -77,7 +79,7 @@ Select text while browsing the artifact. A selection can start inside a word and
 
 Choose **Comment** beside the selection. After a touch selection or when the contextual action has no room, find **Comment** in the review toolbar, including when it is collapsed. Tab to the same action and press Enter, or use Ctrl+Alt+M or Cmd+Option+M with the review controls focused. The draft shows the quote and outlines its visible lines.
 
-To comment on a whole button, image, or diagram shape, choose **Select element**. Scena outlines the target under the pointer. Click, tap, or press Enter on a focusable target to select it without activating its controls. On touch, choose **Pick text** from the toolbar to select a passage while artifact controls are paused. Press Escape to return to browsing.
+To comment on a whole button, image, or diagram shape, choose **Comment** (the speech bubble with a plus sign). Scena outlines the target under the pointer. Click, tap, or press Enter on a focusable target to select it without activating its controls. On touch, choose **Pick text** from the toolbar to select a passage while artifact controls are paused. Press Escape to return to browsing.
 
 Choose **Change** in the draft to select a new passage or pick another element. Scena keeps the comment you typed. Press Escape or choose **Cancel change** to return to the draft.
 
@@ -87,7 +89,7 @@ In the comment field, press **Enter** or select **Post comment** to post. Press 
 
 ## Follow a thread
 
-The toolbar’s **Threads** control shows the number of open threads. The Inbox has search, Open and Resolved filters, and an excerpt from each comment. Numbered pins mark visible open threads. Use the Inbox to find threads below the fold or with missing targets.
+Choose **Threads** to open the Inbox. On a phone, drag the handle down to close it. A short, slow drag reduces a full-screen Inbox to its regular height. The Inbox has search, Open and Resolved filters, and an excerpt from each comment. Numbered pins mark visible open threads. Use the Inbox to find threads below the fold or with missing targets.
 
 Open a thread from the Inbox or a pin to scroll to its attachment. Scena outlines the target while the thread is open and the target is visible. The thread title uses the first eight words of the selected text, up to 72 characters, with `...` when shortened. When the target has no captured text, Scena uses a short label such as Image.
 
