@@ -4443,3 +4443,35 @@ test.describe('phone review tour', () => {
     }
   })
 })
+
+test.describe('Inbox gestures', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('tracks the finger, returns on cancellation and closes on release', async ({ page }) => {
+    const review = openReview(fixture)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      await page.getByRole('button', { name: 'Threads, 0 open' }).tap()
+      const inbox = page.getByRole('dialog', { name: 'Inbox' })
+      await expect(inbox).toBeVisible()
+      const top = () => inbox.evaluate(node => node.getBoundingClientRect().top)
+      const start = await top()
+      const session = await page.context().newCDPSession(page)
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', offset?: number) =>
+        session.send('Input.dispatchTouchEvent', {
+          type, touchPoints: offset === undefined ? [] : [{ x: 195, y: start + 10 + offset }],
+        })
+      await touch('touchStart', 0)
+      await touch('touchMove', 90)
+      await expect.poll(top).toBeCloseTo(start + 90, 0)
+      await touch('touchCancel')
+      await expect.poll(top).toBeCloseTo(start, 0)
+      await touch('touchStart', 0)
+      await touch('touchMove', 264)
+      await expect.poll(top).toBeCloseTo(start + 264, 0)
+      await touch('touchEnd')
+      await expect(inbox).toBeHidden()
+    } finally { review.dispose() }
+  })
+})
