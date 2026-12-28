@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
-import { profileName, rememberName } from '../local-preferences'
+import { profileName, refreshProfileName, rememberName } from '../local-preferences'
 import { IconButton, Button, TextField } from '../ui/controls'
 
 const nameKey = 'scena/display-name'
@@ -24,7 +24,11 @@ function subscribe(notify: () => void) {
   function refresh(event: StorageEvent) {
     if (profileName() !== undefined) {
       if (event.key !== profileEvent || event.newValue === null) return
-      temporaryName = event.newValue
+      void refreshProfileName().then(() => {
+        temporaryName = null
+        notify()
+      })
+      return
     } else {
       if (event.key !== nameKey && event.key !== null) return
       temporaryName = null
@@ -49,15 +53,23 @@ export function useReviewIdentity(showOnFirstUse: boolean, enabled: boolean) {
   function save(value: string) {
     const name = value.trim()
     setEditing(false)
-    rememberName(name)
-    try {
-      if (profileName() !== undefined) {
-        // Notify other tabs without leaving a name behind when this port is reused.
-        localStorage.setItem(profileEvent, name)
-        localStorage.removeItem(profileEvent)
-      } else localStorage.setItem(nameKey, name)
+    const persisted = rememberName(name)
+    if (persisted) {
       temporaryName = null
-    } catch { temporaryName = name }
+      void persisted.then(ok => {
+        if (!ok) return
+        // Other tabs must read their own authorized profile.
+        try {
+          localStorage.setItem(profileEvent, 'changed')
+          localStorage.removeItem(profileEvent)
+        } catch { /* Cross-tab notifications are optional. */ }
+      })
+    } else {
+      try {
+        localStorage.setItem(nameKey, name)
+        temporaryName = null
+      } catch { temporaryName = name }
+    }
     for (const notify of listeners) notify()
   }
 

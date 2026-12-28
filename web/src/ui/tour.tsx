@@ -131,7 +131,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
 
   useLayoutEffect(() => {
     visited.add(tour.key)
-    if (profileTour(tour.surface) !== undefined) return rememberTour(tour.surface)
+    if (profileTour(tour.surface) !== undefined) return void rememberTour(tour.surface)
     try { localStorage.setItem(tour.key, 'seen') } catch { /* Remember for this tab. */ }
   }, [tour.key, tour.surface])
 
