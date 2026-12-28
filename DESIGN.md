@@ -188,7 +188,11 @@ At widths up to 620 px, split the search field's width between **Import HTML** a
 
 Use one loading screen while the editor and canvas data load. Delay the Scena logo and progress indicator by 160 ms so fast loads skip them.
 
-Center the review toolbar at the bottom. On desktop, anchor the 342 px panel at the lower right and scroll the conversation inside it. Keep the reply field in reach.
+Center the review toolbar at the bottom. On phones, use a 48 px high **Review** button with the Scena symbol and a chevron. Expand it into a row of icons. Keep the desktop labels. Put Collapse first, followed by Comment, Threads, Share when permitted, Notifications when available, and More.
+
+On phones, put **Hide controls** in the More menu. Explain how to restore the controls before hiding them. With motion access, a shake hides or shows the controls. A one-second press on the preview restores them even without motion access.
+
+On desktop, anchor the 342 px panel at the lower right and scroll the conversation inside it. Keep the reply field in reach.
 
 At widths up to 850 px, open the Inbox in a bottom drawer at 80% of the visible height. Use the same layout on coarse-pointer screens up to 500 px tall. Fit the drawer to the visible viewport when the keyboard opens. Respect safe areas.
 
@@ -212,7 +216,7 @@ Keep pins, status dots and avatars in conversations circular. Use a dashed ring 
 
 Use [shared controls](web/src/ui/controls.tsx) across the app. Choose a primary button for the main action, such as **Post reply**. Use an outlined surface button for an alternative like **Preview** beside **Download**. A ghost button has a transparent background and fits a toolbar or a **Cancel** action.
 
-Compact buttons have a minimum target of 32 × 32 px and use 16 px Lucide icons with a 1.7 stroke. Form buttons align with 44 px fields. On touch devices, increase button targets to at least 44 × 44 px and icons to 18 px. Keep the 48 × 44 px hit area around the collapsed toolbar chevron. Give icon buttons an accessible name even when the toolbar hides the label.
+Compact buttons have a minimum target of 32 × 32 px and use 16 px Lucide icons with a 1.7 stroke. Form buttons align with 44 px fields. On touch devices, increase button targets to at least 44 × 44 px and icons to 18 px. Keep the 48 × 44 px hit area around the collapsed desktop toolbar chevron. Give icon buttons an accessible name even when the toolbar hides the label.
 
 Use a labeled field for text and a select for a choice of values. A filter in Home can put the select over a custom label. Keep the focus indicator visible around the whole control.
 

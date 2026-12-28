@@ -54,7 +54,6 @@ type ThreadPanelProps = {
   geometry: ReadonlyMap<string, TargetGeometry>
   canWrite: boolean
   canManageThreads: boolean
-  reviewNotifications?: ReactNode
   reviewMute?: ReactNode
   agentRequest?: ReactNode
   requestStatus?: ReactNode
@@ -64,7 +63,7 @@ type ThreadPanelProps = {
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, reviewNotifications, reviewMute, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, reviewMute, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const titleText = useRef<HTMLSpanElement>(null)
   const [titleClipped, setTitleClipped] = useState(false)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
@@ -114,14 +113,14 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
           {onSend && <IconButton data-agent-opener icon="send" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
             onClick={event => onSend(pane.thread.thread, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
-        </> : <>{title}{reviewNotifications}</>}
+        </> : title}
         {modal && pane.page !== 'delete' && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
           label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
           onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
         <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
       </div>
       {conversation && <div className="flex min-w-0 items-center gap-0.5 pr-1">
-        <div className="min-w-0 flex-1">{title}</div>{reviewMute}{reviewNotifications}
+        <div className="min-w-0 flex-1">{title}</div>{reviewMute}
       </div>}
     </header>
     {!conversation && feedback}

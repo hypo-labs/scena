@@ -28,6 +28,7 @@ export type PreviewCommand =
   | ({ type: 'observe', request: string } & GeometryTarget)
   | ({ type: 'reveal', request: string, boundaries: RevealBoundary[], scrollOnly: boolean } & GeometryTarget)
   | { type: 'measure', targets: GeometryMeasurement[], request: string }
+  | { type: 'hold-recovery', active: boolean }
   | { type: 'presentation-active', active: boolean }
 
 export type SubmissionResult =
@@ -40,7 +41,7 @@ export type SubmissionProposal = {
 }
 
 type PreviewMessage = { generation: string, document: string } & (
-  | { type: 'ready' | 'browse' | 'escape' | 'geometry-dirty' }
+  | { type: 'ready' | 'browse' | 'restore-controls' | 'escape' | 'geometry-dirty' }
   | { type: 'blocked', resource: string }
   | { type: 'submit', request: number, form: unknown }
   | { type: 'navigate', destination: string }
@@ -131,6 +132,7 @@ function validMessage(msg: unknown, generation: string, documentId: string, size
   switch (msg.type) {
     case 'ready':
     case 'browse':
+    case 'restore-controls':
     case 'escape':
     case 'geometry-dirty':
       return fields === 3 && size <= 200

@@ -44,6 +44,7 @@ type PreviewEvents = {
   presentationActive?: boolean
   onReset: () => void
   onBrowse: () => void
+  onRestoreControls?: () => void
   onEscape?: () => void
   onPick: (target: Target) => void
   onCapture: (target: Target | null, capture: string) => void
@@ -337,6 +338,9 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
           events.onBrowse()
         }
         break
+      case 'restore-controls':
+        events.onRestoreControls?.()
+        break
       case 'escape':
         if (mode === 'browse' && document.activeElement === frame.current) events.onEscape?.()
         break
@@ -451,6 +455,7 @@ export function usePreviewBridge(revision: string | undefined, targets: Measurem
     frame, generation, highlight, geometry: currentGeometry?.results ?? noGeometry,
     loaded, mode, modePending: modeTransition.pending, observe, phase, reload: reloadPreview, reveal, selection, sessionId,
     setSelectionFocus,
+    setHoldRecovery: (active: boolean) => send({ type: 'hold-recovery', active }),
   }
 }
 

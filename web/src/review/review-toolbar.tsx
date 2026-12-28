@@ -4,9 +4,11 @@ import type { Role } from '../access/hosted-api'
 import type { HostedAccount } from '../access/hosted-app'
 import type { ReactNode, RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
-import { MenuItem, MenuPopup } from '../ui/menu'
-import { buttonClass, Icon, IconButton } from '../ui/controls'
-import { ThemeOptions } from '../ui/review-theme'
+import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
+import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
+import { menuItem, MenuItem, MenuPopup } from '../ui/menu'
+import { buttonClass, Button, Icon, IconButton } from '../ui/controls'
+import { ThemeOptions, useReviewTheme } from '../ui/review-theme'
 import { guest } from './guest-access'
 import { hosted, localReview } from './use-review'
 import type { Snapshot } from './use-review'
@@ -40,6 +42,9 @@ type ReviewToolbarProps = {
   onThreads: () => void
   onIdentity: () => void
   onInspect: () => void
+  hidden?: boolean
+  mobileOptions?: ReactNode
+  notifications?: ReactNode
   selectionAction?: ReactNode
   onText: () => void
   onResume: () => void
@@ -62,36 +67,62 @@ export function statusText(bridge: Pick<PreviewBridge, 'closed' | 'phase'>, conn
 export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton, expandButton, transfer,
                                 threadsButton, optionsButton, shareButton, connections, drawer, composing, openCount, canWrite, canSubmit, canPick, hasDraft,
                                 account, embedded, role, canManageAccess, onAccess,
-                                onTour, onExpand, onThreads, onIdentity, onInspect, selectionAction, onText, onResume }: ReviewToolbarProps) {
+                                onTour, onExpand, onThreads, onIdentity, onInspect, hidden, mobileOptions, notifications, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const inspecting = bridge.mode !== 'browse'
-  const labelClass = embedded ? 'review-embedded-label' : connections ? 'hidden min-[650px]:inline' : selectionAction ? 'hidden min-[550px]:inline' :
-    hosted ? (inspecting || hasDraft ? 'hidden min-[510px]:inline' : 'hidden min-[450px]:inline') :
-      inspecting || hasDraft ? 'hidden min-[460px]:inline' : 'hidden min-[360px]:inline'
+  const { theme } = useReviewTheme()
+  const labelClass = embedded ? 'review-embedded-label' : phone ? 'hidden' : ''
+  const comment = embedded ? 'Select element' : 'Comment'
+  const cta = !embedded && phone && !expanded
   const collapseLabel = expanded ? 'Collapse review controls' : 'Expand review controls'
+  const connectionButton = connections && <IconButton ref={connections.button} icon="globe" label={'Connections ' + (connections.online ? 'On' : 'Off')}
+      aria-haspopup="dialog" aria-expanded={connections.open} className="min-h-11 shrink-0 gap-1.5 px-2"
+      onClick={connections.onOpen}>
+      <span className={expanded && phone ? 'hidden' : undefined}>Connections</span>
+      <span className={connections.online ? 'font-semibold text-ink' : 'text-muted'}>{connections.online ? 'On' : 'Off'}</span>
+    </IconButton>
+  const toggle =
+    <Button data-tour="expand" ref={expandButton} aria-label={collapseLabel} data-tip={cta ? undefined : collapseLabel}
+      onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'}
+      className={cta && (connections || selectionAction) ? 'inline-flex h-11 min-w-[121px] items-center justify-center gap-2 px-3 font-semibold' :
+        cta ? 'inline-flex h-12 min-w-[121px] items-center justify-center gap-2 rounded-surface border border-solid border-border bg-panel px-3 font-semibold shadow-lift' :
+        connections || expanded || selectionAction ?
+        'review-toolbar-toggle inline-flex items-center justify-center px-0' + (connections ? ' min-h-11 min-w-11' : '') :
+        'inline-flex h-11 w-12 items-end justify-center border-0 p-0 enabled:hover:bg-transparent enabled:active:bg-transparent focus-visible:outline-none ' +
+        '[&>svg]:h-[18px] [&>svg]:w-[38px] [&>svg]:rounded-t-control [&>svg]:border [&>svg]:border-b-0 ' +
+        '[&>svg]:border-solid [&>svg]:border-border [&>svg]:bg-panel [&>svg]:px-2.5 [&>svg]:text-muted ' +
+        '[&>svg]:[stroke-width:1.9] hover:[&>svg]:bg-active hover:[&>svg]:text-ink ' +
+        'focus-visible:[&>svg]:bg-active focus-visible:[&>svg]:text-ink focus-visible:[&>svg]:outline ' +
+        'focus-visible:[&>svg]:outline-2 focus-visible:[&>svg]:outline-offset-1 ' +
+        'focus-visible:[&>svg]:[outline-color:var(--margin-focus)] motion-safe:[&>svg]:transition-colors'}>
+      {cta && <><img alt="" width={20} height={17} src={theme === 'dark' ? darkSymbol : lightSymbol} />Review</>}
+      <Icon name={expanded ? 'down' : 'up'} />
+    </Button>
   return <footer aria-label="Review controls" data-ui data-review-occluder data-reveal-boundary
+    data-mobile-cta={cta || undefined}
     data-selection-placement={selectionAction ? 'dock' : undefined}
     className="review-toolbar pointer-events-auto flex shrink-0 items-center text-sm">
+    {!expanded && connectionButton}
+    {!embedded && !hidden && toggle}
     <div id={embedded?.toolsId ?? 'review-toolbar-tools'} className="review-toolbar-tools" inert={!expanded} aria-hidden={!expanded}>
       <div className="flex min-w-0 items-center gap-0.5 whitespace-nowrap [&>*]:max-w-none [&>*]:shrink-0">
-        {hosted && !embedded && <a href="/" aria-label="Home" data-tip="Home"
-          className={buttonClass + ' inline-flex items-center justify-center px-0 hover:bg-active'}>
-          <Icon name="gallery" />
-        </a>}
-        <IconButton data-tour="pick" ref={inspectButton} icon="selectElement" label="Select element" tooltip={phone ? 'Select element' : undefined} aria-pressed={inspecting || composing}
+        <IconButton data-tour="pick" ref={inspectButton} icon={embedded ? 'selectElement' : 'comment'} label={comment} tooltip={phone ? comment : undefined} aria-pressed={inspecting || composing}
           aria-busy={bridge.modePending} disabled={!canPick && !inspecting && !composing} className="min-[360px]:px-2" onClick={onInspect}>
-          <span className={labelClass}>Select element</span>
+          <span className={labelClass}>{comment}</span>
         </IconButton>
         {inspecting && <IconButton icon="text" label="Pick text" tooltip="Pick text"
           className="hidden touch:inline-flex" aria-busy={bridge.modePending}
           aria-pressed={bridge.mode === 'text'} onClick={onText} />}
         <IconButton data-tour="threads" ref={threadsButton} icon="threads" label={`Threads, ${openCount} open`} tooltip={phone ? 'Threads' : undefined}
           aria-controls={drawer ? embedded?.inboxId ?? 'inbox-drawer' : undefined} aria-expanded={drawer} onClick={onThreads}
-          className="px-2 tabular-nums"><span className={labelClass}>Threads</span><span className="text-xs text-muted">{openCount}</span></IconButton>
+          className="px-2 tabular-nums"><span className={labelClass}>Threads</span><span className={phone && !embedded ? 'hidden' : 'text-xs text-muted'}>{openCount}</span></IconButton>
         {canManageAccess && <IconButton ref={shareButton} icon="share" label="Share" aria-haspopup="dialog"
           tooltip="Share" onClick={onAccess} className="min-[650px]:px-2">
-          <span className="hidden min-[650px]:inline">Share</span>
+          <span className={embedded ? 'hidden min-[650px]:inline' : labelClass}>Share</span>
         </IconButton>}
         {hasDraft && <IconButton icon="text" label="Resume comment" tooltip="Resume comment" onClick={onResume} />}
+        {!embedded && expanded && selectionAction}
+        {expanded && connectionButton}
+        {notifications}
         {!phone && <span aria-hidden="true" className="mx-0.5 h-[22px] w-px bg-border" />}
         <Menu.Root>
           <Menu.Trigger ref={optionsButton} className={buttonClass + ' mr-0.5 inline-flex items-center justify-center px-0'}
@@ -105,6 +136,8 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                   <strong>{account.session.user.name || account.session.user.email}</strong>
                   {role && <span>{roleLabels[role]}</span>}
                 </div> : !canWrite && <div className="px-2.5 py-1 text-xs text-muted">{canSubmit ? 'Form submission access' : 'Read-only access'}</div>}
+                {hosted && !embedded && <Menu.LinkItem className={menuItem + ' no-underline text-ink'} href="/"><Icon name="gallery" />Home</Menu.LinkItem>}
+                {mobileOptions}
                 {transfer && <MenuItem onClick={transfer.open}>{transfer.readOnly ? 'Transfer status' : 'Transfer review'}</MenuItem>}
                 <ThemeOptions />
                 {onTour && <MenuItem onClick={onTour}>Replay review tour</MenuItem>}
@@ -130,22 +163,8 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
         </Menu.Root>
       </div>
     </div>
-    {selectionAction}
-    {connections && <IconButton ref={connections.button} icon="globe" label={'Connections ' + (connections.online ? 'On' : 'Off')}
-      aria-haspopup="dialog" aria-expanded={connections.open} className="min-h-11 shrink-0 gap-1.5 px-2"
-      onClick={connections.onOpen}>
-      <span className={expanded ? 'hidden min-[650px]:inline' : undefined}>Connections</span>
-      <span className={connections.online ? 'font-semibold text-ink' : 'text-muted'}>{connections.online ? 'On' : 'Off'}</span>
-    </IconButton>}
+    {(embedded || !expanded) && selectionAction}
     {connections && <span role="status" className="sr-only">External connections {connections.online ? 'on' : 'off'}.</span>}
-    <IconButton data-tour="expand" ref={expandButton} icon={expanded ? 'down' : 'up'} label={collapseLabel} tooltip={collapseLabel}
-      onClick={onExpand} aria-expanded={expanded} aria-controls={embedded?.toolsId ?? 'review-toolbar-tools'} className={connections ? 'review-toolbar-toggle min-h-11 min-w-11' : expanded || selectionAction ? 'review-toolbar-toggle' :
-        'h-11 w-12 items-end border-0 p-0 enabled:hover:bg-transparent enabled:active:bg-transparent focus-visible:outline-none ' +
-        '[&>svg]:h-[18px] [&>svg]:w-[38px] [&>svg]:rounded-t-control [&>svg]:border [&>svg]:border-b-0 ' +
-        '[&>svg]:border-solid [&>svg]:border-border [&>svg]:bg-panel [&>svg]:px-2.5 [&>svg]:text-muted ' +
-        '[&>svg]:[stroke-width:1.9] hover:[&>svg]:bg-active hover:[&>svg]:text-ink ' +
-        'focus-visible:[&>svg]:bg-active focus-visible:[&>svg]:text-ink focus-visible:[&>svg]:outline ' +
-        'focus-visible:[&>svg]:outline-2 focus-visible:[&>svg]:outline-offset-1 ' +
-        'focus-visible:[&>svg]:[outline-color:var(--margin-focus)] motion-safe:[&>svg]:transition-colors'} />
+    {embedded && toggle}
   </footer>
 }

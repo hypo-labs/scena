@@ -338,7 +338,7 @@ test.describe('narrow review toolbar', () => {
     await withBoard(request, async origin => {
       const { dialog } = await openAccess(page, request, origin, access(), true)
       await dialog.getByRole('button', { name: 'Close access panel' }).tap()
-      await page.getByRole('button', { name: 'Select element', exact: true }).tap()
+      await page.getByRole('button', { name: 'Comment', exact: true }).tap()
       await page.frameLocator('iframe').locator('p').tap()
       const change = page.getByRole('button', { name: 'Change target' })
       await change.tap()

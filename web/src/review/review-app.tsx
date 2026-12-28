@@ -19,6 +19,7 @@ import type { DrawerSize, Filter } from '../threads/thread-panel'
 import { Icon, Button, Select } from '../ui/controls'
 import { usePageTitle } from '../use-page-title'
 import { ReviewTour, useReviewTour } from './review-tour'
+import { useMobileControls } from './mobile-controls'
 import { ReviewToolbar, statusText } from './review-toolbar'
 import { TransferPanel } from './transfer-panel'
 import { FormSubmissionDialog, useFormSubmission } from './form-submission'
@@ -252,8 +253,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     onSubmit: submissionScope ? submission.propose : undefined,
     onReset: () => { setPick(null); setReplacement(null); submission.reset() },
     onBrowse: finishInspect,
+    onRestoreControls: () => mobile.restore(),
     onEscape: () => {
-      if (tour.phase === 'active') tour.exit()
+      if (mobile.hidden) mobile.restore()
+      else if (tour.phase === 'active') tour.exit()
       else if (view.page === 'pick-draft') finishInspect()
       else embedded?.onExitFocus?.()
     },
@@ -289,10 +292,19 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   }, [onTourInspect, inspecting])
   const showIdentity = enabled && canEditIdentity &&
     !!review && identity.editing && view.page === 'closed' && !inspecting
+  const mobile = useMobileControls(!embedded && phone && ready && !inspecting && view.page === 'closed' &&
+    !showIdentity && !managingAccess && !connections.open && !submission.open && !transferOpen &&
+    tour.phase !== 'active' && !state.access, () => setExpanded(false))
+  const setHoldRecovery = useEffectEvent((active: boolean) => preview.setHoldRecovery(active))
+  useLayoutEffect(() => {
+    if (!mobile.hidden) return
+    setHoldRecovery(true)
+    return () => setHoldRecovery(false)
+  }, [mobile.hidden, preview.sessionId])
   const canPick = canWrite && ready && review?.source_status === 'available' &&
     !pending && !composer.pending && !composer.attempt && !submission.open
   const isRangePick = !!validPick && 'kind' in validPick.target && validPick.target.kind === 'range'
-  const canSelect = canPick && !showIdentity && !managingAccess && (!embedded || embedded.active || inspecting) &&
+  const canSelect = !mobile.hidden && canPick && !showIdentity && !managingAccess && (!embedded || embedded.active || inspecting) &&
     (view.page === 'closed' || view.page === 'pick-draft' || (view.page === 'pick-replacement' && canManageThreads))
   const selection = canSelect ? preview.selection : null
   const selectionFocused = selection && focusedSelection?.id === selection.id &&
@@ -319,7 +331,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
   const draftAvailable = !!(composer.body || composer.attempt || composer.sendToAgent || validPick)
   const undoThread = review?.threads.find(thread => thread.thread === undo?.thread)
   const canUndo = canManageThreads && undo && undoThread?.lifecycle === undo.current && undoThread.status_version === undo.version
-  const showToolbar = !embedded || embedded.active || inspecting
+  const showToolbar = !mobile.hidden && (!embedded || embedded.active || inspecting)
   const controlsOpen = showToolbar && expanded && (view.page !== 'list' || !!review)
   const threadsOpen = drawer && (phone || view.page !== 'compose')
   const status = statusText(preview, connection, review?.source_status)
@@ -457,7 +469,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
     observer.observe(surface)
     for (const element of occluders) observer.observe(element)
     return () => observer.disconnect()
-  }, [numbered.length, enabled, scale, drawer, phone, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess, !!connect, !!notifications.feed, embedded?.panelRight])
+  }, [numbered.length, enabled, scale, drawer, phone, showToolbar, controlsOpen, size, view.page, inspecting, draftAvailable, notice, canUndo, preview.attachment, status, showIdentity, managingAccess, !!connect, !!notifications.feed, embedded?.panelRight])
 
   useLayoutEffect(() => {
     const previous = priorView.current
@@ -860,7 +872,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
 
   const panelStyle = embedded ? { '--review-panel-right': embedded.panelRight + 'px' } as CSSProperties : undefined
   const notificationCenter = <NotificationCenter notifications={notifications} review={review?.review}
-    container={phone && drawer ? () => drawerElement.current : undefined}
+    toolbar={{ phone, expanded: controlsOpen }}
     onThread={item => {
       const target = review?.threads.find(thread => thread.thread === item.thread)
       if (target) {
@@ -890,9 +902,10 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           } else if (view.page === 'pick-draft') finishInspect()
         }}>{view.page === 'reveal' ? 'Back to thread' : view.page === 'pick-draft' ? 'Cancel change' : 'Cancel replacement'}</Button>
       </div>)
-  const toolbar = showToolbar && <div key="review-tools" className="review-dock" data-expanded={controlsOpen} data-connections={!!connect || undefined}>
+  const toolbar = (showToolbar || connect) && <div key="review-tools" className="review-dock" data-expanded={controlsOpen} data-connections={!!connect || undefined}>
     {!embedded && returnAction}
-    <ReviewToolbar bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
+    <ReviewToolbar hidden={mobile.hidden} bridge={preview} phone={phone} expanded={controlsOpen} revision={revision}
+      mobileOptions={mobile.menu} notifications={!embedded && notifications.feed ? notificationCenter : undefined}
       inspectButton={inspectButton} expandButton={expandButton}
       connections={connect && { online, open: connections.open, button: connectionsButton, onOpen: connections.show }}
       threadsButton={threadsButton} optionsButton={optionsButton} shareButton={shareButton} drawer={threadsOpen}
@@ -970,7 +983,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       {enabled && !transferOpen && <div data-ui data-review-occluder={status !== 'Ready' || !!accessNotice || undefined}
         className={status === 'Ready' && !accessNotice ? 'sr-only' :
           'absolute top-[calc(env(safe-area-inset-top)+20px)] z-[4] flex flex-wrap items-center gap-x-2 rounded-surface border border-solid border-border bg-panel px-3 text-xs text-muted shadow-lift [overflow-wrap:anywhere] ' +
-          (notifications.feed ? 'right-[calc(env(safe-area-inset-right)+70px)] max-w-[calc(100%-90px-env(safe-area-inset-right))]' : 'right-[calc(env(safe-area-inset-right)+20px)] max-w-[calc(100%-40px-env(safe-area-inset-right))]')}>
+          'right-[calc(env(safe-area-inset-right)+20px)] max-w-[calc(100%-40px-env(safe-area-inset-right))]'}>
         <span role="status" className="py-2">{status}</span>
         {accessNotice && <span className="py-2">{accessNotice}</span>}
         {recoverPreview && <Button className="text-sm" onClick={() => {
@@ -978,10 +991,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
           focusToolbar(true)
         }}>{preview.closed ? 'Open preview' : 'Retry preview'}</Button>}
       </div>}
-      {!embedded && notifications.feed && !drawer && <div data-ui data-review-occluder
-        className="absolute top-[calc(env(safe-area-inset-top)+20px)] right-[calc(env(safe-area-inset-right)+20px)] z-[7] rounded-surface border border-solid border-border bg-panel shadow-lift" style={inspecting ? { visibility: "hidden" } : undefined}>
-        {notificationCenter}
-      </div>}
+      {mobile.feedback}
       {submissionScope && <FormSubmissionDialog submission={submission} container={shell} frame={preview.frame} phone={phone} />}
       {enabled && <DisplayNameDialog open={showIdentity} name={identity.name} container={shell}
         finalFocus={() => {
@@ -993,12 +1003,12 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
       {embedded && returnAction}
       {enabled && (!phone || !drawer) && feedback}
       {!connect && toolbar}
-      {!embedded && !transferOpen && tour.phase !== 'off' && ready && !showIdentity && !managingAccess && !connections.open &&
+      {!embedded && !mobile.hidden && !transferOpen && tour.phase !== 'off' && ready && !showIdentity && !managingAccess && !connections.open &&
         !submission.open && !state.access && (tour.phase === 'active' || !drawer && !inspecting) &&
         <ReviewTour tour={tour} expanded={controlsOpen} inspecting={inspecting} page={view.page}
           canWrite={canWrite} canSend={composer.canSendToAgent} canResolve={canManageThreads} />}
       {connect && <ConnectionsDialog key={connections.scope} connections={connections} container={shell} trigger={connectionsButton} />}
-      {drawer && pane && panel(<ThreadPanel reviewNotifications={!embedded && notifications.feed ? notificationCenter : undefined} reviewMute={review && notifications.feed ? <ReviewMuteButton notifications={notifications} review={review.review} /> : undefined} pane={pane} size={size} modal={phone} id={inboxId} style={panelStyle}
+      {drawer && pane && panel(<ThreadPanel reviewMute={review && notifications.feed ? <ReviewMuteButton notifications={notifications} review={review.review} /> : undefined} pane={pane} size={size} modal={phone} id={inboxId} style={panelStyle}
         number={numbered.find(({ thread }) => thread.thread === selected)?.number}
         agentRequest={canWrite && selected === embedded?.agentRequest?.thread ? embedded?.agentRequest?.editor : undefined}
         requestStatus={pane.page === 'conversation' ? embedded?.reviewRequestStatus?.(pane.thread.thread) : undefined}
