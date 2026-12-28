@@ -310,7 +310,7 @@ test('supports keyboard connections on a collapsed tablet dock and separate read
     await expect(connectionButton(page, true)).toBeVisible()
     await expect(page.frameLocator('iframe').locator('#result')).toHaveText('live, offline')
     await page.getByRole('button', { name: 'Expand review controls' }).click()
-    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled()
     await expect(connectionButton(page, true)).toBeVisible()
     await page.goto(review.launcher)
     await skipName(page)
@@ -377,6 +377,18 @@ test.describe('connections on a small touch display', () => {
       review.cli('open', review.source, '--no-browser', ...origins.flatMap(origin => ['--allow-connect', origin]))
       await page.goto(review.launcher)
       await skipName(page)
+      const expand = page.getByRole('button', { name: 'Expand review controls' })
+      await expect(expand).toHaveText('Review')
+      await expand.tap()
+      const more = page.getByRole('button', { name: 'Preview options' })
+      await expect(page.locator('.review-toolbar').getByRole('button').last()).toHaveAccessibleName('Preview options')
+      await more.tap()
+      await page.getByRole('menuitem', { name: 'Hide controls', exact: true }).tap()
+      await page.getByRole('button', { name: 'Hide controls', exact: true }).tap()
+      await expect(more).toBeHidden()
+      await expect(expand).toBeHidden()
+      await connectionButton(page).tap()
+      await connectionDialog(page).getByRole('button', { name: 'Keep off' }).tap()
       await page.getByRole('button', { name: 'Expand review controls' }).tap()
       const frame = page.locator('iframe[title="Artifact preview"]')
       const passage = frame.contentFrame().locator('#passage')
@@ -434,11 +446,105 @@ test('updates the review tab title when the artifact title changes', async ({ pa
   }
 })
 
+test.describe('phone preferences', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('remembers Skip and separate tours across owner restarts in one profile', async ({ page }) => {
+    const review = openReview(fixture)
+    const other = openReview(fixture)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    try {
+      await page.goto(review.launcher)
+      await button('Skip').tap()
+      await button('Skip tour').tap()
+      const canvas = () => JSON.parse(review.cli('board', 'create', 'Preference check')).browser_url
+      await page.goto(canvas())
+      await button('Skip tour').tap()
+      await page.goto(other.launcher)
+      await expect(button('Skip')).toBeVisible()
+
+      review.cli('stop')
+      const source = join(review.source, '..', 'second.html')
+      writeFileSync(source, fixture)
+      const { browser_url } = JSON.parse(review.cli('open', '--no-browser', '--json', source))
+      await page.goto(browser_url)
+      await waitForPreview(page)
+      await expect(button('Skip')).toBeHidden()
+      await expect(button('Start tour')).toBeHidden()
+      await button('Expand review controls').tap()
+      await button('Preview options').tap()
+      await page.getByRole('menuitem', { name: 'Replay review tour' }).tap()
+      await button('Exit tour').tap()
+      await page.goto(canvas())
+      await expect(button('Comment area')).toBeVisible()
+      await expect(button('Start tour')).toBeHidden()
+    } finally {
+      review.dispose()
+      other.dispose()
+    }
+  })
+
+  test('keeps edited names across peer ports and separates browsers and private launchers', async ({ page, browser }) => {
+    const review = openReview(fixture)
+    const other = await browser.newPage()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const input = page.getByRole('textbox', { name: /Display name/ })
+    const edit = async () => {
+      await button('Preview options').tap()
+      await page.getByRole('menuitem', { name: 'Display name' }).tap()
+    }
+    function share(name: string) {
+      const source = join(review.source, '..', name + '.html')
+      writeFileSync(source, fixture)
+      const { review_id } = JSON.parse(review.cli('open', '--no-browser', '--json', source))
+      return new URL(JSON.parse(review.cli('tailnet', review_id, '--ip', '127.0.0.1', '--write')).ip_url)
+    }
+    try {
+      const first = share('first')
+      const second = share('second')
+      expect(first.port).not.toEqual(second.port)
+      await page.goto(first.href)
+      await input.fill('Ana')
+      await button('Save name').tap()
+      await button('Skip tour').tap()
+      await button('Expand review controls').tap()
+      await edit()
+      await input.fill('Ana Silva')
+      await button('Save name').tap()
+
+      await page.goto(second.href)
+      await waitForPreview(page)
+      await expect(input).toBeHidden()
+      await expect(button('Start tour')).toBeHidden()
+      await button('Expand review controls').tap()
+      await edit()
+      await expect(input).toHaveValue('Ana Silva')
+      await other.goto(second.href)
+      await expect(other.getByRole('button', { name: 'Skip', exact: true })).toBeVisible()
+      await page.goto(review.launcher)
+      await expect(button('Skip')).toBeVisible()
+
+      const path = '/api/preferences/peer' + first.pathname
+      const request = page.context().request
+      const headers = { Origin: first.origin, 'Content-Type': 'application/json' }
+      const data = JSON.stringify('read')
+      expect((await request.post(first.origin + path, { headers, data })).status()).toBe(403)
+      const auth = { ...headers, Authorization: 'Bearer ' + first.hash.slice(1) }
+      expect((await request.post(first.origin + path, { headers: { ...auth, Origin: second.origin }, data })).status()).toBe(403)
+      expect((await request.post(first.origin + path.replace('/peer/', '/local/'), { headers: auth, data })).status()).toBe(404)
+      expect((await request.post(first.origin + path, { headers: auth, data: { name: 'a'.repeat(81) } })).status()).toBe(400)
+    } finally {
+      await other.close()
+      review.dispose()
+    }
+  })
+})
+
 test('traps focus in the display name dialog and returns it to the opening control', async ({ page }) => {
   const review = openReview(fixture)
   const dialog = page.getByRole('dialog', { name: 'Your display name' })
   const displayName = dialog.getByRole('textbox', { name: 'Display name (optional)' })
-  const commentButton = page.getByRole('button', { name: 'Select element', exact: true })
+  const commentButton = page.getByRole('button', { name: 'Comment', exact: true })
   const expand = page.getByRole('button', { name: 'Expand review controls' })
   const options = page.getByRole('button', { name: 'Preview options' })
   const save = dialog.getByRole('button', { name: 'Save name' })
@@ -497,7 +603,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     .replace('</nav>', '</nav><p id="public">Public note <output>Private output value</output></p>'))
   try {
     await page.goto(review.launcher)
-    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeHidden()
     await prepareControls(page)
     const preview = page.frameLocator('iframe[title="Artifact preview"]')
     const replicate = preview.getByRole('button', { name: '1. Replicate' })
@@ -506,7 +612,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await expect(preview.getByText('Route new traffic to the replacement service.')).toBeVisible()
     await replicate.click()
 
-    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Comment', exact: true })
     await inspect.click()
     await preview.locator('#public').hover()
     await expect(page.getByText('Public note', { exact: true })).toBeVisible()
@@ -545,7 +651,7 @@ test('selects a control, searches and reveals its thread, and retries a durable 
     await draft.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
     await expect(draft).toBeVisible()
     await draft.press('Enter')
-    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeFocused()
     await expect(page.locator('#inbox-drawer')).toHaveCount(0)
     await openOnlyThread(page)
     const thread = page.getByRole('article', { name: 'Conversation' })
@@ -698,7 +804,7 @@ test('renders the supported Markdown in comments and replies without changing sa
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     const commentField = page.getByRole('textbox', { name: 'Comment', exact: true })
     await expect(commentField).toHaveAccessibleDescription('Markdown supported.')
@@ -769,7 +875,7 @@ test('distinguishes authors and agents and lets a named reader resolve', async (
     await page.getByRole('textbox', { name: /Display name/ }).fill('Marcos')
     await page.getByRole('button', { name: 'Save name', exact: true }).click()
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await page.locator('iframe:not([inert])').waitFor()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
@@ -858,7 +964,7 @@ test('retries an opted-in comment after reload and rate limiting, then hands it 
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     const textarea = page.getByRole('textbox', { name: 'Comment' })
     const send = page.getByRole('checkbox', { name: 'Send to agent' })
@@ -922,7 +1028,7 @@ test('retries an opted-in comment after reload and rate limiting, then hands it 
     }, { times: 1 })
     await retry.click()
     await expect(page.getByRole('status').filter({ hasText: 'Comment posted and queued for an agent.' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeFocused()
     await openOnlyThread(page)
     await expect(page.getByRole('article', { name: 'Conversation' })).toContainText(comment)
     await expect(page.getByRole('button', { name: 'Resume comment' })).toHaveCount(0)
@@ -943,7 +1049,7 @@ test('keeps a transfer local until the agent acknowledges the pending thread', a
     try {
       await page.goto(review.launcher)
       await prepareControls(page)
-      await page.getByRole('button', { name: 'Select element', exact: true }).click()
+      await page.getByRole('button', { name: 'Comment', exact: true }).click()
       await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
       await page.getByRole('textbox', { name: 'Comment' }).fill('Check the rollback plan.')
       await page.getByRole('checkbox', { name: 'Send to agent' }).check()
@@ -1026,7 +1132,7 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
     await page.goto(authorUrl)
     await prepareControls(page)
     expect(await page.evaluate(() => window.isSecureContext)).toBe(false)
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('checkbox', { name: 'Send to agent' }).check()
@@ -1043,7 +1149,7 @@ test('opens a Tailscale review with author or read-only access', async ({ page, 
 
     await reader.goto(readUrl)
     await prepareControls(reader)
-    await expect(reader.getByRole('button', { name: 'Select element', exact: true })).toBeDisabled()
+    await expect(reader.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled()
     await reader.getByRole('button', { name: 'Threads, 1 open' }).click()
     await expect(reader.getByText(comment)).toBeVisible()
 
@@ -1070,7 +1176,7 @@ test('a timed-out comment stays retryable until the server rejects its stale tar
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await page.frameLocator('iframe').getByRole('button', { name: '2. Cut over' }).click()
     const draft = page.getByRole('textbox', { name: 'Comment', exact: true })
     await draft.fill(comment)
@@ -1123,7 +1229,7 @@ test('keeps a comment draft through revision changes and remeasures a scrolled p
     const frame = page.locator('iframe[title="Artifact preview"]')
     const preview = frame.contentFrame()
     const lower = preview.locator('#lower')
-    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Comment', exact: true })
     await inspect.click()
     await lower.click()
     const draft = page.getByRole('textbox', { name: 'Comment', exact: true })
@@ -1212,7 +1318,7 @@ test('shows full attachment text without changing the thread title after replace
     await page.goto(review.launcher)
     await prepareControls(page)
     const preview = page.frameLocator('iframe')
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await preview.locator('#original').click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Clarify this attachment.')
     await page.getByRole('button', { name: 'Post comment', exact: true }).click()
@@ -1449,14 +1555,14 @@ test('shows an approximate pin for a picked control with incomplete evidence', a
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Comment', exact: true })
     await inspect.click()
     await expect(inspect).toHaveAttribute('aria-busy', 'false')
     await page.frameLocator('iframe[title="Artifact preview"]').getByRole('button', { name: '2. Cut over' }).click()
     await expect(page.getByRole('textbox', { name: 'Name this spot (optional)' })).toHaveCount(0)
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill(comment)
     await page.getByRole('button', { name: 'Post comment' }).click()
-    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeFocused()
     const pin = page.getByRole('button', { name: 'Thread 1: Button, approximate location' })
     await expect(pin).toBeVisible()
     await expect(pin.getByText('1', { exact: true })).toHaveCSS('border-top-style', 'dashed')
@@ -1485,7 +1591,7 @@ test('reattaches authored targets with embedded fonts and omits pins for duplica
     const preview = page.frameLocator('iframe[title="Artifact preview"]')
     const heading = preview.locator('#title')
     await expect.poll(() => heading.evaluate(node => node.ownerDocument.fonts.size)).toBeGreaterThan(0)
-    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Comment', exact: true })
     await inspect.click()
     await expect(inspect).toHaveAttribute('aria-busy', 'false')
     await heading.click()
@@ -1527,7 +1633,7 @@ test('uses an image label in the conversation and the comment in the Inbox', asy
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await page.frameLocator('iframe').getByRole('img', { name: 'Plan' }).click()
     await page.getByRole('textbox', { name: 'Comment', exact: true }).fill('Give the plan more space.')
     await page.getByRole('button', { name: 'Post comment' }).click()
@@ -1539,7 +1645,7 @@ test('uses an image label in the conversation and the comment in the Inbox', asy
   }
 })
 
-test('keeps the notification button inset and the toolbar bounds stable while opening', async ({ page }) => {
+test('keeps notifications inside the expanded toolbar and its bounds stable while opening', async ({ page }) => {
   const review = openReview(fixture)
   try {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -1547,11 +1653,14 @@ test('keeps the notification button inset and the toolbar bounds stable while op
     await prepareControls(page)
     const bell = page.getByRole('button', { name: /^Notifications,/ })
     await expect(bell).toBeVisible()
-    const box = await bell.boundingBox()
-    expect(box!.y).toBeGreaterThanOrEqual(20)
-    expect(390 - box!.x - box!.width).toBeGreaterThanOrEqual(20)
+    const toolbar = page.locator('.review-toolbar')
+    await expect(toolbar.getByRole('button')).toHaveCount(5)
+    expect(await toolbar.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
+      .toEqual(['Collapse review controls', 'Comment', 'Threads, 0 open', 'Notifications, 0 unread', 'Preview options'])
 
     await page.getByRole('button', { name: 'Collapse review controls' }).click()
+    await expect(bell).toBeHidden()
+    await expect(toolbar.getByRole('button')).toHaveText('Review')
     await page.evaluate(() => document.documentElement.style.setProperty('--motion-reveal', '10s'))
     await page.getByRole('button', { name: 'Expand review controls' }).click()
     const bounds = await page.locator('.review-toolbar').evaluate(bar => {
@@ -1577,7 +1686,7 @@ test('keeps the desktop artifact full size and live through theme changes and In
     const root = page.locator('html')
     const frame = page.locator('iframe[title="Artifact preview"]')
     const expand = page.getByRole('button', { name: 'Expand review controls' })
-    const inspect = page.getByRole('button', { name: 'Select element', exact: true })
+    const inspect = page.getByRole('button', { name: 'Comment', exact: true })
     const artifact = frame.contentFrame()
     const followsDark = () => artifact.locator('html').evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
     await expect(root).toHaveAttribute('data-theme', 'light')
@@ -1806,11 +1915,11 @@ test('places a pin on the exposed part of an authored target', async ({ page }) 
     await page.goto(review.launcher)
     await prepareControls(page)
     const preview = page.frameLocator('iframe')
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await preview.getByText('Wide target', { exact: true }).click()
     await page.getByRole('textbox', { name: 'Comment' }).fill('Keep the exposed action reachable.')
     await page.getByRole('button', { name: 'Post comment' }).click()
-    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeFocused()
     const pin = page.getByRole('button', { name: 'Thread 1: Wide target' })
     await expect(pin).toBeVisible()
     const marker = await pin.boundingBox()
@@ -2508,7 +2617,7 @@ test(`comments on partial selections and changes the target without losing the d
     const second = preview.locator('#second')
     const cutover = preview.getByRole('button', { name: '2. Cut over' })
     const field = page.getByRole('textbox', { name: 'Comment', exact: true })
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await cutover.click()
     await field.fill('An existing thread.')
     await page.getByRole('button', { name: 'Post comment', exact: true }).click()
@@ -2600,7 +2709,7 @@ test(`comments on partial selections and changes the target without losing the d
     await expect(page.locator('[data-scena-outline]')).toHaveCount(2)
 
     await change.click()
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await cutover.click()
     await expect(cutover).toHaveAttribute('aria-pressed', 'false')
     await expect(page.getByText('Selected element', { exact: true })).toBeVisible()
@@ -2815,7 +2924,7 @@ test('collapses after posting and reopens a focused conversation in a short draw
   try {
     await page.goto(review.launcher)
     await prepareControls(page)
-    await page.getByRole('button', { name: 'Select element', exact: true }).click()
+    await page.getByRole('button', { name: 'Comment', exact: true }).click()
     await page.frameLocator('iframe').getByRole('heading', { name: 'Service migration' }).click()
     await page.setViewportSize({ width: 320, height: 260 })
     const draftDrawer = page.getByRole('dialog', { name: 'Comment' })
@@ -2851,7 +2960,7 @@ test.describe('review tour on touch displays', () => {
     await skipName(page)
     await page.getByRole('button', { name: 'Start tour' }).tap()
     await page.getByRole('button', { name: 'Expand review controls' }).tap()
-    await page.getByRole('button', { name: 'Select element', exact: true }).tap()
+    await page.getByRole('button', { name: 'Comment', exact: true }).tap()
     await page.frameLocator('iframe').locator('#cutover').tap()
     const drawer = page.getByRole('dialog', { name: 'Comment', exact: true })
     await drawer.getByRole('textbox', { name: 'Comment' }).fill(comment)
@@ -2862,9 +2971,8 @@ test.describe('review tour on touch displays', () => {
   async function expectReachableReviewTools(page: Page, hosted: boolean) {
     const toolbar = page.locator('footer[aria-label="Review controls"]')
     const tools = toolbar.getByRole('button')
-    await expect(tools).toHaveCount(6)
+    await expect(tools).toHaveCount(hosted ? 6 : 7)
     const controls = await tools.all()
-    if (hosted) controls.push(toolbar.getByRole('link', { name: 'Home' }))
     for (const tool of controls) {
       await expect(tool).toBeInViewport({ ratio: 1 })
       const box = (await tool.boundingBox())!
@@ -2899,7 +3007,7 @@ test.describe('review tour on touch displays', () => {
           await skipName(page)
           await page.getByRole('button', { name: 'Start tour' }).tap()
           await page.getByRole('button', { name: 'Expand review controls' }).tap()
-          await page.getByRole('button', { name: 'Select element', exact: true }).tap()
+          await page.getByRole('button', { name: 'Comment', exact: true }).tap()
           const guide = page.getByRole('region', { name: 'Review tour' })
           await expect(guide).toContainText('Select an element')
           const target = page.frameLocator('iframe').locator('#replicate')
@@ -2974,7 +3082,7 @@ test.describe('review tour on touch displays', () => {
         await drawer.getByRole('button', { name: 'Close comment draft' }).tap()
         const expand = page.getByRole('button', { name: 'Expand review controls' })
         if (await expand.isVisible()) await expand.tap()
-        await page.getByRole('button', { name: 'Select element', exact: true }).tap()
+        await page.getByRole('button', { name: 'Comment', exact: true }).tap()
         await expectReachableReviewTools(page, false)
       } finally { review.dispose() }
     })
@@ -3008,13 +3116,13 @@ test.describe('review tour on touch displays', () => {
       await page.addInitScript(() => localStorage.setItem('scena/display-name', 'Reviewer'))
       await page.goto(origin + '/reviews/' + review_id)
       await prepareControls(page)
-      await page.getByRole('button', { name: 'Select element', exact: true }).tap()
+      await page.getByRole('button', { name: 'Comment', exact: true }).tap()
       await page.frameLocator('iframe').locator('#cutover').tap()
       await page.getByRole('textbox', { name: 'Comment' }).fill(comment)
       await page.getByRole('button', { name: 'Close comment draft' }).tap()
       const expand = page.getByRole('button', { name: 'Expand review controls' })
       if (await expand.isVisible()) await expand.tap()
-      await page.getByRole('button', { name: 'Select element', exact: true }).tap()
+      await page.getByRole('button', { name: 'Comment', exact: true }).tap()
       await expectReachableReviewTools(page, true)
     })
   })
@@ -3022,6 +3130,60 @@ test.describe('review tour on touch displays', () => {
 
 test.describe('touch review', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  for (const permission of ['granted', 'denied']) {
+    test('recovers hidden controls with motion permission ' + permission, async ({ page }) => {
+      const review = openReview(permission === 'denied'
+        ? '<!doctype html><textarea style="position:fixed;inset:0;width:100%;height:100%">Edit this</textarea>'
+        : fixture)
+      try {
+        await page.addInitScript(result => {
+          Object.defineProperty(window, 'DeviceMotionEvent', { value: {
+            requestPermission: async () => {
+              document.documentElement.dataset.requested = 'true'
+              return result
+            },
+          } })
+        }, permission)
+        await page.goto(review.launcher)
+        await prepareControls(page)
+        const toolbar = page.locator('.review-toolbar')
+        const expand = page.getByRole('button', { name: 'Expand review controls' })
+        await page.getByRole('button', { name: 'Preview options' }).tap()
+        await page.getByRole('menuitem', { name: 'Hide controls', exact: true }).tap()
+        const confirm = page.getByRole('dialog', { name: 'Hide controls?' })
+        await expect(confirm).toContainText('Shake your phone to show or hide')
+        await expect(confirm).toContainText('one second')
+        await expect(page.locator('html')).not.toHaveAttribute('data-requested')
+        await confirm.getByRole('button', { name: 'Hide controls' }).tap()
+        await expect(page.locator('html')).toHaveAttribute('data-requested', 'true')
+        await expect(toolbar).toBeHidden()
+        if (permission === 'granted') {
+          const shake = () => page.evaluate(async () => {
+            await new Promise(resolve => setTimeout(resolve, 1400))
+            for (const x of [0, 15, -12]) {
+              window.dispatchEvent(Object.assign(new Event('devicemotion'), { acceleration: { x, y: 0, z: 0 } }))
+              await new Promise(resolve => setTimeout(resolve, 80))
+            }
+          })
+          await shake()
+          await expect(expand).toBeVisible()
+          await shake()
+          await expect(toolbar).toBeHidden()
+        } else await expect(page.getByText(/Motion unavailable/)).toBeVisible()
+        await expect(page.locator('.identity-backdrop')).toHaveCount(0)
+        const touch = await page.context().newCDPSession(page)
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 100, y: 150 }] })
+        await expect(expand).toBeVisible()
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await touch.detach()
+        await expand.tap()
+        await page.getByRole('button', { name: 'Preview options' }).tap()
+        if (permission === 'granted') await page.getByRole('menuitem', { name: 'Turn off shake controls' }).tap()
+        else await expect(page.getByRole('menuitem', { name: /shake/i })).toHaveCount(0)
+      } finally { review.dispose() }
+    })
+  }
 
   test('offers a native selection fallback and an accessible drawer size control', async ({ page }) => {
     const review = openReview(fixture.replace('</nav>', '</nav><p id="passage">Select <b>these words</b> on touch.</p>'))
@@ -3034,7 +3196,7 @@ test.describe('touch review', () => {
       await identity.getByRole('button', { name: 'Skip' }).tap()
       await expect(identity).toHaveCount(0)
       const arrow = await page.getByRole('button', { name: 'Expand review controls' }).boundingBox()
-      expect(arrow && [arrow.x + arrow.width / 2, arrow.y + arrow.height]).toEqual([195, 844])
+      expect(arrow && [arrow.x + arrow.width / 2, arrow.y + arrow.height, arrow.height]).toEqual([195, 832, 48])
       const passage = page.frameLocator('iframe').locator('#passage')
       const selectPassage = () => passage.evaluate(element => {
         const range = document.createRange()
@@ -3059,7 +3221,7 @@ test.describe('touch review', () => {
       await expect(page.getByText(/^Revision [a-f0-9]{8}/)).toBeVisible()
       await page.getByRole('menuitemradio', { name: 'Dark' }).tap()
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-      await page.getByRole('button', { name: 'Select element', exact: true }).tap()
+      await page.getByRole('button', { name: 'Comment', exact: true }).tap()
       const pickText = page.getByRole('button', { name: 'Pick text' })
       await pickText.tap()
       await expect(pickText).toHaveAttribute('aria-busy', 'false')
@@ -3561,13 +3723,13 @@ test('local comment access follows the private launcher and rejects stale creden
       await prepareControls(page)
       await expect(page.getByText('Read-only comments.', { exact: false })).toContainText(
         'scena open --review ' + review_id + ' --local')
-      await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled()
     }
     const { browser_url } = JSON.parse(review.cli('open', '--review', review_id, '--local', '--no-browser', '--json'))
     await page.goto(browser_url)
     await prepareControls(page)
     await expect(page.getByText('Read-only comments.', { exact: false })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeEnabled()
   } finally { review.dispose() }
 })
 
@@ -4161,11 +4323,11 @@ test('private Home authorizes new tabs only in the same browser profile', async 
     await expect(page).toHaveURL(home.home_url)
     await page.getByRole('link', { name: 'Service migration', exact: true }).click()
     await prepareControls(page)
-    await expect(page.getByRole('button', { name: 'Select element', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Comment', exact: true })).toBeEnabled()
     const reader = await context.newPage()
     await reader.goto(page.url())
     await prepareControls(reader)
-    await expect(reader.getByRole('button', { name: 'Select element', exact: true })).toBeEnabled()
+    await expect(reader.getByRole('button', { name: 'Comment', exact: true })).toBeEnabled()
     await reader.goto(home.home_url)
     await expect(reader.getByRole('button', { name: 'New canvas' })).toBeEnabled()
     await reader.close()
@@ -4173,7 +4335,7 @@ test('private Home authorizes new tabs only in the same browser profile', async 
     try {
       await outsider.goto(page.url())
       await prepareControls(outsider)
-      await expect(outsider.getByRole('button', { name: 'Select element', exact: true })).toBeDisabled()
+      await expect(outsider.getByRole('button', { name: 'Comment', exact: true })).toBeDisabled()
       await outsider.goto(home.home_url + '#' + '0'.repeat(64))
       await expect(outsider.getByText(/Open Scena Home from the desktop/)).toContainText('scena --local')
       expect(await outsider.evaluate(() => localStorage.getItem('scena/local-home'))).toBeNull()
@@ -4291,7 +4453,7 @@ test('review tour follows a real draft and only queues on explicit submission', 
     await button('Start tour').click()
     await expect(button('Expand review controls')).toBeFocused()
     await button('Expand review controls').click()
-    await button('Select element').click()
+    await button('Comment').click()
     await page.frameLocator('iframe[title="Artifact preview"]').locator('#cutover').click()
     const field = page.getByRole('textbox', { name: 'Comment', exact: true })
     await field.fill('Explain the rollback.')
@@ -4333,7 +4495,7 @@ test.describe('phone review tour', () => {
       await button('Skip').tap()
       await button('Start tour').tap()
       await button('Expand review controls').tap()
-      await button('Select element').tap()
+      await button('Comment').tap()
       const move = button('Move tip')
       await expect(move).toBeVisible()
       const before = await move.boundingBox()
@@ -4347,5 +4509,38 @@ test.describe('phone review tour', () => {
     } finally {
       review.dispose()
     }
+  })
+})
+
+test.describe('Inbox gestures', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+
+  test('tracks the finger, returns on cancellation and closes on release', async ({ page }) => {
+    const review = openReview(fixture)
+    try {
+      await page.goto(review.launcher)
+      await prepareControls(page)
+      await page.getByRole('button', { name: 'Threads, 0 open' }).tap()
+      const inbox = page.getByRole('dialog', { name: 'Inbox' })
+      await expect(inbox).toBeVisible()
+      await inbox.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)).then(() => undefined))
+      const top = () => inbox.evaluate(node => node.getBoundingClientRect().top)
+      const start = await top()
+      const session = await page.context().newCDPSession(page)
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', offset?: number) =>
+        session.send('Input.dispatchTouchEvent', {
+          type, touchPoints: offset === undefined ? [] : [{ x: 195, y: start + 10 + offset }],
+        })
+      await touch('touchStart', 0)
+      await touch('touchMove', 90)
+      await expect.poll(top).toBeCloseTo(start + 90, 0)
+      await touch('touchCancel')
+      await expect.poll(top).toBeCloseTo(start, 0)
+      await touch('touchStart', 0)
+      await touch('touchMove', 264)
+      await expect.poll(top).toBeCloseTo(start + 264, 0)
+      await touch('touchEnd')
+      await expect(inbox).toBeHidden()
+    } finally { review.dispose() }
   })
 })

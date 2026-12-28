@@ -42,7 +42,7 @@ export function ReviewTour({ tour, expanded, inspecting, page, canWrite, canSend
       title: 'Open the review tools', text: 'Select the chevron at the bottom of the preview.' }
     if (!canWrite || tour.posted) return threads
     return { index: 2, target: '[data-tour="pick"]', title: 'Comment on an element',
-      text: 'Choose Select element to mark a heading, button or image.' }
+      text: 'Choose Comment to mark a heading, button or image.' }
   }
   return <Tour tour={tour} total={total} step={current()} />
 }

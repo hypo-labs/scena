@@ -1,15 +1,20 @@
 import { Dialog } from '@base-ui/react/dialog'
 import { useRef, useState, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
+import { profileName, refreshProfileName, rememberName } from '../local-preferences'
 import { IconButton, Button, TextField } from '../ui/controls'
 
 const nameKey = 'scena/display-name'
+const profileEvent = 'scena/profile-display-name'
 
 const listeners = new Set<() => void>()
 let temporaryName: string | null = null
 
 function storedName() {
-  try { return temporaryName ?? localStorage.getItem(nameKey) }
+  if (temporaryName !== null) return temporaryName
+  const profile = profileName()
+  if (profile !== undefined) return profile
+  try { return localStorage.getItem(nameKey) }
   catch { return null }
 }
 
@@ -17,10 +22,18 @@ function subscribe(notify: () => void) {
   // A storage event only reaches other tabs. Embedded reviews share one document.
   listeners.add(notify)
   function refresh(event: StorageEvent) {
-    if (event.key === nameKey || event.key === null) {
+    if (profileName() !== undefined) {
+      if (event.key !== profileEvent || event.newValue === null) return
+      void refreshProfileName().then(() => {
+        temporaryName = null
+        notify()
+      })
+      return
+    } else {
+      if (event.key !== nameKey && event.key !== null) return
       temporaryName = null
-      notify()
     }
+    notify()
   }
   window.addEventListener('storage', refresh)
   return () => {
@@ -40,10 +53,23 @@ export function useReviewIdentity(showOnFirstUse: boolean, enabled: boolean) {
   function save(value: string) {
     const name = value.trim()
     setEditing(false)
-    try {
-      localStorage.setItem(nameKey, name)
+    const persisted = rememberName(name)
+    if (persisted) {
       temporaryName = null
-    } catch { temporaryName = name }
+      void persisted.then(ok => {
+        if (!ok) return
+        // Other tabs must read their own authorized profile.
+        try {
+          localStorage.setItem(profileEvent, 'changed')
+          localStorage.removeItem(profileEvent)
+        } catch { /* Cross-tab notifications are optional. */ }
+      })
+    } else {
+      try {
+        localStorage.setItem(nameKey, name)
+        temporaryName = null
+      } catch { temporaryName = name }
+    }
     for (const notify of listeners) notify()
   }
 

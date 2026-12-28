@@ -3,6 +3,7 @@ import './catalog/catalog.css'
 import './access/access.css'
 // The private launcher verifies the listener before handing the catalog key
 // to this tab. Resource pages still use the same scoped keys as the CLI.
+import { preparePreferences } from './local-preferences'
 import { acceptHome, homeKey, credential } from './local-access'
 
 function homeStorage(): Storage {
@@ -42,4 +43,10 @@ async function prepareLocalPage() {
 }
 
 // Keep direct links usable when browser storage or the owner is unavailable.
-void prepareLocalPage().catch(() => undefined).then(() => import('./main'))
+void prepareLocalPage().catch(() => undefined).then(async () => {
+  // Fetch preferences alongside the app bundle, before any first-use prompts.
+  const preferences = preparePreferences().catch(() => undefined)
+  const app = await import('./main')
+  await preferences
+  app.render()
+})

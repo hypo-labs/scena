@@ -2336,6 +2336,30 @@
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', geometryDirty)
   }
 
+  // Pointer events in the isolated preview never bubble to the review toolbar.
+  let holdRecovery = false, hold
+  function cancelHold() {
+    if (hold) clearTimeout(hold.timer)
+    hold = null
+  }
+  addEventListener('pointerdown', event => {
+    cancelHold()
+    if (!holdRecovery || !event.isPrimary || event.button !== 0) return
+    hold = { x: event.clientX, y: event.clientY, timer: setTimeout(() => {
+      hold = null
+      if (!document.hidden) send({ type: 'restore-controls' })
+    }, 1000) }
+  }, true)
+  addEventListener('pointermove', event => {
+    if (hold && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 12) cancelHold()
+  }, true)
+  for (const type of ['pointerup', 'pointercancel', 'scroll', 'visibilitychange', 'pagehide']) {
+    addEventListener(type, cancelHold, true)
+  }
+  addEventListener('contextmenu', event => {
+    if (holdRecovery && hold && !event.target.closest?.('input, textarea, select, [contenteditable]')) event.preventDefault()
+  }, true)
+
   addEventListener('message', event => {
     if (event.source !== parent || typeof event.data !== 'string' || event.data.length > 32768) return
     let msg
@@ -2351,6 +2375,10 @@
       return
     }
     if (msg.document !== documentId) return
+    if (msg.type === 'hold-recovery' && typeof msg.active === 'boolean') {
+      holdRecovery = msg.active
+      cancelHold()
+    }
     if (msg.type === 'presentation-active' && presentation && typeof msg.active === 'boolean') {
       setPresentationActive(msg.active)
     }

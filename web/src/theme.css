@@ -249,6 +249,11 @@
     border-color: transparent;
     border-inline-start-color: var(--margin-border);
   }
+  .review-shell:not(.review-embedded) .review-toolbar .review-toolbar-toggle {
+    border-inline-start-color: transparent;
+    border-inline-end-color: var(--margin-border);
+  }
+  .review-dock[data-expanded="false"]:has([data-mobile-cta]) { bottom: calc(12px + env(safe-area-inset-bottom)); }
   .review-toolbar .review-toolbar-toggle:enabled:hover { background-color: var(--margin-hover); }
 
   .inbox-drawer {

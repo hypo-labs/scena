@@ -8,6 +8,7 @@ import type { Actor, Thread } from '../review/use-review'
 import { Icon, IconButton, PanelFilters, PanelSearch, Button } from '../ui/controls'
 import { CommentComposer, pickPrompt, targetName, threadTitle } from './comment-composer'
 import type { Pick, useCommentComposer } from './comment-composer'
+import { DrawerHandle } from './drawer-handle'
 import { ReplyComposer } from './reply-composer'
 import { MessageMarkdown, messageMarkdownText } from './message-markdown'
 import type { useReplyComposer } from './reply-composer'
@@ -53,7 +54,6 @@ type ThreadPanelProps = {
   geometry: ReadonlyMap<string, TargetGeometry>
   canWrite: boolean
   canManageThreads: boolean
-  reviewNotifications?: ReactNode
   reviewMute?: ReactNode
   agentRequest?: ReactNode
   requestStatus?: ReactNode
@@ -63,8 +63,7 @@ type ThreadPanelProps = {
   onSize: (size: DrawerSize) => void
 }
 
-export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, reviewNotifications, reviewMute, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
-  const drag = useRef<{ id: number, y: number } | null>(null)
+export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, number, feedback, drawerRef, headingRef, geometry, canWrite, canManageThreads, reviewMute, agentRequest, requestStatus, onSend, onBack, onClose, onSize }: ThreadPanelProps) {
   const titleText = useRef<HTMLSpanElement>(null)
   const [titleClipped, setTitleClipped] = useState(false)
   const targetTitle = pane.page === 'list' ? 'Inbox' :
@@ -101,20 +100,8 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
       if (modal && event.target === event.currentTarget && event.clientY < event.currentTarget.getBoundingClientRect().top) onClose()
     }}
     className={drawerClass} style={style}>
-    {pane.page !== 'delete' && <div aria-hidden="true" className="hidden h-5 shrink-0 touch-none cursor-ns-resize place-items-center phone:grid"
-      onPointerDown={event => {
-        event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { id: event.pointerId, y: event.clientY }
-      }}
-      onPointerUp={event => {
-        if (drag.current?.id !== event.pointerId) return
-        const delta = event.clientY - drag.current.y
-        drag.current = null
-        if (Math.abs(delta) >= 28) onSize(delta < 0 ? 'expanded' : 'medium')
-      }}
-      onPointerCancel={() => { drag.current = null }}>
-      <span className="h-1 w-[34px] rounded-control bg-border" />
-    </div>}
+    {modal && pane.page !== 'delete' && <DrawerHandle key={pane.page + size} drawerRef={drawerRef}
+      size={size} onSize={onSize} onClose={onClose} />}
     <header className="shrink-0 phone:border-0 phone:border-b phone:border-solid phone:border-border">
       <div className="flex min-h-10 touch:min-h-12 items-center gap-0.5 ps-[var(--drawer-gutter)] pe-1 phone:gap-0 phone:ps-2 phone:pe-1">
         {pane.page !== 'list' && <IconButton icon="left"
@@ -126,14 +113,14 @@ export function ThreadPanel({ id = 'inbox-drawer', pane, size, modal, style, num
           {onSend && <IconButton data-agent-opener icon="send" label="Send to agent" title="Send to agent" aria-expanded={!!agentRequest}
             onClick={event => onSend(pane.thread.thread, event.currentTarget)} />}
           {canManageThreads && <ResolveButton thread={pane.thread} pending={pane.pending} onClick={pane.onLifecycle} />}
-        </> : <>{title}{reviewNotifications}</>}
+        </> : title}
         {modal && pane.page !== 'delete' && <IconButton icon={size === 'expanded' ? 'minimize' : 'maximize'}
           label={size === 'expanded' ? 'Show less of the inbox' : 'Expand inbox'}
           onClick={() => onSize(size === 'expanded' ? 'medium' : 'expanded')} />}
         <IconButton icon="close" label={pane.page === 'compose' ? 'Close comment draft' : 'Close inbox'} onClick={onClose} />
       </div>
       {conversation && <div className="flex min-w-0 items-center gap-0.5 pr-1">
-        <div className="min-w-0 flex-1">{title}</div>{reviewMute}{reviewNotifications}
+        <div className="min-w-0 flex-1">{title}</div>{reviewMute}
       </div>}
     </header>
     {!conversation && feedback}

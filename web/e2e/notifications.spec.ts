@@ -14,6 +14,7 @@ async function ready(page: Page) {
   await expect(page.getByRole('status', { includeHidden: true }).filter({ hasText: /^Ready$/ })).toBeAttached()
   const skip = page.getByRole('button', { name: 'Skip', exact: true })
   if (await skip.isVisible()) await skip.click()
+  await page.getByRole('button', { name: 'Expand review controls' }).click()
 }
 
 test('Home and review share notification history, banners, settings and mute state', async ({ page }) => {
@@ -125,25 +126,28 @@ test('Home and review share notification history, banners, settings and mute sta
     await expect(page.getByRole('button', { name: 'Unmute this review' })).toBeVisible()
     cli('threads', 'reply', reference, '--body', 'Muted agent reply')
     await expect(page.getByRole('article', { name: 'Conversation' })).toContainText('Muted agent reply')
+    await expect(page.locator('#inbox-drawer').getByRole('button', { name: /^Notifications,/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close inbox' }).click()
     await bell().click()
     await expect(center()).toContainText('Another review')
     await expect(center()).not.toContainText('Muted agent reply')
-    const fitsDrawer = () => page.locator('.notification-center').evaluate(panel => {
-      const drawer = panel.closest('dialog')!.getBoundingClientRect()
+    const fitsScreen = () => page.locator('.notification-center').evaluate(panel => {
       const rect = panel.getBoundingClientRect()
-      return rect.top >= drawer.top && rect.bottom <= Math.min(innerHeight, drawer.bottom)
+      return rect.top >= 0 && rect.bottom < document.querySelector('.review-toolbar')!.getBoundingClientRect().top
     })
-    await expect.poll(fitsDrawer).toBe(true)
+    await expect.poll(fitsScreen).toBe(true)
     await center().getByRole('button', { name: 'Notification settings' }).click()
-    await expect.poll(fitsDrawer).toBe(true)
+    await expect.poll(fitsScreen).toBe(true)
     await page.getByRole('button', { name: 'Back to notifications' }).click()
     await center().getByRole('button', { name: /Another review/ }).click()
     await expect(page).toHaveURL(new RegExp('/reviews/' + firstReview + '\\?thread='))
     await expect(page.getByRole('article', { name: 'Conversation' })).toContainText('Another review')
-    await expect(bell()).toHaveAccessibleName('Notifications, 0 unread')
+    await expect(page.locator('#inbox-drawer').getByRole('button', { name: /^Notifications,/ })).toHaveCount(0)
     await page.getByRole('button', { name: 'Delete thread' }).click()
     await page.getByRole('button', { name: 'Delete thread', exact: true }).click()
     await expect(page.getByText('No open threads.')).toBeVisible()
+    await page.getByRole('button', { name: 'Close inbox' }).click()
+    await expect(bell()).toHaveAccessibleName('Notifications, 0 unread')
     await bell().click()
     await expect(center()).not.toContainText('Another review')
     await expect(center()).toContainText('Third reply')

@@ -19,6 +19,8 @@ async function ready(page: Page) {
 }
 
 async function settings(page: Page) {
+  const expand = page.getByRole('button', { name: 'Expand review controls' })
+  if (await expand.isVisible()) await expand.click()
   await page.getByRole('button', { name: /^Notifications, / }).click()
   await page.getByRole('button', { name: 'Notification settings' }).click()
 }

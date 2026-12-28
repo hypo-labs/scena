@@ -18,15 +18,15 @@ export function ReviewMuteButton({ notifications, review }: { notifications: Not
   </Button>
 }
 
-export function NotificationCenter({ notifications, review, onThread, container }: {
+export function NotificationCenter({ notifications, review, onThread, toolbar }: {
   notifications: Notifications, review?: string,
   onThread?: (item: NotificationItem) => void,
-  container?: () => HTMLElement | null,
+  toolbar?: { phone: boolean, expanded: boolean },
 }) {
   const { feed, toastIds, pending, error, send, dismiss } = notifications
   const [view, setView] = useState<'feed' | 'settings'>()
   const [unreadOnly, setUnreadOnly] = useState(false)
-  const [position, setPosition] = useState({ top: 58, right: 12 })
+  const [position, setPosition] = useState({ offset: 58, right: 12 })
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -38,10 +38,11 @@ export function NotificationCenter({ notifications, review, onThread, container 
   const banners = groupNotifications(feed?.items.filter(item => toastIds.includes(item.id)) ?? []).slice(0, 3)
 
   function positionPanel() {
-    if (container) return
     const bounds = trigger.current?.getBoundingClientRect()
     if (!bounds) return
-    setPosition({ top: Math.min(bounds.bottom + 7, Math.max(8, innerHeight - 300)), right: Math.max(8, window.innerWidth - bounds.right) })
+    const bar = toolbar && trigger.current?.closest('.review-toolbar')?.getBoundingClientRect()
+    const offset = bar ? innerHeight - bar.top + 7 : Math.min(bounds.bottom + 7, Math.max(8, innerHeight - 300))
+    setPosition({ offset, right: Math.max(8, innerWidth - bounds.right) })
   }
   function close() {
     setView(undefined)
@@ -54,8 +55,8 @@ export function NotificationCenter({ notifications, review, onThread, container 
     }
   }, [expanded, view])
   useEffect(() => {
-    if (!feed) setView(undefined)
-  }, [!!feed])
+    if (!feed || toolbar?.expanded === false) setView(undefined)
+  }, [!!feed, toolbar?.expanded])
   useEffect(() => {
     if (!expanded) return
     // A completed action can disable its focused button and move focus to body.
@@ -93,17 +94,21 @@ export function NotificationCenter({ notifications, review, onThread, container 
   }
 
   return <>
-    <IconButton icon={Bell} ref={trigger} className="shrink-0 notification-trigger relative size-10"
+    <IconButton icon={Bell} ref={trigger} className={toolbar && !toolbar.phone ? 'shrink-0 notification-trigger relative px-2' : 'shrink-0 notification-trigger relative size-10'}
       label={`Notifications, ${count} unread`} aria-expanded={expanded} aria-haspopup="dialog"
       aria-controls={expanded ? id : undefined} title="Notifications" onClick={() => {
         dismiss()
         if (expanded) setView(undefined)
         else setView('feed')
       }}>
+      {toolbar && !toolbar.phone && <span>Notifications</span>}
       {count > 0 && <span aria-hidden="true" className="notification-count">{count}</span>}
     </IconButton>
     {expanded && createPortal(<aside id={id} ref={panel} data-ui data-review-occluder role="dialog" aria-labelledby={id + '-heading'}
-      className="notification-center" style={container ? undefined : { ...position, maxHeight: `calc(100dvh - ${position.top + 8}px - env(safe-area-inset-bottom))` }}>
+      className="notification-center" style={{
+        [toolbar ? 'bottom' : 'top']: position.offset, right: position.right,
+        maxHeight: `calc(100dvh - ${position.offset + 8}px - env(safe-area-inset-${toolbar ? 'top' : 'bottom'}))`,
+      }}>
       <header className="notification-header">
         {view === 'settings' && <IconButton icon="left" className="shrink-0" label="Back to notifications" onClick={() => setView('feed')} />}
         <h2 className="inbox-heading m-0 flex-1 outline-none" ref={heading} tabIndex={-1} id={id + '-heading'}>{view === 'settings' ? 'Notification settings' : 'Notifications'}</h2>
@@ -136,10 +141,10 @@ export function NotificationCenter({ notifications, review, onThread, container 
           </div>}
         </div>
       </>}
-    </aside>, container?.() ?? document.body)}
+    </aside>, document.body)}
     {!expanded && !!banners.length && createPortal(<div className="notification-banners" data-ui role="region" aria-label="New notifications"
-      style={container ? undefined : { top: position.top + 8, right: position.right }} ref={element => {
-        if (element && !container && trigger.current) {
+      style={toolbar ? undefined : { top: position.offset + 8, right: position.right }} ref={element => {
+        if (element && !toolbar && trigger.current) {
           const bounds = trigger.current.getBoundingClientRect()
           element.style.top = `${bounds.bottom + 15}px`
           element.style.right = `${Math.max(8, innerWidth - bounds.right)}px`
@@ -150,7 +155,7 @@ export function NotificationCenter({ notifications, review, onThread, container 
         <IconButton icon="close" className="shrink-0 notification-dismiss" label="Dismiss notification"
           onClick={() => dismiss(group.ids)} />
       </div>)}
-    </div>, container?.() ?? document.body)}
+    </div>, document.body)}
   </>
 }
 
