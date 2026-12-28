@@ -228,7 +228,7 @@ Group related commands in a [menu](web/src/ui/menu.tsx). Leave 8 px between the 
 | --- | --- |
 | Hover | Highlight available actions with `hover` or `primary-hover`. Keep commands accessible by keyboard and touch. |
 | Press | Use `pressed` or `primary-pressed` until release. Keep `on-action` for the primary label and icon. |
-| Selected or expanded | Keep the `active` fill on **Select element** while picking and on **Threads** while the Inbox is open. Expose the state to assistive technology. Underline the current Inbox filter. |
+| Selected or expanded | Keep the `active` fill on **Comment** while picking in a standalone review and on **Threads** while the Inbox is open. Expose the state to assistive technology. Underline the current Inbox filter. |
 | Keyboard focus | Draw a 2 px outline even when the control is selected. Match the outline to the label on a filled primary button. |
 | Disabled | Mute the label and suppress hover and press feedback. Explain any input the user needs to correct beside the field. |
 
@@ -240,6 +240,6 @@ For [deletion](web/src/ui/delete-resource.tsx), name the item and say what Scena
 
 ### Inspection and motion
 
-Use the pointer inside a dashed square for **Select element** and the comment icon for **Comment** on selected text. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets.
+Use the speech bubble with a plus sign for **Comment** in standalone reviews. Keep the dashed square and pointer for **Select element** on a canvas. Move the outline immediately during scrolling and resizing. Animate travel only between hover targets.
 
 On the web, allow 180 ms for control feedback, 220 ms to reveal a dialog and 140 ms to dismiss it. With reduced motion, show the final state immediately. Keep focus and selection visible throughout.

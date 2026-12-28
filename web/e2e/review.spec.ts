@@ -4523,6 +4523,7 @@ test.describe('Inbox gestures', () => {
       await page.getByRole('button', { name: 'Threads, 0 open' }).tap()
       const inbox = page.getByRole('dialog', { name: 'Inbox' })
       await expect(inbox).toBeVisible()
+      await inbox.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)).then(() => undefined))
       const top = () => inbox.evaluate(node => node.getBoundingClientRect().top)
       const start = await top()
       const session = await page.context().newCDPSession(page)
