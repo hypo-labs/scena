@@ -1,5 +1,46 @@
 # Changelog
 
+## v0.20.0
+
+On your phone, tap **Review** to open the [review toolbar](https://scena.hypolabs.co/docs/review/). Choose **Comment** to mark part of the artifact. Open **Threads** to read replies, then drag the Inbox down to close it. The panel follows your finger.
+
+- On phones and desktop, the bell now sits inside the toolbar. **Share** stays beside **Threads** when you can manage access. The last button opens **Preview options**.
+- Choose **Hide controls** on your phone to hide the Review button too. Press and hold the page for one second to bring it back. If your browser supports motion access, you can also shake your phone to hide or show the controls.
+- Open another local review without entering your name or skipping the tour again. Scena remembers your choices in the same browser and profile, even when the port changes. Use the same hostname and keep cookies enabled. Writable Tailscale links keep their own preferences. You can change your name or replay the tour in **Preview options**.
+- Add a hosted Scena instance to your Home Screen for a shortcut to the catalog. On team servers, the header shows the selected organization by name. Check that name before importing HTML or creating a canvas.
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.20.0-iphone.webp" style="aspect-ratio: 9 / 16; max-width: 32rem; margin-inline: auto" aria-label="Add a comment and drag the Inbox down on iPhone">
+  <source src="/assets/releases/v0.20.0-iphone.webm" type="video/webm">
+  <source src="/assets/releases/v0.20.0-iphone.mp4" type="video/mp4">
+</video>
+
+[Watch the iPhone demo](https://scena.hypolabs.co/assets/releases/v0.20.0-iphone.mp4).
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.20.0-android.webp" style="aspect-ratio: 5 / 8; max-width: 32rem; margin-inline: auto" aria-label="Hide and restore the toolbar with a long press and simulated motion">
+  <source src="/assets/releases/v0.20.0-android.webm" type="video/webm">
+  <source src="/assets/releases/v0.20.0-android.mp4" type="video/mp4">
+</video>
+
+[Watch the Android tablet demo](https://scena.hypolabs.co/assets/releases/v0.20.0-android.mp4).
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.20.0-ipad.webp" style="aspect-ratio: 3 / 4; max-width: 32rem; margin-inline: auto" aria-label="Open notifications and change settings on iPad">
+  <source src="/assets/releases/v0.20.0-ipad.webm" type="video/webm">
+  <source src="/assets/releases/v0.20.0-ipad.mp4" type="video/mp4">
+</video>
+
+[Watch the iPad demo](https://scena.hypolabs.co/assets/releases/v0.20.0-ipad.mp4).
+
+<video controls playsinline preload="none" poster="/assets/releases/v0.20.0-desktop.webp" aria-label="Keep a display name across Tailscale ports and check the import destination on a team server">
+  <source src="/assets/releases/v0.20.0-desktop.webm" type="video/webm">
+  <source src="/assets/releases/v0.20.0-desktop.mp4" type="video/mp4">
+</video>
+
+[Watch the desktop demo](https://scena.hypolabs.co/assets/releases/v0.20.0-desktop.mp4).
+
+Run `scena update` to update the CLI. If you installed the Scena skill through a skill manager, update it there and restart your agent.
+
+**Self-hosting.** [Back up your database and external artifact files](https://scena.hypolabs.co/docs/operations/#back-up-before-an-upgrade) before upgrading to `ghcr.io/hypo-labs/scena:v0.20.0`. Upgrading from v0.19.0 requires no configuration changes or database migrations.
+
 ## v0.19.0
 
 Send feedback from a hosted HTML review to a coding agent. Select **Send to agent** and choose **Post and send**. The local CLI delivers the comment to a watching agent with access to the review. In a canvas, you can reopen a saved HTML thread and resume an interrupted send from the same browser tab. [Set up agent delivery](https://scena.hypolabs.co/docs/agents/).
