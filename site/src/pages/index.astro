@@ -4,6 +4,7 @@ import Canvas from "../components/Canvas.astro";
 import HostingCallout from "../components/HostingCallout.astro";
 import SetupTerminal from "../components/SetupTerminal.astro";
 import Marketing from "../layouts/Marketing.astro";
+import ReviewExample from "../components/ReviewExample.astro";
 import Hero from "../components/Hero.astro";
 import Tastes from "../components/Tastes.astro";
 import { faq } from "../../content.ts";
@@ -13,6 +14,11 @@ import "../../demo.css";
   title="Review HTML prototypes with your coding agent"
   description="Sketch a prototype, try the HTML, and send comments to Claude Code, Codex, or OpenCode. Scena is open source and runs locally or on your server."
 >
+  <svg id="ink" width="1" height="1" aria-hidden="true">
+    {["#9d381a", "#d95021", "#e37431", "#ffa65e", "#f19a56", "#ce5625", "#973a22"].map(
+      (stroke) => <path stroke={stroke} />
+    )}
+  </svg>
   <Hero />
   <QuickStart />
   <section class="agents">
@@ -47,6 +53,7 @@ import "../../demo.css";
       >Explore the agent skill <i data-i="arrow"></i
     ></a>
   </section>
+  <ReviewExample />
   <Tastes />
   <section id="examples">
     <h2>What will you <em>make?</em></h2>

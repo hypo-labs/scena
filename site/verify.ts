@@ -79,6 +79,25 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  // The silent checkout film starts in view unless the reader prefers less motion.
+  await page.goto("/");
+  const checkout = page.locator("video.checkout-film");
+  assert(await checkout.evaluate((el: HTMLVideoElement) =>
+    el.muted && el.playsInline && el.controls && el.paused && el.loop));
+  const poster = await checkout.evaluate((el: HTMLVideoElement) => el.poster);
+  assert.equal((await fetch(poster)).status, 200);
+  if (await checkout.evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".checkout-film")!.currentTime > 0, null, { timeout: 15000 });
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".checkout-film")!.paused);
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>(".checkout-film")!.paused);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".checkout-film")!.paused);
+  }
+
   // Stub the tracker only after testing all routes with the real domain restriction.
   if (production) {
     await page.route("**/umami.js", route => route.fulfill({
