@@ -70,7 +70,7 @@ export function useCatalogSelection(items: Summary[], local: boolean, account: H
           item.organization ? 'Organization ' + item.organization.name : '',
           'Updated ' + formatTime(item.updated_at)].filter(Boolean).join(', ')}
         className="catalog-pick" disabled={!allowed} onClick={() => {
-          const next = new Map(keys)
+          const next: Selection = new Map(picked.map(item => [item.key, null]))
           if (selected) next.delete(key)
           else next.set(key, null)
           change(next)
@@ -93,7 +93,7 @@ export function useCatalogSelection(items: Summary[], local: boolean, account: H
       {notice?.kind === 'alert' && <p role="alert">{notice.message}</p>}
       <IconButton icon="close" label="Cancel selection" title="Cancel selection" onClick={() => change(null)} />
       <strong role="status" className="tabular-nums">{picked.length} selected</strong>
-      <Button disabled={!eligible.size} onClick={() => change(all ? new Map() : new Map([...keys, ...Array.from(eligible.keys(), key => [key, null] as const)]))}>
+      <Button disabled={!eligible.size} onClick={() => change(all ? new Map() : new Map(Array.from(eligible.keys(), key => [key, null] as const)))}>
         {all ? 'Deselect all' : 'Select all (' + eligible.size + ')'}
       </Button>
       <span className="catalog-divider" />

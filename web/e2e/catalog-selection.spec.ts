@@ -244,3 +244,43 @@ for (const outcome of ['retry', 'committed', 'renamed', 'denied', 'filtered'] as
     })
   })
 }
+
+for (const action of ['Select Proposal', 'Select all (1)']) {
+  test(`discards deferred retries after ${action}`, async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      const published = await request.post(origin + '/api/publish', { data: { title: 'Proposal', html: '<!doctype html><h1>Proposal</h1>' } })
+      expect(published.ok()).toBe(true)
+      const artifact = origin + '/api/reviews/' + (await published.json()).review_id
+      const canvas = origin + '/api/boards/' + board.id
+      let failed = false
+      const writes: string[] = []
+      page.on('request', req => { if (req.url().endsWith('/delete')) writes.push(req.url()) })
+      await page.route('**/api/boards', route => failed ? route.fulfill({ status: 503 }) : route.continue())
+      await page.route(canvas + '/delete', route => {
+        failed = true
+        return route.fulfill({ status: 503 })
+      })
+      await page.goto(origin)
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('Select items').click()
+      await button('Select ' + board.title).click()
+      await button('Delete selected items').click()
+      await button('Delete 1 canvas').click()
+      await expect(page.getByRole('alert')).toContainText('Confirmed 0 of 1')
+      await expect(button('Select ' + board.title)).toBeDisabled()
+      await button(action).click()
+      await expect(page.getByText('1 selected')).toBeVisible()
+      failed = false
+      await button('Try again').click()
+      await expect(button('Select ' + board.title)).toBeEnabled()
+      await expect(button('Select ' + board.title)).toHaveAttribute('aria-pressed', 'false')
+      await expect(button('Select Proposal')).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.getByText('1 selected')).toBeVisible()
+      await button('Delete selected items').click()
+      await button('Delete 1 artifact').click()
+      await expect(page.getByText('Deleted 1 item.')).toBeVisible()
+      expect(writes).toEqual([canvas + '/delete', artifact + '/delete'])
+      expect((await request.get(canvas)).ok()).toBe(true)
+    })
+  })
+}
