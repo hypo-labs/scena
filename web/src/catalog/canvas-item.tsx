@@ -1,7 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { MessageCircle, PanelsTopLeft } from 'lucide-react'
 import { isRecord } from '../preview/preview-protocol'
-import { CatalogTrigger } from './catalog-menu'
 import { validCatalogOrganization, type CatalogOrganization } from './catalog-organization'
 import { validBoard as validSnapshot, type Board, type CanvasObject } from '../canvas/model'
 import { authenticated } from '../access/hosted-api'
@@ -133,7 +132,7 @@ export const CanvasItem = memo(function CanvasItem({ board, time, reviews }: {
   const { open_threads: open = 0, total_threads: total = 0 } = board
   const href = '/boards/' + encodeURIComponent(board.id)
   const discussion = href + '?threads=' + (open ? 'open' : 'resolved')
-  return <li className="catalog-work">
+  return <>
     <div className="catalog-open">
       <CanvasMap key={board.context_key ? 'keyed' : 'legacy'} board={board} />
       <a className="catalog-title" href={reviews ? discussion : href}>{board.title}</a>
@@ -147,8 +146,7 @@ export const CanvasItem = memo(function CanvasItem({ board, time, reviews }: {
         <MessageCircle size={13} strokeWidth={1.6} />{open ? open + ' open' : 'Resolved'}
       </a>}
     </div>
-    <CatalogTrigger item={board} />
-  </li>
+  </>
 }, (a, b) => a.time === b.time && a.reviews === b.reviews && (a.board === b.board || !authenticated &&
   a.board.id === b.board.id && a.board.version === b.board.version &&
   a.board.open_threads === b.board.open_threads && a.board.total_threads === b.board.total_threads &&
