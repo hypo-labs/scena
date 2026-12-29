@@ -278,7 +278,10 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
     setBoardList(previous => 'items' in previous && previous.items ?
       { ...previous, items: previous.items.filter(item => !deleted.has(catalogKey(item))) } : previous)
     await load()
-  })
+  }, JSON.stringify([tab, organizationFilter, conversations ? openOnly : kind, search, destination?.id]), new Set([
+    ...(boardList.status === 'failed' ? ['canvas' as const] : []),
+    ...(reviewList.status === 'failed' ? ['artifact' as const] : []),
+  ]))
   if (account && loading) return <Opening />
   const view = conversations ? 'reviews' : compact ? 'list' : 'gallery'
 
@@ -370,6 +373,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             </div>
           </div>
         </div>
+        {selection.status}
         {local && !homeHeaders().Authorization && <p role="status">Open Scena Home from the desktop or run <code>scena --local</code> to create artifacts and canvases.</p>}
         {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
           organizations && <p role="status">Join an organization to create a canvas or import HTML.</p>)}

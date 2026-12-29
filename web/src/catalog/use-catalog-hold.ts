@@ -28,6 +28,7 @@ export function useCatalogHold() {
     })
     document.addEventListener('pointerdown', cancel, options)
     document.addEventListener('scroll', cancel, options)
+    document.addEventListener('visibilitychange', cancel, options)
     window.addEventListener('blur', cancel, options)
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       document.addEventListener(type, next => { if (next.pointerId === pointerId) cancel() }, options)

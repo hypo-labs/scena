@@ -41,6 +41,7 @@ test('filters, confirms and deletes mixed Home items, retrying only failed write
     await button('Delete selected items').click()
     await button('Delete 1 artifact').click()
     await expect(page.getByText('No items yet')).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'Deleted 1 item.' })).toBeVisible()
     expect((await request.get(artifact)).status()).toBe(404)
     expect(writes).toEqual([canvas + '/delete', artifact + '/delete', artifact + '/delete'])
   })
@@ -56,6 +57,7 @@ test('revalidates permissions on poll while confirming a filtered selection', as
     await page.goto(origin)
     await page.getByRole('button', { name: 'Select items' }).click()
     await expect(page.getByRole('button', { name: 'Select Shared' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Select ' + board.title })).toHaveAccessibleDescription(/Canvas, Updated/)
     await page.getByRole('button', { name: 'Select all (1)' }).click()
     await page.getByRole('button', { name: 'Delete selected items' }).click()
     permitted = false
@@ -176,6 +178,10 @@ test('cancels pen holds on movement or lost capture and prunes picks across tabs
       await expect(toggle).toHaveAttribute('aria-pressed', 'false')
     }
     await link.dispatchEvent('pointerdown', pen)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.clock.fastForward(500)
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await link.dispatchEvent('pointerdown', pen)
     await page.clock.fastForward(500)
     await expect(page.getByText('1 selected')).toBeVisible()
     await page.getByRole('button', { name: /^With comments/ }).click()
@@ -184,3 +190,57 @@ test('cancels pen holds on movement or lost capture and prunes picks across tabs
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   })
 })
+
+for (const outcome of ['retry', 'committed', 'renamed', 'denied', 'filtered'] as const) {
+  test(`reconciles an uncertain deletion after a failed refresh (${outcome})`, async ({ page, request }) => {
+    await withBoard(request, async (origin, board) => {
+      let writes = 0
+      let failed = false
+      await page.route('**/api/boards', async route => {
+        if (failed) await route.fulfill({ status: 503 })
+        else if (writes && (outcome === 'renamed' || outcome === 'denied')) {
+          await route.fulfill({ json: [{ ...board, title: outcome === 'renamed' ? 'Renamed' : board.title, can_delete: outcome !== 'denied' }] })
+        } else await route.continue()
+      })
+      await page.route('**/api/boards/*/delete', async route => {
+        writes++
+        if (writes > 1) return route.continue()
+        failed = true
+        if (outcome === 'committed') {
+          expect((await route.fetch()).ok()).toBe(true)
+          await route.abort()
+        } else await route.fulfill({ status: 503 })
+      })
+      await page.goto(origin)
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await button('Select items').click()
+      await button('Select ' + board.title).click()
+      await button('Delete selected items').click()
+      await button('Delete 1 canvas').click()
+      await expect(page.getByRole('alert')).toContainText('Confirmed 0 of 1')
+      await expect(page.getByText('Could not load canvases.')).toBeVisible()
+      await expect(button('Select ' + board.title)).toBeDisabled()
+      await expect(button('Delete selected items')).toBeDisabled()
+      if (outcome === 'filtered') {
+        const search = page.getByRole('searchbox')
+        await search.fill('different')
+        await search.clear()
+      }
+      failed = false
+      await button('Try again').click()
+      await expect(page.getByText('Could not load canvases.')).toHaveCount(0)
+      expect(writes).toBe(1)
+      if (outcome === 'retry') {
+        await expect(page.getByText('1 selected')).toBeVisible()
+        await button('Delete selected items').click()
+        await button('Delete 1 canvas').click()
+        await expect(page.getByText('Deleted 1 item.')).toBeVisible()
+        expect(writes).toBe(2)
+      } else {
+        await expect(page.getByText('0 selected')).toBeVisible()
+        await expect(button('Delete selected items')).toBeDisabled()
+        if (outcome === 'committed') await expect(page.getByText('No items yet')).toBeVisible()
+      }
+    })
+  })
+}
