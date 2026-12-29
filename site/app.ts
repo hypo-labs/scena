@@ -390,32 +390,47 @@ film.onerror = () => {
 };
 cover.hidden = false;
 film.controls = false;
+$("#team-film").ontoggle = () => film.pause();
 const quickStart = $<HTMLVideoElement>("#quickstart");
-quickStart.onplay = () => {
-  film.pause();
-  if (running) scene(step, false);
-};
-film.onplay = () => quickStart.pause();
-$("#watch").onclick = () => {
-  quickStart.focus({ preventScroll: true });
-  quickStart.scrollIntoView({ block: "center", behavior: "instant" });
-  void quickStart.play().catch(() => {}); // Native controls remain available.
-};
+const demos = all<HTMLVideoElement>(".artifact-film, .checkout-film");
+const videos = [...demos, quickStart, film];
+for (const demo of demos) {
+  // Preserve manual pauses when the reader scrolls away and back.
+  let resume = true;
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) {
+      resume = !demo.currentTime || !demo.paused;
+      demo.pause();
+    } else if (resume && !reduce.matches && quickStart.paused && film.paused) {
+      void demo.play().catch(() => {});
+    }
+  }, { threshold: 0.5 }).observe(demo);
+  reduce.addEventListener("change", () => {
+    if (reduce.matches) demo.pause();
+  });
+}
+for (const active of videos) {
+  active.onplay = () => {
+    for (const other of videos) if (other !== active) other.pause();
+    if (running) scene(step, false);
+  };
+}
+function playVideo(video: HTMLVideoElement) {
+  video.focus({ preventScroll: true });
+  video.scrollIntoView({ block: "center", behavior: "instant" });
+  void video.play().catch(() => {}); // Native controls remain available.
+}
+$("#watch").onclick = () => playVideo(quickStart);
 cover.onclick = () => {
-  if (running) scene(step, false);
   cover.hidden = true;
   film.controls = true;
-  film.focus({ preventScroll: true });
-  film.scrollIntoView({ block: "center", behavior: "instant" });
-  void film.play().catch(() => {
-    // Leave the native controls available if the browser blocks playback.
-  });
+  playVideo(film);
 };
-$("#review").onclick = () => {
+document.querySelector("#review")?.addEventListener("click", () => {
   format(1);
   selectArtifact(1);
   scene(2, true);
-};
+});
 play.onclick = () =>
   !started ? start() : scene(!running && step === 4 ? 0 : step, !running);
 $(".schedule").onchange = () => explore();
@@ -577,7 +592,7 @@ if (!reduce.matches) {
       if (
         entry.intersectionRatio >= 0.94 &&
         scrollY > 60 &&
-        film.paused && quickStart.paused &&
+        videos.every((video) => video.paused) &&
         !started &&
         current === 0 &&
         !reduce.matches &&
@@ -607,27 +622,8 @@ if (matchMedia("(pointer:fine)").matches && !reduce.matches) {
 // A short twist of the brand ribbon follows a moving pointer. Leave the
 // browser cursor alone and stop drawing as soon as the strands catch up.
 if (matchMedia("(pointer:fine)").matches) {
-  const ns = "http://www.w3.org/2000/svg";
-  const ink = document.createElementNS(ns, "svg");
-  ink.id = "ink";
-  ink.setAttribute("aria-hidden", "true");
-  ink.setAttribute("width", "1");
-  ink.setAttribute("height", "1");
-  document.body.append(ink);
-  const strands = [
-    "#9d381a",
-    "#d95021",
-    "#e37431",
-    "#ffa65e",
-    "#f19a56",
-    "#ce5625",
-    "#973a22",
-  ].map((color) => {
-    const line = document.createElementNS(ns, "path");
-    line.setAttribute("stroke", color);
-    ink.append(line);
-    return line;
-  });
+  const ink = $<SVGSVGElement>("#ink");
+  const strands = Array.from(ink.querySelectorAll("path"));
   const trail: { x: number; y: number; time: number }[] = [];
   let drawing = false;
   function fade() {
@@ -673,7 +669,7 @@ if (matchMedia("(pointer:fine)").matches) {
         e.pointerType !== "mouse" ||
         e.buttons ||
         (e.target instanceof Element &&
-          e.target.closest("textarea, input, code, .stage, .specimen, .screen"))
+          e.target.closest("textarea, input, code, video, .stage, .specimen, .screen"))
       ) {
         fade();
         return;

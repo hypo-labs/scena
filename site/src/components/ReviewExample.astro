@@ -1,0 +1,104 @@
+---
+import Proposal from "./Proposal.astro";
+import { stories } from "../../content.ts";
+import river from "../samples/river.html?raw";
+import diagram from "../samples/diagram.html?raw";
+import essay from "../samples/essay.html?raw";
+const { proposal } = stories;
+---
+<div class="review-example">
+  <h2>Point to what you want <em>changed.</em></h2>
+  <p>Try the sample review. Select a departure time or leave a comment on the proposal.</p>
+  <div id="demo">
+    <div class="bar">
+      <span><b></b><b></b><b></b></span>
+      <div id="formats" role="group" aria-label="Try an artifact"></div>
+      <div>
+        <small>Local</small
+        ><button id="expand" aria-label="Expand demo">
+          <i data-i="expand"></i>
+        </button>
+      </div>
+    </div>
+    <div
+      role="region"
+      aria-label="Simulated Scena review"
+      class="stage"
+      data-kind="proposal"
+      data-stories={JSON.stringify(stories)}
+      data-step="2"
+    >
+      <Proposal />
+      <Fragment set:html={diagram} />
+      <Fragment set:html={essay} />
+      <Fragment set:html={river.replace('class="art"', 'class="art" hidden')} />
+      <div class="cursor">
+        <i data-i="pointer"></i><span>Marcos</span>
+      </div>
+      <button class="pin" aria-label="Open thread 1">1</button>
+      <div class="comment">
+        <strong
+          ><b>M</b> Marcos<button
+            class="dismiss"
+            aria-label="Close thread"
+          >
+            <i data-i="close"></i></button
+        ></strong>
+        <p>{proposal.comment}</p>
+        <button id="send">Pass to agent <i data-i="arrow"></i></button>
+      </div>
+      <div class="margin">
+        <button id="annotate"><i data-i="comment"></i>Comment</button>
+        <button id="threads">
+          <i data-i="threads"></i>Threads <span>1</span>
+        </button>
+        <button id="fold" aria-label="Collapse toolbar">
+          <i data-i="down"></i>
+        </button>
+      </div>
+      <form class="draft" hidden>
+        <strong
+          >New comment<button type="button" aria-label="Close">
+            <i data-i="close"></i></button
+        ></strong>
+        <textarea
+          required
+          maxlength="115"
+          placeholder="Leave feedback on this selection…"
+          aria-label="Comment"
+        ></textarea>
+        <button class="post">Post comment</button>
+      </form>
+      <div class="prompt">
+        <strong><i data-i="terminal"></i> Coding agent</strong>
+        <p>{proposal.prompt}</p>
+        <code>scena open ./index.html</code>
+      </div>
+      <div class="exchange">
+        <strong><i data-i="terminal"></i> Coding agent</strong
+        ><span>{proposal.instruction}</span
+        ><code>scena threads show "$thread_ref"</code>
+      </div>
+      <div class="reply">
+        <strong><i data-i="terminal"></i> Coding agent</strong>{proposal.reply}
+      </div>
+      <div class="publish">
+        <code>scena publish ./index.html</code
+        ><strong><b>A</b> Ana · Team review</strong>{proposal.followup}
+      </div>
+    </div>
+    <div class="controls" aria-label="Demo playback">
+      <button id="play" aria-label="Play"></button>
+      <div id="steps"></div>
+      <button id="replay" aria-label="Replay">
+        <i data-i="replay"></i>
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .review-example { text-align: center; margin: 76px 0; }
+  h2 { font-size: clamp(34px, 4vw, 58px); text-wrap: balance; }
+  .review-example > p { margin: 18px auto 36px; max-width: min(55ch, 90%); }
+</style>

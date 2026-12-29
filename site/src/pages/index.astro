@@ -4,49 +4,62 @@ import Canvas from "../components/Canvas.astro";
 import HostingCallout from "../components/HostingCallout.astro";
 import SetupTerminal from "../components/SetupTerminal.astro";
 import Marketing from "../layouts/Marketing.astro";
+import ReviewExample from "../components/ReviewExample.astro";
 import Hero from "../components/Hero.astro";
 import Tastes from "../components/Tastes.astro";
 import { faq } from "../../content.ts";
 import "../../demo.css";
+
+const showAgentOverview = false;
+const showThreadExample = false;
 ---
 <Marketing
   title="Review HTML prototypes with your coding agent"
   description="Sketch a prototype, try the HTML, and send comments to Claude Code, Codex, or OpenCode. Scena is open source and runs locally or on your server."
 >
+  <svg id="ink" width="1" height="1" aria-hidden="true">
+    {["#9d381a", "#d95021", "#e37431", "#ffa65e", "#f19a56", "#ce5625", "#973a22"].map(
+      (stroke) => <path stroke={stroke} />
+    )}
+  </svg>
   <Hero />
+  <Canvas />
   <QuickStart />
-  <section class="agents">
-    <h2>Bring your <em>own agent.</em></h2>
-    <p>
-      Ask your coding agent for an interactive prototype or open HTML you
-      already have. Keep the file in Git and open it in any browser,
-      even <a href="/docs/portability/">without Scena</a>.
-    </p>
-    <div class="flow">
-      <div>
-        <span>Claude Code</span><span>Codex</span><span>Cursor</span
-        ><span>OpenCode</span><span>Your agent</span>
+  {showAgentOverview && (
+    <section class="agents">
+      <h2>Bring your <em>own agent.</em></h2>
+      <p>
+        Ask your coding agent for an interactive prototype or open HTML you
+        already have. Keep the file in Git and open it in any browser,
+        even <a href="/docs/portability/">without Scena</a>.
+      </p>
+      <div class="flow">
+        <div>
+          <span>Claude Code</span><span>Codex</span><span>Cursor</span
+          ><span>OpenCode</span><span>Your agent</span>
+        </div>
+        <svg viewBox="0 0 1000 142" preserveAspectRatio="none">
+          {[100, 300, 500, 700, 900].map((x) => (
+            <g>
+              <path pathLength="1" d={`M${x} 0C${x} 100 500 36 500 142`} />
+              <path class="pulse" pathLength="1" d={`M${x} 0C${x} 100 500 36 500 142`} />
+            </g>
+          ))}
+        </svg>
+        <span class="brand"><img
+          loading="lazy"
+          src="assets/light.svg"
+          width="148"
+          height="24"
+          alt="Scena"
+        /><img loading="lazy" src="assets/dark.svg" width="148" height="24" alt="Scena" /></span>
       </div>
-      <svg viewBox="0 0 1000 142" preserveAspectRatio="none">
-        {[100, 300, 500, 700, 900].map((x) => (
-          <g>
-            <path pathLength="1" d={`M${x} 0C${x} 100 500 36 500 142`} />
-            <path class="pulse" pathLength="1" d={`M${x} 0C${x} 100 500 36 500 142`} />
-          </g>
-        ))}
-      </svg>
-      <span class="brand"><img
-        loading="lazy"
-        src="assets/light.svg"
-        width="148"
-        height="24"
-        alt="Scena"
-      /><img loading="lazy" src="assets/dark.svg" width="148" height="24" alt="Scena" /></span>
-    </div>
-    <a class="link" href="/docs/agents/"
-      >Explore the agent skill <i data-i="arrow"></i
-    ></a>
-  </section>
+      <a class="link" href="/docs/agents/"
+        >Explore the agent skill <i data-i="arrow"></i
+      ></a>
+    </section>
+  )}
+  <ReviewExample />
   <Tastes />
   <section id="examples">
     <h2>What will you <em>make?</em></h2>
@@ -64,33 +77,34 @@ import "../../demo.css";
       >Explore the review <i data-i="arrow"></i
     ></a>
   </section>
-  <div class="dark">
-    <section class="split">
-      <div>
-        <h2>Follow the<br /><em>discussion.</em></h2>
-        <p>
-          Select a sentence or click a step in a diagram. Send the thread to
-          your agent and try the change in the same tab. If the step disappears,
-          the thread keeps your original selection.
-        </p>
-        <a class="link" href="#demo" id="review"
-          >See the change <i data-i="arrow"></i
-        ></a>
-      </div>
-      <div class="thread">
-        <div class="target">Cache miss <i data-i="arrow"></i><b>1</b></div>
-        <article>
-          <strong><b>M</b> Marcos</strong>What happens on a cache hit?
-          <hr />
-          <div class="answer">
-            <strong><i data-i="terminal"></i> Coding agent</strong>I added a
-            toggle. Try both paths.
-          </div>
-        </article>
-      </div>
-    </section>
-  </div>
-  <Canvas />
+  {showThreadExample && (
+    <div class="dark">
+      <section class="split">
+        <div>
+          <h2>Follow the<br /><em>discussion.</em></h2>
+          <p>
+            Select a sentence or click a step in a diagram. Send the thread to
+            your agent and try the change in the same tab. If the step disappears,
+            the thread keeps your original selection.
+          </p>
+          <a class="link" href="#demo" id="review"
+            >See the change <i data-i="arrow"></i
+          ></a>
+        </div>
+        <div class="thread">
+          <div class="target">Cache miss <i data-i="arrow"></i><b>1</b></div>
+          <article>
+            <strong><b>M</b> Marcos</strong>What happens on a cache hit?
+            <hr />
+            <div class="answer">
+              <strong><i data-i="terminal"></i> Coding agent</strong>I added a
+              toggle. Try both paths.
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
+  )}
   <section class="setup" id="self-host" aria-labelledby="host-title">
     <div>
       <img src="/assets/homelab.svg" width="152" height="84" loading="lazy" alt="" />
