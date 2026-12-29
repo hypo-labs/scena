@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "put": [
+    {
+      "id": "s0",
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 660,
+      "h": 545,
+      "text": "",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s1",
+      "kind": "text",
+      "x": 25,
+      "y": 20,
+      "w": 250,
+      "h": 50,
+      "text": "Cedar House",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329"
+      },
+      "font_size": 32,
+      "stroke": 2
+    },
+    {
+      "id": "s2",
+      "kind": "text",
+      "x": 30,
+      "y": 87,
+      "w": 198,
+      "h": 63,
+      "text": "104 kWh",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329"
+      },
+      "font_size": 34,
+      "stroke": 2
+    },
+    {
+      "id": "s3",
+      "kind": "rect",
+      "x": 397,
+      "y": 90,
+      "w": 105,
+      "h": 47,
+      "text": "Week",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329",
+        "background": "#eca478",
+        "fill": "hachure"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s4",
+      "kind": "rect",
+      "x": 505,
+      "y": 90,
+      "w": 120,
+      "h": 47,
+      "text": "Month",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s5",
+      "kind": "rect",
+      "x": 39,
+      "y": 274,
+      "w": 62,
+      "h": 101,
+      "text": "",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329",
+        "background": "#9d9881",
+        "fill": "hachure"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s6",
+      "kind": "rect",
+      "x": 124,
+      "y": 251,
+      "w": 62,
+      "h": 124,
+      "text": "",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329",
+        "background": "#9d9881",
+        "fill": "hachure"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s7",
+      "kind": "rect",
+      "x": 209,
+      "y": 219,
+      "w": 62,
+      "h": 156,
+      "text": "",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329",
+        "background": "#9d9881",
+        "fill": "hachure"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s8",
+      "kind": "rect",
+      "x": 294,
+      "y": 249,
+      "w": 62,
+      "h": 126,
+      "text": "",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329",
+        "background": "#9d9881",
+        "fill": "hachure"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s9",
+      "kind": "rect",
+      "x": 379,
+      "y": 197,
+      "w": 62,
+      "h": 178,
+      "text": "",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329",
+        "background": "#e38359",
+        "fill": "hachure"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s10",
+      "kind": "rect",
+      "x": 464,
+      "y": 279,
+      "w": 62,
+      "h": 96,
+      "text": "",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329",
+        "background": "#9d9881",
+        "fill": "hachure"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s11",
+      "kind": "rect",
+      "x": 549,
+      "y": 265,
+      "w": 62,
+      "h": 110,
+      "text": "",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329",
+        "background": "#9d9881",
+        "fill": "hachure"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s12",
+      "kind": "rect",
+      "x": 34,
+      "y": 432,
+      "w": 184,
+      "h": 73,
+      "text": "Daily avg",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s13",
+      "kind": "rect",
+      "x": 235,
+      "y": 432,
+      "w": 184,
+      "h": 73,
+      "text": "Peak day",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329"
+      },
+      "font_size": 22,
+      "stroke": 2
+    },
+    {
+      "id": "s14",
+      "kind": "rect",
+      "x": 436,
+      "y": 432,
+      "w": 184,
+      "h": 73,
+      "text": "Cost",
+      "color": "#47382e",
+      "style": {
+        "roughness": 2,
+        "font": "hand",
+        "rounded": true,
+        "text_color": "#403329"
+      },
+      "font_size": 22,
+      "stroke": 2
+    }
+  ],
+  "remove": []
+}

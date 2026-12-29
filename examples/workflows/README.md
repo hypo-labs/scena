@@ -16,7 +16,7 @@ agent can edit them without changing the originals.
 
 ```sh
 work=$(mktemp -d)
-cp examples/workflows/*.html "$work/"
+cp examples/workflows/*.html examples/workflows/01-sketch.json "$work/"
 cd "$work"
 scena open 02-checkout.html --local
 ```
@@ -42,6 +42,17 @@ the canvas ID and ask it to read the comment and inspect the selection.
 
 In [Cedar House](01-energy.html), switch between **Week** and **Month**.
 The week uses 104 kWh and costs $20.80 at $0.20 per kWh.
+
+To replay the demo with the [prepared sketch](01-sketch.json), run these
+commands in the scratch directory with `jq` installed. The patch expects a
+new, empty canvas. The last command opens both versions side by side.
+
+```sh
+canvas=$(scena canvas new "Cedar House" --local --agent | jq -r .id)
+scena canvas apply "$canvas" 01-sketch.json --local
+scena canvas add "$canvas" 01-energy.html --local --x 724 --y -34 --width 760 --height 614 --agent
+scena canvas open "$canvas" --local
+```
 
 ## 2. Fix a clipped order button
 
