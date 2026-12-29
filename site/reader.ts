@@ -39,9 +39,15 @@ export function article(html: string) {
     )
     .replace(
       /<pre><code(?: class="language-([\w+-]+)")?>[\s\S]*?<\/code><\/pre>/g,
-      (pre, language) =>
-        `<div class="example"><div><span>${language === "sh" ? "Shell" : language || "Code"}</span>
-      <button class="copy" aria-label="Copy code">${icon("copy")}<span>Copy</span></button></div>${pre}</div>`,
+      (pre, language) => {
+        const event = pre.includes(">Install Scena and its skill from ")
+          ? ' data-copy-event="setup_prompt_copy"'
+          : pre.includes(">npx skills add hypo-labs/scena ") || pre.includes(" --with-skill")
+            ? ' data-copy-event="skill_install_copy"'
+            : "";
+        return `<div class="example"><div><span>${language === "sh" ? "Shell" : language || "Code"}</span>
+      <button class="copy" aria-label="Copy code"${event}>${icon("copy")}<span>Copy</span></button></div>${pre}</div>`;
+      },
     )
     .replaceAll("<table>", '<div class="table-scroll"><table>')
     .replaceAll("</table>", "</table></div>");

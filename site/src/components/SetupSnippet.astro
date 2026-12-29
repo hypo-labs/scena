@@ -3,6 +3,7 @@ interface Props {
   label: string;
   action: string;
   prompt?: boolean;
+  copyEvent?: "setup_prompt_copy" | "skill_install_copy";
 }
 
 const { label, action, prompt = false } = Astro.props;
@@ -10,7 +11,7 @@ const { label, action, prompt = false } = Astro.props;
 <div class="snippet">
   <div class="instruction">
     {label}
-    <button aria-label={action}>
+    <button aria-label={action} data-copy-event={Astro.props.copyEvent}>
       <i data-i="copy"></i>
       <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="m3 10 5 5L17 5" />

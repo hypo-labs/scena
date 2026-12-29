@@ -1,111 +1,74 @@
----
-import Proposal from "./Proposal.astro";
-import { stories } from "../../content.ts";
-import river from "../samples/river.html?raw";
-import diagram from "../samples/diagram.html?raw";
-import essay from "../samples/essay.html?raw";
-const { proposal } = stories;
----
 <div class="hero">
   <div class="silk" aria-hidden="true">
     <div class="ribbon"></div><div class="ribbon"></div>
   </div>
-  <h1>
-    <span>Make it with AI.</span><br />
-    <span>Review it <em>together.</em></span>
-  </h1>
+  <h1><span>Point to it.</span> <span><em>See it change.</em></span></h1>
   <p>
-    Turn a prompt into interactive HTML with any coding agent. <br />
-    Compare layouts on <a href="#canvas">Canvas</a>, locally or on <a href="#self-host">your own server</a>.
+    Review a single HTML artifact with your coding agent, locally or on
+    <a href="#self-host">your own server</a>. Comment on a detail and try the update in the same tab.
   </p>
   <div class="actions">
     <button class="btn" id="copySetup"><i data-i="terminal"></i> Copy setup prompt</button>
     <button id="watch"><i data-i="play"></i> Quick start <span>2:25</span></button>
   </div>
-  <div id="demo">
-    <div class="bar">
-      <span><b></b><b></b><b></b></span>
-      <div id="formats" role="group" aria-label="Try an artifact"></div>
-      <div>
-        <small>Local</small
-        ><button id="expand" aria-label="Expand demo">
-          <i data-i="expand"></i>
-        </button>
-      </div>
-    </div>
-    <div
-      role="region"
-      aria-label="Simulated Scena review"
-      class="stage"
-      data-kind="proposal"
-      data-stories={JSON.stringify(stories)}
-      data-step="2"
-    >
-      <Proposal />
-      <Fragment set:html={diagram} />
-      <Fragment set:html={essay} />
-      <Fragment set:html={river.replace('class="art"', 'class="art" hidden')} />
-      <div class="cursor">
-        <i data-i="pointer"></i><span>Marcos</span>
-      </div>
-      <button class="pin" aria-label="Open thread 1">1</button>
-      <div class="comment">
-        <strong
-          ><b>M</b> Marcos<button
-            class="dismiss"
-            aria-label="Close thread"
-          >
-            <i data-i="close"></i></button
-        ></strong>
-        <p>{proposal.comment}</p>
-        <button id="send">Pass to agent <i data-i="arrow"></i></button>
-      </div>
-      <div class="margin">
-        <button id="annotate"><i data-i="comment"></i>Comment</button>
-        <button id="threads">
-          <i data-i="threads"></i>Threads <span>1</span>
-        </button>
-        <button id="fold" aria-label="Collapse toolbar">
-          <i data-i="down"></i>
-        </button>
-      </div>
-      <form class="draft" hidden>
-        <strong
-          >New comment<button type="button" aria-label="Close">
-            <i data-i="close"></i></button
-        ></strong>
-        <textarea
-          required
-          maxlength="115"
-          placeholder="Leave feedback on this selection…"
-          aria-label="Comment"
-        ></textarea>
-        <button class="post">Post comment</button>
-      </form>
-      <div class="prompt">
-        <strong><i data-i="terminal"></i> Coding agent</strong>
-        <p>{proposal.prompt}</p>
-        <code>scena open ./index.html</code>
-      </div>
-      <div class="exchange">
-        <strong><i data-i="terminal"></i> Coding agent</strong
-        ><span>{proposal.instruction}</span
-        ><code>scena threads show "$thread_ref"</code>
-      </div>
-      <div class="reply">
-        <strong><i data-i="terminal"></i> Coding agent</strong>{proposal.reply}
-      </div>
-      <div class="publish">
-        <code>scena publish ./index.html</code
-        ><strong><b>A</b> Ana · Team review</strong>{proposal.followup}
-      </div>
-    </div>
-    <div class="controls" aria-label="Demo playback">
-      <button id="play" aria-label="Play"></button>
-      <div id="steps"></div>
-      <button id="replay" aria-label="Replay">
-        <i data-i="replay"></i>
-      </button>
-    </div>
-  </div>
+  <figure>
+    <video class="artifact-film" muted playsinline controls loop preload="none"
+      width="1600" height="880" poster="/assets/ios-review.webp"
+      src="/assets/ios-review.mp4" aria-label="Review a feature proposal for Scena on iOS"
+      aria-describedby="artifact-caption">
+      <a href="/assets/ios-review.mp4">Watch the artifact review</a>
+    </video>
+    <figcaption id="artifact-caption">
+      A reviewer asks for fewer alerts in a proposed iOS app. Watch the default change to mentions only.
+      <span>The opening prompt is illustrated. The review runs locally in Scena.</span>
+    </figcaption>
+  </figure>
 </div>
+
+<section id="canvas" aria-labelledby="compare-title">
+  <div class="callout">
+    <h2 id="compare-title">Bring a sketch to <em>Canvas.</em></h2>
+    <p>Give Codex and OpenCode the same wireframe. Ask for two different checkouts, then try them side by side.</p>
+  </div>
+  <figure>
+    <video class="checkout-film" muted playsinline controls loop preload="none"
+      width="1600" height="880" poster="/assets/checkout-duet.webp"
+      src="/assets/checkout-duet.mp4" aria-label="Two agents build working checkouts from the same sketch."
+      aria-describedby="checkout-caption">
+      <a href="/assets/checkout-duet.mp4">Watch the checkout demo</a>
+    </video>
+    <figcaption id="checkout-caption">
+      Both agents edit live HTML in Scena. Two records cost $64 with store pickup in either design.
+      <span>We recreated the sketch and comments, then cut the waits between live edits.</span>
+    </figcaption>
+  </figure>
+  <a class="link" href="/docs/canvas/">Create your first canvas <i data-i="arrow"></i></a>
+</section>
+
+<style>
+  #canvas { padding: 0 0 40px; width: 100%; }
+  .callout { margin: 0 auto; width: min(88%, 940px); border-top: 1px solid var(--line); padding: clamp(40px, 6vw, 84px) 0 12px; }
+  #canvas figure { margin-bottom: 22px; }
+  .hero { padding-top: clamp(20px, 3vh, 44px); }
+  h1 { font-size: clamp(42px, 5.5vw, 86px); }
+  .hero > p { max-width: min(90%, 64ch); margin-top: 16px; }
+  .actions { margin: 22px auto 28px; }
+  figure { margin: 0 auto 56px; width: min(93%, clamp(760px, 101vh, 1120px)); }
+  video {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius-surface);
+    background: #fbf9f4;
+    box-shadow: 0 26px 55px -17px #50291540, 0 4px 12px #50291518;
+  }
+  figcaption { margin: 18px auto 0; font-size: 14px; color: var(--muted); text-wrap: balance; }
+  figcaption span { display: block; margin-top: 4px; }
+  @media (max-width: 760px) {
+    h1 { font-size: clamp(36px, 10vw, 56px); }
+    h1 span { display: block; }
+    .hero > p { max-width: 82%; }
+    .actions { margin: 20px auto 26px; }
+    figcaption { max-width: 42ch; }
+  }
+</style>

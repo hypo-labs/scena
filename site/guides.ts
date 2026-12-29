@@ -58,6 +58,14 @@ const imported: Record<string, [string, string]> = {
   ],
   changelog: ["CHANGELOG.md", "Changelog"],
 };
+// Long setup guides open with several steps. Give search results a complete summary.
+const summaries: Partial<Record<string, string>> = {
+  start: "Open a local HTML file, invite a guest, or review a prototype on a second device with your coding agent.",
+  deploy: "Choose a self-hosting setup for Scena and generate a Docker Compose configuration with the CLI.",
+  portainer: "Deploy Scena as a Portainer stack with separate HTTPS hostnames for the app and HTML previews.",
+  fly: "Run Scena on Fly.io with a persistent volume for SQLite and a separate hostname for HTML previews.",
+  "self-hosting": "Host Scena on a trusted network or VPN. Anyone who can reach the server can read and edit all reviews.",
+};
 const route = (slug: string) =>
   slug === "introduction"
     ? "/docs/"
@@ -147,7 +155,7 @@ function content(slug: string, group: string): Page {
       </form>` +
       html.slice(index);
   }
-  const description = stripped(
+  const description = summaries[slug] ?? stripped(
     html.match(/<p>([\s\S]+?)<\/p>/)?.[1] || title,
   ).slice(0, 220);
   const url = route(slug);

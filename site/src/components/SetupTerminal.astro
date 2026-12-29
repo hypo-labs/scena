@@ -25,18 +25,27 @@ const prompt = local
     </button>
   </div>
   {!local && (
-    <SetupSnippet label="Install the skill" action={`Copy install command for ${skill}`}>
+    <SetupSnippet copyEvent="skill_install_copy" label="Install the skill" action={`Copy install command for ${skill}`}>
       <span>npx</span> skills add hypo-labs/scena{" "}<span>--skill {skill}</span>
     </SetupSnippet>
   )}
-  <SetupSnippet prompt label={local ? "Paste into your coding agent" : "Restart your agent and paste"} action={`Copy prompt for ${skill}`}>
+  <SetupSnippet
+    prompt
+    copyEvent={local ? "setup_prompt_copy" : undefined}
+    label={local ? "Paste into your coding agent" : "Restart your agent and paste"}
+    action={`Copy prompt for ${skill}`}
+  >
     {prompt}
   </SetupSnippet>
   {local && (
     <details>
       <summary>Install with Bash instead</summary>
       {Object.entries(install).map(([label, command]) => (
-        <SetupSnippet label={label} action={`Copy install command for ${label}`}>
+        <SetupSnippet
+          label={label}
+          copyEvent={command.endsWith("--with-skill") ? "skill_install_copy" : undefined}
+          action={`Copy install command for ${label}`}
+        >
           {command}
         </SetupSnippet>
       ))}

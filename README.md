@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  Make and review portable HTML artifacts with your coding agent.
+  Point to what you want your coding agent to change.
 </p>
 
 <p align="center">
@@ -16,11 +16,19 @@
   <a href="https://github.com/hypo-labs/scena/releases">Releases</a>
 </p>
 
-Open an interactive prototype in your browser, try it, and leave a comment on
-the control you want to change. Give your coding agent the thread reference and
-Scena refreshes the local preview when the agent saves the file.
+Draw a dashboard on a canvas and ask OpenCode to build it in HTML. Try the
+filters. If the chart runs off the edge, select it and ask Codex to fix it.
+Scena refreshes the preview when the agent saves the file.
 
-![The River Returns example open in Scena, with the review toolbar visible](docs/assets/the-river-returns-review.webp)
+[![OpenCode builds an interactive dashboard beside a sketch. Codex fits the chart inside its card.](docs/assets/sketch-to-dashboard.webp)](https://scena.hypolabs.co/show-hn/)
+
+[Watch the recorded session](https://scena.hypolabs.co/show-hn/) ·
+[Try ten workflows with sample HTML and prompts](examples/workflows/README.md)
+
+You can use one agent throughout. Claude Code, Codex, OpenCode, and other
+agents with terminal access can read comments through the Scena CLI.
+Give your agent a thread reference or
+[set up a listener](https://scena.hypolabs.co/docs/delivery/) to receive feedback as you send it.
 
 ## What Scena does
 

@@ -27,8 +27,15 @@ const neighbors = [
   { item: pages[index + 1], rel: "next", label: "Next" },
 ];
 const markdown = page.url + "index.md";
+const searchTitles: Partial<Record<string, string>> = {
+  "/docs/quickstart/": "Review your first HTML file with a coding agent",
+  "/docs/agents/": "Use the Scena skill with a coding agent",
+  "/docs/canvas/": "Compare interactive HTML prototypes on a canvas",
+  "/docs/deploy/": "Self-host Scena with Docker Compose",
+  "/docs/threads/": "Comment on HTML and share feedback with an agent",
+};
 ---
-<Page title={page.title} description={page.description} markdown={markdown}>
+<Page title={searchTitles[page.url] ?? page.title} description={page.description} markdown={markdown}>
   <a class="skip" href="#main">Skip to content</a>
   <header class="tw:sticky tw:top-0 tw:z-2">
     <div class="toolbar tw:text-[0.9375rem] tw:h-(--bar)">

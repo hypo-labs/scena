@@ -1,5 +1,5 @@
 import "./theme.ts";
-import { copyText } from "./clipboard.ts";
+import { copyText, trackSetupCopy } from "./clipboard.ts";
 const root = document.documentElement;
 
 const small = matchMedia("(max-width:66rem)");
@@ -79,12 +79,9 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
           await copyText(await (await content).text());
         }
       } else {
-        await copyText(
-          button
-            .closest(".example")!
-            .querySelector("code")!
-            .textContent!.trimEnd(),
-        );
+        const text = button.closest(".example")!.querySelector("code")!.textContent!.trimEnd();
+        await copyText(text);
+        trackSetupCopy(button);
       }
       label.textContent = "Copied";
     } catch {

@@ -1,3 +1,15 @@
+declare global {
+  interface Window {
+    umami?: { track(name: string): void };
+  }
+}
+
+// Only report a fixed event name after a successful copy, never clipboard text.
+export function trackSetupCopy(button: HTMLElement) {
+  const event = button.dataset.copyEvent;
+  if (event) window.umami?.track(event);
+}
+
 // An HTTP preview over a tailnet can lack the secure-context Clipboard API.
 export async function copyText(value: string) {
   if (navigator.clipboard?.writeText) {
