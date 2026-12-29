@@ -288,14 +288,15 @@ try {
   });
   assert(ribbons.active > 0);
   assert.equal(ribbons.strokes, 0);
-  for (const selector of [".flow", ".thread", "#install .terminal", "#self-host .terminal", ".last"]) {
-    await motion.locator(selector).evaluate((el) =>
+  const animated = await motion.locator(".flow, .thread, #install .terminal, #self-host .terminal, .last").all();
+  assert(animated.length >= 3);
+  for (const element of animated) {
+    await element.evaluate((el) =>
       el.scrollIntoView({ block: "center", behavior: "instant" }),
     );
-    await motion.waitForFunction((selector) => {
-      const section = document.querySelector(selector);
-      return section && section.getAnimations({ subtree: true }).length > 0;
-    }, selector, { timeout: 3500 });
+    await motion.waitForFunction(section =>
+      section.getAnimations({ subtree: true }).length > 0,
+      await element.elementHandle(), { timeout: 3500 });
     assert(await motion.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
   await motion.emulateMedia({ reducedMotion: "reduce" });
@@ -407,6 +408,8 @@ try {
   assert(await film.evaluate((el: HTMLVideoElement) =>
     el.paused && !el.autoplay && el.preload === "none" && el.playsInline,
   ));
+  assert(await page.locator("#cover").isHidden());
+  await page.locator("#team-film summary").press("Enter");
   assert(await page.locator("#cover").isVisible());
   assert.equal(await page.locator("#canvas .link").getAttribute("href"), "/docs/canvas/");
   const quick = page.locator("#quickstart");

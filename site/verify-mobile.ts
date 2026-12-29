@@ -16,6 +16,7 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     await page.goto("/");
     await page.tap("#menu");
     await page.tap('nav a[href="#canvas"]');
+    await page.tap("#team-film summary");
     await page.tap("#cover");
     assert(await page.locator("#film").evaluate((el: HTMLVideoElement) => el.controls));
     const video = page.locator("#film");
@@ -146,6 +147,7 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     await page.route("**/*.m3u8", route => route.abort());
     await page.goto("/");
     await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.src.endsWith(".m3u8"));
+    await page.tap("#team-film summary");
     await page.tap("#cover");
     await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.src.includes(".mp4?v="));
     assert.deepEqual(errors, []);

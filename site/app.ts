@@ -390,6 +390,7 @@ film.onerror = () => {
 };
 cover.hidden = false;
 film.controls = false;
+$("#team-film").ontoggle = () => film.pause();
 const quickStart = $<HTMLVideoElement>("#quickstart");
 const demos = all<HTMLVideoElement>(".artifact-film, .checkout-film");
 const videos = [...demos, quickStart, film];
@@ -425,11 +426,11 @@ cover.onclick = () => {
   film.controls = true;
   playVideo(film);
 };
-$("#review").onclick = () => {
+document.querySelector("#review")?.addEventListener("click", () => {
   format(1);
   selectArtifact(1);
   scene(2, true);
-};
+});
 play.onclick = () =>
   !started ? start() : scene(!running && step === 4 ? 0 : step, !running);
 $(".schedule").onchange = () => explore();

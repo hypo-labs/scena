@@ -2,6 +2,8 @@
 import film from "../../.astro/film-size.json";
 const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
 ---
+<details id="team-film">
+  <summary>Watch a team review on Canvas <span>2:00</span></summary>
 <div class="dark canvas-band">
   <section id="team-review" aria-labelledby="canvas-title">
     <h2 id="canvas-title">A team review on <em>Canvas.<svg aria-hidden="true" viewBox="0 0 244 22" fill="none">
@@ -41,8 +43,18 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
     <a class="link" href="/docs/canvas/">Read the Canvas guide <i data-i="arrow"></i></a>
   </section>
 </div>
+</details>
 
 <style>
+  #team-film { border: 0; }
+  summary {
+    width: min(88%, 940px);
+    margin: 0 auto;
+    border-block: 1px solid var(--line);
+    text-align: center;
+    text-wrap: balance;
+  }
+  summary span { font: 14px Plex, monospace; color: var(--muted); margin-left: 8px; }
   .canvas-band {
     background-image: radial-gradient(#291a14 28%, transparent 72%),
       radial-gradient(#ffca8a35 1px, transparent 1px);
