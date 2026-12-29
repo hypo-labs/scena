@@ -470,8 +470,11 @@ try {
   }
   for (const [url, budget] of [["/", 7000], ["/docs/", 2400]] as const) {
     const html = readFileSync("dist" + url + "index.html", "utf8");
-    const entries = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)];
-    assert.equal(entries.length, 1, url + " should load one browser script");
+    const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)];
+    const entries = scripts.filter(([, src]) => src !== "/umami.js");
+    const production = new URL(process.env.SITE_URL || "https://scena.hypolabs.co").origin === "https://scena.hypolabs.co";
+    assert.equal(scripts.length - entries.length, production ? 1 : 0, url + " analytics script count");
+    assert.equal(entries.length, 1, url + " should load one application script");
     const script = readFileSync("dist" + entries[0][1], "utf8");
     assert.doesNotMatch(script, /\bimport\s*[{'"*]/, "Unexpected JS request");
     assert(gzipSync(script).byteLength <= budget, url + " exceeds its JS budget");

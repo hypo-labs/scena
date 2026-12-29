@@ -37,6 +37,18 @@ const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site);
       <link rel="alternate" type="text/markdown" href={markdown} />
     </>}
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/dm-sans.woff2" />
+    {import.meta.env.PROD && Astro.site?.origin === "https://scena.hypolabs.co" && (
+      <script
+        is:inline
+        defer
+        src="/umami.js"
+        data-website-id="c3321a8b-f81e-49f1-94c7-ee511476bc13"
+        data-host-url="https://analytics.marcos.id"
+        data-domains="scena.hypolabs.co"
+        data-exclude-search="true"
+        data-exclude-hash="true"
+      ></script>
+    )}
   </head>
   <body><slot /></body>
 </html>
