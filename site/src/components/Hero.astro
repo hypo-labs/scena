@@ -2,14 +2,33 @@
   <div class="silk" aria-hidden="true">
     <div class="ribbon"></div><div class="ribbon"></div>
   </div>
-  <h1><span>One sketch.</span> <span>Two <em>prototypes.</em></span></h1>
+  <h1><span>Point to it.</span> <span><em>See it change.</em></span></h1>
   <p>
-    Give Codex and OpenCode the same sketch. Compare their checkouts on{" "}
-    <a href="#canvas">Canvas</a>, locally or on <a href="#self-host">your own server</a>.
+    Review a single HTML artifact with your coding agent, locally or on
+    <a href="#self-host">your own server</a>. Comment on a detail and try the update in the same tab.
   </p>
   <div class="actions">
     <button class="btn" id="copySetup"><i data-i="terminal"></i> Copy setup prompt</button>
     <button id="watch"><i data-i="play"></i> Quick start <span>2:25</span></button>
+  </div>
+  <figure>
+    <video class="artifact-film" muted playsinline controls loop preload="none"
+      width="1600" height="880" poster="/assets/ios-review.webp"
+      src="/assets/ios-review.mp4" aria-label="Review a feature proposal for Scena on iOS"
+      aria-describedby="artifact-caption">
+      <a href="/assets/ios-review.mp4">Watch the artifact review</a>
+    </video>
+    <figcaption id="artifact-caption">
+      A reviewer asks for fewer alerts in a proposed iOS app. Watch the default change to mentions only.
+      <span>Interactive proposal in the Paper style. Waits between edits are cut.</span>
+    </figcaption>
+  </figure>
+</div>
+
+<section id="canvas" aria-labelledby="compare-title">
+  <div class="callout">
+    <h2 id="compare-title">Bring a sketch to <em>Canvas.</em></h2>
+    <p>Give Codex and OpenCode the same wireframe. Ask for two different checkouts, then try them side by side.</p>
   </div>
   <figure>
     <video class="checkout-film" muted playsinline controls loop preload="none"
@@ -23,9 +42,13 @@
       <span>We recreated the sketch and comments, then cut the waits between live edits.</span>
     </figcaption>
   </figure>
-</div>
+  <a class="link" href="/docs/canvas/">Create your first canvas <i data-i="arrow"></i></a>
+</section>
 
 <style>
+  #canvas { padding: 0 0 40px; width: 100%; }
+  .callout { margin: 0 auto; width: min(88%, 940px); border-top: 1px solid var(--line); padding: clamp(40px, 6vw, 84px) 0 12px; }
+  #canvas figure { margin-bottom: 22px; }
   .hero { padding-top: clamp(20px, 3vh, 44px); }
   h1 { font-size: clamp(42px, 5.5vw, 86px); }
   .hero > p { max-width: min(90%, 64ch); margin-top: 16px; }

@@ -3,11 +3,11 @@ import film from "../../.astro/film-size.json";
 const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
 ---
 <div class="dark canvas-band">
-  <section id="canvas" aria-labelledby="canvas-title">
-    <h2 id="canvas-title">Side by side on <em>Canvas.<svg aria-hidden="true" viewBox="0 0 244 22" fill="none">
+  <section id="team-review" aria-labelledby="canvas-title">
+    <h2 id="canvas-title">A team review on <em>Canvas.<svg aria-hidden="true" viewBox="0 0 244 22" fill="none">
       <path d="M3 16Q88 -2 239 7Q143 6 51 19" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
     </svg></em></h2>
-    <p>Compare live previews, draw on the same board and ask your agents to make changes where you point.</p>
+    <p>Follow a team as they review a riverfront design and a public notice with Claude and Codex.</p>
     <div class="screen">
       <video id="film" width="1920" height="1080" controls playsinline preload="none"
         poster="/assets/scena-film.webp" src={video} data-playlist={import.meta.env.PROD ? film.playlist : undefined}
@@ -38,7 +38,7 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
         <p>Circle an area and send the request to a connected agent. Follow its cursor and check the change on the same board.</p>
       </div>
     </div>
-    <a class="link" href="/docs/canvas/">Create your first canvas <i data-i="arrow"></i></a>
+    <a class="link" href="/docs/canvas/">Read the Canvas guide <i data-i="arrow"></i></a>
   </section>
 </div>
 
@@ -48,7 +48,7 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
       radial-gradient(#ffca8a35 1px, transparent 1px);
     background-size: auto, 20px 20px;
   }
-  #canvas {
+  #team-review {
     padding-block: clamp(54px, 7vw, 96px);
   }
   h2 em {
@@ -62,7 +62,7 @@ const video = "/assets/scena-film.mp4?v=" + film.etag.slice(1, 13);
     left: 0;
     color: #e97743;
   }
-  #canvas > p {
+  #team-review > p {
     margin-top: 32px;
     max-width: 535px;
     text-wrap: balance;

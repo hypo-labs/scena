@@ -391,21 +391,23 @@ film.onerror = () => {
 cover.hidden = false;
 film.controls = false;
 const quickStart = $<HTMLVideoElement>("#quickstart");
-const checkout = $<HTMLVideoElement>(".checkout-film");
-// Start only in view. Remember a manual pause across scrolls.
-let resumeCheckout = true;
-new IntersectionObserver(([entry]) => {
-  if (!entry.isIntersecting) {
-    resumeCheckout = !checkout.paused;
-    checkout.pause();
-  } else if (resumeCheckout && !reduce.matches && quickStart.paused && film.paused) {
-    void checkout.play().catch(() => {}); // Native controls remain available.
-  }
-}).observe(checkout);
-reduce.addEventListener("change", () => {
-  if (reduce.matches) checkout.pause();
-});
-const videos = [checkout, quickStart, film];
+const demos = all<HTMLVideoElement>(".artifact-film, .checkout-film");
+const videos = [...demos, quickStart, film];
+for (const demo of demos) {
+  // Preserve manual pauses when the reader scrolls away and back.
+  let resume = true;
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) {
+      resume = !demo.currentTime || !demo.paused;
+      demo.pause();
+    } else if (resume && !reduce.matches && quickStart.paused && film.paused) {
+      void demo.play().catch(() => {});
+    }
+  }, { threshold: 0.5 }).observe(demo);
+  reduce.addEventListener("change", () => {
+    if (reduce.matches) demo.pause();
+  });
+}
 for (const active of videos) {
   active.onplay = () => {
     for (const other of videos) if (other !== active) other.pause();

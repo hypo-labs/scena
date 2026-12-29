@@ -79,23 +79,27 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
-  // The silent checkout film starts in view unless the reader prefers less motion.
+  // The artifact comes first. Scrolling to Canvas switches the active demo.
   await page.goto("/");
-  const checkout = page.locator("video.checkout-film");
-  assert(await checkout.evaluate((el: HTMLVideoElement) =>
-    el.muted && el.playsInline && el.controls && el.paused && el.loop));
-  const poster = await checkout.evaluate((el: HTMLVideoElement) => el.poster);
-  assert.equal((await fetch(poster)).status, 200);
-  if (await checkout.evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
+  const demos = page.locator(".artifact-film, .checkout-film");
+  assert.equal(await demos.count(), 2);
+  for (const demo of await demos.all()) {
+    assert(await demo.evaluate((el: HTMLVideoElement) =>
+      el.muted && el.playsInline && el.controls && el.paused && el.loop));
+    const poster = await demo.evaluate((el: HTMLVideoElement) => el.poster);
+    assert.equal((await fetch(poster)).status, 200);
+  }
+  if (await demos.first().evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.reload();
-    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".checkout-film")!.currentTime > 0, null, { timeout: 15000 });
-    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
-    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".checkout-film")!.paused);
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".artifact-film")!.currentTime > 0);
+    await demos.last().evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".checkout-film")!.currentTime > 0);
+    assert(await demos.first().evaluate((el: HTMLVideoElement) => el.paused));
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-    await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>(".checkout-film")!.paused);
+    await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>(".artifact-film")!.paused);
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".checkout-film")!.paused);
+    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>(".artifact-film")!.paused);
   }
 
   // Stub the tracker only after testing all routes with the real domain restriction.
