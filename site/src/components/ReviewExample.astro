@@ -6,9 +6,7 @@ import diagram from "../samples/diagram.html?raw";
 import essay from "../samples/essay.html?raw";
 const { proposal } = stories;
 ---
-<div class="review-example">
-  <h2>Point to what you want <em>changed.</em></h2>
-  <p>Try the sample review. Select a departure time or leave a comment on the proposal.</p>
+<div class="review-example" hidden>
   <div id="demo">
     <div class="bar">
       <span><b></b><b></b><b></b></span>
@@ -99,6 +97,4 @@ const { proposal } = stories;
 
 <style>
   .review-example { text-align: center; margin: 76px 0; }
-  h2 { font-size: clamp(34px, 4vw, 58px); text-wrap: balance; }
-  .review-example > p { margin: 18px auto 36px; max-width: min(55ch, 90%); }
 </style>

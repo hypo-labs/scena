@@ -10,6 +10,7 @@ import Tastes from "../components/Tastes.astro";
 import { faq } from "../../content.ts";
 import "../../demo.css";
 
+import { showTeamFilm, showExampleGallery } from "../../home-sections.ts";
 const showAgentOverview = false;
 const showThreadExample = false;
 ---
@@ -23,7 +24,7 @@ const showThreadExample = false;
     )}
   </svg>
   <Hero />
-  <Canvas />
+  {showTeamFilm && <Canvas />}
   <QuickStart />
   {showAgentOverview && (
     <section class="agents">
@@ -61,22 +62,24 @@ const showThreadExample = false;
   )}
   <ReviewExample />
   <Tastes />
-  <section id="examples">
-    <h2>What will you <em>make?</em></h2>
-    <div
-      class="tabs"
-      id="works"
-      role="group"
-      aria-label="Explore an artifact"
-    ></div>
-    <div class="gallery stage trying" data-step="3" data-kind="river"></div>
-    <a class="link" href="/examples/" id="browse"
-      >Browse and download <i data-i="arrow"></i
-    ></a>{" "}
-    <a id="openReview" class="link" href="#demo"
-      >Explore the review <i data-i="arrow"></i
-    ></a>
-  </section>
+  {showExampleGallery && (
+    <section id="examples">
+      <h2>What will you <em>make?</em></h2>
+      <div
+        class="tabs"
+        id="works"
+        role="group"
+        aria-label="Explore an artifact"
+      ></div>
+      <div class="gallery stage trying" data-step="3" data-kind="river"></div>
+      <a class="link" href="/examples/" id="browse"
+        >Browse and download <i data-i="arrow"></i
+      ></a>{" "}
+      <a id="openReview" class="link" href="#demo"
+        >Explore the review <i data-i="arrow"></i
+      ></a>
+    </section>
+  )}
   {showThreadExample && (
     <div class="dark">
       <section class="split">
