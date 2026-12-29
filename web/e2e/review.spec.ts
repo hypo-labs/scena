@@ -4358,11 +4358,13 @@ test('local catalog management requires the private Home launcher', async ({ pag
     await expect(page.getByRole('link', { name: 'Service migration', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'New canvas' })).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Import HTML' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Select items' })).toBeDisabled()
     await page.getByRole('button', { name: 'Options for Service migration' }).click()
     await expect(page.getByRole('menuitem', { name: 'Rename' })).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'Delete artifact' })).toHaveCount(0)
 
     await page.goto(home.browser_url)
+    await expect(page.getByRole('button', { name: 'Select items' })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Import HTML' })).toBeEnabled()
     await page.getByRole('button', { name: 'Import HTML' }).click()
     const importer = page.getByRole('dialog', { name: 'Import HTML' })

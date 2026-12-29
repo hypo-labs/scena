@@ -1,6 +1,5 @@
 import { memo } from 'react'
 import { Eye, FileText, MessageCircle } from 'lucide-react'
-import { CatalogTrigger } from './catalog-menu'
 import { ArtifactThumbnail } from './artifact-thumbnail'
 import type { ReviewSummary } from './catalog-app'
 
@@ -26,7 +25,7 @@ export const ArtifactItem = memo(function ArtifactItem({ item, view, time }: {
   const artifact = '/reviews/' + id
   const discussion = artifact + '?threads=' + (open || !total ? 'open' : 'resolved')
   const reviews = view === 'reviews'
-  return <li className="catalog-work">
+  return <>
     <div className="catalog-open">
       <ArtifactThumbnail key={revision} review={review} revision={revision} />
       <a className="catalog-title" href={reviews ? discussion : artifact}>{title}</a>
@@ -49,8 +48,7 @@ export const ArtifactItem = memo(function ArtifactItem({ item, view, time }: {
         <MessageCircle size={13} strokeWidth={1.6} />{open ? open + ' open' : total ? 'Resolved' : '0'}
       </a>
     </div>
-    <CatalogTrigger item={item} />
-  </li>
+  </>
 }, (a, b) => a.time === b.time && a.view === b.view &&
   a.item.review === b.item.review && a.item.revision === b.item.revision &&
   a.item.title === b.item.title && a.item.version === b.item.version && a.item.updated_at === b.item.updated_at &&

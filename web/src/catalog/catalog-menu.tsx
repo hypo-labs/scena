@@ -8,7 +8,7 @@ import { buttonClass, Icon } from '../ui/controls'
 import type { BoardSummary } from './canvas-item'
 import type { ReviewSummary } from './catalog-app'
 
-type Summary = BoardSummary | ReviewSummary
+export type Summary = BoardSummary | ReviewSummary
 type Actions = {
   onDelete: (resource: DeleteResource) => void
   onRename: (resource: DeleteResource) => void
@@ -16,6 +16,14 @@ type Actions = {
 
 export function catalogKey(item: Summary) {
   return 'id' in item ? 'board-' + item.id : 'review-' + item.review
+}
+
+export function managedResource(item: Summary, local: boolean): DeleteResource | undefined {
+  const resource: DeleteResource = 'id' in item
+    ? { kind: 'canvas', id: item.id, title: item.title }
+    : { kind: 'artifact', id: item.review, title: item.title }
+  const manage = local ? !!resourceHeaders(resource.kind, resource.id).Authorization : item.can_delete
+  return manage ? resource : undefined
 }
 
 export function CatalogTrigger({ item }: { item: Summary }) {
@@ -50,14 +58,11 @@ function CatalogActions({ items, active, local, close, onDelete, onRename }: Act
   const item = items.find(item => catalogKey(item) === active)
   useLayoutEffect(() => { if (!item) close() }, [item, close])
   if (!item) return null
-  const resource: DeleteResource = 'id' in item
-    ? { kind: 'canvas', id: item.id, title: item.title }
-    : { kind: 'artifact', id: item.review, title: item.title }
-  const manage = local ? !!resourceHeaders(resource.kind, resource.id).Authorization : item.can_delete
-  const rename = manage && <MenuItem onClick={() => onRename(resource)}>
+  const resource = managedResource(item, local)
+  const rename = resource && <MenuItem onClick={() => onRename(resource)}>
     <Pencil size={16} />Rename
   </MenuItem>
-  const remove = manage && <DeleteResourceItem kind={resource.kind} onClick={() => onDelete(resource)} />
+  const remove = resource && <DeleteResourceItem kind={resource.kind} onClick={() => onDelete(resource)} />
   if ('id' in item) return <>
     <MenuItem onClick={() => { location.href = '/boards/' + encodeURIComponent(item.id) }}>
       <Eye size={16} />Open canvas

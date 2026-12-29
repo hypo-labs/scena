@@ -31,6 +31,16 @@ export function ResourceMenu({ resource, onDelete, triggerClass, style, label, c
   </Menu.Root>
 }
 
+export async function deleteResource(resource: DeleteResource, session?: Session, onSessionEnded?: () => void) {
+  const path = '/api/' + (resource.kind === 'artifact' ? 'reviews' : 'boards') + '/' + encodeURIComponent(resource.id) + '/delete'
+  const response = await (session ? hostedWrite(path, session) : fetch(path, {
+    method: 'POST', headers: resourceHeaders(resource.kind, resource.id),
+    referrerPolicy: 'same-origin', signal: AbortSignal.timeout(60000),
+  }))
+  if (response.status === 401 && session) onSessionEnded?.()
+  return response
+}
+
 export function DeleteResourceDialog({ resource, session, onCancel, onDeleted, onSessionEnded }: {
   resource: DeleteResource, session?: Session, onCancel: () => void, onDeleted: () => void | Promise<void>, onSessionEnded?: () => void,
 }) {
@@ -41,10 +51,9 @@ export function DeleteResourceDialog({ resource, session, onCancel, onDeleted, o
     if (pending) return
     setPending(true)
     setError('')
-    const path = '/api/' + (resource.kind === 'artifact' ? 'reviews' : 'boards') + '/' + encodeURIComponent(resource.id) + '/delete'
     try {
-      const response = await (session ? hostedWrite(path, session) : fetch(path, { method: 'POST', headers: resourceHeaders(resource.kind, resource.id), referrerPolicy: 'same-origin', signal: AbortSignal.timeout(60000) }))
-      if (response.status === 401 && session) { onSessionEnded?.(); return }
+      const response = await deleteResource(resource, session, onSessionEnded)
+      if (response.status === 401 && session) return
       if (!response.ok) {
         setError(response.status === 403 ? 'You no longer have permission to delete this item.' : 'Could not delete this item. Refresh the page and try again.')
         return

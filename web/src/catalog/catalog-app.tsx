@@ -9,6 +9,7 @@ import { CanvasItem, validBoard, type BoardSummary } from './canvas-item'
 import { HostedError, hostedWrite, loadOrganizations } from '../access/hosted-api'
 import { homeHeaders, resourceHeaders } from '../local-access'
 import { ArtifactItem, formatTime } from './artifact-item'
+import { useCatalogSelection } from './catalog-selection'
 import { CatalogMenu, catalogKey } from './catalog-menu'
 import { Button, Icon, IconButton, PanelSearch } from '../ui/controls'
 import { DeleteResourceDialog, type DeleteResource } from '../ui/delete-resource'
@@ -232,7 +233,6 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const reviews = 'items' in reviewList ? reviewList.items ?? [] : []
   const boards = 'items' in boardList ? boardList.items ?? [] : []
   const loading = reviewList.status === 'loading' || boardList.status === 'loading'
-  if (account && loading) return <Opening />
   const complete = reviewList.status === 'ready' && boardList.status === 'ready'
   const failed = reviewList.status === 'failed' || boardList.status === 'failed'
   const stale = (reviewList.status === 'failed' && reviews.length > 0) ||
@@ -271,6 +271,18 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   shown.sort((a, b) => b.updated_at.localeCompare(a.updated_at))
   if (sort === 'Title') shown.sort((a, b) => a.title.localeCompare(b.title))
   if (sort === 'Oldest') shown.reverse()
+  const selection = useCatalogSelection(shown.filter(item =>
+    ('id' in item ? boardList : reviewList).status === 'ready'), local, account, async deleted => {
+    setReviewList(previous => 'items' in previous && previous.items ?
+      { ...previous, items: previous.items.filter(item => !deleted.has(catalogKey(item))) } : previous)
+    setBoardList(previous => 'items' in previous && previous.items ?
+      { ...previous, items: previous.items.filter(item => !deleted.has(catalogKey(item))) } : previous)
+    await load()
+  }, JSON.stringify([tab, organizationFilter, conversations ? openOnly : kind, search, destination?.id]), new Set([
+    ...(boardList.status === 'failed' ? ['canvas' as const] : []),
+    ...(reviewList.status === 'failed' ? ['artifact' as const] : []),
+  ]))
+  if (account && loading) return <Opening />
   const view = conversations ? 'reviews' : compact ? 'list' : 'gallery'
 
   return (
@@ -345,18 +357,23 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
             </label>}
           </div>
           <div className="catalog-tool-group">
-            <label className="catalog-picker" data-active={sort !== 'Recent'}>
-              <Icon name={ArrowDownWideNarrow} />{sort}<Icon name="down" />
+            <label className="catalog-picker catalog-sort" data-active={sort !== 'Recent'}>
+              <Icon name={ArrowDownWideNarrow} /><span>{sort}</span><Icon name="down" />
               <select aria-label="Sort by" value={sort} onChange={event => setSort(event.target.value)}>
                 <option>Recent</option><option>Oldest</option><option>Title</option>
               </select>
             </label>
-            {!conversations && <div role="group" aria-label="Layout" className="catalog-layout">
-              <IconButton icon="gallery" className="catalog-toggle" aria-pressed={!compact} label="Gallery view" title="Gallery view" onClick={() => setCompact(false)} />
-              <IconButton icon={Rows3} className="catalog-toggle" aria-pressed={compact} label="List view" title="List view" onClick={() => setCompact(true)} />
-            </div>}
+            <div role="group" aria-label="Layout" className="catalog-layout">
+              {!conversations && <>
+                <IconButton icon="gallery" className="catalog-toggle" aria-pressed={!compact} label="Gallery view" title="Gallery view" onClick={() => setCompact(false)} />
+                <IconButton icon={Rows3} className="catalog-toggle" aria-pressed={compact} label="List view" title="List view" onClick={() => setCompact(true)} />
+                <span className="catalog-divider" />
+              </>}
+              {selection.toggle}
+            </div>
           </div>
         </div>
+        {selection.status}
         {local && !homeHeaders().Authorization && <p role="status">Open Scena Home from the desktop or run <code>scena --local</code> to create artifacts and canvases.</p>}
         {account && !destination && (organizationError ? <p role="alert">Could not load organizations. Refresh to try again.</p> :
           organizations && <p role="status">Join an organization to create a canvas or import HTML.</p>)}
@@ -390,10 +407,10 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </div>}
         </>}
         {shown.length > 0 && <CatalogMenu items={shown} local={local} onDelete={setDeleting} onRename={setRenaming}>
-          <ul className="catalog-grid m-0 grid list-none px-0" data-catalog={view}>
-            {shown.map(item => 'id' in item
-              ? <CanvasItem key={catalogKey(item)} board={item} reviews={conversations} time={formatTime(item.updated_at)} />
-              : <ArtifactItem key={catalogKey(item)} item={item} view={view} time={formatTime(item.updated_at)} />)}
+          <ul className="catalog-grid m-0 grid list-none px-0" data-catalog={view} {...selection.grid}>
+            {shown.map(item => selection.card(item, 'id' in item
+              ? <CanvasItem board={item} reviews={conversations} time={formatTime(item.updated_at)} />
+              : <ArtifactItem item={item} view={view} time={formatTime(item.updated_at)} />))}
           </ul>
         </CatalogMenu>}
         {complete && !shown.length && <section className="catalog-empty">
@@ -413,6 +430,8 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
           </>}
         </section>}
       </main>
+      {selection.dock}
+      {selection.dialog}
       {importing && <ImportDialog destination={importing.name} organizationId={importing.id} onImport={handleFile} onCancel={() => setImporting(undefined)} />}
       {renaming && <RenameDialog resource={renaming} onRename={renameResource} onCancel={() => setRenaming(undefined)} />}
       {deleting && <DeleteResourceDialog resource={deleting} session={account?.session} onSessionEnded={account?.onSessionEnded}
