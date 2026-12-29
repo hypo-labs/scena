@@ -1,4 +1,4 @@
-import { copyText } from "./clipboard.ts";
+import { copyText, trackSetupCopy } from "./clipboard.ts";
 import { $, all, icon } from "./shared.ts";
 import type { stories as content } from "./content.ts";
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -540,6 +540,7 @@ for (const row of all(".snippet")) {
       status.textContent = "Copy failed. Copy the selected text manually.";
       return;
     }
+    trackSetupCopy(button);
     button.classList.add("copied");
     label.textContent = "Copied";
     status.textContent = "Copied";

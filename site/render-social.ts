@@ -18,26 +18,34 @@ try {
   if (!address || typeof address === "string")
     throw new Error("Missing preview port");
   const page = await browser.newPage({ reducedMotion: "reduce" });
-  await page.goto(`http://127.0.0.1:${address.port}/`);
+  await page.goto(`http://127.0.0.1:${address.port}/show-hn/`);
   const image = await page.evaluate(async () => {
     const logo = document.querySelector<HTMLImageElement>("header img")!;
     await logo.decode();
-    // The closing section holds a complete, unanimated copy of each hero ribbon.
-    const ribbon = document.querySelector<HTMLCanvasElement>(".last canvas")!;
+    // Use the finished dashboard from the real OpenCode and Codex session.
+    const video = document.querySelector<HTMLVideoElement>("#show-hn")!;
+    if (video.error) throw new Error(video.error.message);
+    await new Promise<void>((resolve, reject) => {
+      video.onseeked = () => resolve();
+      video.onerror = () => reject(video.error);
+      video.currentTime = 55;
+    });
+    const font = new FontFace("Instrument Sans", 'url("/assets/instrument-sans.woff2")', { weight: "600" });
+    document.fonts.add(await font.load());
     const card = document.createElement("canvas");
     card.width = 1200;
     card.height = 630;
     const ctx = card.getContext("2d")!;
-    ctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--paper");
+    ctx.fillStyle = "#f7efe2";
     ctx.fillRect(0, 0, card.width, card.height);
     ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(ribbon, -23, 4, 403, 805);
-    ctx.save();
-    ctx.translate(card.width, card.height);
-    ctx.rotate(Math.PI);
-    ctx.drawImage(ribbon, -23, 4, 403, 805);
-    ctx.restore();
-    ctx.drawImage(logo, 315, 268, 570, 94);
+    ctx.drawImage(logo, 54, 34, 260, 43);
+    ctx.fillStyle = "#593628";
+    ctx.font = '600 43px "Instrument Sans"';
+    ctx.textAlign = "right";
+    ctx.fillText("From sketch to interactive HTML", 1146, 70);
+    // Crop out the app header, toolbar and video captions.
+    ctx.drawImage(video, 0, 151, 1440, 624, 0, 110, 1200, 520);
     return card.toDataURL().split(",")[1];
   });
   await writeFile("public/assets/scena.png", Buffer.from(image, "base64"));

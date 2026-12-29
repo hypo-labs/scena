@@ -10,6 +10,7 @@ interface Props {
 
 const { title, description, markdown } = Astro.props;
 const shareBase = Astro.site ?? (import.meta.env.DEV ? Astro.url : undefined);
+const analytics = import.meta.env.PROD && Astro.site?.origin === "https://scena.hypolabs.co";
 const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site);
 ---
 <!doctype html>
@@ -22,14 +23,16 @@ const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site);
     <meta property="og:title" content={title + " · Scena"} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Scena" />
+    {canonical && <meta property="og:url" content={canonical} />}
     <link rel="icon" href="/assets/icon.svg" />
     {canonical && <link rel="canonical" href={canonical} />}
     {shareBase && <>
-      <meta property="og:image" content={new URL("/assets/scena.png?v=2", shareBase)} />
+      <meta property="og:image" content={new URL("/assets/scena.png?v=3", shareBase)} />
       <meta property="og:image:type" content="image/png" />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content="Scena logo framed by two folded copper ribbons on a cream background." />
+      <meta property="og:image:alt" content="A dashboard sketch beside the working HTML prototype on a Scena canvas with OpenCode and Codex." />
       <meta name="twitter:card" content="summary_large_image" />
     </>}
     <script is:inline>try{document.documentElement.dataset.theme=localStorage.getItem('scena-theme')||'system'}catch{}</script>
@@ -37,7 +40,7 @@ const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site);
       <link rel="alternate" type="text/markdown" href={markdown} />
     </>}
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/dm-sans.woff2" />
-    {import.meta.env.PROD && Astro.site?.origin === "https://scena.hypolabs.co" && (
+    {analytics && (
       <script
         is:inline
         defer
@@ -50,5 +53,27 @@ const canonical = Astro.site && new URL(Astro.url.pathname, Astro.site);
       ></script>
     )}
   </head>
-  <body><slot /></body>
+  <body>
+    <slot />
+    {analytics && (
+      <script is:inline>
+        // Count one start and one finish per demo per visit, even after a pause.
+        for (const video of document.querySelectorAll("video")) {
+          const release = video.getAttribute("poster")?.match(/^\/assets\/releases\/([\w.-]+)\.webp$/);
+          const demo = video.id || release?.[1];
+          if (!demo) continue;
+          const data = { demo };
+          video.addEventListener("playing", () => window.umami?.track("demo_play", data), { once: true });
+          video.addEventListener("ended", () => window.umami?.track("demo_complete", data), { once: true });
+        }
+        document.addEventListener("click", (event) => {
+          const link = event.target.closest?.("a");
+          if (!link) return;
+          if (link.matches('a[download][href="./artifact.html"]')) window.umami?.track("example_download");
+          if (link.href === "https://github.com/hypo-labs/scena") window.umami?.track("github_click");
+          if (link.matches('a[href="/docs/quickstart/"]')) window.umami?.track("quickstart_open");
+        });
+      </script>
+    )}
+  </body>
 </html>

@@ -9,6 +9,8 @@ import { gzipSync } from "node:zlib";
 const docs = JSON.parse(readFileSync("dist/search.json", "utf8")) as Array<{
   url: string;
 }>;
+const site = new URL(process.env.SITE_URL || "https://scena.hypolabs.co");
+const production = site.origin === "https://scena.hypolabs.co";
 const routes = [
   "/",
   "/show-hn/",
@@ -54,6 +56,8 @@ try {
           .filter((h) => h.startsWith(location.origin)),
       };
     });
+    assert.equal(await page.locator('meta[property="og:url"]').getAttribute("content"), new URL(url, site).href);
+    assert.equal(await page.locator('meta[property="og:image"]').getAttribute("content"), new URL("/assets/scena.png?v=3", site).href);
     if (result.dupes.length) issues.add("Duplicate IDs " + url + result.dupes);
     for (const link of result.links) {
       const { pathname, hash } = new URL(link);
@@ -75,7 +79,36 @@ try {
       if (extra > 1) issues.add(url + " overflow " + width + " by " + extra);
     }
   }
+  // Stub the tracker only after testing all routes with the real domain restriction.
+  if (production) {
+    await page.route("**/umami.js", route => route.fulfill({
+      contentType: "application/javascript",
+      body: `window.umami = { track(...args) {
+        const events = JSON.parse(sessionStorage.events || "[]");
+        sessionStorage.events = JSON.stringify([...events, args]);
+      }}`,
+    }));
+  }
+  const events = () => page.evaluate(() => JSON.parse(sessionStorage.events || "[]"));
   await page.goto("/");
+  if (production) {
+    await page.evaluate(() => {
+      const video = document.querySelector("#quickstart")!;
+      for (const event of ["playing", "playing", "ended"]) video.dispatchEvent(new Event(event));
+      for (const selector of ['header a[aria-label="GitHub"]', '#install a[href="/docs/quickstart/"]']) {
+        const link = document.querySelector<HTMLAnchorElement>(selector)!;
+        link.addEventListener("click", event => event.preventDefault(), { once: true });
+        link.click();
+      }
+    });
+    assert.deepEqual(await events(), [
+      ["demo_play", { demo: "quickstart" }],
+      ["demo_complete", { demo: "quickstart" }],
+      ["github_click"],
+      ["quickstart_open"],
+    ]);
+    await page.evaluate(() => sessionStorage.removeItem("events"));
+  }
   for (const selector of ["#copySetup", "#watch", "#formats button", "#cover i"]) {
     const control = page.locator(selector).first();
     await control.waitFor({ state: "attached" });
@@ -95,12 +128,15 @@ try {
   await page.getByText("Copy failed. Copy the selected text manually.").waitFor();
   assert.equal(await page.evaluate(() => getSelection()?.toString()), setupPrompt);
 
+  // The successful copy counts once. The failed fallback and selected text do not.
+  assert.deepEqual(await events(), production ? [["setup_prompt_copy"]] : []);
   await page.goto("/docs/quickstart/");
   assert.equal(await page.locator("#search").evaluate((el) => getComputedStyle(el).borderRadius), "9px");
   await page.evaluate(() => navigator.clipboard.writeText(""));
   await page.locator(".example button").click();
   await page.locator(".example button").getByText("Copied").waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), setupPrompt);
+  assert.deepEqual(await events(), production ? [["setup_prompt_copy"], ["setup_prompt_copy"]] : []);
   const local = page.getByText(/Start here for a private draft/);
   const remote = page.getByText(/Use a server when teammates/);
   assert(await local.isVisible() && await remote.isHidden());
@@ -168,6 +204,7 @@ try {
   await page.click("a[download]");
   const copy = await saved;
   assert.equal(copy.suggestedFilename(), "self-hosting.html");
+  if (production) assert.deepEqual((await events()).at(-1), ["example_download"]);
   const offline = await browser.newContext({
     offline: true,
     viewport: { width: 320, height: 640 },
@@ -439,6 +476,9 @@ try {
       "curl -fsSL https://raw.githubusercontent.com/hypo-labs/scena/main/install.sh" + suffix,
     );
   }
+  if (production) {
+    assert.equal((await events()).filter(([name]: [string]) => name === "skill_install_copy").length, 2);
+  }
   await page.goto("/?example=river#demo");
   await page.locator("#steps button").nth(3).click();
   await page.locator("#demo .level input").press("End");
@@ -472,7 +512,6 @@ try {
     const html = readFileSync("dist" + url + "index.html", "utf8");
     const scripts = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)];
     const entries = scripts.filter(([, src]) => src !== "/umami.js");
-    const production = new URL(process.env.SITE_URL || "https://scena.hypolabs.co").origin === "https://scena.hypolabs.co";
     assert.equal(scripts.length - entries.length, production ? 1 : 0, url + " analytics script count");
     assert.equal(entries.length, 1, url + " should load one application script");
     const script = readFileSync("dist" + entries[0][1], "utf8");
