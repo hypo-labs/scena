@@ -16,18 +16,30 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     await page.goto("/");
     await page.tap("#menu");
     await page.tap('nav a[href="#canvas"]');
-    await page.tap("#team-film summary");
-    await page.tap("#cover");
-    assert(await page.locator("#film").evaluate((el: HTMLVideoElement) => el.controls));
-    const video = page.locator("#film");
+    assert.equal(await page.locator("#team-film, #examples").count(), 0);
+    const video = page.locator("#canvas .checkout-film");
+    assert(await video.evaluate((el: HTMLVideoElement) => el.controls && el.paused));
     if (await video.evaluate((v: HTMLVideoElement) => v.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
-      await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.currentTime > 0);
-      await video.evaluate((v: HTMLVideoElement) => { v.currentTime = 90; });
-      await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.currentTime > 90);
-      await video.evaluate((v: HTMLVideoElement) => v.pause());
+      await video.evaluate((el: HTMLVideoElement) => el.play());
+      await video.evaluate((el: HTMLVideoElement) => { el.currentTime = el.duration / 2; });
+      await page.waitForFunction(() => {
+        const el = document.querySelector<HTMLVideoElement>(".checkout-film")!;
+        return !el.seeking && el.currentTime >= el.duration / 2;
+      });
+      await video.evaluate((el: HTMLVideoElement) => el.pause());
     }
     await page.tap("#menu");
-    await page.tap('nav a[href="#demo"]');
+    await page.tap('nav a[href="#product"]');
+    await page.waitForURL("**/#product");
+    assert(await page.locator(".review-example").isHidden());
+    assert.equal(await page.locator("#install .direct").getAttribute("href"), "/assets/quick-start.mp4");
+    await page.tap("#quick-play");
+    const guide = page.locator("#quickstart");
+    assert(await guide.evaluate((el: HTMLVideoElement) => el.controls));
+    if (await guide.evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.640020, mp4a.40.2"'))) {
+      await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#quickstart")!.currentTime > 0);
+    }
+    await page.goto("/?example=proposal#demo");
     await page.tap("#send");
     await page.getByRole("radio", { name: "11:15 pm" }).tap();
     assert.match(await page.locator(".buffer").innerText(), /too early/);
@@ -96,6 +108,7 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
         ),
       );
     }
+    await page.goto("/");
     await page.setViewportSize({ width: 320, height: 568 });
     await page.tap("#copySetup");
     await page.locator("#install .copied").waitFor();
@@ -137,19 +150,6 @@ export async function verifyMobile(browser: Browser, baseURL: string) {
     await page.tap(".chapters summary");
     await page.tap('.chapters a[href="/docs/install/"]');
     await page.waitForURL("**/docs/install/");
-    // Exercise the native HLS failure path even on Chromium without HLS.
-    await page.addInitScript(() => {
-      const original = HTMLMediaElement.prototype.canPlayType;
-      HTMLMediaElement.prototype.canPlayType = function(type) {
-        return type.includes("mpegurl") ? "maybe" : original.call(this, type);
-      };
-    });
-    await page.route("**/*.m3u8", route => route.abort());
-    await page.goto("/");
-    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.src.endsWith(".m3u8"));
-    await page.tap("#team-film summary");
-    await page.tap("#cover");
-    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.src.includes(".mp4?v="));
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

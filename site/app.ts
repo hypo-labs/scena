@@ -1,3 +1,4 @@
+import { showTeamFilm, showExampleGallery } from "./home-sections.ts";
 import { copyText, trackSetupCopy } from "./clipboard.ts";
 import { $, all, icon } from "./shared.ts";
 import type { stories as content } from "./content.ts";
@@ -374,26 +375,34 @@ function start() {
   scene(0, true);
 }
 $("#replay").onclick = start;
-const film = $<HTMLVideoElement>("#film");
-const cover = $("#cover");
-const mp4 = film.src;
-if (film.dataset.playlist && film.canPlayType("application/vnd.apple.mpegurl")) {
-  film.src = film.dataset.playlist;
-}
-film.onerror = () => {
-  if (film.src !== mp4) {
-    film.src = mp4;
-    if (cover.hidden) void film.play().catch(() => {});
-  } else {
-    $("#film-error").hidden = false;
+const film = showTeamFilm ? $<HTMLVideoElement>("#film") : null;
+if (film) {
+  const cover = $("#cover");
+  const mp4 = film.src;
+  if (film.dataset.playlist && film.canPlayType("application/vnd.apple.mpegurl")) {
+    film.src = film.dataset.playlist;
   }
-};
-cover.hidden = false;
-film.controls = false;
-$("#team-film").ontoggle = () => film.pause();
+  film.onerror = () => {
+    if (film.src !== mp4) {
+      film.src = mp4;
+      if (cover.hidden) void film.play().catch(() => {});
+    } else {
+      $("#film-error").hidden = false;
+    }
+  };
+  cover.hidden = false;
+  film.controls = false;
+  $("#team-film").ontoggle = () => film.pause();
+  cover.onclick = () => {
+    cover.hidden = true;
+    film.controls = true;
+    playVideo(film);
+  };
+}
 const quickStart = $<HTMLVideoElement>("#quickstart");
 const demos = all<HTMLVideoElement>(".artifact-film, .checkout-film");
-const videos = [...demos, quickStart, film];
+const videos = [...demos, quickStart];
+if (film) videos.push(film);
 for (const demo of demos) {
   // Preserve manual pauses when the reader scrolls away and back.
   let resume = true;
@@ -401,7 +410,7 @@ for (const demo of demos) {
     if (!entry.isIntersecting) {
       resume = !demo.currentTime || !demo.paused;
       demo.pause();
-    } else if (resume && !reduce.matches && quickStart.paused && film.paused) {
+    } else if (resume && !reduce.matches && quickStart.paused && (!film || film.paused)) {
       void demo.play().catch(() => {});
     }
   }, { threshold: 0.5 }).observe(demo);
@@ -420,12 +429,16 @@ function playVideo(video: HTMLVideoElement) {
   video.scrollIntoView({ block: "center", behavior: "instant" });
   void video.play().catch(() => {}); // Native controls remain available.
 }
-$("#watch").onclick = () => playVideo(quickStart);
-cover.onclick = () => {
-  cover.hidden = true;
-  film.controls = true;
-  playVideo(film);
-};
+const quickPlay = $("#quick-play");
+quickPlay.hidden = false;
+quickStart.controls = false;
+function startGuide() {
+  for (const demo of demos) demo.pause();
+  quickPlay.hidden = true;
+  quickStart.controls = true;
+  playVideo(quickStart);
+}
+$("#watch").onclick = quickPlay.onclick = startGuide;
 document.querySelector("#review")?.addEventListener("click", () => {
   format(1);
   selectArtifact(1);
@@ -455,51 +468,53 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden && running) scene(step, false);
 });
 // Reuse the actual demo markup while keeping the gallery independent of playback.
-const gallery = $(".gallery");
-const artifacts = all("#demo .art");
-const galleryOrder = [3, 1, 2];
-const samples = galleryOrder.map((index) => {
-  const art = artifacts[index];
-  const copy = art.cloneNode(true) as HTMLElement;
-  copy.removeAttribute("inert");
-  copy.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-  return copy;
-});
-$("linearGradient", samples[0]).id = "sampleFlood";
-$<SVGPathElement>(".water path", samples[0]).setAttribute(
-  "fill",
-  "url(#sampleFlood)",
-);
-const sampleLevel = $<HTMLInputElement>("input", samples[0]);
-sampleLevel.oninput = () => water(sampleLevel.valueAsNumber, gallery);
-all<HTMLButtonElement>(".cache button", samples[1]).forEach(
-  (b, i) => (b.onclick = () => route(i === 1, -1, gallery)),
-);
-all<HTMLButtonElement>(".hops button", samples[1]).forEach(
-  (b, i) =>
-    (b.onclick = () => route(samples[1].classList.contains("hit"), i, gallery)),
-);
-all<HTMLButtonElement>(".revision button", samples[2]).forEach(
-  (b, i) => (b.onclick = () => edit(i === 1, gallery)),
-);
-let selected = 0;
-function showSample(i: number) {
-  selected = galleryOrder[i];
-  gallery.dataset.kind = types[selected];
-  samples[i].hidden = false;
-  gallery.replaceChildren(samples[i]);
+const gallery = showExampleGallery ? $(".gallery") : null;
+if (gallery) {
+  const artifacts = all("#demo .art");
+  const galleryOrder = [3, 1, 2];
+  const samples = galleryOrder.map((index) => {
+    const art = artifacts[index];
+    const copy = art.cloneNode(true) as HTMLElement;
+    copy.removeAttribute("inert");
+    copy.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+    return copy;
+  });
+  $("linearGradient", samples[0]).id = "sampleFlood";
+  $<SVGPathElement>(".water path", samples[0]).setAttribute(
+    "fill",
+    "url(#sampleFlood)",
+  );
+  const sampleLevel = $<HTMLInputElement>("input", samples[0]);
+  sampleLevel.oninput = () => water(sampleLevel.valueAsNumber, gallery);
+  all<HTMLButtonElement>(".cache button", samples[1]).forEach(
+    (b, i) => (b.onclick = () => route(i === 1, -1, gallery)),
+  );
+  all<HTMLButtonElement>(".hops button", samples[1]).forEach(
+    (b, i) =>
+      (b.onclick = () => route(samples[1].classList.contains("hit"), i, gallery)),
+  );
+  all<HTMLButtonElement>(".revision button", samples[2]).forEach(
+    (b, i) => (b.onclick = () => edit(i === 1, gallery)),
+  );
+  let selected = 0;
+  const showSample = (i: number) => {
+    selected = galleryOrder[i];
+    gallery.dataset.kind = types[selected];
+    samples[i].hidden = false;
+    gallery.replaceChildren(samples[i]);
+  };
+  buttons(
+    "#works",
+    ["Illustration", "Diagram", "Essay"],
+    showSample,
+  );
+  showSample(0);
+  $("#openReview").onclick = () => {
+    format(selected);
+    selectArtifact(selected);
+    scene(2, false);
+  };
 }
-buttons(
-  "#works",
-  ["Illustration", "Diagram", "Essay"],
-  showSample,
-);
-showSample(0);
-$("#openReview").onclick = () => {
-  format(selected);
-  selectArtifact(selected);
-  scene(2, false);
-};
 let sound = true;
 let audio: AudioContext | undefined;
 const toggles = all(".sound");
@@ -587,23 +602,6 @@ if (!reduce.matches) {
     ".flow,.tasteList,.specimen,.gallery,.thread,.terminal,.last,#faq",
   ).forEach((el) => entrances.observe(el));
 
-  const auto = new IntersectionObserver(
-    ([entry]) => {
-      if (
-        entry.intersectionRatio >= 0.94 &&
-        scrollY > 60 &&
-        videos.every((video) => video.paused) &&
-        !started &&
-        current === 0 &&
-        !reduce.matches &&
-        !document.hidden
-      ) {
-        scene(0, true);
-      } else if (!entry.isIntersecting && running) scene(step, false);
-    },
-    { threshold: [0, 0.94] },
-  );
-  auto.observe(demo);
   if (!CSS.supports("animation-timeline: scroll()")) {
     const silk = $(".silk");
     addEventListener("scroll", () => {
@@ -699,6 +697,7 @@ const example = types.indexOf(
   new URLSearchParams(location.search).get("example") ?? "",
 );
 if (example !== -1) {
+  $(".review-example").hidden = false;
   format(example);
   selectArtifact(example);
   started = true;

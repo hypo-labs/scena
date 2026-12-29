@@ -132,7 +132,7 @@ try {
     ]);
     await page.evaluate(() => sessionStorage.removeItem("events"));
   }
-  for (const selector of ["#copySetup", "#watch", "#formats button", "#cover i"]) {
+  for (const selector of ["#copySetup", "#watch", "#formats button"]) {
     const control = page.locator(selector).first();
     await control.waitFor({ state: "attached" });
     assert.equal(await control.evaluate((el) => getComputedStyle(el).borderRadius), "9px", selector);
@@ -398,22 +398,19 @@ try {
     assert.equal(await (await download).failure(), null);
   }
   await page.goto("/");
-  const film = page.locator("video#film");
-  const videoURL = new URL((await page.locator("#film-error a").getAttribute("href"))!, origin);
-  const fragment = await fetch(videoURL, { headers: { Range: "bytes=0-1" } });
-  assert.equal(fragment.status, 206);
-  assert.equal(fragment.headers.get("content-type"), "video/mp4");
-  assert.match(fragment.headers.get("content-range")!, /^bytes 0-1\/\d+$/);
-  assert.equal((await fragment.arrayBuffer()).byteLength, 2);
-  assert(await film.evaluate((el: HTMLVideoElement) =>
-    el.paused && !el.autoplay && el.preload === "none" && el.playsInline,
-  ));
-  assert(await page.locator("#cover").isHidden());
-  await page.locator("#team-film summary").press("Enter");
-  assert(await page.locator("#cover").isVisible());
+  assert.equal(await page.locator("#examples, #team-film, #film").count(), 0);
+  assert.equal(await page.locator('nav a[href="/examples/"]').count(), 1);
+  for (const video of await demos.all()) {
+    const videoURL = await video.evaluate((el: HTMLVideoElement) => el.src);
+    const fragment = await fetch(videoURL, { headers: { Range: "bytes=0-1" } });
+    assert.equal(fragment.status, 206);
+    assert.equal(fragment.headers.get("content-type"), "video/mp4");
+    assert.match(fragment.headers.get("content-range")!, /^bytes 0-1\/\d+$/);
+    assert.equal((await fragment.arrayBuffer()).byteLength, 2);
+  }
   assert.equal(await page.locator("#canvas .link").getAttribute("href"), "/docs/canvas/");
   const quick = page.locator("#quickstart");
-  assert(await quick.evaluate((v: HTMLVideoElement) => v.paused && v.playsInline && v.preload === "none"));
+  assert(await quick.evaluate((v: HTMLVideoElement) => v.paused && v.playsInline && v.preload === "metadata"));
   assert.equal(await quick.locator('track[kind="captions"][srclang="en"]:not([default])').count(), 1);
   await page.locator("#watch").press("Enter");
   assert(await quick.evaluate(el => el === document.activeElement));
@@ -423,26 +420,9 @@ try {
     const duration = await quick.evaluate((v: HTMLVideoElement) => Math.round(v.duration));
     assert.equal(await page.locator("#watch span").textContent(), Math.floor(duration / 60) + ":" + String(duration % 60).padStart(2, "0"));
   }
-  await page.locator("#cover").press("Enter");
-  assert(await page.locator("#cover").isHidden());
-  assert(await film.evaluate((el: HTMLVideoElement) => el.controls && el === document.activeElement));
-  // Some bundled Chromium builds lack an H.264 decoder.
-  if (await film.evaluate((el: HTMLVideoElement) => el.canPlayType('video/mp4; codecs="avc1.64002A"'))) {
-    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.currentTime > 0);
-    await film.evaluate((el: HTMLVideoElement) => {
-      el.pause();
-      el.textTracks[0].mode = "showing";
-    });
-    await page.waitForFunction(() => document.querySelector<HTMLVideoElement>("#film")!.textTracks[0].cues?.length);
-    const { seconds, captionEnd } = await film.evaluate((el: HTMLVideoElement) => {
-      const cues = el.textTracks[0].cues!;
-      return { seconds: Math.round(el.duration), captionEnd: cues[cues.length - 1].endTime };
-    });
-    const runtime = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-    assert(await quick.evaluate((v: HTMLVideoElement) => v.paused));
-    assert.equal(await page.locator("#cover span").textContent(), runtime);
-    assert.equal(Math.round(captionEnd), seconds);
-  }
+  await quick.evaluate((el: HTMLVideoElement) => el.pause());
+  assert(await page.locator(".review-example").isHidden());
+  await page.goto("/?example=proposal#demo");
   assert(await page.locator("#demo .comment").isVisible());
   assert(await page.locator("#demo .prompt").isHidden());
   assert(await page.locator("#demo .level").isHidden());
@@ -469,7 +449,7 @@ try {
       String(i),
     );
   }
-  for (const id of ["formats", "works"]) {
+  for (const id of ["formats"]) {
     for (const i of [1, 2, 0])
       await page
         .locator("#" + id + " button")
