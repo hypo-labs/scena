@@ -14,14 +14,14 @@ use yokai::chat::team::{Member, Team};
 use crate::scena::{Place, Subject};
 use crate::theme::{Appearance, Reading, Typeface};
 
-/// What starts when a comment is sent to the agent from Scena.
+/// What starts when a request is sent to the agent from Scena.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Feedback {
     /// It waits in the conversation until the person hands it over.
     #[default]
     Ask,
-    /// The author's own comments start at once. Those of others still wait.
+    /// The author's own requests start at once. Those of others still wait.
     Start,
 }
 
@@ -180,7 +180,7 @@ pub struct Settings {
     /// Who writes the person's agents for them, when it is not their usual coding agent.
     pub writer: Option<Choice>,
     pub feedback: Feedback,
-    /// Comments sent to the agent from the open canvas or artifact reach its conversation.
+    /// Requests sent to the agent from the open canvas or artifact reach its conversation.
     pub listen: bool,
     /// Where the agent writes artifacts.
     pub workspace: Option<PathBuf>,

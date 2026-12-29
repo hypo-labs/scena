@@ -300,7 +300,7 @@ fn open_threads(list: &Value) -> String {
         .collect();
     match open.is_empty() {
         true => String::new(),
-        false => format!("\nOpen comments on it:\n{}\n", open.join("\n")),
+        false => format!("\nOpen threads on it:\n{}\n", open.join("\n")),
     }
 }
 

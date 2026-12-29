@@ -561,16 +561,16 @@ impl Preferences {
                 .child(state)
                 .into_any_element()
         }));
-        let comments = vec![
+        let requests = vec![
             line(
-                "Bring comments here",
+                "Bring requests here",
                 Some("Those sent to the agent from what is open."),
                 m,
             )
             .child(
                 Switch::new("listen")
                     .checked(settings.listen)
-                    .accessibility_label("Bring comments here")
+                    .accessibility_label("Bring requests here")
                     .on_change(cx.listener(|this, on: &bool, _, cx| {
                         this.change(cx, |settings| settings.listen = *on);
                     })),
@@ -578,13 +578,13 @@ impl Preferences {
             .into_any_element(),
             line(
                 "Start on mine at once",
-                Some("Comments from other people always wait for you."),
+                Some("Requests from other people always wait for you."),
                 m,
             )
             .child(
                 Switch::new("starts")
                     .checked(starts)
-                    .accessibility_label("Start on my comments at once")
+                    .accessibility_label("Start on my requests at once")
                     .on_change(cx.listener(|this, on: &bool, _, cx| {
                         let feedback = if *on { Feedback::Start } else { Feedback::Ask };
                         this.change(cx, |settings| settings.feedback = feedback);
@@ -643,8 +643,8 @@ impl Preferences {
         ];
         page()
             .child(group(answers, m))
-            .child(part("Comments from Scena", m))
-            .child(group(comments, m))
+            .child(part("Agent requests", m))
+            .child(group(requests, m))
             .child(part("Files on other Scenas", m))
             .child(group(publishing, m))
             .child(part("Folders the agent can edit", m))
@@ -930,7 +930,7 @@ impl Preferences {
         const WINDOW: [(&str, &[&str]); 5] = [
             ("New chat", &["⌘", "N"]),
             ("New canvas", &["⇧", "⌘", "N"]),
-            ("Add an artifact", &["⌘", "O"]),
+            ("Import HTML", &["⌘", "O"]),
             ("Reload what is open", &["⌘", "R"]),
             ("Close what is open", &["⌘", "W"]),
         ];

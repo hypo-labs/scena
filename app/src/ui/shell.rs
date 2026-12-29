@@ -100,7 +100,7 @@ pub fn menus(quit: MenuItem) -> Vec<Menu> {
         Menu::new("File").items([
             MenuItem::action("New Chat", NewChat),
             MenuItem::action("New Canvas", NewCanvas),
-            MenuItem::action("Add Artifact…", AddArtifact),
+            MenuItem::action("Import HTML…", AddArtifact),
             MenuItem::separator(),
             MenuItem::action("Close", CloseSubject),
         ]),
@@ -143,7 +143,7 @@ enum Stage {
 }
 
 /// What a page of `place` shows at the address it says it is at: a canvas, an artifact or
-/// the front page. None is somewhere that says nothing, such as a provider's sign-in.
+/// Home. None is somewhere that says nothing, such as a provider's sign-in.
 fn shown_at(at: &Url, place: Place) -> Option<Stage> {
     // Only Scena's own pages say what is open.
     let own = match &place {
@@ -335,7 +335,7 @@ impl Shell {
             let moved = this.library.read(cx).place != now.place;
             this.library
                 .update(cx, |library, cx| library.turn_to(now.place.clone(), cx));
-            // Another Scena was chosen: its front page takes the place of the last one's.
+            // Another Scena was chosen: its Home takes the place of the last one's.
             // A canvas or an artifact that is open stays until the person leaves it.
             let at_home = (this.middle.as_ref()).is_some_and(|m| m.stage == Stage::Home);
             if moved && at_home {
@@ -426,7 +426,7 @@ impl Shell {
         })
         .detach();
         // An instance that is listed and asks who this is shows its sign-in at once, where
-        // its front page would be. Something else that is open stays.
+        // its Home would be. Something else that is open stays.
         cx.observe(&library, |this, library, cx| {
             let State::SignIn(origin) = library.read(cx).state.clone() else {
                 return;
@@ -754,7 +754,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// Puts the sign-in of an instance where its front page would be.
+    /// Puts the sign-in of an instance where its Home would be.
     fn shut(&mut self, origin: Url, cx: &mut Context<Self>) {
         if self.door.as_ref().is_some_and(|door| door.origin == origin) {
             return;
@@ -1054,7 +1054,7 @@ impl Shell {
         })
     }
 
-    /// The page went somewhere by itself: from the front page to a canvas, to an artifact,
+    /// The page went somewhere by itself: from Home to a canvas, to an artifact,
     /// or back. It is the same page, so it is kept, and what the window, the sidebar and
     /// the conversation take to be open follows it.
     fn follow_page(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
@@ -1142,6 +1142,11 @@ impl Shell {
                     self.talks
                         .update(cx, |talks, cx| talks.select(selected, cx));
                 }
+                return;
+            }
+            // The sidebar says what Home says, also after a deletion there.
+            PageEvent::Listed => {
+                self.library.update(cx, |library, cx| library.refresh(cx));
                 return;
             }
             PageEvent::Ready => {
@@ -1360,7 +1365,7 @@ impl Shell {
         });
         self.load(stage, &url, window, cx);
         self.look_outside(cx);
-        // The command line has no key to this link, so its comments are not listened to.
+        // The command line has no key to this link, so its requests are not listened to.
         self.talks.update(cx, |talks, cx| talks.begin(None, cx));
         cx.notify();
     }
@@ -1941,7 +1946,7 @@ impl Shell {
             );
         }
         let talks = self.talks.read(cx);
-        let waiting = talks.inbox.len();
+        let waiting = talks.requests.len();
         let talk = talks.talk().filter(|talk| talk.at_work());
         let says: SharedString = match (talk, waiting) {
             (Some(talk), _) => match talk.rows.last() {
@@ -1951,8 +1956,8 @@ impl Shell {
                 }
                 _ => "At work".into(),
             },
-            (None, 1) => "1 comment for the agent".into(),
-            (None, n) if n > 1 => format!("{n} comments for the agent").into(),
+            (None, 1) => "1 request for the agent".into(),
+            (None, n) if n > 1 => format!("{n} requests for the agent").into(),
             _ => return None,
         };
         Some(
@@ -2391,7 +2396,7 @@ mod tests {
         let url = |text: &str| Url::parse(text).unwrap();
         let host = Place::Host(url("https://scena.example.org/"));
         let is = |at: &str, place: &Place| shown_at(&url(at), place.clone());
-        // From the front page of an instance to one of its canvases, and back.
+        // From Home of an instance to one of its canvases, and back.
         let canvas = is(&format!("https://scena.example.org/boards/{id}"), &host);
         let Some(Stage::Subject(subject)) = canvas else {
             panic!("a canvas is shown")

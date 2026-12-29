@@ -627,10 +627,10 @@ mod tests {
         }
     }
 
-    /// SCENA_APP_CLI=… SCENA_PROFILE=… cargo test a_comment_goes_round -- --ignored
+    /// SCENA_APP_CLI=… SCENA_PROFILE=… cargo test a_request_goes_round -- --ignored
     #[tokio::test]
     #[ignore = "needs a Scena of its own"]
-    async fn a_comment_goes_round() {
+    async fn a_request_goes_round() {
         let (cli, _work) = scena().await;
         let canvas = cli.new_canvas(&trial_place(), "Round trip").await.unwrap();
         let seat = Seat {
@@ -735,14 +735,14 @@ mod tests {
         assert_eq!(echo.told(), "- changed note n1: \"Why?\"\n");
 
         said_in_test::send(&cli, &canvas, &session, "Too small").await;
-        let Signal::Comment(comment) = next().await else {
-            panic!("the comment did not come")
+        let Signal::Request(request) = next().await else {
+            panic!("the request did not come")
         };
-        assert_eq!(comment.text, "Too small");
-        // Only on this Mac is a comment known to be the person's own. From an instance it
+        assert_eq!(request.text, "Too small");
+        // Only on this Mac is a request known to be the person's own. From an instance it
         // has a sender, and waits to be handed over.
-        assert_eq!(comment.from.is_none(), trial_place() == Place::Local);
-        finish(&cli, &comment, Some("Made it larger"))
+        assert_eq!(request.from.is_none(), trial_place() == Place::Local);
+        finish(&cli, &request, Some("Made it larger"))
             .await
             .unwrap();
         assert_eq!(said_in_test::statuses(&cli, &canvas).await, ["completed"]);

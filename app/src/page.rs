@@ -53,6 +53,8 @@ pub enum PageEvent {
     Open(Url),
     /// Where the page is now, without what follows the path.
     Went(Url),
+    /// What Home lists changed: something was made, renamed or deleted there.
+    Listed,
     Downloaded(PathBuf),
 }
 
@@ -158,6 +160,9 @@ define_class!(
                     self.say(PageEvent::Went(at));
                 }
                 return;
+            }
+            if body == "listed" {
+                return self.say(PageEvent::Listed);
             }
             match body.strip_prefix("selected ").map(serde_json::from_str) {
                 None => self.say(PageEvent::Ready),

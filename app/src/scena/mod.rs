@@ -4,17 +4,17 @@
 mod acts;
 mod brief;
 mod cli;
-mod inbox;
+mod queue;
 
 pub use acts::{Act, Acts, InTeam, Names, Publish, is_html};
 pub use brief::{Asked, Scene, folders, instructions, scene};
 pub use cli::{Cli, Opened, Service};
 #[cfg(test)]
-pub use inbox::Seen;
-pub use inbox::Source;
+pub use queue::Seen;
+pub use queue::Source;
 #[cfg(test)]
-pub use inbox::said_in_test;
-pub use inbox::{Comment, Echo, Listener, Seat, Signal, finish, listen, start};
+pub use queue::said_in_test;
+pub use queue::{Echo, Listener, Request, Seat, Signal, finish, listen, start};
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -78,7 +78,7 @@ pub struct Item {
 /// What an address in a paste or a field leads to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Address {
-    /// The front page of an instance.
+    /// Home of an instance.
     Instance(Url),
     /// One canvas or artifact, with whatever credential the link carries.
     Link(Url),

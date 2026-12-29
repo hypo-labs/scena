@@ -28,7 +28,7 @@ use crate::agent::{self, Ahead, Catalog, Done, End, Heard, Order};
 use crate::library::{Library, work};
 use crate::page::{Eye, Selected};
 use crate::scena::{
-    self, Act, Asked, Comment, Echo, InTeam, Kind, Listener, Names, Place, Publish, Seat, Signal,
+    self, Act, Asked, Echo, InTeam, Kind, Listener, Names, Place, Publish, Request, Seat, Signal,
     Subject,
 };
 use crate::settings::{Feedback, Persona, Settings, write_private};
@@ -87,12 +87,12 @@ impl Part {
     }
 }
 
-/// Something to say: typed by the person, or a comment they handed over.
+/// Something to say: typed by the person, or a request they handed over.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
     pub words: String,
     pub pictures: Vec<Picture>,
-    pub comment: Option<Comment>,
+    pub request: Option<Request>,
     /// The task this is, when another agent gave it.
     pub job: Option<u64>,
 }
@@ -104,7 +104,7 @@ struct Turn {
     /// Its first entry, and the first of its rows. What came before does not change.
     first: usize,
     base: usize,
-    comment: Option<Comment>,
+    request: Option<Request>,
     job: Option<u64>,
     began: Instant,
     /// The person has more to say: the next message goes as soon as this one stops.
@@ -301,7 +301,7 @@ pub struct Talks {
     /// Who answers in a new conversation.
     pick: Option<Choice>,
     /// Comments waiting for the person to hand them over.
-    pub inbox: Vec<Comment>,
+    pub requests: Vec<Request>,
     /// The conversations that are present on a canvas, each an agent of its own there, in
     /// front or not, at work or not. None is the new conversation in front.
     seated: HashMap<Option<u64>, Seated>,
@@ -312,7 +312,7 @@ pub struct Talks {
     seats: HashMap<Option<u64>, String>,
     /// The part given to the new conversation, kept until something is said in it.
     new_part: Option<Part>,
-    /// The conversation a comment was sent to, by the comment's place in its queue.
+    /// The conversation a request was sent to, by the request's place in its queue.
     sent_to: Vec<(scena::Source, u64)>,
     /// How the listening stands, for the chat to show.
     pub link: Link,
@@ -453,7 +453,7 @@ impl Talks {
             front: None,
             beside: None,
             pick: None,
-            inbox: vec![],
+            requests: vec![],
             seated: HashMap::new(),
             echo_canvas: None,
             seats: HashMap::new(),
@@ -494,7 +494,7 @@ impl Talks {
         let message = Message {
             words: words.into(),
             pictures: vec![],
-            comment: None,
+            request: None,
             job: None,
         };
         let id = self.make(&message, cx).unwrap();
@@ -508,7 +508,7 @@ impl Talks {
             open: true,
             first,
             base: settled,
-            comment: None,
+            request: None,
             job: None,
             // Long enough ago for the time to show in a picture of it.
             began: Instant::now() - Duration::from_secs(12),
@@ -762,9 +762,9 @@ impl Talks {
             .choice(cx)
             .context("No coding agent was found on this Mac")?;
         let words = message
-            .comment
+            .request
             .as_ref()
-            .map_or(&message.words, |comment| &comment.text);
+            .map_or(&message.words, |request| &request.text);
         let id = self.add(choice, words, cx)?;
         // The new conversation was seen on the canvas already: it stays the same agent.
         if let Some(seat) = self.seats.remove(&None) {
@@ -810,19 +810,19 @@ impl Talks {
         let Some(message) = talk.queue.pop_front() else {
             return self.listed(cx);
         };
-        let words = match &message.comment {
-            Some(comment) => rows::words(comment),
+        let words = match &message.request {
+            Some(request) => rows::words(request),
             None => message.words,
         };
-        let (comment, job) = (message.comment, message.job);
-        self.turn(id, Some((words, message.pictures)), comment, job, cx);
+        let (request, job) = (message.request, message.job);
+        self.turn(id, Some((words, message.pictures)), request, job, cx);
     }
 
     fn turn(
         &mut self,
         id: u64,
         words: Option<(String, Vec<Picture>)>,
-        comment: Option<Comment>,
+        request: Option<Request>,
         job: Option<u64>,
         cx: &mut Context<Self>,
     ) {
@@ -869,9 +869,9 @@ impl Talks {
         if let Some(mode) = catalog.mode(&chat.choice().agent) {
             chat = chat.with_session_option("Mode", mode);
         }
-        if let (Some(cli), Some(comment)) = (cli.clone(), comment.clone()) {
+        if let (Some(cli), Some(request)) = (cli.clone(), request.clone()) {
             let begun = async move {
-                scena::start(&cli, &comment).await;
+                scena::start(&cli, &request).await;
                 Ok(())
             };
             cx.spawn(async move |_, _| work(begun).await).detach();
@@ -936,7 +936,7 @@ impl Talks {
             open: false,
             first,
             base,
-            comment,
+            request,
             job,
             began: Instant::now(),
             hurry: false,
@@ -1042,7 +1042,7 @@ impl Talks {
             .as_ref()
             .map_or(0, |faults| faults.lines().count());
         let job = turn.as_ref().and_then(|turn| turn.job);
-        let comment = turn.and_then(|turn| turn.comment);
+        let request = turn.and_then(|turn| turn.request);
         talk.redraw(cx);
         let _ = self.save.unbounded_send(talk.kept.clone());
 
@@ -1069,11 +1069,11 @@ impl Talks {
         about.faults = done.faults;
         about.fresh = answered && !front;
         self.save_about();
-        if let Some(comment) = comment {
+        if let Some(request) = request {
             match answered {
-                true => self.settle(comment, Some(answer), cx),
+                true => self.settle(request, Some(answer), cx),
                 // It was not answered: the person decides again.
-                false => self.inbox.push(comment),
+                false => self.requests.push(request),
             }
         }
         self.seat_all(None, cx);
@@ -1110,8 +1110,8 @@ impl Talks {
         self.listed(cx);
     }
 
-    /// Sends the answer back to where the comment is, or only lets it go.
-    fn settle(&mut self, comment: Comment, answer: Option<String>, cx: &mut Context<Self>) {
+    /// Sends the answer back to where the request is, or only lets it go.
+    fn settle(&mut self, request: Request, answer: Option<String>, cx: &mut Context<Self>) {
         let Some(cli) = self.library.read(cx).cli.clone() else {
             return;
         };
@@ -1121,7 +1121,7 @@ impl Talks {
         });
         cx.spawn(async move |this, cx| {
             let sent =
-                work(async move { scena::finish(&cli, &comment, answer.as_deref()).await }).await;
+                work(async move { scena::finish(&cli, &request, answer.as_deref()).await }).await;
             if let Err(error) = sent {
                 let _ = this.update(cx, |this, cx| {
                     let why = format!("The reply did not reach Scena: {error:#}");
@@ -1162,8 +1162,8 @@ impl Talks {
     pub fn unqueue(&mut self, at: usize, cx: &mut Context<Self>) -> Option<Message> {
         let id = self.front?;
         let message = self.talks.get_mut(&id)?.queue.remove(at)?;
-        if let Some(comment) = &message.comment {
-            self.inbox.push(comment.clone());
+        if let Some(request) = &message.request {
+            self.requests.push(request.clone());
         }
         cx.notify();
         Some(message)
@@ -1199,7 +1199,7 @@ impl Talks {
         cx.notify();
     }
 
-    // ---- Comments from Scena ----------------------------------------------------------------
+    // ---- Requests from Scena ----------------------------------------------------------------
 
     /// Keeps every conversation that is alive present where it belongs: the one in front on
     /// what is open, and each other one on its canvas, whether it works or waits. Going from
@@ -1246,7 +1246,7 @@ impl Talks {
         });
         let mut wanted = vec![];
         // The one in front, on what is open: a canvas anywhere, or an artifact of this Mac,
-        // whose comments are read from one queue.
+        // whose requests are read from one queue.
         let here = self
             .beside
             .clone()
@@ -1557,7 +1557,7 @@ impl Talks {
                 let message = Message {
                     words: team::task(&asks, task),
                     pictures: vec![],
-                    comment: None,
+                    request: None,
                     job: Some(job),
                 };
                 if let Some(talk) = self.talks.get_mut(&worker) {
@@ -1635,7 +1635,7 @@ impl Talks {
         let message = Message {
             words: team::reports(&round),
             pictures: vec![],
-            comment: None,
+            request: None,
             job: None,
         };
         if let Some(talk) = self.talks.get_mut(&lead) {
@@ -1766,7 +1766,7 @@ impl Talks {
             return;
         }
         // On this Mac the canvas is the person's own. Where others draw too, what they
-        // change does not start work: the person decides, as with their comments.
+        // change does not start work: the person decides, as with their requests.
         if canvas.place != Place::Local {
             let mut waiting = self.echo_waiting.take().unwrap_or_default();
             waiting.and(echo);
@@ -1791,7 +1791,7 @@ impl Talks {
         let message = Message {
             words: rows::echo(&echo.title(), &echo.told(), &rule),
             pictures: vec![],
-            comment: None,
+            request: None,
             job: None,
         };
         // One conversation answers, so that two do not act on the same change.
@@ -1889,14 +1889,14 @@ impl Talks {
     /// `of` is the conversation whose listener speaks.
     fn signaled(&mut self, of: Option<u64>, signal: Signal, cx: &mut Context<Self>) {
         let link = match signal {
-            Signal::Comment(comment) => {
+            Signal::Request(request) => {
                 // It was sent to this agent: it is for this conversation, wherever the
                 // person is by the time they hand it over.
                 if let Some(id) = of.or(self.front) {
-                    self.sent_to.retain(|(source, _)| *source != comment.source);
-                    self.sent_to.push((comment.source.clone(), id));
+                    self.sent_to.retain(|(source, _)| *source != request.source);
+                    self.sent_to.push((request.source.clone(), id));
                 }
-                return self.arrived(*comment, cx);
+                return self.arrived(*request, cx);
             }
             Signal::Echo(echo) => {
                 // Only the canvas that is open is added up.
@@ -1942,42 +1942,42 @@ impl Talks {
         }
     }
 
-    fn arrived(&mut self, comment: Comment, cx: &mut Context<Self>) {
-        let known = |other: &Comment| other.source == comment.source;
+    fn arrived(&mut self, request: Request, cx: &mut Context<Self>) {
+        let known = |other: &Request| other.source == request.source;
         let in_hand = self.talks.values().any(|talk| {
             talk.queue
                 .iter()
-                .filter_map(|m| m.comment.as_ref())
+                .filter_map(|m| m.request.as_ref())
                 .any(known)
                 || talk
                     .turn
                     .as_ref()
-                    .and_then(|t| t.comment.as_ref())
+                    .and_then(|t| t.request.as_ref())
                     .is_some_and(known)
         });
-        // Scena says a comment again when the listening began again.
-        if in_hand || self.inbox.iter().any(known) {
+        // Scena says a request again when the listening began again.
+        if in_hand || self.requests.iter().any(known) {
             return;
         }
         let starts = self.settings.read(cx).feedback == Feedback::Start;
-        self.inbox.push(comment.clone());
-        // Only the person's own comments may start work without them.
-        if starts && comment.from.is_none() {
-            self.hand_over(&comment, cx);
+        self.requests.push(request.clone());
+        // Only the person's own requests may start work without them.
+        if starts && request.from.is_none() {
+            self.hand_over(&request, cx);
         }
         self.listed(cx);
     }
 
-    /// The person hands a comment to the agent.
-    pub fn hand_over(&mut self, comment: &Comment, cx: &mut Context<Self>) {
+    /// The person hands a request to the agent.
+    pub fn hand_over(&mut self, request: &Request, cx: &mut Context<Self>) {
         let message = Message {
             words: String::new(),
             pictures: vec![],
-            comment: Some(comment.clone()),
+            request: Some(request.clone()),
             job: None,
         };
         // To the conversation it was sent to, when that one is still here.
-        let sent = (self.sent_to.iter()).find(|(source, _)| *source == comment.source);
+        let sent = (self.sent_to.iter()).find(|(source, _)| *source == request.source);
         let to = sent
             .map(|(_, id)| *id)
             .filter(|id| self.talks.contains_key(id));
@@ -1992,16 +1992,16 @@ impl Talks {
             None => self.say(message, cx),
         };
         if said {
-            self.inbox.retain(|other| other != comment);
-            self.sent_to.retain(|(source, _)| *source != comment.source);
+            self.requests.retain(|other| other != request);
+            self.sent_to.retain(|(source, _)| *source != request.source);
         }
         cx.notify();
     }
 
-    /// Lets a comment go. It stays in Scena, and is not sent to the agent again.
-    pub fn dismiss(&mut self, comment: &Comment, cx: &mut Context<Self>) {
-        self.inbox.retain(|other| other != comment);
-        self.settle(comment.clone(), None, cx);
+    /// Lets a request go. It stays in Scena, and is not sent to the agent again.
+    pub fn dismiss(&mut self, request: &Request, cx: &mut Context<Self>) {
+        self.requests.retain(|other| other != request);
+        self.settle(request.clone(), None, cx);
         cx.notify();
     }
 

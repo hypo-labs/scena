@@ -636,7 +636,7 @@ impl Render for Sidebar {
                     .child(
                         row("add-file", false, m)
                             .child(icon(IconName::FilePlus, 15., m.action))
-                            .child("Add artifact")
+                            .child("Import HTML")
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::AddFile))),
                     )
                     // The places to go, apart from what is made.

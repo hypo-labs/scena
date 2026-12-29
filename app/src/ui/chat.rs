@@ -28,7 +28,7 @@ use super::{
 };
 use crate::agent::{self, Catalog};
 use crate::motion::ARRIVE;
-use crate::scena::{Comment, Echo, Kind, Place, Publish, Subject};
+use crate::scena::{Echo, Kind, Place, Publish, Request, Subject};
 use crate::settings::{Settings, check_grant, home};
 use crate::talk::{Beside, Link, Message, Row, Said, TalkEvent, Talks};
 use crate::theme::{BODY, CAPTION, CONTROL, DETAIL, OPENING, READING, TITLE};
@@ -377,7 +377,7 @@ impl Chat {
         let message = Message {
             words,
             pictures: self.pictures.clone(),
-            comment: None,
+            request: None,
             job: None,
         };
         if self.talks.update(cx, |talks, cx| talks.say(message, cx)) {
@@ -464,7 +464,7 @@ impl Chat {
             Some(Kind::Artifact) => (
                 [
                     "What would you improve here?",
-                    "Go through the open comments",
+                    "Go through the open threads",
                     "Make an alternative to compare it with",
                 ],
                 true,
@@ -561,9 +561,9 @@ impl Chat {
         let row = match row {
             Row::Person {
                 text,
-                comment,
+                from,
                 pictures,
-            } => self.person(key, text, comment, pictures, m, cx),
+            } => self.person(key, text, from, pictures, m, cx),
             Row::Agent {
                 text,
                 thinking,
@@ -654,7 +654,7 @@ impl Chat {
                     let message = Message {
                         words: words.clone(),
                         pictures: vec![],
-                        comment: None,
+                        request: None,
                         job: None,
                     };
                     this.talks.update(cx, |talks, cx| talks.say(message, cx));
@@ -673,10 +673,10 @@ impl Chat {
             .child(div().flex().flex_wrap().gap(px(8.)).children(answers))
     }
 
-    /// A comment sent to the agent from Scena, until the person decides.
-    fn comment(&self, at: usize, comment: &Comment, m: Margin, cx: &mut Context<Self>) -> Div {
-        let who = comment.from.clone().unwrap_or_else(|| "You".into());
-        let (take, leave) = (comment.clone(), comment.clone());
+    /// A request sent to the agent from Scena, until the person decides.
+    fn request(&self, at: usize, request: &Request, m: Margin, cx: &mut Context<Self>) -> Div {
+        let who = request.from.clone().unwrap_or_else(|| "You".into());
+        let (take, leave) = (request.clone(), request.clone());
         card(m)
             .child(
                 div()
@@ -689,10 +689,10 @@ impl Chat {
                     .child(
                         div()
                             .truncate()
-                            .child(format!("{who} on {}", comment.about)),
+                            .child(format!("{who} on {}", request.about)),
                     ),
             )
-            .child(div().line_clamp(4).child(comment.text.clone()))
+            .child(div().line_clamp(4).child(request.text.clone()))
             .child(
                 div()
                     .flex()
@@ -772,11 +772,11 @@ impl Chat {
     fn queued(&self, at: usize, message: &Message, m: Margin, cx: &mut Context<Self>) -> Div {
         // What the app sent itself, for another agent or about the canvas, waits under its
         // name and is not the person's to take back.
-        let own = crate::talk::rows::label(&message.words).filter(|_| message.comment.is_none());
+        let own = crate::talk::rows::label(&message.words).filter(|_| message.request.is_none());
         let says = message
-            .comment
+            .request
             .as_ref()
-            .map_or(&message.words, |comment| &comment.text);
+            .map_or(&message.words, |request| &request.text);
         if let Some(says) = own {
             return div()
                 .h(px(CONTROL))
@@ -805,7 +805,7 @@ impl Chat {
                 "Take it back to change it",
                 cx.listener(move |this, _, window, cx| {
                     let back = this.talks.update(cx, |talks, cx| talks.unqueue(at, cx));
-                    if let Some(message) = back.filter(|message| message.comment.is_none()) {
+                    if let Some(message) = back.filter(|message| message.request.is_none()) {
                         let typed = this.field.read(cx).value();
                         let words = match typed.trim().is_empty() {
                             true => message.words,
@@ -981,7 +981,7 @@ impl Chat {
                 alive,
                 true,
                 None,
-                format!("Comments sent to the agent from this {where_} arrive here"),
+                format!("Requests sent to the agent from this {where_} arrive here"),
             ),
             Link::Lost(why) => (
                 m.rust,
@@ -1552,7 +1552,7 @@ impl Chat {
 
     fn foot(&self, window: &Window, m: Margin, cx: &mut Context<Self>) -> Div {
         let talks = self.talks.read(cx);
-        let (inbox, problem) = (talks.inbox.clone(), talks.problem.clone());
+        let (requests, problem) = (talks.requests.clone(), talks.problem.clone());
         let echo = talks.echo_waiting.clone();
         let publishing = talks.publishing.clone();
         let beside = talks.at_work_beside();
@@ -1568,10 +1568,10 @@ impl Chat {
         let trouble = trouble.map(|(trouble, agent)| {
             arrive(self.trouble(&trouble, &agent, m, cx), "trouble-in", 0, cx)
         });
-        let inbox: Vec<_> = inbox
+        let requests: Vec<_> = requests
             .iter()
             .enumerate()
-            .map(|(at, one)| arrive(self.comment(at, one, m, cx), ("comment-in", at), at, cx))
+            .map(|(at, one)| arrive(self.request(at, one, m, cx), ("request-in", at), at, cx))
             .collect();
         let queue: Vec<_> = queue
             .iter()
@@ -1597,7 +1597,7 @@ impl Chat {
             .children(asking.map(|(question, choices)| {
                 arrive(self.asked(&question, &choices, m, cx), "asked-in", 0, cx)
             }))
-            .children(inbox)
+            .children(requests)
             .children(echo.map(|echo| arrive(self.echo_card(&echo, m, cx), "echo-in", 0, cx)))
             .children(publishing.iter().enumerate().map(|(at, one)| {
                 arrive(

@@ -448,6 +448,14 @@ mod tests {
             ("src/canvas/canvas-dock.tsx", "data-command={id}"),
             ("src/canvas/canvas-dock.tsx", "id=\"fit\""),
             ("src/ui/review-theme.tsx", "'scena/review-theme'"),
+            // What tells the app that Home lists something else.
+            ("src/catalog/catalog-app.tsx", "catalog-main"),
+            ("src/catalog/catalog-app.tsx", "catalog-search"),
+            (
+                "src/catalog/artifact-item.tsx",
+                "className=\"catalog-title\"",
+            ),
+            ("src/catalog/canvas-item.tsx", "className=\"catalog-title\""),
         ] {
             assert!(
                 read(file).contains(mark),

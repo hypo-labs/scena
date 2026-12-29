@@ -173,7 +173,7 @@ impl Chat {
         &self,
         key: (u64, usize),
         text: SharedString,
-        comment: Option<SharedString>,
+        from: Option<SharedString>,
         pictures: Vec<PathBuf>,
         m: Margin,
         cx: &mut Context<Self>,
@@ -244,7 +244,7 @@ impl Chat {
                             .bg(m.active)
                             .text_size(px(READING))
                             .line_height(px(22.))
-                            .children(comment.map(|from| {
+                            .children(from.map(|from| {
                                 div()
                                     .pb(px(2.))
                                     .flex()

@@ -1,5 +1,5 @@
-//! Comments sent to the agent from inside Scena, and the way back. While a conversation is
-//! beside its canvas or artifact the app is the consumer of that queue: Scena keeps a comment
+//! Agent requests: what people send to the agent from inside Scena, and the way back. While a conversation is
+//! beside its canvas or artifact the app is the consumer of that queue: Scena keeps a request
 //! until it is answered or let go here, so nothing is lost if the app closes in between.
 
 use std::time::Duration;
@@ -20,16 +20,16 @@ const STEADY: Duration = Duration::from_millis(1500);
 const SAID_AGAIN: Duration = Duration::from_secs(25);
 /// The most things of one kind of change that an echo lists.
 const MOST_TOLD: usize = 20;
-/// What is quoted of a comment and what surrounds it.
+/// What is quoted of a request and what surrounds it.
 const QUOTED: usize = 6_000;
 
-/// Which queue a comment is in, by Scena's reference.
+/// Which agent queue a request is in, by Scena's reference: a review's or a canvas's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     /// `<review>/<thread>`
-    Thread(String),
-    /// `<board>/<request>`, with the canvas conversation or HTML thread to answer in.
-    Request {
+    Review(String),
+    /// `<board>/<request>`, with the canvas thread or the review thread to answer in.
+    Canvas {
         reference: String,
         canvas_thread: Option<String>,
         review_thread: Option<String>,
@@ -37,7 +37,8 @@ pub enum Source {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Comment {
+/// An agent request, with the context that was saved when it was sent.
+pub struct Request {
     pub source: Source,
     pub place: Place,
     /// Who wrote it, as Scena knows them. None is the person at this Mac.
@@ -56,7 +57,7 @@ pub enum Signal {
     Live(Option<String>),
     /// It stopped, and why. It is tried again by itself.
     Lost(String),
-    Comment(Box<Comment>),
+    Request(Box<Request>),
     /// People changed the canvas.
     Echo(Echo),
 }
@@ -264,7 +265,7 @@ pub fn listen(
 
 async fn artifact(cli: &Cli, subject: &Subject, tell: &UnboundedSender<Signal>) -> Result<()> {
     if subject.place != Place::Local {
-        // Hosted reviews have no queue to watch: their comments are read with the review.
+        // Hosted reviews have no queue to watch: their requests are read with the review.
         return std::future::pending().await;
     }
     #[derive(Deserialize)]
@@ -273,7 +274,7 @@ async fn artifact(cli: &Cli, subject: &Subject, tell: &UnboundedSender<Signal>) 
     }
     let id = subject.id.to_string();
     let mut watch = Follow::start(cli, &subject.place, &["threads", "watch", &id, "--follow"])?;
-    // Scena says nothing until a comment comes. One that still runs after a moment listens.
+    // Scena says nothing until a request comes. One that still runs after a moment listens.
     let mut live = false;
     loop {
         let event: Event = match live {
@@ -294,7 +295,7 @@ async fn artifact(cli: &Cli, subject: &Subject, tell: &UnboundedSender<Signal>) 
                 &["threads", "show", &event.thread, "--json"],
             )
             .await?;
-        let _ = tell.unbounded_send(Signal::Comment(Box::new(thread_comment(
+        let _ = tell.unbounded_send(Signal::Request(Box::new(review_request(
             event.thread,
             &shown,
         ))));
@@ -313,7 +314,7 @@ async fn canvas(
         request: String,
     }
     let (board, session, agent) = (subject.id.to_string(), &seat.session, seat.name.as_str());
-    // Present on the canvas under the agent's name, which is where comments are sent to.
+    // Present on the canvas under the agent's name, which is where requests are sent to.
     let join = ["canvas", "join", &board, "--session", session];
     let named = [&join[..], &["--name", agent, "--follow"]].concat();
     let mut presence = Follow::start(cli, &subject.place, &named)?;
@@ -375,8 +376,8 @@ async fn canvas(
                     .json(&subject.place, &["canvas", "requests", "show", &request])
                     .await?;
                 let read = cli.read_board(subject).await.unwrap_or_default();
-                let comment = request_comment(request, subject, &shown, &read);
-                let _ = tell.unbounded_send(Signal::Comment(Box::new(comment)));
+                let sent = canvas_request(request, subject, &shown, &read);
+                let _ = tell.unbounded_send(Signal::Request(Box::new(sent)));
             }
             // It writes nothing more: when it ends, the agent is no longer seen.
             ended = presence.next::<Value>() => {
@@ -447,7 +448,7 @@ fn author(actor: &Value) -> Option<String> {
     (!own).then(|| short(name.unwrap_or("Someone"), 60))
 }
 
-fn thread_comment(reference: String, shown: &Value) -> Comment {
+fn review_request(reference: String, shown: &Value) -> Request {
     let label = shown["original_target"]["label"]
         .as_str()
         .unwrap_or("the artifact");
@@ -471,8 +472,8 @@ fn thread_comment(reference: String, shown: &Value) -> Comment {
     if last.is_some() {
         context.push_str(&format!("The conversation began with: {body}\n"));
     }
-    Comment {
-        source: Source::Thread(reference),
+    Request {
+        source: Source::Review(reference),
         place: Place::Local,
         from: author(last.map_or(&shown["actor"], |reply| &reply["actor"])),
         about: short(label, 60),
@@ -484,7 +485,7 @@ fn thread_comment(reference: String, shown: &Value) -> Comment {
     }
 }
 
-fn request_comment(reference: String, subject: &Subject, shown: &Value, board: &Value) -> Comment {
+fn canvas_request(reference: String, subject: &Subject, shown: &Value, board: &Value) -> Request {
     let objects = shown["objects"].as_array().cloned().unwrap_or_default();
     let canvas_thread = shown["canvas_thread"]
         .as_str()
@@ -516,8 +517,8 @@ fn request_comment(reference: String, subject: &Subject, shown: &Value, board: &
         many => format!("{} objects", many.len()),
     };
     let own = shown["sent_by_you"] == true && subject.place == Place::Local;
-    Comment {
-        source: Source::Request {
+    Request {
+        source: Source::Canvas {
             reference,
             canvas_thread,
             review_thread,
@@ -536,19 +537,19 @@ fn request_comment(reference: String, subject: &Subject, shown: &Value, board: &
     }
 }
 
-/// Tells Scena that work on a comment began.
-pub async fn start(cli: &Cli, comment: &Comment) {
-    if let Source::Request { reference, .. } = &comment.source {
+/// Tells Scena that work on a request began.
+pub async fn start(cli: &Cli, request: &Request) {
+    if let Source::Canvas { reference, .. } = &request.source {
         let _ = cli
-            .json::<Value>(&comment.place, &["canvas", "requests", "start", reference])
+            .json::<Value>(&request.place, &["canvas", "requests", "start", reference])
             .await;
     }
 }
 
-/// Answers where the comment was made, and lets Scena send the next one. Without an answer the
-/// comment is only released.
-pub async fn finish(cli: &Cli, comment: &Comment, answer: Option<&str>) -> Result<()> {
-    let run = async |args: &[&str]| cli.quiet(&comment.place, args).await;
+/// Answers where the request was made, and lets Scena send the next one. Without an answer the
+/// request is only released.
+pub async fn finish(cli: &Cli, request: &Request, answer: Option<&str>) -> Result<()> {
+    let run = async |args: &[&str]| cli.quiet(&request.place, args).await;
     let reply = async |command: &[&str], thread: &str, attempt: &str| match answer {
         Some(answer) => {
             // The same attempt twice is one reply.
@@ -557,13 +558,13 @@ pub async fn finish(cli: &Cli, comment: &Comment, answer: Option<&str>) -> Resul
         }
         None => Ok(()),
     };
-    match &comment.source {
-        Source::Thread(reference) => {
+    match &request.source {
+        Source::Review(reference) => {
             let attempt = reference.split('/').next_back().unwrap_or_default();
             reply(&["threads"], reference, attempt).await?;
             run(&["threads", "ack", reference]).await
         }
-        Source::Request {
+        Source::Canvas {
             reference,
             canvas_thread,
             review_thread,
@@ -703,12 +704,12 @@ mod tests {
                 {"actor":{"role":"agent"},"body":"Noted"}
             ]}
         });
-        let comment = thread_comment("r/t".into(), &shown);
+        let request = review_request("r/t".into(), &shown);
         assert_eq!(
-            (comment.text.as_str(), comment.from.as_deref()),
+            (request.text.as_str(), request.from.as_deref()),
             ("Larger still", Some("Lin"))
         );
-        assert!(comment.context.contains("Too small") && comment.context.contains("Pay now"));
+        assert!(request.context.contains("Too small") && request.context.contains("Pay now"));
     }
 
     #[test]
@@ -722,12 +723,12 @@ mod tests {
             json!({"message": null, "sent_by_you": true, "objects": [{"id":"th","kind":"thread"}]});
         let board =
             json!({"objects":[{"id":"th","kind":"thread","messages":[{"text":"Why two steps?"}]}]});
-        let comment = request_comment("b/r".into(), &subject, &shown, &board);
+        let request = canvas_request("b/r".into(), &subject, &shown, &board);
         assert_eq!(
-            (comment.text.as_str(), comment.from),
+            (request.text.as_str(), request.from),
             ("Why two steps?", None)
         );
-        let Source::Request { canvas_thread, .. } = comment.source else {
+        let Source::Canvas { canvas_thread, .. } = request.source else {
             panic!()
         };
         assert_eq!(canvas_thread.as_deref(), Some("th"));
@@ -736,7 +737,7 @@ mod tests {
             ..subject
         };
         assert!(
-            request_comment("b/r".into(), &hosted, &shown, &board)
+            canvas_request("b/r".into(), &hosted, &shown, &board)
                 .from
                 .is_some()
         );

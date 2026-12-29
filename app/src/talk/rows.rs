@@ -10,7 +10,7 @@ use yokai::chat::thread::PlanState;
 use yokai::chat::{Entry, ToolState};
 
 use crate::agent;
-use crate::scena::{BLOCK, Comment};
+use crate::scena::{BLOCK, Request};
 
 /// Begins a message the person handed over from Scena.
 const FROM_SCENA: &str = "[From Scena]";
@@ -22,7 +22,8 @@ const NOT_DONE: &str = "[Scena did not do all of that]";
 pub enum Row {
     Person {
         text: SharedString,
-        comment: Option<SharedString>,
+        /// Who sent it and about what, when it is an agent request or a task.
+        from: Option<SharedString>,
         /// The pictures the person sent with it.
         pictures: Vec<PathBuf>,
     },
@@ -89,13 +90,13 @@ pub struct Step {
     pub more: bool,
 }
 
-/// What the agent is sent for a comment. [`rows`] reads the first line back.
-pub fn words(comment: &Comment) -> String {
-    let who = comment.from.as_deref().unwrap_or("You");
-    let mut words = format!("{FROM_SCENA} {who} on {}\n{}", comment.about, comment.text);
-    if !comment.context.trim().is_empty() {
+/// What the agent is sent for a request. [`rows`] reads the first line back.
+pub fn words(request: &Request) -> String {
+    let who = request.from.as_deref().unwrap_or("You");
+    let mut words = format!("{FROM_SCENA} {who} on {}\n{}", request.about, request.text);
+    if !request.context.trim().is_empty() {
         words.push_str(CONTEXT);
-        words.push_str(comment.context.trim());
+        words.push_str(request.context.trim());
     }
     words
 }
@@ -137,7 +138,7 @@ pub fn label(words: &str) -> Option<String> {
     match person(words, vec![]) {
         Row::Notice(says) => Some(says.to_string()),
         Row::Person {
-            comment: Some(from),
+            from: Some(from),
             text,
             ..
         } if Sent::read(words).is_some() => Some(format!("{from}: {text}")),
@@ -318,7 +319,7 @@ fn person(text: &str, pictures: Vec<PathBuf>) -> Row {
         Some(Sent::Task { from, task }) => {
             return Row::Person {
                 text: task.into(),
-                comment: Some(format!("{from} asks").into()),
+                from: Some(format!("{from} asks").into()),
                 pictures,
             };
         }
@@ -327,7 +328,7 @@ fn person(text: &str, pictures: Vec<PathBuf>) -> Row {
     let Some(rest) = text.strip_prefix(FROM_SCENA) else {
         return Row::Person {
             text: text.to_string().into(),
-            comment: None,
+            from: None,
             pictures,
         };
     };
@@ -335,7 +336,7 @@ fn person(text: &str, pictures: Vec<PathBuf>) -> Row {
     let (head, said) = rest.split_once('\n').unwrap_or((rest, ""));
     Row::Person {
         text: said.trim().to_string().into(),
-        comment: Some(head.trim().to_string().into()),
+        from: Some(head.trim().to_string().into()),
         pictures,
     }
 }
@@ -509,7 +510,7 @@ mod tests {
             person(&sent, vec![]),
             Row::Person {
                 text: asked.into(),
-                comment: Some("Orchestrator asks".into()),
+                from: Some("Orchestrator asks".into()),
                 pictures: vec![]
             }
         );
@@ -541,22 +542,22 @@ mod tests {
     }
 
     #[test]
-    fn a_comment_is_read_back_without_its_context() {
-        let comment = Comment {
-            source: Source::Thread("r/t".into()),
+    fn a_request_is_read_back_without_its_context() {
+        let request = Request {
+            source: Source::Review("r/t".into()),
             place: Place::Local,
             from: Some("Lin".into()),
             about: "Pay".into(),
             text: "Larger, please".into(),
             context: "Quoted from the artifact: Pay now".into(),
         };
-        let sent = words(&comment);
+        let sent = words(&request);
         assert!(sent.contains("Pay now"));
         assert_eq!(
             person(&sent, vec![]),
             Row::Person {
                 text: "Larger, please".into(),
-                comment: Some("Lin on Pay".into()),
+                from: Some("Lin on Pay".into()),
                 pictures: vec![]
             }
         );

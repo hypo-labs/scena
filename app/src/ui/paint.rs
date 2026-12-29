@@ -19,7 +19,7 @@ use super::preferences::Tab;
 use super::{Assets, Over, Shell, bind};
 use crate::library::State;
 use crate::page::Selected;
-use crate::scena::{Act, Comment, Item, Kind, Place, Source, Subject};
+use crate::scena::{Act, Item, Kind, Place, Request, Source, Subject};
 use crate::settings::{Persona, Shared, is_base};
 use crate::talk::{Message, Row, Shelf};
 use crate::theme::{self, Appearance, Typeface};
@@ -199,9 +199,9 @@ fn steps() -> Vec<Entry> {
     ]
 }
 
-fn comment(from: Option<&str>, text: &str) -> Comment {
-    Comment {
-        source: Source::Thread(text.into()),
+fn request(from: Option<&str>, text: &str) -> Request {
+    Request {
+        source: Source::Review(text.into()),
         place: Place::Local,
         from: from.map(Into::into),
         about: "Order summary".into(),
@@ -377,7 +377,7 @@ fn one_agent_starts_others_and_hears_their_reports_together() {
                 talks.last_row(research),
                 Some(&Row::Person {
                     text: "Find the upload limit".into(),
-                    comment: Some("Orchestrator asks".into()),
+                    from: Some("Orchestrator asks".into()),
                     pictures: vec![]
                 })
             );
@@ -1060,9 +1060,9 @@ fn paint_the_window() {
                 chat.outside = Some("/Users/Shared/shop/checkout.html".into());
             });
             shell.talks.update(cx, |talks, cx| {
-                talks.inbox = vec![
-                    comment(None, "Say what shipping costs before the last step"),
-                    comment(
+                talks.requests = vec![
+                    request(None, "Say what shipping costs before the last step"),
+                    request(
                         Some("A-very-long-name-without-any-break-in-it-at-all"),
                         "Why?",
                     ),
@@ -1078,7 +1078,7 @@ fn paint_the_window() {
                 talks.front_mut().queue.push_back(Message {
                     words: "Then make a dark version of both, and check the contrast".into(),
                     pictures: vec![],
-                    comment: None,
+                    request: None,
                     job: None,
                 });
                 cx.notify();
@@ -1087,7 +1087,7 @@ fn paint_the_window() {
         step("4-it-failed", &|shell, _, cx| {
             shell.chat.update(cx, |chat, _| chat.outside = None);
             shell.talks.update(cx, |talks, cx| {
-                talks.inbox.clear();
+                talks.requests.clear();
                 let talk = talks.front_mut();
                 talk.queue.clear();
                 talk.asking = None;
@@ -1567,11 +1567,11 @@ fn film_the_window() {
         });
     });
     shoot(&mut cx, 70);
-    mark("A comment sent from the canvas waits to be handed to the agent");
+    mark("A request sent from the canvas waits to be handed to the agent");
     act(&mut cx, &|shell, cx| {
         shell.talks.update(cx, |talks, cx| {
             talks.front_mut().asking = None;
-            talks.inbox = vec![comment(
+            talks.requests = vec![request(
                 None,
                 "Say what shipping costs before the last step",
             )];
@@ -1582,7 +1582,7 @@ fn film_the_window() {
     mark("Zen mode: only the work, and one line of what the agent does");
     act(&mut cx, &|shell, cx| {
         shell.talks.update(cx, |talks, cx| {
-            talks.inbox.clear();
+            talks.requests.clear();
             cx.notify();
         });
         shell.zen = true;
@@ -1767,7 +1767,7 @@ fn film_real_turns() {
             let message = Message {
                 words: words.clone(),
                 pictures: vec![],
-                comment: None,
+                request: None,
                 job: None,
             };
             assert!(shell.talks.update(cx, |talks, cx| talks.say(message, cx)));

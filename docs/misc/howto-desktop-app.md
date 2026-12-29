@@ -60,7 +60,7 @@ Two tests need a real Scena and are skipped by default. Point them at a throwawa
 ```sh
 mkdir -p -m 700 /tmp/scena-trial
 export SCENA_PROFILE=/tmp/scena-trial SCENA_APP_CLI="$PWD/../target/debug/scena"
-cargo test a_comment_goes_round -- --ignored
+cargo test a_request_goes_round -- --ignored
 AGENT=claude cargo test a_real_agent -- --ignored --nocapture
 ```
 
@@ -68,7 +68,7 @@ AGENT=claude cargo test a_real_agent -- --ignored --nocapture
 
 | Path | What it holds |
 | --- | --- |
-| `src/scena/` | The client: the command line, the agent's lines, the brief it is given, comments |
+| `src/scena/` | The client: the command line, the agent's lines, the brief it is given, the agent queue |
 | `src/scena/guide*.md` | What the agent is told: a common part, and one for each place it can be in |
 | `src/agent/` | Agents on this Mac, their models, the sandbox and one turn |
 | `src/talk/` | Conversations, and the rows they are drawn as |
@@ -85,22 +85,22 @@ The app changes nothing in Scena, and depends on it from outside in four places.
 
 | The app depends on | The test that fails when it changes |
 | --- | --- |
-| The commands of the CLI and what they answer | `scena_carries_out_what_the_app_draws`, `a_comment_goes_round` |
-| The agent's presence on a canvas: its session, its activity and the selection of what it drew | `a_comment_goes_round` |
-| What `scena canvas watch` writes at each change, which echoes are read from | `a_comment_goes_round`, `an_echo_says_what_changed_and_how` |
-| Several agent sessions on one canvas, each with its name | `a_comment_goes_round` |
+| The commands of the CLI and what they answer | `scena_carries_out_what_the_app_draws`, `a_request_goes_round` |
+| The agent's presence on a canvas: its session, its activity and the selection of what it drew | `a_request_goes_round` |
+| What `scena canvas watch` writes at each change, which echoes are read from | `a_request_goes_round`, `an_echo_says_what_changed_and_how` |
+| Several agent sessions on one canvas, each with its name | `a_request_goes_round` |
 | Conversations staying present as the person moves between them | `conversations_stay_on_their_canvas_when_another_comes_in_front` |
 | What a shared canvas link lets a guest do | `a_shared_canvas_is_joined_through_its_link` |
 | What a canvas accepts: kinds, sizes, frames, the ends and the route of an arrow | `scena_carries_out_what_the_app_draws` |
 | The paths of a canvas and an artifact, `/boards/<id>` and `/reviews/<id>`, which say what a page shows | `a_page_says_what_it_shows_by_where_it_is`, `a_link_names_its_subject` |
-| Marks in the pages that `src/page.js` and `src/page.rs` read | `the_web_app_still_has_what_the_app_copies_and_reads` |
+| Marks in the pages that `src/page.js` and `src/page.rs` read, among them the list of Home | `the_web_app_still_has_what_the_app_copies_and_reads` |
 | The colors of `web/src/theme.css` and `web/src/palette.css`, and the fonts in `web/src/assets/` | The same test |
 
 The first two tests need a Scena of their own, so they are ignored by default:
 
 ```sh
 SCENA_APP_CLI=$PWD/../target/debug/scena SCENA_PROFILE=$(mktemp -d) SCENA_NO_BROWSER=1 \
-  cargo test -- --ignored scena_carries_out a_comment_goes_round
+  cargo test -- --ignored scena_carries_out a_request_goes_round
 ```
 
 To run the same trials against a canvas on an instance, start one on loopback and name it:
@@ -108,7 +108,7 @@ To run the same trials against a canvas on an instance, start one on loopback an
 ```sh
 scena serve --listen 127.0.0.1:18787 --data-dir "$(mktemp -d)" \
   --public-url http://127.0.0.1:18787 --preview-origin http://localhost:18787 &
-SCENA_TRIAL_REMOTE=http://127.0.0.1:18787 cargo test -- --ignored a_comment_goes_round a_real_agent_draws
+SCENA_TRIAL_REMOTE=http://127.0.0.1:18787 cargo test -- --ignored a_request_goes_round a_real_agent_draws
 ```
 
 With the same instance, `a_file_reaches_an_instance_when_the_person_allows_it` uploads an HTML file to a canvas there, first after asking and then let through.
@@ -129,9 +129,9 @@ When a change to Scena fails one of them, change the app in the same pull reques
 
 The plain address of a canvas or an artifact on an instance, such as `reviews.example.org/boards/<id>`, opens as that instance's own. When `scena auth status` names nobody, the app shows a sign-in in place of the page. **Sign in** runs `scena auth login --no-browser`, reads the address it prints and shows that page in the web view, where links may lead to the provider's sites. The command receives the code on its loopback address and ends. The instance is then listed and the page opens. The page asks for its own session once, and the provider already knows the person. **Use my browser** runs `scena auth login` in the default browser, for a provider that refuses to sign people in inside another app. The agent then works, and the page in the app still asks.
 
-The sign-in also stands where the front page would be as soon as a listed instance names nobody. The top of the sidebar says where the person works: this Mac or an instance, and under an instance's name who they are there, read from `scena auth status` with each listing. Its menu changes to another, signs in or out, and opens **Connections**. **Sign out** there runs `scena auth logout` and deletes the cookies that host set in the web view, which all pages of the app share. The provider's own cookies stay.
+The sign-in also stands where Home would be as soon as a listed instance names nobody. The top of the sidebar says where the person works: this Mac or an instance, and under an instance's name who they are there, read from `scena auth status` with each listing. Its menu changes to another, signs in or out, and opens **Connections**. **Sign out** there runs `scena auth logout` and deletes the cookies that host set in the web view, which all pages of the app share. The provider's own cookies stay.
 
-A link printed by `scena canvas share --tailnet` is a place of its own, `Place::Shared`. The app passes it to the command in `SCENA_BOARD_LINK` and never in an argument. The agent joins that canvas under its name and draws with the link's role. It cannot place files there or read the owner's queue.
+A peer link printed by `scena canvas share --tailnet` is a place of its own, `Place::Shared`. The app passes it to the command in `SCENA_BOARD_LINK` and never in an argument. The agent joins that canvas under its name and draws with the link's role. It cannot place files there or read the owner's queue.
 
 ## Agents
 
@@ -173,7 +173,7 @@ The Researcher reads what the sandbox lets it: the folders under **Settings**, *
 
 ## Screens
 
-The sidebar goes from top to bottom as the person does: where they work, what they can make, where they can go, and what that Scena holds. **Agents** and **Settings** are screens that lie over what is open, beside the sidebar (`ui::Over`, `Shell::open_agents`, `Shell::open_settings`). One shows at a time, **Done** or esc goes back, and what was open is as it was. Settings open with ⌘, on the pane last looked at (`ui/preferences.rs`); each pane is a column of grouped rows, a name at the left and its control at the right.
+The sidebar goes from top to bottom as the person does: where they work, what they can make, where they can go, and what that Scena holds. What that Scena holds is read again whenever Home lists something else, so that an item made, renamed or deleted there shows in the sidebar at once (`src/page.js` tells the app, `PageEvent::Listed`). **Agents** and **Settings** are screens that lie over what is open, beside the sidebar (`ui::Over`, `Shell::open_agents`, `Shell::open_settings`). One shows at a time, **Done** or esc goes back, and what was open is as it was. Settings open with ⌘, on the pane last looked at (`ui/preferences.rs`); each pane is a column of grouped rows, a name at the left and its control at the right.
 
 Every command is also in the menu bar. Add a new one there and in **Settings**, then **Shortcuts**.
 

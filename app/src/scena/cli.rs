@@ -287,7 +287,7 @@ exec 3<&-; wait "$scena"; said=$?; kill "$guard" 2>/dev/null; exit "$said""#;
             .await
     }
 
-    /// What to load for the front page of an instance.
+    /// What to load for Home of an instance.
     pub async fn open_home(&self, place: &Place) -> Result<Url> {
         match place {
             Place::Local => Ok(self.launch_home().await?.launcher_url),

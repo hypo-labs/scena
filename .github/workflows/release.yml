@@ -382,7 +382,7 @@ jobs:
           SCENA_NO_BROWSER: '1'
         run: |
           export SCENA_APP_CLI="$PWD/../target/debug/scena" SCENA_PROFILE="$RUNNER_TEMP/scena-profile"
-          cargo test --locked -- --ignored scena_carries_out a_comment_goes_round
+          cargo test --locked -- --ignored scena_carries_out a_request_goes_round
           "$SCENA_APP_CLI" stop || true
 
   release-check:

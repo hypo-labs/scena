@@ -34,7 +34,7 @@
   look()
 })()
 
-// Tells the app where the page is, each time that changes. Scena moves between its front page,
+// Tells the app where the page is, each time that changes. Scena moves between Home,
 // a canvas and an artifact without loading anew, and the conversation follows what is shown.
 ;(() => {
   if (!/^https?:$/.test(location.protocol)) return
@@ -75,4 +75,24 @@
   }
   new MutationObserver(() => { timer ??= setTimeout(tell, LEAST) })
     .observe(document, { childList: true, subtree: true, attributeFilter: ['data-selected', 'data-object'] })
+})()
+
+// Tells the app when what Home lists changes: something was made, imported, renamed or deleted
+// there. The app reads its own lists again, so that the sidebar says what the page says.
+;(() => {
+  if (!/^https?:$/.test(location.protocol)) return
+  const LEAST = 700
+  let known, timer
+  const tell = () => {
+    timer = undefined
+    if (!document.querySelector('.catalog-main')) return void (known = undefined)
+    // While the person searches, the list is only narrowed.
+    if (document.querySelector('.catalog-search input, input.catalog-search')?.value) return
+    const now = [...document.querySelectorAll('a.catalog-title')]
+      .map(title => title.getAttribute('href') + ' ' + title.textContent).sort().join('\n')
+    if (known !== undefined && now !== known) webkit.messageHandlers.scena.postMessage('listed')
+    known = now
+  }
+  new MutationObserver(() => { timer ??= setTimeout(tell, LEAST) })
+    .observe(document, { childList: true, subtree: true, characterData: true })
 })()
