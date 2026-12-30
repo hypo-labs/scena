@@ -3757,7 +3757,13 @@ async fn catalog_deletion_checks_target_management_and_cleans_persisted_dependen
         (&review_path, service_token, 403),
         (&child_path, member.as_str(), 403),
     ] {
-        let response = h.post(path).bearer_auth(token).send().await.unwrap();
+        let response = h
+            .post(path)
+            .header("origin", "https://app.example.org")
+            .bearer_auth(token)
+            .send()
+            .await
+            .unwrap();
         assert_eq!(
             response.status(),
             expected,
@@ -3778,6 +3784,7 @@ async fn catalog_deletion_checks_target_management_and_cleans_persisted_dependen
     );
     assert_eq!(
         h.post(&child_path)
+            .header("origin", "https://app.example.org")
             .bearer_auth(&owner)
             .send()
             .await
