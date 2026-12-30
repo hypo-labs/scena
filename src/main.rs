@@ -3,6 +3,7 @@ mod browser_link;
 mod cli;
 mod config;
 mod connect;
+mod delete_cli;
 mod desktop;
 mod destination;
 mod dispatch;
@@ -116,6 +117,8 @@ enum Operation {
         #[command(subcommand)]
         command: board_cli::BoardCommand,
     },
+    /// Delete selected reviews and canvases.
+    Delete(delete_cli::Delete),
     /// Receive structured form submissions from a local or hosted review.
     Submissions(submission_cli::Options),
     /// Read, post, and deliver review comments.
@@ -958,6 +961,7 @@ async fn run(cli: Cli, terminal: Terminal, agent: bool) -> Result<()> {
                 std::io::stdout().write_all(html.as_bytes())?;
             }
         }
+        Operation::Delete(options) => options.run(&profile, remote_arg, local).await?,
         Operation::Submissions(mut options) => {
             options.json |= agent;
             options.run(&profile, remote_arg, local).await?

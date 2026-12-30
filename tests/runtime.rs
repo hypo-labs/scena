@@ -9,6 +9,9 @@ mod remote_delivery;
 #[path = "runtime/home.rs"]
 mod home;
 
+#[path = "runtime/delete.rs"]
+mod delete;
+
 #[path = "runtime/connect.rs"]
 mod connect;
 

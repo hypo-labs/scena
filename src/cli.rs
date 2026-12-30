@@ -15,6 +15,7 @@ Artifacts
   inspect    Check external API origins and the revision of a file
   review     List or export hosted reviews
   canvas     Create, edit and share canvases
+  delete     Delete selected reviews and canvases
   share      Share a local review privately or invite a guest
 
 Feedback
@@ -46,7 +47,9 @@ Use --agent where available for noninteractive JSON output.
 pub fn commands(cmd: Command) -> Command {
     cmd.help_template(HELP)
         .mut_subcommands(|cmd| match cmd.get_name() {
-            "start" | "open" | "inspect" | "publish" | "home" | "new" | "list" => machine(cmd),
+            "start" | "open" | "inspect" | "publish" | "home" | "new" | "list" | "delete" => {
+                machine(cmd)
+            }
             "default" => cmd.mut_subcommand("show", machine),
             "review" => cmd.mut_subcommand("list", machine),
             "threads" => cmd

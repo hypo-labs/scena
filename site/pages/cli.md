@@ -112,6 +112,48 @@ requires an explicit server flag or confirmation in a terminal.
 
 See [Canvas](/docs/canvas/) to compare two previews, inspect a marked area, or send feedback to an agent.
 
+## Delete reviews and canvases
+
+Use `scena delete` to permanently remove selected items from a local profile
+or hosted instance. Find local review IDs in the review URLs in Home, or in
+`review_id` from `scena open FILE --local --json`. On a hosted instance, use
+`scena review list --remote URL`. Run `scena canvas list --local` or
+`scena canvas list --remote URL` to find canvas IDs.
+
+Pass `--local` or `--remote URL` explicitly. The command requires either
+`--dry-run` or `--yes`, even if you have a saved destination.
+
+```sh
+scena delete --local --review "$REVIEW_ID" --dry-run
+scena delete --local --review "$REVIEW_ID" --yes
+scena delete --remote "$APP_URL" --canvas "$CANVAS_ID" --yes
+scena delete --local --review "$REVIEW_ID" --review "$OTHER_REVIEW_ID" \
+  --canvas "$CANVAS_ID" --yes --json
+```
+
+Repeat the review or canvas flag to delete multiple items in one command.
+Scena ignores duplicate IDs of the same resource type. A dry run prints the
+selected IDs and destination without contacting the service. Check the IDs
+before replacing `--dry-run` with `--yes`.
+
+Deletion removes the saved item and its dependent data, including placements
+on other canvases. Local source HTML files stay on disk. On an authenticated
+instance, sign in with an account that has management access to each selected
+item. Peer links and review-scoped automation credentials cannot delete items.
+
+A dry run reports every selected item. A confirmed run does the same after
+Scena initializes its client. A setup error stops the command before the first
+deletion request. Use `--json` or `--agent` to read the `items` array, including
+the resource type, ID, status and any error. A dry run returns `planned`.
+A deletion returns `deleted` on HTTP 204. Other non-5xx HTTP responses,
+including 403 and 404, return `failed`.
+
+A timeout, dropped connection or HTTP 5xx response returns `unknown`. The
+service may have already completed the deletion. Check the item's current
+state before retrying. Scena continues with the next item and exits with a
+nonzero status if any deletion fails or cannot be confirmed.
+Successfully deleted items stay deleted.
+
 ## Thread commands
 
 | Command | Purpose |
