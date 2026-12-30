@@ -305,8 +305,48 @@ fn preview_and_invalid_remote_never_contact_server_and_non_204_is_failure() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    mock_delete_response(
+        &listener,
+        &mut child,
+        &remote,
+        &format!("/api/reviews/{id}/delete"),
+        Some(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+    );
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["items"][0]["status"], "failed");
+    assert!(
+        result["items"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("200")
+    );
+}
+
+fn mock_delete_response(
+    listener: &TcpListener,
+    child: &mut Child,
+    remote: &str,
+    path: &str,
+    response: Option<&[u8]>,
+) {
+    let mut socket = accept_cli(listener, child);
+    let request = read_headers(&socket);
+    assert!(request.starts_with(&format!("POST {path} HTTP/1.1")));
+    assert!(
+        request
+            .to_lowercase()
+            .contains(&format!("origin: {remote}"))
+    );
+    if let Some(response) = response {
+        socket.write_all(response).unwrap();
+    }
+}
+
+fn accept_cli(listener: &TcpListener, child: &mut Child) -> TcpStream {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let mut socket = loop {
+    let socket = loop {
         match listener.accept() {
             Ok((socket, _)) => break socket,
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -324,8 +364,12 @@ fn preview_and_invalid_remote_never_contact_server_and_non_204_is_failure() {
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
+    socket
+}
+
+fn read_headers(socket: &TcpStream) -> String {
     let mut request = String::new();
-    let mut reader = BufReader::new(&socket);
+    let mut reader = BufReader::new(socket);
     loop {
         let mut line = String::new();
         assert_ne!(reader.read_line(&mut line).unwrap(), 0);
@@ -334,23 +378,160 @@ fn preview_and_invalid_remote_never_contact_server_and_non_204_is_failure() {
         }
         request.push_str(&line);
     }
-    assert!(request.starts_with(&format!("POST /api/reviews/{id}/delete HTTP/1.1")));
-    assert!(
-        request
-            .to_lowercase()
-            .contains(&format!("origin: {remote}"))
-    );
-    socket
-        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    request
+}
+
+#[test]
+fn unconfirmed_responses_are_unknown_and_later_items_are_attempted() {
+    let p = Profile::new();
+    let review = uuid::Uuid::new_v4().to_string();
+    let gateway_timeout = uuid::Uuid::new_v4().to_string();
+    let forbidden = uuid::Uuid::new_v4().to_string();
+    let canvas = uuid::Uuid::new_v4().to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let remote = format!("http://{}", listener.local_addr().unwrap());
+    let mut child = p
+        .cmd()
+        .args([
+            "delete",
+            "--yes",
+            "--remote",
+            &remote,
+            "--review",
+            &review,
+            "--review",
+            &gateway_timeout,
+            "--review",
+            &forbidden,
+            "--canvas",
+            &canvas,
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    // Receive the POST, then close the connection without acknowledging it.
+    // The client cannot determine whether the server committed the operation.
+    mock_delete_response(
+        &listener,
+        &mut child,
+        &remote,
+        &format!("/api/reviews/{review}/delete"),
+        None,
+    );
+    mock_delete_response(
+        &listener,
+        &mut child,
+        &remote,
+        &format!("/api/reviews/{gateway_timeout}/delete"),
+        Some(b"HTTP/1.1 504 Gateway Timeout\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+    );
+    mock_delete_response(
+        &listener,
+        &mut child,
+        &remote,
+        &format!("/api/reviews/{forbidden}/delete"),
+        Some(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+    );
+    mock_delete_response(
+        &listener,
+        &mut child,
+        &remote,
+        &format!("/api/boards/{canvas}/delete"),
+        Some(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"),
+    );
     let output = child.wait_with_output().unwrap();
     assert!(!output.status.success(), "{output:?}");
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(result["items"][0]["status"], "failed");
+    assert_eq!(result["items"][0]["status"], "unknown");
     assert!(
         result["items"][0]["error"]
             .as_str()
             .unwrap()
-            .contains("200")
+            .contains("before retrying")
     );
+    assert_eq!(result["items"][1]["status"], "unknown");
+    let proxy_error = result["items"][1]["error"].as_str().unwrap();
+    assert!(proxy_error.contains("504"));
+    assert!(proxy_error.contains("before retrying"));
+    assert_eq!(result["items"][2]["status"], "failed");
+    assert!(
+        result["items"][2]["error"]
+            .as_str()
+            .unwrap()
+            .contains("403")
+    );
+    assert_eq!(
+        result["items"][3],
+        json!({"resource":"canvas","id":canvas,"status":"deleted"})
+    );
+}
+
+#[test]
+fn local_dropped_response_reports_unknown_in_human_output() {
+    use sha2::{Digest, Sha256};
+
+    let p = Profile::new();
+    let review = uuid::Uuid::new_v4().to_string();
+    let token = uuid::Uuid::new_v4().to_string();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let profile = p.dir.path().join("private");
+    fs::create_dir(&profile).unwrap();
+    fs::set_permissions(&profile, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(
+        p.record(),
+        json!({"port":listener.local_addr().unwrap().port(),"token":token}).to_string(),
+    )
+    .unwrap();
+    let mut child = p
+        .cmd()
+        .args(["delete", "--local", "--yes", "--review", &review])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let prove = |socket: &mut TcpStream| {
+        let request = read_headers(socket);
+        let nonce = request
+            .lines()
+            .next()
+            .unwrap()
+            .strip_prefix("GET /owner/identity/")
+            .unwrap()
+            .strip_suffix(" HTTP/1.1")
+            .unwrap();
+        let proof = format!(
+            "{:x}",
+            Sha256::digest(format!("scena-owner/{nonce}/{token}"))
+        );
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{proof}",
+            proof.len()
+        )
+        .unwrap();
+    };
+    // The first connection discovers the owner. The second verifies the
+    // listener again before it sends the authenticated deletion request.
+    let mut discovery = accept_cli(&listener, &mut child);
+    prove(&mut discovery);
+    drop(discovery);
+    let mut socket = accept_cli(&listener, &mut child);
+    prove(&mut socket);
+    let request = read_headers(&socket);
+    assert!(request.starts_with(&format!("POST /api/reviews/{review}/delete HTTP/1.1")));
+    assert!(request.contains(&format!("authorization: Bearer {token}")));
+    drop(socket);
+    drop(listener);
+    let output = child.wait_with_output().unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains(&format!("unknown review {review}")),
+        "{stdout}"
+    );
+    assert!(stdout.contains("before retrying"));
 }

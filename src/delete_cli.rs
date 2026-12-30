@@ -54,9 +54,43 @@ impl Resource {
 struct Item {
     resource: Resource,
     id: Uuid,
-    status: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
+    #[serde(flatten)]
+    outcome: Outcome,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "lowercase")]
+enum Outcome {
+    Planned,
+    Deleted,
+    Failed { error: String },
+    Unknown { error: String },
+}
+
+impl Outcome {
+    fn unknown(error: impl std::fmt::Display) -> Self {
+        Self::Unknown {
+            error: format!(
+                "could not confirm deletion ({error:#}). Check the item's current state before retrying."
+            ),
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Planned => "planned",
+            Self::Deleted => "deleted",
+            Self::Failed { .. } => "failed",
+            Self::Unknown { .. } => "unknown",
+        }
+    }
+
+    fn error(&self) -> Option<&str> {
+        match self {
+            Self::Failed { error } | Self::Unknown { error } => Some(error),
+            Self::Planned | Self::Deleted => None,
+        }
+    }
 }
 
 enum Client {
@@ -65,22 +99,29 @@ enum Client {
 }
 
 impl Client {
-    async fn delete(&self, resource: Resource, id: Uuid) -> Result<()> {
+    async fn delete(&self, resource: Resource, id: Uuid) -> Outcome {
         let path = resource.path(id);
-        let status = match self {
-            Self::Local(owner) => owner.api_request(Method::POST, &path, None).await?.0,
+        let response = match self {
+            Self::Local(owner) => owner
+                .api_request(Method::POST, &path, None)
+                .await
+                .map(|(status, _)| status),
             Self::Hosted(remote) => remote
                 .request(Method::POST, &path)
                 .header(ORIGIN, remote.base_url())
                 .send()
-                .await?
-                .status(),
+                .await
+                .map(|response| response.status())
+                .map_err(anyhow::Error::from),
         };
-        ensure!(
-            status == StatusCode::NO_CONTENT,
-            "unexpected deletion response ({status})"
-        );
-        Ok(())
+        match response {
+            Ok(StatusCode::NO_CONTENT) => Outcome::Deleted,
+            Ok(status) if status.is_server_error() => Outcome::unknown(status),
+            Ok(status) => Outcome::Failed {
+                error: format!("unexpected deletion response ({status})"),
+            },
+            Err(error) => Outcome::unknown(error),
+        }
     }
 }
 
@@ -113,8 +154,7 @@ impl Delete {
             .map(|(resource, id)| Item {
                 resource,
                 id,
-                status: "planned",
-                error: None,
+                outcome: Outcome::Planned,
             })
             .collect();
         let destination = match &origin {
@@ -130,13 +170,7 @@ impl Delete {
                 None => Client::Local(owner::start(profile).await?),
             };
             for item in &mut items {
-                match client.delete(item.resource, item.id).await {
-                    Ok(()) => item.status = "deleted",
-                    Err(error) => {
-                        item.status = "failed";
-                        item.error = Some(format!("{error:#}"));
-                    }
-                }
+                item.outcome = client.delete(item.resource, item.id).await;
             }
         }
         if self.json {
@@ -153,16 +187,21 @@ impl Delete {
             );
         } else {
             for item in &items {
-                print!("{} {} {}", item.status, item.resource.name(), item.id);
-                if let Some(error) = &item.error {
+                print!(
+                    "{} {} {}",
+                    item.outcome.name(),
+                    item.resource.name(),
+                    item.id
+                );
+                if let Some(error) = item.outcome.error() {
                     print!(" ({error})");
                 }
                 println!();
             }
         }
         ensure!(
-            items.iter().all(|item| item.error.is_none()),
-            "one or more items could not be deleted"
+            items.iter().all(|item| item.outcome.error().is_none()),
+            "one or more deletions failed or could not be confirmed"
         );
         Ok(())
     }

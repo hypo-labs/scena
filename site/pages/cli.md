@@ -141,11 +141,18 @@ on other canvases. Local source HTML files stay on disk. On an authenticated
 instance, sign in with an account that has management access to each selected
 item. Peer links and review-scoped automation credentials cannot delete items.
 
-The command reports a result for every selected item. Use `--json` or `--agent`
-to read the `items` array, including the resource type, ID, status and any
-error. A dry run returns `planned`. Confirmed operations return `deleted` or
-`failed`. Scena continues after an item fails and exits with a nonzero status
-if any deletion fails. Successfully deleted items stay deleted.
+A dry run reports every selected item. A confirmed run does the same after
+Scena initializes its client. A setup error stops the command before the first
+deletion request. Use `--json` or `--agent` to read the `items` array, including
+the resource type, ID, status and any error. A dry run returns `planned`.
+A deletion returns `deleted` on HTTP 204. Other non-5xx HTTP responses,
+including 403 and 404, return `failed`.
+
+A timeout, dropped connection or HTTP 5xx response returns `unknown`. The
+service may have already completed the deletion. Check the item's current
+state before retrying. Scena continues with the next item and exits with a
+nonzero status if any deletion fails or cannot be confirmed.
+Successfully deleted items stay deleted.
 
 ## Thread commands
 
