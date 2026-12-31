@@ -131,13 +131,14 @@ async fn login_forms_end_navigation_before_sso_redirects() {
     use crate::store::{Store, hosted_auth};
     let dir = tempfile::tempdir().unwrap();
     hosted_auth::init(dir.path()).await.unwrap();
-    let app = HostedAuth::build(
+    let mut app = HostedAuth::build(
         Store::open_protected(dir.path()).await.unwrap(),
         "https://app.example.test",
         "https://preview.example.test",
-        vec![provider()],
+        Default::default(),
     )
     .unwrap();
+    app.providers.push(provider());
     let cli = start_login(&app, "fixture", "/".into(), Some("flow".into()), None)
         .await
         .ok()
