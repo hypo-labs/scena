@@ -1,0 +1,160 @@
+{
+  "tested": "b2e8856",
+  "browser": "Playwright MCP Chromium, fresh contexts, simulated mobile devices, default permissions",
+  "scenario": "Orbit Home with six gallery items. Wait for previews, open theme menu, select Dark, open Import HTML, cancel.",
+  "expected": "Orbit title and icon, heading weight 800, frame #e1e5ff to #191738, action #5233d5 to #ceff64 or hovered #b5ed48, Orbit import panel #201e42. Cancel dismisses.",
+  "profiles": [
+    {
+      "name": "desktop",
+      "width": 1440,
+      "height": 900,
+      "touch": false,
+      "errors": [],
+      "thumbnails": [
+        "O / 04   RELEASE 04\nReady\nto ship",
+        "O / 01   BRAND SYSTEM\nOrbit®",
+        "O / 02   QUARTERLY\n+38.2%",
+        "O / 03   INSIGHTS\nPeople\nfirst",
+        "O / 05   OPERATIONS\nField\nguide",
+        "O / 06   DESIGN\nLess, but\nbetter."
+      ],
+      "light": {
+        "title": "Orbit",
+        "icon": 80,
+        "heading": "800 64px / 66.56px system-ui, sans-serif",
+        "frame": "rgb(225, 229, 255)",
+        "action": "rgb(82, 51, 213)",
+        "overflow": 0
+      },
+      "dark": {
+        "title": "Orbit",
+        "icon": 80,
+        "heading": "800 64px / 66.56px system-ui, sans-serif",
+        "frame": "rgb(25, 23, 56)",
+        "action": "rgb(181, 237, 72)",
+        "overflow": 0
+      },
+      "dialog": [
+        "Import HTML\n\nOrbit saves a copy in 127.0.0.1:57819. Later edits to the original file won’t change this copy.\n\nChoose an HTML file\nor drop it here\nCancel\nImport",
+        "rgb(32, 30, 66)",
+        420
+      ],
+      "closed": true,
+      "result": "PASS",
+      "video": "video/raw/desktop.webm"
+    },
+    {
+      "name": "android",
+      "width": 800,
+      "height": 1280,
+      "touch": true,
+      "errors": [],
+      "thumbnails": [
+        "O / 01   BRAND SYSTEM\nOrbit®",
+        "O / 03   INSIGHTS\nPeople\nfirst",
+        "O / 02   QUARTERLY\n+38.2%",
+        "O / 04   RELEASE 04\nReady\nto ship",
+        "O / 05   OPERATIONS\nField\nguide",
+        "O / 06   DESIGN\nLess, but\nbetter."
+      ],
+      "light": {
+        "title": "Orbit",
+        "icon": 80,
+        "heading": "800 40px / 41.6px system-ui, sans-serif",
+        "frame": "rgb(225, 229, 255)",
+        "action": "rgb(82, 51, 213)",
+        "overflow": 0
+      },
+      "dark": {
+        "title": "Orbit",
+        "icon": 80,
+        "heading": "800 40px / 41.6px system-ui, sans-serif",
+        "frame": "rgb(25, 23, 56)",
+        "action": "rgb(206, 255, 100)",
+        "overflow": 0
+      },
+      "dialog": [
+        "Import HTML\n\nOrbit saves a copy in 127.0.0.1:57819. Later edits to the original file won’t change this copy.\n\nChoose an HTML file\nor drop it here\nCancel\nImport",
+        "rgb(32, 30, 66)",
+        420
+      ],
+      "closed": true,
+      "result": "PASS",
+      "video": "video/raw/android.webm"
+    },
+    {
+      "name": "ipad",
+      "width": 1024,
+      "height": 1366,
+      "touch": true,
+      "errors": [],
+      "thumbnails": [
+        "O / 01   BRAND SYSTEM\nOrbit®",
+        "O / 03   INSIGHTS\nPeople\nfirst",
+        "O / 06   DESIGN\nLess, but\nbetter.",
+        "O / 02   QUARTERLY\n+38.2%",
+        "O / 04   RELEASE 04\nReady\nto ship",
+        "O / 05   OPERATIONS\nField\nguide"
+      ],
+      "light": {
+        "title": "Orbit",
+        "icon": 80,
+        "heading": "800 51.2px / 53.248px system-ui, sans-serif",
+        "frame": "rgb(225, 229, 255)",
+        "action": "rgb(82, 51, 213)",
+        "overflow": 0
+      },
+      "dark": {
+        "title": "Orbit",
+        "icon": 80,
+        "heading": "800 51.2px / 53.248px system-ui, sans-serif",
+        "frame": "rgb(25, 23, 56)",
+        "action": "rgb(206, 255, 100)",
+        "overflow": 0
+      },
+      "dialog": [
+        "Import HTML\n\nOrbit saves a copy in 127.0.0.1:57819. Later edits to the original file won’t change this copy.\n\nChoose an HTML file\nor drop it here\nCancel\nImport",
+        "rgb(32, 30, 66)",
+        420
+      ],
+      "closed": true,
+      "result": "PASS",
+      "video": "video/raw/ipad.webm"
+    },
+    {
+      "name": "iphone",
+      "width": 390,
+      "height": 844,
+      "touch": true,
+      "errors": [],
+      "thumbnails": [
+        "O / 01   BRAND SYSTEM\nOrbit®",
+        "O / 02   QUARTERLY\n+38.2%"
+      ],
+      "light": {
+        "title": "Orbit",
+        "icon": 80,
+        "heading": "800 40px / 41.6px system-ui, sans-serif",
+        "frame": "rgb(225, 229, 255)",
+        "action": "rgb(82, 51, 213)",
+        "overflow": 0
+      },
+      "dark": {
+        "title": "Orbit",
+        "icon": 80,
+        "heading": "800 40px / 41.6px system-ui, sans-serif",
+        "frame": "rgb(25, 23, 56)",
+        "action": "rgb(206, 255, 100)",
+        "overflow": 0
+      },
+      "dialog": [
+        "Import HTML\n\nOrbit saves a copy in 127.0.0.1:57819. Later edits to the original file won’t change this copy.\n\nChoose an HTML file\nor drop it here\nCancel\nImport",
+        "rgb(32, 30, 66)",
+        358
+      ],
+      "closed": true,
+      "result": "PASS",
+      "video": "video/raw/iphone.webm"
+    }
+  ]
+}

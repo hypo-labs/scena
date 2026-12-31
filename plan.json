@@ -1,0 +1,21 @@
+{
+  "url": "http://127.0.0.1:57819/",
+  "fps": 60,
+  "steps": [
+    {"seconds": 1.7},
+    {"seconds": 1.15, "target": ".catalog-brand > a", "zoom": 1.55},
+    {"seconds": 1.05},
+    {"seconds": 1, "wide": true},
+    {"seconds": 1.45, "target": ".catalog-theme", "zoom": 1.45, "click": true},
+    {"seconds": 0.7},
+    {"seconds": 0.95, "target": "[role=menuitemradio]:has-text(\"Dark\")", "click": true},
+    {"seconds": 1.25, "wide": true},
+    {"seconds": 1.45},
+    {"seconds": 1.15, "target": "button:has-text(\"Import HTML\")", "click": true},
+    {"seconds": 1.15, "target": "[role=dialog]", "zoom": 1.35},
+    {"seconds": 1.45},
+    {"seconds": 0.9, "target": "button:has-text(\"Cancel\")", "click": true},
+    {"seconds": 1.05, "wide": true},
+    {"seconds": 2.35}
+  ]
+}
