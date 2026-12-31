@@ -41,6 +41,19 @@ def requires_build(path):
     return path.startswith(("src/", "web/", "packaging/", ".cargo/", "deploy/"))
 
 
+def touches_app(path):
+    # The desktop app is built on what the command line answers and on what the pages hold, so
+    # a change to either is checked against it. Its own guides for the agent are Markdown.
+    if path.startswith("app/"):
+        return True
+    if path.lower().endswith(".md"):
+        return False
+    return path.startswith(("src/", "web/src/")) or path in {
+        "web/index.html", "Cargo.toml", "Cargo.lock", "build.rs",
+        ".github/workflows/release.yml", ".github/ci.py",
+    }
+
+
 def checks(paths):
     selected = set()
     for path in paths:
@@ -58,6 +71,8 @@ def checks(paths):
             selected.add("product")
         if requires_build(path):
             selected.update(("build", "cli", "hosting", "product"))
+        if touches_app(path):
+            selected.add("app")
     # The product job already runs the frontend suite.
     if "product" in selected:
         selected.discard("frontend")
@@ -73,5 +88,5 @@ if __name__ == "__main__":
             raise SystemExit("Unexpected merge base")
     diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"])
     selected = checks(os.fsdecode(diff).split("\0"))
-    for name in ("build", "hosting", "cli", "site", "product", "frontend"):
+    for name in ("build", "hosting", "cli", "site", "product", "frontend", "app"):
         print(f"{name}={'true' if name in selected else 'false'}")
