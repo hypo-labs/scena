@@ -89,7 +89,9 @@ can cache older icons.
 
 Use `light-dark()` for the app's Automatic, Light and Dark settings. Standalone
 pages follow the system. Set variables on `:root` so portaled menus and
-dialogs inherit them too. The [palette](https://github.com/hypo-labs/scena/blob/main/web/src/palette.css)
+dialogs inherit them too. For a custom font, use `@font-face` with an inline
+`data:font/woff2;base64,...` source and set `--font-body` or `--font-heading`.
+The app blocks remote font URLs. The [palette](https://github.com/hypo-labs/scena/blob/main/web/src/palette.css)
 and [app stylesheet](https://github.com/hypo-labs/scena/blob/main/web/src/theme.css)
 list the defaults. Use unlayered CSS for custom rules.
 
@@ -106,7 +108,7 @@ Target React roots with `[data-surface="home"]`, replacing `home` with
 `administration`, `access`, `opening`, `review`, `canvas` or `slides`.
 Use `.access-gate` on server-rendered sign-in pages. Internal class names
 can change across releases. Public links and the external embed prompt
-have separate styles and content policies. Check those pages separately.
+use `[data-surface="public"]` and `[data-surface="embed"]` on the root element. Check those pages separately.
 The theme leaves authored HTML, drawings, third-party frames, the identity
 provider, local desktop pages and CLI command names alone.
 

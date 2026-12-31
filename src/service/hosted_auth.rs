@@ -71,7 +71,7 @@ impl HostedAuth {
         preview_url: &str,
         config: &std::path::Path,
     ) -> Result<Self> {
-        let mut app = Self::build(store, public_url, preview_url, Vec::new())?;
+        let mut app = Self::build(store, public_url, preview_url, super::theme::Theme::load()?)?;
         app.providers = Provider::load(config, &app.app_origin).await?;
         Ok(app)
     }
@@ -80,7 +80,7 @@ impl HostedAuth {
         store: Store,
         public_url: &str,
         preview_url: &str,
-        providers: Vec<Provider>,
+        theme: Arc<super::theme::Theme>,
     ) -> Result<Self> {
         let app = https_origin(public_url)?;
         let preview = https_origin(preview_url)?;
@@ -90,15 +90,16 @@ impl HostedAuth {
         );
         let app_origin = app.origin().ascii_serialization();
         let preview_origin = preview.origin().ascii_serialization();
-        let shell_csp = format!("default-src 'none'; script-src 'self'; manifest-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'").parse()?;
+        let fonts = theme.font_sources();
+        let shell_csp = format!("default-src 'none'; script-src 'self'; manifest-src 'self'; style-src 'self'; font-src {fonts}; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'self'; frame-ancestors 'none'").parse()?;
         let preview_csp = format!("{PREVIEW_CSP}; frame-ancestors {app_origin}").parse()?;
         Ok(Self {
             store,
             shutdown: tokio::sync::watch::channel(false).0,
             delivery_updates: tokio::sync::broadcast::channel(64).0,
             submission_updates: tokio::sync::broadcast::channel(64).0,
-            providers,
-            theme: super::theme::Theme::load()?,
+            providers: Vec::new(),
+            theme,
             shell_csp,
             preview_csp,
             app_authority: authority(&app),
@@ -117,11 +118,25 @@ impl HostedAuth {
 
     #[cfg(test)]
     pub(crate) fn test_app(store: Store, public_url: &str, preview_url: &str) -> Result<Arc<Self>> {
+        Self::themed_test_app(store, public_url, preview_url, None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn themed_test_app(
+        store: Store,
+        public_url: &str,
+        preview_url: &str,
+        css: Option<&str>,
+    ) -> Result<Arc<Self>> {
+        let theme = css
+            .map(super::theme::Theme::parse)
+            .transpose()?
+            .unwrap_or_default();
         Ok(Arc::new(Self::build(
             store,
             public_url,
             preview_url,
-            Vec::new(),
+            Arc::new(theme),
         )?))
     }
 

@@ -97,6 +97,18 @@ impl Theme {
         Ok(theme)
     }
 
+    pub(super) fn font_sources(&self) -> &'static str {
+        if self.css.is_some() {
+            "'self' data:"
+        } else {
+            "'self'"
+        }
+    }
+
+    pub(super) fn enabled(&self) -> bool {
+        self.css.is_some()
+    }
+
     fn identity(&self) -> bool {
         self.name.is_some() || self.icon.is_some() || self.logo.is_some()
     }
@@ -195,6 +207,15 @@ impl Theme {
         if self.css.is_none() {
             return html;
         }
+        let head = self.document_metadata();
+        html.replacen("<html ", "<html data-branded ", 1).replacen(
+            "</head>",
+            &format!("{head}<link rel=\"stylesheet\" href=\"/assets/instance.css\"></head>"),
+            1,
+        )
+    }
+
+    fn document_metadata(&self) -> String {
         let mut head = self.metadata();
         if let Some(icon) = &self.icon {
             write!(
@@ -210,9 +231,7 @@ impl Theme {
                 .unwrap();
             }
         }
-        head.push_str(r#"<link rel="stylesheet" href="/assets/instance.css"></head>"#);
-        html.replacen("<html ", "<html data-branded ", 1)
-            .replacen("</head>", &head, 1)
+        head
     }
 
     fn metadata(&self) -> String {
@@ -236,14 +255,20 @@ impl Theme {
         head
     }
 
-    pub(super) fn inline(&self, html: String) -> String {
+    pub(super) fn inline(&self, html: String, surface: &str) -> String {
         match &self.css {
             None => html,
-            Some(css) => html.replacen("<html ", "<html data-branded ", 1).replacen(
-                "</style>",
-                &format!("</style>{}<style>{css}</style>", self.metadata()),
-                1,
-            ),
+            Some(css) => html
+                .replacen(
+                    "<html ",
+                    &format!(r#"<html data-branded data-surface="{surface}" "#),
+                    1,
+                )
+                .replacen(
+                    "</style>",
+                    &format!("</style>{}<style>{css}</style>", self.document_metadata()),
+                    1,
+                ),
         }
     }
 }

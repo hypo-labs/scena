@@ -67,8 +67,8 @@
     justify-content: center;
     gap: 12px;
     margin-top: 12px;
-    padding: 8px 20px;
-    font-weight: 600;
+    padding: var(--access-button-padding, 8px 20px);
+    font-weight: var(--button-weight, 600);
     text-decoration: none;
     overflow-wrap: anywhere;
   }

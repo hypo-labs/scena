@@ -1,4 +1,7 @@
 .canvas-app {
+  /* Preserve the colors of older drawings that omit an explicit style. */
+  --drawing-stroke: light-dark(#593628, #f1b18d);
+  --drawing-text: light-dark(#382820, #f5ebe2);
   --canvas-bar-height: 50px;
   --canvas-control: 44px;
   --canvas-safe-bottom: env(safe-area-inset-bottom);
@@ -200,7 +203,7 @@
   color: #452b18;
   box-shadow: var(--margin-shadow);
 }
-.canvas-text { z-index: 1; color: var(--margin-heading); }
+.canvas-text { z-index: 1; color: var(--drawing-text); }
 .canvas-object[data-selected]:not(.canvas-artifact),
 .canvas-artifact:is([data-selected], [data-active]) .canvas-artifact-viewport {
   outline: calc(2px * var(--canvas-inverse-zoom)) solid var(--canvas-mark);
@@ -238,7 +241,7 @@
   justify-content: center;
   padding: 8px 12px;
   pointer-events: none;
-  color: var(--margin-heading);
+  color: var(--drawing-text);
   text-align: center;
   font: var(--object-font-weight, 570) var(--object-font-size, 1.05rem)/1.3 var(--object-font-family, "Instrument Sans", system-ui, sans-serif);
 }

@@ -53,10 +53,12 @@ test('the selected theme controls artwork and the favicon with a per-image fallb
   const dark = 'data:image/png;base64,AQ=='
   const logo = 'data:image/png;base64,Ag=='
   const { BrandLockup, BrandSymbol, ReviewTheme } = await load({ name: 'Lab', icon, 'icon-dark': dark, logo })
+  document.head.insertAdjacentHTML('beforeend', '<link rel="icon"><link rel="icon" media="(prefers-color-scheme: dark)">')
   vi.stubGlobal('localStorage', { getItem: () => 'dark' })
   render(<ReviewTheme><BrandLockup /><BrandSymbol /></ReviewTheme>)
   const images = screen.getAllByRole('img', { name: 'Lab' })
   expect(images.map(image => image.getAttribute('src'))).toEqual([logo, dark])
+  expect(document.head.querySelectorAll('link[rel="icon"]')).toHaveLength(1)
   expect(document.head.querySelector('link[rel="icon"]')?.getAttribute('href')).toBe(dark)
   expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe(getComputedStyle(document.body).backgroundColor)
 })

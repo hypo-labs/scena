@@ -50,6 +50,8 @@ export function ReviewTheme({ children }: { children: ReactNode }) {
     if (!color.isConnected) document.head.append(color)
     const { icon } = artwork(theme)
     if (icon) {
+      // The explicit app preference takes precedence over the browser's media query.
+      document.head.querySelector('link[rel="icon"][media]')?.remove()
       const link = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.createElement('link')
       link.rel = 'icon'
       link.type = 'image/png'

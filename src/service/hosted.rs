@@ -251,8 +251,10 @@ fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Res
         app_origin != preview_origin && !app_authority.eq_ignore_ascii_case(&preview_authority),
         "--preview-origin must be a different host/origin from --public-url"
     );
+    let theme = super::theme::Theme::load()?;
+    let fonts = theme.font_sources();
     let shell_csp = format!(
-        "default-src 'none'; script-src 'self'; manifest-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "default-src 'none'; script-src 'self'; manifest-src 'self'; style-src 'self'; font-src {fonts}; img-src 'self' blob: data:; connect-src 'self'; frame-src {preview_origin}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
     let preview_csp = format!("{PREVIEW_BASE_POLICY}; frame-ancestors {app_origin}");
     let (shutdown, _) = watch::channel(false);
@@ -269,7 +271,7 @@ fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Res
         app_authority,
         preview_origin,
         preview_authority,
-        theme: super::theme::Theme::load()?,
+        theme,
         shell_csp,
         preview_csp,
     }))

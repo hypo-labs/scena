@@ -33,13 +33,16 @@ pub(super) fn public_routes() -> Router<Arc<BoardServer>> {
 // preview documents, and the player reads the anonymous snapshot endpoint only.
 async fn shell(Path(_): Path<Uuid>, theme: crate::service::InstanceTheme) -> Response {
     let template = include_str!("../../../web/dist/slides.html");
+    let fonts = theme
+        .as_ref()
+        .map_or("'self'", |Extension(theme)| theme.font_sources());
     let html = match theme {
         Some(Extension(theme)) => Html(theme.shell(template)).into_response(),
         None => Html(template).into_response(),
     };
     (
         [(header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors http: https:")],
+            format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src {fonts}; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors http: https:"))],
         html,
     ).into_response()
 }

@@ -756,6 +756,9 @@ impl Drop for Http {
 }
 impl Http {
     async fn start(f: &Fixture) -> Self {
+        Self::start_with_theme(f, None).await
+    }
+    async fn start_with_theme(f: &Fixture, theme: Option<&str>) -> Self {
         use crate::service::{
             hosted_access,
             hosted_auth::{HostedAuth, protected_router},
@@ -763,10 +766,11 @@ impl Http {
         let mut store = f.database.open().await;
         store.1 = f.store.artifacts().clone();
         store.check_artifacts().await.unwrap();
-        let app = HostedAuth::test_app(
+        let app = HostedAuth::themed_test_app(
             store,
             "https://app.example.org",
             "https://preview.example.org",
+            theme,
         )
         .unwrap();
         let private = hosted_access::router(app.clone())
