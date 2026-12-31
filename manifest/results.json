@@ -1,0 +1,315 @@
+{
+  "tested": "17be4e806a0619cdd78c932b289b266b56d5f6cf",
+  "browser": "Playwright MCP Chromium, fresh contexts, simulated mobile devices, default permissions",
+  "scenario": "Orbit Home with six gallery items. Wait for previews, open theme menu, select Dark, open Import HTML, cancel.",
+  "manifest": "deploy/theme/orbit/theme.json",
+  "css": "theme.css matches /assets/instance.css, HTTP 200 text/css, SHA-256 9ed28afa6606e246413942426827aa5f112e6cb1dde936ad35e8f955227626c4",
+  "expected": "Orbit title, Orbit · Home link, no generated wordmark, SVG changes in dark mode above 850px, PNG on compact screens. Cancel dismisses.",
+  "additional": "Separate mobile context verified all six thumbnails while scrolling, PNG at 850px and SVG at 851px.",
+  "profiles": [
+    {
+      "name": "desktop",
+      "width": 1440,
+      "height": 900,
+      "touch": false,
+      "errors": [],
+      "stylesheets": [
+        200
+      ],
+      "thumbnails": [
+        "O / 04   RELEASE 04\nReady\nto ship",
+        "O / 03   INSIGHTS\nPeople\nfirst",
+        "O / 01   BRAND SYSTEM\nOrbit®",
+        "O / 02   QUARTERLY\n+38.2%",
+        "O / 05   OPERATIONS\nField\nguide",
+        "O / 06   DESIGN\nLess, but\nbetter."
+      ],
+      "light": {
+        "title": "Orbit",
+        "favicon": "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+        "brand": "Orbit · Home",
+        "pseudos": [],
+        "images": [
+          [
+            "/assets/brand-1e72aff26863eee1f638f0145895b27f7df2b6bc3d58fd2a44e1f2c5f499366a.svg",
+            300,
+            99,
+            32
+          ],
+          [
+            "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+            80,
+            26,
+            0
+          ]
+        ],
+        "css": true,
+        "heading": "800 64px / 66.56px system-ui, sans-serif",
+        "frame": "rgb(225, 229, 255)",
+        "action": "rgb(82, 51, 213)",
+        "overflow": 0
+      },
+      "dark": {
+        "title": "Orbit",
+        "favicon": "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+        "brand": "Orbit · Home",
+        "pseudos": [],
+        "images": [
+          [
+            "/assets/brand-c3a00004b0a1e4e1f2f85e53a16ed086fa53d7329cac8a371ff95a12aeff555f.svg",
+            300,
+            99,
+            32
+          ],
+          [
+            "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+            80,
+            26,
+            0
+          ]
+        ],
+        "css": true,
+        "heading": "800 64px / 66.56px system-ui, sans-serif",
+        "frame": "rgb(25, 23, 56)",
+        "action": "rgb(181, 237, 72)",
+        "overflow": 0
+      },
+      "brandTree": "- link \"Orbit · Home\":\n  - /url: /\n  - img \"Orbit\"",
+      "dialog": [
+        "Import HTML\n\nOrbit saves a copy in 127.0.0.1:59371. Later edits to the original file won’t change this copy.\n\nChoose an HTML file\nor drop it here\nCancel\nImport",
+        "rgb(32, 30, 66)",
+        420
+      ],
+      "closed": true,
+      "result": "PASS",
+      "video": "video/raw/desktop.webm"
+    },
+    {
+      "name": "android",
+      "width": 800,
+      "height": 1280,
+      "touch": true,
+      "errors": [],
+      "stylesheets": [
+        200
+      ],
+      "thumbnails": [
+        "O / 01   BRAND SYSTEM\nOrbit®",
+        "O / 04   RELEASE 04\nReady\nto ship",
+        "O / 06   DESIGN\nLess, but\nbetter.",
+        "O / 03   INSIGHTS\nPeople\nfirst",
+        "O / 05   OPERATIONS\nField\nguide",
+        "O / 02   QUARTERLY\n+38.2%"
+      ],
+      "light": {
+        "title": "Orbit",
+        "favicon": "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+        "brand": "Orbit · Home",
+        "pseudos": [],
+        "images": [
+          [
+            "/assets/brand-1e72aff26863eee1f638f0145895b27f7df2b6bc3d58fd2a44e1f2c5f499366a.svg",
+            300,
+            300,
+            0
+          ],
+          [
+            "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+            80,
+            26,
+            22
+          ]
+        ],
+        "css": true,
+        "heading": "800 40px / 41.6px system-ui, sans-serif",
+        "frame": "rgb(225, 229, 255)",
+        "action": "rgb(82, 51, 213)",
+        "overflow": 0
+      },
+      "dark": {
+        "title": "Orbit",
+        "favicon": "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+        "brand": "Orbit · Home",
+        "pseudos": [],
+        "images": [
+          [
+            "/assets/brand-c3a00004b0a1e4e1f2f85e53a16ed086fa53d7329cac8a371ff95a12aeff555f.svg",
+            300,
+            300,
+            0
+          ],
+          [
+            "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+            80,
+            26,
+            22
+          ]
+        ],
+        "css": true,
+        "heading": "800 40px / 41.6px system-ui, sans-serif",
+        "frame": "rgb(25, 23, 56)",
+        "action": "rgb(206, 255, 100)",
+        "overflow": 0
+      },
+      "brandTree": "- link \"Orbit · Home\":\n  - /url: /\n  - img \"Orbit\"",
+      "dialog": [
+        "Import HTML\n\nOrbit saves a copy in 127.0.0.1:59371. Later edits to the original file won’t change this copy.\n\nChoose an HTML file\nor drop it here\nCancel\nImport",
+        "rgb(32, 30, 66)",
+        420
+      ],
+      "closed": true,
+      "result": "PASS",
+      "video": "video/raw/android.webm"
+    },
+    {
+      "name": "ipad",
+      "width": 1024,
+      "height": 1366,
+      "touch": true,
+      "errors": [],
+      "stylesheets": [
+        200
+      ],
+      "thumbnails": [
+        "O / 02   QUARTERLY\n+38.2%",
+        "O / 03   INSIGHTS\nPeople\nfirst",
+        "O / 01   BRAND SYSTEM\nOrbit®",
+        "O / 05   OPERATIONS\nField\nguide",
+        "O / 06   DESIGN\nLess, but\nbetter.",
+        "O / 04   RELEASE 04\nReady\nto ship"
+      ],
+      "light": {
+        "title": "Orbit",
+        "favicon": "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+        "brand": "Orbit · Home",
+        "pseudos": [],
+        "images": [
+          [
+            "/assets/brand-1e72aff26863eee1f638f0145895b27f7df2b6bc3d58fd2a44e1f2c5f499366a.svg",
+            300,
+            99,
+            32
+          ],
+          [
+            "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+            80,
+            26,
+            0
+          ]
+        ],
+        "css": true,
+        "heading": "800 51.2px / 53.248px system-ui, sans-serif",
+        "frame": "rgb(225, 229, 255)",
+        "action": "rgb(82, 51, 213)",
+        "overflow": 0
+      },
+      "dark": {
+        "title": "Orbit",
+        "favicon": "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+        "brand": "Orbit · Home",
+        "pseudos": [],
+        "images": [
+          [
+            "/assets/brand-c3a00004b0a1e4e1f2f85e53a16ed086fa53d7329cac8a371ff95a12aeff555f.svg",
+            300,
+            99,
+            32
+          ],
+          [
+            "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+            80,
+            26,
+            0
+          ]
+        ],
+        "css": true,
+        "heading": "800 51.2px / 53.248px system-ui, sans-serif",
+        "frame": "rgb(25, 23, 56)",
+        "action": "rgb(206, 255, 100)",
+        "overflow": 0
+      },
+      "brandTree": "- link \"Orbit · Home\":\n  - /url: /\n  - img \"Orbit\"",
+      "dialog": [
+        "Import HTML\n\nOrbit saves a copy in 127.0.0.1:59371. Later edits to the original file won’t change this copy.\n\nChoose an HTML file\nor drop it here\nCancel\nImport",
+        "rgb(32, 30, 66)",
+        420
+      ],
+      "closed": true,
+      "result": "PASS",
+      "video": "video/raw/ipad.webm"
+    },
+    {
+      "name": "iphone",
+      "width": 390,
+      "height": 844,
+      "touch": true,
+      "errors": [],
+      "stylesheets": [
+        200
+      ],
+      "thumbnails": [
+        "O / 01   BRAND SYSTEM\nOrbit®",
+        "O / 02   QUARTERLY\n+38.2%"
+      ],
+      "light": {
+        "title": "Orbit",
+        "favicon": "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+        "brand": "Orbit · Home",
+        "pseudos": [],
+        "images": [
+          [
+            "/assets/brand-1e72aff26863eee1f638f0145895b27f7df2b6bc3d58fd2a44e1f2c5f499366a.svg",
+            300,
+            300,
+            0
+          ],
+          [
+            "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+            80,
+            26,
+            22
+          ]
+        ],
+        "css": true,
+        "heading": "800 40px / 41.6px system-ui, sans-serif",
+        "frame": "rgb(225, 229, 255)",
+        "action": "rgb(82, 51, 213)",
+        "overflow": 0
+      },
+      "dark": {
+        "title": "Orbit",
+        "favicon": "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+        "brand": "Orbit · Home",
+        "pseudos": [],
+        "images": [
+          [
+            "/assets/brand-c3a00004b0a1e4e1f2f85e53a16ed086fa53d7329cac8a371ff95a12aeff555f.svg",
+            300,
+            300,
+            0
+          ],
+          [
+            "/assets/brand-0465e9fc1942d76ba79e8fffef7e6f1156f3bc5b3ed4de2e927caac4326f4d82.png",
+            80,
+            26,
+            22
+          ]
+        ],
+        "css": true,
+        "heading": "800 40px / 41.6px system-ui, sans-serif",
+        "frame": "rgb(25, 23, 56)",
+        "action": "rgb(206, 255, 100)",
+        "overflow": 0
+      },
+      "brandTree": "- link \"Orbit · Home\":\n  - /url: /\n  - img \"Orbit\"",
+      "dialog": [
+        "Import HTML\n\nOrbit saves a copy in 127.0.0.1:59371. Later edits to the original file won’t change this copy.\n\nChoose an HTML file\nor drop it here\nCancel\nImport",
+        "rgb(32, 30, 66)",
+        358
+      ],
+      "closed": true,
+      "result": "PASS",
+      "video": "video/raw/iphone.webm"
+    }
+  ]
+}

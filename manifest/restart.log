@@ -1,0 +1,7 @@
+default Scena CSP matches default: true retained board, expected manifest, logo and favicon verified
+identity Orbit CSP matches default: true retained board, expected manifest, logo and favicon verified
+combined Orbit Two CSP matches default: false retained board, expected manifest, logo and favicon verified
+rollback Scena CSP matches default: true retained board, expected manifest, logo and favicon verified
+rejected duplicate.css
+rejected ../x.css
+rejected no-file.css
